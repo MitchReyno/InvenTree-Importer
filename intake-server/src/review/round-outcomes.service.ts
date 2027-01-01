@@ -29,7 +29,7 @@ import {
 import type { ManualConfig } from './authority.service.ts'
 import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { lastLook, recordOutcome, type LastLook } from './last-look.service.ts'
-import { goesOnMade, nothingLeft, type StepLot } from './nothing-left.service.ts'
+import { goesOnMade, isLeftWithOrder, nothingLeft, type StepLot } from './nothing-left.service.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 import {
@@ -568,12 +568,19 @@ export async function preparedAgain(
       if (last) {
         return [state.operationKey, { ...wanted, prepared_again: last.ref }]
       }
+      // Leaving the order answers for a lot this round added, and one still to be added asks itself.
+      const isLeft = isLeftWithOrder(states, state.kind)
+
+      const standOf = (item: Wanting) => {
+        const stand = stepLot(state.kind, item, lots, laterRound(item.lotId))
+        return isLeft && stand === 'held' ? 'settled' : stand
+      }
+
       const isOver =
         state.conflict !== 'record_kept_as_found' &&
         nothingLeft({
           ruledOutBy: state.ruledOutBy,
-          lots:
-            wanting?.map((item) => stepLot(state.kind, item, lots, laterRound(item.lotId))) ?? null,
+          lots: wanting?.map(standOf) ?? null,
           onMade: goesOnMade(plan, states, state.operationKey),
         })
       return [

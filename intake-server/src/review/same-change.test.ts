@@ -1,5 +1,8 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
+import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import { supportedState } from '#test/support/effects-run-plan.ts'
 import {
   manufacturerPartAddition,
@@ -93,6 +96,44 @@ describe('same-change', () => {
       }
     })
   }
+
+  test('another upload of one file is the same file, except as the image of a Part', () => {
+    const twice = (version: typeof SHEET, of: (version: typeof SHEET) => object) =>
+      [version, { ...version, versionId: testId('f', 8), originalVersionId: testId('f', 8) }].map(
+        (file) => twoLotPlan([], { ...of(file), evidence: [file] }),
+      ) as [Planned, Planned]
+    const fills = twice(SHEET, (version) => ({ gapsFills: [sheetFill(version)] }))
+    const sheets = twice(SHEET, (version) => ({ manufacturerDatasheets: [{ ...held, version }] }))
+    const images = twice(OTHER_IMAGE, (version) => ({ partImages: [imageOf(version)] }))
+    const same = (kind: StepKind, [first, again]: [Planned, Planned]) =>
+      sameChange(write(first, kind), write(again, kind))
+    assert.isTrue(same('datasheet_fill', fills))
+    assert.isTrue(same('manufacturer_datasheet', sheets))
+    assert.isFalse(same('part_image', images))
+
+    // A new Part's attachment, and a lot's, in a plan that has both.
+    const { plan } = newRecordsPlan({ version: 5 })
+    const again = structuredClone(plan)
+    again.partAttachments[0]!.version.versionId = testId('f', 8)
+    again.attachments[0]!.versionId = testId('f', 8)
+    const filed = (from: EffectsPlan) => {
+      const planned = { plan: from, states: [], made: new Map() }
+      return [
+        plannedWrite(planned, {
+          kind: 'part_attachment',
+          operationKey: partTransferKey(from.partAttachments[0]!),
+        })!,
+        plannedWrite(planned, {
+          kind: 'stock_attachment',
+          operationKey: stockAttachmentKey(from.attachments[0]!.artifactKey),
+        })!,
+      ]
+    }
+    const second = filed(again)
+    for (const [index, file] of filed(plan).entries()) {
+      assert.isTrue(sameChange(file, second[index]!))
+    }
+  })
 
   test('filling a value and changing it to that are the same change', () => {
     const value = '4.7 kΩ'

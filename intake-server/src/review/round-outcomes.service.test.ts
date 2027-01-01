@@ -260,6 +260,33 @@ describe('round-outcomes.service', () => {
     )
   })
 
+  test('an order left uncompleted needs nobody, since the round added its lots', async () => {
+    let dropNext = () => {}
+    const run = await orderRun(
+      { autoComplete: true, finishes: true },
+      ([method]) => {
+        if (method === 'sendReceive') {
+          dropNext()
+        }
+        return undefined
+      },
+      { routes: batchRoutes() },
+    )
+    dropNext = () => run.inventory.refuse('sendOrderAction', 'drop')
+    const { complete, stock } = run.keys
+    await run.apply()
+    dropNext()
+    await run.recovered(complete, 'resend_order_action')
+    await run.recovered(complete, 'leave_order_as_is')
+    assert.deepEqual(await run.ends(stock, complete), ['confirmed', 'order_left_as_is'])
+    run.tables.executor_guard![0]!.active_run = null
+
+    const states = await run.states()
+    const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
+    const again = await preparedAgain(run.client as unknown as PoolClient, reader, scope)
+    assert.deepEqual(again.get(complete), { wanted_by: [stock], needs_nobody: true })
+  })
+
   test('each change says what its last round did, and whether it was confirmed since', async () => {
     const changes = [parameterChange(), supplierPartAddition()]
     const { plan } = changesPlan(changes)

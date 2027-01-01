@@ -44,6 +44,13 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - Introduced, not blocking: issuing and completing an order left out a lot only linked to it.
   - **Pass over the fixes:** searched how a plan joins lots' choices into one step (`stage-plan.service.ts`). Images join by version and values by text, as they are compared here. Datasheets join by bytes, so they are now compared by bytes too. Only `wanted-by.service.ts` reads `linesNeeding` outside tests. **Tried:** one Part cleared, then the other, one that never chose, two uploads of one file, and a split half's stock.
 
+- **2027-01-02T01:16+11:00, round 4 (`a3caa8ca3`, same reviewer), two blocking and one not, all fixed:**
+  - Pre-existing: a Part's attachment was compared by upload, so the same PDF uploaded again left the first round asking for good.
+  - Introduced: the spec still said files are compared by version, which round 3 had changed for datasheets.
+  - Pre-existing, not blocking, orders are off: completing an order left as it is still asked when this round had added its lots.
+  - **Shared rule:** like round 3's datasheets, the first is a file compared otherwise than preparation does. Every kind of file is now its bytes, as in `plannedPartTransfers`, except the Part's image, which preparation compares by version. The design says so once.
+  - **Pass over the fixes:** read every `versionId` left in `same-change.ts` and `wanted-by.service.ts`: only the image's. **Tried:** each file kind with a second upload of the same bytes and with other bytes, and an order left after its lots were received, and before.
+
 ## Remaining limits
 
 The design lists them under risks. #1702 owns saying that a step was done by hand.

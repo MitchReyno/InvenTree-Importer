@@ -175,6 +175,9 @@ function parameterWrite(
  * What a step writes and where. It is the one answer to whether two rounds' steps are the same
  * change, and to which lots want one (`wantedBy`). Null when the plan doesn't say.
  *
+ * A file is its bytes, as preparation has it: another upload of the same one is the same file. Only
+ * a Part's image is its version, since preparation takes two crops for two images.
+ *
  * A new Part has one draft, so its fields are named without their values: an edited one replaces
  * what was there, and all of them go again only with the Part.
  */
@@ -225,7 +228,6 @@ export function plannedWrite(
         return null
       }
       const part = partRef(planned, fill.part, fill.partSubjectId)
-      // Lots that chose the same bytes are planned as one fill, whichever upload each chose.
       const { blobDigest: digest } = fill.version
       const want = { by: 'datasheet' as const, partSubjectId: fill.partSubjectId, digest }
       return { place: 'datasheet', on: [part], value: digest, want }
@@ -246,7 +248,7 @@ export function plannedWrite(
       }
       const part = partRef(planned, file.part, file.partSubjectId)
       // A Part holds any number of files, so each is a place of its own.
-      return { place: `attachment:${file.version.versionId}`, on: [part], value: '', want: LOTS }
+      return { place: `attachment:${file.version.blobDigest}`, on: [part], value: '', want: LOTS }
     }
     case 'manufacturer_datasheet': {
       const sheet = datasheetStep(plan, { kind, operationKey })
@@ -264,13 +266,13 @@ export function plannedWrite(
           existingPartChangeKey(item) === sheet.manufacturerPart.operationKey,
       )
       const want = maker ? companyWant(planned, maker as CompanyPartAddition) : LOTS
-      return { place: sheet.document, on, value: sheet.version.versionId, want }
+      return { place: sheet.document, on, value: sheet.version.blobDigest, want }
     }
     case 'stock_attachment': {
       const file = plan.attachments.find(
         ({ artifactKey }) => stockAttachmentKey(artifactKey) === operationKey,
       )
-      return file ? byKey(canonical(['stock', file.stockOperationKey, file.versionId])) : null
+      return file ? byKey(canonical(['stock', file.stockOperationKey, file.blobDigest])) : null
     }
     case 'create_order_line':
       // Its key names only the lot, which another order can have a line for.
