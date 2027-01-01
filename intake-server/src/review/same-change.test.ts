@@ -1,6 +1,7 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { logicalEffectKey, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import { EXISTING_PART, supportedState } from '#test/support/effects-run-plan.ts'
@@ -10,8 +11,15 @@ import {
   suppliedBy,
   supplierPartAddition,
 } from '#test/support/existing-part-changes.ts'
-import { DRAFTS } from '#test/support/catalogue-plan.ts'
-import { datasheetPlan, HELD_MAKER_PART, ON } from '#test/support/manufacturer-datasheets.ts'
+import { cataloguePlan, DRAFTS } from '#test/support/catalogue-plan.ts'
+import {
+  BOOK,
+  datasheetPlan,
+  HELD_MAKER_PART,
+  ON,
+  PAGES,
+  placed,
+} from '#test/support/manufacturer-datasheets.ts'
 import { orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
@@ -143,6 +151,56 @@ describe('same-change', () => {
     const renamed = structuredClone(plan)
     renamed.parts[0]!.spec.manufacturer!.mpn = 'MPN-2'
     assert.isFalse(sameChange(sheet(renamed, made), later))
+  })
+
+  test('a manufacturer part added once its Part was made is the one the Part was to have', () => {
+    const { plan } = datasheetPlan('new')
+    const create = plan.effects.find(({ kind }) => kind === 'create_part')!
+    const { company, mpn } = plan.parts[0]!.spec.manufacturer!
+    assert(!('draft_id' in company))
+    const add = manufacturerPartAddition({ company: { pk: company.pk }, mpn })
+    const manufacturerPart = { operationKey: existingPartChangeKey(add) }
+    const later = twoLotPlan([add], {
+      manufacturerDatasheets: placed('added').map((sheet) => ({ ...sheet, manufacturerPart })),
+      evidence: [BOOK, PAGES],
+    })
+    const between = { plan, states: [confirmed(create, EXISTING_PART)] }
+    const adding = later.plan.effects.find(({ kind }) => kind === 'add_manufacturer_part')!
+
+    const isSame = (rounds: Parameters<typeof madeBy>[0]) => {
+      const made = madeBy(rounds, new Map())
+      const [first, last] = [plan, later.plan].map((from) =>
+        write({ plan: from, states: [], made }, 'manufacturer_datasheet'),
+      )
+      return sameChange(first!, last!)
+    }
+
+    assert.isFalse(isSame([]))
+    assert.isTrue(isSame([between]))
+    // Rounds are read lot by lot, so a later one can come first.
+    const last = { plan: later.plan, states: [confirmed(adding, HELD_MAKER_PART)] }
+    assert.isTrue(isSame([last, between]))
+  })
+
+  test('a new Part’s value for a template made since is the same value', () => {
+    const { plan } = cataloguePlan()
+    const later = structuredClone(plan)
+    const { draftId } = DRAFTS.grade
+    const index = later.parts[0]!.spec.parameters.findIndex(
+      ({ template }) => 'draft_id' in template && template.draft_id === draftId,
+    )
+    later.parts[0]!.spec.parameters[index]!.template = { pk: '900' } as never
+    const subject = later.parts[0]!.subjectId
+    const value = (from: EffectsPlan, template: string, made: Planned['made']) =>
+      plannedWrite(
+        { plan: from, states: [], made },
+        { kind: 'parameter', operationKey: logicalEffectKey(subject, 'parameter', template) },
+      )!
+    const made = new Map([[draftId, '900']])
+    assert.isTrue(sameChange(value(plan, draftId, made), value(later, '900', made)))
+    assert.isFalse(sameChange(value(plan, draftId, new Map()), value(later, '900', made)))
+    const other = value(plan, DRAFTS.resistance.draftId, made)
+    assert.isFalse(sameChange(value(plan, draftId, made), other))
   })
 
   for (const [kind, [step, ...others]] of Object.entries(PLANS)) {

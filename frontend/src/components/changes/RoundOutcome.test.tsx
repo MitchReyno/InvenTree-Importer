@@ -588,7 +588,9 @@ test('a step of an excluded lot leads to that lot, where it is included again', 
   })
   show(run, { batch: { ...batch, lots: [{ ...lot!, excluded }] } })
   const row = screen.getByText('Packet A · 10').parentElement!
-  expect(row).toHaveTextContent(/Its lot is excluded, so it isn’t sent unless you include/)
+  expect(row).toHaveTextContent(
+    /The only lot that could still send it is excluded, so it isn’t sent unless you include/,
+  )
   expect(within(row).getByRole('link', { name: `See in Lots: ${lot!.label}` })).toHaveAttribute(
     'href',
     batchHref(batch.id, { tab: 'review', view: 'lots', lotId: LOT }),

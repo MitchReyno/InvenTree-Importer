@@ -14,6 +14,7 @@ import {
   type ClaimChain,
   type ClaimsReader,
 } from '#/execution/claims.service.ts'
+import { planDrafts } from '#/execution/effects/catalogue-plan.ts'
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
 import { type EffectKind, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
@@ -407,12 +408,17 @@ function writesByRound(made: MadeDrafts) {
   }
 }
 
-/** The records that the drafts of this round and of its lots' choices became, in any round. */
-async function madeDrafts(claims: ClaimsReader, { plan }: OwnRound, { companies }: Choices) {
+/** The records that the drafts of these rounds and of the lots' choices became, in any round. */
+async function madeDrafts(
+  claims: ClaimsReader,
+  { plan }: OwnRound,
+  { choices: { companies }, rounds }: LotsNow,
+) {
   const chosen = [...companies.values()].flatMap((choice) =>
     choice && 'draft_id' in choice.company ? [choice.company.draft_id] : [],
   )
-  const planned = [...(plan.catalogue ?? []), ...(plan.companies ?? [])].map((item) => item.draftId)
+  const plans = [plan, ...rounds.map((round) => round.plan)]
+  const planned = plans.flatMap(planDrafts).map((item) => item.draftId)
   const chains = await claims.records(plan, [...new Set([...chosen, ...planned])])
   return new Map(
     [...chains].flatMap(([draft, { live }]) =>
@@ -451,38 +457,31 @@ const ofOneLot = (kind: string) =>
   kind === 'create_stock' || kind === 'create_order_line' || isStockStepKind(kind)
 
 /**
- * Whether a lot that wants a step is free to take it into another round: one of the round's own, or
- * one made of those since that chose the same for itself.
+ * The lots that could take a step into another round, those left out included: the round's own, or
+ * one made of those since that chose the same for itself. While nothing says who asked for it, any
+ * of its lots can take it along.
  */
-function canGoAgain(
+function lotsToSend(
   run: OwnRound,
   state: SupportedState,
   lots: LotsNow,
   wanting: Wanting[] | null,
 ) {
-  const { plan } = run
-  // While nothing says who asked for it, any of its lots can take it along.
+  const own = new Set(run.plan.operations.map(({ operationKey }) => operationKey))
+
   const askers =
-    wanting?.map(({ lotId }) => lotId) ?? everyLotOf(run, neededKey(plan, state), lots.successors)
+    wanting ??
+    everyLotOf(run, neededKey(run.plan, state), lots.successors).map((lotId) => ({
+      lotId,
+      standing: 'unsaid' as const,
+    }))
 
-  const isFree = (lotId: string) => !lots.successors.has(lotId) && !lots.chainOf(lotId)?.live
+  const canSend = ({ lotId, standing }: Pick<Wanting, 'lotId' | 'standing'>) =>
+    !lots.successors.has(lotId) &&
+    !lots.chainOf(lotId)?.live &&
+    (own.has(lotId) || (standing === 'wants' && !ofOneLot(state.kind)))
 
-  return (
-    plan.operations.some(
-      ({ operationKey }) => askers.includes(operationKey) && isFree(operationKey),
-    ) ||
-    (!ofOneLot(state.kind) &&
-      Boolean(wanting?.some(({ lotId, standing }) => standing === 'wants' && isFree(lotId))))
-  )
-}
-
-/**
- * The lots to name for a step: those that want it or, once one can take it into another round, only
- * the ones that could. A lot that only inherits it can't until it chooses it for itself.
- */
-function lotsToName(wanting: Wanting[] | null, canGo: boolean) {
-  const named = (wanting ?? []).filter(({ standing }) => !canGo || standing === 'wants')
-  return [...new Set(named.map(({ lotId }) => lotId))]
+  return askers.filter(canSend).map(({ lotId }) => lotId)
 }
 
 /** Nothing says when a file was chosen, so a round without it may not have been asked for it. */
@@ -531,7 +530,7 @@ export async function preparedAgain(
   }
   const claims = claimsReader(client)
   const lots = await readLotsNow(client, claims, run, steps)
-  const drafts = await madeDrafts(claims, run, lots.choices)
+  const drafts = await madeDrafts(claims, run, lots)
   const made = madeBy([run, ...lots.rounds], drafts)
   const planned = { ...run, made }
   const writesOf = writesByRound(made)
@@ -540,13 +539,13 @@ export async function preparedAgain(
     state: SupportedState
     wanting: Wanting[] | null
     later: string[]
-    isFree: boolean
+    sendable: string[]
   }[] = []
   for (const state of steps) {
     const key = neededKey(plan, state)
     const wanting = wantedBy(planned, key, lots.choices, lots.successors)
     if (isAnswered(state)) {
-      found.push({ state, wanting, later: [], isFree: false })
+      found.push({ state, wanting, later: [], sendable: [] })
       continue
     }
     const own = await ownClaims(claims, plan, state)
@@ -555,10 +554,10 @@ export async function preparedAgain(
       state,
       wanting,
       later: laterRuns(planned, state, own ? [own, ...ofLots] : ofLots, writesOf),
-      isFree:
-        !own?.live &&
-        !besideMadePages(plan, states, state) &&
-        canGoAgain(run, state, lots, wanting),
+      sendable:
+        own?.live || besideMadePages(plan, states, state)
+          ? []
+          : lotsToSend(run, state, lots, wanting),
     })
   }
 
@@ -579,8 +578,11 @@ export async function preparedAgain(
   }
 
   return new Map(
-    found.map(({ state, later, isFree, wanting }): [string, Again] => {
-      const wanted = { wanted_by: lotsToName(wanting, isFree) }
+    found.map(({ state, later, sendable, wanting }): [string, Again] => {
+      // While nobody is known to want it, no lot is named, though one could take it along.
+      const named =
+        wanting && sendable.length ? sendable : (wanting ?? []).map((item) => item.lotId)
+      const wanted = { wanted_by: [...new Set(named)] }
       const last = later
         .flatMap((id) => rounds.get(id) ?? [])
         .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)
@@ -606,7 +608,7 @@ export async function preparedAgain(
         state.operationKey,
         {
           ...wanted,
-          ...(isFree ? { may_prepare_again: true } : {}),
+          ...(sendable.length ? { may_prepare_again: true } : {}),
           ...(isOver ? { needs_nobody: true } : {}),
         },
       ]

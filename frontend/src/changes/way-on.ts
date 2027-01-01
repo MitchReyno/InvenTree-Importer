@@ -204,26 +204,18 @@ export function wayOnNow(
   if (!effect.may_prepare_again) {
     return way
   }
-  const lots = lotsOf(effect, batch)
   if (!open.length || open.some((lot) => !lot.excluded)) {
     return way
   }
   const [{ id, label }] = open
-  return { text: leftOutText(lots.length, open.length), place: 'Lots', lot: { id, label } }
+  return { text: leftOutText(open.length), place: 'Lots', lot: { id, label } }
 }
 
-/** What a step says when each lot that could still send it is excluded: `open` of its `all` lots. */
-function leftOutText(all: number, open: number) {
-  if (all === 1) {
-    return PROMISES.lot_included('Its lot is excluded', 'the lot again')
-  }
-  if (all === open) {
-    return PROMISES.lot_included('Every lot it was for is excluded', 'one again')
-  }
-  return open === 1
+/** What a step says when each lot that could still send it is excluded, however many there are. */
+const leftOutText = (lots: number) =>
+  lots === 1
     ? PROMISES.lot_included('The only lot that could still send it is excluded', 'that lot again')
     : PROMISES.lot_included('Every lot that could still send it is excluded', 'one again')
-}
 
 /** The browser's reading of `neverMade` (`intake-server/src/execution/effects/state-rules.ts`). */
 const neverMade = (effect: Effect) =>

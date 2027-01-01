@@ -612,6 +612,24 @@ describe('when a round stops asking for somebody', () => {
     assert.deepEqual(await exclude(batch.a), [true, null])
   })
 
+  test('a change two lots chose names only the one still to be added', async (t) => {
+    const batch = await releasedBatch(t)
+    const { a, b, accepted, price, valueChange } = batch
+    const page = pages(batch.fixture, batch.batchId, a)
+    for (const lot of [a, b]) {
+      await accepted(valueChange(tolerance, '1%', { lot_id: lot }))
+    }
+    await price(TAKEN_PRICE)
+    await price(REFUSED_PRICE, b)
+    const runId = await batch.approved(await batch.prepared([a, b]))
+    await batch.setValue(tolerance, '2%')
+    await batch.apply(runId)
+    await finishRound(batch.fixture.db.pool, batch, runId)
+    const change = (await page.effects(runId)).find(({ kind }) => kind === 'parameter_change')!
+    assert.isTrue(change.may_prepare_again)
+    assert.deepEqual(change.wanted_by, [b])
+  })
+
   test('what a split lot wanted is wanted by what it went into, until a round has those', async (t) => {
     const { a, change, asks, ...batch } = await stoppedChange(t, REFUSED_PRICE)
     await splitLot(batch, a)

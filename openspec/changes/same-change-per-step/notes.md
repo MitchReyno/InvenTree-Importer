@@ -96,6 +96,15 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Shared rule:** the second is round 9's again, a record has the number a round gave it. So every kind of record a step is compared by was listed from the code: Parts, companies and manufacturer parts, made or added. The rest are compared by draft or lot. **Found and fixed:** a new Part that another lot's round made wasn't recognised either.
   - **Pass over the fixes:** searched `git grep -nE "wanted_by|lotsOf\(|openLots\(|madeBy\(|makerRef\(|isPlaceholderSku\("`. Added reads the lots only through `lotsOf` and `openLots`. A record kept as found can't go again, so it still names them all. **Tried:** the half that chose it excluded and included again, neither half having chosen, a manufacturer part renumbered between rounds, which still asks, and a datasheet sent after another lot's round made the Part. Putting back each of the four defects failed its test.
 
+- **2027-01-02T04:41+11:00, round 11 (`8e8cbaed3`, same reviewer), two blocking and two not, all fixed:**
+  - Introduced: a manufacturer part added once its Part was made had another name than the one the new Part was to have, so its datasheet was still asked for.
+  - Introduced: with `may_prepare_again`, `wanted_by` still listed a lot a round had, which the contract said it didn't.
+  - Pre-existing, not blocking: a new Part's value for a template made since was matched by key, so it didn't match.
+  - Introduced, not blocking, orders are off: the design gave a placeholder to every lot on the order, not every lot of its Part.
+  - **Rounds 9 to 11 each found a record losing its identity.** So one function now names a manufacturer part however a plan makes it, and templates resolve like companies. Drafts named by the later rounds' plans are looked up too, not only this round's. For the second, one list of lots now decides both facts.
+  - **Changed words:** Added says "The only lot that could still send it is excluded" where it said "Its lot is excluded". The old words were false when another lot had been added or only inherits the want.
+  - **Pass over the fixes:** searched `git grep -nE "catalogueRef\(|plannedMakers\(|makerName\(|lotsToSend\(|lot_included"`, and read each record a case of `plannedWrite` names. **Tried:** a manufacturer part added in a later round than its Part, rounds read in either order, a template unmade and made, and two lots that chose one change of which a round has one. Putting back three of the defects failed its test. A fourth try, naming manufacturer parts before every round's Parts were known, failed nothing and can't matter, so that pass was removed.
+
 ## Remaining limits
 
 - Introduced in part: #1842, a file chosen after its lot was added.

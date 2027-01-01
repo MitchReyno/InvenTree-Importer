@@ -3,6 +3,7 @@ import { canonical } from '@invimport/contracts/json'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import {
   draftCreateKey,
+  plannedReference,
   type CatalogueRef,
   type CatalogueTarget,
 } from '#/execution/effects/catalogue-plan.ts'
@@ -74,7 +75,7 @@ export type StepKind = EffectKind | 'create_stock'
 
 /**
  * The records that drafts, new Parts and manufacturer parts became in any round, by draft, by the
- * batch's Part and by `makerName` or `newMakerName`. A later plan names these only by their number.
+ * batch's Part and by `makerName`. A later plan names these only by their number.
  */
 export type MadeDrafts = ReadonlyMap<string, string>
 
@@ -124,8 +125,8 @@ function partRef({ plan, states, made }: Planned, pk: string | null, subject: st
   }
 }
 
-/** A company the plan names, new or not, by the record its draft became in any round. */
-function companyRef({ plan, states, made }: Planned, company: CatalogueRef): RecordRef {
+/** A company or template the plan names, new or not, by the record its draft became in any round. */
+function catalogueRef({ plan, states, made }: Planned, company: CatalogueRef): RecordRef {
   if ('pk' in company) {
     return { pk: company.pk, draft: null }
   }
@@ -135,26 +136,46 @@ function companyRef({ plan, states, made }: Planned, company: CatalogueRef): Rec
   return { pk: pk ?? made.get(company.draftId) ?? null, draft: company.draftId }
 }
 
-function companyName(planned: Planned, company: CatalogueRef) {
-  const { pk, draft } = companyRef(planned, company)
-  return pk === null ? { draft } : { pk }
+const nameOf = ({ pk, draft }: RecordRef) => (pk === null ? { draft } : { pk })
+
+/** A manufacturer part a plan makes: on which Part, of which company and with what number. */
+interface PlannedMaker {
+  operationKey: string
+  part: RecordRef
+  company: CatalogueRef
+  mpn: string
 }
 
-type MakerAddition = Extract<CompanyPartAddition, { kind: 'add_manufacturer_part' }>
-
-/** What an added manufacturer part is called until InvenTree numbers it. */
-const makerName = (planned: Planned, { part, company, mpn }: MakerAddition) =>
-  canonical([part, companyName(planned, company), mpn])
-
-/** The same for the manufacturer part a new Part is made with, or null when it has none. */
-function newMakerName(planned: Planned, { subjectId, spec }: EffectsPlan['parts'][number]) {
-  if (!spec.manufacturer) {
-    return null
-  }
-  const { company, mpn } = spec.manufacturer
-  const ref = 'draft_id' in company ? { draftId: company.draft_id } : { pk: company.pk }
-  return canonical([subjectId, companyName(planned, ref), mpn])
+/** Every manufacturer part a plan makes, with a new Part or on one InvenTree has. */
+function plannedMakers(planned: Planned): PlannedMaker[] {
+  const { parts, existingPartChanges = [] } = planned.plan
+  const withParts = parts.flatMap(({ subjectId, spec }) => {
+    const company = plannedReference(spec.manufacturer?.company ?? null)
+    return company
+      ? {
+          operationKey: logicalEffectKey(subjectId, 'manufacturer'),
+          part: partRef(planned, null, subjectId),
+          company,
+          mpn: spec.manufacturer!.mpn,
+        }
+      : []
+  })
+  const added = existingPartChanges.flatMap((change) =>
+    change.kind === 'add_manufacturer_part'
+      ? {
+          operationKey: existingPartChangeKey(change),
+          part: partRef(planned, change.part, change.partSubjectId),
+          company: change.company,
+          mpn: change.mpn,
+        }
+      : [],
+  )
+  return [...withParts, ...added]
 }
+
+/** What a manufacturer part is called until InvenTree numbers it, whichever way a plan makes it. */
+const makerName = (planned: Planned, { part, company, mpn }: PlannedMaker) =>
+  canonical([nameOf(part), nameOf(catalogueRef(planned, company)), mpn])
 
 /** The records made by these rounds, added to what drafts became. */
 export function madeBy(
@@ -163,23 +184,18 @@ export function madeBy(
 ): MadeDrafts {
   const made = new Map(drafts)
   for (const { plan, states } of rounds) {
-    const planned = { plan, states, made: drafts }
-    for (const part of plan.parts) {
-      const { subjectId, prior } = part
+    for (const { subjectId, prior } of plan.parts) {
       const pk = prior?.pk ?? madePk(states, logicalEffectKey(subjectId, 'create_part'))
       if (pk) {
         made.set(subjectId, pk)
       }
-      const maker = newMakerName(planned, part)
-      const makerPk = madePk(states, logicalEffectKey(subjectId, 'manufacturer'))
-      if (maker && makerPk) {
-        made.set(maker, makerPk)
-      }
     }
-    for (const change of plan.existingPartChanges ?? []) {
-      const pk = madePk(states, existingPartChangeKey(change))
-      if (pk && change.kind === 'add_manufacturer_part') {
-        made.set(makerName(planned, change), pk)
+    // A round that makes a manufacturer part knows its Part's number, its own or an earlier round's.
+    const planned = { plan, states, made }
+    for (const maker of plannedMakers(planned)) {
+      const pk = madePk(states, maker.operationKey)
+      if (pk) {
+        made.set(makerName(planned, maker), pk)
       }
     }
   }
@@ -191,21 +207,10 @@ function makerRef(planned: Planned, target: CatalogueTarget): RecordRef {
   if ('pk' in target) {
     return { pk: target.pk, draft: null }
   }
-  const { plan, states, made } = planned
-  const { operationKey } = target
-  const pk = madePk(states, operationKey)
-  const added = plan.existingPartChanges?.find(
-    (change) => existingPartChangeKey(change) === operationKey,
-  )
-  if (added?.kind === 'add_manufacturer_part') {
-    const draft = makerName(planned, added)
-    return { pk: pk ?? made.get(draft) ?? null, draft }
-  }
-  const part = plan.parts.find(
-    ({ subjectId }) => logicalEffectKey(subjectId, 'manufacturer') === operationKey,
-  )
-  const draft = part ? newMakerName(planned, part) : null
-  return { pk: pk ?? (draft && made.get(draft)) ?? null, draft }
+  const pk = madePk(planned.states, target.operationKey)
+  const maker = plannedMakers(planned).find((item) => item.operationKey === target.operationKey)
+  const draft = maker ? makerName(planned, maker) : null
+  return { pk: pk ?? (draft && planned.made.get(draft)) ?? null, draft }
 }
 
 /** The lots that chose a company part: its role, company and number. */
@@ -215,7 +220,7 @@ function companyWant(planned: Planned, change: CompanyPartAddition): OneWant {
     by: 'company',
     part: change.part,
     role: isMaker ? 'manufacturer' : 'supplier',
-    company: companyRef(planned, isMaker ? change.company : supplierRef(change)),
+    company: catalogueRef(planned, isMaker ? change.company : supplierRef(change)),
     number: isMaker ? change.mpn : change.sku,
   }
 }
@@ -269,11 +274,11 @@ export function plannedWrite(
         return parameterWrite(part, change)
       }
       if (change.kind === 'add_manufacturer_part') {
-        const company = companyRef(planned, change.company)
+        const company = catalogueRef(planned, change.company)
         const want = companyWant(planned, change)
         return { place: 'manufacturer_part', on: [part, company], value: change.mpn, want }
       }
-      const supplier = companyRef(planned, supplierRef(change))
+      const supplier = catalogueRef(planned, supplierRef(change))
       const maker = change.manufacturerPart && makerRef(planned, change.manufacturerPart)
       return {
         place: 'supplier_part',
@@ -282,6 +287,19 @@ export function plannedWrite(
         // The app makes up a placeholder for an order's lots, so no lot confirms one.
         want: isPlaceholderSku(change.sku) ? LOTS : companyWant(planned, change),
       }
+    }
+    case 'parameter': {
+      for (const { subjectId, spec } of plan.parts) {
+        for (const { template } of spec.parameters) {
+          const reference = plannedReference(template)!
+          const named = 'pk' in reference ? reference.pk : reference.draftId
+          if (logicalEffectKey(subjectId, 'parameter', named) === operationKey) {
+            const on = [partRef(planned, null, subjectId), catalogueRef(planned, reference)]
+            return { place: 'new_part_parameter', on, value: '', want: LOTS }
+          }
+        }
+      }
+      return null
     }
     case 'parameter_fill': {
       const fill = plan.gapsFills.find((item) => gapsFillKey(item) === operationKey)
@@ -380,7 +398,6 @@ export function plannedWrite(
     case 'stock_tags':
     case 'stock_note':
     case 'create_part':
-    case 'parameter':
     case 'manufacturer':
     case 'supplier':
     case 'create_location':

@@ -261,10 +261,10 @@ describe('the way on for the batch as it is now', () => {
   it('is to prepare again only while a lot it is for can be', () => {
     const open = 'Correct it in Records, then prepare again.'
     expect(now([A], [B])).toBe(open)
-    expect(now([A], [A])).toMatch(/^Its lot is excluded/)
+    expect(now([A], [A])).toMatch(/^The only lot that could still send it is excluded/)
     expect(now([A, B], [A])).toBe(open)
     // A lot of the Part that doesn't want it doesn't count.
-    expect(now([A, B], [A, B])).toMatch(/^Every lot it was for is excluded/)
+    expect(now([A, B], [A, B])).toMatch(/^Every lot that could still send it is excluded/)
     // While the server can't say who wants it, no lot is named.
     expect(wayFrom([], [A])).toMatchObject({ text: open })
     expect(wayFrom([], [A])).not.toHaveProperty('lot')
