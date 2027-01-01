@@ -1,6 +1,6 @@
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { without } from '#test/fixtures/mock-inventree/shared.ts'
 import { LINE, ORDER, ORDER_NOTE, ORDER_TAG, RECEIVED } from '#test/support/order-bodies.ts'
 import type { OrderRead } from './order-requests.ts'
 import { inventoryTransport, type TargetProfile } from './transport.ts'

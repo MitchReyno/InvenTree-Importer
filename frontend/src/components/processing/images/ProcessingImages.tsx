@@ -102,7 +102,7 @@ export function ProcessingImages({
           </div>
         }
       >
-        {query.data?.evidence.length === 0 && !unavailable && (
+        {query.data?.evidence.length === 0 && fresh.standing === 'current' && (
           <Paragraph>No retained images or documents yet.</Paragraph>
         )}
         <Gallery>

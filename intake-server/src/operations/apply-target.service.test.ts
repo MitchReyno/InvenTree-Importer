@@ -49,7 +49,7 @@ function deployments(
 
 describe('apply-target.service', () => {
   test('a designated deployment names its label and writer, local or external', async () => {
-    const view = { label: 'Workshop', writer: 'writer', stockDetails: true, purchaseOrders: false }
+    const view = { label: 'Workshop', writer: 'writer', stockDetails: true, purchaseOrders: true }
 
     assert.deepEqual(
       await applyTarget(deployments({ kind: 'local', target: TARGET }).pool, DEPLOYMENT, TARGET),
@@ -67,11 +67,11 @@ describe('apply-target.service', () => {
       label: null,
       writer: null,
       stockDetails: true,
-      purchaseOrders: false,
+      purchaseOrders: true,
     })
   })
 
-  test('a deployment of either capability adds stock with its details', async () => {
+  test('a deployment of either capability adds stock with its details, and purchase orders', async () => {
     const cases = [
       { kind: 'external' as const, target: TARGET, capability: 'inventree-effects/2' },
       { target: TARGET, capability: 'owned-fake-effects/5' },
@@ -79,6 +79,7 @@ describe('apply-target.service', () => {
     for (const row of cases) {
       const view = await applyTarget(deployments(row).pool, DEPLOYMENT, TARGET)
       assert.strictEqual(view.stockDetails, true, row.capability)
+      assert.strictEqual(view.purchaseOrders, true, row.capability)
     }
   })
 

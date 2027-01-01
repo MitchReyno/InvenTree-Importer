@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { schemas, validate } from '@invimport/contracts'
 import { AppRefusal, type AppApi } from '#/dev/qualification/app-api.ts'
 import { sha256 } from '#/digest.ts'
+import { storedZip } from '#/execution/record-files/stored-zip.ts'
+import { heldOrder, orderPreparation, orderSteps } from './qualification-orders.ts'
 import type { QualificationInventree } from './qualification-inventree.ts'
 
 type Fields = Record<string, any>
@@ -12,7 +14,11 @@ interface Batch {
   revision: number
   mediaRevision: number
   parts: { id: string }[]
-  lots: { id: string; label: string }[]
+  lots: { id: string; label: string; quantity?: string }[]
+  /** The settings that ask for a purchase order, once saved. */
+  ordered?: Fields
+  /** What the last preparation was of. */
+  scope: Fields
   /** The changes that say what the round writes. */
   part?: Fields
   drafts: Fields[]
@@ -29,6 +35,14 @@ interface StoredFile {
   bytes: Buffer
 }
 
+interface Kept {
+  batch: Batch
+  run: Fields
+  waits: Fields[]
+  /** Sends a step of an order's round that is still to be sent. */
+  send?: (key: string) => void
+}
+
 export interface AppOptions {
   /** What preparation answers before the lots are ready, first to last. */
   blocked?: string[][]
@@ -40,6 +54,8 @@ export interface AppOptions {
   duplicate?: boolean
   /** Sends each photo as it was uploaded, not the crop of it that was confirmed. */
   uncropped?: boolean
+  /** A fault of the zip on an order: another for each round, or one without the batch’s photos. */
+  archive?: 'again' | 'empty'
   /** Requests naming a revision that find another edit landed since it was read, by path. */
   races?: { on: RegExp; times: number }
 }
@@ -51,7 +67,9 @@ const BODIES: [RegExp, keyof typeof schemas][] = [
   [/\/edits$/, 'CaptureEdit'],
   [/\/observations$/, 'CaptureObserve'],
   [/\/media\/commands$/, 'MediaEdit'],
-  [/\/(reviews|preparations)$/, 'ManualScope'],
+  [/\/reviews$/, 'ManualScope'],
+  [/\/preparations$/, 'ManualPrepareScope'],
+  [/\/recover$/, 'ManualRecoveryCommand'],
   [/\/approvals$/, 'Approval'],
   [/^\/runs\/[^/]+\/(start|attach-record-files)$/, 'ManualRunCommand'],
 ]
@@ -62,10 +80,11 @@ const BODIES: [RegExp, keyof typeof schemas][] = [
  */
 export function qualificationApp(server: QualificationInventree, options: AppOptions = {}) {
   const batches = new Map<string, Batch>()
-  const runs = new Map<string, { batch: Batch; run: Fields; waits: Fields[] }>()
+  const runs = new Map<string, Kept>()
   const requests: { path: string; body: unknown }[] = []
   const blocked = [...(options.blocked ?? [])]
   let killed = false
+  let losesNote = false
   let races = options.races?.times ?? 0
 
   /** Refuses a revision that isn't the one held now: `lockedCapture`, `lockMediaBatch`. */
@@ -119,11 +138,14 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       versions: [
         {
           id: file.id,
+          kind: 'original',
           digest: file.digest,
           state: 'ready',
           pages: [{ page: 1, width: 640, height: 480 }],
         },
-        ...batch.crops.filter(({ of }) => of === file).map(({ id, digest }) => ({ id, digest })),
+        ...batch.crops
+          .filter(({ of }) => of === file)
+          .map(({ id, digest }) => ({ id, kind: 'derived', digest })),
       ],
     })),
     derivations: batch.crops.map(({ id, of }) => ({
@@ -139,6 +161,10 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       batch.parts.push({ id: randomUUID() })
     } else if (change.kind === 'add_lot') {
       batch.lots.push({ id: randomUUID(), label: change.label })
+    } else if (change.kind === 'lot' && change.quantity) {
+      batch.lots.find(({ id }) => id === change.id)!.quantity = change.quantity.value
+    } else if (change.kind === 'batch_settings' && change.intent.purchase_order?.enabled) {
+      batch.ordered = change
     } else if (change.kind === 'catalogue_draft') {
       batch.drafts = change.drafts
     } else if (change.kind === 'part') {
@@ -195,7 +221,8 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
         manufacturer: maker,
         MPN: spec.manufacturer.mpn,
       })
-      make('supplier', 'company/part', { part, SKU: spec.supplier.sku })
+      const { company, sku } = spec.supplier
+      make('supplier', 'company/part', { part, supplier: Number(company.pk), SKU: sku })
       attach('part_attachment', 'part', part, 'datasheet.pdf', pdf!.bytes)
       attach('manufacturer_datasheet', 'manufacturerpart', makerPart, 'datasheet.pdf', pdf!.bytes)
     }
@@ -228,6 +255,8 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       if (spec) {
         did('stock_tags', stock)
         make('stock_note', 'note', {
+          model_type: 'stockitem',
+          model_id: stock,
           title: 'Import notes',
           content: '<p>Bent lead &lt; 5 mm &amp; marked</p>',
         })
@@ -244,13 +273,17 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     add_supplier_part: 'supplierpart',
     create_stock: 'stockitem',
     create_manufacturer: 'company',
+    create_order: 'purchaseorder',
   }
 
   const owed = (batch: Batch, effects: Fields[]) => [
     ...(batch.existing.length ? [{ model: 'part', pk: batch.part!.value.pk as string }] : []),
     ...effects.flatMap(({ kind, remote_pks: [pk] }) =>
-      FILED[kind] ? [{ model: FILED[kind], pk: pk as string }] : [],
+      FILED[kind] && pk ? [{ model: FILED[kind], pk: pk as string }] : [],
     ),
+    ...(batch.ordered && !effects.some(({ kind }) => kind === 'create_order')
+      ? [{ model: 'purchaseorder', pk: String(heldOrder(server, batch.ordered)!.pk) }]
+      : []),
   ]
 
   const sendFiles = ({ batch, run }: { batch: Batch; run: Fields }, upTo = Infinity) => {
@@ -261,14 +294,121 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     for (const { model, pk } of files.slice(attached, until)) {
       server.attach(model, pk, name, Buffer.from('{}'))
     }
-    run.record_files = { state: 'ended', ended: 'done', total: files.length, attached: until }
+    Object.assign(run.record_files, {
+      state: 'ended',
+      ended: 'done',
+      total: files.length,
+      attached: until,
+    })
+  }
+
+  /** Writes a round of the batch's order, stopping where a reply is lost. */
+  const startOrder = (kept: Kept, settings: Fields) => {
+    const { batch, run } = kept
+    const { selected_lot_ids: selected, finishes_order: finishes = false } = batch.scope
+    const steps = orderSteps(server, {
+      settings,
+      part: batch.part!.value.pk,
+      finishes,
+      lots: batch.lots.flatMap(({ id, quantity }, index) => {
+        const photo = (stock: unknown) => {
+          const { bytes } = batch.chosen.stockImages[index]!
+          return server.attach('stockitem', String(stock), 'photo.png', bytes).pk
+        }
+        return selected.includes(id) ? [{ id, quantity: Number(quantity), photo }] : []
+      }),
+    })
+    const effects = steps.map(({ kind, operation_key }): Fields => ({
+      kind,
+      operation_key,
+      certainty: 'none',
+      remote_pks: [],
+      recovery_action: 'resume_effect',
+    }))
+    const makes = steps.some(({ kind }) => kind === 'create_order')
+    kept.send = (key) => {
+      const pk = String(steps.find(({ operation_key }) => operation_key === key)!.send())
+      const effect = effects.find(({ operation_key }) => operation_key === key)!
+      const lost = losesNote && effect.kind === 'order_note'
+      Object.assign(effect, {
+        certainty: lost ? 'unknown' : 'confirmed',
+        remote_pks: lost ? [] : [pk],
+        recovery_action: lost ? 'verify_effect' : null,
+      })
+    }
+    run.supported_effects = effects
+    for (const { operation_key: key } of effects) {
+      kept.send(key)
+      if (effects.some(({ certainty }) => certainty === 'unknown')) {
+        break
+      }
+    }
+    const { pk } = heldOrder(server, settings)!
+    run.round_order = { pk: String(pk) }
+    // A round whose zip another round attached sends none (`record-files-read.service.ts`).
+    if (makes || options.archive === 'again') {
+      const photos = options.archive === 'empty' ? [] : batch.media
+      const zip = storedZip(photos.map(({ id, bytes }) => ({ name: id, bytes })))
+      server.attach('purchaseorder', String(pk), 'import-archive.zip', zip)
+    }
+    run.record_files = {
+      attached: 0,
+      round_archive: { result: makes ? 'attached' : 'held_already' },
+    }
+    settleOrder(kept)
+  }
+
+  const settleOrder = (kept: Kept) => {
+    const states = kept.run.supported_effects.map(({ certainty }: Fields) => certainty)
+    if (states.includes('unknown')) {
+      kept.run.state = 'recovery_required'
+      kept.run.record_files.state = 'waiting'
+      // The runner ends a request unsent, which is a new revision (`record-files-pass.service.ts`, `endUnsent`).
+      kept.waits.push({ revision: kept.run.revision }, { revision: kept.run.revision })
+      kept.run.revision = String(Number(kept.run.revision) + 1)
+      return
+    }
+    kept.run.state = states.includes('none') ? 'settled_incomplete' : 'settled_complete'
+    sendFilesLater(kept)
+  }
+
+  /**
+   * Files go out after each settled dispatch, and their end is a new revision
+   * (`record-files-pass.service.ts`, `finishRound`). They outlast the next two reads.
+   */
+  const sendFilesLater = (kept: Kept) => {
+    const { revision, record_files: files } = kept.run
+    const sending = { revision, record_files: { ...files, state: 'sending', ended: null } }
+    kept.waits.push(sending, sending)
+    sendFiles(kept)
+    kept.run.revision = String(Number(revision) + 1)
+  }
+
+  const recover = (
+    kept: Kept,
+    { effect_key: named, effect_keys: resumed = [], answer }: Fields,
+  ) => {
+    for (const effect of kept.run.supported_effects) {
+      if (effect.operation_key === named) {
+        const remote_pks = [answer.remote_pk]
+        Object.assign(effect, { certainty: 'confirmed', remote_pks, recovery_action: null })
+      } else if (resumed.includes(effect.operation_key)) {
+        kept.send!(effect.operation_key)
+      }
+    }
+    settleOrder(kept)
   }
 
   const start = (id: string) => {
     const kept = runs.get(id)!
     const { batch, run } = kept
-    run.supported_effects = apply(batch)
     run.record_files = { attached: 0 }
+    if (batch.ordered) {
+      run.dispatch_state = 'finished'
+      startOrder(kept, batch.ordered)
+      return
+    }
+    run.supported_effects = apply(batch)
     Object.assign(run, { state: 'settled_complete', dispatch_state: 'finished' })
     if (options.crashAfter === undefined) {
       sendFiles(kept)
@@ -291,6 +431,7 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
         mediaRevision: 1,
         parts: [],
         lots: [],
+        scope: {},
       }
       const chosen = { stockImages: [] }
       batches.set(batch.id, { ...batch, drafts: [], existing: [], media: [], crops: [], chosen })
@@ -304,8 +445,14 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       return { run_id: runId }
     }
     if (kind === 'runs') {
+      // `run-commands.service.ts`.
+      if (runs.get(id)!.run.revision !== body.expected_run_revision) {
+        throw new AppRefusal(path, 412, JSON.stringify({ code: 'revision_conflict' }))
+      }
       if (action === 'start') {
         start(id)
+      } else if (action === 'recover') {
+        recover(runs.get(id)!, body)
       } else {
         const kept = runs.get(id)!
         sendFiles(kept)
@@ -329,10 +476,12 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
         return snapshot(batch)
       case 'preparations': {
         requireRevision(path, batch, body.expected_batch_revision)
-        const codes = blocked.shift()
+        batch.scope = body
+        const order = batch.ordered && orderPreparation(server, batch.ordered, batch.part!.value.pk)
+        const codes = blocked.shift() ?? (order?.blocked ? [order.blocked] : undefined)
         return codes
           ? { status: 'blocked', issues: codes.map((code) => ({ code })) }
-          : { status: 'prepared', preparation: preview(id, body) }
+          : { status: 'prepared', preparation: { ...preview(id, body), order_plan: order?.plan } }
       }
       default:
         return snapshot(batch)
@@ -383,5 +532,9 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       }
     },
     wasKilled: () => killed,
+    /** Loses the reply to an order's note, which the operator must then name before resuming the rest. */
+    loseNotes(on: boolean) {
+      losesNote = on
+    },
   }
 }

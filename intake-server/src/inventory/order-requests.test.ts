@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { without } from '#test/fixtures/mock-inventree/shared.ts'
 import { LINE, ORDER, ORDER_NOTE, ORDER_TAG, RECEIVED } from '#test/support/order-bodies.ts'
 import {
   orderReadPath,

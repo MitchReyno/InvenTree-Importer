@@ -222,6 +222,26 @@ test('seeding fails when the config sync left anything incomplete', async () => 
   assert.deepEqual(outcomes.slice(0, 2), ['parameters --write', 'categories --write'])
 })
 
+test('seeding turns off automatic completion of orders, as the admin', async () => {
+  const patched = []
+  const deps = {
+    run: async () => ({ status: 0, stdout: '{"complete": true}' }),
+    api: fakeApi({
+      'part/category': categories('Integrated Circuits', 'Integrated Circuits/Op-Amps'),
+    }),
+    adminApi: { patch: async (path, body) => patched.push([path, body]) },
+    fixtures,
+  }
+  await seed.seed(
+    { stateDir: '/private/state', repository, env: {} },
+    { admin_password: 'local-admin', tokens: { writer: 'w' } },
+    deps,
+  )
+  assert.deepEqual(patched, [
+    ['/api/settings/global/PURCHASEORDER_AUTO_COMPLETE/', { value: false }],
+  ])
+})
+
 test('fixture parts use categories that the importer config defines', async () => {
   const shipped = JSON.parse(
     await readFile(join(repository, 'tooling/inventree-dev/seed/fixtures.json'), 'utf8'),

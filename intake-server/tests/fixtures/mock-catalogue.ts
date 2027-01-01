@@ -1,13 +1,13 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { unseededCatalogue } from './unseeded-catalogue.ts'
+import { unseededCatalogue } from './mock-inventree/unseeded-catalogue.ts'
 
 /** What the connection probe and the detail reads already name it (`inventory-fake.ts`). */
 const PART = { pk: 29, name: 'Existing Part 29' }
 
 const CATEGORIES = ['81', '82']
 const TEMPLATES = ['201', '202']
-/** The category parameters of `unseeded-catalogue.ts`, and the one its default is. */
+/** The category parameters of `mock-inventree/unseeded-catalogue.ts`, and the one its default is. */
 const LINKS = ['301', '311', '312', '313']
 /** A manufacturer, a supplier and a company that is both. */
 const COMPANIES = ['601', '602', '603']
@@ -45,5 +45,7 @@ export async function seedMockCatalogue(pool: Pool) {
       await seed('fake_company', columns, [pk, name, is_manufacturer, is_supplier])
     }
     await seed('fake_part', ['pk', 'name', 'category'], [PART.pk, PART.name, '81'])
+    // As seeding the local InvenTree leaves it, so an order stays open between rounds.
+    await seed('fake_order_setting', ['key', 'value'], ['PURCHASEORDER_AUTO_COMPLETE', 'false'])
   })
 }

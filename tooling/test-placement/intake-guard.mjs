@@ -5,65 +5,108 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import kinds from './intake-kind.cjs'
 
-// Walk missing components too. A symlink in a parent can lead outside the scratch tree.
-function canonical(value) {
+// A file's name is bytes, not always text. Paths are followed as strings with one character a byte.
+const asBytes = (file) => Buffer.from(file, 'latin1')
+const realPath = (file) => fs.realpathSync.native(file, { encoding: 'buffer' }).toString('latin1')
+
+/** Where an entry of a resolved folder leads, or null when that cannot be told. */
+function followed(entry) {
+  try {
+    return realPath(asBytes(entry))
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      return null
+    }
+    // A link to nothing. Any other entry was created since the line above, and adds only its name.
+    const made = fs.lstatSync(asBytes(entry), { throwIfNoEntry: false })
+    return made?.isSymbolicLink() ? null : entry
+  }
+}
+
+/** A path's parts from the root, `..` included, or null for what is not a path. */
+function partsOf(value) {
   if (value instanceof URL) {
     value = fileURLToPath(value)
   }
-  if (Buffer.isBuffer(value)) {
-    value = value.toString()
-  }
-  if (typeof value !== 'string' || !value) {
+  if (!value || (typeof value !== 'string' && !Buffer.isBuffer(value))) {
     return null
   }
-  // TODO(#1876): this drops `link/..` before any link is followed, so the write can land elsewhere.
-  let current = path.resolve(value)
-  const tail = []
-  while (true) {
-    try {
-      return path.join(fs.realpathSync(current), ...tail)
-    } catch (error) {
-      if (error.code !== 'ENOENT') {
-        return null
-      }
-      // A link to nothing. Any other entry was created since the line above, and adds only its name.
-      if (fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
-        return null
-      }
-      tail.unshift(path.basename(current))
-      const parent = path.dirname(current)
-      if (parent === current) {
-        return null
-      }
-      current = parent
+  const file = Buffer.from(value).toString('latin1')
+  if (path.isAbsolute(file)) {
+    return file.split(path.sep)
+  }
+  // TODO(#1893): refuses a valid relative path whose absolute form is over the system's limit.
+  return (Buffer.from(process.cwd()).toString('latin1') + path.sep + file).split(path.sep)
+}
+
+/**
+ * Where a path's parts lead, missing ones included. Each is followed in turn, as the system does,
+ * because `..` after a link is the folder above the link's target. `path` and the plain
+ * `realpathSync` drop the two together.
+ */
+function follow(parts) {
+  let current = path.sep
+  for (const part of parts) {
+    if (part !== '..') {
+      current = followed(path.join(current, part))
+    } else if (fs.existsSync(asBytes(current)) || inScratch(current)) {
+      current = path.dirname(current)
+    } else {
+      // A recursive `mkdir` makes each missing folder it passes, so this one would be made outside.
+      return null
+    }
+    if (current === null) {
+      return null
     }
   }
+  return current
+}
+
+function canonical(value) {
+  const parts = partsOf(value)
+  return parts && follow(parts)
+}
+
+/**
+ * The entry a path names in its folder, which may itself be a link. A path ending in `/`, `.` or
+ * `..` names the folder a link leads to instead.
+ */
+function entryOf(value) {
+  const parts = partsOf(value)
+  const folder = parts && follow(parts.slice(0, -1))
+  return folder && path.join(folder, parts.at(-1))
+}
+
+function inScratch(file) {
+  return file !== null && file.startsWith(realPath(tmpdir()) + path.sep)
 }
 
 function temporary(value) {
-  const file = canonical(value)
-  return file !== null && file.startsWith(fs.realpathSync(tmpdir()) + path.sep)
+  return inScratch(canonical(value))
+}
+
+/** What a call changes as an entry of its folder, even a link to nothing, or null for other calls. */
+function entryTargets(call, args) {
+  if (/\.rename(Sync)?$/.test(call)) {
+    return args.slice(0, 2)
+  }
+  if (/\.symlink(Sync)?$/.test(call)) {
+    return [args[1]]
+  }
+  return /\.(unlink|rm|rmdir|lchown|lchmod|lutimes)(Sync)?$/.test(call) ? [args[0]] : null
 }
 
 function writeTargets(call, args, receiver) {
-  // These operations affect the directory entry, even for a dangling link.
-  if (/\.(unlink|rm|rmdir|lchown|lchmod|lutimes|symlink)(Sync)?$/.test(call)) {
-    const target = call.includes('symlink') ? args[1] : args[0]
-    if (typeof target === 'string' || Buffer.isBuffer(target)) {
-      const file = path.resolve(String(target))
-      return [path.join(path.dirname(file), '.entry')]
-    }
-    return [target]
-  }
   if (call.startsWith('FileHandle.')) {
     return [receiver]
   }
-  if (/\.(?:copyFile|cp|symlink|backup)(?:Sync)?$/.test(call)) {
+  if (/\.(?:copyFile|backup)(?:Sync)?$/.test(call)) {
     return [args[1]]
   }
-  if (/\.(?:rename|link)(?:Sync)?$/.test(call)) {
+  if (/\.link(?:Sync)?$/.test(call)) {
     return args.slice(0, 2)
   }
+  // TODO(#1889): `mkdtemp` makes a folder beside what its prefix names.
   return [args[0]]
 }
 
@@ -111,6 +154,7 @@ function observeNetwork() {
       const allowed = target.path ? temporary(target.path) : loopback(target.host)
       socket.prependOnceListener('listening', () => {
         const address = socket.address()
+        // TODO(#1890): a relative path is read again here, maybe from another working directory.
         const entry =
           typeof address === 'string'
             ? { path: canonical(address) }
@@ -238,6 +282,14 @@ export function intakePolicy(file) {
       }
       if (capability === 'network') {
         return network(call, args, receiver)
+      }
+      if (/\.cp(Sync)?$/.test(call)) {
+        // It writes below its destination through links no single path shows, so none is judged safe.
+        return false
+      }
+      const entries = entryTargets(call, args)
+      if (entries) {
+        return entries.every((entry) => inScratch(entryOf(entry)))
       }
       return writeTargets(call, args, receiver).every(owned)
     },

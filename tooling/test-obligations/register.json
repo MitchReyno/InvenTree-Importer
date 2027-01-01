@@ -367,10 +367,14 @@
       "specs": ["apply-execution", "changes-commit"],
       "process": true,
       "server": [
+        "e2e/journeys/purchase-order.spec.ts",
         "intake-server/src/review/prepare-selection.service.promised-orders.integration.test.ts",
         "intake-server/src/review/purchase-order-runner.functional.test.ts"
       ],
-      "ui": ["frontend/src/App.purchase-order.feature.test.tsx"]
+      "ui": [
+        "e2e/journeys/purchase-order.spec.ts",
+        "frontend/src/App.purchase-order.feature.test.tsx"
+      ]
     },
     {
       "id": "apply-run",

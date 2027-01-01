@@ -10,16 +10,20 @@ import { confirmImages, crops, seedOriginal } from '#test/support/stage-images.t
 import { selectDatasheet, settle } from '#test/support/stage-preparation.ts'
 import { appApi, type AppApi } from './app-api.ts'
 import { openBatch } from './batch.ts'
-import { inventreeUser, token } from './inventree-user.ts'
+import { inventreeUser, token, type InventreeUser } from './inventree-user.ts'
 import { qualificationReport } from './report.ts'
+import { relay } from './relay.ts'
+import { completesItself, lostReplies, missingNumbers, twoRounds } from './orders.ts'
 import { draftedTemplate, existingPartRound, newPartRound, type RoundTools } from './rounds.ts'
 
 useSystemClock()
 
+const AUTO_COMPLETE = 'PURCHASEORDER_AUTO_COMPLETE'
+
 describe('rounds', () => {
   /** The qualification's rounds against the app and the mock, whose runner works in this process. */
-  async function tools(t: TestHooks): Promise<RoundTools> {
-    const { fixture } = await devMock(t)
+  async function tools(t: TestHooks) {
+    const { fixture, move } = await devMock(t)
     const real = await appApi(fixture.config.origin)
     let templateBatch = 'none yet'
     const app: AppApi = {
@@ -38,11 +42,12 @@ describe('rounds', () => {
         }
         const reply = await real.send<{ id: string; status?: string }>(path, body, method)
         // Nothing works on it between tries here, so waiting would change nothing.
-        assert.notStrictEqual(reply?.status, 'blocked', JSON.stringify(reply))
+        const wanted = JSON.stringify(reply).includes('order_sku_required')
+        assert.isFalse(reply?.status === 'blocked' && !wanted, JSON.stringify(reply))
         if (path === '/batches' && (body as { title: string }).title.endsWith('new template')) {
           templateBatch = reply.id
         }
-        const runId = /^\/runs\/(.+)\/start$/.exec(path)?.[1]
+        const runId = /^\/runs\/(.+)\/(?:start|recover)$/.exec(path)?.[1]
         if (runId) {
           await applyDispatched(fixture, await newestDispatch(fixture, runId))
           await sendFiles(fixture)
@@ -55,7 +60,7 @@ describe('rounds', () => {
         const { pathname, search } = new URL(String(url))
         return fetch(`${fixture.fake.origin}${pathname}${search}`, init)
       })
-    return {
+    const given: RoundTools = {
       app,
       report: qualificationReport(() => undefined),
       users: { writer: user(FAKE_WRITER_TOKEN), reader: user(FAKE_READER_TOKEN) },
@@ -66,6 +71,8 @@ describe('rounds', () => {
         location: '43',
         otherMaker: '601',
         otherSupplier: '603',
+        // The one existingPartRound uses too, so no test runs both.
+        unknownSeller: '603',
       },
       stamp: 'one',
       files: {
@@ -81,7 +88,14 @@ describe('rounds', () => {
         },
       },
     }
+    return { ...given, fixture, move }
   }
+
+  const wrong = ({ report }: RoundTools) =>
+    report
+      .findings()
+      .filter(({ outcome }) => outcome !== 'passed')
+      .map(({ name, text }) => `${name}: ${text}`)
 
   /** Match compares each batch with every other left open, so they are made in `qualify`'s order. */
   test('every round passes with the batches before it still open', async (t) => {
@@ -89,9 +103,70 @@ describe('rounds', () => {
     await draftedTemplate(given)
     const part = await newPartRound(given)
     await existingPartRound(given, part)
-    const wrong = given.report.findings().filter(({ outcome }) => outcome !== 'passed')
-    assert.deepEqual(wrong, [])
+    assert.strictEqual(wrong(given).join('\n'), '')
     assert.isAbove(given.report.findings().length, 40)
+  })
+
+  test('an order takes two rounds, and is found complete', async (t) => {
+    const { fixture, ...given } = await tools(t)
+    await fixture.fake.setOrderSetting(AUTO_COMPLETE, false)
+    await twoRounds(given, await newPartRound(given))
+    assert.strictEqual(wrong(given).join('\n'), '')
+  })
+
+  test('each choice for a missing number does as it says', async (t) => {
+    const { fixture, ...given } = await tools(t)
+    await fixture.fake.setOrderSetting(AUTO_COMPLETE, false)
+    await missingNumbers(given, await newPartRound(given))
+    assert.strictEqual(wrong(given).join('\n'), '')
+  })
+
+  test('an order that completes itself passes, and the setting goes back', async (t) => {
+    const { fixture, ...given } = await tools(t)
+    await fixture.fake.setOrderSetting(AUTO_COMPLETE, false)
+    const admin: InventreeUser = {
+      ...given.users.writer,
+      async send(_method, path, body) {
+        await fixture.fake.setOrderSetting(AUTO_COMPLETE, (body as { value: boolean }).value)
+        return given.users.reader.get(path)
+      },
+    }
+    const part = await newPartRound(given)
+    await completesItself(given, part, { admin, say: () => undefined })
+    assert.strictEqual(wrong(given).join('\n'), '')
+  })
+
+  test('an order round passes when each write’s first reply is lost', async (t) => {
+    const { fixture, move, ...given } = await tools(t)
+    await fixture.fake.setOrderSetting(AUTO_COMPLETE, false)
+    const part = await newPartRound(given)
+    const { writer } = given.users
+    given.users.writer = {
+      ...writer,
+      // The app never lists notes, so the mock has no such answer.
+      async get(path) {
+        if (!path.startsWith('/api/note/?')) {
+          return writer.get(path)
+        }
+        const results = await fixture.fake.notes('purchaseorder')
+        return { status: 200, body: { results }, bytes: Buffer.alloc(0) }
+      },
+    }
+    let origin = ''
+    await lostReplies(given, part, {
+      async run(action, container) {
+        if (container === 'proxy' && action === 'stop') {
+          origin = await move(0)
+        } else if (container === 'proxy' && action === 'start') {
+          await move()
+        }
+        return { ps: 'proxy', run: 'second', port: '127.0.0.1:1' }[action!] ?? ''
+      },
+      openRelay: (_port, _upstream, writes) => relay(fixture.fake.port, origin, writes),
+      answering: async () => true,
+      say: () => undefined,
+    })
+    assert.strictEqual(wrong(given).join('\n'), '')
   })
 
   test('an edit that lands first has the app refuse the next, which is sent again', async (t) => {

@@ -110,7 +110,7 @@ export async function orderRound(
   }
   if (!deployed) {
     const text =
-      'This target has no deployment that can make a purchase order. Turn it off in Batch settings, or keep these lots for later.'
+      'This app isn’t set up to make purchase orders in InvenTree. Turn it off in Batch settings, or keep these lots for later.'
     return { request, otherLots: [], issues: [refusal('order_unavailable', text)] }
   }
   const onOrder = lots.some((lot) => lot.onOrder)

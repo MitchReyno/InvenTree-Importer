@@ -101,7 +101,8 @@ function plural(count: number, one: string, many = `${one}s`) {
 /** The order a step page's summary lists lot states in. */
 const LISTED: WorkState[] = ['working', 'waiting_for_you', 'queued', 'paused', 'failed', 'done']
 
-export type StepSummary = { text: string; state: WorkState }
+/** `absent` marks text saying there is nothing, which only a current read can show. */
+export type StepSummary = { text: string; state: WorkState; absent?: true }
 
 /**
  * A step page's own summary: the distinct lots its jobs cover and their states, such as "2 lots ·
@@ -122,13 +123,14 @@ export function stepSummary(
           workState(sessionAwareState(job.state, job.session_state), { paused }),
         )
     const state = mostPressing(states) ?? 'not_started'
-    const text = rows.length ? `${plural(rows.length, 'lot')} formed` : 'No lots formed yet'
-    return { text, state }
+    return rows.length
+      ? { text: `${plural(rows.length, 'lot')} formed`, state }
+      : { text: 'No lots formed yet', state, absent: true }
   }
 
   const covered = rows.map((row) => row.steps[step]).filter((cell) => cell.job !== null)
   if (covered.length === 0) {
-    return { text: 'No work yet', state: 'not_started' }
+    return { text: 'No work yet', state: 'not_started', absent: true }
   }
   const states = covered.map((cell) => cell.state)
   const counts = LISTED.flatMap((state) => {
