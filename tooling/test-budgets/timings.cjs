@@ -17,10 +17,8 @@
 //                                               a row in that package's report from its own runner;
 //                                               the list is node-collection.cjs's
 //     [--elsewhere <package>=<project>]...      a collected project that another job runs this time
-//     [--elapsed-file <elapsed.json>]...        whole runs, start to finish, as
-//                                               { elapsed: { gate: seconds }, failed: [gate] }.
-//                                               A gate in several files is a run split into shards,
-//                                               and takes their times together
+//     [--elapsed-file <elapsed.json>]           whole runs, start to finish, as
+//                                               { elapsed: { gate: seconds }, failed: [gate] }
 //
 // Fails only for a collected file of a named package that no report of its runner lists.
 
@@ -222,15 +220,7 @@ function parseArguments(argv) {
   if (!output || output.startsWith('--')) {
     throw new Error('usage: timings.cjs <speed.json> --artifact <name> [<report flag>...]')
   }
-  const options = {
-    output,
-    junit: [],
-    vitest: [],
-    vitestProjects: {},
-    packages: [],
-    elsewhere: [],
-    elapsedFiles: [],
-  }
+  const options = { output, junit: [], vitest: [], vitestProjects: {}, packages: [], elsewhere: [] }
   for (let index = 0; index < flags.length; index += 2) {
     const flag = flags[index]
     const value = flags[index + 1]
@@ -253,7 +243,7 @@ function parseArguments(argv) {
       const [packageName, project] = labelled(value, '--elsewhere needs <package>=<project>')
       options.elsewhere.push({ packageName, project })
     } else if (flag === '--elapsed-file') {
-      options.elapsedFiles.push(value)
+      options.elapsedFile = value
     } else {
       throw new Error(`unknown argument: ${flag}`)
     }
@@ -303,22 +293,6 @@ function projectsWithoutReport(packageName, projectList, files, elapsed) {
     .filter((run) => Object.hasOwn(elapsed, run) && !reported.has(run))
 }
 
-/** Each run's time and the runs that failed, adding up a run whose shards were timed apart. */
-function readElapsed(paths) {
-  const elapsed = {}
-  const failedRuns = new Set()
-  for (const path of paths) {
-    const timed = readJson(path)
-    for (const [run, seconds] of Object.entries(timed.elapsed)) {
-      elapsed[run] = (elapsed[run] ?? 0) + seconds
-    }
-    for (const run of timed.failed) {
-      failedRuns.add(run)
-    }
-  }
-  return { elapsed, failedRuns: [...failedRuns] }
-}
-
 /** One job's timings, and what its reports leave out. */
 function measure(options) {
   const files = []
@@ -328,7 +302,7 @@ function measure(options) {
     ...options.vitest.map(({ path }) => path),
     ...Object.values(options.vitestProjects),
     options.collection,
-    ...options.elapsedFiles,
+    options.elapsedFile,
   ]
     .filter(Boolean)
     .filter((path) => !existsSync(path))
@@ -358,7 +332,10 @@ function measure(options) {
         )
       : ['no collection list, so no file can be shown to have run']
   }
-  const { elapsed, failedRuns } = readElapsed(options.elapsedFiles.filter(existsSync))
+  const { elapsed, failed: failedRuns } =
+    options.elapsedFile && existsSync(options.elapsedFile)
+      ? readJson(options.elapsedFile)
+      : { elapsed: {}, failed: [] }
   const unfinished = Object.entries(options.vitestProjects)
     .filter(([, path]) => existsSync(path))
     .flatMap(([packageName, path]) =>

@@ -57,7 +57,7 @@ Most tests that read a source file as text are not re-run for a comment-only cha
 
 The intake server's tests are one group, **Intake Tests** (`intake-tests.yml`), with a check for each kind: **Intake Tests / Unit**, **Policy**, **Integration** and **Functional**.
 Policy is one job. Unit runs as two shards, **Unit (1/2)** and **(2/2)**, Integration as four shards named **Integration (1/4)** to **(4/4)**, and Functional as four parallel shards plus **Functional (serial)**.
-The check named for the kind alone is the rollup: it fails unless every shard passed, and publishes the shards' combined report or timings.
+The check named for the kind alone is the rollup: it fails unless every shard passed. Integration's and Functional's also publish the shards' combined report.
 Some pull requests also select [deep runs](test-runners.md#deep-runs-in-ci), which add **Integration deep**, **Functional deep** and **Contracts deep** jobs. The required checks fail if one of them does.
 **Test / Packages and tooling** is the rollup of **Packages and tooling tests**, which runs the contracts, tooling, test kit and media decoder checks, and of **Contracts deep** when that runs.
 **Test speed** compares the timings of all these jobs with the [budgets](test-runners.md#speed-budgets) once they have finished.

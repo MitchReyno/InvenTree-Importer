@@ -26,11 +26,13 @@ const SLOWEST_SHOWN = 15
 const SUITES = {
   frontend: {
     'test-speed-frontend': 'Frontend other',
-    'test-speed-frontend-component': 'Frontend component',
+    'test-speed-frontend-component-1': 'Frontend component (1/2)',
+    'test-speed-frontend-component-2': 'Frontend component (2/2)',
   },
   intake: {
     'test-speed-intake-packages': 'Packages and tooling',
-    'test-speed-intake-unit': 'Intake unit',
+    'test-speed-intake-unit-1': 'Intake unit (1/2)',
+    'test-speed-intake-unit-2': 'Intake unit (2/2)',
     'test-speed-intake-policy': 'Intake policy',
     'test-speed-intake-pg': 'Intake integration',
     'test-speed-intake-functional': 'Intake functional',

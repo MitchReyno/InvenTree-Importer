@@ -1139,7 +1139,11 @@ test('every script the uncollected-test rule counts as CI is one a workflow runs
   for (const script of INTAKE_CI_SCRIPTS) {
     assert.ok(
       workflows.includes('pnpm --filter @invimport/intake-server ' + script + '\n') ||
-        workflows.includes('=pnpm --filter @invimport/intake-server ' + script + '" 2>&1 | tee ') ||
+        ['', ' --shard=$SHARD'].some((shard) =>
+          workflows.includes(
+            '=pnpm --filter @invimport/intake-server ' + script + shard + '" 2>&1 | tee ',
+          ),
+        ) ||
         workflows.includes("script: '" + script + "'"),
       script,
     )

@@ -333,11 +333,7 @@ test('every script that measures a level runs exactly that level’s projects', 
         // The Vitest run comes first; the test kit's file on the built-in runner follows it.
         const [vitest] = manifest.scripts[run.script].split(' && ')
         const projects = [...vitest.matchAll(/--project (\S+)/g)].map((match) => match[1])
-        // A run split into shards takes its shard from the environment, and runs whole without one.
-        const command = run.shard
-          ? /^vitest run( --project \S+)+ \$\{TEST_SHARD:\+--shard=\$TEST_SHARD\}$/
-          : /^vitest run( --project \S+)+$/
-        assert.match(vitest, command, `${suite} ${run.script}`)
+        assert.match(vitest, /^vitest run( --project \S+)+$/, `${suite} ${run.script}`)
         assert.deepEqual(projects, LEVELS[suite][level], `${suite} ${run.script}`)
       }
     }
@@ -384,26 +380,21 @@ test('a run measures coverage only when it is given a directory for its report',
   assert.equal(COVERAGE_DIRECTORY, 'TEST_COVERAGE_DIR')
 })
 
-test('a local run of one shard names it: to a script by its environment, to a project by argument', () => {
-  const [, second] = MEASURED['intake-server'].unit.runs
-  const environment = runEnvironment('intake-server', 'unit', second, { PATH: '/bin' })
-  assert.equal(environment.TEST_SHARD, '2/2')
-  assert.equal(environment.PATH, '/bin')
-  assert.ok(environment[COVERAGE_DIRECTORY].endsWith('coverage/intake-server/unit/shard-2'))
-  const policy = runEnvironment(
-    'intake-server',
-    'other',
-    MEASURED['intake-server'].other.runs[0],
-    {},
-  )
-  assert.equal(Object.hasOwn(policy, 'TEST_SHARD'), false)
-
-  const component = MEASURED.frontend.unit.runs.filter(({ project }) => project === 'component')
+test('a local run of one shard names it after the script or the project', () => {
+  const shardsOf = (suite, chosen) =>
+    MEASURED[suite].unit.runs.filter(chosen).map((run) => runArguments(suite, run).slice(-2))
   assert.deepEqual(
-    component.map((run) => runArguments('frontend', run).at(-1)),
-    ['--shard=1/2', '--shard=2/2'],
+    shardsOf('intake-server', () => true),
+    ['1/2', '2/2'].map((shard) => ['test:unit', `--shard=${shard}`]),
   )
-  assert.equal(runEnvironment('frontend', 'unit', component[0], {}).TEST_SHARD, undefined)
+  assert.deepEqual(
+    shardsOf('frontend', ({ project }) => project === 'component'),
+    ['1/2', '2/2'].map((shard) => ['component', `--shard=${shard}`]),
+  )
+  assert.equal(
+    runArguments('intake-server', MEASURED['intake-server'].other.runs[0]).at(-1),
+    'test:policy',
+  )
 })
 
 test('no suite names selects every suite, and named suites keep the table’s order', () => {
@@ -947,8 +938,13 @@ test('each test job makes its measured runs once, each into its own part of cove
         const directory = `TEST_COVERAGE_DIR: \${{ contains(fromJSON(inputs.coverage-kinds), '${level}') && format('{0}/coverage/${suite}/${level}/shard-{1}', github.workspace, matrix.shard) || '' }}\n`
         const steps = stepsOf(job).filter((step) => step.includes(directory))
         assert.equal(steps.length, 1, `${suite} ${level}`)
-        assert.ok(steps[0].includes(`TEST_SHARD: \${{ matrix.shard }}/${runs.length}\n`))
-        assert.ok(steps[0].includes(`pnpm --filter ${SUITES[suite].package} ${runs[0].script}"`))
+        assert.ok(
+          steps[0].includes(`
+          SHARD: \${{ matrix.shard }}/${runs.length}
+`),
+        )
+        const call = `pnpm --filter ${SUITES[suite].package} ${runs[0].script} --shard=$SHARD"`
+        assert.ok(steps[0].includes(call), call)
         measuredInWorkflows[file] += 1
         continue
       }

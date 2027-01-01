@@ -1200,7 +1200,7 @@ FRONTEND_TESTS = (FRONTEND_OTHER_TESTS, FRONTEND_COMPONENT_TESTS)
 PLACEMENT_LINT = "pnpm lint:tests"
 INTAKE_UNIT = (
     'node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" '
-    '"intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"'
+    '"intake-server test:unit=pnpm --filter @invimport/intake-server test:unit --shard=$SHARD"'
     + LOGGED
 )
 TEST_COMMANDS = (
@@ -1245,13 +1245,15 @@ class WorkflowRouteTests(unittest.TestCase):
             self.assertIn(job, jobs)
             self.assertIn(command, commands_run("intake-tests.yml", selected, (job,)))
             self.assertNotIn("needs:", jobs[job])
-            # The unit shards' timings are joined in their rollup.
-            timed = jobs["unit-report" if job == "unit" else job]
-            self.assertIn("          name: test-speed-intake-" + job + "\n", timed)
+            # Each unit shard has a runner, and so a speed, of its own.
+            shard = "-${{ matrix.shard }}" if job == "unit" else ""
+            self.assertIn(
+                f"          name: test-speed-intake-{job}{shard}\n", jobs[job]
+            )
             self.assertIn("TEST_VITEST_JSON:", jobs[job])
         self.assertEqual(jobs["unit"].count("@invimport/intake-server test:unit"), 1)
         self.assertIn("        shard: [1, 2]\n", jobs["unit"])
-        self.assertIn("          TEST_SHARD: ${{ matrix.shard }}/2\n", jobs["unit"])
+        self.assertIn("          SHARD: ${{ matrix.shard }}/2\n", jobs["unit"])
         for inputs in (
             {"intake": False, "draft": False, "baseline": False},
             {"intake": True, "draft": True, "baseline": False},

@@ -24,7 +24,7 @@ Run only affected files locally. Leave complete integration and functional tiers
 - `--checkout` names another checkout to run the files in. One with its own launcher is handed the selection. One without is run with the built-in runner directly, one file at a time, with no placement guard.
 
 CI reports every kind under **Intake Tests**. **Policy** is one job. **Unit**, **Integration** and **Functional** run in shards named for the kind, such as **Unit (1/2)**, **Integration (2/4)** and **Functional (serial)**.
-`TEST_SHARD=<index>/<count>` makes `test:unit` run that part of its files. The **Unit** rollup adds up its shards' elapsed times, so the unit gate still covers the whole run.
+Unit's shards are `test:unit --shard=<index>/2`. Each leaves its own timings for **Test speed**, as `test-speed-intake-unit-1` and `-2`, and Policy leaves `test-speed-intake-policy`.
 Use the failed job to rerun just that kind or shard. The checks named **Unit**, **Integration** and **Functional** alone are the rollups, and they are the required ones.
 
 The files the VM smoke tests mount over an app image (`tests/support/processing.ts`, `tests/support/vm-smoke-world.ts` and the `vm-mounted` tests) call the server with its current signatures, so the image must be built from the same checkout as the tests.

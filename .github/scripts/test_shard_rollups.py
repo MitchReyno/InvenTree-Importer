@@ -47,7 +47,7 @@ class ShardRollupTests(unittest.TestCase):
         self.assertEqual(workflow.count("fail-fast: false"), 5)
         self.assertIn("python3 .github/scripts/shard_report.py", workflow)
         self.assertIn("actions/upload-artifact@v6", workflow)
-        self.assertEqual(workflow.count("actions/download-artifact@v7"), 3)
+        self.assertEqual(workflow.count("actions/download-artifact@v7"), 2)
         # Each shard report is named for both runners, at one path.
         for built_in, vitest in (
             ("INTAKE_TEST_JUNIT", "TEST_VITEST_JUNIT"),

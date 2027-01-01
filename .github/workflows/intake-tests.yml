@@ -86,10 +86,10 @@ jobs:
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-unit.json
           TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'unit') && format('{0}/coverage/intake-server/unit/shard-{1}', github.workspace, matrix.shard) || '' }}
-          TEST_SHARD: ${{ matrix.shard }}/2
+          SHARD: ${{ matrix.shard }}/2
         # Named, so that a failure before the pipe fails the step.
         shell: bash
-        run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+        run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit --shard=$SHARD" 2>&1 | tee "$RUNNER_TEMP/tests.log"
       # The seeds and steps each harness ran, so a deep run's corpus can be compared with another's.
       - name: Executed tuples
         if: ${{ !cancelled() && inputs.deep }}
@@ -105,13 +105,21 @@ jobs:
           if-no-files-found: warn
           overwrite: true
           retention-days: 14
-      # Best effort: the rollup joins both shards' reports into the timings the Test speed job reads.
-      - name: Keep the shard's reports
+      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
+      # when a shard left none. Each shard has a runner of its own, so it is judged by itself.
+      - name: Test timings
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: >-
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-unit-${{ matrix.shard }}
+          --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-unit.json"
+          --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
+      - name: Keep the test speed data
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
-          name: intake-unit-shard-${{ matrix.shard }}
+          name: test-speed-intake-unit-${{ matrix.shard }}
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
           overwrite: true
@@ -148,40 +156,6 @@ jobs:
           if [ "$shards" != success ]; then
             exit 1
           fi
-      - uses: actions/checkout@v5
-        if: ${{ !cancelled() }}
-      - uses: actions/setup-node@v6
-        if: ${{ !cancelled() }}
-        with:
-          node-version-file: .node-version
-      # TODO(#1445): a lone shard's reports download without their directory and read as missing.
-      - uses: actions/download-artifact@v7
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        with:
-          pattern: intake-unit-shard-*
-          path: .temp/unit-shards
-      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
-      # when a shard left none. The run's elapsed time is the two shards' together.
-      - name: Test timings
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: >-
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" --artifact test-speed-intake-unit
-          --vitest "intake-server=.temp/unit-shards/intake-unit-shard-1/intake-unit.json"
-          --vitest "intake-server=.temp/unit-shards/intake-unit-shard-2/intake-unit.json"
-          --elapsed-file ".temp/unit-shards/intake-unit-shard-1/elapsed.json"
-          --elapsed-file ".temp/unit-shards/intake-unit-shard-2/elapsed.json"
-      - name: Keep the test speed data
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: test-speed-intake-unit
-          path: ${{ runner.temp }}/speed.json
-          if-no-files-found: warn
-          overwrite: true
-          retention-days: 14
 
   policy:
     name: Policy
