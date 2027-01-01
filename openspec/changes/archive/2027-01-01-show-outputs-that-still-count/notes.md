@@ -46,3 +46,11 @@ Round 17, on `b79f02f41`, found nothing blocking. The design now says that Image
 Round 18, on `fb730cb6e`, found nothing blocking. An output that breaks its contract is now refused as damaged data before its kind is read, so the batch is skipped as unreadable and doesn't fail the whole read.
 
 Round 19, on `1a0b31076`, found nothing blocking. The read parsed what changed in every kept output, replaced ones too, so a damaged patch in an old one could fail it. It now parses only the outputs it shows, as before this change.
+
+## Final open items
+
+None belongs to this change. Each has its own issue, and all are Pre-existing:
+
+- [#1713](https://github.com/MitchReyno/InvenTree-Importer/issues/1713): an accepted quantity, approximate mark or stock note reads as the operator's.
+- [#1715](https://github.com/MitchReyno/InvenTree-Importer/issues/1715): the Batches list's progress leaves out lots without a session.
+- [#1726](https://github.com/MitchReyno/InvenTree-Importer/issues/1726): a value picked from an output's alternatives reads as the operator's.

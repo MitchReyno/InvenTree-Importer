@@ -5,11 +5,8 @@ import type { Pool, PoolClient } from 'pg'
 
 import { appendEvent } from '#/db/authority.ts'
 import { database, transaction } from '#/db/database.ts'
-import {
-  MATCH_SWEEP_APPLICATION,
-  MATCH_SWEEP_CONNECTIONS,
-  startMatchSweep,
-} from '#/processing/match/sweep.service.ts'
+import { MATCH_SWEEP_CONNECTIONS } from '#/db/web-connections.ts'
+import { MATCH_SWEEP_APPLICATION, startMatchSweep } from '#/processing/match/sweep.service.ts'
 import { UI_EVENT_CHANNEL } from '#/processing/match/ui-events-channel.ts'
 import { ownedResources } from '@invimport/test-kit/owned'
 import { until } from '@invimport/test-kit/io'

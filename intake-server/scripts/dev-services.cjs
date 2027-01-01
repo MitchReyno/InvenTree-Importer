@@ -30,6 +30,7 @@ const {
   DOCKER_NOT_RUNNING_MESSAGE,
   DOCKER_NOT_RUNNING_STATUS,
 } = require('#/dev/docker-cli.ts')
+const { ensureServerLogin, WEB_CONNECTION_LIMIT } = require('#/dev/connection-limit.ts')
 const { ensureTestPg, TEST_PG } = require('./test-pg.cjs')
 
 /** Tiers that run against the disposable test server rather than the shared one. */
@@ -42,6 +43,8 @@ const TEST_FILES_LAUNCHER = 'scripts/run-test-files.cjs'
 
 /** A command given in a way it doesn't take, whose message is safe to show as it is. */
 class UsageError extends Error {}
+
+const MIGRATOR_CONNECTIONS = 8
 
 const ACTIONS = ['start', 'test', TEST_FILES, 'e2e', 'migrate', 'test:functional', 'preview:manual']
 
@@ -290,15 +293,8 @@ async function main() {
   const migratorUrl = serverUrl('intake_dev_migrator', state.migrator, 'intake_dev').toString()
   const admin = new Pool({ connectionString: adminUrl, max: 1 })
   try {
-    for (const [role, password] of [
-      ['intake_dev_migrator', state.migrator],
-      ['intake_dev_app', state.app],
-    ]) {
-      if (!(await admin.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [role])).rowCount)
-        await admin.query(
-          `CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 8`,
-        )
-    }
+    await ensureServerLogin(admin, 'intake_dev_migrator', state.migrator, MIGRATOR_CONNECTIONS)
+    await ensureServerLogin(admin, 'intake_dev_app', state.app, WEB_CONNECTION_LIMIT)
     if (!(await admin.query("SELECT 1 FROM pg_database WHERE datname='intake_dev' ")).rowCount)
       await admin.query('CREATE DATABASE intake_dev OWNER intake_dev_migrator')
   } finally {

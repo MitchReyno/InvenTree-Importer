@@ -14,7 +14,7 @@ A lot that a failed session had finished SHALL stay Done and keep its output. On
 
 #### Scenario: A notice the failed session never read
 
-- **GIVEN** a session that finished a lot, was then told that a count the output relied on had changed, and failed before reading it
+- **GIVEN** a lot's first session, which finished it, was then told that a count the output relied on had changed, and failed before reading it
 - **WHEN** the failed group is recovered
 - **THEN** the lot is queued again and its next session is given the notice.
 
@@ -62,7 +62,7 @@ For a notice, the system SHALL take a finished lot from its last session's attem
 
 ### Requirement: Restarting a finished lot for notices is limited
 
-When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a notice that would queue the lot under an unchanged Match outcome SHALL leave it Failed instead. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. A lot left Failed this way SHALL keep its last attempt, and a session that Start fresh gives it SHALL be given the notice.
+When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a notice that would queue the lot under an unchanged Match outcome and Capture binding SHALL leave it Failed instead. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. A lot left Failed this way SHALL keep its last attempt, and a session that Start fresh gives it SHALL be given the notice.
 
 #### Scenario: The sessions keep failing
 
@@ -80,7 +80,7 @@ When the failed session had finished the lot, and the lot's group before that fa
 
 ### Requirement: A finished lot too large for a session is marked Failed
 
-When a notice would queue a finished lot whose input can be sealed but is over what one session can take, the system SHALL mark the lot Failed without queueing it, and the lot SHALL keep its last attempt. Under a new Match outcome that Match didn't queue it for, because its photos couldn't be used then, the lot SHALL instead stay Done, and SHALL be queued once its input fits, whatever failed before.
+When a notice would queue a finished lot whose input can be sealed but is over what one session can take, the system SHALL mark the lot Failed without queueing it, and the lot SHALL keep its last attempt. Under a new Match outcome or Capture binding that Match didn't queue it for, because its photos couldn't be used then, the lot SHALL instead stay Done, and SHALL be queued once its input fits, whatever failed before.
 
 #### Scenario: The lot no longer fits a session
 
@@ -114,9 +114,9 @@ Start fresh SHALL measure a lot's input as the lot's next claim would seal it fo
 
 A lot that a live session keeps through an identity change SHALL NOT be given another session for the notice of that change. If that session fails before it publishes under the new identity, the lot is unfinished. It SHALL then be queued once more, unless its group before also failed without finishing it, with no Start fresh since.
 
-#### Scenario: A live session keeps the lot through a new identity
+#### Scenario: A live session kept the lot through a new identity
 
-- **GIVEN** a lot's first session, still running, that published its output for the lot
-- **WHEN** the lot gets a new identity, and Match tells the session what to do with it
-- **THEN** the lot stays in that session, and no other session starts for that notice
+- **GIVEN** a lot's first session, still running, that published its output for the lot and kept the lot when it got a new identity
+- **WHEN** Match tells the session what to do with it
+- **THEN** no other session starts for that notice
 - **AND** if the session then fails without publishing again, the lot is queued once. Its next session works under the new identity, and is given the notice only if no session has acknowledged it.

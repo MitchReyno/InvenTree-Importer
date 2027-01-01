@@ -1,6 +1,6 @@
 import { assert, describe, test } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
-import { raiseConnectionLimit } from './connection-limit.ts'
+import { ensureServerLogin, raiseConnectionLimit } from './connection-limit.ts'
 
 function limits(current: number | undefined) {
   return fakePool([
@@ -9,6 +9,7 @@ function limits(current: number | undefined) {
       reply: () => (current === undefined ? [] : [{ limit: current }]),
     },
     { match: 'ALTER ROLE', reply: () => [] },
+    { match: 'CREATE ROLE', reply: () => [] },
   ])
 }
 
@@ -27,6 +28,21 @@ describe('connection-limit', () => {
       await raiseConnectionLimit(pool, 'role', 12)
 
       assert.lengthOf(queries, 1, String(current))
+    }
+  })
+
+  test('a missing server login is created with its limit, and one made with less room is raised', async () => {
+    for (const [found, last] of [
+      [
+        undefined,
+        `CREATE ROLE "web" LOGIN PASSWORD 'it''s' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 10`,
+      ],
+      [8, 'ALTER ROLE "web" CONNECTION LIMIT 10'],
+    ] as const) {
+      const { pool, queries } = limits(found)
+      await ensureServerLogin(pool, 'web', "it's", 10)
+
+      assert.strictEqual(queries.at(-1)!.text, last)
     }
   })
 })
