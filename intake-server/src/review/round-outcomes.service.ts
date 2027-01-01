@@ -46,8 +46,8 @@ import {
   everyLotOf,
   readChoices,
   saidSince,
-  sendsToMade,
   wantedBy,
+  wouldSend,
   type Choices,
   type Wanting,
 } from './wanted-by.service.ts'
@@ -571,9 +571,9 @@ export async function preparedAgain(
       state,
       wanting,
       later: write ? laterRuns(runId, write, own ? [own, ...ofLots] : ofLots, writesOf) : [],
-      // Once a round has what this makes, only a lot that uses it from InvenTree can add to it.
+      // Once a round has the new Part this is of, no lot that is still to get it can send this.
       sendable: lotsLeft.filter(
-        (lotId) => (write && sendsToMade(write, lotId, lots.choices, made)) ?? !own?.live,
+        (lotId) => (write && wouldSend(write, lotId, lots.choices, made)) ?? !own?.live,
       ),
     })
   }

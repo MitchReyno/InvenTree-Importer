@@ -12,6 +12,7 @@ import {
   type ManualIssueDto,
   type ManualPreviewDto,
   type MatchQuestionDto,
+  type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 
@@ -157,4 +158,26 @@ export function approve<F extends BatchHttp>(fixture: F, preview: ManualPreviewD
   return fixture.http(`/preparations/${preview.id}/approvals`, approval(preview)) as ReturnType<
     F['http']
   >
+}
+
+/** As the operator answers that the batch's Parts for these lots are one Part, where a page asks. */
+export async function dismissDuplicateParts(fixture: BatchHttp, batchId: string, lots: string[]) {
+  for (const lotId of lots) {
+    const { value } = await fixture.http(`/batches/${batchId}/operator-review`)
+    const warning = (value as OperatorReviewDto).lots
+      .find((item) => item.lot_id === lotId)!
+      .issues.find((item) => item.code === 'possible_duplicate_part' && !item.disposition)
+    if (!warning) {
+      continue
+    }
+    const { revision } = await snapshotOf(fixture, batchId)
+    const dismissed = await fixture.http(`/batches/${batchId}/issue-dispositions`, {
+      expected_batch_revision: revision,
+      subject_id: warning.subject_id,
+      code: warning.code,
+      dependency_digest: warning.dependency_digest,
+      reason: 'These two Capture subjects intentionally select the same inventory Part.',
+    })
+    assert.strictEqual(dismissed.status, 200, JSON.stringify(dismissed.value))
+  }
 }

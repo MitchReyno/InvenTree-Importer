@@ -27,7 +27,7 @@ import {
   twoLotPlan,
 } from '#test/support/two-lot-plans.ts'
 import { plannedWrite, type Planned, type StepKind } from './same-change.ts'
-import { everyLotOf, saidSince, sendsToMade, wantedBy, type Choices } from './wanted-by.service.ts'
+import { everyLotOf, saidSince, wouldSend, wantedBy, type Choices } from './wanted-by.service.ts'
 
 const AT = new Date('2026-01-02T10:00:00.000Z')
 const LATER = new Date(AT.getTime() + 60_000)
@@ -341,16 +341,21 @@ describe('wanted-by.service', () => {
         companies: new Map([chose(lot, 'manufacturer', null), chose(lot, 'supplier', null)]),
       }
       const read = (fields: Partial<Choices>, part: string | null = EXISTING_PART) => {
-        const given = choices({ ...none, ...fields, parts: new Map([[lot, part]]) })
-        return [wanting(planned, kind, given)!.length, sendsToMade(write, lot, given, made)]
+        const given = choices({
+          ...none,
+          ...fields,
+          parts: new Map([[lot, part]]),
+          subjects: new Map([[lot, NEW_PART]]),
+        })
+        return [wanting(planned, kind, given)!.length, wouldSend(write, lot, given, made)]
       }
       assert.deepEqual(read(chosen[kind]), [1, true], kind)
       // Having said nothing there, it still has the one the new Part was to get.
       assert.deepEqual(read({}), [1, false], kind)
       assert.deepEqual(read(cleared), [0, false], kind)
-      for (const part of [null, '999']) {
-        assert.deepEqual(read(cleared, part), [1, null], kind)
-      }
+      // It may still get the new Part, or have gone to another one.
+      assert.deepEqual(read(cleared, null), [1, null], kind)
+      assert.deepEqual(read(cleared, '999'), [1, false], kind)
       // A half says what it chose for itself, or what the lot it came from did.
       const half = id(111)
       const split = (fields: Partial<Choices>) =>
@@ -376,13 +381,72 @@ describe('wanted-by.service', () => {
       ]),
       parts: new Map([[lot, EXISTING_PART]]),
     })
-    assert.isFalse(sendsToMade(plannedWrite(planned, supplierStep)!, lot, alone, made))
+    assert.isFalse(wouldSend(plannedWrite(planned, supplierStep)!, lot, alone, made))
     const create = plannedWrite(planned, {
       kind: 'create_part',
       operationKey: keyOf(planned, 'create_part'),
     })!
     const using = choices({ parts: new Map([[lot, EXISTING_PART]]) })
-    assert.isNull(sendsToMade(create, lot, using, made))
+    assert.isNull(wouldSend(create, lot, using, made))
+  })
+
+  test('a round sends a supplier part only with the manufacturer part it was planned with', () => {
+    const maker = { company: ACME, number: 'MPN-1' }
+    const offered = (planned: Planned, kind: StepKind, lot: string, chosen: typeof maker | null) =>
+      wouldSend(
+        plannedWrite(planned, { kind, operationKey: keyOf(planned, kind) })!,
+        lot,
+        choices({
+          parts: new Map([[lot, EXISTING_PART]]),
+          companies: new Map([
+            chose(lot, 'supplier', { company: SUPPLIER, number: 'SKU-1' }),
+            chose(lot, 'manufacturer', chosen),
+          ]),
+        }),
+        planned.made,
+      )
+    const parts = newRecords.plan.parts.map((item) => ({
+      ...item,
+      spec: {
+        ...item.spec,
+        manufacturer: null,
+        supplier: { company: { pk: SUPPLIER.pk }, sku: 'SKU-1' },
+      },
+    }))
+    const alone = {
+      ...newRecords,
+      plan: { ...newRecords.plan, parts },
+      made: new Map([[NEW_PART, EXISTING_PART]]),
+    } as unknown as Planned
+    assert.isTrue(offered(alone, 'supplier', NEW_PART_LOT, null))
+    assert.isFalse(offered(alone, 'supplier', NEW_PART_LOT, maker))
+  })
+
+  test('a lot that left the batch’s Part whose file was planned wants it, and sends only its own', () => {
+    const other = id(112)
+    const write = plannedWrite(partSteps, {
+      kind: 'datasheet_fill',
+      operationKey: keyOf(partSteps, 'datasheet_fill'),
+    })!
+    const sheet = chosenFile(SHEET.blobDigest)
+    const offered = (
+      subject: string,
+      files: [string, ChosenFile | null][],
+      part = EXISTING_PART,
+    ) => {
+      const given = choices({
+        parts: new Map([[LOT_A, part]]),
+        subjects: new Map([[LOT_A, subject]]),
+        files: new Map([[PART_SUBJECT, sheet], ...files]),
+      })
+      const wanted = wanting(partSteps, 'datasheet_fill', given)!.includes(LOT_A)
+      return [wanted, wouldSend(write, LOT_A, given, partSteps.made)]
+    }
+    assert.deepEqual(offered(PART_SUBJECT, []), [true, true])
+    assert.deepEqual(offered(other, []), [true, false])
+    assert.deepEqual(offered(other, [[other, sheet]]), [true, true])
+    assert.deepEqual(offered(other, [[other, null]]), [false, false])
+    assert.deepEqual(offered(PART_SUBJECT, [], '999'), [true, false])
   })
 
   test('a file for an added manufacturer part is wanted only with that part', () => {
@@ -505,9 +569,10 @@ describe('wanted-by.service', () => {
       )!
       const given = choices({
         parts: new Map([[NEW_PART_LOT, EXISTING_PART]]),
+        subjects: new Map([[NEW_PART_LOT, NEW_PART]]),
         files: new Map([[NEW_PART, pages]]),
       })
-      return sendsToMade(write, NEW_PART_LOT, given, made)
+      return wouldSend(write, NEW_PART_LOT, given, made)
     }
     assert.isTrue(sends(PAGES, DATASHEET_COMMENT))
     assert.isFalse(sends(BOOK, FULL_DATASHEET_COMMENT))

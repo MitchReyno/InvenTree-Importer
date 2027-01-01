@@ -123,6 +123,14 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Departure, agreed beforehand with the coordinator:** the third is the class of rounds 6, 8 and 9. So the special handling of whole documents is gone, and one counts as wanted while any file cut from it is chosen. Filed as #1859.
   - **Pass over the fixes:** searched `git grep -nE "onceMade|sendsToMade|subjectFor\(|cutFrom|ChosenFile|newMakerThere"` and read every match. **Found and fixed:** the new link could open an unrelated Part's record for a lot moved there, so it now needs the server to say the step can go again. **Tried:** a half that chose nothing, chose again or cleared; a supplier part without its manufacturer part; whole documents on a Part, on its manufacturer part and once replaced. Putting back five defects failed their tests. The seeded test now lets a whole document be wanted when it wouldn't be sent, and nothing else.
 
+- **2027-01-02T06:34+11:00, round 14 (`5df4347cb`, same reviewer), two blocking and one not, all Introduced, all fixed:**
+  - Added offered a supplier part again although the lot had since chosen a manufacturer part it was planned without.
+  - It offered a file again for a lot moved to another of the batch's Parts, for the same one in InvenTree, that has no file.
+  - Not blocking: a unit test's fake still gave the old file columns. It failed after the merge, which the files run for round 13 didn't include.
+  - **Not converging, so the design changed:** rounds 13 and 14 found one class, that a lot still wanting a step was taken to mean its next round would send it. DR-4 now has two questions. Wanting falls back so that a round keeps asking, and sending (`wouldSend`) has no fallback. It covers steps on existing Parts too, which no round had found. The coordinator was told.
+  - **Pass over the fixes:** searched `git grep -nE "wouldSend|sentFor|bringsFile|filesFor\("` and compared each kind of step on a Part with the plan code that builds it. **Tried:** a supplier part with and without its manufacturer part, a lot on another Part, on a new one, and on a duplicate with no file, the same file or none chosen. The seeded test now compares every offer with the plan that preparing the lot gives, and always moves a lot. Putting back three defects failed the unit tests, and the file one failed both seeds too.
+  - **Not covered by the seeded test:** a lot that uses a Part its batch's own round made. Unit tests and one PostgreSQL scenario cover that.
+
 ## Remaining limits
 
 - Pre-existing: #1859, a whole document still wanted once a picture cropped from it is chosen instead.

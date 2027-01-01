@@ -57,6 +57,8 @@ export type OneWant =
     }
   /** Any manufacturer part on a Part. Which one a record already in InvenTree is isn't planned. */
   | { by: 'maker'; part: string }
+  /** No manufacturer part on a Part, so its supplier part is added without one. */
+  | { by: 'no_maker'; part: string }
   /** A field of a new Part. A lot that uses the Part once InvenTree has it chooses anew there. */
   | { by: 'field'; part: string | null; there: OneWant }
 
@@ -73,6 +75,8 @@ interface Write {
 /** What a step writes, the records it writes it on or names, and which lots want it. */
 export interface PlannedWrite extends Write {
   want: Want
+  /** What a lot has to have chosen for a round to send it, where that is more than wanting it. */
+  sentFor?: Want
   /** The same step of a new Part for a lot that uses it as an existing one, once it is made. */
   onceMade?: OnceMade
 }
@@ -83,6 +87,8 @@ interface OnceMade {
   /** What the lot has to have chosen for a round to send all of it. */
   want: Want
 }
+
+type SupplierChange = Extract<CompanyPartAddition, { kind: 'add_supplier_part' }>
 
 type States = readonly Pick<SupportedState, 'operationKey' | 'certainty' | 'remotePks'>[]
 export type StepKind = EffectKind | 'create_stock'
@@ -240,6 +246,21 @@ function companyWant(planned: Planned, change: CompanyPartAddition): OneWant {
   }
 }
 
+/** What a lot chose as the manufacturer part of a supplier part, for a round to add that one. */
+function supplierMakerWant(planned: Planned, { part, manufacturerPart }: SupplierChange): OneWant {
+  if (!manufacturerPart) {
+    return { by: 'no_maker', part }
+  }
+  const added =
+    'operationKey' in manufacturerPart &&
+    planned.plan.existingPartChanges?.find(
+      (item) =>
+        item.kind === 'add_manufacturer_part' &&
+        existingPartChangeKey(item) === manufacturerPart.operationKey,
+    )
+  return added ? companyWant(planned, added as CompanyPartAddition) : { by: 'maker', part }
+}
+
 const LOTS = { by: 'lots' as const }
 
 /** Steps whose key names all they write: a draft's record or a lot's own. */
@@ -320,7 +341,11 @@ function newCompanyPart(
   const write = { place: `${role}_part`, on: [part, company], value: number }
   const ofMaker = role === 'supplier' ? newMakerThere(planned, binding.subjectId) : null
   if (!ofMaker) {
-    return newPartField(role, [part], there, { writes: [write], want: there })
+    const isAlone = role === 'supplier' && part.pk !== null
+    const want: Want = isAlone
+      ? { by: 'all', wants: [there, { by: 'no_maker', part: part.pk! }] }
+      : there
+    return newPartField(role, [part], there, { writes: [write], want })
   }
   // It is made as the supplier part of the manufacturer part the Part is to have.
   const makerKey = logicalEffectKey(binding.subjectId, 'manufacturer')
@@ -367,12 +392,14 @@ export function plannedWrite(
       }
       const supplier = catalogueRef(planned, supplierRef(change))
       const maker = change.manufacturerPart && makerRef(planned, change.manufacturerPart)
+      // The app makes up a placeholder for an order's lots, so no lot confirms one.
+      const want: OneWant = isPlaceholderSku(change.sku) ? LOTS : companyWant(planned, change)
       return {
         place: 'supplier_part',
         on: [part, supplier, ...(maker ? [maker] : [])],
         value: change.sku,
-        // The app makes up a placeholder for an order's lots, so no lot confirms one.
-        want: isPlaceholderSku(change.sku) ? LOTS : companyWant(planned, change),
+        want,
+        sentFor: { by: 'all', wants: [want, supplierMakerWant(planned, change)] },
       }
     }
     case 'manufacturer':

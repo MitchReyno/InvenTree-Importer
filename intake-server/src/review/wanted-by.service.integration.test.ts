@@ -1,5 +1,9 @@
 import { assert, describe, test, type TestContext } from 'vitest'
 import type { CompanyPartChoiceDto, ManualRunDto } from '@invimport/contracts'
+import { randomUUID } from 'node:crypto'
+import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
+import { dismissDuplicateParts, snapshotOf } from '#test/support/batch-routes.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
@@ -22,24 +26,31 @@ import { selectAttachment, selectDatasheet } from '#test/support/stage-preparati
 useSystemClock()
 
 const FILES = ['part_attachment', 'manufacturer_datasheet', 'stock_attachment']
+const LOST = [...FILES, 'add_supplier_part']
 
 /**
- * A plan's file steps, by what each sends where. A Part's file is the same whatever it is labelled,
+ * A plan's file steps and its supplier parts, by what each sends where. A Part's file is the same whatever it is labelled,
  * as for a claim, and a manufacturer part's is not.
  */
 function fileSteps(plan: EffectsPlan) {
   const photos = new Map(
     plan.attachments.map((file) => [stockAttachmentKey(file.artifactKey), file.blobDigest]),
   )
-  return new Map(
-    plan.effects
-      .filter(({ kind }) => FILES.includes(kind))
-      .map(({ operationKey, kind, input }) => {
-        const label = kind === 'manufacturer_datasheet' ? input.comment : ''
-        const digest = photos.get(operationKey) ?? input.blob_sha256
-        return [operationKey, `${kind} ${label} ${digest}`]
-      }),
-  )
+  const suppliers = (plan.existingPartChanges ?? []).flatMap((change) => {
+    if (change.kind !== 'add_supplier_part') {
+      return []
+    }
+    const maker = change.manufacturerPart ? 'of a maker' : 'alone'
+    return [[existingPartChangeKey(change), `add_supplier_part ${change.sku} ${maker}`] as const]
+  })
+  const files = plan.effects
+    .filter(({ kind }) => FILES.includes(kind))
+    .map(({ operationKey, kind, input }) => {
+      const label = kind === 'manufacturer_datasheet' ? input.comment : ''
+      const digest = photos.get(operationKey) ?? input.blob_sha256
+      return [operationKey, `${kind} ${label} ${digest}`] as const
+    })
+  return new Map([...files, ...suppliers])
 }
 
 /** Two lots of one Part that chose every kind of file, and ways to choose again for each. */
@@ -87,6 +98,26 @@ async function filesBatch(t: TestContext) {
   }
   await selectDatasheet(fixture, batchId, a, pdfs.pages)
   await maker(a, yageo)
+  const mouser = { company: await company(PART_144.supplier), number: 'SKU-1' }
+  await accepted(companyPart('supplier', mouser))
+
+  /** The lot goes to a Part of the batch's own that is the same one in InvenTree, with no file yet. */
+  const move = async (lot: string) => {
+    const { lots, parts, revision } = await snapshotOf(fixture, batchId)
+    const subjectOf = (all: typeof lots) => all.find(({ id }) => id === lot)!.part_subject_id
+    const { choice } = parts.find(({ id }) => id === subjectOf(lots))!
+    await previewedCommands(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
+      expected_revision: revision,
+      change: {
+        kind: 'move_lots',
+        lot_ids: [lot],
+        destination: { kind: 'new', label: `Part ${revision}` },
+      },
+    })
+    const now = subjectOf((await snapshotOf(fixture, batchId)).lots)
+    await accepted({ kind: 'part', id: now, choice })
+    await batch.decide(lot)
+  }
 
   const names = Object.keys(pdfs) as (keyof typeof pdfs)[]
   const choosePdf = async (name: keyof typeof pdfs) => {
@@ -98,7 +129,7 @@ async function filesBatch(t: TestContext) {
   const change = async (random: ReturnType<typeof generator>) => {
     const lot = random.pick([a, b])!
     const who = lot === a ? 'A' : 'B'
-    switch (random.pick(['pdf', 'maker', 'photos', 'file'] as const)!) {
+    switch (random.pick(['pdf', 'maker', 'photos', 'file', 'move'] as const)!) {
       case 'pdf': {
         return choosePdf(random.pick(names)!)
       }
@@ -106,6 +137,10 @@ async function filesBatch(t: TestContext) {
         const chosen = makers.get(lot) ? null : yageo
         await maker(lot, chosen)
         return `${who} ${chosen ? 'chose' : 'cleared'} the manufacturer part`
+      }
+      case 'move': {
+        await move(lot)
+        return `${who} moved to a Part of its own`
       }
       case 'photos': {
         const which = random.pick([[0], [1], [0, 1]])!
@@ -119,21 +154,21 @@ async function filesBatch(t: TestContext) {
       }
     }
   }
-  return { ...batch, change, choosePdf }
+  return { ...batch, change, choosePdf, move }
 }
 
 describe('wanted-by.service', () => {
-  // The rule for files: a lot wants what preparing it now would send. It may also want the whole
-  // document of anything cut from one (#1859), and never less.
+  // The rule: a step can go again for a lot just when preparing that lot now would send it. Only a
+  // whole document may be offered without being sent (#1859).
   for (let seed = 1; seed <= runs('intake/wanted-files'); seed += 1) {
-    test(`a lot wants a file when preparing it would send that one, seed ${seed}`, async (t) => {
+    test(`a step is offered to a lot when preparing it would send that one, seed ${seed}`, async (t) => {
       const batch = await filesBatch(t)
-      const { fixture, a, b, change, choosePdf, plan, prepared } = batch
+      const { fixture, batchId, a, b, change, choosePdf, move, plan, prepared } = batch
       const random = generator(seed)
       const lose = async () => {
         const preview = await prepared([a, b])
         const runId = await batch.approved(preview)
-        await loseSends(fixture.db.pool, batch, runId, (kind) => FILES.includes(kind))
+        await loseSends(fixture.db.pool, batch, runId, (kind) => LOST.includes(kind))
         return { runId, steps: fileSteps(await plan(preview)) }
       }
       const sends = async (lot: string) =>
@@ -142,11 +177,21 @@ describe('wanted-by.service', () => {
       // The first round adds the manufacturer part, so the second has one InvenTree has.
       await lose()
       const { runId, steps } = await lose()
-      assert.sameMembers([...new Set([...steps.values()].map((name) => name.split(' ')[0]))], FILES)
+      assert.sameMembers([...new Set([...steps.values()].map((name) => name.split(' ')[0]))], LOST)
       const history: string[] = []
+      // Each seed first swaps the pages for a picture of one, which brings no document. Then the lot
+      // leaves the Part that has the pages for one with no file.
+      const first = [
+        () => choosePdf('a picture of a page'),
+        () => choosePdf('pages'),
+        async () => {
+          await move(a)
+          return 'A moved to a Part of its own'
+        },
+      ]
       for (let step = 0; step < 5; step += 1) {
-        // Each seed first swaps the pages for a picture of one, which brings no document.
-        history.push(step ? await change(random) : await choosePdf('a picture of a page'))
+        history.push(await (first[step] ?? (() => change(random)))())
+        await dismissDuplicateParts(fixture, batchId, [a, b])
         const { value } = await fixture.http(`/runs/${runId}`)
         const results = (value as ManualRunDto).supported_effects!
         for (const lot of [a, b]) {
@@ -154,9 +199,10 @@ describe('wanted-by.service', () => {
           for (const [key, name] of steps) {
             const result = results.find(({ operation_key }) => operation_key === key)!
             const said = `seed ${seed}: ${history.join('; ')}: ${name} for ${lot === a ? 'A' : 'B'}`
-            const isWanted = Boolean(result.wanted_by?.includes(lot))
+            const isNamed = Boolean(result.wanted_by?.includes(lot))
+            const isOffered = isNamed && Boolean(result.may_prepare_again)
             if (!name.includes(FULL_DATASHEET_COMMENT) || sent.has(name)) {
-              assert.strictEqual(isWanted, sent.has(name), said)
+              assert.strictEqual(isOffered, sent.has(name), said)
             }
           }
         }

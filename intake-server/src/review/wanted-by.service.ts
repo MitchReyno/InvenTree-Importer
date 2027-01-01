@@ -111,6 +111,8 @@ function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDr
       const chosen = choices.companies.get(`${lotId}:${want.part}:manufacturer`)
       return ofPart(want.part, lotId, choices, chosen, () => true)
     }
+    case 'no_maker':
+      return choices.companies.get(`${lotId}:${want.part}:manufacturer`) ? 'declines' : 'wants'
     case 'image': {
       const chosen = choices.images.get(lotId)
       return chosenStanding(chosen && chosen.part === want.versionId)
@@ -123,14 +125,9 @@ function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDr
       )
     }
     case 'file': {
-      // TODO(#1859): a picture cropped from a document doesn't bring it, and still counts here.
       const answers = filesFor(want, lotId, choices).filter((file) => file !== undefined)
-
-      const sends = (file: ChosenFile | null) =>
-        (want.sentAs !== 'brought' && file?.digest === want.digest) ||
-        (want.sentAs !== 'chosen' && file?.cutFrom === want.digest)
-
-      return chosenStanding(answers.length ? answers.some(sends) : undefined)
+      const isChosen = answers.some((file) => bringsFile(want, file))
+      return chosenStanding(answers.length ? isChosen : undefined)
     }
     case 'field': {
       // On a Part of its own the lot has the field planned there. With none for now it may come back.
@@ -142,19 +139,49 @@ function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDr
 }
 
 /**
- * For a lot that uses a new Part as an existing one, since a round made it: whether the next round
- * of that lot would send all of the new Part's step. Null for any other lot, or any other step.
+ * Whether the lot's next round would send a step that goes on a Part, as preparation reads what it
+ * chose. That is not whether it wants the step: a lot still wants a file it was to send to a Part
+ * it has left. Null where the lot can still get the new Part the step was of, or has no Part for
+ * now, or the step is on no Part: what it chose doesn't decide those.
  */
-export function sendsToMade(
-  { on: [part], onceMade }: PlannedWrite,
+export function wouldSend(
+  { on: [part], want, sentFor, onceMade }: PlannedWrite,
   lotId: string,
   choices: Choices,
   made: MadeDrafts,
 ) {
-  if (!onceMade || !part?.pk || choices.parts.get(lotId) !== part.pk) {
+  const inUse = choices.parts.get(lotId)
+  if (!part || inUse === undefined) {
     return null
   }
-  return eachOf(onceMade.want).every((one) => standingOf(one, lotId, choices, made) === 'wants')
+  if (inUse === null) {
+    const subject = choices.subjects.get(lotId)
+    const isOfThis =
+      subject && (subject === part.draft || (part.pk !== null && made.get(subject) === part.pk))
+    return isOfThis ? null : false
+  }
+  if (inUse !== part.pk) {
+    return false
+  }
+  return eachOf(onceMade?.want ?? sentFor ?? want).every((one) =>
+    one.by === 'file'
+      ? isFileSent(one, lotId, choices)
+      : standingOf(one, lotId, choices, made) === 'wants',
+  )
+}
+
+/** Preparation reads the file of the lot's own Part in the batch, and of no other. */
+function isFileSent(want: FileWant, lotId: string, { files, subjects }: Choices) {
+  const subject = want.partSubjectId === null ? lotId : subjects.get(lotId)
+  return Boolean(subject) && bringsFile(want, files.get(subject!))
+}
+
+function bringsFile({ digest, sentAs }: FileWant, file: ChosenFile | null | undefined) {
+  // TODO(#1859): a picture cropped from a document doesn't bring it, and still counts here.
+  return (
+    (sentAs !== 'brought' && file?.digest === digest) ||
+    (sentAs !== 'chosen' && file?.cutFrom === digest)
+  )
 }
 
 // TODO(#1842): a file chosen once its lot is added is never sent, and nothing asks for it.
@@ -164,6 +191,8 @@ function chosenStanding(isChosen: boolean | undefined): Standing {
   }
   return isChosen ? 'wants' : 'declines'
 }
+
+type FileWant = Extract<OneWant, { by: 'file' }>
 
 const eachOf = (want: Want): OneWant[] => ('wants' in want ? want.wants : [want])
 
@@ -212,7 +241,7 @@ const chosenCompany = (company: CompanyPartChoiceDto['company'], made: MadeDraft
  * the one the step was planned from, which keeps its file. With no Part for now it may be either.
  */
 function filesFor(
-  { partSubjectId, part }: Extract<OneWant, { by: 'file' }>,
+  { partSubjectId, part }: FileWant,
   lotId: string,
   { files, parts, subjects }: Choices,
 ): (ChosenFile | null | undefined)[] {

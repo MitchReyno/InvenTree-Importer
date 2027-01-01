@@ -6,7 +6,6 @@ import type {
   CaptureSnapshotDto,
   ManualPreviewDto,
   ManualRunDto,
-  OperatorReviewDto,
   PreparationTreeDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
@@ -35,7 +34,7 @@ import {
   seedOriginal,
   type Original,
 } from '#test/support/stage-images.ts'
-import { snapshotOf, matchOf, prepared } from '#test/support/batch-routes.ts'
+import { dismissDuplicateParts, snapshotOf, matchOf, prepared } from '#test/support/batch-routes.ts'
 import { MAKER } from '#test/support/known-parts.ts'
 import type { ManualFixture } from '#test/support/manual.ts'
 
@@ -503,25 +502,6 @@ describe('stage-preparation', () => {
     await settle(fixture)
   }
 
-  async function dismissSeparateSubjects(fixture: Fixture, batchId: string, lots: string[]) {
-    for (const lotId of lots) {
-      const capture = await snapshotOf(fixture, batchId)
-      const review = (await fixture.http(`/batches/${batchId}/operator-review`))
-        .value as OperatorReviewDto
-      const warning = review.lots
-        .find((item) => item.lot_id === lotId)!
-        .issues.find((item) => item.code === 'possible_duplicate_part')!
-      const dismissed = await fixture.http(`/batches/${batchId}/issue-dispositions`, {
-        expected_batch_revision: capture.revision,
-        subject_id: capture.lots.find((lot) => lot.id === lotId)!.part_subject_id,
-        code: warning.code,
-        dependency_digest: warning.dependency_digest,
-        reason: 'These two Capture subjects intentionally select the same inventory Part.',
-      })
-      assert.strictEqual(dismissed.status, 200, JSON.stringify(dismissed.value))
-    }
-  }
-
   test('a later add-stock round reuses the verified datasheet PDF on the same Part', async (t) => {
     const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
     const {
@@ -561,7 +541,7 @@ describe('stage-preparation', () => {
     await selectDatasheet(fixture, batchId, later, copy)
     const another = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
     await selectDatasheet(fixture, batchId, third, another)
-    await dismissSeparateSubjects(fixture, batchId, [first, later, third])
+    await dismissDuplicateParts(fixture, batchId, [first, later, third])
     const filled = await approveAndRun(fixture, await prepared(fixture, batchId, [first]))
     assert.strictEqual(filled.state, 'settled_complete')
     const upload = filled.supported_effects!.find((effect) => effect.kind === 'datasheet_fill')!
@@ -619,7 +599,7 @@ describe('stage-preparation', () => {
       await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
       await selectDatasheet(fixture, batchId, lot, lot === fill ? pdf : copy)
     }
-    await dismissSeparateSubjects(fixture, batchId, [fill, stock])
+    await dismissDuplicateParts(fixture, batchId, [fill, stock])
     const result = await approveAndRun(fixture, await prepared(fixture, batchId, [fill, stock]))
     assert.strictEqual(result.state, 'settled_complete')
     const uploads = await partUploads(fixture)
@@ -645,7 +625,7 @@ describe('stage-preparation', () => {
     assert.strictEqual(pdf.digest, copy.digest)
     await selectDatasheet(fixture, batchId, first, pdf)
     await selectDatasheet(fixture, batchId, later, copy)
-    await dismissSeparateSubjects(fixture, batchId, [first, later])
+    await dismissDuplicateParts(fixture, batchId, [first, later])
     assert.strictEqual(
       (await approveAndRun(fixture, await prepared(fixture, batchId, [first]))).state,
       'settled_complete',
@@ -667,7 +647,7 @@ describe('stage-preparation', () => {
       await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
       await selectDatasheet(fixture, batchId, lot, pdf)
     }
-    await dismissSeparateSubjects(fixture, batchId, [fill, stock])
+    await dismissDuplicateParts(fixture, batchId, [fill, stock])
     const first = await approveAndRun(
       fixture,
       await prepared(fixture, batchId, [fill]),

@@ -10,7 +10,7 @@ What a round fell short in SHALL be accounted for when a later round took it up,
 - it needed a record the operator kept, and no lot that wants it can be prepared again;
 - every lot that wants it is excluded and in no round, or went into a later round that was approved without it, and it wasn't to go on a record this round made. Issuing or completing an order the operator left as it was SHALL NOT count as going on one, and SHALL ask only while a lot that wants it is neither excluded nor in a round.
 
-A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then. Once the Part is made, the same value, company number or file set on it as an existing Part SHALL also count as the same change. For a lot that uses that Part as an existing one, Added SHALL then say the step can be prepared again only while the lot has chosen there everything the step would write and a round would send it. What a new Part is made with SHALL NOT be said to go again for any other lot.
+A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then. Once the Part is made, the same value, company number or file set on it as an existing Part SHALL also count as the same change. Added SHALL say a step on a Part InvenTree has can be prepared again only while a lot uses that Part and a round of that lot would send the step as it was: the lot has chosen everything the step would write, the file is the one of the lot's own Part in the batch, and a supplier part has the same manufacturer part or none. What a new Part is made with SHALL NOT be said to go again for any other lot.
 
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
@@ -57,6 +57,12 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **GIVEN** a round that made a new Part but not one of its parameters, and whose lot now uses that Part as an existing one
 - **WHEN** the operator clears that parameter there and then splits the lot
 - **THEN** the round doesn't ask for it, for the lot or its halves.
+
+#### Scenario: File of the Part a lot has left
+
+- **GIVEN** a round that added neither a lot nor its Part's datasheet
+- **WHEN** the operator moves the lot to another of the batch's Parts that is the same one in InvenTree and has no file
+- **THEN** the round still asks for the datasheet, and Added doesn't say it can be prepared again.
 
 #### Scenario: Photo chosen again
 

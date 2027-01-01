@@ -77,13 +77,8 @@ function batchRoutes({
           id,
           'selected',
           'part_attachment',
-          PAGES.versionId,
-          'derived',
-          'application/pdf',
           Buffer.from(digest, 'hex'),
-          BOOK.versionId,
           Buffer.from(source, 'hex'),
-          BOOK.byteSize,
         ]),
     },
     {
