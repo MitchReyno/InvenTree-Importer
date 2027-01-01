@@ -125,9 +125,8 @@ export async function confirmsMergedIdentity(
 
 /**
  * The identifiers an Examine lot's correction rests on: those its draft confirms or, on an existing
- * Part or one a New Part decision made, those the correction was searched with. A lot last searched
- * without evidence corrected nothing: what it was given then was never set against Examine's
- * reading.
+ * Part or one a New Part decision made, those the correction was searched with. A bare name
+ * corrects nothing.
  */
 async function correctionKeys(
   client: PoolClient,
@@ -136,11 +135,11 @@ async function correctionKeys(
   row: MatchRow,
 ) {
   const part = snapshot.parts.find((item) => item.id === lot.part_subject_id)
-  if (part?.choice.mode !== 'set') {
-    const kept = await keptIdentifiers(client, snapshot, lot, row)
-    return kept?.filter(namesCompany) ?? confirmedIdentifiers(snapshot, lot)
-  }
-  return row.binding.operator ? [] : operatorKeysOf(client, row.lotId, decodeIdentity(row))
+  const held =
+    part?.choice.mode === 'set'
+      ? await operatorKeysOf(client, row.lotId, decodeIdentity(row))
+      : await keptIdentifiers(client, snapshot, lot, row)
+  return held?.filter(namesCompany) ?? confirmedIdentifiers(snapshot, lot)
 }
 
 /** Whether an Examine lot's identity is an operator correction that still stands. */

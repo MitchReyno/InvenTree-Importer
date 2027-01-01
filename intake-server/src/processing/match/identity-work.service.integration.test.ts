@@ -464,7 +464,8 @@ describe('identity-work.service', () => {
       })
 
       // Random orders of the decisions, edits, notes and moves that decide whose identifiers the lot
-      // has: after each, they are the last ones the operator gave it, and never a note's.
+      // has, each settled or not before the next: once it settles, they are the last ones the
+      // operator gave it, and never a note's.
       test(
         'in any order, the lot’s identifiers are the last the operator gave it',
         { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000 : 300_000 },
@@ -479,7 +480,9 @@ describe('identity-work.service', () => {
             'edit',
             'check',
           ] as const
-          const run = (order: readonly (typeof EVENTS)[number][]) =>
+          type Event = (typeof EVENTS)[number]
+          /** Each event, and whether its search settles before the next one. */
+          const run = (order: readonly (readonly [Event, boolean])[]) =>
             cleanupScope(async (step) => {
               const lot = await movedLot(step)
               const { fixture, batchId, a } = lot
@@ -488,8 +491,13 @@ describe('identity-work.service', () => {
               let given = false
               let count = 0
               const onDraft = async () => !(await lot.targeted())
+              const settled = async () => {
+                await lot.sweep()
+                await lot.settle()
+              }
               /** Asks the lot's question, if it isn't open, and answers it where it offers this. */
               const decide = async (option: string) => {
+                await settled()
                 const question = (await lot.open()) ?? (await lot.decideAgain())
                 const offered = question.steps.flatMap(({ answer: asked }) =>
                   asked.kind === 'choice' ? asked.options.map(({ id }) => id) : [],
@@ -540,26 +548,34 @@ describe('identity-work.service', () => {
                   edit(fixture, batchId, { kind: 'add_part', label: `Unrelated ${count}` }),
                 check: () => lot.checkAgain(),
               }
-              for (const name of order) {
+              for (const [name, settles] of [...order, ['edit', true] as const]) {
                 count += 1
                 await steps[name]()
-                await lot.sweep()
-                await lot.settle()
+                if (!settles) {
+                  continue
+                }
+                await settled()
                 assert.deepEqual(await lot.given(), own === null ? [] : [own], `${count}: ${name}`)
                 assert.deepEqual(await lot.sweep(), [], `${count}: searched again after ${name}`)
               }
             }, t)
           // Orders chance seldom gives.
-          for (const order of [
-            ['edit', 'clear', 'addStock', 'newPart', 'edit'],
-            ['give', 'clear', 'edit', 'give', 'addStock', 'note', 'newPart', 'check'],
-          ] as const) {
-            await testStep(t, order.join(', '), () => run(order))
+          for (const [order, settles] of [
+            [['edit', 'clear', 'addStock', 'newPart', 'edit'], true],
+            [['give', 'clear', 'edit', 'give', 'addStock', 'note', 'newPart', 'check'], true],
+            [['give', 'clear', 'newPart', 'check', 'edit'], false],
+          ] as [Event[], boolean][]) {
+            await testStep(t, order.join(', '), () => run(order.map((name) => [name, settles])))
           }
           await check(
             'intake/operator-identifiers',
             'one lot',
-            [fc.array(fc.constantFrom(...EVENTS), { minLength: 4, maxLength: 10 })],
+            [
+              fc.array(fc.tuple(fc.constantFrom(...EVENTS), fc.constantFrom(true, true, false)), {
+                minLength: 4,
+                maxLength: 10,
+              }),
+            ],
             run,
           )
         },

@@ -43,6 +43,7 @@ import {
   currentOutcome,
   decodeIdentity,
   decodeRequest,
+  latestOutcome,
   lockMatch,
   operatorKeysOf,
   readMatch,
@@ -50,6 +51,7 @@ import {
   sameBinding,
   searchPending,
   type MatchRow,
+  type SearchInput,
 } from './state.service.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
 import { selectRequestBytes, selectSearchResult } from './searches.repository.ts'
@@ -179,23 +181,27 @@ async function amendmentQuestionWaits(
 /**
  * Requests the search `identityNow` gives. A lot that lost the evidence Examine identified it from
  * stays on the existing Part the operator put it on, as their choice of that Part, unless they
- * decided something else since.
+ * decided something else since, or are still to: after Decide again, or while they hold the lot.
  */
 async function requestNow(
   client: PoolClient,
   config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
   row: MatchRow | undefined,
-  input: Parameters<typeof requestSearch>[1],
+  input: SearchInput,
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === input.lotId)!
   const partPk = chosenPartPk(snapshot, lot, config)
   if (!row || !partPk || decodeIdentity(row).kind !== 'examine') {
     return requestSearch(client, input)
   }
-  const outcome = await currentOutcome(client, row)
-  const standing = outcome?.outcome.basis.kind === 'decision' ? outcome.outcome : undefined
-  if (standing && outcome?.targetPartPk !== partPk) {
+  const inForce = await currentOutcome(client, row)
+  const standing =
+    inForce?.outcome.basis.kind === 'decision' && inForce.targetPartPk === partPk
+      ? inForce.outcome
+      : undefined
+  const decided = (await latestOutcome(client, row.lotId))?.outcome.basis.kind === 'decision'
+  if (row.state === 'held' || (decided && !standing)) {
     return requestSearch(client, input)
   }
   const { lotId, identity, keys, coreKeys = keys } = input

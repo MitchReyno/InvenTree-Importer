@@ -48,8 +48,12 @@ Check again is refused for an amendment's question only while that question take
 After a New Part decision, the lot's identifiers stay the ones Match holds for the operator's identity until its new draft is first given an MPN or a SKU. From then on the draft decides, so clearing it clears them. `keptIdentifiers` is the one rule, for a lot the operator added and for their correction of an Examine lot.
 
 - Only a decision binds a lot to a Part that no search was asked for, so a lot the operator moves to another empty draft keeps nothing.
+
 - Whether the draft was ever given one is read from Capture's saved versions (`partIdentifierGiven`), not stored again.
+
 - A draft's bare name isn't an identifier. It replaces another bare name, and nothing stronger.
+
+- A correction stands on whatever identifiers Match holds as the operator's, whether or not the lot had photos when it was last searched. Match used to ignore those of a lot searched without photos, as they could have been Examine's. By DA-6 they no longer can.
 
 **Rejected:** copying the identifiers into the new draft. Capture would then hold facts the operator didn't enter for that Part.
 
@@ -57,7 +61,7 @@ After a New Part decision, the lot's identifiers stay the ones Match holds for t
 
 A lot whose identity is still Examine's when it loses its photos has no identifiers of the operator's in Match, so none of that search's keys become theirs.
 
-The reproduction showed that taking those keys was also what kept the lot's decision. Without them the operator would be asked about an existing Part they had already put the lot on, in a question that doesn't offer that Part. The lot therefore stays on it as the operator's own choice, as a lot they add and put on a Part is, and a decision to fill what's missing stays that. If they had decided something else since, such as leaving the lot out, Match asks.
+The reproduction showed that taking those keys was also what kept the lot's decision. Without them the operator would be asked about an existing Part they had already put the lot on, in a question that doesn't offer that Part. The lot therefore stays on it as the operator's own choice, as a lot they add and put on a Part is, and a decision to fill what's missing stays that. If they had decided something else since, such as leaving the lot out, Match asks. It also asks if they were deciding again or held the lot, as no decision is then in force to keep.
 
 **Rejected:** asking every time. The question couldn't offer the Part, and choosing the same Part again in Capture changes nothing, so the operator would have to move the lot away and back.
 
@@ -73,7 +77,7 @@ No stored field is added or changes meaning.
 
 - Unit: the rule, and which drops are told.
 - PostgreSQL: each issue's reproduction, and both loops with InvenTree away.
-- Sequence: a seeded harness, `intake/answerable-questions`, runs random orders of amendments that agree or conflict, going stale before, during and after searches, with answers, Check again, Decide again, notes and Examine's next identity. An answer is accepted exactly when nothing behind the question is stale, and once drained no lot waits with nothing to move it on. A second, `intake/operator-lot-questions`, does the same on an operator's lot, whose draft is also renamed: whenever Check again is refused, an answer is taken. Two more cover task 2. `intake/operator-identifiers` runs decisions, edits, notes and moves on an operator's lot, whose identifiers are always the last the operator gave. `intake/identified-operator-lot` moves an Examine lot's photos away and back between decisions, and no key of Examine's becomes the operator's.
+- Sequence: a seeded harness, `intake/answerable-questions`, runs random orders of amendments that agree or conflict, going stale before, during and after searches, with answers, Check again, Decide again, notes and Examine's next identity. An answer is accepted exactly when nothing behind the question is stale, and once drained no lot waits with nothing to move it on. A second, `intake/operator-lot-questions`, does the same on an operator's lot, whose draft is also renamed: whenever Check again is refused, an answer is taken. Two more cover task 2. `intake/operator-identifiers` runs decisions, edits, notes and moves on an operator's lot, whose identifiers are always the last the operator gave. `intake/identified-operator-lot` moves an Examine lot's photos away and back between decisions, holds and corrections: no key of Examine's becomes the operator's, a correction stands, and a decision is kept only if it was in force. Both leave some searches pending when the next event lands.
 
 Core flows touched: None. No flow in the register covers a stale amendment, and the paths it shares with matching keep their steps.
 

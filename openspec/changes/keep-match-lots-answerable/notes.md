@@ -84,6 +84,10 @@ None.
 
 - **2027-01-01, task 2, round 1, own attempt to break it:** the draft named, given an identifier, cleared and given one again; the lot moved by hand to an empty draft; New Part twice; notes before and after; Examine publishing over a kept correction; photos leaving with each decision in force, a question open and a check running; photos coming to a lot New Part had moved. The last one found that a bare name kept for a lot would have counted as a correction of Examine's identity, fixed. Each rule was removed in turn, and a test failed each time.
 
+- **2027-01-01, task 2, round 2, impact:** searched for every read of `binding.operator`. One is left, a recheck that keeps a chosen Part. Every caller of `correctionStands` then treats an existing Part as it treats a draft. `requestNow` asks by the latest recorded outcome, so a decision is kept only where it is in force.
+
+- **2027-01-01, task 2, round 2, own attempt to break it:** photos leaving while a search is pending, with a question reopened, held, left out or never asked; photos back before Match noticed; corrections before, between and after those; an operator's lot getting its first photos on an existing Part, where its MPN now stands as it does on a draft, and a bare name doesn't. Ten mutants, one for each rule, each fail a test. Both sequences also ran once at the deep count, 60 and 40 cases.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -123,3 +127,8 @@ None.
   - Introduced: the table above left out `answerableLots` and `lotMayRunSql`. Both are right as they are.
 - **Round 10 (`fa524b569`), Codex, none blocking, one other, fixed in task 2:**
   - Introduced: the table gave `matchHolds`' checks to `lotMayRunSql`. Both are named now.
+- **Task 2, round 1 (`bf742f5e7`), Codex, two blocking, two others, all fixed:**
+  - Introduced: a lot whose photos left while the operator was deciding it again, or held it, was recorded as add stock. Match now asks.
+  - Pre-existing: an operator's correction was lost when the lot's photos left and came back. The check behind it was there because Match could hold Examine's keys as the operator's, which DA-6 ended.
+  - Introduced: both new sequences settled after every event, and one asked and answered in a single step. Settling, asking, answering and holding are now separate events.
+  - Introduced: two signatures took their types by position. They use named types.
