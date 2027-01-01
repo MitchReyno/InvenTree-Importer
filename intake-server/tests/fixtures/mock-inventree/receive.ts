@@ -7,8 +7,8 @@ import {
   keyOwner,
   lockBarcodes,
   stockRead,
-} from './inventree-1.5.0-fake.ts'
-import { locationKnown } from './inventree-1.5.0-records.ts'
+} from './stock-and-files.ts'
+import { locationKnown } from './records.ts'
 import {
   hasFields,
   missingPk,
@@ -19,9 +19,9 @@ import {
   type Client,
   type Json,
   type Turn,
-} from './inventree-1.5.0-shared.ts'
-import { statusNamed, stockDetails } from './inventree-1.5.0-stock-details.ts'
-import { supplierPartRow, type SupplierPartRow } from './inventree-1.7.8-order-links.ts'
+} from './shared.ts'
+import { statusNamed, stockDetails } from './stock-details.ts'
+import { supplierPartRow, type SupplierPartRow } from './order-links.ts'
 import {
   COMPLETE,
   decimalText,
@@ -32,7 +32,7 @@ import {
   settingValue,
   ZERO_REFUSED,
   type LineRow,
-} from './inventree-1.7.8-orders.ts'
+} from './orders.ts'
 
 const RACED = recorded('sequence_receive_twice_at_once', 1)
 

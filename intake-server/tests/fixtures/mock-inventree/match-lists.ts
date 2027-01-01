@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
-import { templateDetail } from './inventree-1.5.0-catalogue-fake.ts'
-import { FIRST_PKS, pagedRows, type Client, type Json } from './inventree-1.5.0-shared.ts'
+import { templateDetail } from './catalogue.ts'
+import { FIRST_PKS, pagedRows, type Client, type Json } from './shared.ts'
 
 // Match's list reads: the rows, their order and how each model's list serialises them.
 

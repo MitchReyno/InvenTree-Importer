@@ -6,12 +6,12 @@ import { request as httpRequest } from 'node:http'
 import { companyMultipart } from '#/execution/company-wire.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { matchListPath, type MatchListOperation } from '#/inventory/transport.ts'
-import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { without } from '#test/fixtures/mock-inventree/shared.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
-import { FRONT_DOOR, LOST_REPLIES } from '#test/fixtures/inventree-1.7.8-fake.ts'
+import { FRONT_DOOR, LOST_REPLIES } from '#test/fixtures/mock-inventree/requests.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
-import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
+import { parseAttachmentMultipart } from '#test/fixtures/mock-inventree/multipart.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { recordingsOf, type RecordedStep } from '#test/support/inventree-recordings.ts'
 
@@ -19,7 +19,7 @@ const { caseNamed, sequenceNamed } = recordingsOf('1.7.8')
 
 useSystemClock()
 
-describe('inventree-1.7.8-fake', () => {
+describe('mock-inventree', () => {
   // Replays the 1.7.8 recordings (`tests/fixtures/inventree-1.7.8/`) against the owned fake.
   // PKs differ, so each replay maps the recorded records to the fake's.
 

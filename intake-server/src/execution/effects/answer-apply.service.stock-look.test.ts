@@ -2,7 +2,7 @@ import { assert, describe, test } from 'vitest'
 import { EXISTING_PART } from '#test/support/effects-run-plan.ts'
 import type { Reply } from '#test/support/fake-inventory.ts'
 import { lostRun, notMade } from '#test/support/lost-run.ts'
-import { INVALID_CHOICE } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { INVALID_CHOICE } from '#test/fixtures/mock-inventree/shared.ts'
 
 const MINUTE = 60_000
 

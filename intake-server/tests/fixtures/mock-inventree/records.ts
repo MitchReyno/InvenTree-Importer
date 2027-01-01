@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
-import { categoryKnown, companyChoice, companyWithRole } from './inventree-1.5.0-catalogue-fake.ts'
-import { insertRecord, recordHeld, type PartFlagTable } from './effects-fake.ts'
-import { listedRow, matchRows, type ReadList } from './inventory-match-lists.ts'
+import { categoryKnown, companyChoice, companyWithRole } from './catalogue.ts'
+import { insertRecord, recordHeld, type PartFlagTable } from './record-tables.ts'
+import { listedRow, matchRows, type ReadList } from './match-lists.ts'
 import {
   hasFields,
   IMAGE_REFUSED,
@@ -18,9 +18,9 @@ import {
   type Client,
   type Json,
   type Turn,
-} from './inventree-1.5.0-shared.ts'
-import { locationCreated, locationRead } from './inventree-1.5.0-pickers.ts'
-import { sentTags, spelledTags } from './inventree-1.5.0-stock-details.ts'
+} from './shared.ts'
+import { locationCreated, locationRead } from './pickers.ts'
+import { sentTags, spelledTags } from './stock-details.ts'
 
 // Parts, company parts and locations. A Part, a parameter and a company part each have
 // one serialiser, `matchRows`, which the lists, detail reads, creates and updates all use.

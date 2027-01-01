@@ -1,4 +1,4 @@
-import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import type {
   BoughtAsBasisDto,
   BoughtAsDto,

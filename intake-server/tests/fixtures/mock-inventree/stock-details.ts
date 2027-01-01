@@ -1,9 +1,9 @@
 import type { Pool } from 'pg'
 import { tagKey } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { pageOf } from './inventree-1.5.0-catalogue-fake.ts'
-import { byName, found } from './inventree-1.5.0-search.ts'
-import { currentLinks } from './inventree-1.7.8-order-links.ts'
+import { pageOf } from './catalogue.ts'
+import { byName, found } from './search.ts'
+import { currentLinks } from './order-links.ts'
 import {
   plainText,
   recorded,
@@ -12,7 +12,7 @@ import {
   type Client,
   type Json,
   type Turn,
-} from './inventree-1.5.0-shared.ts'
+} from './shared.ts'
 
 // The stock details and tags a plan sends, as the recorded server stored them. InvenTree 1.7 has no
 // `notes` field on stock, and drops one it is sent (`sequence_stock_create_notes_field.json`).

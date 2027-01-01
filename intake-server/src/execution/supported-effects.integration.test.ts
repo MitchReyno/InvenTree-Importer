@@ -1,4 +1,4 @@
-import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { observe as observeIn } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'

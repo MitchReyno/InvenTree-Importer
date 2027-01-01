@@ -1,4 +1,4 @@
-import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { without } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
@@ -11,9 +11,9 @@ useSystemClock()
 
 const { caseNamed, sequenceNamed } = recordingsOf('1.7.8')
 
-describe('inventree-1.5.0-fake', () => {
-  // Replays the 1.7.8 recordings of the routes `inventree-1.5.0-fake.ts` answers: identity, stock,
-  // barcodes, attachments and downloads. The fixtures README names the files with the rest.
+describe('mock-inventree-stock-and-files', () => {
+  // Replays the 1.7.8 recordings of the routes `mock-inventree/stock-and-files.ts` answers: identity,
+  // stock, barcodes, attachments and downloads. The fixtures README names the files with the rest.
   // PKs differ: each replay maps the recorded item to the one the fake created.
 
   type Json = Record<string, unknown>

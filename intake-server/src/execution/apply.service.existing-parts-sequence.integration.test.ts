@@ -35,7 +35,7 @@ import {
 import type { Effects } from '#test/support/effects-fixture.ts'
 import type { InProcessApply } from '#test/support/in-process-apply.ts'
 import { assertModelled, assertRefusalsSettled, laterRun } from '#test/support/part-effects.ts'
-import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 
 useSystemClock()
 

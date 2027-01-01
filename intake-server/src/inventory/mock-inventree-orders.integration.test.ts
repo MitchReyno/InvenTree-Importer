@@ -3,13 +3,13 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
-import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { without } from '#test/fixtures/mock-inventree/shared.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { recordingsOf, type RecordedStep } from '#test/support/inventree-recordings.ts'
 
 useSystemClock()
 
-describe('inventree-1.7.8-orders-fake', () => {
+describe('mock-inventree-orders', () => {
   // Replays the 1.7.8 order recordings against the owned fake. The records they name are seeded
   // under the recorded PKs, and each create's own PK is mapped to the fake's.
 

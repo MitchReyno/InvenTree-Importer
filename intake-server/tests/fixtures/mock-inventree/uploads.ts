@@ -1,5 +1,5 @@
 import { parse } from 'node:path'
-import { companyHeld } from './inventree-1.5.0-catalogue-fake.ts'
+import { companyHeld } from './catalogue.ts'
 import {
   FIRST_PKS,
   modelId,
@@ -9,8 +9,8 @@ import {
   type Client,
   type ImageFile,
   type Json,
-} from './inventree-1.5.0-shared.ts'
-import { formParts, parseAttachmentMultipart, type FormPart } from './part-attachment-fake.ts'
+} from './shared.ts'
+import { formParts, parseAttachmentMultipart, type FormPart } from './multipart.ts'
 
 // The files `/5` uploads: attachments, Part images and company logos.
 

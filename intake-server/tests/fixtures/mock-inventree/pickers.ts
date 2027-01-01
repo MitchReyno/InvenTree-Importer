@@ -4,9 +4,9 @@ import {
   companyFields,
   pageOf,
   type CompanyRow,
-} from './inventree-1.5.0-catalogue-fake.ts'
-import { is, paged, text } from './inventree-1.5.0-front-door.ts'
-import { byName, found } from './inventree-1.5.0-search.ts'
+} from './catalogue.ts'
+import { is, paged, text } from './front-door.ts'
+import { byName, found } from './search.ts'
 import {
   generated,
   recordDeleted,
@@ -17,7 +17,7 @@ import {
   type Client,
   type Json,
   type Turn,
-} from './inventree-1.5.0-shared.ts'
+} from './shared.ts'
 
 // The location, supplier and category pickers: the list each searches, and the location and company
 // detail reads a typed PK and a saved default use.

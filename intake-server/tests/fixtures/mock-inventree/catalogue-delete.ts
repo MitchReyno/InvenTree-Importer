@@ -1,7 +1,7 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import type { CatalogueModel } from './inventree-1.5.0-catalogue-fake.ts'
-import { markDeleted, type Client } from './inventree-1.5.0-shared.ts'
+import type { CatalogueModel } from './catalogue.ts'
+import { markDeleted, type Client } from './shared.ts'
 
 // Someone deletes a catalogue record in InvenTree. Not recorded: each effect on other records is
 // read from 1.5.0's source.

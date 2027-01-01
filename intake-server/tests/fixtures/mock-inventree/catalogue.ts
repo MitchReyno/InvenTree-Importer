@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 import { unseededCatalogue, UNSEEDED_NAMES } from './unseeded-catalogue.ts'
-import { insertRecord, recordHeld } from './effects-fake.ts'
-import { byName, found } from './inventree-1.5.0-search.ts'
+import { insertRecord, recordHeld } from './record-tables.ts'
+import { byName, found } from './search.ts'
 import {
   generated,
   hasFields,
@@ -23,7 +23,7 @@ import {
   type Client,
   type Json,
   type Turn,
-} from './inventree-1.5.0-shared.ts'
+} from './shared.ts'
 
 // Category, parameter template, category-template link and company requests, answered from
 // the recordings. A record a test wants InvenTree to hold already is seeded: categories and links

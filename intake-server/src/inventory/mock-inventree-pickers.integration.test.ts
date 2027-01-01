@@ -4,7 +4,7 @@ import type { CatalogueModelDto } from '@invimport/contracts'
 import { catalogueReader } from '#/capture/catalogue.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
-import { searchWords } from '#test/fixtures/inventree-1.5.0-search.ts'
+import { searchWords } from '#test/fixtures/mock-inventree/search.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { recordingsOf } from '#test/support/inventree-recordings.ts'
@@ -33,7 +33,7 @@ const NOT_FOUND = {
   supplier: missing('company_read_missing'),
 }
 
-describe('inventree-1.5.0-pickers', () => {
+describe('mock-inventree-pickers', () => {
   describe('on the fake', () => {
     let db: Awaited<ReturnType<typeof isolatedDatabase>>
     let fake: Awaited<ReturnType<typeof inventoryFake>>
