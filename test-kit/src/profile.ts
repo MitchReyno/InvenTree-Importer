@@ -54,6 +54,7 @@ export const CI_COUNTS = {
   'intake/operator-lot-questions': 6,
   'intake/kept-reads': 3000,
   'intake/dropped-finished-work': 4,
+  'intake/finished-lot-notices': 4,
   'intake/stale-lots': 4,
   'intake/counting-outputs': 3,
   'test-kit/cleanup-scope': 300,

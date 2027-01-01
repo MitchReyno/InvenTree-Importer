@@ -95,7 +95,6 @@ describe('the app in sign-in mode', () => {
     const full = await manualFixture({
       signIn: true,
       media: true,
-      processing: true,
       sessions: true,
     })
     testCleanup(t).after(() => full.dispose())

@@ -29,6 +29,21 @@ export async function captureRevision(fixture: BatchHttp, batchId: string) {
   return (await snapshotOf(fixture, batchId)).revision
 }
 
+/** A lot, the first thing observed of it, and how an output cites that now. */
+export async function observedOf(fixture: BatchHttp, batchId: string, lotId: string) {
+  const snapshot = await snapshotOf(fixture, batchId)
+  const lot = snapshot.lots.find((item) => item.id === lotId)!
+  const observation = snapshot.evidence_observations.find(
+    (item) => item.id === lot.evidence_observation_ids[0],
+  )!
+  const cited = {
+    kind: 'evidence_observation',
+    evidence_observation_id: observation.id,
+    revision: observation.revision,
+  }
+  return { lot, observation, cited }
+}
+
 /** A value checked against the Capture snapshot contract. */
 export function captureValue(value: unknown): CaptureSnapshotDto {
   validate('CaptureSnapshot', value)
