@@ -101,7 +101,6 @@ export function CategoryPicker({
   }))
   const own: CategoryOption[] = [...fixedOptions, ...held]
   const found = unreadCategories(batch, records, { forPart, exclude })
-  // TODO(#1514): new option objects return the arrow keys' place to the first when the search answers.
   const groups = matchingGroups(own, found, records, input).filter(({ options }) => options.length)
   const options = groups.length === 1 && !groups[0].label ? groups[0].options : groups
 
