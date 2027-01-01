@@ -55,7 +55,7 @@ It exits 0 only when every check was made and passed. Tokens and passwords never
 - **An order InvenTree completes by itself.** The app warns first, and the round is complete.
 - **A purchase order whose replies are lost.** InvenTree gets each write and answers, and the app loses the first answer. The app finds the order, line, receipt and statuses by itself. It asks which note was made, and the program names it and resumes the rest. Nothing is there twice.
 
-An edit by Match or the media worker that lands between a read and a send is refused, and the program reads and sends again. It never does so for an approval or a run's command, so an edit just then fails the section. Run it again.
+An edit by Match or the media worker that lands between a read and a send is refused, and the program reads and sends again. It does the same when it names a record. It never does so for an approval, or to start or resume a run, so an edit just then fails the section. Run it again.
 
 A failed check is a finding, not a fault in the run. Say what InvenTree did in the change's notes, and fix the app or its recordings before calling that behaviour qualified.
 
@@ -66,6 +66,6 @@ A failed check is a finding, not a fault in the run. Say what InvenTree did in t
 - A stock item's condition.
 - Creating a parameter template, which needs a staff writer.
 - A lost reply to anything but a purchase order's writes, and the recoveries an operator can choose besides naming a record and resuming. The mock covers those.
-- An order in more than one currency, or a supplier part sold in packs.
+- A price on an order's line, an order in more than one currency, or a supplier part sold in packs.
 - Cutting a datasheet to pages, and fetching one from the web.
 - A server other than the local stack.

@@ -189,17 +189,17 @@ A recorded run against a real server is the only evidence for a real-server clai
 
 **Qualified.** On 2027-01-01, `pnpm dev:qualify` ran on the local development InvenTree 1.7.8 (API 570), designated as `inventree-effects/2` and served through its media proxy, at commit `f6e884a2d`. All 173 checks passed ([output](https://github.com/MitchReyno/InvenTree-Importer/pull/1721#issuecomment-8276994696)). It covered:
 
-- a new Part and what it needs, each created and read back: a category and its parameter, a manufacturer, the Part with a tag and an image, a parameter value, a manufacturer part, a supplier part, and a datasheet on the Part and on its manufacturer part;
-- stock for it with a batch code, packaging, a tag, a zero price and a currency, one note, a photo and its barcode;
+- a new Part and what it needs, each read back: a category and its parameter, a manufacturer, the Part's tag and image, a parameter value, a manufacturer part, a supplier part, and a datasheet on the Part and its manufacturer part;
+- its stock, with a batch code, packaging, tag, zero price, currency, note, photo and barcode;
 - the next round on that Part: a changed parameter, an added manufacturer part and supplier part, and more stock;
-- every file downloaded as the writer and as the reader, with the approved bytes;
-- a purchase order over two rounds, each choice for a lot with no supplier part number, and an order InvenTree completes by itself;
+- every file's approved bytes, downloaded as writer and reader;
+- a purchase order over two rounds with its note and one zip of photos, each choice for a lot with no supplier part number, and an order InvenTree completes by itself;
 - a lost reply to each of an order's writes, with nothing made twice;
-- one provenance file on each company, Part, manufacturer part, supplier part, stock item and order a round wrote to;
-- the apply child killed while it sent those files: **Try again** completed them, with one on each record and nothing else written;
-- a run that waited, with nothing sent, while the server said a version `/5` doesn't support, and then started by itself;
+- one provenance file from each round on each company, Part, manufacturer part, supplier part, stock item and order it wrote to;
+- the apply child killed while sending those files: **Try again** completed them, one on each record, writing nothing else;
+- a run that waited while the server's version was unsupported, then started by itself;
 - a drafted template blocked before approval, since the writer isn't staff;
-- what `/5` relies on in InvenTree itself: newest files first, the suffix a taken file name gets, an empty list with a 200 for a record the writer may not view while its own read is a 403, and a deleted company part's 404.
+- what `/5` relies on in InvenTree: newest files first, the suffix a taken file name gets, an empty list for a record the writer may not view, whose own read is a 403, and a deleted company part's 404.
 
 **Not qualified on 1.7:**
 
@@ -207,7 +207,8 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a new supplier company or location, a company's logo, and a new Part's description;
 - creating a parameter template, which needs a staff writer;
 - a stock item's condition, which sets its status;
-- a lost reply to a write that isn't an order's, and `verify_effect`, `resend_link` or `settle_without_link`, which rest on the mock;
+- an order line's price, an order in more than one currency, and supplier parts sold in packs;
+- a lost reply to any other write, every answer to one but naming the record, and `verify_effect`, `resend_link` or `settle_without_link`, which rest on the mock;
 - a permission missing from the writer's role, and any server other than the local stack.
 
 Run it again, as [its guide](../dev/qualification/README.md) says, when a write kind or the local InvenTree's version changes, and replace this result.

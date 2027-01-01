@@ -448,3 +448,10 @@ My own pass read each page against the server's rules for the same setting, look
 - **The first was refused a Resume with `revision_conflict`.** After each dispatch the runner sends provenance files, even with steps left to resume, and their end is a new revision. The program sent its next Resume while they went out. It now waits for them first. The double finished its files at once, so no test saw it. It now takes two reads, and three tests fail without the wait.
 - **In the second, one preparation met the API's 10-second limit** while the computer was busy with other work. The app's own database poll failed in the same seconds.
 - **The third run passed,** all 173 checks at `f6e884a2d`, with the output on #1721. That commit has the fix and the newest `main`.
+
+**PR-H, review round 4 (`7ea3fa619`, Claude Opus 5.6).** Nothing blocking. Two minor findings and two nits, all introduced here and fixed.
+
+- **Naming the note could be refused like the Resume was.** With a step unknown, the runner changes the run once more and nothing in its state says so. The answer is now sent again at the new revision. The double makes that change too, and tests fail without the fix. The qualification hasn't run again since, as it passed without meeting this.
+- **The list of what isn't qualified left out parts of purchase orders:** a line's price, more than one currency, packs, and the other answers to a lost reply.
+- **Nits:** provenance files are one from each round, and the order's note and zip are named among what was qualified.
+- **Own pass on the fixes.** The note is the only command sent again, and only on `revision_conflict`. Sent twice it still names the same record. Resume isn't sent again, because it follows files that have ended, after which the runner leaves the run alone.

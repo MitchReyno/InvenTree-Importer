@@ -197,20 +197,22 @@ type Recovery = ManualRecoveryCommandDto extends infer Each
     : never
   : never
 
-/** Sends one of the operator's recoveries, and resolves once the run has done it. */
-async function recover(app: AppApi, runId: string, recovery: Recovery) {
-  const { revision } = await until('the run being still', () => readRun(app, runId), isStill)
+/** Sends one of the operator's recoveries at the revision it is given. */
+const recover = (app: AppApi, runId: string, recovery: Recovery) => (revision: string) => {
   const at = { expected_run_revision: revision, ...recovery } as ManualRecoveryCommandDto
-  await app.send(`/runs/${runId}/recover`, at)
-  return settled(app, runId)
+  return app.send(`/runs/${runId}/recover`, at)
 }
 
-/** Tells the app which record an unknown effect made. */
-export const nameRecord = (app: AppApi, runId: string, effectKey: string, pk: string) =>
-  recover(app, runId, {
-    effect_key: effectKey,
-    answer: { kind: 'name_record', remote_pk: pk },
-  })
+/**
+ * Tells the app which record an unknown effect made. The runner changes the run once more after it
+ * settles with one unknown, which nothing read shows, and the answer stays right.
+ */
+export async function nameRecord(app: AppApi, runId: string, effectKey: string, pk: string) {
+  const answer = { kind: 'name_record' as const, remote_pk: pk }
+  const name = recover(app, runId, { effect_key: effectKey, answer })
+  await atRevision(() => still(app, runId), name)
+  return settled(app, runId)
+}
 
 /** Resumes the steps a run left unsent, one after another as each lets the next be sent. */
 export async function resumeAll(app: AppApi, runId: string) {
@@ -225,7 +227,9 @@ export async function resumeAll(app: AppApi, runId: string) {
       return run
     }
     seen.add(next.operation_key)
-    run = await recover(app, runId, { effect_keys: [next.operation_key] })
+    const { revision } = await still(app, runId)
+    await recover(app, runId, { effect_keys: [next.operation_key] })(revision)
+    run = await settled(app, runId)
   }
 }
 
@@ -236,12 +240,16 @@ export const isSettled = (run: ManualRunDto) =>
 
 export const filesEnded = (run: ManualRunDto) => run.record_files?.state === 'ended'
 
-/**
- * Whether nothing works on the run. Its files go out after each settled dispatch, even with steps
- * left to resume, and each change of theirs is a new revision.
- */
+/** Whether the run's writes are over, and its files too unless an unknown step holds them back. */
 const isStill = (run: ManualRunDto) =>
   isSettled(run) && ['waiting', 'ended'].includes(run.record_files?.state ?? 'ended')
+
+/**
+ * The run once it can be recovered. Its files go out after each settled dispatch, even with steps
+ * left to resume, and each change of theirs is a new revision.
+ */
+const still = (app: AppApi, runId: string) =>
+  until('the run being still', () => readRun(app, runId), isStill)
 
 /** The run once its writes are over, or wait for the operator. */
 export const settled = (app: AppApi, runId: string) =>

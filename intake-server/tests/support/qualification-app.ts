@@ -363,6 +363,9 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     if (states.includes('unknown')) {
       kept.run.state = 'recovery_required'
       kept.run.record_files.state = 'waiting'
+      // The runner ends a request unsent, which is a new revision (`record-files-pass.service.ts`, `endUnsent`).
+      kept.waits.push({ revision: kept.run.revision }, { revision: kept.run.revision })
+      kept.run.revision = String(Number(kept.run.revision) + 1)
       return
     }
     kept.run.state = states.includes('none') ? 'settled_incomplete' : 'settled_complete'
