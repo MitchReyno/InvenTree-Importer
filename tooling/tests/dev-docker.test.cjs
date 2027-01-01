@@ -81,7 +81,7 @@ test('db:intake says to start Docker instead of a generic service failure', asyn
   assert.equal(await readFile(log, 'utf8'), 'info --format {{.ServerVersion}}\n')
 })
 
-test('inventree:dev says to start Docker instead of a postgres failure', async () => {
+test('dev:inventree says to start Docker instead of a postgres failure', async () => {
   const { directory, log } = await fakeDocker(STOPPED)
   const result = await launch(['tooling/inventree-dev/cli.cjs', 'up'], directory)
   assert.equal(result.code, 78)

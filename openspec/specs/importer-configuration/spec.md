@@ -1,13 +1,14 @@
 # importer-configuration Specification
 
 ## Purpose
+
 The importer (`invimport`) finds the InvenTree server and credentials it works against, and its DigiKey locale, with sensible defaults, so a developer with the local development InvenTree needs no server settings and every importer path agrees on the server in use.
 
 ## Requirements
 
 ### Requirement: The local development InvenTree is the default server
 
-When none of `INVENTREE_URL`, `INVENTREE_TOKEN`, `INVENTREE_USER` and `INVENTREE_PASSWORD` has a non-empty value in the environment or the env file (an empty value counts as unset), the importer SHALL use the local development InvenTree at `http://127.0.0.1:4320` with the writer token kept by `pnpm inventree:dev`, when that state exists and is valid.
+When none of `INVENTREE_URL`, `INVENTREE_TOKEN`, `INVENTREE_USER` and `INVENTREE_PASSWORD` has a non-empty value in the environment or the env file (an empty value counts as unset), the importer SHALL use the local development InvenTree at `http://127.0.0.1:4320` with the writer token kept by `pnpm dev:inventree`, when that state exists and is valid.
 
 #### Scenario: Local InvenTree only
 
@@ -43,7 +44,7 @@ When none of `INVENTREE_URL`, `INVENTREE_TOKEN`, `INVENTREE_USER` and `INVENTREE
 
 - **GIVEN** no InvenTree settings and no valid local development state
 - **WHEN** an importer command that connects runs, including `import-run prepare`
-- **THEN** it refuses, naming `INVENTREE_URL` and `pnpm inventree:dev up` as the two ways to configure a server
+- **THEN** it refuses, naming `INVENTREE_URL` and `pnpm dev:inventree up` as the two ways to configure a server
 
 #### Scenario: Plan bound to another server
 

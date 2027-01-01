@@ -1093,7 +1093,7 @@ def test_no_server_and_no_local_instance_refuses_with_guidance_but_status_still_
     assert refusal["error"] == "InvenTreeNotConfigured"
     assert (
         "INVENTREE_URL" in refusal["message"]
-        and "pnpm inventree:dev up" in refusal["message"]
+        and "pnpm dev:inventree up" in refusal["message"]
     )
 
     _, _, plan, _ = prepared(scene, tmp_path)

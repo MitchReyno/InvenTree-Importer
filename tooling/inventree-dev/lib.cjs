@@ -203,7 +203,7 @@ async function readState(ctx) {
   if (madeEarlier(state)) {
     // Never on stdout, and without backticks: a shell evaluates what `env` prints.
     ctx.warn(
-      'This local InvenTree needs a reset, because an earlier image made it and it is not upgraded. Add --database-server to wipe the intake databases too. To wipe it and start again, run:\n  pnpm inventree:dev reset --yes',
+      'This local InvenTree needs a reset, because an earlier image made it and it is not upgraded. Add --database-server to wipe the intake databases too. To wipe it and start again, run:\n  pnpm dev:inventree reset --yes',
     )
     throw refuse('inventree_dev_reset_required')
   }
@@ -302,7 +302,7 @@ async function assertCheckout(ctx) {
       values['com.docker.compose.project.working_dir'] !== ctx.composeDir
     ) {
       ctx.log(
-        `The InvenTree services belong to another checkout (${values['com.docker.compose.project.working_dir']}); run \`pnpm inventree:dev down\` there first.`,
+        `The InvenTree services belong to another checkout (${values['com.docker.compose.project.working_dir']}); run \`pnpm dev:inventree down\` there first.`,
       )
       throw refuse('inventree_dev_owned_by_other_checkout')
     }
@@ -605,7 +605,7 @@ async function upUnlocked(ctx, options = {}) {
   }
   if (options.seed !== false) await ctx.seed(state)
   ctx.log(
-    `Local InvenTree ready at ${ORIGIN} (admin user: admin). Show credentials with \`pnpm inventree:dev credentials\`.`,
+    `Local InvenTree ready at ${ORIGIN} (admin user: admin). Show credentials with \`pnpm dev:credentials\`.`,
   )
   return state
 }
