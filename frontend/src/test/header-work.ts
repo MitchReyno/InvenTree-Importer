@@ -25,23 +25,26 @@ const RUN_SEGMENTS: Record<ImportRun['state'], RunSegments> = {
 
 /**
  * An import run's header row as `importHeaderWork` (`intake-server/src/header/imports.service.ts`)
- * builds it: always the approval, dispatch and inventory segments, the approval always confirmed.
+ * builds it: always the approval, dispatch and inventory segments, the approval always confirmed and
+ * the inventory never while the round needs somebody.
  */
 export function importRun(
-  run: Pick<ImportRun, 'id' | 'batch_id' | 'state'>,
+  run: Pick<ImportRun, 'id' | 'batch_id' | 'state' | 'round_need'>,
   running: Partial<RunSegments> = {},
 ): ImportRun {
   const { dispatch, inventory } = { ...RUN_SEGMENTS[run.state], ...running }
+  const isShort = run.round_need && inventory === 'confirmed'
   return {
     kind: 'import',
     id: run.id,
     batch_id: run.batch_id,
     stage: 'inventory',
     state: run.state,
+    ...(run.round_need ? { round_need: run.round_need } : {}),
     steps: [
       { name: 'approval', state: 'confirmed' },
       { name: 'dispatch', state: dispatch },
-      { name: 'inventory', state: inventory },
+      { name: 'inventory', state: isShort ? 'mixed' : inventory },
     ],
     steps_complete: false,
   }

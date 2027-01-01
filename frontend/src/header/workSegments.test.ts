@@ -737,3 +737,24 @@ describe('an import run’s steps', () => {
     expect(inventory(run('settled_complete'), { dispatch: 'running' })).toBe('done')
   })
 })
+
+describe('an import that needs the operator', () => {
+  const run = { id: '00000000-0000-4000-8000-000000000001', batch_id: batch }
+  const states = [
+    'queued',
+    'running',
+    'stopping',
+    'recovery_required',
+    'settled_incomplete',
+    'settled_complete',
+  ] as const
+  const needs = ['queue', 'recover', 'check', 'not_made'] as const
+  const cases = states.flatMap((state) => needs.map((need) => [state, need] as const))
+
+  it.each(cases)('%s and needing %s reads as waiting or failed', (state, need) => {
+    const shown = jobState(importRun({ ...run, state, round_need: need }))
+
+    const canFail = state === 'recovery_required' || state === 'settled_incomplete'
+    expect(shown).toBe(canFail && need !== 'not_made' ? 'failed' : 'waiting_for_you')
+  })
+})

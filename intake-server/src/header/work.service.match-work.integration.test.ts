@@ -404,7 +404,7 @@ describe('Match work in the header and attention reads', () => {
     const batchId = capture.batch.id
     await settle(fixture)
     const levelOne = { ...clientLevel, [READ_LEVEL_HEADER]: '1' }
-    const added = new Set(['match_work', 'parked'])
+    const added = new Set(['match_work', 'parked', 'to_queue'])
     const without = (value: unknown) =>
       JSON.parse(JSON.stringify(value, (field, item) => (added.has(field) ? undefined : item)))
 

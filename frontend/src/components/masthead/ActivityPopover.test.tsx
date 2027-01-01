@@ -6,6 +6,7 @@ import type { BatchAttentionDto, HeaderWorkDto } from '@invimport/contracts'
 import { useServerScope } from '#/context'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
+import { headerRead, importRun } from '#/test/header-work'
 import { fixtureScope, render } from '#/test/render'
 import type { AgentsRead } from '#/processing/types'
 import { ActivityPopover } from './ActivityPopover'
@@ -798,4 +799,22 @@ describe('ActivityPopover Resume', () => {
 
     expect(pause).not.toHaveBeenCalled()
   })
+})
+
+describe('an import that needs somebody after it finished', () => {
+  it.each([
+    ['queued', 'not_made', 'Import · inventory · Some changes weren’t made'],
+    ['settled_incomplete', 'not_made', 'Import · inventory · Some changes weren’t made'],
+    ['settled_complete', 'check', 'Import · inventory · Waiting for you'],
+  ] as const)(
+    '%s says why beside its pill, never that it failed or is done',
+    async (state, need, line) => {
+      const run = importRun({ id: uuid(1), batch_id: batch, state, round_need: need })
+      await popover(headerRead(workingBatch({ work: [run], active_sessions: [], batch_steps: [] })))
+      const job = screen.getByRole('region', { name: /Import$/ })
+      expect(within(job).getByText(line)).toBeVisible()
+      expect(within(job).getByText('Waiting for you')).toBeVisible()
+      expect(within(job).queryByText(/Failed|Done/)).toBeNull()
+    },
+  )
 })

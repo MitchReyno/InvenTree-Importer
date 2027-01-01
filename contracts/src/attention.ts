@@ -107,8 +107,18 @@ export const BatchAttention = object({
     to_decide: count,
     records: count,
   }),
-  /** `runs` is every import run Changes › Added lists. */
-  changes: object({ ready: count, failed: count, uncertain: count, runs: count }),
+  /**
+   * `runs` is every import run Changes › Added lists. `failed`, `uncertain` and `to_queue` count
+   * those that need the operator, each run once.
+   */
+  changes: object({
+    ready: count,
+    failed: count,
+    uncertain: count,
+    /** Approved, but never queued. */
+    to_queue: Type.Optional(count),
+    runs: count,
+  }),
   items: Type.Array(AttentionItem, { maxItems: MAX_ATTENTION_ITEMS }),
   items_truncated: Type.Boolean(),
 })

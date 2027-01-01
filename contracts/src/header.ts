@@ -2,6 +2,7 @@ import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id } from './scalars.ts'
 import { ProcessingStageV2, ProcessingState, ProcessingBlocker } from './processing.ts'
 import { ManualRun } from './manual.ts'
+import { RoundNeed } from './round-ref.ts'
 import { AgentSelection } from './agent-selection.ts'
 import { SessionLatestStatus, SessionState } from './sessions.ts'
 import { label } from './capture-primitives.ts'
@@ -161,6 +162,8 @@ export const HeaderWork = object({
         batch_id: Id,
         stage: Type.Literal('inventory'),
         state: ManualRun.properties.state,
+        /** What the round needs of the operator; absent when it needs nobody. */
+        round_need: Type.Optional(RoundNeed),
         steps: Type.Array(
           object({
             name: choice(['approval', 'dispatch', 'inventory']),

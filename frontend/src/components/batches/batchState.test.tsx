@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import type { InboxWorkflowDto } from '@invimport/contracts'
+import type { InboxWorkflowDto, RoundNeedDto } from '@invimport/contracts'
 import { describe, expect, it } from 'vitest'
 import { AddedBar, BatchState, evidenceLine, stageLine } from './batchState'
 
@@ -15,12 +15,13 @@ const approved: InboxWorkflowDto = {
   thumbnail: null,
 }
 
-function round(state: string) {
+function round(state: string, need?: RoundNeedDto) {
   return {
     run_id: '40000000-0000-4000-8000-000000000004',
     round_number: '1',
     state,
     confirmed_stock: 0,
+    ...(need ? { round_need: need } : {}),
   }
 }
 
@@ -47,15 +48,45 @@ describe('BatchState', () => {
 
   it('says when a round needs recovery or is still adding, whatever was approved', () => {
     const { rerender } = render(
-      <BatchState workflow={{ ...approved, latest_round: round('recovery_required') }} />,
+      <BatchState
+        workflow={{ ...approved, latest_round: round('recovery_required', 'recover') }}
+      />,
     )
-    expect(screen.getByText('Needs recovery')).toBeInTheDocument()
-
-    rerender(<BatchState workflow={{ ...approved, latest_round: round('settled_incomplete') }} />)
     expect(screen.getByText('Needs recovery')).toBeInTheDocument()
 
     rerender(<BatchState workflow={{ ...approved, latest_round: round('running') }} />)
     expect(screen.getByText('Working in InvenTree')).toBeInTheDocument()
+  })
+})
+
+describe('BatchState of a round', () => {
+  const shown = (workflow: Partial<InboxWorkflowDto>) => {
+    const { container, unmount } = render(<BatchState workflow={{ ...approved, ...workflow }} />)
+    const text = container.textContent
+    unmount()
+    return text
+  }
+
+  it('waits to be queued until somebody queues it, and works only after', () => {
+    expect(shown({ latest_round: round('queued', 'queue') })).toContain('Waiting to be queued')
+    expect(shown({ latest_round: round('queued') })).toContain('Working in InvenTree')
+  })
+
+  it('fills the bar only while a complete round has nothing found missing', () => {
+    const latest_round = round('settled_complete', 'recover')
+    expect(shown({ latest_round })).toContain('Needs recovery')
+    const { container } = render(<AddedBar workflow={{ ...approved, latest_round }} />)
+    expect(container.querySelector('[data-complete]')).toHaveAttribute('data-complete', 'false')
+  })
+
+  it('says changes weren’t made only while somebody has something to do about them', () => {
+    const left = round('settled_incomplete', 'not_made')
+    expect(shown({ latest_round: left })).toContain('Some changes weren’t made')
+    expect(shown({ latest_round: left, open_questions: 1 })).toContain('Some changes weren’t made')
+    // What was left out is settled, which still isn't complete.
+    expect(shown({ latest_round: round('settled_incomplete') })).toContain('Approved')
+    const some = { approved: 1, ready: 1, latest_round: round('settled_incomplete') }
+    expect(shown(some)).toContain('Partly complete')
   })
 })
 
@@ -73,10 +104,10 @@ describe('BatchState with a question left open', () => {
     says(asking, 'Approved')
     says({ ...asking, latest_round: round('settled_complete') }, 'Complete')
     says({ ...asking, latest_round: round('running') }, 'Working in InvenTree')
-    says({ ...asking, latest_round: round('recovery_required') }, 'Needs recovery')
+    says({ ...asking, latest_round: round('recovery_required', 'recover') }, 'Needs recovery')
 
     const partly = { ...asking, approved: 1 }
-    says({ ...partly, latest_round: round('settled_incomplete') }, 'Needs recovery')
+    says({ ...partly, latest_round: round('settled_incomplete', 'recover') }, 'Needs recovery')
     says({ ...partly, latest_round: round('settled_complete') }, '1 need you')
     says({ ...partly, latest_round: round('running') }, '1 need you')
     says({ ...asking, approved: 0, ready: 1 }, '1 need you')

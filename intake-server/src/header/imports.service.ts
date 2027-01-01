@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { needsSomebody, type HeaderWorkDto } from '@invimport/contracts'
+import { roundNeed, type HeaderWorkDto } from '@invimport/contracts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { importHeaderRuns } from '#/review/reads.service.ts'
 import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
@@ -25,23 +25,27 @@ export async function importHeaderWork(
       truncated = true
       continue
     }
-    if (run.state === 'settled_complete' && row.batchId !== batchId) {
+    const need = roundNeed(run)
+    if (run.state === 'settled_complete' && !need && row.batchId !== batchId) {
       continue
     }
-    // Later rounds took up all it fell short in, so they are the work.
-    if (run.state === 'settled_incomplete' && !needsSomebody(run)) {
+    if (run.state === 'settled_incomplete' && !need) {
       continue
     }
+    // `effect_certainty` is of stock and its files alone. Inventory is done once every step is.
+    const isWaiting = run.supported_effects?.some(({ certainty }) => certainty !== 'confirmed')
+    const isShort = run.effect_certainty === 'confirmed' && (need !== null || isWaiting)
     work.push({
       kind: 'import',
       id: run.run_id,
       batch_id: run.batch_id,
       stage: 'inventory',
       state: run.state,
+      ...(need ? { round_need: need } : {}),
       steps: [
         { name: 'approval', state: 'confirmed' },
         { name: 'dispatch', state: run.dispatch_state },
-        { name: 'inventory', state: run.effect_certainty },
+        { name: 'inventory', state: isShort ? 'mixed' : run.effect_certainty },
       ],
       steps_complete: false,
     })

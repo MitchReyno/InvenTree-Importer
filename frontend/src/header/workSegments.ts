@@ -209,17 +209,36 @@ const neverQueued = (item: WorkItem) =>
   item.state === 'queued' &&
   item.steps.some((step) => stepName(step) === 'dispatch' && step.state === 'not_requested')
 
+/**
+ * An import with nothing left to recover that left changes unmade, which the operator settles on
+ * Added. It worked otherwise, so it hasn't failed, and a check queued since settles none of them.
+ */
+export const leftUnmade = (item: WorkItem) =>
+  item.kind === 'import' && item.round_need === 'not_made'
+
+/** Whether an import needs the operator, whatever its state. */
+const isAsking = (item: WorkItem) =>
+  neverQueued(item) || (item.kind === 'import' && item.round_need !== undefined)
+
+/** An import's state: one that needs the operator never reads as queued, at work or done. */
+function importState(item: WorkItem & { kind: 'import' }): WorkState {
+  const state = workState(item.state)
+  const hasFailed = state === 'failed' && !leftUnmade(item)
+
+  return isAsking(item) && !hasFailed ? 'waiting_for_you' : state
+}
+
 /** A job's or an import's state, whatever slot its session holds. */
 export function jobState(item: WorkItem): WorkState {
-  if (neverQueued(item)) {
-    return 'waiting_for_you'
+  if (item.kind === 'import') {
+    return importState(item)
   }
   // A parked job waits for Match or its group's continuation, not for the operator.
-  if (item.kind === 'processing' && item.parked) {
+  if (item.parked) {
     return 'queued'
   }
   // An interrupted session that can't resume has failed, as the counts read it.
-  if (item.kind === 'processing' && item.resume_unavailable) {
+  if (item.resume_unavailable) {
     return 'failed'
   }
 
@@ -796,9 +815,9 @@ export function processingGroup(batchId: string) {
   return `processing:${batchId}`
 }
 
-/** The entries with a listed job still under way. */
+/** The entries with a listed job still under way, or a finished import that needs the operator. */
 export function openGroups(work: WorkItem[]) {
-  return work.filter((item) => !SETTLED.includes(item.state)).map(jobGroup)
+  return work.filter((item) => !SETTLED.includes(item.state) || isAsking(item)).map(jobGroup)
 }
 
 /** A batch's Processing entry takes the most pressing of its jobs' states. */

@@ -301,6 +301,56 @@ describe('workSummary inside a batch', () => {
       expect(summary).toMatchObject({ headline: 'Import failed · 1', state: 'failed', idle: false })
     })
 
+    it('says an import left changes out, not that it failed, once nothing can be recovered', () => {
+      const left = importRun({
+        ...failedImport,
+        state: 'settled_incomplete',
+        round_need: 'not_made',
+      })
+      const headline = 'Some import changes weren’t made'
+      const working = importRun({
+        id: 'd0000000-0000-4000-8000-0000000000f2',
+        batch_id: batch,
+        state: 'running',
+      })
+      for (const counts of [counted(match({})), undefined]) {
+        const alone = workSummary({ ...inBatch, data: read({ work: [left] }), counts })
+        expect(alone).toMatchObject({ headline, state: 'waiting_for_you', importId: left.id })
+        const both = workSummary({ ...inBatch, data: read({ work: [left, working] }), counts })
+        expect(both).toMatchObject({ headline: 'Import working', detail: headline })
+        const failed = { ...failedImport, id: working.id }
+        const worse = workSummary({ ...inBatch, data: read({ work: [left, failed] }), counts })
+        expect(worse).toMatchObject({ headline: 'Import failed · 1', detail: headline })
+        expect(worse.importId).toBe(failed.id)
+      }
+    })
+
+    it('says what was left out while another check of the import is queued', () => {
+      const run = importRun(
+        { ...failedImport, state: 'queued', round_need: 'not_made' },
+        { inventory: 'mixed' },
+      )
+      for (const counts of [counted(match({})), undefined]) {
+        const summary = workSummary({ ...inBatch, data: read({ work: [run] }), counts })
+        expect(summary).toMatchObject({
+          headline: 'Some import changes weren’t made',
+          state: 'waiting_for_you',
+          importId: run.id,
+        })
+      }
+    })
+
+    it('says a complete import waits for the operator once a check misses what it made', () => {
+      const complete = importRun({ ...failedImport, state: 'settled_complete' })
+      const missing = importRun({ ...complete, round_need: 'recover' })
+
+      const of = (run: typeof complete) =>
+        workSummary({ ...inBatch, data: read({ work: [run] }), counts: counted(match({})) })
+
+      expect(of(complete)).toMatchObject({ idle: true })
+      expect(of(missing)).toMatchObject({ state: 'waiting_for_you', importId: missing.id })
+    })
+
     it('says an approved import nobody queued waits for the operator', () => {
       const approved = { ...failedImport, state: 'queued' } as const
       const run = importRun(approved, { dispatch: 'not_requested' })

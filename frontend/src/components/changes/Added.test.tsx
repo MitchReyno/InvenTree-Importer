@@ -1207,6 +1207,86 @@ describe('Added', () => {
     expect(screen.getByRole('button', { name: 'Needs attention, 1' })).toBeVisible()
   })
 
+  it('a refused lot left out since is still counted as refused, though its round needs nobody', () => {
+    const refused = fourthRound(4, {
+      stock: { certainty: 'none', rejected: true },
+      link: NONE,
+      dispatch: 'finished',
+    })
+    const settled = {
+      ...refused,
+      supported_effects: refused.supported_effects!.map((effect) => ({
+        ...effect,
+        may_prepare_again: true as const,
+        needs_nobody: true as const,
+      })),
+    }
+    const excluded = { reason: 'Damaged', at: '2026-12-27T00:00:00Z' }
+    const lots = batch.lots.map((lot) => (lot.id === lotD ? { ...lot, excluded } : lot))
+    const read = workspace([confirmed, settled])
+    const issue = {
+      code: 'lot_excluded',
+      message: 'Excluded: Damaged. Include it again to add it.',
+      lot_id: lotD,
+      run_id: null,
+    }
+    render(
+      <Added
+        batch={{ ...batch, lots }}
+        workspace={{
+          ...read,
+          lots: [...read.lots, { lot_id: lotD, reviewed: false, issues: [issue] }],
+        }}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+      />,
+    )
+
+    const strip = screen.getByRole('region', { name: 'Outcome' })
+    expect(strip).toHaveTextContent('1 refused by InvenTree')
+    expect(strip).toHaveTextContent('2 not made')
+    expect(screen.getByRole('button', { name: 'Needs attention, 0' })).toBeVisible()
+    const round = screen.getByRole('region', { name: 'Round 4' })
+    expect(within(round).getByRole('heading', { name: /weren’t made/ })).toBeVisible()
+  })
+
+  it.each([
+    ['a round', confirmed.run_id],
+    ['a round that is unavailable', id(599)],
+  ])('a page open on %s links to every round instead of filtering it', async (_case, opened) => {
+    const user = userEvent.setup()
+
+    const page = (focusedRunId?: string) => (
+      <Added
+        batch={{ ...batch, lots: batch.lots.filter((lot) => lot.id !== lotD) }}
+        workspace={workspace([confirmed, uncertain])}
+        focusedRunId={focusedRunId}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+      />
+    )
+
+    const { rerender } = render(page())
+    await user.click(screen.getByRole('button', { name: 'Needs attention, 1' }))
+    expect(screen.queryByRole('region', { name: 'Round 1' })).toBeNull()
+
+    rerender(page(opened))
+
+    const own = opened === confirmed.run_id ? 1 : 0
+    expect(screen.queryAllByRole('region', { name: 'Round 1' })).toHaveLength(own)
+    expect(screen.queryAllByText(/· 1 needs attention/)).toHaveLength(own)
+    expect(screen.queryByRole('group', { name: 'Filter rounds' })).toBeNull()
+    const every = screen.getByRole('link', { name: 'Show every round' })
+    expect(every).toHaveAttribute('href', `#${batch.id}/changes/added`)
+
+    await user.click(every)
+    rerender(page())
+    expect(screen.getByRole('region', { name: 'Round 1' })).toBeVisible()
+    expect(screen.getByRole('region', { name: 'Round 2' })).toBeVisible()
+  })
+
   it('a refused barcode link leads nowhere, since no page sets it, and its item is still added', () => {
     const stock = { certainty: 'confirmed', pk: '7104' } as const
     const link = { certainty: 'none', rejected: true, pk: '7104' } as const
@@ -1912,7 +1992,7 @@ describe('Added for a round that changes an existing Part', () => {
       'a supplier part whose manufacturer part was kept as it is',
       { manufacturerPart: kept('8101') },
       SUPPLIER,
-      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was kept as it is, not as this round planned it. Add it to the Part in InvenTree instead.',
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was kept as it is, not as this round planned it.',
     ],
   ])('%s says so', (_case, results, title, words) => {
     expect(reason(show(results)(title))).toBe(words)
@@ -1932,9 +2012,7 @@ describe('Added for a round that changes an existing Part', () => {
     const keeping = show({ maker: kept('7101') }, { drafted: true })
     expect(reason(keeping(maker))).toMatch(/its manufacturer was kept as it is, not as/)
     // Its manufacturer part was never sent, so that is what to blame.
-    expect(reason(keeping(supplier))).toMatch(
-      /“RC0603 · SEEQ” it is of was never added\. Add it to the Part/,
-    )
+    expect(reason(keeping(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
     cleanup()
 
     const waiting = show({ maker: LOST }, { drafted: true })
@@ -1984,7 +2062,7 @@ describe('Added for a round that changes an existing Part', () => {
       'was made, and its pages kept as they are',
       { ...MADE, pages: kept('8301'), book: {} },
       'You kept #8301 as it is. This round writes nothing more to it.',
-      `${NEVER} the datasheet it goes beside was kept as it is, not as this round planned it. ${BY_HAND}`,
+      `${NEVER} the datasheet it goes beside was kept as it is, not as this round planned it.`,
     ],
     [
       'was made, and its pages lost',

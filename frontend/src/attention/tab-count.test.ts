@@ -87,6 +87,11 @@ describe('tabCount follows the one-count table', () => {
     expect(read(tab, quiet)).toBe(without)
   })
 
+  it('counts a round nobody queued on Added with the others that need attention', () => {
+    const changes = { ready: 0, failed: 0, uncertain: 1, to_queue: 1, runs: 2 }
+    expect(read('changes/added', { ...quiet, attention: attention({ changes }) })).toBe('2 bad')
+  })
+
   it('names each count in words for its accessible name', () => {
     expect(tabCount('processing', busy)?.label).toBe('3 questions')
     expect(tabCount('processing/research', busy)?.label).toBe('7 of 12 ready')

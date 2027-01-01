@@ -136,6 +136,7 @@ export function wayOn(
     const byHand =
       target &&
       roundOver &&
+      !effect.needs_nobody &&
       neverMade(effect) &&
       canGoInByHand(effect) &&
       hasTarget(effect, effects)

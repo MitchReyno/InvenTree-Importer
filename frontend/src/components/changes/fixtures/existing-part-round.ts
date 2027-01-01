@@ -323,6 +323,14 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
     !unknown && !supported.some(({ recovery_action: action }) => action === 'resume_effect')
   const stock = added ? 'confirmed' : 'none'
   const stockPks = added ? ['7101'] : []
+
+  // Its lot is its own, so `nothingLeft` (`intake-server/src/review/nothing-left.service.ts`) ends these.
+  const over = ({ not_sent_because: why }: SupportedEffectResultDto) =>
+    why === 'kept_as_found'
+
+  const effects = supported.map((effect) =>
+    over(effect) ? { ...effect, needs_nobody: true as const } : effect,
+  )
   return {
     run_id: id(60),
     batch_id: BATCH_ID,
@@ -352,7 +360,7 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
     ],
     part_attachments: [],
     part_outputs: [],
-    supported_effects: supported,
+    supported_effects: effects,
     cursor: { stream_id: id(5), sequence: '9' },
   }
 }
