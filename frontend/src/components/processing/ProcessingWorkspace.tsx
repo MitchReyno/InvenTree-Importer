@@ -1032,8 +1032,11 @@ export function ProcessingWorkspace({
 
   function closeDrawer() {
     if (sessionJobId) {
-      // Its own draft, or one typed before its session was known. The lot's others are kept.
-      const own = [drawerAttempt, liveSessionJob?.attempt_id, UNPINNED_SESSION]
+      // Its own draft, or one typed before its session was known, which a replaced session's
+      // drawer doesn't show. The lot's others are kept.
+      const own = liveSessionJob
+        ? [drawerAttempt, liveSessionJob.attempt_id, UNPINNED_SESSION]
+        : [drawerAttempt]
       own.forEach((attempt) => {
         if (attempt) {
           confirmPending(chatDraftKey(siblingSendKey(drawerStoreKey, attempt), sessionJobId))

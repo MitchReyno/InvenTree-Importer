@@ -582,3 +582,8 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Impact check before round 6: every reader and writer of a chat draft (searched `chatDraftKey`, `editPending` and `prependPending`), closing the drawer, which drops only the drafts typed in it, and the blocked-writes notice, which lists drafts without needing a case for refused ones.
 
   - The sequence test models each session's draft. Removing each of six rules failed it: sending another session's draft, sending where the session isn't shown, and overwriting on a move in every run of three; Retry inserting there in two; and a refused message given to the shown session, and a draft moved onto itself, in one. `SessionComposer.test.tsx` pins those two. The last was a bug it found in this design.
+
+  - Round 6 (`d11a0146a`): one called blocking and two minor.
+    - Declined: after "Write to that session", Retry may queue the message though the history still doesn't show that session. The design asks for a receipt-only Retry where the view can't authorise a new send. Here it can, since the operator chose that session in this box, and Retry repeats the same message to it under the same key. A test pins this.
+    - Fixed: closing a replaced session's drawer dropped a draft typed before any session was known, which that drawer doesn't show.
+    - Fixed: `table-ownership.json` still held the old fingerprint of the membership query. The intake-server policy tests catch it, and hadn't been run.

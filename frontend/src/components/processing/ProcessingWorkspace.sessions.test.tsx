@@ -3,7 +3,12 @@ import { sessionPageHref } from '#/navigation/batch-route'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { deferred } from '#/test/deferred'
 import { clearPending, editPending, pendingMessage } from '#/processing/pending-messages'
-import { chatDraftKey, clearPendingSends, pendingSendKey } from '#/processing/pending-sends'
+import {
+  chatDraftKey,
+  clearPendingSends,
+  pendingSendKey,
+  UNPINNED_SESSION,
+} from '#/processing/pending-sends'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
@@ -811,10 +816,16 @@ test('a replaced session’s drawer stays for a message that comes back refused'
 test('closing a replaced session’s drawer keeps the lot’s draft for the newer one', async () => {
   const { user, drawer } = await drawerOfReplacedSession()
   const draftKey = chatDraftKey(pendingSendKey(scope, batchId, laterAttempt), jobId)
-  act(() => editPending(draftKey, 'For the newer one'))
+  // One typed before any session was known isn't shown either.
+  const unplaced = chatDraftKey(pendingSendKey(scope, batchId, UNPINNED_SESSION), jobId)
+  act(() => {
+    editPending(draftKey, 'For the newer one')
+    editPending(unplaced, 'For whichever')
+  })
   await user.click(within(drawer).getByRole('button', { name: /Close/ }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(pendingMessage(draftKey).text).toBe('For the newer one')
+  expect(pendingMessage(unplaced).text).toBe('For whichever')
 })
 
 test('a group’s drawer, opened from one lot, answers another lot’s question', async () => {

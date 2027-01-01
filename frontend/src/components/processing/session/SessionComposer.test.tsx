@@ -331,3 +331,15 @@ test('a draft survives being given to the session it is already for', async () =
   await userEvent.click(screen.getByRole('button', { name: 'Use this draft for that session' }))
   expect(box()).toHaveValue('Look again')
 })
+
+test('Retry may queue a message for a session the operator turned the box to', async () => {
+  const stale = history([], { attempts: [attemptHeader()] })
+  const composer = show({ ...next, history: stale })
+  await userEvent.click(screen.getByRole('button', { name: 'Write to that session' }))
+  composer.chat.mockRejectedValueOnce(new TypeError('connection reset'))
+  await userEvent.type(box(), 'Look again{Enter}')
+  await userEvent.click(await screen.findByRole('button', { name: 'Retry this message' }))
+  // The same message to the same session, as a new send from this box could go.
+  expect(composer.chat.mock.calls[1]).toEqual(composer.chat.mock.calls[0])
+  expect(composer.chat.mock.calls[1][2]).toMatchObject({ attempt_id: H.attempt2 })
+})
