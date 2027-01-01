@@ -31,10 +31,23 @@ export async function executeDatabaseQuery<T>(query: PromiseLike<T>): Promise<T>
  * client's error, in the context it was opened in.
  */
 class PooledClient extends Client {
-  override connect(): Promise<void>
-  override connect(callback: (error: Error) => void): void
-  override connect(callback?: (error: Error) => void): Promise<void> | void {
+  override connect(): Promise<Client>
+  override connect(callback: (error: Error | null) => void): void
+  override connect(callback?: (error: Error | null) => void): Promise<Client> | void {
     return withoutLogContext(() => (callback ? super.connect(callback) : super.connect()))
+  }
+
+  /**
+   * Drops the socket when a statement is still running. A pipelining client would otherwise wait
+   * for its answer, which a stalled peer never sends.
+   */
+  override end(): Promise<void>
+  override end(callback: (error: Error) => void): void
+  override end(callback?: (error: Error) => void): Promise<void> | void {
+    if (runningQuery(this)) {
+      destroySocket(this)
+    }
+    return callback ? super.end(callback) : super.end()
   }
 }
 
@@ -58,6 +71,8 @@ export function database(
     idleTimeoutMillis: keepOpen ? 0 : 5000,
     statement_timeout: 5000,
     idle_in_transaction_session_timeout: 10000,
+    // Statements issued together are sent together; each still gets its own answer, in order.
+    pipeline: true,
     Client: PooledClient,
   })
   pool.on('error', () => {
@@ -179,10 +194,24 @@ export function discardClient(client: PoolClient) {
   destroySocket(client)
 }
 
+/** The statement a client is running. pg's public name for it warns that it is deprecated. */
+function runningQuery(client: Client | PoolClient): unknown {
+  return (client as unknown as { _activeQuery?: unknown })._activeQuery
+}
+
 /** pg's `Client` keeps its socket as `connection.stream`, which its types leave out. */
-function destroySocket(client: PoolClient) {
+function destroySocket(client: Client | PoolClient) {
   const socket = client as unknown as { connection?: { stream?: { destroy(): void } } }
   socket.connection?.stream?.destroy()
+}
+
+/**
+ * The answers of reads issued together on one client, in order. It waits for every read even when
+ * one fails, so none is still using the client once the caller goes on.
+ */
+export async function allAnswered<T extends readonly unknown[] | []>(reads: T) {
+  await Promise.allSettled(reads)
+  return Promise.all(reads)
 }
 
 /** A query no answer came to in time. Its code is a socket timeout's, so it counts as brief. */
@@ -254,20 +283,27 @@ export interface ConnectionOptions {
   readonly options: PoolConfig
 }
 
+/** What a cancel request needs to know of the client whose statement it stops. */
+interface CancelTarget {
+  activeQuery: unknown
+  processID: unknown
+  secretKey: unknown
+}
+
 /** The parts of node-postgres's protocol cancel that its types leave out. */
 interface CancellingClient {
   connection: {
     on(event: 'error' | 'end', listener: () => void): void
     stream: { destroy(): void; unref(): void }
   }
-  cancel(target: PoolClient, query: unknown): void
+  cancel(target: CancelTarget, query: unknown): void
 }
 
 /** How long a cancel request's socket may stay open; the server normally closes it at once. */
 const CANCEL_SOCKET_LIFETIME_MS = 5_000
 
 /**
- * Asks the server to stop the statement a pool client is running, with a protocol cancel request
+ * Asks the server to stop the statement a pool client is running, and no other it was sent, with a protocol cancel request
  * on a fresh socket rather than a new session, so it works when the role's connection limit is
  * reached. Best effort: the server answers nothing, a refused socket is ignored, and a stalled
  * one is closed after `CANCEL_SOCKET_LIFETIME_MS`. Returns whether a statement was running, so a
@@ -284,7 +320,7 @@ export function cancelRunningStatement(
    */
   onSettled?: (handled: boolean) => void,
 ): boolean {
-  const running = (target as PoolClient & { activeQuery?: unknown }).activeQuery
+  const running = runningQuery(target)
   if (!running) {
     return false
   }
@@ -307,7 +343,8 @@ export function cancelRunningStatement(
   canceller.connection.on('error', () => {
     handled = false
   })
-  canceller.cancel(target, running)
+  const { processID, secretKey } = target as unknown as CancelTarget
+  canceller.cancel({ activeQuery: running, processID, secretKey }, running)
   return true
 }
 
