@@ -72,7 +72,7 @@ describe('capture-catalogue', () => {
       structural: false,
     },
   ]
-  const suppliers = [
+  const companies = [
     {
       pk: 7,
       name: 'Mouser Electronics',
@@ -80,12 +80,10 @@ describe('capture-catalogue', () => {
       is_supplier: true,
       is_manufacturer: false,
     },
-  ]
-
-  /** A company that is both, and a template for every model (`template_list_by_name.json`). */
-  const makers = [
     { pk: 8, name: 'Nexperia', description: '', is_supplier: true, is_manufacturer: true },
   ]
+
+  /** A template for every model (`template_list_by_name.json`). */
   const templates = [
     {
       pk: 165,
@@ -145,11 +143,11 @@ describe('capture-catalogue', () => {
       }
       const search = url.searchParams.get('search')
       if (url.pathname === '/api/company/7/') {
-        json(response, { ...suppliers[0], website: '' })
+        json(response, { ...companies[0], website: '' })
         return
       }
       if (url.pathname === '/api/company/8/' || url.pathname === '/api/parameter/template/165/') {
-        json(response, url.pathname === '/api/company/8/' ? makers[0] : templates[0])
+        json(response, url.pathname === '/api/company/8/' ? companies[1] : templates[0])
         return
       }
       const category = categories.find(({ pk }) => url.pathname === `/api/part/category/${pk}/`)
@@ -158,7 +156,9 @@ describe('capture-catalogue', () => {
         return
       }
       const listed: Record<string, { name: string }[]> = {
-        '/api/company/': url.searchParams.has('is_manufacturer') ? makers : suppliers,
+        '/api/company/': companies.filter((company) =>
+          url.searchParams.has('is_manufacturer') ? company.is_manufacturer : company.is_supplier,
+        ),
         '/api/parameter/template/': templates,
         '/api/part/category/': categories,
       }

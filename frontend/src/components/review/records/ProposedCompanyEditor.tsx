@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import {
   specReferenceLabel,
   type ManufacturerReferenceDto,
@@ -16,7 +15,7 @@ import { makerChange, manufacturerClash, offerReuses } from '#/records/catalogue
 import { Small } from '#/components/ui'
 import { RecordPicker } from '#/components/capture/RecordPicker'
 import { CompanyDecision } from './CompanyDecision'
-import { SaveRow, useRecordSave, type Save } from './draft'
+import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Proposed = NonNullable<BatchRecordDto['proposed']>
 
@@ -31,16 +30,17 @@ export function ProposedCompanyEditor({
   proposed,
   save,
   disabled,
+  report,
 }: {
   batch: CaptureSnapshotDto
   record: BatchRecordDto
   proposed: Proposed
   save: Save
   disabled: boolean
+  report: (dirty: boolean) => void
 }) {
-  const { send, problem, busy, retry } = useRecordSave(batch, save)
-  const [other, setOther] = useState('')
-  const [reading, setReading] = useState(false)
+  const [other, setOther, , reset, { reading, setReading }] = useDraft('', report)
+  const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
   // One record per Part: the projection asks only about a Part being created.
   const partId = record.part_ids.find((id) => specOf(batch, id) !== null)
   const spec = partId ? specOf(batch, partId) : null

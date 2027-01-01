@@ -40,7 +40,7 @@ import type {
 } from '@invimport/contracts'
 import { withKeptReads } from '#/capture/kept-reads'
 import type { Client } from '#/capture/client'
-import type { CaptureObserve, Replan, SettingsPorts } from '#/capture/types'
+import type { Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
@@ -62,7 +62,6 @@ import {
 } from '#/navigation/batch-route'
 import { useBatchAttention } from '#/attention/useBatchAttention'
 import { BatchHeader } from './BatchHeader'
-import { useHeldBatch, useRecordReads, withinLimit } from './useRecordReads'
 import { PageContent } from '#/components/AppLayout'
 import {
   useApiClients,
@@ -235,9 +234,7 @@ export function Batch({
   })
   // This is accepted edit authority, not a mirror of the latest cache value.
   const [accepted, setAccepted] = useState<AcceptedBatch | null>(null)
-  // Records forms save over what they show. Elsewhere a pick replaces nothing that was shown.
-  const reads = useRecordReads(batchRoute?.tab === 'review' && batchRoute.view === 'records')
-  const batch = useHeldBatch(accepted?.batch ?? null, reads.held)
+  const batch = accepted?.batch ?? null
   // The accepted revision, as a handler reads it after awaiting a read.
   const shownRevision = useRef<string | undefined>(undefined)
   useEffect(() => {
@@ -291,19 +288,17 @@ export function Batch({
   function acceptSavedBatch(value: CaptureSnapshotDto) {
     publishSaved(value)
     const shownAt = Date.now()
-    // One that waited for a read may be older than what landed meanwhile.
-    setAccepted((current) => {
-      const newest = current && isLaterRead(current.batch, value) ? current.batch : value
-      return { batch: withKeptReads(newest, current?.batch), shownAt, loaded: newest.revision }
-    })
+    setAccepted((current) => ({
+      batch: withKeptReads(value, current?.batch),
+      shownAt,
+      loaded: value.revision,
+    }))
   }
 
   /** Takes a newer batch without remounting Processing, so what is open there stays open. */
   function followBatch(value: CaptureSnapshotDto, shownAt: number) {
-    setAccepted((current) =>
-      current && isLaterRead(value, current.batch)
-        ? { ...current, batch: withKeptReads(value, current.batch), shownAt }
-        : current,
+    setAccepted(
+      (current) => current && { ...current, batch: withKeptReads(value, current.batch), shownAt },
     )
   }
 
@@ -504,11 +499,8 @@ export function Batch({
       for (let rebased = 0; ; rebased += 1) {
         try {
           const accepted = await send(request, editIntent.current.key)
-          editIntent.current = null
-          publishSaved(accepted)
-          // Still saving until it can be shown, so the saved change is never seen to go missing.
-          await reads.ended()
           acceptSavedBatch(accepted)
+          editIntent.current = null
           return accepted
         } catch (error) {
           if (!rebase || captureCommandRefusal(error).kind !== 'conflict') {
@@ -606,10 +598,7 @@ export function Batch({
     )
   }
 
-  /** Reads a record into the batch. */
-  const observe: CaptureObserve = (...record) => reads.track(readRecord(...record))
-
-  async function readRecord(
+  async function observe(
     model: import('@invimport/contracts').InventoryModelDto,
     pk: string,
     targetContextId?: string,
@@ -621,7 +610,7 @@ export function Batch({
       const body = targetContextId
         ? { model, pk, target_context_id: targetContextId }
         : { model, pk }
-      const observed = await withinLimit(client.observe(id, body, crypto.randomUUID()))
+      const observed = await client.observe(id, body, crypto.randomUUID())
       setAccepted((current) =>
         current
           ? {
@@ -693,9 +682,7 @@ export function Batch({
     setReloads((count) => count + 1)
     void queryClient.invalidateQueries({ queryKey: operatorKey })
     try {
-      const value = await readSavedValues(mountSignal(), { joinRunning: false })
-      await reads.ended()
-      adoptSavedValues(value)
+      adoptSavedValues(await readSavedValues(mountSignal(), { joinRunning: false }))
       return true
     } catch {
       // The registry holds the failure, which shows the saved values notice.
@@ -715,7 +702,6 @@ export function Batch({
     }
     try {
       const value = await readSavedValues(mountSignal(), { joinRunning: true })
-      await reads.ended()
       // Drafts keep their pinned revision; their saves meet the usual conflict checks. An
       // unconfirmed save can only be retried on the batch it was sent for.
       const held = dirtyNow.current || editPending.current || editIntent.current !== null
@@ -924,7 +910,6 @@ export function Batch({
         client={records}
         onDirtyChange={reportDirty}
         reload={reloadSavedValues}
-        reading={reads.held}
         discarded={discarded}
         initialType={batchRoute.recordType}
         initialRecord={batchRoute.recordId}

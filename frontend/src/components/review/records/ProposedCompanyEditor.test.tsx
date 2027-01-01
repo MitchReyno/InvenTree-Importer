@@ -1,11 +1,21 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type {
+  BatchRecordDto,
+  CaptureObservationDto,
+  CaptureSnapshotDto,
+} from '@invimport/contracts'
+import { deferred } from '#/test/deferred'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, entry, id, partA, partB, ref } from '#/test/records-stage'
 import { DRAFT_SUPPLIER, withNewSupplier } from '#/test/existing-part'
-import { maker as inInvenTree, renderGaining, unanswered } from '#/test/inventree-picks'
+import {
+  maker as inInvenTree,
+  observationOf,
+  renderGaining,
+  unanswered,
+} from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
@@ -52,7 +62,13 @@ function show(
   return save
 }
 
-function editor(proposed: Proposed, shown: CaptureSnapshotDto, partIds: string[], save: Save) {
+function editor(
+  proposed: Proposed,
+  shown: CaptureSnapshotDto,
+  partIds: string[],
+  save: Save,
+  report: (dirty: boolean) => void = vi.fn(),
+) {
   return (
     <ProposedCompanyEditor
       batch={shown}
@@ -66,6 +82,7 @@ function editor(proposed: Proposed, shown: CaptureSnapshotDto, partIds: string[]
       proposed={proposed}
       save={save}
       disabled={false}
+      report={report}
     />
   )
 }
@@ -233,4 +250,30 @@ test('the likely match and a new company wait while another is being read', asyn
   expect(button('Use Vishay (#601)')).toBeDisabled()
   expect(button('Create Vishay Dale as a new manufacturer')).toBeDisabled()
   expect(button('Use this manufacturer')).toBeDisabled()
+})
+
+test('another company is unsaved from the pick until it is used, or can’t be read', async () => {
+  const report = vi.fn()
+  const answers = [
+    deferred<CaptureObservationDto | null>(),
+    deferred<CaptureObservationDto | null>(),
+  ]
+  const reads = [...answers]
+  const kemet = inInvenTree('701', 'KEMET Electronics')
+  const { user } = renderGaining(
+    (shown) => editor(maker, shown, [partB], async () => true, report),
+    { batch: open, inventree: [kemet], read: () => reads.shift()!.promise },
+  )
+
+  const pick = () => pickOption(user, 'Use another manufacturer', 'KEMET Electronics (#701)')
+
+  await pick()
+  expect(report).toHaveBeenLastCalledWith(true)
+  await act(async () => answers[0]!.resolve(null))
+  expect(report).toHaveBeenLastCalledWith(false)
+  await pick()
+  await act(async () => answers[1]!.resolve(observationOf(kemet, open)))
+  expect(report).toHaveBeenLastCalledWith(true)
+  await user.click(button('Use this manufacturer')!)
+  expect(report).toHaveBeenLastCalledWith(false)
 })

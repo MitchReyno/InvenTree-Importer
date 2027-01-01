@@ -51,8 +51,8 @@ export function useDraft<T>(
  * another, `changed` holds until they keep theirs (`keep`) or take the new one (`reset`). `save`
  * sends the normalised draft with the saved value it replaces, which the server checks again.
  *
- * `reading` is set while a pick is read into the batch. It counts as unsaved, so leaving
- * the record asks first.
+ * `reading` is set while a pick is read into the batch. It counts as unsaved, so leaving the record
+ * asks first. Until it ends the field keeps what it showed at the pick, which the pick is made over.
  */
 export function useFieldDraft<T>(
   saved: T,
@@ -62,12 +62,22 @@ export function useFieldDraft<T>(
   // Null while the draft follows `saved`; a dirty draft is never replaced by a newer save.
   const [held, setDraft] = useState<FieldDraft<T> | null>(null)
   const draft = held && landed?.(held.value) ? null : settleDraft(held, saved, normalize)
+  // What the field shows with no draft while a pick is read; null while none is.
+  const [atPick, setAtPick] = useState<{ value: T } | null>(null)
   if (draft !== held) {
     setDraft(draft)
+    if (!draft && held && atPick) {
+      setAtPick({ value: landed ? saved : held.value })
+    }
   }
-  const value = draft ? draft.value : saved
+  const shown = atPick ? atPick.value : saved
+  const value = draft ? draft.value : shown
   const dirty = draft !== null && !draft.acceptedOver
-  const [reading, setReading] = useState(false)
+  const reading = atPick !== null
+
+  const setReading = (now: boolean) =>
+    setAtPick((before) => (now ? (before ?? { value: saved }) : null))
+
   const unsaved = dirty || reading
   // A saved value that catches up with the draft makes it clean with no event here.
   useEffect(() => {
@@ -83,8 +93,11 @@ export function useFieldDraft<T>(
   }, [])
 
   function setValue(next: T) {
-    const edited = editFieldDraft(draft, next, saved)
+    const edited = editFieldDraft(draft ?? (atPick && { value: shown, base: shown }), next, saved)
     setDraft(edited)
+    if (!edited && atPick) {
+      setAtPick({ value: next })
+    }
     report(edited !== null || reading)
   }
 

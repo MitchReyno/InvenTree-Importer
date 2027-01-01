@@ -2,8 +2,8 @@
 
 ## Scope and review bar
 
-- **Scope:** the nine pickers that choose an existing manufacturer, supplier or parameter template; the two list reads behind them; reading a choice into the batch.
-- **Non-goals:** ordering and tie rules (#1516), the mapping picker, and Research.
+- **Scope:** the seven pickers that choose an existing manufacturer, supplier or parameter template for one Part; the two list reads behind them; reading a choice into the batch.
+- **Non-goals:** the two forms that change several Parts, ordering and tie rules (#1516), the mapping picker, and Research.
 - **Blocking:** a problem a real operator can reach in normal use, and any issue of Medium or above that this introduces.
 
 ## Departures and open items
@@ -13,6 +13,10 @@
 - The batch lists a company or template it has read twice only once, as categories already are: the latest read, or the one chosen.
 
 - Capture's template picker lists only the batch's templates a Part can use. It listed every one before, and the server refused the rest on save.
+
+- **#1531** stays open for the two forms that change several Parts, `CompanyEditor` and `TemplateEditor`. They need their own design (Round 7).
+
+- **#1863** (pre-existing, Medium): a category picked while it is changed elsewhere is saved over that change without asking.
 
 - **#1849** (pre-existing, Medium): the category parameter mapping pickers are empty in a new batch until a mapping is read by its ID.
 
@@ -86,3 +90,15 @@ Two blocking, three not. Both blocking ones were the class of rounds 3 and 4, a 
 Checked each part by switching it off: the hold, for the bulk form and the category; the save's wait. Each failed a test.
 
 Merging main (#1843, #1852) joined without a text conflict but not in meaning: main now takes a read that is later at the same revision (`isLaterRead`), which this branch's guard in `followBatch` refused. Both guards use main's rule. `Batch.review.test.tsx` fails without that.
+
+## Round 7 (Codex, on 6f5b50ab6)
+
+Three blocking, two not. The class of rounds 3, 4 and 6 blocked again, so the change was split as the coordinator had decided. `CompanyEditor` and `TemplateEditor` are back to what main has, and the page hold and its page-level sequence test are gone.
+
+- The Records page reads its own projection as well as the batch, and the hold covered only the batch. What is left changes one Part, so the basis is kept where the draft is, in `useFieldDraft`. Searched `onReading` and `useFieldDraft`: `SourcingEditor` and `CompanyPartEditor` are the only converted forms that save over a value.
+- The two category forms take their basis late too, as they did before this change. That is #1863.
+- The hold outliving a visit to Records went with the hold.
+- `ProposedCompanyEditor` reported nothing unsaved, so its pick was lost on moving to another record. It reports the pick, and the choice until it is used.
+- The fixtures: company lists come from one collection filtered by role, and the picker fixture answers in name order.
+
+`draft.sequence.dom.test.ts` runs the field over random orders of picks, typing, saves, lost answers and other operators' saves, and passed 5,000 seeds. Tried to break the field by switching off each part: the basis, the value shown, and each way a draft ends during a read. Each failed a test. Three faults were found before review: typing exactly what had been saved meanwhile was undone, a value saved over the operator's own during a read was taken as seen, and an existing Part's company picker went, with its pick, when InvenTree's list became unknown during the read.

@@ -13,7 +13,6 @@ import {
   referenceTo,
   specOf,
 } from '#/records/model'
-import { RecordPicker } from '#/components/capture/RecordPicker'
 import { Small } from '#/components/ui'
 import { CheckboxLabel, ChoicePicker, Fieldset } from '#/forms'
 import { PartsJoined } from './PartsJoined'
@@ -37,7 +36,7 @@ type Draft = {
 
 /** Maps a template to another across every Part using it, with a mapping per category. */
 export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
-  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<Draft>(
+  const [draft, setDraft, , reset] = useDraft<Draft>(
     { template: '', mappings: {}, exclude: [] },
     report,
   )
@@ -108,17 +107,14 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
 
   return (
     <>
-      <RecordPicker
-        batch={batch}
-        kind="parameter_template"
+      <ChoicePicker
         label="Use another template"
         clearable
-        placeholder="Choose a template…"
-        exclude={[pk]}
+        noun="templates"
+        placeholder="Choose an observed template…"
         choices={templates.map((item) => ({ value: item.id, label: item.label }))}
         value={draft.template}
         disabled={disabled || busy}
-        onReading={setReading}
         onChange={(value) => edit({ ...draft, template: value, mappings: {} })}
       />
       {template &&
@@ -136,7 +132,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
               })),
             ]}
             value={draft.mappings[category] ?? ''}
-            disabled={disabled || busy || reading}
+            disabled={disabled || busy}
             onChange={(value) =>
               setDraft({ ...draft, mappings: { ...draft.mappings, [category]: value } })
             }
@@ -150,7 +146,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
               type="checkbox"
               aria-label={`Exclude ${partName(batch, id)}`}
               checked={draft.exclude.includes(id) || leftOut.includes(id)}
-              disabled={disabled || busy || reading || leftOut.includes(id)}
+              disabled={disabled || busy || leftOut.includes(id)}
               onChange={(event) =>
                 edit({
                   ...draft,
@@ -167,7 +163,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
       <PartsJoined
         label="Parts using this template"
         parts={joined.map((id) => partName(batch, id))}
-        disabled={disabled || busy || reading}
+        disabled={disabled || busy}
         onKeep={() => setDraft({ ...draft, parts: reached })}
         onTake={reset}
       />
@@ -184,7 +180,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         </Small>
       )}
       <SaveRow
-        disabled={disabled || reading || !template || joined.length > 0}
+        disabled={disabled || !template || joined.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

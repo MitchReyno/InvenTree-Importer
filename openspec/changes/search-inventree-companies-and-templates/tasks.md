@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `search-inventree-companies-and-templates` (appears in every delivering branch and commit/PR subject).
-- Related changes: see [the proposal](proposal.md#change-identity-and-linked-items). Fixes #1531.
+- Related changes: see [the proposal](proposal.md#change-identity-and-linked-items). Part of #1531.
 - Artifacts: [proposal.md](proposal.md), [design.md](design.md) and the deltas under [specs/](specs/) for `capture-reference-selection` and `inventory-target-protection`.
 - Reuse decision: no package. The category pickers' search, routes and read are extended to companies and templates.
 
@@ -16,14 +16,14 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | Task | Type             | Outcome                                                | Prerequisites                              |
 | ---- | ---------------- | ------------------------------------------------------ | ------------------------------------------ |
 | 1    | Contract, server | The catalogue routes serve manufacturers and templates | None                                       |
-| 2    | Frontend         | Every company and template picker searches InvenTree   | 1; the picker highlight fix (#1514) merged |
+| 2    | Frontend         | Company and template pickers for one Part search it    | 1; the picker highlight fix (#1514) merged |
 | 3    | Sync and archive | Specs synced and change archived                       | PR-A merged                                |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work                                                                                                 | Task/checklist coverage | Why this boundary is sensible                              | Prerequisites and merge order | Base, branch and subject                                                                                                                                                                  | Verification and merge gates                                                                                                |
 | ------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| PR-A   | This plan, the two models and the nine pickers. `Fixes #1531`                                                             | 1, 2                    | The server half does nothing by itself, and both are small | None                          | Base `main`; branch `feat/search-inventree-companies-and-templates-pickers`; subject `feat(search-inventree-companies-and-templates): search InvenTree from company and template pickers` | The checks named below, demo video, review, full tiers in CI                                                                |
+| PR-A   | This plan, the two models and the seven pickers for one Part. Related: #1531                                              | 1, 2                    | The server half does nothing by itself, and both are small | None                          | Base `main`; branch `feat/search-inventree-companies-and-templates-pickers`; subject `feat(search-inventree-companies-and-templates): search InvenTree from company and template pickers` | The checks named below, demo video, review, full tiers in CI                                                                |
 | PR-Z   | Sync delta specs into main specs and archive the change. Fully archived only after merge and post-merge checkout cleanup. | 3                       | Closes the change once all delivered work has merged       | PR-A merged                   | Base `main`; branch `docs/search-inventree-companies-and-templates-archive`; subject `docs(search-inventree-companies-and-templates): sync specs and archive`                             | Overlap check, strict validation, no unchecked box in `tasks.md`, review, CI green; post-merge checkout cleanup after merge |
 
 ## 1. The catalogue serves manufacturers and templates
@@ -50,13 +50,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.3 GREEN: add the two models, their list reads and the fakes' lists.
 
-## 2. Every company and template picker searches InvenTree
+## 2. Every company and template picker for one Part searches InvenTree
 
 - PR delivery: PR-A.
 
 - Outcome: the operator finds a manufacturer, supplier or template by name or ID from any picker, in a new batch too.
 
-- Scope and approach: design D2 to D4. `CataloguePicker`, taken out of `CategoryPicker`; `RecordPicker` over it; its options in `records/`. Used in `CompanyEditor`, `CompanyPartEditor`, `ProposedCompanyEditor`, `SourcingEditor`, `TemplateEditor`, `NewParameter` and three pickers in `PartCreationFields`. Update their hints.
+- Scope and approach: design D2 to D4. `CataloguePicker`, taken out of `CategoryPicker`; `RecordPicker` over it; its options in `records/`. Used in `CompanyPartEditor`, `ProposedCompanyEditor`, `SourcingEditor`, `NewParameter` and three pickers in `PartCreationFields`. Update their hints.
 
 - Prerequisites: task 1, and the picker highlight fix merged, since both change the shared picker.
 
@@ -72,7 +72,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.2 GREEN: take the read out of `CategoryPicker` with its tests unchanged.
 
-- [x] 2.3 GREEN: add `RecordPicker` and use it in all nine places.
+- [x] 2.3 GREEN: add `RecordPicker` and use it in all seven places.
 
 - [x] 2.4 Update the documents that describe the pickers, check by keyboard in a headless browser, record the demo and run the checks above.
 

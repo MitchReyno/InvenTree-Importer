@@ -4,12 +4,12 @@
 
 In a new batch the manufacturer, supplier and parameter template pickers in Records and in Capture's Part form are empty. The operator has to know a record's InvenTree ID and read it under "Read another existing record" first. This is known issue #1531 (Medium).
 
-Afterwards these pickers search InvenTree as the category pickers do. A record the batch doesn't hold is read into it when it is chosen.
+Afterwards the pickers for one Part search InvenTree as the category pickers do. A record the batch doesn't hold is read into it when it is chosen.
 
 ## Change identity and linked items
 
 - Canonical change name: `search-inventree-companies-and-templates`, unnumbered.
-- Fixes #1531.
+- Part of #1531, which stays open for the two forms that change several Parts.
 - Related changes:
   - [`bi-087-search-inventree-categories`](../archive/2026-12-28-bi-087-search-inventree-categories/) did this for categories and left companies and templates out on purpose. This is its follow-up.
   - \#1516 (which option leads when a moved category ties) is separate. Nothing here changes how options are ranked.
@@ -25,10 +25,11 @@ Afterwards these pickers search InvenTree as the category pickers do. A record t
 
 ## Scope and non-goals
 
-Included: every picker that chooses an existing manufacturer, supplier or parameter template, in Records and in Capture's Part form; the two list reads they need; the hints that tell the operator to read a record by its ID first.
+Included: every picker that chooses an existing manufacturer, supplier or parameter template for one Part, in Records and in Capture's Part form; the two list reads they need; the hints that tell the operator to read a record by its ID first.
 
 Not included:
 
+- "Use another" company or template, which changes every Part using one (`CompanyEditor`, `TemplateEditor`). The Parts can change while a record is read, so these need their own design. #1531 stays open for them.
 - New rules for ordering or ties. The lists are ranked as the category picker on `main` ranks its own.
 - Category parameter mappings. A parameter also needs one, and that picker still lists only what the batch has read. That is #1849.
 - A lot's own Part, location and supplier pickers in Capture, which have an ID control beside them. That is #1850.
@@ -59,7 +60,7 @@ None.
 
 - `contracts`: the catalogue model and record gain `manufacturer` and `parameter_template`. No write changes, so the client level stays.
 - `intake-server`: two list reads and their decoding.
-- `frontend`: one record picker in nine places.
+- `frontend`: one record picker in seven places.
 
 No external prerequisite and no stored state.
 

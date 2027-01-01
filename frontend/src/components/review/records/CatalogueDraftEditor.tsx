@@ -180,6 +180,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
             value={shown.parent}
             disabled={off}
             onReading={setReading}
+            // TODO(#1863): made over the parent saved once it was read, not the one picked over.
             onChange={(value) => type({ parent: value })}
           />
           {changed('parent')}

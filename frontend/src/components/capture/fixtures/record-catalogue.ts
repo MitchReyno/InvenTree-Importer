@@ -10,7 +10,10 @@ function exactId(query: string, record: CatalogueRecordDto | undefined) {
 }
 
 /** InvenTree's records as the server's catalogue routes answer them, a model at a time. */
-export function recordCatalogue(held: readonly CatalogueRecordDto[], targetContextId: string) {
+export function recordCatalogue(records: readonly CatalogueRecordDto[], targetContextId: string) {
+  // Every catalogue list asks for `ordering=name` (intake-server/src/inventory/transport.ts).
+  const held = [...records].sort((a, b) => a.name.localeCompare(b.name))
+
   const coverage = (records: readonly CatalogueRecordDto[]) => ({
     loaded: records.length,
     total: records.length,

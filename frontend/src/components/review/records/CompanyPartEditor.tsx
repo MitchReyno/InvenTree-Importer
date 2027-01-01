@@ -164,7 +164,7 @@ export function CompanyPartEditor({
   const named = proposed?.company ? companiesOfName(batch, role, proposed.company) : []
   const offered = named.length === 1 ? named[0] : undefined
   // A draft stays in view while InvenTree's list is unknown, though nothing can be sent.
-  const stuck = dirty && (rows === null || claim !== undefined)
+  const stuck = (dirty || reading) && (rows === null || claim !== undefined)
   const locked = disabled || busy || rows === null || claim !== undefined
   const target = { kind: 'confirm_company_part', lot_id: lotId, part_pk: partPk, role } as const
 

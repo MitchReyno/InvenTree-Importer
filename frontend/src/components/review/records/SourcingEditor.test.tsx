@@ -217,3 +217,62 @@ test('a part isn’t saved while its company is being read, and keeps the number
     operation: { company: { pk: '700' }, sku: 'M-1' },
   })
 })
+
+test('a supplier saved elsewhere while one is read is shown, and never saved over unasked', async () => {
+  const slow = deferred<CaptureObservationDto | null>()
+  const save = vi.fn<Save>(async () => true)
+
+  const supplierOf = (shown: CaptureSnapshotDto) => {
+    const part = shown.parts.find((item) => item.id === partA)
+    const spec = part?.choice.mode === 'create' ? part.choice.spec : null
+    return spec?.supplier ? { company: spec.supplier.company, code: spec.supplier.sku } : null
+  }
+
+  const { user, change } = renderGaining(
+    (shown) => (
+      <SourcingEditor
+        batch={shown}
+        partId={partA}
+        role="supplier"
+        current={supplierOf(shown)}
+        save={save}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    { batch, inventree: [mouser], read: () => slow.promise },
+  )
+
+  const sku = () => screen.getByRole('textbox', { name: 'SKU' })
+
+  const before = (sku() as HTMLInputElement).value
+  await pickOption(user, 'Supplier', 'Mouser (#700)')
+  change((now) => ({
+    ...now,
+    parts: now.parts.map((part) =>
+      part.id === partA && part.choice.mode === 'create' && part.choice.spec.supplier
+        ? {
+            ...part,
+            choice: {
+              ...part.choice,
+              spec: {
+                ...part.choice.spec,
+                supplier: { ...part.choice.spec.supplier, sku: 'THEIRS-1' },
+              },
+            },
+          }
+        : part,
+    ),
+  }))
+  expect(sku()).toHaveValue(before)
+  await act(async () => slow.resolve(observationOf(mouser, batch)))
+  expect(
+    screen.getByRole('group', { name: 'Supplier and SKU changed since you started editing' }),
+  ).toHaveTextContent('THEIRS-1')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: /^Keep/ }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    operation: { company: { pk: '700' }, sku: before, base: { sku: 'THEIRS-1' } },
+  })
+})

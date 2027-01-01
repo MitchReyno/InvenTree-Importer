@@ -335,6 +335,7 @@ function CategoryField({
     (item) => referenceKey(item.reference) !== current,
   )
   const category = categories.find((item) => item.value === draft.category)
+  // TODO(#1863): taken when a picked category has been read, not when it was picked.
   const from = draft.from ?? spec.category
   const moved =
     !busy &&

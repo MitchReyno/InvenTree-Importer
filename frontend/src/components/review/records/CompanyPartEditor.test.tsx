@@ -189,6 +189,43 @@ describe('CompanyPartEditor', () => {
     })
   })
 
+  it('shows a part saved elsewhere while a company is read, and never saves over it unasked', async () => {
+    const nexperia = maker('701', 'Nexperia')
+    const slow = deferred<CaptureObservationDto | null>()
+    let change = chosen(YAGEO, 'RC0603')
+    const { user, change: refresh } = renderGaining((batch) => editor({ batch, change }), {
+      batch: partBatch,
+      inventree: [nexperia],
+      read: () => slow.promise,
+    })
+    await pickOption(user, 'Manufacturer', 'Nexperia (#701)')
+    change = chosen(YAGEO, 'THEIRS-1')
+    refresh((now) => ({ ...now }))
+    expect(screen.getByLabelText('MPN')).toHaveValue('RC0603')
+    await act(async () => slow.resolve(observationOf(nexperia, partBatch)))
+    expect(screen.getByLabelText('MPN')).toHaveValue('RC0603')
+    expect(screen.getByRole('group', { name: /changed since you started/ })).toHaveTextContent(
+      'THEIRS-1 from Yageo',
+    )
+    expect(screen.getByRole('button', { name: 'Save manufacturer part' })).toBeDisabled()
+  })
+
+  it('keeps a company being read while InvenTree’s list becomes unknown', async () => {
+    const nexperia = maker('701', 'Nexperia')
+    const slow = deferred<CaptureObservationDto | null>()
+    let rows: View['rows'] = makers
+    const { user, change: refresh } = renderGaining((batch) => editor({ batch, rows }), {
+      batch: partBatch,
+      inventree: [nexperia],
+      read: () => slow.promise,
+    })
+    await pickOption(user, 'Manufacturer', 'Nexperia (#701)')
+    rows = null
+    refresh((now) => ({ ...now }))
+    await act(async () => slow.resolve(observationOf(nexperia, partBatch)))
+    expect(pickerText('Manufacturer')).toBe('Nexperia (#701)')
+  })
+
   it('takes a manufacturer the batch drafted, and never offers one as a supplier', async () => {
     const save = vi.fn(async () => true)
     const { unmount } = render(editor({ save }))
