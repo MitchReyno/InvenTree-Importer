@@ -144,3 +144,17 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
 - **2027-01-01, review round 21 (`138b2b845`, `main` taken in, Codex `gpt-6.3-astra`), none blocking and one not, introduced and fixed:** the lots that were retired and those left out were read one after the other. `main` now pipelines reads that don't need each other (`allAnswered`), so they are sent together.
 
 - **2027-01-01, `main` no longer has read levels:** the fields' read level 30 is gone with them. `to_queue` is always sent, so the contract now requires it. `round_need` and `needs_nobody` stay optional, since each is sent only when it applies.
+
+- **2027-01-01, review round 22 (`e30756f91`, `main` taken in, Codex `gpt-6.3-astra`), none blocking and one not, introduced:** the Changes proof's count of rounds to queue is always 0. It is fixed in `by-hand-step-record`.
+
+- **2027-01-01, delivered by #1780.**
+
+## Final open items
+
+All pre-existing:
+
+- \#1505: a change that was cleared or that a later round left out still asks, as does a step for a lot split or merged since, and an order left as it is. Owner: the follow-up `same-change-per-step`.
+- \#1717: a later round with another value for the same parameter silences a change nobody made. Same owner.
+- \#1518: a step to do by hand links to Records. Owner: `by-hand-step-record`.
+- \#1702: nothing records that a step was done by hand in InvenTree.
+- \#1706: Batches says a batch is complete while an earlier round still needs somebody.
