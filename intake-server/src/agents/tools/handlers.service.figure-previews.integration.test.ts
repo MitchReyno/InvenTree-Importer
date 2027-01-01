@@ -357,6 +357,8 @@ describe('previewing a question’s figures', () => {
               assert.strictEqual(stateReadsDone, false, `${slow}: waited for the slow step`)
             }
           } finally {
+            // A timer can fire just before the clock reaches its deadline, so let that pass first.
+            await new Promise((resolve) => setTimeout(resolve, 20))
             slowGate.resolve()
           }
           const elapsed = Date.now() - started

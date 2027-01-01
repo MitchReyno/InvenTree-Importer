@@ -277,7 +277,9 @@ class RunsFromApiTests(unittest.TestCase):
             self.api_run(4, path=".github/workflows/ci.yml@main", status="in_progress"),
             # A pull request run tests the merge commit, not this one.
             self.api_run(2, event="pull_request"),
-            self.api_run(3, path=".github/workflows/deep.yml"),
+            self.api_run(3, path=".github/workflows/lint.yml"),
+            # A nightly run leaves some files out of the shards.
+            self.api_run(8, event="schedule"),
         ]
         baseline_runs = [
             self.api_run(

@@ -25,6 +25,7 @@ const {
   describeKinds,
   kindOutputs,
   parseKinds,
+  forDeepRun,
   readKindList,
 } = require('../test-coverage/kinds.cjs')
 const {
@@ -937,7 +938,7 @@ test('each test job makes its measured runs once, each into its own part of cove
   for (const [file, expected] of Object.entries(measuredInWorkflows)) {
     assert.equal(workflow(file).split('TEST_COVERAGE_DIR').length - 1, expected, file)
   }
-  for (const file of ['ci.yml', 'deep.yml', 'lint.yml', 'tier-baseline.yml']) {
+  for (const file of ['ci.yml', 'lint.yml', 'tier-baseline.yml']) {
     assert.doesNotMatch(workflow(file), /TEST_COVERAGE_DIR/, file)
   }
   for (const gone of ['coverage.yml', 'coverage-main.yml']) {
@@ -949,11 +950,11 @@ test('each test job makes its measured runs once, each into its own part of cove
     /env:\n {10}COVERAGE_KINDS: \$\{\{ inputs\.coverage-kinds \}\}\n {8}run: node tooling\/test-budgets\/vitest-projects\.cjs "\$RUNNER_TEMP\/test-reports" "\$RUNNER_TEMP\/test-reports\/vitest-projects\.json" coverage "\$COVERAGE_KINDS"/
   assert.match(
     jobOf(workflow('test.yml'), 'frontend-other'),
-    new RegExp(`${frontendRunner.source} --except component\\n`),
+    new RegExp(`${frontendRunner.source} --except component 2>&1 \\| tee `),
   )
   assert.match(
     jobOf(workflow('test.yml'), 'frontend-component'),
-    new RegExp(`${frontendRunner.source} --only component\\n`),
+    new RegExp(`${frontendRunner.source} --only component 2>&1 \\| tee `),
   )
 })
 
@@ -971,7 +972,11 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
     /if: >-\n {6}\$\{\{ !cancelled\(\) && needs\.changes\.outputs\.draft != 'true'\n/,
   )
   // Only the written-lines steps ask which event it is: a push to main has no diff to judge.
-  assert.equal(coverage.split('github.event_name').length - 1, 3)
+  const [selection, steps] = coverage.split('\n    steps:\n')
+  assert.equal(steps.split('github.event_name').length - 1, 3)
+  assert.ok(
+    selection.includes("&& (github.event_name == 'pull_request' || github.event_name == 'push')\n"),
+  )
   assert.match(
     coverage,
     /uses: actions\/download-artifact@v7\n {8}id: download\n {8}continue-on-error: true\n {8}with:\n {10}pattern: coverage-part-\*\n {10}path: coverage\n {10}merge-multiple: true\n/,
@@ -1065,7 +1070,7 @@ test('one Coverage job gathers every measuring job’s reports and result, and r
   // One step reads the repository variable, and every caller and the collector get its answer.
   assert.match(
     jobOf(ci, 'changes'),
-    /id: kinds\n {8}env:\n {10}TEST_COVERAGE_KINDS: \$\{\{ vars\.TEST_COVERAGE_KINDS \}\}\n {8}run: node tooling\/test-coverage\/kinds\.cjs --github-output "\$GITHUB_OUTPUT"\n/,
+    /id: kinds\n {8}env:\n {10}TEST_COVERAGE_KINDS: \$\{\{ vars\.TEST_COVERAGE_KINDS \}\}\n {10}DEEP: \$\{\{ steps\.paths\.outputs\.deep \}\}\n {8}run: node tooling\/test-coverage\/kinds\.cjs --github-output "\$GITHUB_OUTPUT"\n/,
   )
   assert.equal(ci.split('vars.').length - 1, 1)
   for (const output of ['coverage-kinds', 'coverage-kinds-unknown']) {
@@ -1135,6 +1140,15 @@ test('the variable names the kinds that measure, and no value gives the default'
     fromVariable: true,
   })
   assert.deepEqual(parseKinds('untegration').kinds, [])
+})
+
+test('a deep run leaves the intake tiers unmeasured, since its Deep jobs measure nothing', () => {
+  assert.deepEqual(forDeepRun(parseKinds(undefined)).kinds, ['unit', 'other'])
+  assert.deepEqual(forDeepRun(parseKinds('functional, unit, smoke')), {
+    kinds: ['unit'],
+    unknown: ['smoke'],
+    fromVariable: true,
+  })
 })
 
 test('a kind is a level of the table of runs', () => {

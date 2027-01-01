@@ -16,6 +16,7 @@
 //                                               every file the list gives a named package must have
 //                                               a row in that package's report from its own runner;
 //                                               the list is node-collection.cjs's
+//     [--elsewhere <package>=<project>]...      a collected project that another job runs this time
 //     [--elapsed-file <elapsed.json>]           whole runs, start to finish, as
 //                                               { elapsed: { gate: seconds }, failed: [gate] }
 //
@@ -168,11 +169,15 @@ function readVitest(report, packageName, projectList = null) {
  * with no collected file, a runner's report that was not read, and a collected file with no row
  * in its package's report from the runner that owns it.
  */
-function unreportedFiles(collection, packages, files, reportsRead) {
+function unreportedFiles(collection, packages, files, reportsRead, elsewhere = []) {
   const reported = new Set(files.map((file) => `${file.package} ${file.runner} ${file.file}`))
   const problems = []
   for (const packageName of packages) {
-    const collected = collection.filter((entry) => entry.package === packageName)
+    const collected = collection.filter(
+      (entry) =>
+        entry.package === packageName &&
+        !elsewhere.some((run) => run.packageName === packageName && run.project === entry.project),
+    )
     if (collected.length === 0) {
       problems.push(`${packageName}: no file in the collection list`)
     }
@@ -215,7 +220,7 @@ function parseArguments(argv) {
   if (!output || output.startsWith('--')) {
     throw new Error('usage: timings.cjs <speed.json> --artifact <name> [<report flag>...]')
   }
-  const options = { output, junit: [], vitest: [], vitestProjects: {}, packages: [] }
+  const options = { output, junit: [], vitest: [], vitestProjects: {}, packages: [], elsewhere: [] }
   for (let index = 0; index < flags.length; index += 2) {
     const flag = flags[index]
     const value = flags[index + 1]
@@ -234,6 +239,9 @@ function parseArguments(argv) {
       options.artifact = value
     } else if (flag === '--package') {
       options.packages.push(value)
+    } else if (flag === '--elsewhere') {
+      const [packageName, project] = labelled(value, '--elsewhere needs <package>=<project>')
+      options.elsewhere.push({ packageName, project })
     } else if (flag === '--elapsed-file') {
       options.elapsedFile = value
     } else {
@@ -315,7 +323,13 @@ function measure(options) {
   let unreported = []
   if (options.collection) {
     unreported = existsSync(options.collection)
-      ? unreportedFiles(readCollection(options.collection), options.packages, files, reportsRead)
+      ? unreportedFiles(
+          readCollection(options.collection),
+          options.packages,
+          files,
+          reportsRead,
+          options.elsewhere,
+        )
       : ['no collection list, so no file can be shown to have run']
   }
   const { elapsed, failed: failedRuns } =
