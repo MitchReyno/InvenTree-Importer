@@ -9,7 +9,7 @@ import { devConfig } from '#/config.ts'
 import { inboxProjection } from '#/inbox/projection.service.ts'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { grantManual } from '#/review/grants.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import {
@@ -449,7 +449,7 @@ describe('evidence-observations', () => {
           'SELECT revision::text FROM media_batch WHERE batch_id=$1',
           [batchId],
         )
-        await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+        await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
           expected_revision: media.rows[0].revision,
           change: { kind, evidence_ids: [photo.evidence] },
         })

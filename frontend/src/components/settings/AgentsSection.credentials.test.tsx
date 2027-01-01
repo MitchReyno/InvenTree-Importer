@@ -7,6 +7,7 @@ import {
   CODEX_HOLD_STATUS,
   CODEX_HOLDS,
   held,
+  hold,
   holdId,
   HOLDS,
   RELEASE,
@@ -76,7 +77,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     api.providerStatus.mockImplementation(async () =>
       providerStatus({
         credentials: api.saveSettings.mock.calls.length
-          ? versionsInUse('saved', '8', holdId(1))
+          ? versionsInUse('saved', '8', holdId(1), hold(1).checked_at)
           : versionsInUse('saved'),
       }),
     )
