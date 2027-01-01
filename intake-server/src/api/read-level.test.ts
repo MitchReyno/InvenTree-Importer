@@ -121,6 +121,23 @@ describe('read-level', () => {
     })
   })
 
+  test('a level before kept outputs gets the output without what it was kept from', () => {
+    const output = { id: 'k', value: { schema_version: 'research/1' } }
+    const kept = { ...output, kept_from: 'p', kept_under: '4', patched_fields: ['name'] }
+    assert.deepEqual(forReadLevel(at('29'), { proposals: [kept] }), { proposals: [kept] })
+    assert.deepEqual(forReadLevel(at('28'), { proposals: [kept] }) as unknown, {
+      proposals: [output],
+    })
+  })
+
+  test('a level before kept outputs gets a record without the ones its values come from', () => {
+    const record = { key: 'part:1', kept_outputs: [{ proposal_id: 'k', kept_from: 'p' }] }
+    assert.deepEqual(forReadLevel(at('29'), { records: [record] }), { records: [record] })
+    assert.deepEqual(forReadLevel(at('28'), { records: [record] }) as unknown, {
+      records: [{ key: 'part:1' }],
+    })
+  })
+
   test('a level before the answers of an unknown effect gets none, nor their conflicts', () => {
     const sent = { certainty: 'none', remote_pks: ['42'] }
     const effects = [
@@ -341,6 +358,34 @@ describe('read-level', () => {
     })
   })
 
+  test('a build before level 27 reads no tag Research suggested', () => {
+    const output = { schema_version: 'research/1', summary: 'Found.', tags: [{ name: 'SMD' }] }
+    const name = { field: 'name', value: 'LM337T' }
+    const tag = { field: 'tag', value: 'SMD', tag_check: 'checked' }
+    const spec = { name: 'LM337T', tags: ['Bench'] }
+    const value = {
+      proposals: [{ value: output, tag_checks: ['checked'] }],
+      records: [{ spec, proposed_values: [name, tag] }, { proposed_values: [tag] }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    const { tags: _tags, ...untagged } = output
+    // The Part's own tags stay, and a record left with no proposed value has no list of them.
+    assert.deepEqual(forReadLevel(at('26'), value) as unknown, {
+      proposals: [{ value: untagged }],
+      records: [{ spec, proposed_values: [name] }, {}],
+    })
+  })
+
+  test('a parameter named tag is read by every build, wherever it is listed', () => {
+    const change = { field: 'tag', before: '1', after: '2' }
+    const value = {
+      nodes: [{ values: [change] }],
+      proposals: [{ value: { schema_version: 'research/1', conflicts: [{ field: 'tag' }] } }],
+      records: [{ proposed_values: [{ field: 'parameter', label: 'tag', value: '2' }] }],
+    }
+    assert.deepEqual(forReadLevel(at('26'), value), value)
+  })
+
   test('a build before level 20 reads a record a round made without its round', () => {
     const record = { key: 'part:1', state: 'exists' }
     const value = { records: [{ ...record, made_by: { round_number: '1', outcome: 'made' } }] }
@@ -396,6 +441,18 @@ describe('read-level', () => {
     assert.deepEqual(forReadLevel(at('24'), value) as unknown, {
       target: { writes: 'owned_test' },
       runs: [{ run_id: '1' }],
+    })
+  })
+
+  test('a build before level 28 reads nothing of the zip for a batch’s order', () => {
+    const value = {
+      preparation: { id: '1', evidence_archive: { chosen: true } },
+      runs: [{ run_id: '1', record_files: { total: 1, round_archive: { result: 'attached' } } }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('27'), value) as unknown, {
+      preparation: { id: '1' },
+      runs: [{ run_id: '1', record_files: { total: 1 } }],
     })
   })
 })

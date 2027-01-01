@@ -17,6 +17,7 @@ const {
   parseKeeperProbe,
   readProcessEnvironment,
 } = require(KEEPER)
+const { launcherVmLock } = require('../dev/vm-setup.cjs')
 
 test("relays are found by their VM argument, from any checkout, and other VMs' are not", () => {
   const ps = () => [
@@ -127,6 +128,30 @@ test('a VM lock refuses a second claim until released, and is separate per VM', 
       return false
     }
   })
+})
+
+test('a launcher that starts its VM side again after a pause keeps the lock it has', async (t) => {
+  const env = await limaHome(t)
+  const claim = (plan, options) => claimVmLock(plan.name, options)
+  let claims = 0
+  const lockVm = launcherVmLock((plan, options) => {
+    claims += 1
+    return claim(plan, options)
+  })
+  await lockVm({ name: 'bench-agent-a' }, { env })
+  await lockVm({ name: 'bench-agent-a' }, { env })
+  assert.equal(claims, 1)
+  await assert.rejects(claimVmLock('bench-agent-a', { env }), { code: 'vm_refresh_lock_held' })
+  // The settings can name another VM by then.
+  await lockVm({ name: 'bench-agent-b' }, { env })
+  await assert.rejects(claimVmLock('bench-agent-b', { env }), { code: 'vm_refresh_lock_held' })
+  // A refused claim is not remembered as held.
+  const other = launcherVmLock(claim)
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    await assert.rejects(other({ name: 'bench-agent-a' }, { env }), {
+      code: 'vm_refresh_lock_held',
+    })
+  }
 })
 
 test('a VM lock is freed when its holder dies, however it dies', async (t) => {

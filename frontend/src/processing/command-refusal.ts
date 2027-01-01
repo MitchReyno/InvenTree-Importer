@@ -4,6 +4,7 @@ import {
   failureMessage,
   leavesEarlierSendUnknown,
   outcomeUnknown,
+  refusedForDamage,
 } from '#/operator/command-failure'
 import { startFreshRefusal } from './start-fresh'
 
@@ -45,7 +46,7 @@ export function processingCommandRefusal(
   if (outcomeUnknown(failure, unanswered)) {
     return undefined
   }
-  if (leavesEarlierSendUnknown(failure)) {
+  if (leavesEarlierSendUnknown(failure) || refusedForDamage(failure)) {
     return failureMessage(classifyFailure(failure))
   }
 

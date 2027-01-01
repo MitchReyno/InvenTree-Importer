@@ -187,3 +187,10 @@
 
 - **Held for the read to be fixed first, as the manager of this work decided:** Research can give an amendment and then its output in one session. A count correction then stales the output and leaves the amendment current. Queueing the lot for the notice hides that amendment, and it stays hidden after the next session finishes. A PostgreSQL test showed that Start fresh does the same on main. The cause is that Processing reads only the current attempt's outputs, as for the limits accepted in rounds 14 and 16. The change that fixes the read goes first. This one then takes it in and drops those limits.
 - **Fixed (Introduced, tests only):** the sequence didn't check for lost notices after its closing passes. It now checks after each one.
+
+**`main` taken in with `show-outputs-that-still-count` ([#1703](https://github.com/MitchReyno/InvenTree-Importer/pull/1703)):** Processing now shows a lot's newest outputs whichever session published them, and lists a lot whose wait ended.
+
+- **The limits accepted in rounds 14, 16 and 17 are gone.** A lot started again for a notice stays listed, with its stale output and any amendment that stands, while it waits, when that wait is cancelled and when it fails for its size. The sequence checks Processing against that change's rule after every step, with no exception. Round 16's temporary test isn't needed: that change covers the credit.
+- **The pass asks about the newest output only.** It looked for any output in force of the failed session, so an older one, which was replaced, could keep the lot Done beside an unread notice. It now shares its query with `finishedIn`. A new case fails without it.
+- **Settling a failed group asks what the pass asks,** so an output citing a replaced note no longer counts as finished work there.
+- **Readers checked** (search: `git grep -n "readsStaleSql\|newestStageOutputSql\|finishedIn" -- intake-server/src`): each takes the newest output first.

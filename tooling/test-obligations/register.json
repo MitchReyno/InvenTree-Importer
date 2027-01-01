@@ -157,6 +157,11 @@
       "test": "intake-server/src/agents/session-tools.integration.test.ts"
     },
     {
+      "file": "intake-server/src/db/answered-by-read.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/media/edit.service.large-batch.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/execution/effects/identities.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/src/review/prepare-selection.service.released-catalogue.integration.test.ts"
@@ -190,6 +195,11 @@
       "file": "intake-server/src/processing/jobs/lot-jobs.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/src/processing/lot-claim.service.pacing.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/processing/kept-outputs.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/tools/keep-output.service.integration.test.ts"
     },
     {
       "file": "intake-server/src/processing/questions/question-closures.repository.ts",
@@ -336,7 +346,7 @@
     {
       "id": "apply-cancel-recover",
       "name": "Cancel a run, stop on an unknown outcome, and recover the original run",
-      "specs": ["apply-execution"],
+      "specs": ["apply-execution", "command-refusals"],
       "process": true,
       "server": [
         "intake-server/src/access/access.integration.test.ts",
@@ -374,7 +384,7 @@
     {
       "id": "approval-prepare",
       "name": "Prepare the selected lots: read the target, freeze the plan and report blocking issues",
-      "specs": ["approval-preparation", "processing-match"],
+      "specs": ["approval-preparation", "command-refusals", "processing-match"],
       "process": false,
       "server": [
         "intake-server/src/access/access.integration.test.ts",
@@ -416,7 +426,7 @@
       "process": false,
       "server": [
         "intake-server/src/capture/capture.integration.test.ts",
-        "intake-server/src/inbox/inbox.functional.test.ts"
+        "intake-server/src/inbox/inbox.integration.test.ts"
       ],
       "ui": ["frontend/src/App.capture-review.feature.test.tsx"]
     },
@@ -469,7 +479,10 @@
       "name": "An agent proposes a quantity from evidence, and the value stays a proposal until a person reviews it",
       "specs": ["capture-inference-preferences", "review-records"],
       "process": true,
-      "server": ["intake-server/src/processing/processing-suggestions.functional.test.ts"],
+      "server": [
+        "intake-server/src/processing/processing-suggestions.functional.test.ts",
+        "intake-server/src/records/reader.service.suggested-tags.integration.test.ts"
+      ],
       "ui": []
     },
     {
@@ -556,6 +569,7 @@
       "process": true,
       "server": [
         "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
+        "intake-server/src/agents/tools/keep-output.service.integration.test.ts",
         "intake-server/tests/agents/image-tools.dispatcher.functional.test.ts"
       ],
       "ui": []
@@ -592,6 +606,7 @@
       "process": true,
       "server": [
         "intake-server/src/agents/catalogue-lookup/serve.service.integration.test.ts",
+        "intake-server/src/agents/session/session-runner.service.synthetic.integration.test.ts",
         "intake-server/tests/processing/stage-briefs.functional.test.ts"
       ],
       "ui": []

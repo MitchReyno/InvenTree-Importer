@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
@@ -22,7 +23,7 @@ import {
   writer,
   type StartedDispatch,
 } from '#test/support/manual-dispatch.ts'
-import { database } from '#/db/database.ts'
+import { database, transaction } from '#/db/database.ts'
 import {
   attemptManualDispatch,
   executeManualDispatch,
@@ -680,6 +681,31 @@ describe('runner.service', () => {
       assert.strictEqual((await dispatchRow(fixture, dispatch.runId)).state, 'interrupted')
       assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
       assert.deepEqual(await sentSince(fixture, dispatch), [])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a source another run has taken since is left to that run', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await recoveryDispatch(fixture)
+      await fixture.db.pool.query("UPDATE manual_dispatch SET state='running' WHERE run_id=$1", [
+        dispatch.runId,
+      ])
+      const other = randomUUID()
+      // A stand-in for the other run, which its foreign key would refuse.
+      await transaction(fixture.db.pool, async (client) => {
+        await client.query('SET LOCAL session_replication_role = replica')
+        await client.query('UPDATE executor_guard SET active_run=$1 WHERE active_run=$2', [
+          other,
+          dispatch.runId,
+        ])
+      })
+
+      assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
+      assert.strictEqual((await dispatchRow(fixture, dispatch.runId)).state, 'interrupted')
+      assert.strictEqual(await guardHolder(fixture, other), 1)
     } finally {
       await fixture.dispose()
     }

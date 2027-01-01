@@ -11,6 +11,8 @@
 `api/server.ts` assembles the API. The web process never starts an apply worker, decoder or provider. Review the [development launcher](../docs/development.md) before changing supervision. Keep migrations explicit and separate from restricted runtime credentials.
 Use configured actor, target and context. Validate Host, Origin, CSRF, content and exact scalars before commands. Never let request input select an origin, role, credential or deployment.
 
+A request the app declines is a `Refusal` (`errors/refusal.ts`), whichever module declines it, and every route module answers one through `api/errors.ts`. Any other error is left to `api/server.ts`: a request Fastify rejects keeps its 4xx, and anything else is a logged 500.
+
 ## Signing in with InvenTree
 
 `access` owns who is asking. The server has one access mode, fixed at startup: the development key, or sign-in through the configured InvenTree. The [setup guide](../docs/sign-in.md) covers registration and settings.
@@ -50,7 +52,9 @@ Use reviewed SQL migrations and the existing transaction client throughout a com
 The runner records migrations by file name, so never rename an applied one. Two open branches can each pass with the same new number: run the migration file test against the updated base after the first merges, because rerunning an old workflow checks the earlier merge commit.
 
 `db/authority.ts` exposes payload-bound idempotency inside the caller-owned transaction, byte verification and commit-ordered event allocation.
+Media edits, warning dismissals and instructions are answered with a state that can be larger than the 256 KiB a retained answer holds, so they retain only the revision they made (`db/answered-by-read.ts`). A replay of one changes nothing and is answered with the state as it is by then. Other commands, such as Capture edits, replay their first answer.
 Idempotency serializes absent as well as present keys using a transaction advisory lock; exact canonical bytes are compared as well as their digest.
+Damaged stored data that the command's own work meets is refused as `stored_data_damaged`, since that attempt saved nothing; in a retained answer, or after an effect, it stays a failure.
 Different property order is equivalent; changed semantic payload conflicts. Domain writes and dedup result must commit together.
 A lost commit acknowledgement is **not automatically retried**; consuming features must inspect stable keys read-only and retain uncertainty.
 No network call belongs inside a retried database transaction.
@@ -137,6 +141,7 @@ Those four writes, and the review-context reads, use Drizzle on the caller-owned
 `GET /api/v1/batches/:id/operator-review` is a repeatable-read projection. It returns each active lot's review state (`unreviewed`, `reviewed`, `changed_after_review`), typed blocking issues and warnings with any current dismissal, lineage, retired lots, the last round each lot was approved in and what became of it there (`last_round`), and the latest instructions.
 This read and `GET /api/v1/batches/:id/manual` build each lot's material from one shared read of the batch (`batchMaterials` in `review/media/media-material.service.ts`), so their cost barely grows with its lots. Nothing may write to the batch between two materials from one `batchMaterials`, so a command that changes the batch makes another after its write.
 Review state uses the same exact-bytes rule as preparation.
+A Part or lot whose own media is over what one takes gets a blocking issue that names it (`media_scope_limit`), and every other lot reads as usual. The review itself has no size limit: its contract bounds each list, and nothing retains it.
 
 Warnings are deterministic: `no_supporting_evidence` and `possible_duplicate_part`. A dismissal needs a reason and binds to the subject's fact digest, so it stops counting once those facts change.
 A subject's review bytes are a `manual-subject-review/3` document: its facts, its current dismissals and its predecessor lots, with an empty list where there are none.

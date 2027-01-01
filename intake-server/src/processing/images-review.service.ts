@@ -10,7 +10,7 @@ import {
 import { transaction } from '#/db/database.ts'
 import { imageSelections } from '#/media/image-selections/image-selections.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
-import { fail, unseal } from './model.ts'
+import { fail, failDamaged, unseal } from './model.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
 import { scopedBatchExists } from '#/capture/reads.service.ts'
 import { selectImagesProposals } from './attempts/attempts.repository.ts'
@@ -73,7 +73,7 @@ function decodedImagesProposal(row: ImagesProposalRow): ImagesProposalValue {
   validate('StageProposal', value)
   const proposal = value as StageProposalDto
   if (proposal.schema_version !== 'images/1') {
-    fail('retained_proposal_binding_invalid')
+    failDamaged('retained_proposal_binding_invalid')
   }
   return proposal as ImagesProposalValue
 }
@@ -92,7 +92,7 @@ function reviewedProposal(
     created_at: row.created_at.toISOString(),
     stale,
     crops: proposal.images.map((image, index) => {
-      const crop = crops.get(index + 1) ?? fail('retained_proposal_binding_invalid')
+      const crop = crops.get(index + 1) ?? failDamaged('retained_proposal_binding_invalid')
       return {
         index: index + 1,
         role: image.role,

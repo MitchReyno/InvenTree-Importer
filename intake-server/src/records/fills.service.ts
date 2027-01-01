@@ -4,6 +4,7 @@ import type { CaptureBinding } from '#/capture/model.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { fillTargetOf } from '#/processing/match/read.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
+import { currentResearch } from '#/processing/research-datasheet.service.ts'
 import { latestFillConfirmations, lotParts } from '#/capture/reads.service.ts'
 import { selectProposalForFill } from './fills.repository.ts'
 
@@ -65,10 +66,26 @@ interface ConfirmationRow {
   expected_data: string | null
 }
 
+/** Whether a research/1 output gives this value for the template. */
+function givesValue(
+  output: { schema_version?: unknown; parameters?: unknown } | undefined,
+  fill: { templatePk: string; value: string },
+) {
+  const parameters = Array.isArray(output?.parameters) ? output.parameters : []
+  return (
+    output?.schema_version === 'research/1' &&
+    parameters.some(
+      (item: { template?: { pk?: string } | null; value?: string }) =>
+        item.template?.pk === fill.templatePk && item.value === fill.value,
+    )
+  )
+}
+
 /**
  * Whether a proposal backs a key parameter value for a lot's fill: a current research/1 the lot's
  * Research published under the lot's Match outcome, identity revision and Capture binding now,
- * not stale by the rule proposed values follow, giving that value for the template.
+ * not stale by the rule proposed values follow, giving that value for the template. One a newer
+ * output replaced backs it only while the newer one is current and gives the same value.
  */
 export async function proposalBacksFill(
   client: PoolClient,
@@ -76,18 +93,17 @@ export async function proposalBacksFill(
   fill: { lotId: string; proposalId: string; templatePk: string; value: string },
 ) {
   const found = await selectProposalForFill(client, fill.proposalId, batchId, fill.lotId)
-  const proposal = found.rows[0]?.value
-  const parameters = Array.isArray(proposal?.parameters) ? proposal.parameters : []
-  const gives = parameters.some(
-    (item: { template?: { pk?: string } | null; value?: string }) =>
-      item.template?.pk === fill.templatePk && item.value === fill.value,
-  )
-  if (proposal?.schema_version !== 'research/1' || !gives) {
+  if (!givesValue(found.rows[0]?.value, fill)) {
     return false
   }
-  const facts = await proposalCurrentnessFacts(client, batchId, [fill.proposalId])
+  const newest = await currentResearch(client, fill.lotId)
+  if (!newest || !givesValue(newest.value, fill)) {
+    return false
+  }
+  const ids = [...new Set([fill.proposalId, newest.id])]
+  const facts = await proposalCurrentnessFacts(client, batchId, ids)
   // A proposal relying on nothing has no currentness facts, and reads as current, as in Review.
-  return (facts.get(fill.proposalId)?.stale ?? null) === null
+  return ids.every((id) => (facts.get(id)?.stale ?? null) === null)
 }
 
 /**

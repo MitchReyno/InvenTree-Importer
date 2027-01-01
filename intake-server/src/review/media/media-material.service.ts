@@ -10,16 +10,16 @@ import {
   stockSources,
 } from '@invimport/contracts'
 import { batchAgentState, lotAgentOutcomes } from '#/processing/field-questions.service.ts'
-import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { mediaSupportedSubjects } from '#/media/supported-subjects.ts'
 import {
-  scopeMediaInputs,
+  assessMediaInputs,
   type MediaInputs,
   type MediaInputVersion,
 } from '#/media/inputs.service.ts'
-import type { MediaSnapshotDto } from '@invimport/contracts'
+import type { ManualIssueDto, MediaSnapshotDto } from '@invimport/contracts'
+import { quotedLabel } from '#/review/issue.ts'
 import { materialize, issue, type LotStageInputs, type ManualMaterial } from '#/review/model.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { fillsOf, parameterConfirmations, partAttachmentModes } from '#/records/fills.service.ts'
@@ -216,6 +216,14 @@ interface BatchReads {
   stageState: () => ReturnType<typeof batchStageState>
 }
 
+/**
+ * The digest of media that can't be used yet. No usable media reads this way, so a review of it
+ * never counts, and it still changes with the media, so a dismissed warning doesn't outlive it.
+ */
+function unusableDigest(inputs: MediaInputs) {
+  return `unavailable:${inputs.digest.toString('hex')}`
+}
+
 /** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
 async function materialOf(
   snapshot: CaptureSnapshotDto,
@@ -262,36 +270,36 @@ async function materialOf(
   const media = await reads.batchMedia()
   const inputsBySubject = new Map<string, MediaInputs>()
   const digests = new Map<string, string>()
-  for (const subject of base.subjects) {
-    let inputs: MediaInputs
-    try {
-      inputs = scopeMediaInputs(media, [subject.subjectId])
-    } catch (error) {
-      if (error instanceof CaptureError && error.code === 'media_not_ready') {
-        base.issues.push(
-          issue(
-            'media_not_ready',
-            'Wait for linked media preparation or remove that evidence link from this scope.',
-          ),
-        )
-        return base
-      }
-      // TODO(#1262): one subject over the media limit fails the whole read.
-      throw error
+  const mediaIssues: ManualIssueDto[] = []
+  // Media still being prepared counts towards the scope's limit too.
+  const unready: MediaInputVersion[] = []
+  let waiting = false
+  for (const { subjectId } of base.subjects) {
+    const { inputs, preparing, overLimit } = assessMediaInputs(media, [subjectId])
+    waiting ||= preparing
+    if (overLimit) {
+      mediaIssues.push(...subjectLimits(snapshot, selectedIds, subjectId))
+    } else if (preparing) {
+      unready.push(...inputs.versions)
     }
-    if (inputs.versions.length || inputs.attachments.length) {
-      inputsBySubject.set(subject.subjectId, inputs)
-      digests.set(subject.subjectId, inputs.digest.toString('hex'))
+    if (overLimit || preparing) {
+      digests.set(subjectId, unusableDigest(inputs))
+    } else if (inputs.versions.length || inputs.attachments.length) {
+      inputsBySubject.set(subjectId, inputs)
+      digests.set(subjectId, inputs.digest.toString('hex'))
     }
   }
-  if (!requireBoundedClosure(inputsBySubject)) {
-    base.issues.push(
+  if (waiting) {
+    mediaIssues.push(
       issue(
-        'media_scope_limit',
-        'Choose a smaller scope: one preparation supports at most 64 media versions and 256 MiB of exact retained bytes.',
+        'media_not_ready',
+        'Wait for linked media preparation or remove that evidence link from this scope.',
       ),
     )
-    return base
+  }
+  const bounded = requireBoundedClosure(inputsBySubject, unready)
+  if (!bounded) {
+    mediaIssues.push(scopeLimit())
   }
   const stage = lotStageInputs(await reads.stageState(), snapshot, selectedIds)
   const material = materialize(
@@ -306,6 +314,7 @@ async function materialOf(
     stage.blocks,
     createsCatalogue,
   )
+  material.issues.push(...mediaIssues)
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject
   material.partAttachments = partAttachmentModes(media)
@@ -321,15 +330,42 @@ async function materialOf(
   }
   // The approved closure includes a new supplier logo and its original.
   const logos = material.companies.flatMap((company) => company.logoVersions ?? [])
-  if (logos.length && !requireBoundedClosure(inputsBySubject, logos)) {
-    material.issues.push(
-      issue(
-        'media_scope_limit',
-        'Choose a smaller scope: one preparation supports at most 64 media versions and 256 MiB of exact retained bytes.',
-      ),
-    )
+  if (bounded && logos.length && !requireBoundedClosure(inputsBySubject, [...unready, ...logos])) {
+    material.issues.push(scopeLimit())
   }
   return material
+}
+
+function scopeLimit() {
+  return issue(
+    'media_scope_limit',
+    'Choose a smaller scope: one preparation supports at most 64 media versions and 256 MiB of exact retained bytes.',
+  )
+}
+
+/**
+ * Tells each selected lot that its own media, or its Part's, is over what one of them takes, and
+ * the way back under it.
+ */
+function subjectLimits(
+  snapshot: CaptureSnapshotDto,
+  selectedIds: readonly string[],
+  subjectId: string,
+) {
+  const part = snapshot.parts.find((item) => item.id === subjectId)
+  return snapshot.lots
+    .filter((lot) => selectedIds.includes(lot.id))
+    .filter((lot) => (part ? lot.part_subject_id === part.id : lot.id === subjectId))
+    .map((lot) => {
+      const named = part
+        ? `The shared Part “${quotedLabel(part.label)}”`
+        : `Lot “${quotedLabel(lot.label)}”`
+      return issue(
+        'media_scope_limit',
+        `${named} has too many photos and documents linked or attached, or too much text in their notes. Remove some of them, or shorten the notes.`,
+        lot.id,
+      )
+    })
 }
 
 function logoUnavailable() {

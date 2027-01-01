@@ -31,7 +31,7 @@ The scripted profile (`synthetic-session/1`), `shared-vm-agent/4` and `native-ag
 
 ## Typed stage outputs (`bench-intake-input/7`)
 
-A session publishes its stage's typed output, offered as `propose` with the `SessionStageProposeArgs` schema.
+A session publishes its stage's typed output, offered as `propose`. A Research session that may suggest tags (`seesTags`, `tools/tags-tool.service.ts`) gets the `SessionStageProposeArgs` schema, and others `SessionUntaggedProposeArgs`, without `tags`.
 
 - **Kinds** (`contracts/src/processing.ts`): Examine publishes `examine-identity/2` (markings per observation, ranked candidates, maker, a visible NSN and match notes; relies on `identity`) and `examine-facts/1` (quantity, packaging, date code, condition and NOS signals; relies on `quantity`) per lot; Research `research-identity/1` (its identity amendment) and `research/1` (Part values with their sources); Images `images/1` (crop recipes on recipe `/2`, which has no marks).
   A field carries a confidence (high, medium or low) where `contracts/src/processing.ts` gives it `Confidence` or `valueEvidence`; the contract, not this guide, is the list. Other fields, such as markings, notes, match notes, conflict lists and a catalogue choice's alternative, have none. Every kind keeps `subject_id`, `summary`, `sources` and `relies_on`, which currentness, stable identities and removal read.
@@ -67,7 +67,7 @@ A session publishes its stage's typed output, offered as `propose` with the `Ses
 ## Image tools (`bench-intake-input/7`)
 
 The image tools run the media decoder's operations on a page preview of a photo the session may fetch, and return one image for the agent to look at.
-They grant no citation and record nothing. Each stage gets its own, as "Stage tool sets" lists them: Examine `inspect_region` and `match_logo`; Research `match_logo`; Images `inspect_region`, `preview_images` and `propose_images` (`tools/server.ts` registers them, the handlers check again).
+They grant no citation and record nothing. Each stage gets its own, as "Stage tool sets" lists them: Examine `inspect_region` and `match_logo`; Research `match_logo`; Images `inspect_region`, `preview_images` and `propose_images`.
 
 - **Operations** (`tools/image-tools.service.ts`): `inspect_region` is the decoder's `media-grid/1`, `match_logo` its `media-logo-match/1` and `preview_images` its `media-preview/1`, run in the pinned decoder image (`INTAKE_MEDIA_DECODER_IMAGE`), never launched by the worker itself: through the deployment's dispatcher when `INTAKE_MEDIA_DISPATCH_SOCKET` is set, or, when `pnpm dev` selects it (`INTAKE_MEDIA_LOCAL_DECODER_OWNER=shared`), with a slot from the host's shared local decoder owner, which the local media worker's decodes also use (`configuredImageOperations`).
   A worker without the image, or with neither, refuses them as `tool_unavailable`; a dispatcher busy for 20 s (`IMAGE_TOOL_BUSY_WAIT_MS`) is `capacity_reached`, try again.
@@ -76,8 +76,9 @@ They grant no citation and record nothing. Each stage gets its own, as "Stage to
 - **Images:** the decoder's PNG is bounded as `fetch_evidence` bounds an image, counted in the run's image budget (`SESSION_IMAGE_BUDGET_BYTES`) for inline delivery, and described in the result's `images` with its digest and scale.
   File delivery does not count those bytes. A spent inline budget is `capacity_reached` with no image.
 - **`propose_images`:** an Images session publishes `images/1` through the same checks as `propose` (lot, delivered and released citations, current reliance, removed sources), and only recipes on its lot's originals.
-  Each crop is kept in `processing_proposal_image` (migration `0048`) and queued as an unmarked view render of its recipe `/2` in `processing_figure_render`, which the media worker renders with `render_view` and the light step, as derivation does.
+  Each crop is kept in `processing_proposal_image` (migration `0048`) and queued as an unmarked view render of its recipe `/2` in `processing_figure_render`, which the media worker renders with `render_view` and the light step.
   The Images step reads them (`processing/images-review.service.ts`).
+- **`keep_output`** (`tools/keep-output.service.ts`): keeps an earlier output, whole or patched, through the same checks.
 - **VM relay** (`shared-vm/evidence/evidence-request.ts`, `evidence/stage-evidence.ts`): their replies get the evidence frame limit (12 MiB, or none with `INTAKE_VM_EVIDENCE_IMAGE=original`; see `frames.ts`) and are staged for the guest as files or inline (`stageToolImage`), each image matching its `images` entry; a reply with a `source` or a release id is refused, so nothing is released.
   Under `/4` the coordinator carries them end to end; deployment's `host-runner-media.compose.yaml` gives it the dispatcher's socket.
 - **Synthetic driver:** an Images session fetches its lot's first photo, previews it as one whole-page stock image and proposes it.
@@ -88,7 +89,7 @@ They grant no citation and record nothing. Each stage gets its own, as "Stage to
 
 - **Instructions** (migration `0044`): the profile row holds the base instructions shared by every stage (authority, never invent, precedence of human facts, questions and the ask picture guidance, working rules).
   Each stage's pack in `processing_stage_instructions` follows it in the system prompt. `processing/sessions/session-policy.ts` and `processing/stage-policy.service.ts` hold their digests, which the input seals and the claim checks.
-- **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so an opening leaves those out, and the generic line naming `propose` as the publishing tool, keeping the brief, status-line, inbox and description-style lines, and the per-session web lines.
+- **Opening:** the packs carry the lead's instructions, the ask guidance and the catalogue guidance, so an opening leaves those out. It keeps the brief, status-line, inbox, description-style, web and tag lines, and any step and group lines.
 - **Guides** (`processing_stage_guide`, immutable): named sections per profile and stage, in order. `read_guide` (`tools/stage-reads.service.ts`, every session) lists a stage's sections with no argument and returns one by name.
   It checks each section's stored digest and the whole guide against the digest its profile records (`stageGuides` in `processing/stage-policy.service.ts`), so a section added later fails the call instead of being served; a section of another stage's guide is a correctable refusal.
   `synthetic-session/1` has one fixture section per stage.
@@ -98,7 +99,7 @@ They grant no citation and record nothing. Each stage gets its own, as "Stage to
   InvenTree needs every word of a search, so a company is also searched for without endings such as "Corporation". Whole-search matches come first, then those whose name agrees, then the rest. A company that isn't set up as a manufacturer is marked. A higher `total` means the list is partial. The app never picks between them.
   `kind: category_parameter` with `category`, sent alone, lists up to 100 links, each with its template's name, units and, if usable, the references held. A link to a category above is marked `inherited` and gives only its template's reference, as mappings must be to the Part's own. A link and its template are saved together. A category with more links counts as not searched.
   An attempt may make 60 lookups of all kinds together, and Research stops adding records at 80 of the batch's 100 observations, or templates and links at 60, leaving later lots room for a category and maker. A category read as holding only subcategories is not vocabulary, since a Part can't go in it.
-  Publishing a new category stores what the attempt's own searches established about its name (`processing_proposal.category_check`), which Review and the session's history show when it is unchecked or taken.
+  Publishing a new category stores what the attempt's searches established about its name (`processing_proposal.category_check`), which Review and history show when unchecked or taken. [Suggested tags](tools/README.md#suggested-tags) do the same.
 - **On the VM:** `/4` runs on the paired VM: the predicate `vmAgentProfile` in `processing/sessions/session-policy.ts` admits it to the bridge, coordinator, guest and tool worker, the web gates and protected origins.
   A photo fetch is released once the guest acknowledges it (the coordinator holds the next tool request for at most `RELEASE_HOLD_MS`); the send re-checks Match holds under a share lock on the lots' Match rows; and the guest reports every item the provider accepted, so a lot group acknowledges each lot through its accepted prefix.
 - **Image tools:** the deployment's dispatcher (`host-runner-media.compose.yaml`) or, locally, the host's shared decoder owner, so one slot limit covers the tools and photo decodes.
@@ -119,7 +120,7 @@ During an active turn a group may acknowledge a hold or departure notice while e
 A Research or Images session serves a lot group. Its session runs on the group's lineage; each lot's inbox items stay on the lot's own job lineage, so the per-job cursor is the per-lot cursor and a released lot's pending items move with it (Mitch's decision, 2026-11-30), except chat that names a session, which [stays with that session](tools/README.md).
 The group's lineage carries only group items: `lot_left`, `match_hold`, `identity_hold` and chat sent to the session. Batch instructions reach the conversation once per lot.
 
-- **Capability** (`tools/capability.service.ts`). A group's principal lists its active lots with their sealed inputs; a lot-scoped call (`read_lot`, `propose`, `ask`, `propose_images`, and evidence and image tools by the versions they name) acts as that lot (`principalForLot`), so every per-lot check reads the lot's own input, and a lot the group doesn't hold now is refused.
+- **Capability** (`tools/capability.service.ts`). A group's principal lists its active lots with their sealed inputs; a lot-scoped call (`read_lot`, `propose`, `ask`, `propose_images`, `keep_output`, and evidence and image tools by the versions they name) acts as that lot (`principalForLot`), so every per-lot check reads the lot's own input, and a lot the group doesn't hold now is refused.
 - **Turns** (`session/group/group-turn.service.ts`). The claim checks each lot: a retired one leaves cancelled, and one that Match holds or whose identity isn't current waits; the session runs while any lot is runnable and holds one slot.
   Delivery and `read_inbox` give the group's items first, then each runnable lot's in sequence, each naming its lot; `read_inbox` acknowledges by the `read_token` its previous read returned, as the group's own tool description says, and a turn's live steering acknowledges each lineage only through the prefix the provider accepted.
   Wake-up counts the group's items and its runnable lots' (`groupPendingInbox`); an item for a lot routes to the session holding it (`queueSessionResume`).

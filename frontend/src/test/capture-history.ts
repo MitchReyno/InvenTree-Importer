@@ -55,7 +55,7 @@ const stepId = (prefix: string, i: number) =>
  * - lot and part edits: the subject's revision +1 (the `lot` and `part` cases of
  *   `applyLockedCaptureEdit`, through `reviseSubject` in `capture/subjects.repository.ts`);
  * - observe: an event, not a revision (`observe`);
- * - every step commits one event, and the cursor is the stream head (`db/authority.ts:156`,
+ * - every step commits one event, and the cursor is the stream head (`appendEvent` in `db/authority.ts`,
  *   `snapshot`);
  * - notes are read oldest first (`selectNotes` in `capture/batch.repository.ts`).
  */

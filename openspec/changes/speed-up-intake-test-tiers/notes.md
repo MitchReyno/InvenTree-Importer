@@ -454,6 +454,57 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - **Fix:** Corrected both in `notes.md` and PR `#1399`.
 - **Pre-round-2 impact check:** Checked every reference to `INTAKE_TEST_REAP_CHECK_MS` and `reapCheckMsFromTestEnv` (zero remaining in `intake-server/` and docs, while `HeldCapacityChecks.reapCheckMs` stays intact for integration tests), checked `register.json` for `examine-lead.media-removal.integration.test.ts`, checked zero `#993` to-do markers remain anywhere in the repo, and re-ran `held-capacity.service.integration.test.ts`, `examine-lead.media-removal.integration.test.ts`, `stop-report.functional.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, `pnpm lint:readability`, `pnpm test:obligations`, Prettier, and `remark`.
 
+## PR-F implementation notes (Task 6 — decode in process, 2026-12-24T15:52+11:00)
+
+### Changes and confirmations
+
+- **6.1 (`@invimport/media-decoder/decode` & in-process stand-in dispatcher):**
+  - Exported `./decode` (`./src/decode.ts`) from `media-decoder/package.json` and documented its test-only scope in `media-decoder/README.md`.
+  - Added `inProcessDecodePacket`, `IN_PROCESS_DECODER_IMAGE`, `'in-process'` mode (with optional `inProcessImage` check returning 502 on unknown images), and `installInProcessDispatcher()` to `intake-server/tests/support/stand-in-dispatcher.ts`.
+  - Added unit tests in `intake-server/tests/support/stand-in-dispatcher.test.ts` covering `media-decode/1`, `media-renditions/1`, malformed/unsupported replies, invalid headers, unknown-image refusal, and `fail` mode.
+  - Added D4 boundary agreement assertions to the kept `media-renditions.functional.test.ts` case verifying `inProcessDecodePacket` matches the real decoder container's page and rendition dimensions on the same photo.
+- **6.2 (`SessionImageOperations` fake):**
+  - Added `fakeImageOperations(calls)` in `intake-server/tests/support/fake-image-operations.ts` validating inputs with `checkedGridInput`/`checkedPreviewInput`/`checkedLogoMatchInput`, clipping grid regions and choosing `NICE_STEPS` / strictly-interior labels like `media-decoder/src/grid.ts`, returning cached valid PNGs matching declared dimensions, and returning `malformed` on an empty clipped intersection or invalid recipe/view.
+  - Added unit test `intake-server/tests/support/fake-image-operations.test.ts` validating outputs against `assertMediaGridOutputHeader`, `assertMediaPreviewOutputHeader`, and `assertMediaLogoMatchOutputHeader`.
+  - Added D5 boundary agreement test in kept `image-tools.service.functional.test.ts` comparing `childImageOperations()` and `fakeImageOperations()` on grid, preview, and logo outcomes.
+- **6.3 (Moved and split suites):**
+  - `tests/processing/lot-groups.functional.test.ts` → `lot-groups.integration.test.ts` and `lot-groups-more.functional.test.ts` → `lot-groups-more.integration.test.ts` (switching `tests/support/lot-groups.ts` from `childImageOperations()` to `fakeImageOperations()`).
+  - `src/agents/tools/image-tools.service.functional.test.ts` split: 15 expanded cases (14 declarations) → `image-tools.service.integration.test.ts` using `fakeImageOperations()`; kept `an image rendered while its photo was removed is not returned` (preserving `processing-rework` and `processing-images` functional proof) plus the D5 boundary agreement test in `image-tools.service.functional.test.ts`.
+  - `src/media/media-backfill.functional.test.ts` → `src/media/media-backfill.integration.test.ts` (all 20 cases using `installInProcessDispatcher()`, no `{ skip }`). Note on `#956`: moving `media-backfill` to the in-process dispatcher eliminates container-startup interruptions on slow runners; will update `#956` once merged.
+  - `src/media/media-renditions.functional.test.ts` split: 3 route/rollback/crop cases → `src/media/media-renditions.integration.test.ts` using `installInProcessDispatcher()`; kept the `gc-main.ts` immutability case (preserving `capture-media-pipeline`) in `media-renditions.functional.test.ts`.
+  - `src/inbox/inbox.functional.test.ts` → `src/inbox/inbox.integration.test.ts` (all 4 cases; seeded the preview photo's `media_decode_result` + `media_preview` by SQL); updated `capture-archive-resume` in `tooling/test-obligations/register.json`, `docs/test-obligations.md`, and `intake-server/tests/qualification/host-decoder-contention.ts` (`inbox` → kept `batch-settings-journey`).
+  - Updated `formerPg` and `SUITES.backfill` in `intake-server/scripts/run-media-pg.cjs`, `formerPg` in `tooling/tests/test-scripts.test.mjs`, `intake-server/tests/placement.json`, and the comment in `session-continuation.integration.test.ts`.
+  - Kept `processing-suggestions.functional.test.ts` functional (`capture-proposed-values`' only server test).
+
+### Pre-review impact check and self-pass (2026-12-24T15:52+11:00)
+
+- **Readers & siblings:** Searched all references to `@invimport/media-decoder`, `standInDispatcher`, `installPrivateDispatcher`, `withPrivateDispatcher`, `childImageOperations`, and every moved/split functional file across the repo. Existing `standInDispatcher()` callers (`media-busy-decoder`, `media-image-selection`, `worker.claim-locks`, `worker.log-context`) keep default `'busy'` / `'free'` modes untouched. Production `intake-server/src/` still imports only `@invimport/media-decoder/protocol`.
+- **Order & state:** `installInProcessDispatcher()` restores `INTAKE_MEDIA_DISPATCH_SOCKET` and closes all connections (`server.closeAllConnections()`) before removing the temp directory. `standInDispatcher.close()` now also calls `server.closeAllConnections()` so keep-alive sockets do not delay teardown.
+- **Adversarial checks:**
+  - Verified `stand-in-dispatcher.test.ts` (2/2) and `fake-image-operations.test.ts` (1/1) pass; checked unknown-image 502 refusal (`decoder_dispatch_refused`), `fail` mode, malformed dimension mismatch, unsupported bytes, and missing-newline header rejection.
+  - Verified `inbox.integration.test.ts` (4/4), `media-renditions.integration.test.ts` (3/3), `image-tools.service.functional.test.ts` (2/2), `image-tools.service.integration.test.ts` (15/15), `media-backfill.integration.test.ts` (20/20), `lot-groups.integration.test.ts` (21/21), and `lot-groups-more.integration.test.ts` (23/23) pass locally.
+  - Verified `pnpm typecheck:intake`, `pnpm --filter @invimport/media-decoder test` (150/150), `pnpm --filter @invimport/intake-server test:policy` (65/65), and 235/235 tooling tests (`intake-runners`, `test-scripts`, `test-placement`, `test-obligations`).
+  - Note: `host-decoder-contention.ts` (`batch-settings-journey` replacing `inbox`) was verified by `intake-runners.test.mjs` selector checks and not run live against a second checkout locally.
+
+### Round 1 — Claude Opus 5.6 (`claude-opus-5-6`) on `d69ecde4b` (2026-12-27T14:43+11:00)
+
+- **Verdict:** `BLOCKING: 3 | NON-BLOCKING: 2`. Confirmed no lost cases or assertions, no production imports of `@invimport/media-decoder/decode`, and valid register/placement/unused checks.
+- **Finding 1 (blocking) — `fakeImageOperations.grid` diverged from `media-decoder/src/grid.ts` on overrunning-region clipping, `NICE_STEPS` default step, and strictly-interior labels:**
+  - **Fix:** Ported `clippedRegion`, `niceStep` (`NICE_STEPS` / `LINES_ACROSS` / `OVERVIEW_SPAN_FACTOR`), and `multiples` to `fake-image-operations.ts`; updated `fake-image-operations.test.ts` to assert step `20`, strictly-interior `x_labels`, clipped width `68` (`ready`), and fully-outside `malformed`; added direct `childImageOperations().grid` vs `fakeImageOperations().grid` overrun comparison (`region`, `step`, image size) to `image-tools.service.functional.test.ts`; updated the 6.2 note above.
+- **Finding 2 (blocking) — D4 agreement check in `media-renditions.functional.test.ts` did not call `renderIsolated` through the container or check page dimensions:**
+  - **Fix:** Compared in-process page width/height against `media_preview`, added `renderIsolated(image!, ...)` vs `inProcessDecodePacket` comparison on the retained page for both ready and mismatched-width (`malformed`) inputs.
+- **Finding 3 (blocking) — `intake-server/test-infrastructure.md` and `intake-server/TESTING.md` "Which decoder a test uses" guides were out of date:**
+  - **Fix:** Updated both guides to document SQL seeding, `installInProcessDispatcher()` (`IN_PROCESS_DECODER_IMAGE`), and `fakeImageOperations()`, drop the inbox host-decoder example, and narrow the Docker decoder scope to container isolation, limits, admission, and dispatch.
+- **Finding 4 (non-blocking) — `run-media-pg.cjs`'s `renditions` suite lost the 3 moved integration cases:**
+  - **Fix:** Updated `SUITES.renditions` and `suiteFiles()` to list both `media-renditions.functional.test.ts` and `media-renditions.integration.test.ts`.
+- **Finding 5 (non-blocking) — `host-decoder-contention.ts` live run not recorded:**
+  - **Fix:** Recorded above that `host-decoder-contention.ts` was verified via `intake-runners.test.mjs` selector checks and not run live locally.
+- **Pre-round-2 impact check:** Checked all callers of `fakeImageOperations` (`lot-groups.ts`, `image-tools.service.integration.test.ts`, `image-tools.service.functional.test.ts`, `fake-image-operations.test.ts`), `suiteFiles` in `run-media-pg.cjs` (`test-scripts.test.mjs`), and `test-infrastructure.md`/`TESTING.md` word-count/doc checks. Re-ran `fake-image-operations.test.ts`, `image-tools.service.functional.test.ts`, `test-scripts.test.mjs`, `typecheck:intake`, `lint:readability`, `lint:tests`, Prettier, and `remark`.
+
+### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `b9a69b298` (2026-12-27T15:12+11:00)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 3`. All 5 Round 1 fixes verified. Clarified `test-infrastructure.md` SQL-seeding bullet (N3: `seedReadyVersion` vs direct `media_decode_result`/`media_preview` rows). Ready to mark PR `#1405` ready for CI, Deep, and `Tier baseline` verification (confirming `media-renditions.functional.test.ts` runs and passes in CI).
+
 ## PR-D implementation notes (Task 4 — apply in process where the child isn't the claim)
 
 ### Departures and confirmations
@@ -495,3 +546,71 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 ### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `9ac4a1616` (2026-12-24T14:58+11:00)
 
 - **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 2`. Confirmed all 6 Round 1 fixes, unchanged test declaration counts, and zero code/test regressions. Addressed both non-blocking wording notes (expanded the pre-round-2 impact check above and updated PR `#1391`'s description). Ready to mark PR `#1391` ready for CI, Deep, and `Tier baseline` verification.
+
+## PR-G implementation notes (Task 7 — replace real waits, 2026-12-28)
+
+### Departures and confirmations
+
+- **`relay.mjs` peer-start override (`STATUS_START_MS` → `PEER_START_MS`):** `tasks.md` referred to `STATUS_START_MS`, which was renamed to `PEER_START_MS = 15000` on `main`. Added `DEFAULT_PEER_START_MS = 15000` and a test-only `INTAKE_TEST_RELAY_PEER_START_MS` positive-integer override (throwing `invalid_relay_peer_start_ms` on invalid values) in `tooling/deployment/bridge/relay.mjs`, with a default-unchanged + override + invalid-value test asserting `"reason":"timeout"` in `tooling/tests/relay-turns.test.cjs` (35/35 passed). `provider-status.service.functional.test.ts` sets `INTAKE_TEST_RELAY_PEER_START_MS: '3000'` and 100 ms polling in its 3 retry tests (5/5 passed, 1 docker-skipped, saving \~36 s).
+- **`createServer` timeouts:** Added an optional 4th parameter `timeouts?: ServerTimeouts` (`requestTimeout?: number; connectionTimeout?: number`, both defaulting to `10000`) on `createServer` in `intake-server/src/api/server.ts`, with a default-unchanged + override test in `src/api/server.integration.test.ts` (9/9 passed). `credential-routes.integration.test.ts` passes `{ requestTimeout: 1_000, connectionTimeout: 1_000 }` (typed with exported `ServerTimeouts`) and shortens its slow-client wait from `11_500 ms` to `1_500 ms` (17/17 passed, saving \~10 s).
+- **`supervisor-fence.service.integration.test.ts`:** Both barrier tests use a fixture pool with `statement_timeout: 500`, await `barrierQueued(fixture)` before starting the 800 ms hold, and shorten the held-lock wait from `6_500`/`7_000 ms` to `800 ms` (11/11 passed, saving \~12 s).
+- **`live.integration.test.ts`:** Heartbeat test switched to `manualClock` stepping 8×`1_000 ms` while confirming each projection tick's query goes idle via `pg_stat_activity`, then locking `capture_batch`, confirming the next projection is blocked (`wait_event_type = 'Lock'`) via `pg_stat_activity`, and advancing `1_000 ms` to fire the 10 s heartbeat while blocked on PostgreSQL (13/13 passed).
+- **`binding.service.connection-health.integration.test.ts`:** Switched both test 1 (recovery + saturated-pool snapshot cadence) and test 4 (scope-read failure + recovery) to `manualClock`, advancing `4_500 ms` so both still prove the 4–4.5 s failure retry cadence rather than the 30 s healthy cadence (4/4 passed; test 4 down from 4,230 ms to 202 ms).
+- **`src/agents/tools/handlers.service.figure-previews.integration.test.ts` (split from `question-figures.integration.test.ts` in `#1453`):** Slow-read case holds `'checkout'` and `'query'` on a `deferred()` gate released only after `tools.ask` returns (asserting `stateReadsDone === false` alongside `elapsed < 1_000`) and awaits `stateReadsFinished` + 50 ms instead of a fixed `2_500 ms` sleep (31/31 passed).
+- **`src/processing/match/sweep.service.integration.test.ts` (split from `match.integration.test.ts` in `#1453`):** Replaced both `2 * MATCH_SWEEP_GAP_MS` sleeps with `quietSweepClock` awaiting the catch-up pass (resolving when `scheduleSweep` schedules its suppressed 15 s fallback after `listening === 'up'` and the catch-up pass finish); test 1 runs at 4× (keeping `MATCH_LISTEN_TIMEOUT_MS` at 1,250 ms) and test 2 keeps 1× for its real-time 2 s retry assertion (60/60 passed).
+- **`shared-vm-effort.functional.test.ts` and `concurrent-relay-turns.functional.test.ts`:** Passed `TurnTiming` via `startSessionBridge`'s 6th positional parameter (`guest-turn.ts` keeps `peerWaitMs: 15_000`, `startupHoldMs: 30_000`, `startupWaitMs: 60_000` with short `startedIdleMs`/`journalProbeMs`/`startedTeardownMs: 500`; `concurrent-relay-turns.functional.test.ts` keeps default 45 s/120 s/180 s limits for every normal turn — preserving the 15 s real-time floor under `fastClock(3)` — and temporarily sets `turnTiming.peerWaitMs = 3_000` only around the `turns: 1` `run(second)` call expected to time out on `peerWaitMs` and requeue (leaving the `memoryMib: 2048` slot-wait test on default `peerWaitMs`), while keeping the idle-relay pause at `1_500 ms` matching `relay-turns.test.cjs:257`). Verified `shared-vm-effort` (2/2 in 4.0 s, test 2 down from 31 s to 1.2 s), `shared-vm-raw-output.functional` (1/1 in 2.5 s), `step-instructions.functional` (3/3 in 7.4 s), and `concurrent-relay-turns` (5/5).
+- **`host-decoder-launcher.functional.test.ts`:** Switched `rendezvousLauncher` in `tests/support/host-decoder.ts` to `clock.now()` and `sleep(RENDEZVOUS_POLL_MS, { signal })` from `#/time/clock.ts`, and ran the rendezvous test under `withClock(fastClock(20))` (26/26 passed; 500 ms rendezvous vs 2 s client abort).
+- **`stage-briefs.functional.test.ts`:** Added the existing `fast-clock-preload.ts` (`INTAKE_TEST_FAST_CLOCK_SPEED: '3'`, matching existing preload users) and shortened `worker.until` poll from 250 ms to 50 ms (3/3 passed).
+- **`vm-agent-drain-workers.functional.test.ts`:** Already deleted in `be2221dbe` ([#1063](https://github.com/MitchReyno/InvenTree-Importer/pull/1063), PR-I of `remove-retired-processing-paths`).
+- **`credential-commands.service.integration.test.ts`:** Left its 5 s deadlines unchanged per `tasks.md` ("only if stable under CI load — any doubt keeps the longer value").
+
+### Pre-review impact check and self-pass (2026-12-28)
+
+- **Readers & siblings:** Production changes are strictly additive optional parameters/overrides (`createServer`'s 4th optional `timeouts` argument defaulting to `10000`/`10000`, and `relay.mjs`'s test-only `INTAKE_TEST_RELAY_PEER_START_MS` env var defaulting to `15000`). Existing callers of `createServer` and production `relay.mjs` invocations are unaffected. Checked all callers of `rendezvousLauncher` and `guestTurn` (`shared-vm-effort`, `shared-vm-raw-output`, `step-instructions`).
+- **Order & state:** Verified `quietSweepClock` resolves `quiet` only after `listening === 'up'` and the catch-up pass completes (`scheduleSweep` returns early in `wakeAt` while the catch-up timer is still pending, so `clock.after(ms, ...)` with `ms > 5_000` is called only after the catch-up pass finishes).
+
+### Round 1 — Claude Opus 5.6 (`claude-opus-5-6`) on `311a1361e` (2026-12-28)
+
+- **Verdict:** `BLOCKING: 7 | NON-BLOCKING: 9`. Confirmed production defaults intact and no test cases dropped.
+- **B1 (`question-figures.integration.test.ts`):** Held `'checkout'` and `'query'` slow steps on a `deferred()` gate released after `tools.ask` returns, asserting `stateReadsDone === false`.
+- **B2 (`binding.service.connection-health.integration.test.ts`):** Changed both `manual.advance(30_000)` calls to `manual.advance(4_500)` to preserve failure retry cadence proof.
+- **B3 (`provider-status.service.functional.test.ts`):** Raised `INTAKE_TEST_RELAY_PEER_START_MS` from `'500'` to `'3000'` and checked liveness immediately once the second pump appears.
+- **B4 + N5 (`concurrent-relay-turns.functional.test.ts`):** Kept default `peerWaitMs`/`startupHoldMs`/`startupWaitMs` in `twoSessions`, passing `peerWaitMs: 15_000` only on the two `fastClock(3)` timeout-requeue tests, and restored the idle-relay pause to `1_500 ms`.
+- **B5 (`match.integration.test.ts`):** Lowered `quietSweepClock` scale from `20` to `4` (keeping `MATCH_LISTEN_TIMEOUT_MS` at 1,250 ms).
+- **B6 (`live.integration.test.ts`):** Replaced fixed 25 ms sleeps with `pg_stat_activity` idle checks per step, and confirmed the next projection is `wait_event_type = 'Lock'` blocked on PostgreSQL before advancing to the heartbeat.
+- **B7 (Task 7.3 rule mutations):** Ran temporary rule mutations (restored from backups) across both configurable limits and changed-case rules:
+  1. `server.ts` (`requestTimeout` override ignored) → `server.integration.test.ts` failed.
+  2. `relay.mjs` (`INTAKE_TEST_RELAY_PEER_START_MS` ignored) → `relay-turns.test.cjs` failed.
+  3. `binding.service.ts` (failure retry cadence changed from `4000` to `30000`) → `binding.service.connection-health.integration.test.ts` failed.
+  4. `supervisor-fence.service.ts` (barrier `statement_timeout` override removed) → `supervisor-fence.service.integration.test.ts` failed.
+  5. `live/routes.ts` (heartbeat send removed) → `live.integration.test.ts` failed.
+  6. `handlers.service.ts` (`beforeDeadline` extended by 1,500 ms) → `question-figures.integration.test.ts` failed.
+- **N1 (`supervisor-fence.service.integration.test.ts`):** Awaited `barrierQueued(fixture)` before starting the 800 ms hold in test 1.
+- **N2 (`credential-routes.integration.test.ts`):** Used exported `ServerTimeouts` instead of `Parameters<typeof createServer>[3]`.
+- **N3 (`tests/support/host-decoder.ts`):** Replaced hand-written abortable sleep with `sleep(RENDEZVOUS_POLL_MS, { signal })` from `#/time/clock.ts`.
+- **N4 (`host-decoder-launcher.functional.test.ts`):** Lowered `fastClock(200)` to `fastClock(20)`.
+- **N6 (`stage-briefs.functional.test.ts`):** Lowered `WORKER_FAST_CLOCK_SPEED` from `'20'` to `'3'`.
+- **N7 (`guest-turn.ts` callers):** Raised `peerWaitMs` to `15_000` (and `startupHoldMs`/`startupWaitMs` to `30_000`/`60_000`) and ran `shared-vm-raw-output.functional.test.ts` (1/1) and `step-instructions.functional.test.ts` (3/3).
+- **N8 (`notes.md`):** Corrected `vm-agent-drain-workers.functional.test.ts` removal reference to `be2221dbe` (`#1063`).
+- **N9 (`relay.mjs` + `relay-turns.test.cjs`):** Made invalid `INTAKE_TEST_RELAY_PEER_START_MS` throw `invalid_relay_peer_start_ms`, asserted `"reason":"timeout"`, and added an invalid-value test case.
+- **Pre-round-2 impact check:** Re-ran every changed intake integration/functional file plus both other `guestTurn` callers (`shared-vm-raw-output`, `step-instructions`), `relay-turns.test.cjs`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, `pnpm lint:tests`, and `pnpm test:obligations`.
+
+### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `31fafb249` (2026-12-29)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 5`. Confirmed 6 of 7 blocking and all 9 non-blocking Round 1 findings resolved, production defaults unchanged, and no cases dropped.
+- **B4 (`concurrent-relay-turns.functional.test.ts`):** Kept `turnTiming.peerWaitMs` at `45_000` (15 s real time under `fastClock(3)`) for the first and final turns, lowering `turnTiming.peerWaitMs = 3_000` in a `try`/`finally` only around the `run(second)` call expected to time out and return `'queued'`.
+- **N1 (Task 7.3 scope):** Noted that the 6 recorded mutations spot-check each changed category (configurable limits, failure retry cadence, barrier statement timeout, live heartbeat, and slow-preview deadline); remaining changed cases retain their original rule assertions unchanged.
+- **N2 (PR `#1536` body):** Updated PR `#1536` description to match the final timings, `be2221dbe` (`#1063`) attribution, and 6 mutations.
+- **N3 (`live.integration.test.ts`):** Changed `activeApiQueries` filter from `state = 'active'` to `state <> 'idle'` so `idle in transaction` projection steps are waited on too.
+- **N4 (`relay-turns.test.cjs`):** Added `timeout: 10_000` to the invalid-env `spawnSync` call.
+- **N5 (`credential-routes.integration.test.ts`):** Raised timeout override from `250 ms` / `400 ms` to `1_000 ms` / `1_500 ms` for extra startup headroom while still saving \~10 s.
+- **Pre-round-3 impact check:** Re-ran `concurrent-relay-turns.functional.test.ts`, `live.integration.test.ts`, `credential-routes.integration.test.ts`, `relay-turns.test.cjs`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, and `pnpm lint:tests`.
+
+### Round 3 — Claude Opus 5.6 (`claude-opus-5-6`) on `87735606f` (2026-12-29)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 3`. Confirmed B4 and all five Round 2 non-blocking findings resolved.
+- **Post-Round-3 merge with `origin/main` & non-blocking fixes:**
+  - Removed the unnecessary `peerWaitMs = 3_000` override from the `memoryMib: 2048` slot-wait test in `concurrent-relay-turns.functional.test.ts` (N1).
+  - Merged latest `origin/main`, porting the `match` and `question-figures` wait replacements cleanly onto `src/processing/match/sweep.service.integration.test.ts` and `src/agents/tools/handlers.service.figure-previews.integration.test.ts` (N2).
+  - Kept `credential-routes.integration.test.ts` test title unchanged so the case ledger has 0 lost cases (N3).
+  - Re-ran `sweep.service.integration.test.ts`, `handlers.service.figure-previews.integration.test.ts`, and `concurrent-relay-turns.functional.test.ts` locally.

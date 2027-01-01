@@ -85,7 +85,7 @@ Desktop follows the crop editor/result hierarchy; narrow screens stack them. The
 
 Ready to add lists each attachment under its stock item or Part and binds the frozen plan digest; Added shows each attachment's identity, verification and recovery. Neither chooses a current/latest replacement implicitly.
 
-A round's provenance files are told apart from its steps, as one line and one disclosure ([`provenance-files.ts`](src/changes/provenance-files.ts)). They never count in the strip, the round's state or what needs somebody. [Its server guide](../intake-server/src/execution/record-files.md) says when they are sent.
+A round's provenance files are told apart from its steps, as one line and one disclosure ([`provenance-files.ts`](src/changes/provenance-files.ts)). An order's zip of the batch's photos and documents has its own line there ([`evidence-archive.ts`](src/changes/evidence-archive.ts)). None of them count in the strip, the round's state or what needs somebody. [Its server guide](../intake-server/src/execution/record-files.md) says when they are sent.
 Write a sentence about what preparing again, a round or the runner will do in [`promises.ts`](src/changes/promises.ts) alone. Its key is in `contracts/src/round-promises.ts`, and a PostgreSQL test keeps it for each state that shows it.
 Each attached file moves the round's revision, so **Stop** refused with a conflict is asked again once with the revision read since. Other commands on a round are never repeated.
 

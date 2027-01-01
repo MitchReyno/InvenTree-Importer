@@ -76,6 +76,7 @@ import {
   sentTags,
   stockTags,
   storeStockDetails,
+  tagList,
 } from './inventree-1.5.0-stock-details.ts'
 import { createNote, noteDetail } from './inventree-1.7.8-notes.ts'
 import {
@@ -317,6 +318,8 @@ export const FRONT_DOOR: FrontDoorRow[] = [
   ),
   reads('company/part', TRANSPORT, companyPartDetail('supplier')),
   creates('company/part', EFFECTS, createCompanyPart('supplier')),
+
+  lists('tag', [paged({ ordering: is('name') }, { search: text })], TRANSPORT, tagList),
 
   lists('stock/location', [LOCATIONS], `location_list*.json, ${TRANSPORT}`, locationList),
   reads('stock/location', `location_read*.json, ${TRANSPORT}`, locationDetail),

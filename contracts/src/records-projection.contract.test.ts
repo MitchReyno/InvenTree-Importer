@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE } from './testing/index.ts'
+import { EMPTY_CAPTURE, processingJob } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, test } from 'vitest'
 import {
@@ -159,9 +159,9 @@ function researched(partId: string, summary: string, catalogue: Catalogue) {
   return value
 }
 
-// TODO(#1447): no output fills tags, a supplier, `required_missing` or `not_reused`.
+// TODO(#1447): no output fills a supplier, `required_missing` or `not_reused`.
 /** An output with values the projection reads and no step can give, so no contract covers it. */
-function unfilled(lotId: string, summary: string, catalogue: Catalogue | null, tags?: string[]) {
+function unfilled(lotId: string, summary: string, catalogue: Catalogue | null) {
   if (catalogue) {
     validate('CatalogueProposal', catalogue)
   }
@@ -171,7 +171,6 @@ function unfilled(lotId: string, summary: string, catalogue: Catalogue | null, t
     summary,
     sources: [noteSource],
     relies_on: { fields: ['research'], sources: [noteSource] },
-    ...(tags ? { tags } : {}),
     ...(catalogue ? { catalogue } : {}),
   }
 }
@@ -203,9 +202,9 @@ const partAJob = (value: object) =>
   }) as unknown as ProcessingSnapshotDto
 const summaryA = 'Yageo carbon film resistor.'
 const partAProcessing = (catalogue: Catalogue) => partAJob(researched(partA, summaryA, catalogue))
-const partAUnfilled = (catalogue: Catalogue, tags?: string[]) =>
-  partAJob(unfilled(lotOf[partA], summaryA, catalogue, tags))
-const processing = partAUnfilled(partACatalogue, ['SMD'])
+const partAUnfilled = (catalogue: Catalogue) =>
+  partAJob(unfilled(lotOf[partA], summaryA, catalogue))
+const processing = partAUnfilled(partACatalogue)
 
 const of = (records: BatchRecordDto[], type: BatchRecordDto['type']) =>
   records.filter((record) => record.type === type)
@@ -585,7 +584,8 @@ test('a field still matching the latest proposal shows the step that proposed it
       others: [],
     },
   })
-  assert.deepEqual(origin('tags'), { kind: 'step', step: 'research', proposal_id: id(710) })
+  // No step suggested the Part's tags.
+  assert.deepEqual(origin('tags'), { kind: 'operator' })
   assert.deepEqual(origin('name'), { kind: 'operator' })
   const manufacturer = of(result.records, 'manufacturer_part')[0]
   assert.deepEqual(
@@ -595,11 +595,6 @@ test('a field still matching the latest proposal shows the step that proposed it
       ['mpn', 'step'],
     ],
   )
-  // Part B's tags were never proposed.
-  const partBRecord = of(result.records, 'part')[1]
-  assert.deepEqual(partBRecord.fields.find((field) => field.name === 'tags')?.origin, {
-    kind: 'operator',
-  })
 })
 
 test('long names, codes and values still give labels within the contract', () => {
@@ -642,7 +637,7 @@ test('a field shows the step of any proposal it still matches, whatever their or
     ...processing.jobs[0],
     proposals: [
       processing.jobs[0].proposals[0],
-      proposal(720, unfilled(lotOf[partA], 'Earlier tags only.', null, ['THT'])),
+      proposal(720, unfilled(lotOf[partA], 'Nothing more.', null)),
     ],
   }
   const result = projectRecords({
@@ -652,7 +647,6 @@ test('a field shows the step of any proposal it still matches, whatever their or
     lotGroups: null,
   })
   const part = of(result.records, 'part')[0]
-  assert.strictEqual(part.fields.find((field) => field.name === 'tags')?.origin.kind, 'step')
   assert.strictEqual(part.fields.find((field) => field.name === 'category')?.origin.kind, 'step')
 })
 
@@ -713,7 +707,10 @@ test('a Part’s field also shows the step when a proposal about one of its lots
     proposals: [
       proposal(
         730,
-        unfilled(id(103), 'Lot 3 looks like an SMD part in bin 4.', null, ['SMD', 'Bin 4']),
+        unfilled(id(103), 'Lot 3 is a resistor.', {
+          ...partACatalogue,
+          manufacturer: null,
+        }),
       ),
     ],
   }
@@ -723,9 +720,9 @@ test('a Part’s field also shows the step when a proposal about one of its lots
     processing: { ...processing, jobs: [lotProposal] } as ProcessingSnapshotDto,
     lotGroups: null,
   })
-  // Lot 3 belongs to Part B, whose tags are exactly the proposed ones.
+  // Lot 3 belongs to Part B, whose category is the proposed one.
   const partB = of(result.records, 'part')[1]
-  assert.deepEqual(partB.fields.find((field) => field.name === 'tags')?.origin, {
+  assert.deepInclude(partB.fields.find((field) => field.name === 'category')?.origin, {
     kind: 'step',
     step: 'examine',
     proposal_id: id(730),
@@ -1107,117 +1104,38 @@ test('no likely match is offered when several companies fit the same rule', () =
   assert.isNull(likely(company(921, '41', 'Yageo'), company(923, '41', 'Yageo', false)))
 })
 
-test('a current proposal wins over a superseded one', () => {
-  const result = projectRecords({
+/** The new manufacturers proposed, from what one Research job published, newest first. */
+function proposedMakers(...published: { catalogue: Catalogue; stale?: true }[]) {
+  const [{ proposals: _, ...job }] = catalogueJob(partB, {}).jobs
+  const proposals = published.map(({ catalogue, stale }, index) => ({
+    ...catalogueJob(partB, catalogue).jobs[0].proposals[0],
+    id: id(730 + index * 2),
+    message_id: id(731 + index * 2),
+    currentness: stale ? { state: 'stale', reason: 'source_superseded' } : { state: 'current' },
+  }))
+  const { records } = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture: withGct,
-    processing: {
-      jobs: [
-        ...catalogueJob(
-          partB,
-          {
-            manufacturer: {
-              company: proposedNew('Old Co', 'Earlier guess'),
-              mpn: 'R-1',
-              ...sourced,
-            },
-          },
-          { state: 'superseded' },
-        ).jobs,
-        {
-          ...catalogueJob(partB, {
-            manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-2', ...sourced },
-          }).jobs[0],
-          id: id(722),
-        },
-      ],
-    } as unknown as ProcessingSnapshotDto,
+    processing: { jobs: [{ ...job, proposals }] } as unknown as ProcessingSnapshotDto,
     lotGroups: null,
   })
-  assert.deepEqual(
-    of(result.records, 'company')
-      .filter((record) => record.proposed)
-      .map((record) => record.proposed?.name),
-    ['GCT'],
-  )
-})
+  return of(records, 'company').flatMap(({ proposed }) => (proposed ? [proposed.name] : []))
+}
 
-test('a superseded catalogue no longer counts once a current job has proposed', () => {
-  const result = projectRecords({
-    settings: DEFAULT_DECISION_SETTINGS,
-    capture: withGct,
-    processing: {
-      jobs: [
-        ...catalogueJob(
-          partB,
-          {
-            manufacturer: {
-              company: proposedNew('Old Co', 'Earlier guess'),
-              mpn: 'R-1',
-              ...sourced,
-            },
-          },
-          { state: 'superseded' },
-        ).jobs,
-        {
-          ...catalogueJob(partB, {}).jobs[0],
-          id: id(723),
-          proposals: [
-            {
-              id: id(740),
-              message_id: id(741),
-              value: researched(partB, 'Identity only.', {}),
-            },
-          ],
-        },
-      ],
-    } as unknown as ProcessingSnapshotDto,
-    lotGroups: null,
-  })
-  assert.strictEqual(
-    of(result.records, 'company').some((record) => record.proposed),
-    false,
-  )
-})
-
-test('a stale catalogue gives way to the current one from the same job', () => {
-  const stale = catalogueJob(partB, {
-    manufacturer: {
-      company: proposedNew('GCT', 'The reel label reads GCT'),
-      mpn: 'R-10',
-      ...sourced,
+test('only a current catalogue proposes a manufacturer, whatever it leaves out', () => {
+  const earlier = {
+    catalogue: {
+      manufacturer: { company: proposedNew('Old Co', 'Earlier guess'), mpn: 'R-1', ...sourced },
     },
-  })
-  const job = stale.jobs[0]
-  const [first] = job.proposals
-  const revised = {
-    ...first,
-    id: id(731),
-    message_id: id(732),
-    value: researched(partB, 'Thin-film resistor.', {}),
-    currentness: { state: 'current' },
+    stale: true as const,
   }
-  const processing = {
-    jobs: [
-      {
-        ...job,
-        proposals: [
-          { ...first, currentness: { state: 'stale', reason: 'operator_correction' } },
-          revised,
-        ],
-      },
-    ],
-  } as unknown as ProcessingSnapshotDto
-  const result = projectRecords({
-    settings: DEFAULT_DECISION_SETTINGS,
-    capture: withGct,
-    processing,
-    lotGroups: null,
-  })
-  assert.strictEqual(
-    of(result.records, 'company').some((record) => record.proposed?.name === 'GCT'),
-    false,
-  )
+  const later = {
+    manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-2', ...sourced },
+  }
+
+  assert.deepEqual(proposedMakers({ catalogue: later }, earlier), ['GCT'])
+  assert.isEmpty(proposedMakers({ catalogue: {} }, earlier))
+  assert.isEmpty(proposedMakers(earlier))
 })
 
 test('a field credited to a proposal carries its level, its medium and its sources summary', () => {
@@ -1236,7 +1154,7 @@ test('a field credited to a proposal carries its level, its medium and its sourc
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: partAUnfilled(catalogue, ['SMD']),
+    processing: partAUnfilled(catalogue),
     lotGroups: null,
   })
   validate('BatchRecords', result)
@@ -1256,12 +1174,6 @@ test('a field credited to a proposal carries its level, its medium and its sourc
     source_kind: 'label',
     confidence: 'high',
     sources: oneNote,
-  })
-  // Tags were not given a kind, so their origin names the step alone.
-  assert.deepEqual(part.fields.find((field) => field.name === 'tags')?.origin, {
-    kind: 'step',
-    step: 'research',
-    proposal_id: id(710),
   })
   const manufacturer = of(result.records, 'manufacturer_part')[0]
   assert.deepEqual(
@@ -1448,6 +1360,47 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     result.records.find((record) => record.key === `part:${partB}`)?.required_missing,
     undefined,
   )
+})
+
+test('a stale output keeps a parameter’s credit, but not the alternatives that could be used', () => {
+  const [{ proposals }] = catalogueJob(partA, {
+    ...partACatalogue,
+    parameters: [
+      {
+        name: 'Resistance',
+        value: '4.7 kΩ',
+        template: ref(903, 'parameter_template'),
+        category_mapping: ref(905, 'category_parameter'),
+        ...sourced,
+        alternatives: [{ value: '4.75 kΩ', sources: [noteSource], confidence: 'medium' }],
+      },
+    ],
+  }).jobs
+  const read = (currentness: object) => {
+    const { records } = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture,
+      processing: {
+        jobs: [
+          processingJob({
+            id: id(720),
+            subject_id: lotOf[partA],
+            state: 'ready',
+            can_cancel: false,
+            proposals: [{ ...proposals[0]!, currentness } as (typeof proposals)[number]],
+          }),
+        ],
+      } as unknown as ProcessingSnapshotDto,
+      lotGroups: null,
+    })
+    const { origin } = records.find(({ key }) => key === `parameter:${partA}:201`)!.fields[0]!
+    assert(origin.kind === 'step')
+    return origin
+  }
+
+  const { alternatives, ...credit } = read({ state: 'current' })
+  assert.deepEqual(alternatives, [{ value: '4.75 kΩ', confidence: 'medium' }])
+  assert.deepEqual(read({ state: 'stale', reason: 'source_superseded' }), credit)
 })
 
 test('a Part names at most 32 missing templates, however many its proposals list', () => {

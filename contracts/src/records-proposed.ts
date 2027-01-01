@@ -1,7 +1,10 @@
 import { partImageChoice, pkOf } from './records.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import type { InventoryPartSpecDto } from './effects.ts'
-import { type CapturePartSpecDto } from './capture-catalogue.ts'
+import { CapturePartSpec, isDraftReference, type CapturePartSpecDto } from './capture-catalogue.ts'
+import { effectiveSettingsIntent } from './capture-intent.ts'
+import { tagKey } from './capture-primitives.ts'
+import type { CategoryCheckDto } from './category-check.ts'
 import type { BatchMatchDto, MatchLotDto, MergedIdentityFieldDto } from './match.ts'
 import type {
   CatalogueProposalDto,
@@ -26,6 +29,7 @@ import {
 import { partNumber, sameCompanyName } from './identifiers.ts'
 import {
   citedEntry,
+  joinedEvidence,
   recordSources,
   referencedEntries,
   said,
@@ -110,8 +114,8 @@ export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined
         {
           proposal,
           step: stepOf(job.stage),
-          // A proposal is current while its job is and it has not itself gone stale.
-          current: job.state !== 'superseded' && proposal.currentness?.state !== 'stale',
+          // The read says which outputs still count, whatever became of the job since.
+          current: proposal.currentness?.state !== 'stale',
         },
       ])
     }
@@ -286,23 +290,50 @@ export interface PartInput {
   label: (observationId: string, fallback: string) => string
   /** A value Confirm all leaves out: held for an answer, or already filling its field. */
   leftOut?: (candidate: Candidate) => boolean
+  /** A round made the Part or may have, so a changed tag would stop it being planned. */
+  claimed?: boolean
 }
 
-/** Every current typed output of a kind about the subjects, the Part's before its lots'. */
-function currentOutputs<T>(input: PartInput, schema: string) {
+/** Every retained typed output of a kind about the subjects, the Part's before its lots'. */
+function retainedOutputs<T>(input: PartInput, schema: string) {
   return input.subjects
     .flatMap((subject) => input.proposals.get(subject) ?? [])
     .filter(
-      ({ current, proposal }) =>
-        current && (proposal.value as { schema_version: string }).schema_version === schema,
+      ({ proposal }) => (proposal.value as { schema_version: string }).schema_version === schema,
     )
-    .map(({ proposal }) => ({ id: proposal.id, value: proposal.value as T }))
+    .map(({ proposal, current }) => ({
+      id: proposal.id,
+      value: proposal.value as T,
+      tagChecks: proposal.tag_checks,
+      current,
+    }))
+}
+
+/** A value is credited to a current output that gave it before a stale one. */
+const currentFirst = <T extends { current: boolean }>(outputs: readonly T[]) => [
+  ...outputs.filter(({ current }) => current),
+  ...outputs.filter(({ current }) => !current),
+]
+
+/** The current ones among them. */
+function currentOutputs<T>(input: PartInput, schema: string) {
+  return retainedOutputs<T>(input, schema).filter(({ current }) => current)
 }
 
 /** The first current typed output of a kind about the subjects, the Part before its lots. */
 export function currentOutput<T>(input: PartInput, schema: string) {
-  // TODO(#1609): outputs that disagree are hidden, and one lot's are in no meaningful order.
+  // TODO(#1609): lots of one Part whose outputs disagree are hidden.
   return currentOutputs<T>(input, schema).at(0)
+}
+
+/** The manufacturers the batch has read whose name is like this one. */
+function manufacturersNamed(input: PartInput, name: string) {
+  return input.capture.observations.filter(
+    (item) =>
+      item.model === 'company' &&
+      (item.mapping as { manufacturer?: boolean } | undefined)?.manufacturer === true &&
+      sameCompanyName(item.label, name),
+  )
 }
 
 /**
@@ -319,14 +350,7 @@ function makerFromMatch(input: PartInput): CompanyReference | null {
   if (given || !agree) {
     return null
   }
-  const manufacturers = input.capture.observations.filter(
-    (item) =>
-      item.model === 'company' &&
-      (item.mapping as { manufacturer?: boolean } | undefined)?.manufacturer === true,
-  )
-  const named = names.map((name) =>
-    manufacturers.filter(({ label }) => sameCompanyName(label, name)),
-  )
+  const named = names.map((name) => manufacturersNamed(input, name))
   const [found] = named.flat()
   return found && named.every((some) => some.length && some.every(({ pk }) => pk === found.pk))
     ? {
@@ -385,6 +409,11 @@ export interface ConfirmedValue {
   step: RecordProposedValueDto['step']
   proposal_id: string
   evidence: Evidence
+}
+
+/** One that need not be proposed now, with whether its output is current. */
+export interface CreditedValue extends ConfirmedValue {
+  current: boolean
 }
 
 function confirmedValue(candidate: Candidate): ConfirmedValue {
@@ -580,6 +609,8 @@ export interface IdentityValue {
   /** Why Examine named it, when its candidate says. */
   reason?: string
 }
+
+type IdentityField = 'mpn' | 'manufacturer'
 
 /** The level and sources an identity proposal gives one of its values, if it gives that value. */
 function identityEvidence(
@@ -892,6 +923,188 @@ function proposedValue(
   }
 }
 
+interface SuggestedTag {
+  name: string
+  proposal_id: string
+  evidence: Evidence
+  check?: CategoryCheckDto
+}
+
+type ResearchOutput = ReturnType<typeof retainedOutputs<ResearchV1Dto>>[number]
+
+function tagsOf(input: PartInput, { id, value, tagChecks }: ResearchOutput): SuggestedTag[] {
+  return (value.tags ?? []).map((tag, index) => ({
+    name: tag.name,
+    proposal_id: id,
+    evidence: citingEvidence(input.media, id, tag, tag.name),
+    check: tagChecks?.[index],
+  }))
+}
+
+/**
+ * The tags Research suggests for the Part, all from the first current output that suggests any, so
+ * lots sharing the Part never give one twice or two rival lists.
+ */
+function suggestedTags(input: PartInput): SuggestedTag[] {
+  const research = currentOutputs<ResearchV1Dto>(input, 'research/1').find(
+    ({ value }) => value.tags,
+  )
+  return research ? tagsOf(input, research) : []
+}
+
+/** Every tag a retained output suggested, current ones first: one gone stale still gave its tag. */
+function creditedTags(input: PartInput): SuggestedTag[] {
+  return currentFirst(retainedOutputs<ResearchV1Dto>(input, 'research/1')).flatMap((output) =>
+    tagsOf(input, output),
+  )
+}
+
+/** The Part's name as Research gave it, in an output that is current or has gone stale. */
+function creditedName(input: PartInput, held: string): ConfirmedValue | undefined {
+  const given = currentFirst(retainedOutputs<ResearchV1Dto>(input, 'research/1')).find(
+    ({ value }) => value.name?.text === held,
+  )
+  return given?.value.name
+    ? {
+        field: 'name',
+        step: 'research',
+        proposal_id: given.id,
+        evidence: citingEvidence(input.media, given.id, given.value.name, held),
+      }
+    : undefined
+}
+
+/**
+ * The Part's MPN and manufacturer as its lots' identities gave them, current ones first. The one
+ * value proposed now may be another's: Research's, or a later identity's than the accepted one.
+ */
+function creditedIdentity(
+  input: PartInput,
+  held: CapturePartSpecDto['manufacturer'],
+): CreditedValue[] {
+  if (!held || isDraftReference(held.company)) {
+    return []
+  }
+  const { pk } = held.company
+
+  const isHeldMaker = (name: string) => {
+    const named = manufacturersNamed(input, name)
+    return named.length > 0 && named.every((company) => company.pk === pk)
+  }
+
+  const found = input.subjects.flatMap((subject) => {
+    const own = { ...input, subjects: [subject] }
+    const retained = [
+      ...retainedOutputs<ResearchIdentityV1Dto>(own, 'research-identity/1').map((output) => ({
+        ...output,
+        step: 'research' as const,
+        named: (field: IdentityField) => [asKey(output.value[field])],
+      })),
+      ...retainedOutputs<ExamineIdentityV2Dto>(own, 'examine-identity/2').map((output) => ({
+        ...output,
+        step: 'examine' as const,
+        // The operator can choose any candidate, not only the first.
+        named: (field: IdentityField) => [
+          ...(field === 'manufacturer' ? [asKey(output.value.maker?.name)] : []),
+          ...output.value.candidates.map((candidate) => asKey(candidate[field])),
+        ],
+      })),
+    ]
+    const ordered = currentFirst(retained)
+
+    const credited = (
+      field: IdentityField,
+      isHeld: (name: string) => boolean,
+    ): CreditedValue | undefined => {
+      for (const { current, id, named, step } of ordered) {
+        const value = named(field).find((name) => name !== undefined && isHeld(name))
+        if (value !== undefined) {
+          const shown = identityEvidence(input, id, field, value) ?? { entries: [] }
+          const compare = field === 'mpn' ? 'part_number' : 'company'
+          return {
+            field,
+            step,
+            proposal_id: id,
+            current,
+            evidence: identitySaid(value, compare, shown),
+          }
+        }
+      }
+      return undefined
+    }
+
+    const maker = credited('manufacturer', isHeldMaker)
+    if (!maker) {
+      return []
+    }
+    // Only under a maker the lot was given: Research can refine that of an MPN Examine read.
+    const mpn = credited('mpn', (name) => name === held.mpn)
+
+    return [...(mpn ? [mpn] : []), maker]
+  })
+  return currentFirst(found)
+}
+
+/** The most tags a Part's spec holds. */
+export const PART_TAGS_MAX = CapturePartSpec.properties.tags.maxItems!
+
+/** Each suggested tag the Part doesn't have, as an edit that adds it to those it has. */
+function tagValues(
+  input: PartInput,
+  tags: readonly SuggestedTag[],
+  /** The Part's tags, or why none can be added yet. */
+  own: readonly string[] | { blocked: string },
+): RecordProposedValueDto[] {
+  if (input.claimed || !effectiveSettingsIntent(input.capture).shared_tags.auto) {
+    return []
+  }
+  const held = 'blocked' in own ? [] : own
+  const keys = new Set(held.map(tagKey))
+  const blocked =
+    'blocked' in own
+      ? own.blocked
+      : held.length >= PART_TAGS_MAX
+        ? `A Part holds at most ${PART_TAGS_MAX} tags; remove one to add this.`
+        : undefined
+  return tags
+    .filter(({ name }) => !keys.has(tagKey(name)))
+    .map(({ name, proposal_id, evidence, check }) => ({
+      field: 'tag',
+      label: 'Tag',
+      value: name,
+      step: 'research',
+      proposal_id,
+      ...evidence,
+      ...(check ? { tag_check: check } : {}),
+      state: 'suggestion',
+      confirm: blocked
+        ? null
+        : {
+            kind: 'record',
+            target: { kind: 'part', part_subject_id: input.part.id },
+            operation: { op: 'set_tags', tags: [...held, name], base: [...held] },
+          },
+      ...(blocked ? { blocked } : {}),
+    }))
+}
+
+/** The Part's tags as Research gave them, when it suggested every one it has. */
+function confirmedTags(
+  tags: readonly SuggestedTag[],
+  held: readonly string[],
+): ConfirmedValue | undefined {
+  const used = held.map((own) => tags.find(({ name }) => tagKey(name) === tagKey(own)))
+  const [first] = used
+  return first && used.every((tag) => tag !== undefined)
+    ? {
+        field: 'tag',
+        step: 'research',
+        proposal_id: first.proposal_id,
+        evidence: joinedEvidence(held, used),
+      }
+    : undefined
+}
+
 /**
  * The proposed values of a Part being created, or of an agent-made Part with no spec yet, and
  * the edit that confirms every proposed one. They never overwrite the operator's values: a
@@ -902,12 +1115,18 @@ export function partProposedValues(input: PartInput): {
   confirmAll?: RecordConfirmChangeDto
   /** The candidates the spec already holds, for its fields' origins. */
   confirmed?: ConfirmedValue[]
+  /** Its MPN and manufacturer as its lots' identities gave them, current ones first. */
+  identity?: CreditedValue[]
 } {
   const candidates = candidatesOf(input)
-  if (!candidates.length) {
+  const tags = suggestedTags(input)
+  const credited = creditedTags(input)
+  const choice = input.part.choice
+  const name = choice.mode === 'create' ? creditedName(input, choice.spec.name) : undefined
+  const identity = choice.mode === 'create' ? creditedIdentity(input, choice.spec.manufacturer) : []
+  if (!candidates.length && !credited.length && !name && !identity.length) {
     return { values: [] }
   }
-  const choice = input.part.choice
   if (choice.mode === 'create') {
     const spec = choice.spec
     const values: RecordProposedValueDto[] = []
@@ -931,9 +1150,14 @@ export function partProposedValues(input: PartInput): {
         next = candidate.apply(next)
       }
     }
+    if (name && !confirmed.some(({ field }) => field === 'name')) {
+      confirmed.push(name)
+    }
+    const ownTags = confirmedTags(credited, spec.tags)
     return {
-      values,
-      confirmed,
+      values: [...values, ...tagValues(input, tags, spec.tags)],
+      confirmed: ownTags ? [...confirmed, ownTags] : confirmed,
+      identity,
       ...(next !== spec
         ? {
             confirmAll: { kind: 'part', id: input.part.id, choice: { mode: 'create', spec: next } },
@@ -958,7 +1182,10 @@ export function partProposedValues(input: PartInput): {
       ? { kind: 'start_part', label: clip(first.name), spec: first, lot_ids: [...input.startFor] }
       : { kind: 'part', id: input.part.id, choice: { mode: 'create', spec: first } }
   return {
-    values: candidates.map((candidate) => proposedValue(candidate, 'proposed', { blocked })),
+    values: [
+      ...candidates.map((candidate) => proposedValue(candidate, 'proposed', { blocked })),
+      ...tagValues(input, tags, { blocked }),
+    ],
     ...(confirmAll ? { confirmAll } : {}),
   }
 }

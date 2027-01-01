@@ -81,6 +81,37 @@ const quantity = (confidence: string, extra: object = {}) => ({
   },
 })
 
+describe('a record from a kept output', () => {
+  test('names it and the output it was kept from; the lot’s own record does not', () => {
+    const description = { text: 'Adjustable regulator', confidence: 'high', sources: [datasheet] }
+    const given = proposal(800, output('high', { description }))
+    const kept = { kept_from: id(790), kept_under: '4', patched_fields: ['description'] }
+    const records = (more: object) => {
+      const jobs = [
+        examineJob(proposal(600, examineIdentity({}))),
+        researchJob({ ...given, ...more }),
+      ]
+      const read: ProcessingSnapshotDto = processing(jobs)
+      const result = projectRecords({
+        capture: capture(),
+        processing: read,
+        lotGroups: null,
+        match: match({}),
+        settings: PROVISIONAL,
+      })
+      validate('BatchRecords', result)
+      return result.records
+    }
+
+    assert.isEmpty(records({}).filter((record) => record.kept_outputs))
+    const named = records(kept).filter((record) => record.kept_outputs)
+    assert.deepEqual([...new Set(named.map((record) => record.type))], ['part'])
+    assert.deepEqual(named[0].kept_outputs, [
+      { proposal_id: id(800), step: 'research', lot_id: id(110), job_id: id(701), ...kept },
+    ])
+  })
+})
+
 describe('a /7 lot’s quantity', () => {
   test('an accepted estimate is the quantity, with its level, and needs no Accept', () => {
     const record = stockRecord(examineFacts(quantity('high')))

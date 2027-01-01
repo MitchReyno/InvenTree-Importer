@@ -5,6 +5,7 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
 import { wakingInboxItem } from '#/agents/tools/inbox.repository.ts'
 import { readsStaleSql } from '#/processing/inputs.repository.ts'
+import { newestStageOutputSql } from '#/processing/proposals.repository.ts'
 import { RELIED_FIELDS } from './attempt-currentness.repository.ts'
 import type {
   ImagesProposalRow,
@@ -13,6 +14,7 @@ import type {
   ProposalCurrentnessFacts,
   QueuedLot,
 } from '#/processing/model.ts'
+import { NEWEST_FOR_LOT } from '#/processing/lot-order.ts'
 import { builtOnSql } from '#/processing/proposal-links.repository.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 
@@ -146,7 +148,7 @@ export function selectFailedGroups(
 }
 
 /**
- * The lots a failed group had finished whose output is no longer in force and that have an unread
+ * The lots a failed group had finished whose newest output is no longer in force and that have an unread
  * notice which would wake a session: no message to that session alone, which only Start fresh
  * moves on. With `jobId`, that lot alone.
  */
@@ -175,11 +177,8 @@ export function selectNoticedFinishedLots(
      WHERE j.state='ready' AND j.stage IN ('research','images')
        AND a.state='failed' AND m.state='finished'
        AND NOT EXISTS (
-         SELECT 1 FROM public.processing_proposal made
-         WHERE made.attempt_id=a.id
-           AND convert_from(made.value_bytes,'UTF8')::jsonb->>'subject_id'=j.subject_id::text
-           AND convert_from(made.value_bytes,'UTF8')::jsonb->>'schema_version' IN ('research/1','images/1')
-           AND NOT ${sql.raw(readsStaleSql('ARRAY[made.id]'))})
+         SELECT 1 FROM (${sql.raw(newestStageOutputSql('a.id', 'j.subject_id'))}) newest
+         WHERE NOT ${sql.raw(readsStaleSql('ARRAY[newest.id]'))})
        AND (${jobId}::uuid IS NULL OR j.id=${jobId}::uuid)
        AND b.actor_id=${binding.actorId}::uuid AND b.target_id=${binding.targetId}::uuid
        AND b.target_context_id=${binding.targetContextId} AND NOT b.archived
@@ -261,12 +260,12 @@ export function selectActiveBatchIds(
   )
 }
 
-// TODO(#1290): the order is by random ID, so nothing says which of two proposals is newer.
-export function selectCurrentProposalsByJob(
-  client: PoolClient,
-  chunk: string[],
-  perJobCap: number,
-) {
+/**
+ * Everything these jobs' sessions published, newest first: by the attempt that took the lot last,
+ * then by message. A batch's results are bounded in bytes when they are published, so each job's
+ * are read whole and the caller chooses before it applies a limit.
+ */
+export function selectProposalsByJob(client: PoolClient, chunk: string[]) {
   return client.query<{
     id: string
     attempt_id: string
@@ -274,35 +273,33 @@ export function selectCurrentProposalsByJob(
     value_bytes: Buffer
     value_digest: Buffer
     category_check: CategoryCheckDto | null
+    tag_checks: CategoryCheckDto[] | null
     job_id: string
     command_id: string
+    input_id: string
     manifest_digest: Buffer
     envelope_bytes: Buffer
     envelope_digest: Buffer
     disposition: string
+    kept_from: string | null
+    kept_under: string | null
+    patch_bytes: Buffer | null
   }>(
-    `WITH ranked AS (
-         SELECT
-           p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest, p.category_check,
-           member.job_id, a.command_id,
-           i.manifest_digest,
-           m.envelope_bytes, m.envelope_digest, m.disposition,
-           ROW_NUMBER() OVER (PARTITION BY member.job_id ORDER BY p.id) AS rn
-         FROM public.processing_proposal p
-         INNER JOIN public.processing_attempt a ON a.id = p.attempt_id
-         INNER JOIN public.processing_attempt_lot member
-           ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
-         INNER JOIN public.processing_job j ON j.id = member.job_id AND j.current_attempt_id = a.id
-         INNER JOIN public.processing_input i ON i.id = member.input_id
-         INNER JOIN public.processing_message m ON m.id = p.message_id
-         WHERE member.job_id = ANY($1::uuid[])
-       )
-       SELECT id, attempt_id, message_id, value_bytes, value_digest, category_check,
-              job_id, command_id, manifest_digest, envelope_bytes, envelope_digest, disposition
-       FROM ranked
-       WHERE rn <= $2
-       ORDER BY job_id, id`,
-    [chunk, perJobCap],
+    `SELECT p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest, p.category_check,
+            p.tag_checks, member.job_id, a.command_id, i.id AS input_id, i.manifest_digest,
+            m.envelope_bytes, m.envelope_digest, m.disposition,
+            k.kept_from, pm.identity_revision::text AS kept_under, k.patch_bytes
+       FROM public.processing_proposal p
+       JOIN public.processing_attempt a ON a.id = p.attempt_id
+       JOIN public.processing_attempt_lot member
+         ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
+       JOIN public.processing_input i ON i.id = member.input_id
+       JOIN public.processing_message m ON m.id = p.message_id
+       LEFT JOIN public.processing_proposal_kept k ON k.proposal_id = p.id
+       LEFT JOIN public.processing_proposal_match pm ON pm.proposal_id = k.proposal_id
+      WHERE member.job_id = ANY($1::uuid[])
+      ORDER BY member.job_id, ${NEWEST_FOR_LOT}`,
+    [chunk],
   )
 }
 
@@ -409,14 +406,19 @@ export function selectLeadInput(client: PoolClient, batchId: string) {
   )
 }
 
-/** The input of one of the batch's sessions: the lead's when it has one, or else a lot's. */
+/**
+ * The input of one of the batch's sessions: the lead's when it has one, or else a lot's. An earlier
+ * session's while every lot waits, since what it found still counts.
+ */
 export function selectBatchInput(client: PoolClient, batchId: string) {
   return client.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
     `SELECT i.manifest_bytes,i.manifest_digest FROM public.processing_job j
-     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
+     JOIN public.processing_attempt a ON a.job_id=j.id
      JOIN public.processing_input i ON i.id=a.input_id
      WHERE j.batch_id=$1
-     ORDER BY (j.stage='examine') DESC, j.id
+     ORDER BY (j.stage='examine') DESC,
+       EXISTS (SELECT 1 FROM public.processing_job c WHERE c.current_attempt_id=a.id) DESC,
+       j.id, a.number DESC, a.id
      LIMIT 1`,
     [batchId],
   )

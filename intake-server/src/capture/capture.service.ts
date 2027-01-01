@@ -64,6 +64,7 @@ import {
   partSpecSupplierDraftId,
   pkOf,
   referenceKey,
+  conforms,
   validate,
   validParameterFillValue,
   type CaptureEditDto,
@@ -85,11 +86,18 @@ import {
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import type { CreationDefaults } from './batch-defaults.service.ts'
 import { canonical, canonicalRecord, DecodeError } from '@invimport/contracts/json'
-import { CompanyAmbiguousError, fail, type CaptureBinding } from './model.ts'
+import {
+  CaptureFailed,
+  CompanyAmbiguousError,
+  fail,
+  failDamaged,
+  type CaptureBinding,
+} from './model.ts'
 import { transaction } from '#/db/database.ts'
 import type { AnsweredFields } from '#/processing/value-notices.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
 import { populatedValue, validChangedValue } from '#/inventory/parameter-values.ts'
+import { chooseBoughtAs } from './bought-as.service.ts'
 import { applyCatalogueDraftChange, readCatalogueDrafts } from './catalogue-drafts.service.ts'
 import {
   companyPartChoices,
@@ -344,7 +352,7 @@ export async function captureInTransaction(
     source.namespace_key !== `native_batch:${retained.source_id}` ||
     source.created_by !== retained.actor_id
   ) {
-    fail('native_source_binding_invalid', 409)
+    failDamaged('native_source_binding_invalid')
   }
   return {
     snapshot: await snapshot(client, config, batchId),
@@ -713,6 +721,16 @@ async function applyLockedCaptureEdit(
         change,
         nextRevision,
       )
+      break
+    case 'choose_bought_as':
+      subject(change.lot_id, 'lot')
+      if (retired.has(change.lot_id)) {
+        fail('lot_retired', 409)
+      }
+      if ('part_subject_id' in change.basis.part) {
+        checkPart(change.basis.part.part_subject_id)
+      }
+      await chooseBoughtAs(c, owner, change, nextRevision)
       break
     case 'confirm_location':
       subject(change.lot_id, 'lot')
@@ -1157,7 +1175,10 @@ export async function lockCaptureForEdit(
       fail('capture_edit_sequence_unsupported')
     }
     for (const input of inputs) {
-      validate('CaptureEdit', input)
+      // The edit is what the caller sent or built, so an invalid one is not damaged stored data.
+      if (!conforms('CaptureEdit', input)) {
+        throw new CaptureFailed('invalid_contract')
+      }
       // Each edit names the revision the one before it produced; the first, the locked one.
       if (input.expected_revision !== retained.revision) {
         fail('revision_conflict', 412)

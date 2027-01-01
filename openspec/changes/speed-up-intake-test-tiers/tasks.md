@@ -263,11 +263,11 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: #956's slow-runner interruption is in `media-backfill`. Note whether the move changes it, and update the issue.
 
-- [ ] 6.1 Add the media-decoder export, the in-process dispatcher mode and its unit test.
+- [x] 6.1 Add the media-decoder export, the in-process dispatcher mode and its unit test.
 
-- [ ] 6.2 Add the `SessionImageOperations` fake and its unit test.
+- [x] 6.2 Add the `SessionImageOperations` fake and its unit test.
 
-- [ ] 6.3 Move the lot-groups, image-tools, media-backfill and media-renditions cases, confirming each; update the register.
+- [x] 6.3 Move the lot-groups, image-tools, media-backfill and media-renditions cases, confirming each; update the register.
 
 - [ ] 6.4 Run the shared verification and record the speed comparison.
 
@@ -301,11 +301,11 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: shortened deadlines must still outlast LISTEN/NOTIFY round trips on a loaded runner. Any doubt keeps the longer value.
 
-- [ ] 7.1 Add the configurable limits with default-unchanged tests.
+- [x] 7.1 Add the configurable limits with default-unchanged tests.
 
-- [ ] 7.2 Move the clock-reachable waits onto the test clock or awaited events.
+- [x] 7.2 Move the clock-reachable waits onto the test clock or awaited events.
 
-- [ ] 7.3 Spot-check each changed case with a temporary mutation of its rule.
+- [x] 7.3 Spot-check each changed case with a temporary mutation of its rule.
 
 - [ ] 7.4 Run the shared verification and record the speed comparison.
 

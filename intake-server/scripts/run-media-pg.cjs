@@ -18,7 +18,6 @@ const formerPg = new Set([
   'tests/capture/capture-process.functional.test.ts',
   'tests/execution/designation.functional.test.ts',
   'src/execution/executor.functional.test.ts',
-  'src/inbox/inbox.functional.test.ts',
   'src/inventory/inventory-credential-process.functional.test.ts',
   'src/live/live-bounds-process.functional.test.ts',
   'tests/media/batch-settings-journey.functional.test.ts',
@@ -27,15 +26,12 @@ const formerPg = new Set([
   'tests/media/media-startup-authority.functional.test.ts',
   'src/media/media.functional.test.ts',
   'src/operations/operations.functional.test.ts',
-  'tests/processing/lot-groups-more.functional.test.ts',
-  'tests/processing/lot-groups.functional.test.ts',
   'src/processing/processing-suggestions.functional.test.ts',
   'tests/processing/stage-preparation.functional.test.ts',
   'tests/records/record-effects.functional.test.ts',
   'src/review/manual.functional.test.ts',
   'src/agents/raw-output/storage.service.functional.test.ts',
   'tests/media/host-decoder.functional.test.ts',
-  'src/media/media-backfill.functional.test.ts',
   'src/media/media-busy-decoder.functional.test.ts',
   'src/media/media-image-selection.functional.test.ts',
 ])
@@ -62,8 +58,11 @@ async function tierFiles(tier) {
 }
 const SUITES = {
   retention: 'src/media/media.functional.test.ts',
-  renditions: 'src/media/media-renditions.functional.test.ts',
-  backfill: 'src/media/media-backfill.functional.test.ts',
+  renditions: [
+    'src/media/media-renditions.functional.test.ts',
+    'src/media/media-renditions.integration.test.ts',
+  ],
+  backfill: 'src/media/media-backfill.integration.test.ts',
   inputs: 'src/media/media-input-scopes.integration.test.ts',
   executor: 'src/media/media-executor.integration.test.ts',
   browser: 'tests/fixtures/media-browser.ts',
@@ -83,7 +82,8 @@ async function suiteFiles(suite) {
   if (suite === 'all-functional') {
     return [...(await tierFiles('process')), ...(await tierFiles('serial'))]
   }
-  return [SUITES[suite]]
+  const target = SUITES[suite]
+  return Array.isArray(target) ? target : [target]
 }
 
 /** Reuses retained helper credentials silently. Never starts, stops or migrates a service. */

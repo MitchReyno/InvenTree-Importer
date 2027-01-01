@@ -14,6 +14,7 @@ import { CaptureLotStockEdit } from './capture-stock.ts'
 import { AskingFieldName } from './asking-fields.ts'
 import { LotRound, PlannedRound, RecordRound } from './round-steps.ts'
 import { CategoryCheck } from './category-check.ts'
+import { keptOutputFields } from './processing.ts'
 import {
   CapturePartSpec,
   CatalogueDraft,
@@ -559,6 +560,7 @@ export const RecordProposedValue = object({
     'condition',
     'stock_notes',
     'approximate',
+    'tag',
   ]),
   /** A parameter's template. */
   template_pk: Type.Optional(PositivePk),
@@ -585,6 +587,8 @@ export const RecordProposedValue = object({
   /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
   confirm: Type.Union([RecordConfirmChange, Type.Null()]),
   blocked: Type.Optional(reasonText),
+  /** What Research's searches established about a suggested Part tag, when known. */
+  tag_check: Type.Optional(CategoryCheck),
   /** Confirming it differs from the lot's merged identity, so Match searches again. */
   identity_correction: Type.Optional(Type.Literal(true)),
   ...proposedUse,
@@ -673,6 +677,17 @@ export const RecordMapped = object({
   model: choice(['part', 'company', 'category', 'parameter_template', 'location']),
   pk: PositivePk,
 })
+/** A step's output that a record's values come from, which its session kept from an earlier one. */
+export const RecordKeptOutput = object({
+  proposal_id: Id,
+  step: choice(['research', 'images']),
+  lot_id: Id,
+  /** The session job whose history holds both outputs. */
+  job_id: Id,
+  ...keptOutputFields,
+  kept_from: Id,
+})
+export const MAX_RECORD_KEPT_OUTPUTS = 100
 export const BatchRecord = object({
   /** Stable within the projection, e.g. `company:supplier:12`. */
   key: Type.String({ minLength: 1, maxLength: 256 }),
@@ -740,6 +755,10 @@ export const BatchRecord = object({
   ),
   /** Values proposed for the record until the operator confirms them. */
   proposed_values: Type.Optional(Type.Array(RecordProposedValue, { minItems: 1, maxItems: 64 })),
+  /** The outputs its values come from that were kept from an earlier one. */
+  kept_outputs: Type.Optional(
+    Type.Array(RecordKeptOutput, { minItems: 1, maxItems: MAX_RECORD_KEPT_OUTPUTS }),
+  ),
   /** Confirms every proposed (not suggested) value in one edit. */
   confirm_all: Type.Optional(RecordConfirmChange),
   /**
@@ -919,6 +938,7 @@ export const recordSchemas = {
   RecordProposedValue,
   RecordSources,
   RecordDraftOffer,
+  RecordKeptOutput,
   BatchRecord,
   BatchRecords,
   RecordMapped,
@@ -946,6 +966,7 @@ export type RecordConfirmChangeDto = Static<typeof RecordConfirmChange>
 export type RecordProposedValueDto = Static<typeof RecordProposedValue>
 export type RecordSourcesDto = Static<typeof RecordSources>
 export type RecordSourceEntryDto = Static<typeof RecordSourceEntry>
+export type RecordKeptOutputDto = Static<typeof RecordKeptOutput>
 export type BatchRecordDto = Static<typeof BatchRecord>
 export type RecordDraftOfferDto = Static<typeof RecordDraftOffer>
 export type BatchRecordsDto = Static<typeof BatchRecords>

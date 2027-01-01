@@ -87,3 +87,11 @@ test('every issue with a change to an existing Part opens that Part in Records',
   expect(draftIssueLinks({ ...partBatch, lots: [] }, partIssues[0])).toEqual([])
   expect(draftIssueLinks(partBatch, { ...partIssues[0], lot_id: null })).toEqual([])
 })
+
+test('an issue about what a lot was bought as opens its stock item', () => {
+  for (const code of ['order_supplier_part_unclear', 'order_sku_required']) {
+    expect(
+      draftIssueLinks(catalogueBatch, { code, message: 'A', lot_id: LOT, run_id: null }),
+    ).toEqual([{ label: 'Open stock item', href: `#${BATCH_ID}/review/records/stock_item/${LOT}` }])
+  }
+})

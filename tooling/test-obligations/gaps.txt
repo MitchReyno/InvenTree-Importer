@@ -136,7 +136,6 @@ intake-server/src/operations/main.ts unit-test
 intake-server/src/operations/migrate-main.ts unit-test
 intake-server/src/operations/migrations.repository.ts integration-test
 intake-server/src/operations/readiness.ts unit-test
-intake-server/src/operator-review/routes.ts integration-test
 intake-server/src/processing/brief/brief-pages.repository.ts integration-test
 intake-server/src/processing/delivery.service.ts integration-test
 intake-server/src/processing/examine-trigger.service.ts integration-test
@@ -145,7 +144,6 @@ intake-server/src/processing/jobs/jobs.service.ts integration-test
 intake-server/src/processing/lanes.repository.ts integration-test
 intake-server/src/processing/lot-groups.repository.ts integration-test
 intake-server/src/processing/match/attempt-modes.repository.ts integration-test
-intake-server/src/processing/match/identity-work.repository.ts integration-test
 intake-server/src/processing/match/local-reads.repository.ts integration-test
 intake-server/src/processing/match/outcomes.repository.ts integration-test
 intake-server/src/processing/match/questions.repository.ts integration-test

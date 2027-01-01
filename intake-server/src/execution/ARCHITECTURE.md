@@ -54,7 +54,7 @@ Secrets travel over private IPC, not command arguments or inherited root environ
 
 `ownership.service.ts` combines that host claim with a **dedicated, never-reconnected** advisory PG connection keyed by immutable deployment.
 Connection loss stops new sends even though the OS child may still survive. Another advisory client acquiring the now-free PG lock is not physical exclusion: the retained host claim still blocks a replacement.
-The supervisor starts the same child, under the same claim, to send a settled round's [provenance files](record-files.md). They have their own journal and never write the run's.
+The supervisor starts the same child, under the same claim, to send a settled round's [provenance files and its order's archive](record-files.md). They have their own journal and never write the run's.
 Only the supervisor that has observed its own child's exit releases its claim. Supervisor SIGKILL, failed claim publication or ambiguous child startup retains the claim indefinitely.
 There is deliberately no heartbeat timeout, stale PID test or automatic lock stealing. No automated stranded-claim recovery command is provided; trusted operational quiescence/reaping and reconciliation are prerequisites for a future procedure.
 
@@ -177,7 +177,7 @@ Migration `0092` admits `owned-fake-effects/5` and `inventree-effects/2`, each o
 Migration `0097` admits the four catalogue creates, and the identities that carry a created catalogue record into a source's later runs.
 Migration `0098` admits the three changes to an existing Part and their conflicts.
 Migration `0117` admits how a purchase order's steps settle, and a provenance file on the order.
-The `record_files` migration adds the tables that keep a round's provenance files, their requests and what the preparation knew.
+The `record_files` migration adds the tables for a round's provenance files, their requests and what the preparation knew, and `evidence_archive` those for an order's archive.
 Designation makes the designated one. `pnpm dev`'s mock and `manualFixture({ fifth: true })` make the owned one, each in a new namespace. A mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
 Execution effects describes what the version adds: [stock details, tags and notes](effects.md#effects-plan-5-stock-details-tags-and-notes) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
 

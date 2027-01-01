@@ -90,6 +90,14 @@ describe('why a step made nothing', () => {
       'the Part already had TPS5430DDA from this company',
     ],
     [
+      {
+        kind: 'add_supplier_part',
+        conflict: 'supplier_part_present',
+        existing_record: { pk: '8', value: 'NO-SKU-1A2B3C4D' },
+      },
+      'the Part already had NO-SKU-1A2B3C4D (Placeholder) from this company',
+    ],
+    [
       { conflict: 'manufacturer_part_present', existing_record: { pk: '8', value: null } },
       'the Part already had one from this company',
     ],

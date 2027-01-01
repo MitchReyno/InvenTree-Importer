@@ -30,6 +30,8 @@ import { catalogueSchemas } from './catalogue.ts'
 import { manualSchemas } from './manual.ts'
 import { purchaseOrderSchemas } from './purchase-order.ts'
 export * from './purchase-order.ts'
+import { boughtAsSchemas } from './bought-as.ts'
+export * from './bought-as.ts'
 import { preparationTreeSchemas } from './preparation-tree.ts'
 export * from './preparation-tree.ts'
 import { mediaSchemas } from './media.ts'
@@ -98,6 +100,7 @@ export * from './questions.ts'
 export * from './value-evidence.ts'
 export * from './sources-summary.ts'
 export * from './sha256.ts'
+export * from './examine-identity.ts'
 export * from './examine-material.ts'
 export * from './field-question.ts'
 export * from './field-questions.ts'
@@ -114,7 +117,12 @@ export {
   type AgentValueUse,
   type LotAgentUse,
 } from './records-outcomes.ts'
-export { examinePickEntry, proposalsBySubject, type FillConfirmation } from './records-proposed.ts'
+export {
+  examinePickEntry,
+  PART_TAGS_MAX,
+  proposalsBySubject,
+  type FillConfirmation,
+} from './records-proposed.ts'
 export type { ChangeConfirmation, CompanyPartConfirmation } from './records-part-changes.ts'
 export type { LotPartRounds, PartRound } from './records-rounds.ts'
 export { templateOf, type MadeRecord } from './records-made.ts'
@@ -266,6 +274,7 @@ export const schemas = {
   ...accessSchemas,
   ...captureSchemas,
   ...recordSchemas,
+  ...boughtAsSchemas,
   ...catalogueSchemas,
   ...headerSchemas,
   ...attentionSchemas,

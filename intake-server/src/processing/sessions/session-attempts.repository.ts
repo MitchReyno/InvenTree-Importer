@@ -137,6 +137,9 @@ export function selectBatchResultBytes(client: PoolClient, principalBatchId: str
         JOIN public.processing_attempt a ON a.id=p.attempt_id WHERE a.batch_id=$1),0)
       + COALESCE((SELECT sum(octet_length(q.spec_bytes)+${RESULT_PROJECTION_BYTES}+${MAX_ANSWER_SUMMARY_BYTES}) FROM public.processing_question q
         WHERE q.batch_id=$1),0)
+      + COALESCE((SELECT sum(octet_length(k.patch_bytes)) FROM public.processing_proposal_kept k
+        JOIN public.processing_proposal p ON p.id=k.proposal_id
+        JOIN public.processing_attempt a ON a.id=p.attempt_id WHERE a.batch_id=$1),0)
       + COALESCE((SELECT count(*)*${FIGURE_PROJECTION_BYTES} FROM public.processing_question_figure f
         WHERE f.batch_id=$1),0)
       + COALESCE((SELECT sum(octet_length(l.text)+${RESULT_PROJECTION_BYTES}) FROM public.processing_lot_flag l

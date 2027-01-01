@@ -78,6 +78,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'intake/dropped-finished-work': 4,
     'intake/finished-lot-notices': 4,
     'intake/stale-lots': 4,
+    'intake/counting-outputs': 3,
     'test-kit/cleanup-scope': 300,
     'contracts/sources-summary': 300,
     'contracts/confirmed-origins': 200,
@@ -86,13 +87,17 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'frontend/credential-check': 200,
     'frontend/chatgpt-sign-in': 200,
     'frontend/media-upload': 160,
+    'frontend/evidence-selection': 60,
     'frontend/retained-command': 10,
     'frontend/agents-page': 300,
     'frontend/identity-answer': 10,
     'frontend/refused-actions': 40,
+    'frontend/processing-follows-batch': 20,
+    'frontend/typed-edits-survive-changes': 12,
     'frontend/record-edits': 60,
     'frontend/page-access': 300,
     'frontend/existing-part-changes': 12,
+    'frontend/region-choice': 2000,
   })
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'ci' }), 150)
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'quick' }), 15)

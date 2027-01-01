@@ -207,6 +207,7 @@ describe('provenance', () => {
       ],
       datasheet: { version: read[0], sources: sources(22) },
       conflicts: [{ field: 'name', values: ['a', 'b'], sources: sources(23) }],
+      tags: [{ name: 'SMD', sources: sources(24), confidence }],
       match_notes: [note],
     } as unknown as ResearchV1Dto
     validate('ResearchIdentityV1', identity)

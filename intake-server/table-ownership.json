@@ -39,6 +39,7 @@
       "tables": [
         "batch_defaults",
         "capture_batch",
+        "capture_bought_as",
         "capture_catalogue_draft",
         "capture_catalogue_draft_identity",
         "capture_company_part_confirmation",
@@ -199,6 +200,7 @@
         "processing_proposal",
         "processing_proposal_figure",
         "processing_proposal_image",
+        "processing_proposal_kept",
         "processing_proposal_link",
         "processing_proposal_match",
         "processing_proposal_stale",
@@ -216,6 +218,7 @@
         "processing_lot_flag": "Processing's record beside its questions: agents raise and withdraw flags and the operator resolves them, all through its services.",
         "processing_proposal_figure": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_proposal_image": "Kept: processing's proposal record; agents write it through processing's services.",
+        "processing_proposal_kept": "Processing's record beside the proposal it describes; agents write it through processing's services.",
         "processing_proposal_match": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_question_basis": "Kept: processing's record of what a question rests on; agents write it through processing's services.",
         "processing_question_closure": "Kept: processing's question record; agents write it through processing's services.",
@@ -249,6 +252,7 @@
         "manual_match_validation",
         "manual_order_reading",
         "manual_preparation",
+        "manual_preparation_archive",
         "manual_preparation_issue_page",
         "manual_preparation_lot",
         "manual_preparation_media",
@@ -617,7 +621,7 @@
         {
           "file": "src/processing/attempts/attempts.repository.ts",
           "function": "selectNoticedFinishedLots",
-          "fingerprint": "3057fd67a9c81326",
+          "fingerprint": "208b882452495fd0",
           "count": 1
         }
       ]
@@ -1153,7 +1157,7 @@
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
         "name": "failingSql",
-        "fingerprint": "14fdf12887a5b3b5"
+        "fingerprint": "257db605af9fe332"
       },
       "constants": [],
       "consumers": [
@@ -1170,7 +1174,7 @@
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
         "name": "identityFailuresSql",
-        "fingerprint": "b7043dd205c3ebf9"
+        "fingerprint": "737f71e9c6acd807"
       },
       "constants": [],
       "consumers": [
@@ -1206,7 +1210,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "identityFailuresSql",
-          "fingerprint": "a47d843f84a20e37",
+          "fingerprint": "9786974829053f11",
           "count": 1
         }
       ]
@@ -1223,7 +1227,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "caa7404b19eeaf21",
+          "fingerprint": "78c4227d85dd63d9",
           "count": 1
         },
         {
@@ -1268,14 +1272,14 @@
       "consumers": [
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "selectProposalsOnPastSets",
-          "fingerprint": "9a430ea30296dcf2",
+          "function": "failingSql",
+          "fingerprint": "78c4227d85dd63d9",
           "count": 1
         },
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "failingSql",
-          "fingerprint": "caa7404b19eeaf21",
+          "function": "selectProposalsOnPastSets",
+          "fingerprint": "9a430ea30296dcf2",
           "count": 1
         }
       ]
@@ -1292,13 +1296,43 @@
         {
           "file": "src/processing/attempts/attempts.repository.ts",
           "function": "selectNoticedFinishedLots",
-          "fingerprint": "3057fd67a9c81326",
+          "fingerprint": "208b882452495fd0",
+          "count": 1
+        },
+        {
+          "file": "src/processing/identity-notices.repository.ts",
+          "function": "selectOutputsToDecide",
+          "fingerprint": "808703672f43a638",
+          "count": 1
+        },
+        {
+          "file": "src/processing/kept-outputs.repository.ts",
+          "function": "selectHeldCopy",
+          "fingerprint": "a96a2ef58945c808",
           "count": 1
         },
         {
           "file": "src/processing/match/match.repository.ts",
           "function": "STALE_AMENDMENT",
           "fingerprint": "ded1aa388f4eab62",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectInForceLotProposal",
+          "fingerprint": "0c4a659872ff90bf",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectLotProposals",
+          "fingerprint": "2b68e7b4cbf4ee46",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectCurrentLotProposals",
+          "fingerprint": "5ac59cf84bb72790",
           "count": 1
         }
       ]
@@ -1350,7 +1384,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "caa7404b19eeaf21",
+          "fingerprint": "78c4227d85dd63d9",
           "count": 1
         }
       ]
@@ -1380,6 +1414,29 @@
           "file": "src/processing/jobs/jobs.repository.ts",
           "function": "lockLotStageJob",
           "fingerprint": "7a5a0f2641ea7112",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/kept-outputs.repository.ts",
+        "name": "lotOutputsSql",
+        "fingerprint": "225f7038e4796231"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/identity-notices.repository.ts",
+          "function": "selectOutputsToDecide",
+          "fingerprint": "808703672f43a638",
+          "count": 1
+        },
+        {
+          "file": "src/processing/kept-outputs.repository.ts",
+          "function": "selectHeldCopy",
+          "fingerprint": "a96a2ef58945c808",
           "count": 1
         }
       ]
@@ -1691,14 +1748,37 @@
       "consumers": [
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "movedOutcomeSql",
-          "fingerprint": "b8fbeaac3a1dd26c",
+          "function": "failingSql",
+          "fingerprint": "78c4227d85dd63d9",
           "count": 1
         },
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "failingSql",
-          "fingerprint": "caa7404b19eeaf21",
+          "function": "movedOutcomeSql",
+          "fingerprint": "b8fbeaac3a1dd26c",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposals.repository.ts",
+        "name": "newestStageOutputSql",
+        "fingerprint": "190d5032e7d6daac"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempts.repository.ts",
+          "function": "selectNoticedFinishedLots",
+          "fingerprint": "208b882452495fd0",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectInForceLotProposal",
+          "fingerprint": "0c4a659872ff90bf",
           "count": 1
         }
       ]
@@ -2306,7 +2386,7 @@
     },
     {
       "file": "src/agents/tools/history.repository.ts",
-      "fingerprint": "ec5a13c929dc8453",
+      "fingerprint": "8432d13396b35092",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2317,7 +2397,9 @@
         "processing_job": "processing",
         "processing_lot_group": "processing",
         "processing_message": "processing",
-        "processing_proposal": "processing"
+        "processing_proposal": "processing",
+        "processing_proposal_kept": "processing",
+        "processing_proposal_match": "processing"
       },
       "reason": "Reads the proposals the given attempts published with their messages, sealed inputs and outbox entries, so each history entry shows the proposal as the session sent it."
     },
@@ -2807,7 +2889,7 @@
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",
-      "fingerprint": "3057fd67a9c81326",
+      "fingerprint": "208b882452495fd0",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2818,8 +2900,7 @@
         "capture_batch": "capture",
         "processing_attempt": "processing",
         "processing_attempt_lot": "processing",
-        "processing_job": "processing",
-        "processing_proposal": "processing"
+        "processing_job": "processing"
       },
       "reason": "Finds the lots a failed group had finished whose output is no longer in force and that hold an unread notice which would wake a session, in batches neither paused nor archived, in one statement, so a lot's work, its batch and its inbox are read from one snapshot."
     },
@@ -2920,24 +3001,6 @@
         "processing_lot_group": "processing"
       },
       "reason": "Reads the lots group sessions hold with each session's lineage, sealed input and whether it has had a turn, archived batches apart, so a hold or decision goes to every session holding the lot at one snapshot."
-    },
-    {
-      "file": "src/processing/identity-notices.repository.ts",
-      "fingerprint": "8a779241f3c6d48c",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "processing_attempt": "processing",
-        "processing_attempt_lot": "processing",
-        "processing_job": "processing",
-        "processing_lot_group": "processing",
-        "processing_match": "processing/match",
-        "processing_message": "processing",
-        "processing_proposal": "processing",
-        "processing_proposal_match": "processing",
-        "processing_proposal_stale": "processing"
-      },
-      "reason": "Reads the newest output of each kind a lot job published that none of its kind still holds under the lot's outcome and identity revision, so a decision lists what is undecided at one snapshot."
     },
     {
       "file": "src/processing/inputs.repository.ts",
@@ -3208,31 +3271,20 @@
     },
     {
       "file": "src/processing/proposals.repository.ts",
-      "fingerprint": "f56a107365bcb923",
+      "fingerprint": "5ac59cf84bb72790",
       "count": 1,
       "access": "read",
       "tables": {
         "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
         "processing_match": "processing/match",
         "processing_message": "processing",
         "processing_proposal": "processing",
-        "processing_proposal_match": "processing",
-        "processing_proposal_stale": "processing"
+        "processing_proposal_match": "processing"
       },
-      "reason": "Reads the lot's unstale proposals under the lot's current Match outcome and identity revision, newest first, so Fetch PDF fetches only the address Research has on the lot now."
-    },
-    {
-      "file": "src/processing/proposals.repository.ts",
-      "fingerprint": "084f846891b0d011",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "processing_match": "processing/match",
-        "processing_proposal": "processing",
-        "processing_proposal_match": "processing",
-        "processing_proposal_stale": "processing"
-      },
-      "reason": "Reads whether an attempt published an unstale Research or Images proposal for the lot under the lot's current Match outcome and identity revision."
+      "reason": "Reads the lot's proposals under the lot's current Match outcome and identity revision, newest first, so Fetch PDF fetches only the address Research has on the lot now."
     },
     {
       "file": "src/processing/proposals.repository.ts",
@@ -3263,11 +3315,12 @@
     },
     {
       "file": "src/processing/proposals.repository.ts",
-      "fingerprint": "e3f6f0939ba7c754",
+      "fingerprint": "c0ac78aa0b19010b",
       "count": 1,
       "access": "read",
       "tables": {
         "capture_batch": "capture",
+        "processing_attempt": "processing",
         "processing_job": "processing",
         "processing_proposal": "processing",
         "processing_proposal_stale": "processing",

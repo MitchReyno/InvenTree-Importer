@@ -1,3 +1,4 @@
+import { namesTheItem } from './examine-identity.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import type { CapturePartSpecDto } from './capture-catalogue.ts'
 import type { FieldOutcome } from './value-outcome.ts'
@@ -65,7 +66,7 @@ export type LotFieldName =
 
 /**
  * Why no operator action can bring a value into the import, so it is only shown (rule 2): it has
- * no import target, is an agent's stock tag, is a gap fill for an existing Part not yet confirmed,
+ * no import target, is an agent's tag, is a gap fill for an existing Part not yet confirmed,
  * is an MPN or manufacturer whose counterpart is blank once Match settled, or changes an existing
  * Part beyond what a fill applies.
  */
@@ -246,6 +247,12 @@ function lotOutputs<T>(context: LotContext, schema: string) {
     .map((entry) => ({ id: entry.proposal.id, value: entry.proposal.value as T }))
 }
 
+/** Examine's identity for the lot; a later output of markings alone doesn't replace it. */
+const examineIdentity = (context: LotContext) =>
+  lotOutputs<ExamineIdentityV2Dto>(context, 'examine-identity/2').find(({ value }) =>
+    namesTheItem(value),
+  )
+
 const count = (sources: readonly unknown[] | undefined) => sources?.length ?? 0
 
 /** A value's place in its output, as `LotFieldValue.origin` names it. */
@@ -411,7 +418,8 @@ function otherLevels(context: LotContext, placed: readonly LotField[]): LotField
         determined: true,
         asks: false,
         operator: false,
-        shownOnly: 'no_import_target',
+        // The operator adds a suggested Part tag from the Part's record.
+        shownOnly: level.path === 'research/1:tags[]' ? 'agent_tag' : 'no_import_target',
         notImportable: [],
         editable: false,
         conflict: false,
@@ -650,7 +658,7 @@ function operatorIdentity(context: LotContext) {
 }
 
 function identityFields(context: LotContext, candidates: readonly Candidate[]): LotField[] {
-  const examine = lotOutput<ExamineIdentityV2Dto>(context, 'examine-identity/2')
+  const examine = examineIdentity(context)
   const picks = identityPicks(context, candidates, examine)
   const operator = operatorIdentity(context)
   const keys: MatchKeyDto[] = picks.mpn
@@ -918,7 +926,7 @@ function tagFields(context: LotContext): LotField[] {
       tag: { tag: 'NOS', present: holdsTag(capture, context.lot.id, 'NOS') },
     })
   }
-  const identity = lotOutput<ExamineIdentityV2Dto>(context, 'examine-identity/2')
+  const identity = examineIdentity(context)
   const nsn = identity?.value.nsn
   if (identity && nsn) {
     const tag = `nsn:${nsn.value}`

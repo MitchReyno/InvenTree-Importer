@@ -1,4 +1,9 @@
-import type { CaptureSnapshotDto, ManualIssueDto } from '@invimport/contracts'
+import {
+  shownSku,
+  type BoughtAsDto,
+  type CaptureSnapshotDto,
+  type ManualIssueDto,
+} from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import type {
   CatalogueRef,
@@ -31,8 +36,12 @@ export interface LotChanges {
   facts: ChangeFacts | undefined
   /** What earlier rounds of the lot already made of them. */
   made?: MadeByLot
-  /** The supplier of the order the lot goes on, whose other part number the lot keeps its own beside. */
-  orderedFrom?: { supplier: CatalogueRef; label: string } | undefined
+  /**
+   * The supplier of the order the lot goes on, whose other part number the lot keeps its own beside,
+   * and which of the two the operator said it was bought as.
+   */
+  orderedFrom?:
+    { supplier: CatalogueRef; label: string; chosen?: BoughtAsDto | undefined } | undefined
 }
 
 /** The manufacturer part a lot's choice comes to: the one InvenTree has, or the plan's step. */
@@ -190,6 +199,9 @@ function partOf(role: CompanyChoice['role']) {
   return role === 'manufacturer' ? 'manufacturer part' : 'supplier part'
 }
 
+const shownNumber = (role: CompanyChoice['role'], number: string) =>
+  shortened(role === 'supplier' ? shownSku(number) : number)
+
 function companyIssue(
   lotId: string,
   { role, name, number: chosen }: CompanyChoice,
@@ -206,7 +218,7 @@ function companyIssue(
         return unclearSupplierPart(lotId, [chosen], [fact.number ?? 'another'], orderedFrom)
       }
       const number = role === 'manufacturer' ? 'MPN' : 'SKU'
-      const shown = fact.number ? ` with the ${number} “${shortened(fact.number)}”` : ''
+      const shown = fact.number ? ` with the ${number} “${shownNumber(role, fact.number)}”` : ''
       // Records takes no supplier part InvenTree has already: nothing would be left to add.
       const same = role === 'manufacturer' && fact.number ? ', or choose the same MPN' : ''
       return issue(
@@ -235,6 +247,17 @@ function companyIssue(
         lotId,
       )
   }
+}
+
+/**
+ * Whether the operator settled which supplier part a lot was bought as, though InvenTree has another
+ * than the number confirmed for it. That number can't be added, and no longer has to be.
+ */
+function settledOnOrder(
+  chosen: BoughtAsDto | undefined,
+  fact: ChangeFacts['companies'][number] | undefined,
+) {
+  return chosen !== undefined && !('number' in chosen) && fact?.state === 'other'
 }
 
 /** What a company part names as its company: the record, or the draft while it isn't made. */
@@ -282,6 +305,9 @@ function plannedCompanies(
       choice.role === 'supplier' &&
       orderedFrom !== undefined &&
       canonical(companyRef(choice, drafts)) === canonical(orderedFrom.supplier)
+    if (ordered && settledOnOrder(orderedFrom.chosen, fact)) {
+      continue
+    }
     const refused = companyIssue(lotId, choice, fact, ordered ? orderedFrom.label : null)
     if (refused) {
       issues.push(refused)
@@ -289,7 +315,7 @@ function plannedCompanies(
     }
     const before = fact?.state === 'absent' ? made.company(part, choice) : undefined
     if (undone(before)) {
-      const name = `the ${partOf(choice.role)} “${shortened(choice.number)}”`
+      const name = `the ${partOf(choice.role)} “${shownNumber(choice.role, choice.number)}”`
       issues.push(...undoneIssue(lotId, [{ name, made: before }]))
       continue
     }

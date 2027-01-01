@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { decodeStored, sha256 } from '#/digest.ts'
-import { fail } from '#/capture/model.ts'
+import { failDamaged } from '#/capture/model.ts'
 import type { MatchReadReceipt } from '#/review/model.ts'
 import { selectListReadReceipts, selectValidationManifest } from './match-validations.repository.ts'
 
@@ -23,7 +23,7 @@ export async function matchValidationDigest(
   for (const { lot_id, valid, ...receipt } of reads.rows) {
     const receipts = byLot.get(lot_id) ?? []
     if (!valid || receipt.sequence !== receipts.length + 1 || receipt.outcome === 'unavailable') {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     receipts.push(receipt)
     byLot.set(lot_id, receipts)
@@ -34,17 +34,17 @@ export async function matchValidationDigest(
       validation.result !== 'passed' ||
       sha256(findings_bytes).toString('hex') !== validation.findings
     ) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     const expected = decodeStored(() => JSON.parse(findings_bytes.toString('utf8')).read_digest)
     if (expected !== matchReadDigest(byLot.get(validation.lot_id) ?? [])) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     byLot.delete(validation.lot_id)
     return validation
   })
   if (byLot.size) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   return sha256(canonicalRecord({ batchId, commandId, manifest }))
 }

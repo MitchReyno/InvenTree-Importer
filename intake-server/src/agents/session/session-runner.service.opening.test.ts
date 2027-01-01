@@ -1,6 +1,7 @@
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
+import { autoTagsNote } from '#test/support/auto-tags.ts'
 import { sessionPrincipal } from '#test/support/session-principals.ts'
 import {
   openingText,
@@ -15,6 +16,15 @@ describe('how a session opens', () => {
   const ATTEMPT = testId('a', 1)
   const manifest = (stage: 'examine' | 'research' | 'images') =>
     sessionPrincipal({ stage }).manifest
+
+  /** Research's input for a batch with Auto tags on. */
+  const tagging = () => {
+    const input = manifest('research')
+    return {
+      ...input,
+      notes: [...input.notes, autoTagsNote(input.batch_id)],
+    } as ProcessingInputV7Dto
+  }
 
   const opening = (input: ProcessingInputV7Dto, pending = 0) =>
     JSON.parse(openingText(input, pending, false, ATTEMPT)) as Record<string, unknown> & {
@@ -34,7 +44,20 @@ describe('how a session opens', () => {
       assert.includeMembers(tools, [...shared, 'read_guide', 'reply', 'status'], stage)
       assert.strictEqual(tools.includes('read_batch'), stage === 'examine', stage)
       assert.strictEqual(tools.includes('read_lot'), stage !== 'examine', stage)
+      assert.strictEqual(tools.includes('keep_output'), stage !== 'examine', stage)
     }
+  })
+
+  test('only Research, and only with Auto tags on, is told of tags and given their tool', () => {
+    const tagged = tagging()
+    assert.deepEqual(sessionToolNames(tagged), [...STAGE_RESEARCH_SESSION_TOOLS, 'read_tags'])
+    assert.include(opening(tagged).instructions, 'suggest the few tags')
+    for (const stage of ['examine', 'images'] as const) {
+      const other = { ...manifest(stage), notes: tagged.notes } as ProcessingInputV7Dto
+      assert.notInclude(sessionToolNames(other), 'read_tags', stage)
+      assert.notMatch(opening(other).instructions, /\btags?\b/i, stage)
+    }
+    assert.notMatch(opening(manifest('research')).instructions, /\btags?\b/i)
   })
 
   test('only the lead can form lots', () => {

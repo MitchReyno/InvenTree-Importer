@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { EMPTY_CAPTURE, OPERATOR_LOT, nextCapture } from '@invimport/contracts/testing'
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Profiler, useState } from 'react'
@@ -38,21 +38,34 @@ const batch: CaptureSnapshotDto = {
   target_context_id: fixtureScope.targetContextId,
   title: 'Two packets',
   revision: '1',
-  updated_at: '2026-11-03T00:00:00Z',
+  updated_at: '2026-11-03T00:00:00.000Z',
   archived: false,
   defaults: { location: { mode: 'clear' } },
   lots: [],
   parts: [],
   notes: [],
   observations: [],
-  cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: '0' },
+  cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: '1' },
 }
 const review: OperatorReviewDto = {
+  batch_id: batch.id,
   revision: '1',
   lots: [],
   retired_lots: [],
   instructions: [],
-} as unknown as OperatorReviewDto
+  cursor: batch.cursor,
+}
+
+/** The batch's instructions as saved by a request sent at `revision`. */
+function instruction(text: string, revision: string): OperatorReviewDto['instructions'][number] {
+  return {
+    group_id: null,
+    version: (BigInt(revision) + 1n).toString(),
+    text,
+    actor_id: batch.actor_id,
+    created_at: '2026-11-03T00:00:00Z',
+  }
+}
 
 type Save = {
   change: CaptureBatchSettingsChangeDto
@@ -63,7 +76,14 @@ type Save = {
 }
 
 let saves: Save[]
-let instructs: { text: string; revision: string; key: string; resolve: () => void }[]
+let instructs: {
+  text: string
+  revision: string
+  key: string
+  /** Answers with the review as it is by then: right after this save unless `now` is given. */
+  resolve: (now?: string) => void
+  reject: (error: unknown) => void
+}[]
 
 function nextSnapshot(base: CaptureSnapshotDto, save: Save): CaptureSnapshotDto {
   return { ...base, title: save.change.title, revision: (BigInt(save.revision) + 1n).toString() }
@@ -98,12 +118,20 @@ function Host({
     accept: (snapshot) => setCurrent(snapshot),
     read: read ?? (async () => current),
     instruct: (text, revision, key) =>
-      new Promise((resolve) =>
+      new Promise((resolve, reject) =>
         instructs.push({
           text,
           revision,
           key,
-          resolve: () => resolve({ ...review, revision: (BigInt(revision) + 1n).toString() }),
+          resolve: (now = (BigInt(revision) + 1n).toString()) =>
+            resolve({
+              ...review,
+              revision: now,
+              instructions: [instruction(text, revision)],
+              // Creating the batch and each save since published one event.
+              cursor: { ...batch.cursor, sequence: now },
+            }),
+          reject,
         }),
       ),
     catalogue,
@@ -298,6 +326,30 @@ test('custom instructions save separately in the same serialized revision queue'
   expect(screen.getAllByRole('status').map((item) => item.textContent)).toContain(
     'Custom instructions: Saving…',
   )
+})
+
+test('a draft waiting behind retried instructions never takes in a change saved in between', async () => {
+  // The batch as it is after the instructions, saved at 2, and another change, saved at 3.
+  const later = nextCapture(batch, { events: 2, batch: 2 }, (saved) => ({
+    ...saved,
+    title: 'Two packets, one open',
+  }))
+  const { user, title, panel } = setup({ read: async () => later })
+  await user.type(within(panel).getByRole('textbox', { name: 'Custom instructions' }), 'Keep lots')
+  await idle()
+  await user.type(title, ' A')
+  await act(async () => instructs[0].reject(new TypeError('network')))
+  await idle()
+  await user.click(screen.getByRole('button', { name: 'Retry the same save' }))
+  await act(async () => instructs[1].resolve('3'))
+  await settle()
+
+  expect(saves).toEqual([
+    expect.objectContaining({
+      revision: '2',
+      change: expect.objectContaining({ title: 'Two packets A' }),
+    }),
+  ])
 })
 
 test('a disconnected API disables fields, keeps drafts and reads before resuming', async () => {

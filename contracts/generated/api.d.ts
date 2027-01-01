@@ -5425,6 +5425,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/lots/{lot_id}/bought-as": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                lot_id: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    lot_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description LotBoughtAs */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LotBoughtAs"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{id}/reviews": {
         parameters: {
             query?: never;
@@ -8649,6 +8699,13 @@ export interface components {
                 };
             } | {
                 /** @constant */
+                kind: "choose_bought_as";
+                lot_id: string;
+                basis: components["schemas"]["BoughtAsBasis"];
+                choice: components["schemas"]["BoughtAs"] | null;
+                base: components["schemas"]["BoughtAs"] | null;
+            } | {
+                /** @constant */
                 kind: "observation";
                 observation_id?: string;
                 evidence_version_id: string;
@@ -9216,7 +9273,7 @@ export interface components {
             stock: components["schemas"]["CaptureLotStockEdit"];
         };
         RecordProposedValue: {
-            field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate";
+            field: "name" | "description" | "category" | "mpn" | "parameter" | "label" | "quantity" | "batch" | "stock_tags" | "packaging" | "condition" | "stock_notes" | "approximate" | "tag";
             /** Format: int64 */
             template_pk?: string;
             label: string;
@@ -9251,6 +9308,7 @@ export interface components {
             state: "proposed" | "suggestion";
             confirm: components["schemas"]["RecordConfirmChange"] | null;
             blocked?: string;
+            tag_check?: "checked" | "name_exists" | "unchecked";
             /** @constant */
             identity_correction?: true;
             used?: "provisional" | "held" | "shown";
@@ -9341,6 +9399,16 @@ export interface components {
             };
             number?: string;
             category_check?: "checked" | "name_exists" | "unchecked";
+        };
+        RecordKeptOutput: {
+            proposal_id: string;
+            step: components["schemas"]["ProcessingStage"];
+            lot_id: string;
+            job_id: string;
+            kept_from: string;
+            /** Format: int64 */
+            kept_under?: string;
+            patched_fields?: string[];
         };
         BatchRecord: {
             key: string;
@@ -9444,6 +9512,7 @@ export interface components {
                 };
             };
             proposed_values?: components["schemas"]["RecordProposedValue"][];
+            kept_outputs?: components["schemas"]["RecordKeptOutput"][];
             confirm_all?: components["schemas"]["RecordConfirmChange"];
             /** @constant */
             stock_details_unapplied?: true;
@@ -9795,6 +9864,52 @@ export interface components {
                 }[];
                 complete: boolean;
             } | null;
+        };
+        BoughtAs: {
+            /** Format: int64 */
+            pk: string;
+        } | {
+            number: string;
+        } | {
+            /** @constant */
+            no_number: true;
+        };
+        BoughtAsBasis: {
+            part: {
+                /** Format: int64 */
+                pk: string;
+            } | {
+                part_subject_id: string;
+            };
+            supplier: {
+                /** Format: int64 */
+                pk: string;
+            } | {
+                draft_id: string;
+            };
+            numbers: string[];
+        };
+        LotBoughtAs: {
+            /** @constant */
+            state: "not_ordered";
+        } | {
+            /** @constant */
+            state: "unavailable";
+        } | {
+            /** @constant */
+            state: "read";
+            supplier_name: string;
+            basis: components["schemas"]["BoughtAsBasis"];
+            options: {
+                choice: components["schemas"]["BoughtAs"];
+                number: string;
+                pack_size: string;
+                placeholder: boolean;
+                from_other_lot: boolean;
+            }[];
+            outcome: "found" | "unclear" | "missing" | "none" | "gone" | "not_purchaseable";
+            found: components["schemas"]["BoughtAs"] | null;
+            chosen: components["schemas"]["BoughtAs"] | null;
         };
         CatalogueModel: "location" | "supplier" | "category";
         CatalogueQuery: {
@@ -10257,6 +10372,7 @@ export interface components {
             expected_batch_revision: string;
             selected_lot_ids: string[];
             finishes_order?: boolean;
+            attaches_archive?: boolean;
         };
         ManualIssue: {
             code: string;
@@ -10317,6 +10433,16 @@ export interface components {
             tags?: string[];
             not_set?: ("batch" | "tags" | "packaging" | "condition" | "notes" | "price" | "approximate")[];
         };
+        ManualEvidenceArchive: {
+            chosen: boolean;
+            held_already: boolean;
+            byte_size: string;
+            file_count: string;
+            left_out: {
+                name: string;
+                byte_size: string;
+            }[];
+        };
         ManualPreview: {
             id: string;
             batch_id: string;
@@ -10345,6 +10471,7 @@ export interface components {
                 count: string;
             }[];
             order_plan?: components["schemas"]["ManualOrderPlan"];
+            evidence_archive?: components["schemas"]["ManualEvidenceArchive"];
             effects: components["schemas"]["ManualEffect"][];
         };
         ManualAttachment: {
@@ -10514,6 +10641,14 @@ export interface components {
                     pk: string;
                     reason: "not_sent" | "refused" | "not_allowed" | "not_known" | "changed" | "record_deleted";
                 }[];
+                round_archive?: {
+                    file_count: string;
+                    left_out: {
+                        name: string;
+                        byte_size: string;
+                    }[];
+                    result: "attached" | "held_already" | "not_sent" | "refused" | "not_allowed" | "not_known" | "changed" | "record_deleted";
+                };
                 can_attach: boolean;
                 can_stop: boolean;
             };
@@ -12415,6 +12550,27 @@ export interface components {
                     sha256: string;
                 } | components["schemas"]["WebPageSource"])[];
             }[];
+            tags?: {
+                /** @description The tag, with no comma. Use InvenTree’s own spelling for one it has. */
+                name: string;
+                sources: ({
+                    /** @constant */
+                    kind: "note";
+                    note_id: string;
+                    text_sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "media_version";
+                    evidence_id: string;
+                    version_id: string;
+                    sha256: string;
+                } | components["schemas"]["WebPageSource"])[];
+                /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                confidence: "high" | "medium" | "low";
+                /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                reason?: string;
+            }[];
             config_gaps?: {
                 kind: "category" | "parameter_template" | "company";
                 name: string;
@@ -12740,6 +12896,7 @@ export interface components {
                 message_id: string;
                 value: components["schemas"]["StageProposal"];
                 category_check?: "checked" | "name_exists" | "unchecked";
+                tag_checks?: ("checked" | "name_exists" | "unchecked")[];
                 kept_from?: string;
                 /** Format: int64 */
                 kept_under?: string;
@@ -14169,6 +14326,7 @@ export interface components {
                         proposal_id: string;
                         proposal: components["schemas"]["StageProposal"];
                         category_check?: "checked" | "name_exists" | "unchecked";
+                        tag_checks?: ("checked" | "name_exists" | "unchecked")[];
                         kept_from?: string;
                         /** Format: int64 */
                         kept_under?: string;
@@ -14409,6 +14567,7 @@ export interface components {
                         proposal_id: string;
                         proposal: components["schemas"]["StageProposal"];
                         category_check?: "checked" | "name_exists" | "unchecked";
+                        tag_checks?: ("checked" | "name_exists" | "unchecked")[];
                         kept_from?: string;
                         /** Format: int64 */
                         kept_under?: string;
@@ -14746,6 +14905,7 @@ export interface components {
                     proposal_id: string;
                     proposal: components["schemas"]["StageProposal"];
                     category_check?: "checked" | "name_exists" | "unchecked";
+                    tag_checks?: ("checked" | "name_exists" | "unchecked")[];
                     kept_from?: string;
                     /** Format: int64 */
                     kept_under?: string;
@@ -14986,6 +15146,7 @@ export interface components {
                     proposal_id: string;
                     proposal: components["schemas"]["StageProposal"];
                     category_check?: "checked" | "name_exists" | "unchecked";
+                    tag_checks?: ("checked" | "name_exists" | "unchecked")[];
                     kept_from?: string;
                     /** Format: int64 */
                     kept_under?: string;
@@ -15293,6 +15454,394 @@ export interface components {
         };
         SessionStageProposeArgs: {
             proposal: components["schemas"]["StagePublishedProposal"];
+        };
+        SessionUntaggedProposeArgs: {
+            proposal: components["schemas"]["ExamineIdentityV2"] | components["schemas"]["ExamineFactsV1"] | components["schemas"]["ResearchIdentityV1"] | {
+                /** @constant */
+                schema_version: "research/1";
+                subject_id: string;
+                summary: string;
+                relies_on: components["schemas"]["ProcessingReliance"];
+                sources: ({
+                    /** @constant */
+                    kind: "note";
+                    note_id: string;
+                    text_sha256: string;
+                } | {
+                    /** @constant */
+                    kind: "media_version";
+                    evidence_id: string;
+                    version_id: string;
+                    sha256: string;
+                } | components["schemas"]["WebPageSource"])[];
+                category?: {
+                    /** @constant */
+                    choice: "existing";
+                    reference: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "category";
+                        /** Format: int64 */
+                        pk: string;
+                    };
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    reason?: string;
+                    alternative?: {
+                        name: string;
+                        reason?: string;
+                    };
+                } | {
+                    /** @constant */
+                    choice: "proposed_new";
+                    name: string;
+                    reason: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                };
+                name?: {
+                    text: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    alternatives?: {
+                        value: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    }[];
+                };
+                type?: {
+                    text: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    alternatives?: {
+                        value: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    }[];
+                };
+                manufacturer?: {
+                    company: {
+                        /** @constant */
+                        choice: "existing";
+                        reference: {
+                            observation_id: string;
+                            target_context_id: string;
+                            /** @constant */
+                            model: "company";
+                            /** Format: int64 */
+                            pk: string;
+                        };
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                        reason?: string;
+                        alternative?: {
+                            name: string;
+                            reason?: string;
+                        };
+                    } | {
+                        /** @constant */
+                        choice: "proposed_new";
+                        name: string;
+                        reason: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    };
+                    mpn: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    alternatives?: {
+                        value: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    }[];
+                };
+                description?: {
+                    text: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    alternatives?: {
+                        value: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    }[];
+                };
+                parameters?: {
+                    name: string;
+                    value: string;
+                    template: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "parameter_template";
+                        /** Format: int64 */
+                        pk: string;
+                    } | null;
+                    category_mapping: {
+                        observation_id: string;
+                        target_context_id: string;
+                        /** @constant */
+                        model: "category_parameter";
+                        /** Format: int64 */
+                        pk: string;
+                    } | null;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                    /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                    confidence: "high" | "medium" | "low";
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    alternatives?: {
+                        value: string;
+                        sources: ({
+                            /** @constant */
+                            kind: "note";
+                            note_id: string;
+                            text_sha256: string;
+                        } | {
+                            /** @constant */
+                            kind: "media_version";
+                            evidence_id: string;
+                            version_id: string;
+                            sha256: string;
+                        } | components["schemas"]["WebPageSource"])[];
+                        /** @description high: read plainly from its source; medium: partly legible, or inferred from evidence; low: weak or no direct evidence. Low is an acceptable answer. */
+                        confidence: "high" | "medium" | "low";
+                        /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                        source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                    }[];
+                    chosen_because?: string;
+                    pages?: number[];
+                }[];
+                datasheet?: {
+                    url?: string;
+                    version?: {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    };
+                    pages?: number[];
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                };
+                notes?: {
+                    record: "part" | "stock" | "lot";
+                    text: string;
+                }[];
+                conflicts?: {
+                    field: string;
+                    values: string[];
+                    note?: string;
+                    sources: ({
+                        /** @constant */
+                        kind: "note";
+                        note_id: string;
+                        text_sha256: string;
+                    } | {
+                        /** @constant */
+                        kind: "media_version";
+                        evidence_id: string;
+                        version_id: string;
+                        sha256: string;
+                    } | components["schemas"]["WebPageSource"])[];
+                }[];
+                config_gaps?: {
+                    kind: "category" | "parameter_template" | "company";
+                    name: string;
+                    reason: string;
+                }[];
+                match_notes?: components["schemas"]["MatchNote"][];
+            };
         };
         SessionInspectRegionArgs: {
             /** @description Required when more than one active lot in this session can use the requested media. */
@@ -15859,6 +16408,7 @@ export interface components {
                 next_page_token?: string;
             };
             inventree?: components["schemas"]["CatalogueLookup"];
+            tags?: components["schemas"]["TagLookup"];
         } | {
             /** @constant */
             ok: false;
@@ -18169,6 +18719,19 @@ export interface components {
             state: "not_searched";
             reason: "unavailable" | "limit_reached";
         };
+        SessionReadTagsArgs: {
+            search?: string;
+        };
+        TagLookup: {
+            /** @constant */
+            state: "searched";
+            names: string[];
+            total: number;
+        } | {
+            /** @constant */
+            state: "not_searched";
+            reason: "unavailable" | "limit_reached";
+        };
         ProcessingInputV7: {
             /** @constant */
             schema_version: "bench-intake-input/7";
@@ -19132,12 +19695,16 @@ export type RecordConfirmChange = components['schemas']['RecordConfirmChange']
 export type RecordProposedValue = components['schemas']['RecordProposedValue']
 export type RecordSources = components['schemas']['RecordSources']
 export type RecordDraftOffer = components['schemas']['RecordDraftOffer']
+export type RecordKeptOutput = components['schemas']['RecordKeptOutput']
 export type BatchRecord = components['schemas']['BatchRecord']
 export type BatchRecords = components['schemas']['BatchRecords']
 export type RecordMapped = components['schemas']['RecordMapped']
 export type RecordExistingLookupRequest = components['schemas']['RecordExistingLookupRequest']
 export type RecordExistingValues = components['schemas']['RecordExistingValues']
 export type ExistingPartHoldings = components['schemas']['ExistingPartHoldings']
+export type BoughtAs = components['schemas']['BoughtAs']
+export type BoughtAsBasis = components['schemas']['BoughtAsBasis']
+export type LotBoughtAs = components['schemas']['LotBoughtAs']
 export type CatalogueModel = components['schemas']['CatalogueModel']
 export type CatalogueQuery = components['schemas']['CatalogueQuery']
 export type CatalogueLocation = components['schemas']['CatalogueLocation']
@@ -19170,6 +19737,7 @@ export type ManualPrepareScope = components['schemas']['ManualPrepareScope']
 export type ManualIssue = components['schemas']['ManualIssue']
 export type ManualEffect = components['schemas']['ManualEffect']
 export type ManualStockDetails = components['schemas']['ManualStockDetails']
+export type ManualEvidenceArchive = components['schemas']['ManualEvidenceArchive']
 export type ManualPreview = components['schemas']['ManualPreview']
 export type ManualAttachment = components['schemas']['ManualAttachment']
 export type ManualPartAttachment = components['schemas']['ManualPartAttachment']
@@ -19316,6 +19884,7 @@ export type SessionReplyArgs = components['schemas']['SessionReplyArgs']
 export type SessionReadInboxArgs = components['schemas']['SessionReadInboxArgs']
 export type SessionFetchEvidenceArgs = components['schemas']['SessionFetchEvidenceArgs']
 export type SessionStageProposeArgs = components['schemas']['SessionStageProposeArgs']
+export type SessionUntaggedProposeArgs = components['schemas']['SessionUntaggedProposeArgs']
 export type SessionInspectRegionArgs = components['schemas']['SessionInspectRegionArgs']
 export type SessionMatchLogoArgs = components['schemas']['SessionMatchLogoArgs']
 export type SessionPreviewImagesArgs = components['schemas']['SessionPreviewImagesArgs']
@@ -19361,6 +19930,8 @@ export type SessionReadBriefBatchArgs = components['schemas']['SessionReadBriefB
 export type SessionReadGuideArgs = components['schemas']['SessionReadGuideArgs']
 export type SessionReadVocabularyArgs = components['schemas']['SessionReadVocabularyArgs']
 export type CatalogueLookup = components['schemas']['CatalogueLookup']
+export type SessionReadTagsArgs = components['schemas']['SessionReadTagsArgs']
+export type TagLookup = components['schemas']['TagLookup']
 export type ProcessingInputV7 = components['schemas']['ProcessingInputV7']
 export type StageMode = components['schemas']['StageMode']
 export type MatchOutcome = components['schemas']['MatchOutcome']

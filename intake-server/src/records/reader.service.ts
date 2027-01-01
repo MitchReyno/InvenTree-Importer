@@ -33,6 +33,7 @@ import {
 } from './fills.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
+import { keyedFailureRun } from '#/events/failure-run.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
 import { batchFieldQuestions } from '#/processing/field-questions.service.ts'
 import { openLotFlags } from '#/processing/flags/lot-flags.service.ts'
@@ -151,11 +152,11 @@ export async function recordsIn(
   const processing = readProcessing
     ? requireProcessing
       ? await readProcessing()
-      : await optional(client, 'records_processing', readProcessing)
+      : await optional(client, batchId, 'records_processing', readProcessing)
     : undefined
   const match =
     processingConfig && processing
-      ? await optional(client, 'records_match', () => batchMatchIn(client, snapshot))
+      ? await optional(client, batchId, 'records_match', () => batchMatchIn(client, snapshot))
       : undefined
   const lotIds = snapshot.lots.map((lot) => lot.id)
   const confirmed = match ? await parameterConfirmations(client, batchId, lotIds) : []
@@ -283,19 +284,34 @@ async function mediaOf(client: PoolClient, binding: CaptureBinding, snapshot: Ca
   }
 }
 
+/** Shared by every reader in the process, since preparing a batch reads its records too. */
+const leftOut = keyedFailureRun({
+  failed: 'records_part_left_out',
+  recovered: 'records_part_readable_again',
+})
+
 /**
  * A read that may fail as Processing that cannot be read, in a savepoint so the snapshot's
  * other reads go on; any other failure fails the whole read.
  */
-async function optional<T>(client: PoolClient, name: string, read: () => Promise<T>) {
+async function optional<T>(
+  client: PoolClient,
+  batchId: string,
+  name: string,
+  read: () => Promise<T>,
+) {
+  const key = `${batchId} ${name}`
+  const fields = { batch_id: batchId, part: name }
   await client.query(`SAVEPOINT ${name}`)
   try {
     const value = await read()
     await client.query(`RELEASE SAVEPOINT ${name}`)
+    leftOut.succeeded(key, fields)
     return value
   } catch (error) {
     if (error instanceof ProcessingError) {
       await client.query(`ROLLBACK TO SAVEPOINT ${name}`)
+      leftOut.failed(key, { ...fields, error })
       return undefined
     }
     throw error

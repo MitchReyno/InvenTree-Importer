@@ -313,8 +313,8 @@ async function requeueFailedLot(
 }
 
 /**
- * Whether the attempt finished the lot: it published the lot's stage output under its Match outcome
- * and identity revision now. The one rule for finished work.
+ * Whether the attempt finished the lot: the newest stage output it published for the lot holds under
+ * its Match outcome and identity revision now. The one rule for finished work.
  */
 export async function finishedIn(client: PoolClient, attemptId: string, lotId: string) {
   const finished = await selectInForceLotProposal(client, attemptId, lotId)

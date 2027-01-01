@@ -3,7 +3,7 @@ import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { database } from '#/db/database.ts'
 import { loadRun } from './authority.service.ts'
-import { executeRun, type ApplyDependencies } from './apply.service.ts'
+import { executeRun } from './apply.service.ts'
 import { sendRecordFiles } from './record-files/record-files-apply.service.ts'
 import { ExternalGate, WriterConnection } from './ownership.service.ts'
 import type { WorkerInput } from './supervisor.ts'
@@ -44,11 +44,12 @@ process.on(
       try {
         const authority = await loadRun(db.pool, input.runId)
         await writer.acquire(authority.plan.deploymentId)
-        const deps: ApplyDependencies = {
+        const { mediaBlobRoot } = input
+        const openMediaStore = mediaBlobRoot
+          ? async () => BlobStore.initialize(mediaBlobRoot, await readMediaStoreIdentity(db.pool))
+          : undefined
+        const deps = {
           pool: db.pool,
-          mediaStore: input.mediaBlobRoot
-            ? await BlobStore.initialize(input.mediaBlobRoot, await readMediaStoreIdentity(db.pool))
-            : undefined,
           writer,
           gate: new ExternalGate(input.gateRoot),
           claimToken: input.claimToken,
@@ -56,8 +57,12 @@ process.on(
           stopped: () => stopping,
         }
         const result = input.recordFiles
-          ? await sendRecordFiles(deps, input.runId, input.recordFiles)
-          : await executeRun(deps, input.runId, input.recoveryIds)
+          ? await sendRecordFiles({ ...deps, openMediaStore }, input.runId, input.recordFiles)
+          : await executeRun(
+              { ...deps, mediaStore: await openMediaStore?.() },
+              input.runId,
+              input.recoveryIds,
+            )
         if (process.connected) {
           await new Promise<void>((resolve, reject) =>
             process.send!({ kind: 'result', result }, (error) =>

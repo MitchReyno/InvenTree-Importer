@@ -55,8 +55,10 @@ import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
 import { ApprovalCheck } from '#/components/review/ApprovalCheck'
 import { CommandButton } from './CommandButton'
 import { PlannedOrder } from './PlannedOrder'
+import { PlannedArchive } from './PlannedArchive'
 import { PlannedProvenanceFiles } from './PlannedProvenanceFiles'
 import { PreparationTreeView } from './PreparationTreeView'
+import { keptChoices, shownChoices, type OrderChoices } from '#/changes/order-choices'
 import { lotCrops } from '#/processing/proposed-lots'
 import { tileFit } from '#/media/photo-frame'
 import { useCommandWait, useServerScope } from '#/context'
@@ -71,10 +73,10 @@ interface Props {
   listRead?: ListRead
   choose: (preview: ManualPreviewDto) => void
   /**
-   * Prepares exactly these lots; the new preparation is then shown. Left out, the server says
-   * whether the round finishes the batch's order.
+   * Prepares exactly these lots, with these ticks for the batch's order; the new preparation is
+   * then shown.
    */
-  prepareLots: (lotIds: string[], finishesOrder?: boolean) => void
+  prepareLots: (lotIds: string[], choices: OrderChoices) => void
   approve: () => void
   readTree?: (preparationId: string) => Promise<PreparationTreeDto>
   /** Where approvals write; undefined until the connection read has said. */
@@ -105,10 +107,8 @@ export function ReadyToAdd({
   const [grouping, setGrouping] = useState<'category' | 'location'>('category')
   // The operator's ticks; null follows the shown preparation, or `offered` before one.
   const [chosen, setChosen] = useState<string[] | null>(null)
-  // What the operator last said of the order, so another choice of lots doesn't tick it again; null
-  // follows the shown preparation.
-  const [orderKept, setOrderKept] = useState<boolean | null>(null)
-  const keepsOrderOpen = orderKept ?? leftOpen(preview)
+  // What the operator last said of the order, so another choice of lots doesn't tick it again.
+  const [said, setSaid] = useState<OrderChoices>({})
   const [chosenFor, setChosenFor] = useState(preview?.id)
   if (chosenFor !== preview?.id) {
     setChosenFor(preview?.id)
@@ -180,12 +180,14 @@ export function ReadyToAdd({
   }
 
   function prepare(lotIds: string[]) {
-    if (keepsOrderOpen) {
-      setOrderKept(true)
-      prepareLots(lotIds, false)
-    } else {
-      prepareLots(lotIds)
-    }
+    const kept = keptChoices(preview, said)
+    setSaid({ ...said, ...kept })
+    prepareLots(lotIds, kept)
+  }
+
+  function tickOrder(choice: OrderChoices) {
+    setSaid({ ...said, ...choice })
+    prepareLots(preview!.selected_lot_ids, { ...shownChoices(preview), ...choice })
   }
 
   function toggle(id: string) {
@@ -203,6 +205,8 @@ export function ReadyToAdd({
   // While the workspace waits, a read may still settle these, so the wait is the reason given.
   const settled = waiting !== undefined || (current && shown && destinationKnown)
   const approvable = !busy && matches && settled && !batch.archived
+  // The order's ticks prepare exactly what is shown again.
+  const orderHeld = busy || waiting !== undefined || !current || !matches
   // The lots the operator ticked, which approval waits to match the shown preparation.
   const lots = preview ? ticked.length : 0
 
@@ -317,7 +321,7 @@ export function ReadyToAdd({
             onChange={(id) => {
               const value = workspace.preparations.find((item) => item.id === id)
               if (value) {
-                setOrderKept(null)
+                setSaid({})
                 choose(value)
               }
             }}
@@ -427,11 +431,15 @@ export function ReadyToAdd({
               <PlannedOrder
                 plan={preview.order_plan}
                 lotLabel={lotLabel}
-                disabled={busy || waiting !== undefined || !current || !matches}
-                onFinishes={(finishes) => {
-                  setOrderKept(!finishes)
-                  prepareLots(preview.selected_lot_ids, finishes)
-                }}
+                disabled={orderHeld}
+                onFinishes={(finishes) => tickOrder({ finishes_order: finishes })}
+              />
+            )}
+            {preview.evidence_archive && (
+              <PlannedArchive
+                archive={preview.evidence_archive}
+                disabled={orderHeld}
+                onAttaches={(attaches) => tickOrder({ attaches_archive: attaches })}
               />
             )}
             <PlannedProvenanceFiles counts={preview.record_file_counts} />
@@ -471,12 +479,6 @@ export function ReadyToAdd({
       />
     </Layout>
   )
-}
-
-/** Whether the operator left the order open though no lot is left to add to it. */
-function leftOpen(preview: ManualPreviewDto | null) {
-  const finishes = preview?.order_plan?.finishes
-  return Boolean(finishes?.offered && !finishes.chosen && !preview!.remaining_lot_ids.length)
 }
 
 /** Left-out lots under each reason, in the order the reasons first appear. */

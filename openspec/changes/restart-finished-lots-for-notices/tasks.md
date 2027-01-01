@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `restart-finished-lots-for-notices`.
-- Related changes: [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/) edits `finishedIn` in the same file; whichever merges second takes `main` in.
+- Related changes: [`show-outputs-that-still-count`](../show-outputs-that-still-count/) merges first, as a restarted lot relies on it to keep showing its outputs.
 - Artifacts: [proposal](proposal.md), [design](design.md) and the delta specs under `specs/`.
 - Reuse decision: the claim sweep, the failed group's requeue, `wakingInboxItem` and Start fresh.
 
@@ -60,6 +60,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [x] 1.8 Leave a finished lot Done on its attempt while its input can't be sealed, look at it again only when something may have changed, and check in the sequence that no step hides a lot or loses a notice.
 
 - [x] 1.9 Decide whether an output is in force by the rule Processing shows it with.
+
+- [x] 1.10 Ask only about the newest output, and check in the sequence that Processing keeps showing the outputs that count through the restart.
 
 ## 2. Sync specs and archive
 

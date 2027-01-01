@@ -1,10 +1,16 @@
 import { sha256 } from '#/digest.ts'
-import { evidenceNotes } from '#/capture/context-input.ts'
+import { automationRequested, evidenceNotes } from '#/capture/context-input.ts'
 import { syntheticLeadTurn } from './synthetic-lead/synthetic-lead.ts'
 import { decodeMediaInputs } from '#/media/input-manifest.ts'
 import type { SessionDriverContext } from './session-runner.service.ts'
 import type { SessionTurn } from './session-adapters.ts'
-import type { MatchLotDto, ProcessingInputV7Dto } from '@invimport/contracts'
+import {
+  tagKey,
+  type MatchLotDto,
+  type OutputPatchDto,
+  type ProcessingInputV7Dto,
+  type TagLookupDto,
+} from '@invimport/contracts'
 import { pinsOf } from '#/processing/match/identity.service.ts'
 import { stageModeOf } from '#/processing/match/modes.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
@@ -28,6 +34,8 @@ export interface SyntheticResult {
   brief?: { revision: string; entries: unknown[]; next_page_token: string | null }
   /** fetch_evidence: the exact source to cite once the image was delivered. */
   source?: Record<string, unknown>
+  /** read_tags: the tags InvenTree has. */
+  tags?: TagLookupDto
   /** A refused call's code. */
   error?: string
   /** preview_images: each crop as it would be derived, or why it was refused. */
@@ -173,6 +181,11 @@ async function syntheticBriefRead(
   }
 }
 
+/** The part of a Research output the scripted session redoes when it keeps one. */
+const KEPT_RESEARCH_PATCH: OutputPatchDto = [
+  { op: 'set', path: ['summary'], value: 'Synthetic research, kept for the new identity.' },
+]
+
 type Call = (name: string, args: Record<string, unknown>) => Promise<SyntheticResult>
 type LotInput = Extract<ProcessingInputV7Dto, { subject_id: string }>
 
@@ -208,6 +221,27 @@ function scriptedIdentity(text: string) {
   return { mpn, maker, alias }
 }
 
+const SYNTHETIC_TAG = 'Synthetic'
+
+/** One suggested tag when Auto tags is on, in InvenTree's spelling when it has it. */
+async function suggestedTags(
+  manifest: SessionDriverContext['manifest'],
+  source: object,
+  call: Call,
+) {
+  if (!automationRequested(manifest)) {
+    return {}
+  }
+  const read = await call('read_tags', { search: SYNTHETIC_TAG })
+  if (!read.ok) {
+    return {}
+  }
+  const known = read.tags?.state === 'searched' ? read.tags.names : []
+  const key = tagKey(SYNTHETIC_TAG)
+  const name = known.find((own) => tagKey(own) === key) ?? SYNTHETIC_TAG
+  return { tags: [{ name, sources: [source], confidence: 'medium' }] }
+}
+
 /** The mode of the newest `match` item among the items read, which the session acknowledges. */
 function deliveredMode(items: NonNullable<SyntheticResult['items']>) {
   for (const item of [...items].reverse()) {
@@ -220,7 +254,13 @@ function deliveredMode(items: NonNullable<SyntheticResult['items']>) {
   return undefined
 }
 
-type InboxChange = { kind?: string; lot_id?: string; question_id?: string }
+type InboxChange = {
+  kind?: string
+  lot_id?: string
+  question_id?: string
+  proposal_id?: string
+  proposal_kind?: string
+}
 
 function changesOf(items: NonNullable<SyntheticResult['items']>) {
   return items.flatMap((item) => (item.payload?.changes ?? []) as InboxChange[])
@@ -242,6 +282,34 @@ function withoutWork(items: NonNullable<SyntheticResult['items']>) {
   )
 }
 
+/**
+ * Keeps the output the newest decision item lists, with the patch given: whether it did. One that
+ * relied on something else that changed is published anew instead, as any other output is.
+ */
+async function keptListed(
+  items: NonNullable<SyntheticResult['items']>,
+  kind: 'research/1' | 'images/1',
+  call: Call,
+  patch?: OutputPatchDto,
+) {
+  const listed = items
+    .map((item) => changesOf([item]))
+    .filter((changes) => changes.some((change) => change.kind === 'identity'))
+    .at(-1)
+    ?.find((change) => change.kind === 'proposal' && change.proposal_kind === kind)
+  if (!listed) {
+    return false
+  }
+  const kept = await call('keep_output', {
+    proposal_id: listed.proposal_id,
+    ...(patch ? { patch } : {}),
+  })
+  if (!kept.ok && kept.error !== 'stale') {
+    throw new SyntheticRefusal('synthetic_keep_refused', kept.error)
+  }
+  return kept.ok
+}
+
 /** Closes the first of the session's own questions a decision item lists, as made redundant. */
 async function closeListedQuestion(items: NonNullable<SyntheticResult['items']>, call: Call) {
   const listed = changesOf(items).find((change) => change.kind === 'open_question')
@@ -254,7 +322,8 @@ async function closeListedQuestion(items: NonNullable<SyntheticResult['items']>,
  * A Research session's typed output, in the mode it works in: in identify mode an identity
  * amendment, resolved from what the delivered note scripts or else unresolved; otherwise
  * `research/1` from the delivered note, with only notes in gaps mode since the note names no
- * datasheet or parameter. Images publishes its recipes with its own tool, so it publishes nothing
+ * datasheet or parameter. An earlier `research/1` a decision item lists is patched and kept
+ * instead. Images publishes its recipes with its own tool, so it publishes nothing
  * here.
  */
 async function publishStageOutput(
@@ -341,6 +410,10 @@ async function publishStageOutput(
     }
     return
   }
+  // Gaps mode takes fewer fields than an earlier output may have.
+  if (mode === 'full' && (await keptListed(items, 'research/1', call, KEPT_RESEARCH_PATCH))) {
+    return
+  }
   const values =
     mode === 'full'
       ? {
@@ -358,8 +431,9 @@ async function publishStageOutput(
           },
         }
       : {}
+  const tags = mode === 'full' ? await suggestedTags(manifest, source, call) : {}
 
-  const publish = (ref: string | undefined) =>
+  const publish = (ref: string | undefined, suggested: object) =>
     call('propose', {
       proposal: {
         schema_version: 'research/1',
@@ -373,14 +447,27 @@ async function publishStageOutput(
           : relies_on,
         summary: 'Synthetic research from the delivered note.',
         ...values,
+        ...suggested,
         notes: [{ record: 'part', text: 'Synthetic research from the delivered note.' }],
       },
     })
 
-  let published = await publish(brief?.quantityRef)
-  // The quantity may have changed since the brief was read: read it again, once.
-  if (brief?.quantityRef && published.error === 'stale') {
-    published = await publish((await syntheticBriefRead(manifest, call))?.quantityRef)
+  let ref = brief?.quantityRef
+  let suggested: object = tags
+  let published = await publish(ref, suggested)
+  // Since both were read, the quantity may have changed and Auto tags been turned off, in either
+  // order. Each is put right once: the quantity read again, or the tags left out.
+  const retries = new Set([
+    ...(ref ? ['stale'] : []),
+    ...('tags' in tags ? ['validation_failed'] : []),
+  ])
+  while (published.error && retries.delete(published.error)) {
+    if (published.error === 'stale') {
+      ref = (await syntheticBriefRead(manifest, call))?.quantityRef
+    } else {
+      suggested = {}
+    }
+    published = await publish(ref, suggested)
   }
   // A refused output fails the turn rather than ending it as if Research had published.
   if (!published.ok) {
@@ -389,7 +476,7 @@ async function publishStageOutput(
 }
 
 /**
- * An Images session's output: the lot's first photo fetched, its first page previewed as a
+ * An Images session's output: one a decision item lists, kept whole; otherwise the lot's first photo fetched, its first page previewed as a
  * whole-page stock image with no adjustments, and proposed through `propose_images`. A lot with no
  * delivered photo, or a worker without image tools, publishes nothing; a refused preview fails the turn.
  */
@@ -413,6 +500,10 @@ async function publishImages(
   })
   const page = fetched.pages?.[0]
   if (!fetched.ok || !fetched.delivered || !fetched.source || !page) {
+    return
+  }
+  // A kept output's citations must have been delivered to this session, as a new one's must.
+  if (await keptListed(items, 'images/1', call)) {
     return
   }
   const recipe = {

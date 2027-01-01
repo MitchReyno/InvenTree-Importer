@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 /**
  * A loopback stand-in for InvenTree 1.5.0's OpenID Connect provider, which is django-oauth-toolkit
  * (DOT) 3.4.0 on oauthlib 3.3.1. Each behaviour below names where the real one has it; those marked
- * "checked" are also proved by `pnpm inventree:dev check-sign-in`. It can't prove InvenTree itself.
+ * "checked" are also proved by `pnpm dev:inventree check-sign-in`. It can't prove InvenTree itself.
  */
 export const TEST_CLIENT = { id: 'bench-intake-test', secret: 'test-client-secret-0123456789' }
 /** InvenTree's `OAUTH2_PROVIDER` leaves DOT's default, 36000 seconds (checked). */

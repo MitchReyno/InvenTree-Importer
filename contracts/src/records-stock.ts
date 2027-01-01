@@ -22,9 +22,11 @@ import {
   type LotStockSelections,
   type StockPackagingDto,
 } from './capture-stock.ts'
+import { namesTheItem } from './examine-identity.ts'
 import type { ExamineFactsV1Dto, ExamineIdentityV2Dto, ResearchV1Dto } from './processing.ts'
 import type { RecordFieldDto, RecordOriginDto, RecordProposedValueDto } from './records.ts'
 import {
+  joinedEvidence,
   recordSources,
   referencedEntries,
   said,
@@ -66,23 +68,19 @@ const OPERATOR: RecordOriginDto = { kind: 'operator' }
 const clip = (text: string, limit = 256) =>
   [...text].length > limit ? `${[...text].slice(0, limit - 1).join('')}…` : text
 
-/** The first current output of a schema about the subjects, in the order given. */
-function currentOutput<T>(
-  input: StockRecordInput,
-  subjects: readonly string[],
-  schema: string,
-): Output<T> | undefined {
-  for (const subject of subjects) {
-    const found = (input.proposals.get(subject) ?? []).find(
-      (entry) =>
-        entry.current &&
-        (entry.proposal.value as { schema_version?: string }).schema_version === schema,
+/** The outputs of a schema about the subjects, newest first for each: the current, and the rest. */
+function retainedOutputs<T>(input: StockRecordInput, subjects: readonly string[], schema: string) {
+  const outputs = subjects
+    .flatMap((subject) => input.proposals.get(subject) ?? [])
+    .filter(
+      ({ proposal }) => (proposal.value as { schema_version?: string }).schema_version === schema,
     )
-    if (found) {
-      return { id: found.proposal.id, value: found.proposal.value as T }
-    }
+    .map(({ proposal, current }) => ({ id: proposal.id, value: proposal.value as T, current }))
+  return {
+    newest: outputs.at(0),
+    current: outputs.filter(({ current }) => current),
+    stale: outputs.filter(({ current }) => !current),
   }
-  return undefined
 }
 
 /** The lot's own context tags, else the batch's; context only proposes stock tags. */
@@ -427,8 +425,6 @@ function examineTags(
   return tags
 }
 
-const LEVELS = ['low', 'medium', 'high'] as const
-
 /**
  * The tags field's origin when the lot sets them and Examine read each: every tag's sources
  * and conflicts together at the lowest of their levels; one tag keeps its own. It names the first tag's
@@ -440,37 +436,25 @@ function tagsOrigin(
   read: readonly ReadTag[],
 ): RecordOriginDto {
   const keys = new Set(tags.map(tagKey))
-  const used = read.filter((item) => normalisedKey(item.tag).some((key) => keys.has(key)))
+  const seen = new Set<string>()
+  // A tag two outputs gave is the first one's.
+  const used = read.filter((item) =>
+    normalisedKey(item.tag).some((key) => {
+      const first = keys.has(key) && !seen.has(key)
+      seen.add(key)
+      return first
+    }),
+  )
   const readKeys = new Set(used.flatMap((item) => normalisedKey(item.tag)))
   if (!own || !used.length || ![...keys].every((key) => readKeys.has(key))) {
     return OPERATOR
   }
-  return { kind: 'step', step: 'examine', proposal_id: used[0].proposalId, ...joined(tags, used) }
-}
-
-/** Several read values' sources and conflicts together, at the lowest level; no one reason fits. */
-function joined(tags: readonly string[], used: readonly ReadTag[]) {
-  // One tag keeps its own summary, conflicts included.
-  if (used.length === 1) {
-    return used[0].evidence
+  return {
+    kind: 'step',
+    step: 'examine',
+    proposal_id: used[0].proposalId,
+    ...joinedEvidence(tags, used),
   }
-  const levels = used.map((item) => item.evidence.confidence)
-  const confidence = levels.every((level) => level !== undefined)
-    ? LEVELS.find((level) => levels.includes(level))
-    : undefined
-  const sources = recordSources({
-    value: tags.join(', '),
-    compare: 'exact',
-    entries: used.flatMap((item) => item.evidence.sources?.entries ?? []),
-  })
-  // Each tag's other values stay listed, as the tag's own summary listed them.
-  const others = used.flatMap((item) => item.evidence.sources?.others ?? []).slice(0, 8)
-  return said(confidence, {
-    ...sources,
-    conflict: others.length > 0,
-    conflicting: others.length ? Math.min(9, others.length + 1) : 0,
-    others,
-  })
 }
 
 /** A tag's comparison key once stored, or none when it can't be stored as read. */
@@ -686,25 +670,26 @@ function confirmAllOf(candidates: readonly Candidate[], own: LotStockSelections)
 
 /**
  * The lot's effective stock details as record fields. A value is Examine's while it still
- * matches Examine's current proposal for it, as a Part field is its step's; otherwise it is the
- * operator's, including a value inherited from a batch default.
+ * matches what Examine gave for it, now or in an output gone stale, as a Part field is its step's;
+ * otherwise it is the operator's, including a value inherited from a batch default.
  */
 function stockFields(
   input: StockRecordInput,
-  candidates: readonly Candidate[],
-  read: readonly ReadTag[],
+  credited: { values: readonly Candidate[]; tags: readonly ReadTag[] },
 ): RecordFieldDto[] {
   const effective = effectiveLotStock(input.capture.stock, input.lot.id)
   const own = lotStockSelections(input.capture.stock, input.lot.id)
 
-  // The record behind Examine's candidate for a field, with that value's level and sources.
-  const examined = (field: StockField) =>
-    candidates.find((candidate) => candidate.field === field && candidate.steps[0] === 'examine')
-
   // Only the lot's own value can be Examine's; one inherited from a default is the operator's.
-  const fromExamine = (matches: boolean, field?: StockField): RecordOriginDto => {
-    const candidate = field ? examined(field) : undefined
-    return matches && candidate?.proposalId
+  const fromExamine = (
+    field: 'batch' | 'packaging' | 'condition',
+    gave: (candidate: Candidate) => boolean,
+  ): RecordOriginDto => {
+    const candidate =
+      own[field].mode === 'set'
+        ? credited.values.find((item) => item.field === field && gave(item))
+        : undefined
+    return candidate?.proposalId
       ? {
           kind: 'step',
           step: 'examine',
@@ -713,19 +698,6 @@ function stockFields(
         }
       : OPERATOR
   }
-
-  const proposed = (field: StockField) =>
-    candidates.find((candidate) => candidate.field === field && candidate.steps[0] === 'examine')
-      ?.value
-
-  // By key: the value shows a label, which unmapped text Examine wrote might also read as.
-  const conditionRead = candidates.find(
-    (candidate) => candidate.field === 'condition' && candidate.steps[0] === 'examine',
-  )?.confirm
-  const examinedCondition =
-    conditionRead && 'condition' in conditionRead && conditionRead.condition?.mode === 'set'
-      ? conditionRead.condition.value
-      : undefined
 
   const fields: RecordFieldDto[] = []
 
@@ -740,15 +712,15 @@ function stockFields(
   }
 
   if (effective.batch !== null) {
-    const fromBatch = own.batch.mode === 'set' && proposed('batch') === effective.batch
-    push('batch', effective.batch, fromExamine(fromBatch, 'batch'))
+    const origin = fromExamine('batch', ({ value }) => value === effective.batch)
+    push('batch', effective.batch, origin)
   }
   unknown('batch', 'batch')
   if (effective.tags.length) {
     push(
       'tags',
       effective.tags.join(', '),
-      tagsOrigin(own.tags.mode === 'set', effective.tags, read),
+      tagsOrigin(own.tags.mode === 'set', effective.tags, credited.tags),
     )
   }
   unknown('tags', 'tags')
@@ -757,18 +729,26 @@ function stockFields(
     push(
       'packaging',
       text,
-      fromExamine(own.packaging.mode === 'set' && proposed('packaging') === text, 'packaging'),
+      fromExamine('packaging', ({ value }) => value === text),
     )
   }
   unknown('packaging', 'packaging')
   if (effective.condition) {
     const status = STOCK_CONDITION_STATUS[effective.condition]
-    const origin = fromExamine(examinedCondition === effective.condition, 'condition')
+    // By key: the value shows a label, which unmapped text Examine wrote might also read as.
+    const origin = fromExamine(
+      'condition',
+      ({ confirm }) =>
+        'condition' in confirm &&
+        confirm.condition?.mode === 'set' &&
+        confirm.condition.value === effective.condition,
+    )
     push('condition', STOCK_CONDITION_LABELS[effective.condition], origin)
     push('status', `${status.label} (${status.code})`, origin)
   }
   unknown('condition', 'condition')
   if (effective.notes) {
+    // TODO(#1713): accepted notes, and the approximate mark below, lose the step that gave them.
     push('notes', effective.notes, OPERATOR)
   }
   unknown('notes', 'notes')
@@ -791,16 +771,30 @@ function stockFields(
 export function stockRecordView(input: StockRecordInput): StockRecordView {
   const lotId = input.lot.id
   const subjects = input.lot.part_subject_id ? [lotId, input.lot.part_subject_id] : [lotId]
-  const identity = currentOutput<ExamineIdentityV2Dto>(input, [lotId], 'examine-identity/2')
-  const facts = currentOutput<ExamineFactsV1Dto>(input, [lotId], 'examine-facts/1')
-  const research = currentOutput<ResearchV1Dto>(input, subjects, 'research/1')
+  const identities = retainedOutputs<ExamineIdentityV2Dto>(input, [lotId], 'examine-identity/2')
+  const allFacts = retainedOutputs<ExamineFactsV1Dto>(input, [lotId], 'examine-facts/1')
+  const facts = allFacts.current.at(0)
+  const research = retainedOutputs<ResearchV1Dto>(input, subjects, 'research/1').current.at(0)
 
   const examined = facts ? examineCandidates(input, facts) : []
+  // A later output of markings alone leaves the identity before it standing.
+  const identity = identities.current.find(({ value }) => namesTheItem(value))
   const read = examineTags(input, facts, identity)
+  // An accepted value keeps its credit once the output it came from is stale.
+  const credited = {
+    values: [...examined, ...allFacts.stale.flatMap((stale) => examineCandidates(input, stale))],
+    tags: [
+      ...read,
+      ...allFacts.stale.flatMap((stale) => examineTags(input, stale, undefined)),
+      ...identities.stale.flatMap((stale) => examineTags(input, undefined, stale)),
+    ],
+  }
 
   const ofField = (field: StockField) => examined.filter((candidate) => candidate.field === field)
 
-  const notes = notesCandidate(input, identity, research)
+  // Every identity output gives markings, so a stale newest leaves none.
+  const marked = identities.newest?.current ? identities.newest : undefined
+  const notes = notesCandidate(input, marked, research)
   const approximate = approximateCandidate(input, facts)
   const candidates = [
     ...ofField('batch'),
@@ -817,7 +811,7 @@ export function stockRecordView(input: StockRecordInput): StockRecordView {
     own,
   )
   return {
-    fields: stockFields(input, candidates, read),
+    fields: stockFields(input, credited),
     values: shown.map((candidate) => proposedValue(candidate, lotId, own)),
     ...(confirmAll ? { confirmAll } : {}),
   }

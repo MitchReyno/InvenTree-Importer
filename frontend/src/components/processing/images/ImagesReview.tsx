@@ -60,7 +60,7 @@ export function ImagesReview({
 
   async function acceptReceipt(next: MediaSnapshotDto) {
     const cached = queryClient.getQueryData<MediaSnapshotDto>(mediaKey)
-    // A replayed receipt can be older than a read that has landed since; it never replaces one.
+    // An answer can be older than a read that has landed since; it never replaces one.
     if (!cached || BigInt(next.revision) >= BigInt(cached.revision)) {
       queryClient.setQueryData(mediaKey, next)
     }

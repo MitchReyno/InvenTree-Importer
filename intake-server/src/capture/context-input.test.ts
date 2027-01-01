@@ -4,6 +4,7 @@ import { assert, describe, test } from 'vitest'
 import {
   AUTOMATION_NOTE_TEXT,
   automationIntentNotes,
+  automationRequested,
   automationNoteId,
   captureContextNotes,
   captureContextRecords,
@@ -107,6 +108,9 @@ describe('context-input', () => {
     const [note, ...others] = automationIntentNotes(intent(true))
     assert.deepEqual(others, [])
     assert.isTrue(isAutomationIntentNote(note!, BATCH))
+    assert.isTrue(automationRequested({ batch_id: BATCH, notes: [note!] }))
+    assert.isFalse(automationRequested({ batch_id: OTHER_BATCH, notes: [note!] }))
+    assert.isFalse(automationRequested({ batch_id: BATCH, notes: [] }))
     assert.deepEqual([note!.subject_id, note!.actor_id, note!.created_at], [null, 'actor', AT])
   })
 })

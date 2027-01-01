@@ -114,6 +114,27 @@ describe('identity', () => {
     assert.deepEqual(searched.notImportable, [])
   })
 
+  test('an identity whose output isn’t read has no level, and is never accepted', () => {
+    const pair = { kind: 'mpn', mpn: 'LM317T', manufacturer: 'National Semiconductor' }
+    for (const stage of ['examine', 'research'] as const) {
+      const all = fields({
+        processing: processing([]),
+        match: match({
+          merged: merged('LM317T', 'National Semiconductor', stage, 620),
+          keys: [pair],
+        }),
+      })
+      for (const key of ['mpn', 'manufacturer']) {
+        const field = byKey(all, key)
+        assert.isUndefined(field.confidence)
+        for (const settings of [PROVISIONAL, HOLDING]) {
+          const { used, reasons } = valueOutcome(field, settings)
+          assert.deepEqual([used, reasons], ['provisional', ['no_sources']], `${stage} ${key}`)
+        }
+      }
+    }
+  })
+
   test('a searched pair whose manufacturer names no catalogue company is not importable', () => {
     const jobs = processing([examineJob(proposal(600, twoCandidates))])
     const pair = (manufacturer: string) =>
@@ -200,6 +221,20 @@ describe('identity', () => {
     // The MPN candidate is selected, and the maker is the manufacturer: neither is repeated.
     assert.strictEqual(byKey(all, 'mpn').value, 'LM317T')
     assert.strictEqual(byKey(all, 'manufacturer').value, 'National Semiconductor')
+  })
+
+  test('a tag Research suggests is shown with its level, for the Part’s record to add', () => {
+    const tagged = research({
+      tags: [{ name: 'Voltage regulator', confidence: 'low', sources: [datasheet] }],
+    })
+    const all = fields({ processing: processing([researchJob(proposal(700, tagged))]) })
+    const [shown, ...rest] = all.filter((field) => field.field === 'other')
+    assert.isEmpty(rest)
+    assert.deepInclude(shown, {
+      text: 'Voltage regulator',
+      confidence: 'low',
+      shownOnly: 'agent_tag',
+    })
   })
 
   test('an amendment’s levels stay placed once Research’s catalogue choice gives the pick', () => {
@@ -1259,7 +1294,8 @@ test('lotFields places every value with a level that a registered output schema 
       match: match({ merged: merged('LM337T', 'National Semiconductor', 'research', 620) }),
     }),
   )
-  const missing = [...expected].filter((path) => !placed.has(path))
+  // A suggested tag has no field of a lot: its Part's record adds it, so the sweep shows it.
+  const missing = [...expected].filter((path) => !placed.has(path) && path !== 'research/1:tags[]')
   assert.deepEqual(missing, [], 'level-bearing values lotFields does not place')
   assert.isAbove(expected.size, 20, 'the walk found the output schemas’ values')
 })

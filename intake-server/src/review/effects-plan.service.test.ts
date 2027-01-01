@@ -14,7 +14,7 @@ import type { EffectsDeployment } from '#/execution/effects/effects-source.servi
 import type { MediaInputVersion } from '#/media/inputs.service.ts'
 import { reviewVectorSnapshot, VECTOR_LOT_A } from '#test/support/review-vectors.ts'
 import { knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
-import { namingBasis } from './record-basis.service.ts'
+import { namingFiles } from './record-basis.service.ts'
 import { materialize, type ManualMaterial } from './model.ts'
 
 describe('effects plan', () => {
@@ -143,7 +143,7 @@ describe('effects plan', () => {
   /** The plan for one lot, read back as the executor reads it. */
   async function decodedPlan(version: 1 | 2 | 4 | 5, value: ManualMaterial) {
     const plan = await planned(version, value)
-    const bytes = Buffer.from(canonical(namingBasis(plan, 'b'.repeat(64))))
+    const bytes = Buffer.from(canonical(namingFiles(plan, { basisDigest: 'b'.repeat(64) })))
     return decodeEffectsPlan(bytes, sha256(bytes))
   }
 

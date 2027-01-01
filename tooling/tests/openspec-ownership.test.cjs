@@ -85,7 +85,7 @@ test('new claims use exact provenance and cannot self-declare a historical impor
   )
 })
 test('reject stale merges and old stores', () => {
-  assert.throws(() => checkTarget({}, 'base', 'head', 'merge', 'old head'))
+  assert.throws(() => checkTarget({}, { base: 'base', head: 'head', parents: 'old head' }))
   for (const file of [
     'docs/PLANNED_FUNCTIONALITY.md',
     'openspec/register-retired.txt',
@@ -124,14 +124,21 @@ test('first-parent history rejects damaged ownership until restoration and suppo
     return git('rev-parse', 'HEAD')
   }
   const script = require.resolve('../openspec/verify.cjs')
+  const workflow = fs.readFileSync(join(__dirname, '../../.github/workflows/verify-bi.yml'), 'utf8')
+  const olderWorkflow = workflow + '# older\n'
+  // The fixture's own list, so that a version listed ahead of its change does not matter here.
+  const versions = [olderWorkflow, workflow].map((text) =>
+    run('git', ['hash-object', '--stdin'], {}, text),
+  )
   const compareTree = (base, head, mode = 'ok') =>
     run(process.execPath, [
       '-e',
-      `const get=(${pushEvidence})('${require('../openspec/allocation.cjs').repo}',process.argv[4]);console.log(require(process.argv[1]).verifyHistory(process.argv[2],process.argv[3],get))`,
+      `const get=(${pushEvidence})('${require('../openspec/allocation.cjs').repo}',process.argv[4]);const verifier=require(process.argv[1]);verifier.invocations.splice(0,Infinity,...process.argv.slice(5));console.log(verifier.verifyHistory(process.argv[2],process.argv[3],get))`,
       script,
       base,
       head,
       mode,
+      ...versions,
     ])
   git('init', '-qb', 'main')
   const sequence = 'tooling/openspec/sequence.json'
@@ -146,6 +153,7 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   ]) {
     write(file, '{}')
   }
+  write('.github/workflows/verify-bi.yml', workflow)
   const owner = 'openspec/changes/bi-011-owner/.openspec.yaml'
   const source = 'schema: bench-intake\nx-planning:\n  id: BI-011\n  previousName: owner\n'
   write(owner, source)
@@ -196,6 +204,35 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   write('tooling/openspec/planning.cjs', 'changed')
   const drift = commit()
   assert.throws(() => compareTree(restored, drift), /protected file/)
+  // The verifier may change through review, but not disappear.
+  git('switch', '-q', '--detach', restored)
+  write('tooling/openspec/verify.cjs', 'improved')
+  const improved = commit()
+  assert.equal(compareTree(restored, improved), 'Verified ownership')
+  write('unrelated', 'later')
+  const later = commit()
+  assert.equal(compareTree(improved, later), 'Verified ownership')
+  // A push runs its own workflow, so no other version may land, even one that looks harmless.
+  write('.github/workflows/verify-bi.yml', workflow + '# changed\n')
+  const unlisted = commit()
+  assert.throws(() => compareTree(later, unlisted), /Unlisted version/)
+  write('unrelated', 'after')
+  const inherited = commit()
+  assert.throws(() => compareTree(unlisted, inherited), /Unlisted version/)
+  // An older main holds the older version. A merge built on it may keep that, but not bring it back.
+  git('switch', '-q', '--detach', later)
+  write('.github/workflows/verify-bi.yml', olderWorkflow)
+  const older = commit()
+  assert.throws(() => compareTree(later, older), /Unlisted version/)
+  write('unrelated', 'on older')
+  const onOlder = commit()
+  assert.equal(compareTree(older, onOlder), 'Verified ownership')
+  write('.github/workflows/verify-bi.yml', workflow)
+  assert.equal(compareTree(onOlder, commit()), 'Verified ownership')
+  git('switch', '-q', '--detach', later)
+  git('rm', '-q', 'tooling/openspec/verify.cjs')
+  const unverified = commit()
+  assert.throws(() => compareTree(later, unverified), /Restore tooling\/openspec\/verify/)
   git('switch', '-q', '--detach', restored)
   const claim = 'openspec/changes/bi-077-next/.openspec.yaml'
   write(
@@ -218,7 +255,9 @@ test('first-parent history rejects damaged ownership until restoration and suppo
       if(path!=='actions/runs/1234'||!Number(process.argv[5]))throw Error('Missing evidence')
       return {workflow_id:123,repository:{full_name:repo},head_repository:{full_name:repo},id:1234,path:workflow,event:'workflow_dispatch',head_branch:'main',display_title:'BI ${incoming.allocation.request} next',status:'completed',conclusion:'success',head_sha:'b'.repeat(40),run_number:Number(process.argv[5])}
     }
-    console.log(require(process.argv[2]).verifyHistory(process.argv[3],process.argv[4],get))
+    const verifier=require(process.argv[2])
+    verifier.invocations.splice(0,Infinity,...process.argv.slice(7))
+    console.log(verifier.verifyHistory(process.argv[3],process.argv[4],get))
   `,
       require.resolve('../openspec/allocation.cjs'),
       script,
@@ -226,6 +265,7 @@ test('first-parent history rejects damaged ownership until restoration and suppo
       head,
       String(number),
       mode,
+      ...versions,
     ])
   assert.throws(() => replay(introduction, introduction, 4), /Unverified new identity/)
   assert.throws(() => replay(introduction, introduction, 0), /Missing evidence/)
@@ -248,6 +288,22 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   assert.equal(replay(accepted, accepted, 0), 'Verified ownership')
   assert.throws(() => replay(accepted, accepted, 3, accepted), /checkpoint/)
   assert.equal(replay(accepted, accepted, 0, base), 'Verified ownership')
+  // Landed with an unlisted workflow, or the first one, a checkpoint's successful push proves nothing.
+  // The replay starts at the import again and needs the evidence the checkpoint would have replaced.
+  for (const text of [workflow + '# changed\n', olderWorkflow]) {
+    git('switch', '-q', '--detach', introduction)
+    write('.github/workflows/verify-bi.yml', text)
+    const swapped = commit()
+    write(checkpoint, pin(swapped))
+    const unproven = commit()
+    write('.github/workflows/verify-bi.yml', workflow)
+    git('rm', '-q', '--cached', checkpoint)
+    fs.rmSync(join(cwd, checkpoint))
+    const undone = commit()
+    assert.throws(() => replay(unproven, undone, 0), /Missing evidence/)
+    assert.equal(replay(unproven, undone, 3), 'Verified ownership')
+  }
+  git('switch', '-q', '--detach', accepted)
   write(checkpoint, pin(accepted))
   const newer = commit()
   assert.equal(replay(newer, newer, 0), 'Verified ownership')
@@ -286,4 +342,82 @@ test('first-parent history rejects damaged ownership until restoration and suppo
     )
   assert.equal(JSON.parse(push(restored)).base, repaired)
   assert.throws(() => push(reset), /Invalid push/)
+
+  // A pull request branched from `repaired`, while main has moved on to `restored`.
+  const mergeOf = (target, head) =>
+    git(
+      ...['-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit-tree'],
+      ...[head + '^{tree}', '-p', target, '-p', head, '-m', 'merge'],
+    )
+  git('switch', '-q', '--detach', repaired)
+  write('feature', 'work')
+  const feature = commit()
+  git('switch', '-q', '--detach', restored)
+  const pullRequest = (
+    merge,
+    ciHead,
+    prHead = feature,
+    liveMain = restored,
+    laterHead = prHead,
+    main = restored,
+  ) => {
+    git('fetch', '-q', '.', merge, '+' + main + ':refs/remotes/origin/main')
+    return run(
+      process.execPath,
+      [
+        '-e',
+        `const allocation=require(process.argv[1]);const proof=(${pushEvidence})(allocation.repo);let reads=0
+        allocation.api=path=>path==='pulls/9'?{state:'open',base:{ref:'main',sha:'behind',repo:{full_name:allocation.repo}},head:{sha:process.argv[reads++?5:3]}}
+          :path==='git/ref/heads/main'?{object:{sha:process.argv[4]}}:proof(path)
+        require(process.argv[2]).verify('9')`,
+        require.resolve('../openspec/allocation.cjs'),
+        script,
+        prHead,
+        liveMain,
+        laterHead,
+      ],
+      { GITHUB_EVENT_NAME: 'workflow_run', CI_HEAD: ciHead },
+    )
+  }
+  for (const target of [repaired, restored]) {
+    const report = JSON.parse(pullRequest(mergeOf(target, feature), feature))
+    assert.equal(report.base, target)
+    assert.equal(report.head, feature)
+  }
+  assert.throws(() => pullRequest(mergeOf(repaired, feature), feature, restored), /newer commit/)
+  git('rm', '-q', owner)
+  const lost = commit()
+  git('switch', '-q', '--detach', restored)
+  const lostMerge = mergeOf(restored, lost)
+  assert.throws(() => pullRequest(lostMerge, lost, lost), /Error: Restore BI-011/)
+  // Replaced while it was being checked, it is left to the newer commit's run.
+  assert.throws(
+    () => pullRequest(lostMerge, lost, lost, restored, feature),
+    /Superseded|newer commit/,
+  )
+  // A checkpoint needs main to still be at its base when the check ends.
+  write(checkpoint, pin(restored))
+  const pinned = commit()
+  git('switch', '-q', '--detach', restored)
+  const pinnedMerge = mergeOf(restored, pinned)
+  assert.equal(JSON.parse(pullRequest(pinnedMerge, pinned, pinned)).base, restored)
+  assert.throws(() => pullRequest(pinnedMerge, pinned, pinned, feature), /Refresh the checkpoint/)
+  // Putting back what was there before a broken checkpoint landed does not.
+  write(checkpoint, 'broken')
+  const brokenMain = commit()
+  git('rm', '-q', '-f', checkpoint)
+  write('repair', 'repair')
+  const repair = commit()
+  git('switch', '-q', '--detach', brokenMain)
+  const repairMerge = mergeOf(brokenMain, repair)
+  assert.equal(
+    JSON.parse(pullRequest(repairMerge, repair, repair, feature, repair, brokenMain)).base,
+    brokenMain,
+  )
+  git('switch', '-q', '--detach', restored)
+  // Main may have moved since the checkout, as long as it was fetched with the merge.
+  git('switch', '-q', '--detach', repaired)
+  assert.equal(JSON.parse(pullRequest(mergeOf(restored, feature), feature)).base, restored)
+  // A base that main never had proves nothing about main.
+  assert.throws(() => pullRequest(mergeOf(drift, feature), feature), /not on main/)
 })

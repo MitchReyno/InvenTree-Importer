@@ -1,14 +1,18 @@
+import { JOB_OUTPUTS_MAX } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
+import { captureLogs } from '#test/support/logs.ts'
+import { MAX_JOB_RESULTS } from './limits.ts'
 import {
   inboxProcessing,
   processingActivity,
   processingSnapshot,
   processingSummary,
 } from './read.service.ts'
+import { unreadableBatches } from './unreadable-batches.ts'
 
 useSystemClock()
 
@@ -118,6 +122,17 @@ describe('read.service', () => {
       assert.deepEqual(await shown(FIRST), [[SHEET, { state: 'current' }]])
     })
 
+    test('one that breaks its contract makes the batch unreadable, as other damaged data does', async (t) => {
+      captureLogs(t)
+      const setup = await fakeProcessingRead({
+        proposals: [{ id: SHEET, lot: FIRST.lot, fields: ['markings'], damaged: true }],
+      })
+
+      const read = await unreadableBatches().readable(BATCH, 'jobs', () => jobOf(setup, FIRST))
+
+      assert.isUndefined(read)
+    })
+
     test('is stale for its stale row’s reason, a broken basis or an outcome since left', async () => {
       for (const [fact, reason] of [
         ['broken', 'source_superseded'],
@@ -134,6 +149,82 @@ describe('read.service', () => {
         setup.facts.broken = [SHEET]
         assert.deepEqual(await currentness(), { state: 'stale', reason }, 'the row’s own first')
       }
+    })
+  })
+
+  describe('a lot with no attempt', () => {
+    /** The first lot, let go of by its session, waiting or with its wait ended. */
+    const letGo = async (
+      state: string,
+      proposals: { id: string; amends?: boolean; session?: number }[] = [],
+    ) => {
+      const setup = await fakeProcessingRead({
+        proposals: proposals.map((proposal) => ({ ...proposal, lot: FIRST.lot })),
+        questions: [{ id: ASKED, lot: FIRST.lot }],
+      })
+      Object.assign(setup.job(FIRST.job)!, { state, current_attempt_id: null })
+      return setup
+    }
+
+    test('keeps what its earlier session published', async () => {
+      const setup = await letGo('unclaimed', [{ id: SHEET }])
+
+      const { currentness, id } = (await jobOf(setup, FIRST)).proposals[0]!
+
+      assert.deepEqual([id, currentness], [SHEET, { state: 'current' }])
+    })
+
+    test('keeps an amendment only while Match does', async () => {
+      const setup = await letGo('unclaimed', [{ id: SHEET, amends: true }])
+      assert.lengthOf((await jobOf(setup, FIRST)).proposals, 0)
+
+      setup.facts.held = [SHEET]
+      assert.lengthOf((await jobOf(setup, FIRST)).proposals, 1)
+    })
+
+    test('shows the newest of more outputs than a job may show, the rest being replaced', async () => {
+      const ids = Array.from({ length: JOB_OUTPUTS_MAX + 1 }, (_, n) => testId('7', n + 100))
+      const setup = await letGo(
+        'unclaimed',
+        // Each session publishes at most its own limit.
+        ids.map((id, n) => ({ id, session: Math.floor(n / MAX_JOB_RESULTS) })),
+      )
+
+      const { proposals } = await jobOf(setup, FIRST)
+
+      assert.deepEqual(
+        proposals.map(({ id }) => id),
+        [ids[0]],
+      )
+    })
+
+    test('is listed as its wait ended, with nothing to cancel, unless it is retired', async () => {
+      for (const state of ['cancelled', 'superseded', 'failed'] as const) {
+        const setup = await letGo(state, [{ id: SHEET }])
+
+        const job = await jobOf(setup, FIRST)
+
+        assert.deepInclude(job, { state, can_cancel: false })
+        assert.notProperty(job, 'attempt_id')
+        assert.deepEqual([job.proposals[0]!.id, job.questions[0]!.state], [SHEET, 'superseded'])
+
+        const archived = { ...setup, snapshot: { ...setup.snapshot, archived: true as const } }
+        assert.strictEqual((await jobOf(archived, FIRST)).state, 'superseded')
+        const lots = setup.snapshot.lots.map((lot) =>
+          lot.id === FIRST.lot ? { ...lot, retired: true as const } : lot,
+        )
+        assert.isUndefined(await jobOf({ ...setup, snapshot: { ...setup.snapshot, lots } }, FIRST))
+      }
+    })
+
+    test('that never had a session is not listed', async () => {
+      const setup = await fakeProcessingRead()
+      Object.assign(setup.job(THIRD.job)!, { state: 'cancelled', current_attempt_id: null })
+      setup.tables.processing_attempt_lot = setup
+        .find('processing_attempt_lot', {})
+        .filter(({ job_id }) => job_id !== THIRD.job)
+
+      assert.isUndefined(await jobOf(setup, THIRD))
     })
   })
 

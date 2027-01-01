@@ -221,9 +221,11 @@ describe('live-app', () => {
       const running = launch()
       await running.shows('Development app ready:')
       assert.include(await readFile(runnerFile, 'utf8'), IDENTITY_WRITER)
-      const { children } = JSON.parse(await readFile(join(state, 'running.json'), 'utf8')) as {
-        children: { name: string }[]
-      }
+      const { children, pause } = JSON.parse(
+        await readFile(join(state, 'running.json'), 'utf8'),
+      ) as { children: { name: string }[]; pause?: string }
+      // Commands that delete data can pause any other app, and never a live one.
+      assert.isUndefined(pause)
       assert.include(
         children.map(({ name }) => name),
         'apply',

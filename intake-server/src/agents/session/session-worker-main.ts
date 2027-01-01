@@ -50,7 +50,6 @@ import {
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import {
-  writeHeldCapacityChecked,
   recheckSettledCapacity,
   requireFreeCapacity,
   SETTLED_REAP_RECHECK_MS,
@@ -140,7 +139,7 @@ async function commandNotConfigured(command: CredentialCommand): Promise<WorkerC
 /** Explicit supervised process for the session profiles. The web process never launches it. */
 async function main(started: () => void) {
   rawOutputEvents.enable()
-  const { recoverOnly, config, channelSecret, vmBridge, schedulerUrl, host, agentDatabaseUrl } =
+  const { config, channelSecret, vmBridge, schedulerUrl, host, agentDatabaseUrl } =
     readSessionWorkerConfig(process.env)
   // With retention on, every pool the worker uses is opened in full at startup and kept, so raw
   // output's one connection, opened last, can't take a connection any of them needs later.
@@ -225,12 +224,7 @@ async function main(started: () => void) {
       // Losing the lock ends the checks; the releases run on its connection and fail with it.
       signal: shutdown.signal,
     }
-    const recovered = await requireFreeCapacity(owner, config, capacityChecks)
-    // Recover-only mode (`pnpm agents:reap`) stops here, its released sessions already interrupted.
-    if (recoverOnly) {
-      writeHeldCapacityChecked(recovered.length)
-      return
-    }
+    await requireFreeCapacity(owner, config, capacityChecks)
     catalog = modelCatalogWorker({
       versioned: vmAgentProfile(config.profileId),
       pool: db.pool,

@@ -132,7 +132,12 @@ export function fakeManualBatch({
     approved: false,
     activeRun: null,
     tables: { ...captureTables(), ...added },
-    routes: [...routes, ...savepoints],
+    routes: [
+      ...routes,
+      // No lot was said to be bought as anything, unless a test's own route says so.
+      { match: 'FROM public.capture_bought_as', reply: () => [] },
+      ...savepoints,
+    ],
   })
   const { config, pool, tables } = run
   for (const name of Object.keys(tables).filter((table) => table.startsWith('manual_'))) {

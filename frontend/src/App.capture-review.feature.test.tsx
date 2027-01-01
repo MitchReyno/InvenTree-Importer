@@ -726,6 +726,8 @@ test.each([
     render(<App />)
     await user.click(await screen.findByRole('button', { name: /^Answer Manufacturer/ }))
     await user.click(await screen.findByRole('button', { name: 'Check and answer' }))
+    // Unsaved, so the page doesn't take the newer batch before the answer is sent.
+    await user.type(screen.getByRole('textbox', { name: 'MPN' }), 'X')
     // A read is an event with no new revision (`observe`).
     server.batch = nextCapture(server.batch, { events: 1 }, (batch) => ({
       ...batch,
@@ -741,7 +743,7 @@ test.each([
     await pickOption(user, 'Which manufacturer', 'LITE-ON (#62)')
     await user.click(screen.getByRole('button', { name: 'Confirm identity' }))
     await waitFor(() =>
-      expect(saved()).toEqual({ company: reference(3, 'company', '62'), mpn: 'LTST-C191KRKT' }),
+      expect(saved()).toEqual({ company: reference(3, 'company', '62'), mpn: 'LTST-C191KRKTX' }),
     )
     expect(sent[0].field_basis).toEqual({ lot_id: lotId, basis, manufacturer_name: 'Lite-On' })
     expect(sent.at(-1)!.field_basis).toEqual({ lot_id: lotId, basis, manufacturer_name: null })
@@ -833,10 +835,10 @@ test('an answer given in Processing › Examine is saved though agents have move
   location.hash = `${batchId}/processing/examine`
   render(<App />)
   await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
-  // The page keeps the revision it opened with while an agent publishes.
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
+  // The page keeps its revision under the typed answer while an agent publishes.
   server.batch = editedRead(server.batch, (read) => read)
   const { revision } = server.batch
-  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
   await waitFor(() =>
     expect(answers).toEqual([
@@ -857,7 +859,7 @@ test('an answer the batch keeps outrunning is kept, and saves on another try', a
   await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
   await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
-  expect(await screen.findByText(/Your answer is kept/)).toBeVisible()
+  expect(await screen.findByText(/What you entered is kept/)).toBeVisible()
   expect(refused).toHaveLength(4)
   expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
 
@@ -881,7 +883,7 @@ test('an answer the batch outran isn’t called unconfirmed when the batch can�
   server.on('GET /api/v1/batches/{id}', () => fail(500, 'internal_error', 'none'))
   await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
-  expect(await screen.findByText(/so it was not applied. Your answer is kept/)).toBeVisible()
+  expect(await screen.findByText(/so it was not applied. What you entered is kept/)).toBeVisible()
   expect(screen.queryByText(/Save not confirmed/)).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
 })
@@ -893,9 +895,9 @@ test('an answer sent again on a newer batch, then left unconfirmed, is retried a
   location.hash = `${batchId}/processing/examine`
   render(<App />)
   await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
+  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
   server.batch = editedRead(server.batch, (read) => read)
   lost.next = true
-  await user.type(screen.getByRole('textbox', { name: 'Something else' }), '48')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
   expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Save answer' }))

@@ -1,10 +1,11 @@
 import styled from 'styled-components'
 import { color, size, space, typeVar } from '#/theme/generated/tokens'
-import type {
-  CaptureSnapshotDto,
-  MediaSnapshotDto,
-  OperatorLotDto,
-  OperatorReviewDto,
+import {
+  shownSku,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+  type OperatorLotDto,
+  type OperatorReviewDto,
 } from '@invimport/contracts'
 import { display } from '#/capture/display'
 import {
@@ -121,7 +122,7 @@ export function ReviewTable({
         state: { value: '', content: <LotState lot={lot} /> },
         mpn: { value: facts.mpn ?? '' },
         dateCode: { value: facts.dateCode ?? '' },
-        sku: { value: facts.supplierSku ?? '' },
+        sku: { value: facts.supplierSku ? shownSku(facts.supplierSku) : '' },
         item: {
           value: lot.label,
           content: (

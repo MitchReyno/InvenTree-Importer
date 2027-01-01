@@ -1,4 +1,9 @@
-import { EMPTY_CAPTURE } from './testing/index.ts'
+import {
+  EMPTY_CAPTURE,
+  examineFacts as checkedFacts,
+  examineIdentity as checkedIdentity,
+  processingJob,
+} from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
@@ -79,9 +84,9 @@ function capture(extra: object = {}, lotExtra: object = {}): CaptureSnapshotDto 
   } as unknown as CaptureSnapshotDto
 }
 
-const note = { kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }
+const note = { kind: 'note' as const, note_id: id(800), text_sha256: 'a'.repeat(64) }
 
-const noteReference = { kind: 'note', note_id: id(800) }
+const noteReference = { kind: 'note' as const, note_id: id(800) }
 
 /** Examine's outputs from the fields it found: the identity's NSN, and the rest as facts. */
 interface Found {
@@ -153,14 +158,18 @@ const proposal = (n: number, value: object, state: 'current' | 'stale' = 'curren
   currentness: state === 'current' ? { state } : { state, reason: 'source_superseded' },
 })
 
-const job = (n: number, stage: string, proposals: object[]) => ({
-  id: id(n),
-  subject_id: lot,
-  stage,
-  state: 'ready',
-  proposals,
-  questions: [],
-})
+type Job = ProcessingSnapshotDto['jobs'][number]
+const job = (n: number, stage: 'examine' | 'research', proposals: object[]) =>
+  processingJob({
+    id: id(n),
+    attempt_id: id(n + 100),
+    // Examine's one job is of the batch, not of a lot.
+    subject_id: stage === 'examine' ? null : lot,
+    stage,
+    state: 'ready',
+    can_cancel: false,
+    proposals: proposals as Job['proposals'],
+  })
 
 const processing = (jobs: object[]) =>
   ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
@@ -762,6 +771,111 @@ function stockOfWorld(drawn: StockWorld, lotStock: Record<string, unknown>) {
     ]),
   })
 }
+
+/** The observation the lot's markings are read in. */
+const observed = { evidence_observation_ids: [id(420)] }
+/** The lot's observation set, which its facts and its identity rest on. */
+const lotObservations = { kind: 'observation_set' as const, lot_id: lot, version: '1' }
+
+/** Examine's output of the lot's markings alone, which needs no observation set. */
+const markingsOnly = (text: string) =>
+  checkedIdentity({
+    subject_id: lot,
+    relies_on: { fields: ['markings'], sources: [note] },
+    sources: [note],
+    markings: [{ observation_id: id(420), text: [text] }],
+    candidates: [],
+  })
+
+/** Examine's identity of the lot, naming what the item is. */
+const namedIdentity = (overrides: Parameters<typeof checkedIdentity>[0]) =>
+  checkedIdentity({
+    subject_id: lot,
+    relies_on: { fields: ['identity', 'markings'], sources: [note, lotObservations] },
+    sources: [note],
+    markings: [{ observation_id: id(420), text: ['LM358M'] }],
+    candidates: [{ mpn: 'LM358', confidence: 'high', sources: [noteReference] }],
+    ...overrides,
+  })
+
+test('an accepted stock detail keeps its credit once the output it came from is stale', () => {
+  const said = { confidence: 'high' as const, sources: [noteReference] }
+  const { quantity: _counted, ...facts } = checkedFacts({
+    subject_id: lot,
+    relies_on: { fields: ['quantity'], sources: [note, lotObservations] },
+    sources: [note],
+    date_code: { value: '2134', ...said },
+    packaging: { value: { kind: 'Reel', seal: 'unknown' }, ...said },
+    condition: { value: 'OK', ...said },
+    nos_signals: { value: ['Old label'], ...said },
+  })
+  const identity = namedIdentity({ nsn: { value: NSN, ...said } })
+  const origins = (condition: string) => {
+    const lotStock = {
+      lot_id: lot,
+      batch: { mode: 'set', value: '2134' },
+      packaging: { mode: 'set', value: { kind: 'Reel' } },
+      condition: { mode: 'set', value: condition },
+      tags: { mode: 'set', value: ['NOS', `nsn:${NSN}`] },
+    }
+    const record = stockRecord({
+      capture: capture({ stock: { defaults: {}, lots: [lotStock] } }, observed),
+      processing: processing([
+        job(702, 'examine', [
+          proposal(740, { ...facts, date_code: { value: '2240', ...said } }),
+          proposal(742, facts, 'stale'),
+          proposal(744, identity, 'stale'),
+        ]),
+      ]),
+    })
+    return Object.fromEntries(
+      ['batch', 'packaging', 'condition', 'tags'].map((name) => {
+        const { origin } = record.fields.find((field) => field.name === name)!
+        return [name, origin.kind === 'step' ? origin.proposal_id : origin.kind]
+      }),
+    )
+  }
+
+  // The current output's own values are its, and the one only the stale output gave is that one's.
+  const own = { batch: id(742), packaging: id(740), tags: id(740) }
+  assert.deepEqual(origins('ok'), { ...own, condition: id(740) })
+  assert.deepEqual(origins('unopened'), { ...own, condition: 'operator' })
+})
+
+test('a later output of markings alone leaves the NSN Examine read', () => {
+  const nsn = { value: NSN, confidence: 'high' as const, sources: [noteReference] }
+  const { proposed_values: values } = stockRecord({
+    capture: capture({}, observed),
+    processing: processing([
+      job(702, 'examine', [
+        proposal(740, markingsOnly('LM358N')),
+        proposal(742, namedIdentity({ nsn })),
+      ]),
+    ]),
+  })
+
+  const tags = values?.filter(({ field }) => field === 'stock_tags')
+  assert.deepEqual(
+    tags?.map(({ value, proposal_id: from }) => [value, from]),
+    [[`nsn:${NSN}`, id(742)]],
+  )
+})
+
+test('markings a later output replaced are not offered again once that output is stale', () => {
+  const notes = (state: 'current' | 'stale') =>
+    stockRecord({
+      capture: capture({}, observed),
+      processing: processing([
+        job(702, 'examine', [
+          proposal(740, markingsOnly('LM358N'), state),
+          proposal(742, namedIdentity({})),
+        ]),
+      ]),
+    }).proposed_values?.find(({ field }) => field === 'stock_notes')?.value
+
+  assert.include(notes('current'), 'LM358N')
+  assert.isUndefined(notes('stale'))
+})
 
 test('a confirmed stock field credits Examine only with the level and summary its proposed value shows', async () => {
   const credited = new Set<string>()

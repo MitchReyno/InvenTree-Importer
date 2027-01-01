@@ -29,6 +29,7 @@ import {
 import { operatorReview } from '#/operator-review/projection.service.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import { readLotBoughtAs } from './purchase-order/lot-bought-as.service.ts'
 import { approvePreparation } from './approve-preparation.service.ts'
 import type { MatchGateDeps } from './match/match-gate.service.ts'
 import { markReviewed } from './mark-reviewed.service.ts'
@@ -167,6 +168,8 @@ export function manualService(
         return { runs, truncated: rows.length > ACTIVITY_RUNS }
       })
     },
+    boughtAs: (batchId: string, lotId: string) =>
+      readLotBoughtAs(pool, config, match.orders, batchId, lotId),
     /** The stored plan as a tree; it reads the retained preparation and changes nothing. */
     async tree(preparationId: string) {
       return transaction(pool, async (client) => {

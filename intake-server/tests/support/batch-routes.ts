@@ -45,6 +45,23 @@ export async function edit(fixture: BatchHttp, batchId: string, change: Record<s
   return response.value as CaptureSnapshotDto
 }
 
+/** Saves the batch's settings with only Auto tags chosen, as its checkbox does. */
+export async function setAutoTags(fixture: BatchHttp, batchId: string, auto: boolean) {
+  const { title } = await snapshotOf(fixture, batchId)
+  return edit(fixture, batchId, {
+    kind: 'batch_settings',
+    title,
+    default_location: { mode: 'unset' },
+    intent: {
+      supplier: { absent: false, selection: { mode: 'unset' } },
+      order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+      shared_tags: { manual: [], auto },
+    },
+    notes: { batch: null, order: null },
+    drafts: [],
+  })
+}
+
 /** Observes an InvenTree record for the batch, as a choice that names it. */
 export async function observe<M extends CaptureObservationDto['model']>(
   fixture: BatchHttp,

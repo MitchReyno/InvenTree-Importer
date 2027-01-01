@@ -1,4 +1,4 @@
-import type { ManualIssueDto } from '@invimport/contracts'
+import { shownSku, type ManualIssueDto } from '@invimport/contracts'
 import type { EffectsStockOperation } from '#/execution/effects/effects-plan.ts'
 import type { OrderLine } from '#/execution/effects/purchase-order-plan.ts'
 import { sameDecimal } from '#/inventory/exact-decimals.ts'
@@ -128,7 +128,7 @@ export function planLot(
   }
   const amounts = lineAmounts(operation, part.pack)
   if (!amounts) {
-    const text = `${quoted(part.sku)} comes in packs of ${part.pack} in InvenTree, and this lot’s quantity of ${operation.quantity} or its price doesn’t divide into them exactly. Change the lot, or the pack size there.`
+    const text = `${quoted(shownSku(part.sku))} comes in packs of ${part.pack} in InvenTree, and this lot’s quantity of ${operation.quantity} or its price doesn’t divide into them exactly. Change the lot, or the pack size there.`
     return { issues: [refusal('order_pack_mismatch', text, lotId)] }
   }
   const differs = line && earlierLineDifference(line, amounts, part)

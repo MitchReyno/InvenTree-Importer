@@ -41,7 +41,7 @@ describe('record-files.repository', () => {
       ]),
     )
     const [stored] = await selectFileBytes(pool, files[0]!.id)
-    assert.deepEqual(sha256(stored!.fileBytes), stored!.fileDigest)
+    assert.deepEqual(sha256(stored!.fileBytes!), stored!.fileDigest)
     assert.deepEqual(await selectRunFiles(pool, randomUUID()), [])
     assert.deepEqual(await selectRunFileAttempts(pool, randomUUID()), [])
     for (const [table, column] of [
@@ -52,6 +52,21 @@ describe('record-files.repository', () => {
     ]) {
       await expect(pool.query(`DELETE FROM ${table}`)).rejects.toThrow()
       await expect(pool.query(`UPDATE ${table} SET ${column} = ${column}`)).rejects.toThrow()
+    }
+    // An archive keeps no bytes and goes to an order; a provenance file always keeps its own.
+    const copied = (changes: { purpose?: string; name?: string }) =>
+      pool.query(
+        `INSERT INTO executor_record_file OVERRIDING SYSTEM VALUE
+         SELECT (jsonb_populate_record(f, $2::jsonb || jsonb_build_object('id', gen_random_uuid()))).*
+         FROM executor_record_file f WHERE id=$1`,
+        [files[0]!.id, JSON.stringify(changes)],
+      )
+    for (const changes of [
+      { purpose: 'archive' },
+      { purpose: 'archive', name: 'evidence-0123456789ab.zip' },
+      { name: 'evidence-0123456789ab.zip' },
+    ]) {
+      await expect(copied(changes)).rejects.toThrow('executor_record_file_purpose_shape')
     }
   })
 })

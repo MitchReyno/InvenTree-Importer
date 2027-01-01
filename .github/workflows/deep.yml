@@ -1,8 +1,8 @@
 name: Deep
 
 # The deep profile: every harness registered in the test kit's CI_COUNTS at ten times its ci count. Nightly and on demand; a pull
-# request that changes this workflow or the test kit runs it too, so a change proves it before
-# merge. A nightly failure opens nothing; read the run's summary.
+# request that changes this workflow, the test kit, or the contracts' schema rewriter, its corpus
+# or the ajv version runs it too, so a change proves it before merge. A nightly failure opens nothing; read the run's summary.
 on:
   schedule:
     - cron: '17 15 * * *'
@@ -12,6 +12,10 @@ on:
     paths:
       - .github/workflows/deep.yml
       - test-kit/**
+      - contracts/package.json
+      - contracts/src/validation-schemas.ts
+      - contracts/src/validation-equivalence.deep.test.ts
+      - contracts/tests/support/schema-corpus.ts
 
 permissions:
   contents: read
@@ -155,6 +159,8 @@ jobs:
           - file: src/processing/match/start.service.integration.test.ts
             kind: integration
           - file: src/processing/facts-identity-sequence.integration.test.ts
+            kind: integration
+          - file: src/processing/stale-lots-sequence.integration.test.ts
             kind: integration
           - file: src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts
             kind: integration

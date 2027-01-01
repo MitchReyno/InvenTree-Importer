@@ -1,5 +1,6 @@
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { deferred } from '#/test/deferred'
 import { searchAndPick } from '#/test/picker'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
@@ -54,6 +55,19 @@ test('a save sends only the fields that changed', async () => {
     quantity: { mode: 'set', value: '12' },
   })
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+})
+
+test('nothing can be typed while a save is unanswered', async () => {
+  const user = userEvent.setup()
+  const reply = deferred<boolean>()
+  const { quantity } = renderEdit(vi.fn(() => reply.promise))
+  await user.type(quantity, '0')
+  await user.click(screen.getByRole('button', { name: /save/i }))
+  expect(quantity).toBeDisabled()
+
+  await act(async () => reply.resolve(false))
+  expect(quantity).toBeEnabled()
+  expect(quantity).toHaveValue('50')
 })
 
 test('a refused save keeps the edits and the guard', async () => {

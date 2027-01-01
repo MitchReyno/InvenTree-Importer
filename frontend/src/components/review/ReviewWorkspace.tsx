@@ -396,8 +396,8 @@ export function ReviewWorkspace({
       {reviewUnavailable && !reviewWaiting && (
         <div role="status">
           <Banner tone="warn">
-            Current operator review is unavailable or changed. Local drafts and exact retry intents
-            are retained; reload saved values deliberately before new commands.
+            Commands wait until the batch’s latest review is loaded. Anything you haven’t saved is
+            kept.
           </Banner>
         </div>
       )}

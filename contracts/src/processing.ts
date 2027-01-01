@@ -2,7 +2,7 @@ import { Type, type Static, type TProperties, type TSchema } from '@sinclair/typ
 import { ASKING_FIELDS, AskingFieldName } from './asking-fields.ts'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
 import { OUTPUT_PATCH_MAX_OPERATIONS } from './output-patch.ts'
-import { CategoryCheck } from './category-check.ts'
+import { CategoryCheck, TagChecks } from './category-check.ts'
 import { mappedReference } from './effects.ts'
 import { Confidence, ValueSourceReference, valueEvidence } from './value-evidence.ts'
 import { MediaLitViewRecipe, MediaViewGeometry, MediaViewMarks } from './media.ts'
@@ -323,7 +323,7 @@ export const CatalogueProposal = object({
   category: Type.Union([catalogueChoice('category', catalogueSources), Type.Null()]),
   parameters: Type.Array(catalogueParameterOf(catalogueSources), { maxItems: 32 }),
   /** The nearest existing Part the step chose not to reuse, and why. */
-  // TODO(#1447): no output fills this, `required_missing`, the supplier or the tags.
+  // TODO(#1447): no output fills this, `required_missing` or the supplier.
   not_reused: Type.Optional(
     object({ part: mappedReference('part'), label: catalogueText, reason: text }),
   ),
@@ -685,6 +685,26 @@ const sourcedText = object({
 })
 const catalogueParameter = catalogueParameterOf(researchValueSources)
 
+/** The most tags one Research output suggests. */
+export const SUGGESTED_TAGS_MAX = 8
+
+/**
+ * A tag Research suggests for a new Part. InvenTree's name is at most 100 characters and its tag
+ * filter splits at commas, so a name has none. Its handler refuses one tag in two spellings.
+ */
+const suggestedTag = object({
+  name: Type.String({
+    minLength: 1,
+    maxLength: 100,
+    pattern: '^[^\\s\\p{C}\\p{Z},](?:[^\\p{C}\\p{Zl}\\p{Zp},]*[^\\s\\p{C}\\p{Z},])?$',
+    description: 'The tag, with no comma. Use InvenTree’s own spelling for one it has.',
+  }),
+  sources: researchValueSources,
+  ...valueEvidence,
+  /** Why it is worth a tag, when that isn't plain. */
+  reason: Type.Optional(stageNote),
+})
+
 /**
  * Research's Part values, each with its level and sources: what a new Part needs in full mode, or
  * only the fields gaps mode names. A value may cite a web page the proposal lists.
@@ -754,6 +774,8 @@ export const ResearchV1 = object({
       { minItems: 1, maxItems: 16 },
     ),
   ),
+  /** Only from a session of a batch with Auto tags on. Nothing applies one but the operator. */
+  tags: Type.Optional(Type.Array(suggestedTag, { minItems: 1, maxItems: SUGGESTED_TAGS_MAX })),
   /** What the target's configuration lacks for this Part, such as a missing category. */
   config_gaps: Type.Optional(
     Type.Array(
@@ -1008,6 +1030,11 @@ export const StartFreshEligibility = Type.Union([
   }),
 ])
 export type StartFreshEligibilityDto = Static<typeof StartFreshEligibility>
+/**
+ * The most outputs a job shows: one session's 100, and for each of a batch's 100 lots an Examine
+ * identity and facts record from an earlier one.
+ */
+export const JOB_OUTPUTS_MAX = 300
 export const ProcessingJob = object({
   id: Id,
   /** Null only for the batch-level Examine lead job. */
@@ -1015,7 +1042,10 @@ export const ProcessingJob = object({
   stage: ProcessingStageV2,
   revision: Revision,
   state: ProcessingState,
-  /** The attempt fields are absent only while a lot waits for a session (`unclaimed`). */
+  /**
+   * The attempt fields are absent while a lot waits for a session (`unclaimed`), and once that wait
+   * ended without one: `cancelled`, `superseded` or `failed`.
+   */
   // TODO(#449): a claimed job missing one of these still passes; split the two shapes.
   attempt_id: Type.Optional(Id),
   input_sha256: Type.Optional(Digest),
@@ -1053,6 +1083,10 @@ export const ProcessingJob = object({
   earlier_sessions: Type.Optional(Type.Integer({ minimum: 0 })),
   /** Session profiles only: whether the job's current attempt takes a chat message now. */
   chat_eligible: Type.Optional(Type.Boolean()),
+  /**
+   * What the lot's sessions published that still counts, whichever of them published it, and what
+   * the current one published that no longer does. Newest first.
+   */
   proposals: Type.Array(
     object({
       id: Id,
@@ -1060,6 +1094,8 @@ export const ProcessingJob = object({
       value: StageProposal,
       /** Research's new category only; absent on one published before this was recorded. */
       category_check: Type.Optional(CategoryCheck),
+      /** Research's suggested tags only: one check for each, in their order. */
+      tag_checks: Type.Optional(TagChecks),
       ...keptOutputFields,
       /**
        * Session proposals only. Stale when a source it relies on changed; provisional while a
@@ -1076,7 +1112,7 @@ export const ProcessingJob = object({
         ]),
       ),
     }),
-    { maxItems: 100 },
+    { maxItems: JOB_OUTPUTS_MAX },
   ),
   questions: Type.Array(ProcessingQuestion, { maxItems: 100 }),
 })

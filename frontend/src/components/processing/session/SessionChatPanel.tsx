@@ -117,6 +117,7 @@ async function deliver(
       return 'unconfirmed'
     }
     // TODO(#464): accept a dispatched refusal only if no history boundary began meanwhile.
+    // TODO(#1729): any other definite refusal, such as an archived batch, shows as unconfirmed.
     if (notReading(error)) {
       dropPendingSend(session.storeKey, key)
       refresh?.()

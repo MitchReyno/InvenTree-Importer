@@ -35,8 +35,8 @@ export function lotInput(
   stageInstructions?: string,
   match = SEALED,
   pins: readonly string[] = [],
+  capture = manualInputFixture(),
 ) {
-  const capture = manualInputFixture()
   capture.id = BATCH
   capture.lots[0]!.id = lotId
   capture.notes[0]!.subject_id = lotId
@@ -171,8 +171,14 @@ export function fakeLotWork({
       ...routes,
       // `selectInForceLotProposal`
       {
-        match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text",
+        match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=($2::uuid)::text",
         reply: ([, lot]) => (finished.has(lot) ? [{}] : []),
+      },
+      // `selectOtherLotIdentities`, `selectOtherLotFacts` and `selectStableLotIdentity`: the lead has
+      // published nothing else for a lot
+      {
+        match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text",
+        reply: () => [],
       },
       // `selectPreviousMembershipFailed`
       {

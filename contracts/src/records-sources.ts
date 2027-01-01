@@ -201,3 +201,33 @@ export function said(
     ...(reason ? { stated_reason: reason } : {}),
   }
 }
+
+const LEVELS = ['low', 'medium', 'high'] as const
+
+/** Several tags' sources and conflicts together, at the lowest level; no one reason fits. */
+export function joinedEvidence<E extends Partial<ReturnType<typeof said>>>(
+  tags: readonly string[],
+  used: readonly { evidence: E }[],
+): E | ReturnType<typeof said> {
+  // One tag keeps its own summary, conflicts included.
+  if (used.length === 1) {
+    return used[0].evidence
+  }
+  const levels = used.map((item) => item.evidence.confidence)
+  const confidence = levels.every((level) => level !== undefined)
+    ? LEVELS.find((level) => levels.includes(level))
+    : undefined
+  const sources = recordSources({
+    value: tags.join(', '),
+    compare: 'exact',
+    entries: used.flatMap((item) => item.evidence.sources?.entries ?? []),
+  })
+  // Each tag's other values stay listed, as the tag's own summary listed them.
+  const others = used.flatMap((item) => item.evidence.sources?.others ?? []).slice(0, 8)
+  return said(confidence, {
+    ...sources,
+    conflict: others.length > 0,
+    conflicting: others.length ? Math.min(9, others.length + 1) : 0,
+    others,
+  })
+}

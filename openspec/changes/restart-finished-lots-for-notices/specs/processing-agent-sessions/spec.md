@@ -4,7 +4,7 @@
 
 ### Requirement: A finished lot starts again for a notice once its output is out of force
 
-A lot that a failed session had finished SHALL read as Done and keep its output. Once it has no output in force from that session and has an unread notice that would wake a session, whether it came before, during or after the failure, the system SHALL queue the lot's stage again when Match lets it start. Its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling, SHALL NOT queue it.
+A lot that a failed session had finished SHALL read as Done and keep its output. Once the newest output that session published for it is no longer in force, and it has an unread notice that would wake a session, whether it came before, during or after the failure, the system SHALL queue the lot's stage again when Match lets it start. Its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling, SHALL NOT queue it.
 
 #### Scenario: A notice after the group failed
 
