@@ -660,3 +660,4 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 1 (`5dd949e18`): two blocking, both fixed.
     - Pre-existing: Change could open a question for a lot split or merged in another tab. The server now refuses it as `subject_retired`, after the receipt lookup.
     - Introduced: an answer draft holds the page at the Capture revision it was written on, so Match said "Updating…" until the draft closed. The plan had asked for rows from the newest pair, which I had cut. Match now lists the lots of the newest Capture read and leaves the draft's own snapshot alone.
+  - Round 2 (`de5b7a195`): one blocking, introduced, fixed. With Match unreadable, a lot Capture had just gained was called unsearched. Rounds 1 and 2 were one class: a lot with no match says something about two reads at once. Match now works out one standing for the pair (current, updating or unavailable), and only "current" may say "Not searched yet".

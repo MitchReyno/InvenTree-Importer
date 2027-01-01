@@ -26,7 +26,7 @@ import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import { MatchBatchAnswer } from './MatchBatchAnswer'
 import { MatchQuestionForm } from './MatchQuestionForm'
 import { MatchQuestionOutcome } from './MatchQuestionOutcome'
-import { MatchTable, type MatchRow } from './MatchTable'
+import { MatchTable, type MatchRow, type MatchStanding } from './MatchTable'
 import { ProcessingSkeleton } from '#/components/processing/ProcessingSkeleton'
 import { Card } from '#/components/processing/ProcessingParts'
 
@@ -81,9 +81,9 @@ export function ProcessingMatch({
   })
   const match = fresh.data
   // A draft pins `batch` at the revision it was written on, so the lots come from the newest read.
-  const read = useCachedData<CaptureSnapshotDto>(serverQueryKey(scope, 'capture', batch.id), {
-    lastKnown: true,
-  })
+  const captureKey = serverQueryKey(scope, 'capture', batch.id)
+  const read = useCachedData<CaptureSnapshotDto>(captureKey, { lastKnown: true })
+  const captureReadable = useCachedData(captureKey) !== undefined
   const capture = read && BigInt(read.revision) > BigInt(batch.revision) ? read : batch
   const [pinned, setPinned] = useState<MatchQuestionDto | null>(null)
   const [answeredHere, setAnsweredHere] = useState<ReadonlySet<string>>(() => new Set())
@@ -132,6 +132,15 @@ export function ProcessingMatch({
     return undefined
   }
 
+  /** Whether what Match says of the lots, a lot it has nothing on included, is so now. */
+  function pairStanding(): MatchStanding {
+    const apart = match !== undefined && match.capture_revision !== capture.revision
+    if (failed || (apart && !captureReadable)) {
+      return 'unavailable'
+    }
+    return apart || !fresh.nonStatusCurrent ? 'updating' : 'current'
+  }
+
   const lotLabel = (lotId: string) =>
     capture.lots.find((lot) => lot.id === lotId)?.label ?? 'This lot'
 
@@ -142,10 +151,7 @@ export function ProcessingMatch({
     match: match?.lots.find((item) => item.lot_id === lot.id),
   }))
   // Match's read and Capture's each know of lots and links the other may not have yet.
-  const updating =
-    match !== undefined &&
-    !failed &&
-    (!fresh.nonStatusCurrent || match.capture_revision !== capture.revision)
+  const standing = pairStanding()
   const summary = matchSummary(rows.flatMap((row) => (row.match ? [row.match] : [])))
   const batchQuestions = batchAddStockQuestions(match?.questions ?? []).filter(
     (question) => !answeredHere.has(question.id),
@@ -364,7 +370,7 @@ export function ProcessingMatch({
               {summary.unavailable} couldn’t search
             </Pill>
           )}
-          {updating && <Updating>Updating…</Updating>}
+          {standing === 'updating' && <Updating>Updating…</Updating>}
         </Pills>
       )}
       {error && (
@@ -402,7 +408,7 @@ export function ProcessingMatch({
                 batchId={batch.id}
                 rows={rows}
                 questions={match.questions}
-                updating={updating}
+                standing={standing}
                 unavailableReason={revisionlessReason}
                 busyLot={busy?.kind === 'lot' ? busy.lotId : null}
                 searchAgain={searchAgain}

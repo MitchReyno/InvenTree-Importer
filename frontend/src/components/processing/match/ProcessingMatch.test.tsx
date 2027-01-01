@@ -47,6 +47,10 @@ const checked: MatchCheckReceiptDto = {
 const asking = (asked: MatchQuestionDto) =>
   matchLot({ lot_id: asked.lot_id, state: 'question', question_id: asked.id })
 
+const failing = async () => {
+  throw new Error('down')
+}
+
 let cache = createServerQueryClient()
 
 beforeEach(() => {
@@ -199,17 +203,40 @@ test('a check waits for Processing’s read after a live hint, as shown and at t
   expect(button(all)).toHaveAccessibleDescription('Updating…')
 })
 
-test('while Match and Capture are at different revisions, a lot without a match is updating', async () => {
-  await show({ captureRevision: '8' })
+const captureKey = serverQueryKey(fixtureScope, 'capture', H.batch)
+
+test.each([
+  ['a read still to come', true, 'Updating…'],
+  ['a Capture read that failed', false, 'Status unavailable'],
+])(
+  'while Match and Capture are at different revisions for %s, a lot without a match isn’t called unsearched',
+  async (_why, readable, said) => {
+    cache.setQueryData(captureKey, batch)
+    if (!readable) {
+      await cache.fetchQuery({ queryKey: captureKey, queryFn: failing }).catch(() => {})
+    }
+    await show({ captureRevision: '8' })
+    const table = within(screen.getByRole('region', { name: 'Lots and their matches' }))
+    expect(table.getByText(said)).toBeVisible()
+    expect(table.queryByText('Not searched yet')).toBeNull()
+    expect(summary().includes('Updating…')).toBe(readable)
+  },
+)
+
+test('a lot added while Match can’t be read isn’t called unsearched', async () => {
+  const { server } = await show()
+  server.fails = true
+  act(() => void cache.setQueryData(captureKey, { ...batch, revision: '8' }))
+  await act(() => cache.invalidateQueries().catch(() => {}))
   const table = within(screen.getByRole('region', { name: 'Lots and their matches' }))
-  expect(table.getByText('Updating…')).toBeVisible()
+  const added = table.getByRole('row', { name: /Packet B/ })
+  await waitFor(() => expect(added).toHaveTextContent('–Status unavailable'), { timeout: 5000 })
   expect(table.queryByText('Not searched yet')).toBeNull()
-  expect(summary()).toContain('Updating…')
 })
 
 test('while a draft holds the page at an older batch, the lots are the newest read’s', async () => {
   const SPLIT = '20000000-0000-4000-8000-00000000000c'
-  cache.setQueryData(serverQueryKey(fixtureScope, 'capture', H.batch), {
+  cache.setQueryData(captureKey, {
     ...batch,
     revision: '8',
     lots: [

@@ -17,12 +17,21 @@ const COLUMNS = [
 /** A live lot of the batch, with Match's state for it once it has been searched. */
 export type MatchRow = { lotId: string; label: string; match?: MatchLotDto }
 
+/** Whether the reads the table joins are current together. */
+export type MatchStanding = 'current' | 'updating' | 'unavailable'
+
+/** What a lot without a match says: only current reads show that it was never searched. */
+const UNMATCHED: Record<MatchStanding, string> = {
+  current: 'Not searched yet',
+  updating: 'Updating…',
+  unavailable: 'Status unavailable',
+}
+
 type Props = {
   batchId: string
   rows: MatchRow[]
   questions: readonly MatchQuestionDto[]
-  /** A newer read is due, so a lot without a match may have one. */
-  updating?: boolean
+  standing: MatchStanding
   /** Why Search again and Change can't be sent now, such as a read still landing. */
   unavailableReason?: string
   busyLot: string | null
@@ -35,7 +44,7 @@ export function MatchTable({
   batchId,
   rows,
   questions,
-  updating = false,
+  standing,
   unavailableReason,
   busyLot,
   searchAgain,
@@ -47,7 +56,7 @@ export function MatchTable({
       : undefined
     const result = match
       ? lotResult(match, question)
-      : { text: updating ? 'Updating…' : 'Not searched yet', tone: 'outline' as const, glyph: '–' }
+      : { text: UNMATCHED[standing], tone: 'outline' as const, glyph: '–' }
     const runs = match ? lotRuns(match, question) : ''
     const keys = match?.keys.filter((key) => key.kind !== 'batch_code') ?? []
 
