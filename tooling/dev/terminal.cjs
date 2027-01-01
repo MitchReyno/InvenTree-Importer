@@ -31,8 +31,10 @@ function openTerminal(input = process.stdin, output = process.stdout) {
   return {
     say: (text) => output.write(`${text}\n`),
     async ask(question, options = {}) {
+      if (isStopped) await stopped
       // What was typed before the question is not its answer.
-      reader.write(null, { ctrl: true, name: 'u' })
+      reader.line = ''
+      reader.cursor = 0
       if (options.hidden) {
         output.write(`${question} `)
       }

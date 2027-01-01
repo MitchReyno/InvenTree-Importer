@@ -20,6 +20,7 @@ const FIRST_SCOPED_SERIES = [1, 7] as const
 const READER_ROLES = neededRoles(false).roles
 
 export type AddressProblem =
+  | 'certificate_untrusted'
   | 'unreachable'
   | 'not_inventree'
   | 'too_old'
@@ -59,11 +60,29 @@ function tooOld(version: unknown) {
   )
 }
 
+const UNTRUSTED_CERTIFICATE =
+  /^(SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED|UNABLE_TO_(VERIFY|GET_ISSUER)|CERT_|ERR_TLS_CERT)/
+
+/** Why a server gave no answer. Its certificate is checked before anything is sent to it. */
+async function silence(url: URL): Promise<AddressProblem> {
+  const { signal, cancel } = timeoutSignal(REQUEST_TIMEOUT_MS)
+  try {
+    await fetch(url, { redirect: 'manual', signal })
+    return 'unreachable'
+  } catch (error) {
+    const code = (error as { cause?: { code?: unknown } }).cause?.code
+    return UNTRUSTED_CERTIFICATE.test(String(code)) ? 'certificate_untrusted' : 'unreachable'
+  } finally {
+    cancel()
+  }
+}
+
 /** Whether people could sign in to the InvenTree at this origin. Sends no secret. */
 export async function checkAddress(origin: string): Promise<AddressProblem | undefined> {
-  const root = await ask(new URL('/api/', origin))
+  const api = new URL('/api/', origin)
+  const root = await ask(api)
   if (!root) {
-    return 'unreachable'
+    return silence(api)
   }
   if (root.body.server !== 'InvenTree') {
     return 'not_inventree'

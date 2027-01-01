@@ -3,7 +3,7 @@
  * server becomes the settings an env file would hold, so everything after this treats it alike.
  */
 const { randomUUID } = require('node:crypto')
-const { mkdir, readdir, realpath, rename, rm, writeFile } = require('node:fs/promises')
+const { mkdir, readdir, realpath, rename, rm, stat, writeFile } = require('node:fs/promises')
 const { join, resolve } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { developmentEnvironment } = require('./environment.cjs')
@@ -141,7 +141,9 @@ async function readDefaults(directory) {
   const valid =
     checkouts &&
     typeof checkouts === 'object' &&
-    Object.values(checkouts).every((name) => typeof name === 'string' && NAME.test(name))
+    Object.values(checkouts).every(
+      (entry) => NAME.test(entry?.server) && Number.isFinite(entry.made),
+    )
   if (!valid) {
     throw refusal('saved_servers_unreadable', [
       `${defaultsPath(directory)} can't be read. Remove it, then run \`pnpm dev:connect\` in each checkout that used a saved server.`,
@@ -156,16 +158,24 @@ async function replaceFile(path, content) {
   await rename(temporary, path)
 }
 
+/** When a checkout's folder was made, which tells it from a later one at the same path. */
+const madeAt = async (path) => Math.floor((await stat(path)).birthtimeMs)
+
 /** Makes a saved server the one plain `pnpm dev` uses in this checkout. */
 async function setDefaultServer(directory, checkout, name) {
-  const checkouts = { ...(await readDefaults(directory)), [await realpath(checkout)]: name }
+  const path = await realpath(checkout)
+  const checkouts = {
+    ...(await readDefaults(directory)),
+    [path]: { server: name, made: await madeAt(path) },
+  }
   await replaceFile(defaultsPath(directory), `${JSON.stringify({ version: 1, checkouts })}\n`)
 }
 
 async function defaultServer(directory, checkout) {
   const checkouts = await readDefaults(directory)
   const path = await realpath(checkout)
-  return Object.hasOwn(checkouts, path) ? checkouts[path] : undefined
+  const entry = Object.hasOwn(checkouts, path) ? checkouts[path] : undefined
+  return entry?.made === (await madeAt(path)) ? entry.server : undefined
 }
 
 /** Holds a saved server while an app uses it or `pnpm dev:connect` changes it. */
@@ -277,6 +287,7 @@ async function useSavedServer(settings, { server, hold = false, checkout = repos
   const unchanged = { settings, lines: [], release: async () => {} }
   const directory = await serversDirectory(settings)
   let name = server ?? (settings.INTAKE_SERVER || undefined)
+  const named = name !== undefined
   if (name === undefined) {
     // An empty env file asks for a clean start, which no checkout's own choice may change.
     name = settings.INTAKE_ENV_FILE === '' ? undefined : await defaultServer(directory, checkout)
@@ -293,6 +304,11 @@ async function useSavedServer(settings, { server, hold = false, checkout = repos
   // Checked before the lock, so a mistyped name leaves nothing behind.
   const missing = refusal('saved_server_missing', [
     `No server is saved as ${name}. ${repair(name)}`,
+    ...(named
+      ? []
+      : [
+          'To use the mock in this checkout instead, set INTAKE_USE_MOCK_INVENTREE=true in `.env`.',
+        ]),
   ])
   if (!(await readServer(directory, name))) {
     throw missing

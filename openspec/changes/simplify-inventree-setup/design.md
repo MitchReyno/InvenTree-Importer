@@ -69,9 +69,9 @@ Rejected: one file with everything. The server and the designation already read 
 
 In this order:
 
-1. `--server <name>`, or `INTAKE_SERVER` for the other commands.
+1. `--server <name>`, or `INTAKE_SERVER`, which the other commands read too.
 2. Any setting that chooses an inventory: the mock or local switch set to true, or an address. A switch set to false chooses nothing.
-3. The checkout's default server, from `<state>/servers/defaults.json`, which maps a checkout's real path to a name.
+3. The checkout's default server, from `<state>/servers/defaults.json`, which maps a checkout's real path to a name. It also records when the checkout's folder was made, so a new checkout at the same path doesn't inherit the server.
 4. The mock.
 
 A named server that isn't saved is refused. So is a default whose folder is missing or damaged, rather than falling back to the mock. When step 2 hides a default server, the launcher says so. It always names the saved server it uses.

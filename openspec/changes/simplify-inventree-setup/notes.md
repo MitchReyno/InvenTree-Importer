@@ -39,3 +39,11 @@ Nothing blocking. Fixed: the server on its own now names the retired setting, th
 - **Tried to break it:** a server kept read-only from the shell or the file, settings that hide or contradict it, names that leave the folder, missing and damaged files, a failed or interrupted save, a server in use, another address or writer, secrets typed early, Ctrl-C during a question or a check, and no terminal.
 - **Found and fixed:** a secret typed before its question showed on screen, Ctrl-C during the last check still saved, a hidden old version passed, and the closing advice missed a read-only setting.
 - **Not tried:** designating a real HTTPS server from the command.
+
+### PR-B, round 1 (`2e2bfa7f4`, Claude Opus 5.6)
+
+Nothing blocking. Fixed: what to do after a server is removed, a changed writer called already designated or not noticed after approvals were turned off, a damaged server changed under a running API, designation offered when a setting refuses it, wrong closing advice, a new checkout inheriting an old one's server, the `--tailscale` address, an untrusted certificate called unreachable, text typed early, and four statements in the guides and design.
+
+Left as is: the writer isn't remembered after the address changes or the saved server is damaged. A run with the wrong writer is still refused.
+
+- **Impact of the fixes:** `defaults.json` is read and written only in `saved-servers.cjs`. The writer ID is read only by connect. An existing `defaults.json` of the old shape is refused, and none exists outside tests.

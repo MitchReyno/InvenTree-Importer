@@ -11,7 +11,7 @@ A **live app** is `pnpm dev` with writes to an external InvenTree turned on. App
 ## Know the limits first
 
 - **The app's own data can be lost.** Its batches and its record of what it wrote live only in this app instance. There is no backup, and an update or a crash can force you to start a new one. The new one doesn't know what the old one added.
-- **Two development commands delete that data.** `pnpm dev:inventree:reset --write --database-server`, from any checkout, wipes the database server the live app shares, and refuses only while the app runs. `pnpm dev:wipe-batches --write` in the live checkout empties it. Don't run either while you still need the record.
+- **Two development commands delete that data.** `pnpm dev:inventree:reset --write --database-server`, from any checkout, wipes the database server the live app shares, and refuses only while the app runs from its usual folder, not one set with `INTAKE_APP_STATE`. `pnpm dev:wipe-batches --write` in the live checkout empties it. Don't run either while you still need the record.
 - **Back up InvenTree** before the first write, and start with one lot of one cheap part.
 - **Versions.** Only InvenTree 1.7.8 and later 1.7 patches are supported. If the server moves to another version, writes stop until it is supported.
 
@@ -87,7 +87,7 @@ This permanently deletes the app's photos and private files, and nothing can ope
 
 1. Stop the app. Check that no runner is left: `pgrep -fl runner-main.ts` should show none from the live checkout.
 2. In InvenTree, note what this instance added. Search for the lots it had approved.
-3. Remove the app's folder, `live-` and a long code in `~/.local/state/bench-intake`, and nothing beside it. Each live server has its own. With `INTAKE_APP_STATE` set, remove that folder instead.
+3. Remove the app's folder, `live-` and a long code in `~/.local/state/bench-intake`, and nothing beside it. Each InvenTree address has its own, even when saved under two names. With `INTAKE_APP_STATE` set, remove that folder instead.
 4. Run `pnpm dev:connect` and press Enter to keep each answer. Type the address again to designate the server, then start.
 
 **Before approving the same lots again, check that InvenTree doesn't already have them.** The new instance can't tell, and would add them twice.

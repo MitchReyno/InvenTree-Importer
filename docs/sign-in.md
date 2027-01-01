@@ -70,13 +70,13 @@ It asks for the address, the client, and the API token of a **reader**: an Inven
 - **More than one server.** `pnpm dev:connect --server workshop` saves another, and makes it this checkout's default. `pnpm dev --server workshop` uses it once, and `INTAKE_SERVER=workshop` chooses it for other commands.
 - **Settings that win.** A mock, local or external InvenTree chosen in `.env` is used instead of the default, and `pnpm dev` says so. `INTAKE_INVENTREE_READ_ONLY=true` always keeps a server read-only.
 - **Changing it.** Stop the app and run the command again. Enter keeps an answer. Everyone signs in again afterwards.
-- **Removing it.** Delete its folder from `servers` in `~/.local/state/bench-intake`.
+- **Removing it.** Delete its folder from `servers` in `~/.local/state/bench-intake`. In a checkout that used it by default, connect another server or set `INTAKE_USE_MOCK_INVENTREE=true`.
 
 To let approvals add records, see [writing to a real InvenTree](live-app.md).
 
 ### Without the command
 
-A server started without `pnpm dev` needs these settings:
+A server started on its own, or `pnpm dev` with an env file, needs these settings:
 
 1. Put the client secret alone in a file named `sign-in-client-secret` in the secrets directory, readable only by the user the server runs as (`chmod 600`). The directory is `INTAKE_SECRETS_DIR`, or `secrets` in the app's state folder under `pnpm dev`.
 

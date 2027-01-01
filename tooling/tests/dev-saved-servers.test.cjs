@@ -3,6 +3,7 @@ const {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
@@ -132,6 +133,17 @@ test('the server is chosen by name, then by the settings, then for the checkout'
   assert.equal(await address({ INTAKE_USE_LOCAL_INVENTREE: 'false' }), READING.address)
 })
 
+test('a new checkout at an old path doesn’t take over its server', async (t) => {
+  const { directory, checkout, save, use } = await world(t)
+  await save('default', READING)
+  await setDefaultServer(directory, checkout, 'default')
+  const path = join(directory, 'defaults.json')
+  const defaults = JSON.parse(readFileSync(path, 'utf8'))
+  defaults.checkouts[checkout].made -= 1000
+  writeFileSync(path, JSON.stringify(defaults), { mode: 0o600 })
+  assert.equal((await use()).settings.INTAKE_INVENTREE_URL, undefined)
+})
+
 test('a saved server starts what the same settings in an env file would', async (t) => {
   const { directory, save, use } = await world(t)
   await save('workshop', WRITING)
@@ -204,7 +216,11 @@ test('a chosen server that can’t be used is refused, never replaced by the moc
   await assert.rejects(use({}, { server: 'nowhere' }), { message: 'saved_server_missing' })
   await assert.rejects(use({}, { server: '../nowhere' }), { message: 'invalid_server_name' })
   await setDefaultServer(directory, checkout, 'gone')
-  await assert.rejects(use(), { message: 'saved_server_missing' })
+  await assert.rejects(use(), (error) => {
+    assert.equal(error.message, 'saved_server_missing')
+    assert.match(error.details.join(), /INTAKE_USE_MOCK_INVENTREE=true/)
+    return true
+  })
 
   for (const broken of ['reader-token', 'writer-token', 'secrets/sign-in-client-secret']) {
     await save('workshop', WRITING)
@@ -220,7 +236,11 @@ test('a chosen server that can’t be used is refused, never replaced by the moc
     writeFileSync(join(directory, 'workshop/server.json'), text)
     await assert.rejects(use({}, { server: 'workshop' }), { message: 'saved_server_unusable' })
   }
-  writeFileSync(join(directory, 'defaults.json'), '{"checkouts":{"a":"../b"}}', { mode: 0o600 })
+  writeFileSync(
+    join(directory, 'defaults.json'),
+    '{"checkouts":{"a":{"server":"../b","made":1}}}',
+    { mode: 0o600 },
+  )
   await assert.rejects(use(), { message: 'saved_servers_unreadable' })
 })
 

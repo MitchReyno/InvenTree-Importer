@@ -3,6 +3,7 @@
 // `pnpm dev`. Nothing is saved until every check has passed.
 
 const { spawnSync } = require('node:child_process')
+const { existsSync } = require('node:fs')
 const { createRequire } = require('node:module')
 const { mkdir } = require('node:fs/promises')
 const { join, resolve } = require('node:path')
@@ -44,6 +45,8 @@ const SECRET = /^[!-~]{1,4096}$/
 const UNREACHABLE = 'InvenTree didn’t answer. Check the address and that it is running.'
 
 const ADDRESS_PROBLEMS = {
+  certificate_untrusted:
+    'This computer doesn’t trust that InvenTree’s certificate. For a private certificate authority, set NODE_EXTRA_CA_CERTS to its certificate file, here and for `pnpm dev`.',
   unreachable: UNREACHABLE,
   not_inventree: 'That address answers, but not as InvenTree.',
   too_old: 'That InvenTree is older than 1.7.0, which is needed for safe sign-in. Update it first.',
@@ -127,6 +130,9 @@ In InvenTree’s admin site (${address}/admin/), add an application under “Dja
   Algorithm                 RSA with SHA-2 256
   Hash client secret        On
   Redirect URIs             ${returnAddresses.join('\n                            ')}
+
+If you use \`pnpm dev --tailscale\`, set INTAKE_DEV_TAILSCALE=1 in \`.env\` and run this again, so its
+address is listed too.
 
 Copy the client secret before you save, because InvenTree doesn’t show it again.
 `
@@ -250,7 +256,9 @@ async function questions(terminal, checks, { existing, returnAddresses }) {
   })
   const server = { address, ...client, readerToken }
   if (!(await askApprovals(terminal, { address, reader, saved }))) {
-    return { ...server, approvals: false }
+    // Kept, so a later change of writer is still noticed.
+    const { writerUserId } = saved ?? {}
+    return { ...server, approvals: false, ...(writerUserId ? { writerUserId } : {}) }
   }
   const writer = await askWriter(terminal, checks, { address, reader, saved })
   return {
@@ -261,29 +269,31 @@ async function questions(terminal, checks, { existing, returnAddresses }) {
   }
 }
 
-/** What in this checkout's settings keeps plain `pnpm dev` from using the server, in words. */
-function obstacles(settings, { name, approvals }) {
-  const chosen =
-    settings.INTAKE_SERVER && settings.INTAKE_SERVER !== name
-      ? 'INTAKE_SERVER'
-      : inventorySetting(settings)
-  const readOnly = approvals && switchValue(settings, 'INTAKE_INVENTREE_READ_ONLY') === true
-  const scripted = approvals && switchValue(settings, 'INTAKE_USE_MOCK_AI_AGENTS') === true
+/** What in this checkout's settings keeps plain `pnpm dev` from using the server. */
+function hiddenBy(settings, name) {
+  if (settings.INTAKE_SERVER) {
+    return settings.INTAKE_SERVER === name ? undefined : 'INTAKE_SERVER'
+  }
+  return settings.INTAKE_ENV_FILE === '' ? 'INTAKE_ENV_FILE' : inventorySetting(settings)
+}
+
+/** The settings that keep approvals from writing, each with why. */
+function writingStoppedBy(settings) {
   return [
-    ...(chosen
-      ? [
-          `${chosen} is set, so plain \`pnpm dev\` won’t use this server. Remove that setting, or run \`pnpm dev --server ${name}\`.`,
-        ]
-      : []),
-    ...(readOnly
-      ? [
-          'INTAKE_INVENTREE_READ_ONLY is true, which keeps this server read-only. Remove it to let approvals write.',
-        ]
-      : []),
-    ...(scripted
-      ? ['INTAKE_USE_MOCK_AI_AGENTS is true, which a server that can write refuses. Remove it.']
-      : []),
+    ['INTAKE_INVENTREE_READ_ONLY', 'keeps this server read-only'],
+    ['INTAKE_USE_MOCK_AI_AGENTS', 'a server that can write refuses'],
   ]
+    .filter(([setting]) => switchValue(settings, setting) === true)
+    .map(([setting, why]) => `${setting} is true, which ${why}.`)
+}
+
+function startAdvice(settings, name) {
+  const setting = hiddenBy(settings, name)
+  if (!setting) {
+    return `\nSaved as ${name}. Plain \`pnpm dev\` in this checkout now uses it.`
+  }
+  const is = setting === 'INTAKE_ENV_FILE' ? 'is empty' : 'is set'
+  return `\nSaved as ${name}. ${setting} ${is}, so plain \`pnpm dev\` won’t use this server. Remove that setting, or run \`pnpm dev --server ${name}\`.`
 }
 
 /** Designation stays a separate act: the operator types the address again. */
@@ -329,10 +339,20 @@ async function connect({ terminal, checks, settings, name, returnAddresses, stor
   const server = await questions(terminal, checks, { existing, returnAddresses })
   await terminal.requireRunning()
   await store.save(server)
-  terminal.say(`\nSaved as ${name}. Plain \`pnpm dev\` in this checkout now uses it.`)
-  obstacles(settings, { name, approvals: server.approvals }).forEach(terminal.say)
+  terminal.say(startAdvice(settings, name))
   await store.release()
-  if (server.approvals) {
+  if (!server.approvals) {
+    return
+  }
+  const stopping = writingStoppedBy(settings)
+  if (stopping.length > 0) {
+    stopping.forEach(terminal.say)
+    terminal.say('Remove that first, then run this command again to finish.')
+  } else if (existing?.writerUserId && existing.writerUserId !== server.writerUserId) {
+    terminal.say(
+      'The writer changed. If this server was designated, follow “Discard an app instance” in docs/live-app.md. Otherwise run this command again to designate it.',
+    )
+  } else {
     await offerDesignation(terminal, { name, address: server.address, ...designation })
   }
 }
@@ -385,16 +405,16 @@ async function main() {
     await removeLeftovers(directory, name)
     const store = {
       async read() {
-        // A damaged server is set up afresh.
-        const saved = await readServer(directory, name).catch(() => undefined)
-        if (saved) {
-          // An API can outlive a killed launcher, and still holds its secrets folder.
-          const unclaim = await claimStore(saved.paths.secrets).catch(() => {
+        // An API can outlive a killed launcher, and still holds its secrets folder.
+        const secrets = join(directory, name, 'secrets')
+        if (existsSync(secrets)) {
+          const unclaim = await claimStore(secrets).catch(() => {
             throw refusal('saved_server_in_use', [`Stop the app that uses ${name} first.`])
           })
           await unclaim()
         }
-        return saved
+        // A damaged server is set up afresh.
+        return readServer(directory, name).catch(() => undefined)
       },
       async save(answers) {
         await saveServer(directory, name, answers, writeOwnerOnlyFile)

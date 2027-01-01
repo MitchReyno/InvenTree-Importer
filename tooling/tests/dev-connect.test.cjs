@@ -171,7 +171,7 @@ test('another address gets none of the saved secrets', async () => {
 })
 
 test('another writer is used only once its cost has been accepted', async () => {
-  const seen = await run(['', '', '', '', '', 'other', 'n', 'other', 'y', ''], {
+  const seen = await run(['', '', '', '', '', 'other', 'n', 'other', 'y'], {
     existing: SAVED,
     checks: {
       checkAccount: (_a, _t, role) => (role === 'writer' ? { ...WRITER, userId: '9' } : READER),
@@ -179,6 +179,10 @@ test('another writer is used only once its cost has been accepted', async () => 
   })
   assert.match(seen.text, /must be discarded/)
   assert.equal(seen.saved.writerUserId, '9')
+  assert.match(seen.text, /Discard an app instance/)
+  // Turning approvals off keeps the writer, so turning them on again still notices another.
+  const off = await run(['', '', '', '', 'n'], { existing: SAVED })
+  assert.equal(off.saved.writerUserId, '5')
 })
 
 test('writing isn’t offered where a live app would refuse it', async () => {
@@ -192,14 +196,23 @@ test('writing isn’t offered where a live app would refuse it', async () => {
 
 test('it names the settings that keep plain pnpm dev from using the server', async () => {
   const answers = [ADDRESS, 'bench', 'secret', 'reader', '']
-  for (const settings of [{ INTAKE_USE_LOCAL_INVENTREE: 'true' }, { INTAKE_SERVER: 'other' }]) {
+  for (const settings of [
+    { INTAKE_USE_LOCAL_INVENTREE: 'true' },
+    { INTAKE_SERVER: 'other' },
+    { INTAKE_ENV_FILE: '' },
+  ]) {
     const { text } = await run(answers, { settings })
-    assert.match(text, new RegExp(`${Object.keys(settings)[0]} is set, so plain`))
+    assert.match(text, new RegExp(`${Object.keys(settings)[0]} is (set|empty), so plain`))
+    assert.equal(text.includes('now uses it'), false)
   }
-  assert.equal((await run(answers)).text.includes('is set, so plain'), false)
-  const writing = [ADDRESS, 'bench', 'secret', 'reader', 'y', 'writer', '']
+  // A named server wins over a switch.
+  const named = { INTAKE_SERVER: 'default', INTAKE_USE_LOCAL_INVENTREE: 'true' }
+  for (const settings of [{}, named]) {
+    assert.match((await run(answers, { settings })).text, /now uses it/)
+  }
+  const writing = [ADDRESS, 'bench', 'secret', 'reader', 'y', 'writer']
   const { text } = await run(writing, { settings: { INTAKE_INVENTREE_READ_ONLY: 'true' } })
-  assert.match(text, /READ_ONLY is true, which keeps/)
+  assert.match(text, /READ_ONLY is true, which keeps[^]*Remove that first/)
 })
 
 test('an address becomes its origin, or says why not', () => {

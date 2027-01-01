@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer as createTlsServer } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { afterAll, assert, beforeAll, beforeEach, describe, test } from 'vitest'
 import { WRITE_ROLES } from '#/access/manifest.ts'
@@ -91,6 +93,18 @@ describe('what connecting asks a server', () => {
       assert.strictEqual(await checkAddress(origin), problem, JSON.stringify(changes))
     }
     assert.strictEqual(await checkAddress('http://127.0.0.1:1'), 'unreachable')
+  })
+
+  test('a certificate this computer doesn’t trust is named, not called silence', async (t) => {
+    const file = (name: string) =>
+      readFileSync(
+        new URL(`../../tests/fixtures/vm-pairing/a/bench-guest/${name}.pem`, import.meta.url),
+      )
+    const secure = createTlsServer({ cert: file('cert'), key: file('key') })
+    t.onTestFinished(() => void secure.close())
+    await new Promise<void>((resolve) => secure.listen(0, '127.0.0.1', resolve))
+    const { port } = secure.address() as AddressInfo
+    assert.strictEqual(await checkAddress(`https://127.0.0.1:${port}`), 'certificate_untrusted')
   })
 
   test('InvenTree’s complaint about a code never issued says whether the client is right', async () => {
