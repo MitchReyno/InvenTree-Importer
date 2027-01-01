@@ -168,6 +168,9 @@ describe('a refused command', () => {
     const retry = { kind: 'retry', beforeLookup: true, message: 'Refused' } as const
     expect(unreadAfterFailureMessage({ kind: 'stale' }, undefined)).toMatch(/Your answer is kept/)
     expect(unreadAfterFailureMessage(retry, undefined)).toMatch(/The answer form says/)
+    expect(unreadAfterFailureMessage({ ...retry, beforeLookup: false }, undefined)).toMatch(
+      /Refresh before sending/,
+    )
     expect(unreadAfterFailureMessage({ kind: 'invalid' }, 'Why.')).toMatch(/Refresh before sending/)
     expect(unreadAfterFailureMessage(null, 'The batch is archived.')).toMatch(
       /^The batch is archived\. Current status is unavailable/,
