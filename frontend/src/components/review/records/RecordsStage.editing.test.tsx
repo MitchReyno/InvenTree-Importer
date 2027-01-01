@@ -228,7 +228,6 @@ describe('RecordsStage', () => {
     expect(detail).toHaveTextContent(
       'Applies to 2 Parts (Carbon film resistor, Ceramic capacitor), used by 3 lots.',
     )
-    expect(detail).toHaveTextContent('Read another existing company below to choose it.')
     await user.click(picker('Use another supplier', detail))
     expect(listedOptions()).not.toContain('Vishay (#601)')
     await user.keyboard('{Escape}')
@@ -255,7 +254,7 @@ describe('RecordsStage', () => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
     await pickOption(user, 'Use another supplier', 'Not chosen', detail)
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
-    expect(pickerText('Use another supplier', detail)).toBe('Choose an observed supplier…')
+    expect(pickerText('Use another supplier', detail)).toBe('Choose a supplier…')
   })
 
   it('choosing the current category again keeps its mappings', async () => {
@@ -640,7 +639,7 @@ describe('RecordsStage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Save or discard this record’s changes')
     expect(screen.getByRole('region', { name: 'Yageo' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Discard changes' }))
-    expect(pickerText('Use another supplier')).toBe('Choose an observed supplier…')
+    expect(pickerText('Use another supplier')).toBe('Choose a supplier…')
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
     await user.click(screen.getByRole('button', { name: /^Parts/ }))
     expect(screen.queryByRole('region', { name: 'Yageo' })).not.toBeInTheDocument()
@@ -1301,7 +1300,7 @@ describe('RecordsStage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Save or discard this record’s changes')
 
     rerender(<RecordsStage {...props} discarded={1} />)
-    expect(pickerText('Use another supplier')).toBe('Choose an observed supplier…')
+    expect(pickerText('Use another supplier')).toBe('Choose a supplier…')
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })

@@ -15,6 +15,7 @@ import type { ListOperation, ReadOperation } from '#/inventory/transport.ts'
 import { readBoundedBody } from './bounded-body.ts'
 import { storableText } from '#/db/storable-text.ts'
 import { fail } from './model.ts'
+import { usableForParts } from './part-spec.ts'
 import { IntakeError, type ErrorContext } from '#/errors/intake-error.ts'
 import { log } from '#/events/log.ts'
 
@@ -91,6 +92,36 @@ function boundedText(value: unknown, { required }: { required: boolean }): strin
   return value
 }
 
+/** The fields every kind of record has. */
+type Common = Pick<CatalogueRecordDto, 'pk' | 'name' | 'description'>
+
+function decodeCompany(
+  kind: 'supplier' | 'manufacturer',
+  common: Common,
+  row: Record<string, unknown>,
+): CatalogueRecordDto | null {
+  const { is_supplier: supplier, is_manufacturer: manufacturer } = row
+  if (typeof supplier !== 'boolean' || typeof manufacturer !== 'boolean') {
+    invalid()
+  }
+  if (kind === 'supplier') {
+    return supplier ? { kind, ...common, manufacturer } : null
+  }
+  return manufacturer ? { kind, ...common, supplier } : null
+}
+
+function decodeTemplate(common: Common, row: Record<string, unknown>): CatalogueRecordDto | null {
+  const { enabled, model_type } = row
+  if (typeof enabled !== 'boolean' || (model_type !== null && typeof model_type !== 'string')) {
+    invalid()
+  }
+  const units = boundedText(row.units ?? null, { required: false })
+  return usableForParts({ enabled, model_type })
+    ? { kind: 'parameter_template', ...common, units }
+    : null
+}
+
+/** A row as its record, or null for one without the role or use the model asks for. */
 function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecordDto | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     invalid()
@@ -117,13 +148,10 @@ function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecord
     const path = boundedText(row.pathstring, { required: false })
     return { kind: 'location', pk, name, description, path, ...placed }
   }
-  if (typeof row.is_supplier !== 'boolean' || typeof row.is_manufacturer !== 'boolean') {
-    invalid()
-  }
-  if (!row.is_supplier) {
-    return null
-  }
-  return { kind: 'supplier', pk, name, description, manufacturer: row.is_manufacturer }
+  const common = { pk, name, description }
+  return model === 'parameter_template'
+    ? decodeTemplate(common, row)
+    : decodeCompany(model, common, row)
 }
 
 async function responseBytes(response: Response, maxBytes: number, deadlineMs = BODY_DEADLINE_MS) {
@@ -178,7 +206,7 @@ async function decodePage(
   for (const row of results) {
     const record = decodeRecord(model, row)
     if (record === null) {
-      // The target ignored the supplier filter; its results cannot be trusted as suppliers.
+      // The target ignored the list's filter, so its results can't be trusted.
       invalid()
     }
     records.push(record)
@@ -190,12 +218,20 @@ const LIST_KINDS = {
   location: 'list_locations',
   supplier: 'list_supplier_companies',
   category: 'list_categories',
+  manufacturer: 'list_manufacturer_companies',
+  parameter_template: 'list_parameter_templates',
 } as const satisfies Record<CatalogueModelDto, ListOperation['kind']>
+
+export function isCatalogueModel(model: string): model is CatalogueModelDto {
+  return Object.hasOwn(LIST_KINDS, model)
+}
 
 const DETAIL_KINDS = {
   location: 'get_location',
   supplier: 'get_company',
   category: 'get_category',
+  manufacturer: 'get_company',
+  parameter_template: 'get_parameter_template',
 } as const satisfies Record<CatalogueModelDto, ReadOperation['kind']>
 
 function requireQuery(query: string) {

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   isDraftReference,
   parameterNamesDraft,
@@ -13,6 +14,7 @@ import {
   referenceTo,
   specOf,
 } from '#/records/model'
+import { RecordPicker } from '#/components/capture/RecordPicker'
 import { Small } from '#/components/ui'
 import { CheckboxLabel, ChoicePicker, Fieldset } from '#/forms'
 import { PartsJoined } from './PartsJoined'
@@ -41,6 +43,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
     report,
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
+  const [reading, setReading] = useState(false)
   const target = { kind: 'parameter_template' as const, pk }
   const partIds = recordScope(batch, target).partIds
   // A Part in a draft category has no existing mapping to take, and one whose parameter uses a
@@ -107,14 +110,17 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
 
   return (
     <>
-      <ChoicePicker
+      <RecordPicker
+        batch={batch}
+        kind="parameter_template"
         label="Use another template"
         clearable
-        noun="templates"
-        placeholder="Choose an observed template…"
+        placeholder="Choose a template…"
+        exclude={[pk]}
         choices={templates.map((item) => ({ value: item.id, label: item.label }))}
         value={draft.template}
         disabled={disabled || busy}
+        onReading={setReading}
         onChange={(value) => edit({ ...draft, template: value, mappings: {} })}
       />
       {template &&
@@ -180,7 +186,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
         </Small>
       )}
       <SaveRow
-        disabled={disabled || !template || joined.length > 0}
+        disabled={disabled || reading || !template || joined.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

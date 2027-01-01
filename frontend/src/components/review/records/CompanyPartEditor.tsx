@@ -11,15 +11,17 @@ import {
 } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { FieldChanged } from '#/components/capture/FieldChanged'
+import { RecordPicker } from '#/components/capture/RecordPicker'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { PROMISES } from '#/changes/promises'
 import { useRecordSaving } from '#/context'
-import { ChoicePicker, Input, Label } from '#/forms'
+import { Input, Label } from '#/forms'
 import { knownSources } from '#/operator/value-evidence'
 import { valueWhy } from '#/records/outcome-words'
 import {
   companyChoices,
   companyChoiceValue,
+  companyChosen,
   companyIdentity,
   companiesOfName,
   type CompanyReference,
@@ -118,8 +120,8 @@ function heldNote(
 }
 
 /**
- * The manufacturer or supplier part one approval adds to an existing Part: a company the batch has
- * read or drafted for that role, and its number.
+ * The manufacturer or supplier part one approval adds to an existing Part: a company of that role,
+ * and its number.
  */
 export function CompanyPartEditor({
   batch,
@@ -150,6 +152,7 @@ export function CompanyPartEditor({
   const [filled, setFilled] = useState<{ name: string; company: CompanyReference } | null>(null)
   const filledName =
     filled && filled.company === draft.value.company && dirty ? filled.name : undefined
+  const [reading, setReading] = useState(false)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const choices = companyChoices(batch, role)
   // Another of that name may be read since, and only the operator can choose between them.
@@ -237,7 +240,8 @@ export function CompanyPartEditor({
           <Button
             size="sm"
             variant="link"
-            disabled={locked}
+            // A company still being read would replace it once read.
+            disabled={locked || reading}
             onClick={() => {
               setFilled(
                 offered && proposed.company ? { name: proposed.company, company: offered } : null,
@@ -257,27 +261,26 @@ export function CompanyPartEditor({
       {proposed?.company && !named.length && (
         <Small>
           {proposed.company} isn’t one of this batch’s {role}s under that name. Choose the company
-          yourself, or read it first under “Read another existing record”.
+          yourself.
         </Small>
       )}
       {(rows || stuck) && (
         <>
-          <ChoicePicker
+          <RecordPicker
+            batch={batch}
+            kind={role}
             label={title}
             clearable
-            noun={`${role}s`}
-            placeholder={`Choose an observed ${role}…`}
-            choices={choices.map((item) => ({ value: item.value, label: item.label }))}
+            placeholder={`Choose a ${role}…`}
+            choices={choices}
             value={picked}
             disabled={locked}
             // "Not chosen" picked again while several share the name chooses none of them.
             onReselect={() => picked && setFilled(null)}
-            onChange={(next) => {
+            onReading={setReading}
+            onChange={(next, read) => {
               setFilled(null)
-              draft.setValue({
-                ...value,
-                company: choices.find((item) => item.value === next)?.company ?? null,
-              })
+              draft.setValue({ ...value, company: companyChosen(choices, next, read) })
             }}
           />
           <Label htmlFor={inputId}>{code}</Label>
@@ -299,7 +302,7 @@ export function CompanyPartEditor({
               ? `${role === 'supplier' ? shownSku(chosen.number) : chosen.number} from ${companyName(chosen.company)}`
               : 'nothing chosen'
           }
-          disabled={disabled || busy}
+          disabled={disabled || busy || reading}
           onKeep={draft.keep}
           onTake={draft.reset}
         />
@@ -311,6 +314,7 @@ export function CompanyPartEditor({
             disabled ||
             !ready ||
             locked ||
+            reading ||
             !(dirty || again) ||
             changed ||
             !known ||
@@ -327,7 +331,7 @@ export function CompanyPartEditor({
             <Button
               size="sm"
               variant="ghost"
-              disabled={disabled || busy || saving}
+              disabled={disabled || busy || saving || reading}
               onClick={(event) => void clear(chosen, event.currentTarget)}
             >
               Clear {noun}
@@ -337,7 +341,7 @@ export function CompanyPartEditor({
             <Button
               size="sm"
               variant="ghost"
-              disabled={busy}
+              disabled={busy || reading}
               onClick={(event) => discard(event.currentTarget)}
             >
               Discard {noun}

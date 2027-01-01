@@ -31,13 +31,13 @@ Rejected: one `company` model with a role. The role is a filter on InvenTree's s
 
 `RecordPicker` chooses a manufacturer, supplier or template. It lists the batch's own first and InvenTree's after, under "In InvenTree".
 
-The read into the batch moves out of `CategoryPicker` into a hook both use: the intent ticket, the "Reading…" status, the lock on the form's save, and the message when the read fails.
+`CategoryPicker` and `RecordPicker` are both thin over `CataloguePicker`, which holds what they share: the search, the read into the batch, the intent ticket, the "Reading…" status, the lock on the form's save, and the message when the read fails.
 
 Rejected: putting companies and templates into `CategoryPicker`, whose parent-only and path rules don't apply to them.
 
 ### D3. Ranked as categories are
 
-`matchingGroups` ranks the options. It takes names, an optional path and an ID, and a company or template gives it a name and an ID. Its rules and its known tie (#1516) are left as they are.
+`matchingGroups` ranks the options, unchanged but moved to `records/catalogue-options.ts` beside the option type both pickers use. It takes names, an optional path and an ID, and a company or template gives it a name and an ID. Its rules and its known tie (#1516) are left as they are.
 
 Labels stay as each picker shows them today, so a read company is `Name (#ID)`.
 

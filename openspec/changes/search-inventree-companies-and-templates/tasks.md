@@ -44,11 +44,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: None.
 
-- [ ] 1.1 Confirm every reader of `CatalogueModel` and `CatalogueRecord`.
+- [x] 1.1 Confirm every reader of `CatalogueModel` and `CatalogueRecord`.
 
-- [ ] 1.2 RED: add the cases above and see them fail.
+- [x] 1.2 RED: add the cases above and see them fail.
 
-- [ ] 1.3 GREEN: add the two models, their list reads and the fakes' lists.
+- [x] 1.3 GREEN: add the two models, their list reads and the fakes' lists.
 
 ## 2. Every company and template picker searches InvenTree
 
@@ -56,7 +56,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the operator finds a manufacturer, supplier or template by name or ID from any picker, in a new batch too.
 
-- Scope and approach: design D2 to D4. A hook for reading a choice into the batch, taken out of `CategoryPicker`; `RecordPicker`; its options in `records/`. Used in `CompanyEditor`, `CompanyPartEditor`, `ProposedCompanyEditor`, `SourcingEditor`, `TemplateEditor`, `NewParameter` and three pickers in `PartCreationFields`. Update their hints.
+- Scope and approach: design D2 to D4. `CataloguePicker`, taken out of `CategoryPicker`; `RecordPicker` over it; its options in `records/`. Used in `CompanyEditor`, `CompanyPartEditor`, `ProposedCompanyEditor`, `SourcingEditor`, `TemplateEditor`, `NewParameter` and three pickers in `PartCreationFields`. Update their hints.
 
 - Prerequisites: task 1, and the picker highlight fix merged, since both change the shared picker.
 
@@ -68,11 +68,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: a chosen template still needs a mapping, which is #1849.
 
-- [ ] 2.1 RED: add the cases above and see them fail.
+- [x] 2.1 RED: add the cases above and see them fail.
 
-- [ ] 2.2 GREEN: take the read out of `CategoryPicker` with its tests unchanged.
+- [x] 2.2 GREEN: take the read out of `CategoryPicker` with its tests unchanged.
 
-- [ ] 2.3 GREEN: add `RecordPicker` and use it in all nine places.
+- [x] 2.3 GREEN: add `RecordPicker` and use it in all nine places.
 
 - [ ] 2.4 Update the documents that describe the pickers, check by keyboard in a headless browser, record the demo and run the checks above.
 

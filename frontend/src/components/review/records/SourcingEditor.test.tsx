@@ -1,9 +1,11 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { deferred } from '#/test/deferred'
 import { listedOptions, picker, pickOption } from '#/test/picker'
-import { batch, id, partA, partB, ref } from '#/test/records-stage'
+import { batch, context, id, partA, partB, ref } from '#/test/records-stage'
+import { maker, observationOf, renderGaining, supplier } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { SourcingEditor } from './SourcingEditor'
@@ -128,4 +130,87 @@ test('a manufacturer changed elsewhere is named with its MPN', async () => {
   expect(
     screen.getByRole('group', { name: 'Manufacturer and MPN changed since you started editing' }),
   ).toHaveTextContent('now Vishay, V-1.')
+})
+
+const mouser = supplier('700', 'Mouser')
+
+/** The batch once Part A has no company of either role, and nothing was read for one. */
+const empty = {
+  ...batch,
+  target_context_id: context,
+  observations: batch.observations.filter(({ model }) => model !== 'company'),
+  parts: batch.parts.map((part) =>
+    part.id === partA && part.choice.mode === 'create'
+      ? {
+          ...part,
+          choice: {
+            ...part.choice,
+            spec: { ...part.choice.spec, manufacturer: null, supplier: null },
+          },
+        }
+      : part,
+  ),
+} as CaptureSnapshotDto
+
+/** Part A’s editor for a role it has no company of. */
+function inventreeEditor(
+  role: Props['role'],
+  given: Pick<Parameters<typeof renderGaining>[1], 'inventree' | 'read'>,
+) {
+  const save = vi.fn<Save>(async () => true)
+  const view = renderGaining(
+    (shown) => (
+      <SourcingEditor
+        batch={shown}
+        partId={partA}
+        role={role}
+        current={null}
+        save={save}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    { batch: empty, ...given },
+  )
+  return { ...view, save }
+}
+
+test.each([
+  ['supplier', mouser, 'Supplier', 'SKU', 'Add supplier part', 'set_sku'],
+  [
+    'manufacturer',
+    maker('701', 'Nexperia'),
+    'Manufacturer',
+    'MPN',
+    'Add manufacturer part',
+    'set_mpn',
+  ],
+] as const)(
+  'a %s found in InvenTree is added with its number',
+  async (role, record, label, code, add, op) => {
+    const { user, save } = inventreeEditor(role, { inventree: [record] })
+    await pickOption(user, label, `${record.name} (#${record.pk})`)
+    await user.type(screen.getByRole('textbox', { name: code }), 'X-1')
+    await user.click(screen.getByRole('button', { name: add }))
+    expect(save.mock.calls[0]?.[0]).toMatchObject({
+      operation: { op, company: { model: 'company', pk: record.pk }, base: null },
+    })
+  },
+)
+
+test('a part isn’t saved while its company is being read, and keeps the number typed meanwhile', async () => {
+  const slow = deferred<CaptureObservationDto | null>()
+  const { user, save } = inventreeEditor('supplier', {
+    inventree: [mouser],
+    read: () => slow.promise,
+  })
+  await pickOption(user, 'Supplier', 'Mouser (#700)')
+  await user.type(screen.getByRole('textbox', { name: 'SKU' }), 'M-1')
+  const add = screen.getByRole('button', { name: 'Add supplier part' })
+  expect(add).toBeDisabled()
+  await act(async () => slow.resolve(observationOf(mouser, empty)))
+  await user.click(add)
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    operation: { company: { pk: '700' }, sku: 'M-1' },
+  })
 })

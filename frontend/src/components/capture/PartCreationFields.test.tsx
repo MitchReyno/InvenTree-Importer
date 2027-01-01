@@ -1,10 +1,19 @@
 import { useForm } from 'react-hook-form'
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { captureEditorDefaults, type CaptureEditorValues } from '#/capture/editor-model'
 import type { Snapshot } from '#/capture/types'
+import { deferred } from '#/test/deferred'
+import {
+  maker,
+  observationOf,
+  readId,
+  renderGaining,
+  supplier,
+  template,
+} from '#/test/inventree-picks'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, id } from '#/test/records-stage'
 import { DRAFT_SUPPLIER, withNewSupplier } from '#/test/existing-part'
@@ -28,10 +37,18 @@ const withDraft: CaptureSnapshotDto = {
 }
 
 function show(shown: CaptureSnapshotDto = batch, disabled = false) {
+  const { Form, submit, onParameters } = partForm(disabled)
+  render(<Form shown={shown} />)
+
+  return { submit, onParameters }
+}
+
+function partForm(disabled = false) {
   const submit = vi.fn()
   const onParameters = vi.fn()
+  const onReading = vi.fn<(reading: boolean) => void>()
 
-  function Form() {
+  function Form({ shown }: { shown: CaptureSnapshotDto }) {
     const { control, register, handleSubmit, getValues } = useForm<CaptureEditorValues>({
       defaultValues: { ...captureEditorDefaults(shown as Snapshot, 'none'), partMode: 'create' },
     })
@@ -43,7 +60,7 @@ function show(shown: CaptureSnapshotDto = batch, disabled = false) {
           register={register}
           disabled={disabled}
           observe={vi.fn()}
-          onReading={vi.fn()}
+          onReading={onReading}
           onParameters={() => onParameters(getValues('parameters').length)}
         />
         <button type="submit">Save</button>
@@ -51,9 +68,7 @@ function show(shown: CaptureSnapshotDto = batch, disabled = false) {
     )
   }
 
-  render(<Form />)
-
-  return { submit, onParameters }
+  return { Form, submit, onParameters, onReading }
 }
 
 const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
@@ -126,7 +141,7 @@ test('a parameter is added with its template and mapping, or taken away', async 
   await press('Add mapped parameter')
   await press('Save')
   expect(submit).not.toHaveBeenCalled()
-  expect(screen.getByText('Choose an observed template.')).toBeVisible()
+  expect(screen.getByText('Choose a template.')).toBeVisible()
   expect(screen.getByText('Choose an observed mapping.')).toBeVisible()
 
   await pick('Parameter template', /^Composition/)
@@ -174,4 +189,58 @@ test('a parameter added or removed is told at once, with the list as it now is',
   expect(onParameters.mock.calls).toEqual([[1]])
   await press('Remove parameter')
   expect(onParameters.mock.calls).toEqual([[1], [0]])
+})
+
+test('a new batch’s Part takes its manufacturer, supplier and template from InvenTree', async () => {
+  const { Form, submit } = partForm()
+  const { user } = renderGaining((shown) => <Form shown={shown} />, {
+    batch: {
+      ...batch,
+      observations: batch.observations.filter(({ model }) => model === 'category'),
+    },
+    inventree: [
+      maker('701', 'Nexperia'),
+      supplier('700', 'Mouser'),
+      template('401', 'Tolerance', '%'),
+    ],
+  })
+  await user.type(screen.getByRole('textbox', { name: 'New Part name' }), 'BC847')
+  await pickOption(user, 'Existing manufacturer', 'Nexperia (#701)')
+  await pickOption(user, 'Existing supplier', 'Mouser (#700)')
+  await press('Add mapped parameter')
+  await pickOption(user, 'Parameter template', 'Tolerance · % (#401)')
+  await press('Remove parameter')
+  await pickOption(user, 'Existing category', /^Resistors/)
+  await press('Save')
+  expect(submit.mock.lastCall![0]).toMatchObject({
+    manufacturerId: readId('701'),
+    supplierId: readId('700'),
+  })
+})
+
+test('a template InvenTree has turned off isn’t offered', async () => {
+  show()
+  await press('Add mapped parameter')
+  await userEvent.click(picker('Parameter template'))
+  expect(listedOptions()).toEqual(['Not chosen', 'Composition (#201)', 'Resistor type (#202)'])
+})
+
+test('the form is told of a read until the last of two ends', async () => {
+  const { Form, onReading } = partForm()
+  const reads = {
+    '701': deferred<CaptureObservationDto | null>(),
+    '700': deferred<CaptureObservationDto | null>(),
+  }
+  const [nexperia, mouser] = [maker('701', 'Nexperia'), supplier('700', 'Mouser')]
+  const { user } = renderGaining((shown) => <Form shown={shown} />, {
+    batch,
+    inventree: [nexperia, mouser],
+    read: (_model, pk) => reads[pk as keyof typeof reads].promise,
+  })
+  await pickOption(user, 'Existing manufacturer', 'Nexperia (#701)')
+  await pickOption(user, 'Existing supplier', 'Mouser (#700)')
+  await act(async () => reads['701'].resolve(observationOf(nexperia, batch)))
+  expect(onReading).toHaveBeenLastCalledWith(true)
+  await act(async () => reads['700'].resolve(observationOf(mouser, batch)))
+  expect(onReading).toHaveBeenLastCalledWith(false)
 })

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   specReferenceLabel,
   type CaptureSnapshotDto,
@@ -6,12 +7,14 @@ import {
   type SupplierReferenceDto,
 } from '@invimport/contracts'
 import { FieldChanged } from '#/components/capture/FieldChanged'
+import { RecordPicker } from '#/components/capture/RecordPicker'
 import {
   companyChoices,
   companyChoiceValue,
+  companyChosen,
   type CompanyReference,
 } from '#/records/company-choices'
-import { ChoicePicker, Input, Label } from '#/forms'
+import { Input, Label } from '#/forms'
 import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
 
 type Props = {
@@ -37,6 +40,7 @@ export function SourcingEditor({ batch, partId, role, current, save, disabled, r
   const draft = useFieldDraft<Sourcing>(saved, report, { normalize: normalized })
   const { value, changed } = draft
   const { send, problem, busy, retry } = useRecordSave(batch, save)
+  const [reading, setReading] = useState(false)
   const choices = companyChoices(batch, role)
   const chosen = companyChoiceValue(value.company)
   const known = choices.some((item) => item.value === chosen)
@@ -78,19 +82,18 @@ export function SourcingEditor({ batch, partId, role, current, save, disabled, r
 
   return (
     <>
-      <ChoicePicker
+      <RecordPicker
+        batch={batch}
+        kind={role}
         label={role === 'manufacturer' ? 'Manufacturer' : 'Supplier'}
         clearable
-        noun={`${role}s`}
-        placeholder={`Choose an observed ${role}…`}
-        choices={choices.map(({ value, label }) => ({ value, label }))}
+        placeholder={`Choose a ${role}…`}
+        choices={choices}
         value={chosen}
         disabled={disabled || busy}
-        onChange={(next) =>
-          draft.setValue({
-            ...value,
-            company: choices.find((item) => item.value === next)?.company ?? null,
-          })
+        onReading={setReading}
+        onChange={(next, read) =>
+          draft.setValue({ ...value, company: companyChosen(choices, next, read) })
         }
       />
       <Label>
@@ -110,14 +113,14 @@ export function SourcingEditor({ batch, partId, role, current, save, disabled, r
               ? `${specReferenceLabel(batch, current.company) ?? `a ${role} no longer in this batch`}, ${current.code}`
               : 'empty'
           }
-          disabled={disabled || busy}
+          disabled={disabled || busy || reading}
           onKeep={draft.keep}
           onTake={draft.reset}
         />
       )}
       <SaveRow
         label={current ? 'Save' : `Add ${role} part`}
-        disabled={disabled || !draft.dirty || changed || !known || !value.code.trim()}
+        disabled={disabled || reading || !draft.dirty || changed || !known || !value.code.trim()}
         busy={busy}
         problem={problem}
         retry={retry}

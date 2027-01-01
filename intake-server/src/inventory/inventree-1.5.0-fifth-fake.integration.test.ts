@@ -2921,6 +2921,10 @@ describe('inventree-1.5.0-fifth-fake', () => {
       json('POST', '/api/part/category/parameters/'),
       get(`/api/parameter/template/?name=x&${page}`),
       get(`/api/parameter/template/?search=x&ordering=name&${page}`, ['ordering']),
+      get(
+        `/api/parameter/template/?enabled=true&for_model=part.part&ordering=name&search=x&${page}`,
+        ['search'],
+      ),
       get('/api/parameter/template/1/'),
       json('POST', '/api/parameter/template/'),
       get(`/api/parameter/?model_type=part&model_id=1&ordering=template&${page}`),
@@ -2930,7 +2934,15 @@ describe('inventree-1.5.0-fifth-fake', () => {
       get('/api/parameter/1/'),
       json('POST', '/api/parameter/'),
       json('PATCH', '/api/parameter/1/'),
-      get(`/api/company/?name=x&is_manufacturer=true&ordering=name&${page}`, ['is_manufacturer']),
+      // Without its name, it is the manufacturer picker's list.
+      get(`/api/company/?name=x&is_manufacturer=true&ordering=name&${page}`, [
+        'name',
+        'is_manufacturer',
+      ]),
+      get(`/api/company/?is_manufacturer=true&ordering=name&search=x&${page}`, [
+        'search',
+        'is_manufacturer',
+      ]),
       get(`/api/company/?search=x&ordering=name&${page}`),
       get(`/api/tag/?search=x&ordering=name&${page}`, ['search']),
       get(`/api/company/?is_supplier=true&ordering=name&search=x&${page}`, [

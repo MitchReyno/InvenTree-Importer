@@ -31,17 +31,18 @@ Not included:
 
 - New rules for ordering or ties. The lists are ranked as the category picker on `main` ranks its own.
 - Category parameter mappings. A parameter also needs one, and that picker still lists only what the batch has read. That is #1849.
+- A lot's own Part, location and supplier pickers in Capture, which have an ID control beside them. That is #1850.
 - Research looking companies or templates up, any write to InvenTree, and the "Read another existing record" form, which mappings and links still need.
 
 ## Reuse and dependency assessment
 
 No package is relevant, and no second route is built.
 
-| Option                                                                                      | Goal fit and strengths                                        | Limitations and cost                                        | Evidence (2027-01-02)                        |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------- |
-| **Two more catalogue models, and one record picker that shares the category picker's read** | Same bounds, failure wording, ranking and read into the batch | The category picker's read has to move into a hook both use | `capture/catalogue.ts`, `CategoryPicker.tsx` |
-| Widen `CategoryPicker` to every kind                                                        | One component                                                 | Its parent-only and path rules mean nothing for a company   | `records/category-options.ts`                |
-| Read every company and template into a new batch                                            | The pickers stay as they are                                  | A batch holds at most 100 observations                      | `observe`, `capture/capture.service.ts`      |
+| Option                                                                                      | Goal fit and strengths                                        | Limitations and cost                                             | Evidence (2027-01-02)                        |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------- |
+| **Two more catalogue models, and one record picker that shares the category picker's read** | Same bounds, failure wording, ranking and read into the batch | The category picker's read has to move into a component both use | `capture/catalogue.ts`, `CategoryPicker.tsx` |
+| Widen `CategoryPicker` to every kind                                                        | One component                                                 | Its parent-only and path rules mean nothing for a company        | `records/category-options.ts`                |
+| Read every company and template into a new batch                                            | The pickers stay as they are                                  | A batch holds at most 100 observations                           | `observe`, `capture/capture.service.ts`      |
 
 ## Capabilities
 

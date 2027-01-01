@@ -1,0 +1,163 @@
+import { useState } from 'react'
+import { act, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type { CatalogueClient } from '#/catalogue/types'
+import { companyChoices } from '#/records/company-choices'
+import { templateChoices } from '#/records/catalogue-drafts'
+import { deferred } from '#/test/deferred'
+import { partBatch } from '#/test/existing-part'
+import {
+  maker,
+  observationOf,
+  readId,
+  renderGaining,
+  supplier,
+  template,
+} from '#/test/inventree-picks'
+import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
+import { ref } from '#/test/records-stage'
+import { RecordPicker } from './RecordPicker'
+
+const empty: CaptureSnapshotDto = { ...partBatch, observations: [], catalogue_drafts: [] }
+const nexperia = maker('12345', 'Nexperia')
+const inventree = [
+  nexperia,
+  maker('12346', 'Nexperia Labs', true),
+  supplier('12347', 'Mouser Electronics'),
+  template('401', 'Tolerance', '%'),
+]
+
+type Given = Partial<Parameters<typeof RecordPicker>[0]> &
+  Omit<Parameters<typeof renderGaining>[1], 'batch'>
+
+function show({ batch = empty, catalogue, read, kind = 'manufacturer', ...props }: Given = {}) {
+  const onChange = vi.fn<(value: string, read?: CaptureObservationDto) => void>()
+  const onReading = vi.fn<(reading: boolean) => void>()
+
+  function Form({ shown }: { shown: CaptureSnapshotDto }) {
+    const [value, setValue] = useState(props.value ?? '')
+    const choices =
+      kind === 'parameter_template' ? templateChoices(shown) : companyChoices(shown, kind)
+    return (
+      <RecordPicker
+        batch={shown}
+        kind={kind}
+        label="Record"
+        clearable
+        placeholder="Search"
+        disabled={false}
+        onReading={onReading}
+        choices={choices}
+        {...props}
+        value={value}
+        onChange={(next, observation) => {
+          onChange(next, observation)
+          setValue(next)
+        }}
+      />
+    )
+  }
+
+  const view = renderGaining((shown) => <Form shown={shown} />, {
+    batch,
+    inventree,
+    catalogue,
+    read,
+  })
+  return { ...view, onChange, onReading }
+}
+
+describe('RecordPicker', () => {
+  it('finds a manufacturer in a batch with none, and reads it in when chosen', async () => {
+    const { user, observe, onChange } = show()
+    await user.type(picker('Record'), 'nexp')
+    await waitFor(() =>
+      expect(listedOptions()).toEqual(['Nexperia (#12345)', 'Nexperia Labs (#12346)']),
+    )
+    await user.keyboard('{Enter}')
+    expect(observe).toHaveBeenCalledExactlyOnceWith('company', '12345')
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(
+      readId('12345'),
+      observationOf(nexperia, empty),
+    )
+    expect(pickerText('Record')).toBe('Nexperia (#12345)')
+  })
+
+  it('finds a supplier by its exact ID', async () => {
+    const { user } = show({ kind: 'supplier' })
+    await user.type(picker('Record'), '12347')
+    await waitFor(() => expect(listedOptions()).toEqual(['Mouser Electronics (#12347)']))
+  })
+
+  it('names a template’s units, and reads it as a template', async () => {
+    const { user, observe } = show({ kind: 'parameter_template' })
+    await pickOption(user, 'Record', 'Tolerance · % (#401)')
+    expect(observe).toHaveBeenCalledExactlyOnceWith('parameter_template', '401')
+    expect(pickerText('Record')).toBe('Tolerance')
+  })
+
+  it('lists one the batch holds once, as its own, and doesn’t read it again', async () => {
+    const batch = { ...empty, observations: [observationOf(nexperia, empty)] }
+    const { user, observe, onChange } = show({ batch })
+    await user.click(picker('Record'))
+    await screen.findByRole('option', { name: 'Nexperia Labs (#12346)' })
+    expect(listedOptions()).toEqual(['Not chosen', 'Nexperia (#12345)', 'Nexperia Labs (#12346)'])
+    await user.click(screen.getByRole('option', { name: 'Nexperia (#12345)' }))
+    expect(onChange.mock.calls).toEqual([[readId('12345'), undefined]])
+    expect(observe).not.toHaveBeenCalled()
+  })
+
+  it('doesn’t offer one that can’t be the answer', async () => {
+    const { user } = show({ exclude: ['12345'] })
+    await user.click(picker('Record'))
+    await screen.findByRole('option', { name: 'Nexperia Labs (#12346)' })
+    expect(listedOptions()).toEqual(['Not chosen', 'Nexperia Labs (#12346)'])
+  })
+
+  it('says so when InvenTree can’t be searched, with the batch’s own still to choose', async () => {
+    const down = async () => Promise.reject(new Error('unavailable'))
+
+    const catalogue = { candidates: down, search: down } as unknown as CatalogueClient
+    const { user, onChange } = show({ batch: partBatch, kind: 'supplier', catalogue })
+    await user.click(picker('Record'))
+    expect(
+      await screen.findByText(
+        'InvenTree can’t be searched, so only this batch’s suppliers are listed.',
+      ),
+    ).toBeVisible()
+    await user.type(picker('Record'), 'digi')
+    await user.keyboard('{Enter}')
+    expect(onChange.mock.calls).toEqual([[ref(911, 'company').observation_id, undefined]])
+  })
+
+  it.each([
+    ['it can’t be read', async () => null, '“Nexperia” could not be read into this batch.'],
+    [
+      'it is no longer a manufacturer',
+      async () => observationOf(supplier('12345', 'Nexperia'), empty),
+      '“Nexperia” isn’t a manufacturer now.',
+    ],
+  ])('keeps the earlier choice when %s, and says so', async (_when, read, told) => {
+    const value = ref(909, 'company').observation_id
+    const { user, onChange } = show({ batch: partBatch, value, read })
+    await pickOption(user, 'Record', 'Nexperia (#12345)')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      `${told} The earlier choice is kept.`,
+    )
+    expect(onChange).not.toHaveBeenCalled()
+    expect(pickerText('Record')).toBe('Yageo (#12)')
+  })
+
+  it('a later choice stands when an earlier read finishes after it', async () => {
+    const slow = deferred<CaptureObservationDto | null>()
+    const { user, onChange, onReading } = show({ batch: partBatch, read: () => slow.promise })
+    await pickOption(user, 'Record', 'Nexperia (#12345)')
+    expect(screen.getByText('Reading “Nexperia” into this batch…')).toBeVisible()
+    expect(onReading.mock.calls).toEqual([[true]])
+    await pickOption(user, 'Record', 'Vishay (#601)')
+    await act(async () => slow.resolve(observationOf(nexperia, empty)))
+    expect(onChange.mock.calls).toEqual([[ref(910, 'company').observation_id, undefined]])
+    expect(onReading.mock.calls).toEqual([[true], [false]])
+  })
+})

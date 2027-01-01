@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest'
 import type { CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, id, partA, ref } from '#/test/records-stage'
+import { renderGaining, template } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { NewParameter, ParameterEditor, parameterTarget } from './ParameterEditor'
@@ -188,4 +189,31 @@ test('and one added elsewhere just the same leaves nothing to save', async () =>
   update(holding([composition, kind]))
   expect(report).toHaveBeenLastCalledWith(false)
   expect(screen.queryByRole('textbox', { name: 'Value' })).toBeNull()
+})
+
+test('a template found in InvenTree can be chosen, unless the Part already uses it', async () => {
+  const shown = holding([composition])
+  const { user, observe } = renderGaining(
+    (next) => (
+      <NewParameter
+        batch={next}
+        partId={partA}
+        spec={specIn(next)}
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    {
+      batch: { ...shown, observations: [] },
+      inventree: [template('201', 'Composition'), template('401', 'Tolerance', '%')],
+    },
+  )
+  await user.click(picker('Add a parameter'))
+  await screen.findByRole('option', { name: 'Tolerance · % (#401)' })
+  expect(screen.queryByRole('option', { name: /^Composition/ })).toBeNull()
+  await user.keyboard('{Escape}')
+  await pickOption(user, 'Add a parameter', 'Tolerance · % (#401)')
+  expect(observe).toHaveBeenCalledExactlyOnceWith('parameter_template', '401')
+  expect(picker('Mapping in this category')).toBeVisible()
 })

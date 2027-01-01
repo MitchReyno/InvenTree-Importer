@@ -263,7 +263,16 @@ export const FRONT_DOOR: FrontDoorRow[] = [
 
   lists(
     'parameter/template',
-    [paged({ name: text }), paged({ search: text }, { ordering: is('name') })],
+    [
+      paged({ name: text }),
+      paged({ search: text }, { ordering: is('name') }),
+      // Every template the fake holds is enabled and for every model, so both filters keep it
+      // (`ParameterTemplateFilter`, common/api.py).
+      paged(
+        { enabled: is('true'), for_model: is('part.part'), ordering: is('name') },
+        { search: text },
+      ),
+    ],
     `template_list_by_name*.json, template_search_other_case.json, D4, ${TRANSPORT}`,
     templateList,
   ),
@@ -294,6 +303,7 @@ export const FRONT_DOOR: FrontDoorRow[] = [
     [
       paged({ name: text, ordering: is('name') }, { is_manufacturer: is('true') }),
       paged({ search: text, ordering: is('name') }),
+      paged({ is_manufacturer: is('true'), ordering: is('name') }, { search: text }),
       SUPPLIERS,
     ],
     `company_list_*.json, D4, supplier_list*.json, ${TRANSPORT}`,

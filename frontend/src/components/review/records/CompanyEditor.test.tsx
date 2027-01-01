@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { pickOption, picker } from '#/test/picker'
 import { batch as records, partA, partB, ref } from '#/test/records-stage'
+import { renderGaining, supplier } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import { CompanyEditor } from './CompanyEditor'
 import type { Save } from './draft'
@@ -106,4 +107,31 @@ test('a refused save keeps the choice', async () => {
   await userEvent.click(saveButton())
   expect(saveButton()).toBeEnabled()
   expect(report).toHaveBeenLastCalledWith(true)
+})
+
+test('a company found in InvenTree is read into the batch and used', async () => {
+  const save = vi.fn<Save>(async () => true)
+  const { user } = renderGaining(
+    (shown) => (
+      <CompanyEditor
+        batch={shown}
+        role="supplier"
+        pk="12"
+        save={save}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    { batch, inventree: [supplier('12', 'Yageo'), supplier('700', 'Mouser')] },
+  )
+  await user.click(picker('Use another supplier'))
+  await screen.findByRole('option', { name: 'Mouser (#700)' })
+  // Nor is the one being replaced offered from InvenTree.
+  expect(screen.queryByRole('option', { name: /^Yageo/ })).toBeNull()
+  await user.keyboard('{Escape}')
+  await pickOption(user, 'Use another supplier', 'Mouser (#700)')
+  await user.click(saveButton())
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    operation: { op: 'map_to_existing', reference: { model: 'company', pk: '700' } },
+  })
 })

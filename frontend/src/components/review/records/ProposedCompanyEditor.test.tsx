@@ -5,6 +5,7 @@ import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, entry, id, partA, partB, ref } from '#/test/records-stage'
 import { DRAFT_SUPPLIER, withNewSupplier } from '#/test/existing-part'
+import { maker as inInvenTree, renderGaining } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
@@ -46,7 +47,13 @@ function show(
   partIds = [proposed.role === 'supplier' ? partA : partB],
 ) {
   const save = vi.fn<Save>(async () => true)
-  render(
+  render(editor(proposed, shown, partIds, save))
+
+  return save
+}
+
+function editor(proposed: Proposed, shown: CaptureSnapshotDto, partIds: string[], save: Save) {
+  return (
     <ProposedCompanyEditor
       batch={shown}
       record={entry({
@@ -59,10 +66,8 @@ function show(
       proposed={proposed}
       save={save}
       disabled={false}
-    />,
+    />
   )
-
-  return save
 }
 
 const button = (name: string | RegExp) => screen.queryByRole('button', { name })
@@ -192,4 +197,17 @@ test('a Part no longer being created takes nothing', () => {
   show(supplier, open, [id(12)])
   expect(screen.getByText('The Part it was proposed for is no longer being created.')).toBeVisible()
   expect(useDigiKey()).toBeDisabled()
+})
+
+test('a manufacturer found in InvenTree becomes the Part’s, with the proposed number', async () => {
+  const save = vi.fn<Save>(async () => true)
+  const { user } = renderGaining((shown) => editor(maker, shown, [partB], save), {
+    batch: open,
+    inventree: [inInvenTree('701', 'KEMET Electronics')],
+  })
+  await pickOption(user, 'Use another manufacturer', 'KEMET Electronics (#701)')
+  await user.click(button('Use this manufacturer')!)
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    operation: { op: 'set_mpn', company: { model: 'company', pk: '701' }, mpn: 'C0805' },
+  })
 })

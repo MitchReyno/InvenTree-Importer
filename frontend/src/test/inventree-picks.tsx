@@ -1,0 +1,113 @@
+import { useState, type ReactElement } from 'react'
+import userEvent from '@testing-library/user-event'
+import { vi } from 'vitest'
+import type {
+  CaptureObservationDto,
+  CaptureSnapshotDto,
+  CatalogueRecordDto,
+} from '@invimport/contracts'
+import type { CaptureObserve } from '#/capture/types'
+import type { CatalogueClient } from '#/catalogue/types'
+import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
+import { id } from './records-stage'
+import { fixtureScope, render } from './render'
+
+export const maker = (pk: string, name: string, supplier = false): CatalogueRecordDto => ({
+  kind: 'manufacturer',
+  pk,
+  name,
+  description: '',
+  supplier,
+})
+
+export const supplier = (pk: string, name: string, manufacturer = false): CatalogueRecordDto => ({
+  kind: 'supplier',
+  pk,
+  name,
+  description: '',
+  manufacturer,
+})
+
+export const template = (pk: string, name: string, units = ''): CatalogueRecordDto => ({
+  kind: 'parameter_template',
+  pk,
+  name,
+  description: '',
+  units,
+})
+
+/** The ID the batch gives a record read by `observationOf`. */
+export const readId = (pk: string) => id(Number(pk) + 2000)
+
+/** A record as the batch holds it once read (`decodeInventoryObservation`, capture/read.ts). */
+export function observationOf(
+  record: CatalogueRecordDto,
+  batch: CaptureSnapshotDto,
+): CaptureObservationDto {
+  const read = {
+    id: readId(record.pk),
+    pk: record.pk,
+    target_context_id: batch.target_context_id,
+    label: record.name,
+    observed_at: '2026-12-01T00:00:00.000Z',
+  }
+  if (record.kind === 'parameter_template') {
+    const mapping = { kind: record.kind, model_type: null, enabled: true }
+    return { ...read, model: record.kind, mapping }
+  }
+  if (record.kind !== 'manufacturer' && record.kind !== 'supplier') {
+    throw new Error(`no observation is modelled for a ${record.kind}`)
+  }
+  const mapping = {
+    kind: 'company' as const,
+    manufacturer: record.kind === 'manufacturer' || record.manufacturer,
+    supplier: record.kind === 'supplier' || record.supplier,
+  }
+  return { ...read, model: 'company', mapping }
+}
+
+type Given = {
+  batch: CaptureSnapshotDto
+  /** What InvenTree has. */
+  inventree?: readonly CatalogueRecordDto[]
+  catalogue?: CatalogueClient
+  /** Answers a read in place of InvenTree's record. */
+  read?: CaptureObserve
+}
+
+/** Renders a form over a batch that gains each record read into it, as `Batch` keeps them. */
+export function renderGaining(
+  form: (batch: CaptureSnapshotDto) => ReactElement,
+  {
+    batch: first,
+    inventree = [],
+    catalogue = recordCatalogue(inventree, fixtureScope.targetContextId),
+    read,
+  }: Given,
+) {
+  const held = async (_model: string, pk: string) =>
+    observationOf(
+      inventree.find((record) => record.pk === pk)!,
+      first,
+    )
+
+  let gained: (observation: CaptureObservationDto) => void = () => {}
+
+  const observe = vi.fn<CaptureObserve>(async (model, pk) => {
+    const observation = await (read ?? held)(model, pk)
+    if (observation) {
+      gained(observation)
+    }
+    return observation
+  })
+
+  function Form() {
+    const [batch, setBatch] = useState(first)
+    gained = (observation) =>
+      setBatch((now) => ({ ...now, observations: [...now.observations, observation] }))
+    return form(batch)
+  }
+
+  const view = render(<Form />, { clients: { catalogue }, commands: { observe } })
+  return { user: userEvent.setup(), observe, unmount: view.unmount }
+}

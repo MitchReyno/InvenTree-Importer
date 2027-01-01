@@ -273,6 +273,54 @@ describe('inventree-1.5.0-pickers', () => {
       }
     })
 
+    test('the manufacturer and template pickers search what InvenTree holds, by name or typed PK', async () => {
+      const makers = `/api/company/?is_manufacturer=true&${page}`
+      const templates = `/api/parameter/template/?enabled=true&for_model=part.part&${page}`
+      if (!fifth) {
+        // `/4` models neither list.
+        assert.strictEqual((await send('GET', makers)).status, 501)
+        return
+      }
+      await fake.seedCatalogue({
+        companies: [
+          { pk: 611, name: 'Nexperia', is_manufacturer: true, is_supplier: false },
+          { pk: 612, name: 'Nexperia Direct', is_manufacturer: false, is_supplier: true },
+        ],
+        templates: [
+          { pk: 211, name: 'Resistance', units: 'ohm' },
+          { pk: 212, name: 'Tolerance', units: '%' },
+        ],
+      })
+      assert.deepEqual(await searched('manufacturer', 'nexperia'), [['611', 'Nexperia']])
+      const supplierOnly = await reader().search('manufacturer', '612')
+      assert.deepEqual(supplierOnly.exact_id, { status: 'not_found' })
+      const typed = await reader().search('parameter_template', '211')
+      assert.deepEqual(typed.exact_id, {
+        status: 'found',
+        record: {
+          kind: 'parameter_template',
+          pk: '211',
+          name: 'Resistance',
+          description: '',
+          units: 'ohm',
+        },
+      })
+      assert.deepEqual(await searched('parameter_template', 'toler'), [['212', 'Tolerance']])
+      assert.strictEqual((await reader().candidates('parameter_template')).coverage.total, 2)
+      for (const path of [
+        `/api/company/?is_manufacturer=false&${page}`,
+        `/api/parameter/template/?enabled=false&for_model=part.part&${page}`,
+        `/api/parameter/template/?enabled=true&for_model=company.company&${page}`,
+      ]) {
+        assert.strictEqual((await send('GET', path)).status, 501, path)
+      }
+      await fake.fault('read_unavailable')
+      for (const path of [makers, templates]) {
+        assert.strictEqual((await send('GET', path)).status, 503, path)
+      }
+      await fake.fault('none')
+    })
+
     test('a name search lists the company of exactly that name', async () => {
       const made = (caseNamed('supplier_list').response.body as { results: Json[] }).results[0]
       const named = async (name: string) => {

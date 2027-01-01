@@ -1,9 +1,9 @@
+import { useState } from 'react'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { recordScope } from '@invimport/contracts'
 import { observedCompanyLabel } from '#/records/company-choices'
 import { companiesFor, partName, referenceTo } from '#/records/model'
-import { Small } from '#/components/ui'
-import { ChoicePicker } from '#/forms'
+import { RecordPicker } from '#/components/capture/RecordPicker'
 import { PartsJoined } from './PartsJoined'
 import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
@@ -16,13 +16,14 @@ type Props = {
   report: (dirty: boolean) => void
 }
 
-/** Points every Part using this company, in this role, at another observed company. */
+/** Points every Part using this company, in this role, at another company. */
 export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props) {
   const [draft, setDraft, , reset] = useDraft<{ choice: string; parts?: string[] }>(
     { choice: '' },
     report,
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
+  const [reading, setReading] = useState(false)
   const options = companiesFor(batch, role).filter((item) => item.pk !== pk)
   const chosen = options.find((item) => item.id === draft.choice)
   const target = { kind: 'company' as const, role, pk }
@@ -32,14 +33,17 @@ export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props
 
   return (
     <>
-      <ChoicePicker
+      <RecordPicker
+        batch={batch}
+        kind={role}
         label={`Use another ${role}`}
         clearable
-        noun={`${role}s`}
-        placeholder={`Choose an observed ${role}…`}
+        placeholder={`Choose a ${role}…`}
+        exclude={[pk]}
         choices={options.map((item) => ({ value: item.id, label: observedCompanyLabel(item) }))}
         value={draft.choice}
         disabled={disabled || busy}
+        onReading={setReading}
         onChange={(choice) => setDraft(choice ? { choice, parts: seen } : { choice })}
       />
       <PartsJoined
@@ -50,7 +54,7 @@ export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props
         onTake={reset}
       />
       <SaveRow
-        disabled={disabled || !chosen || joined.length > 0}
+        disabled={disabled || reading || !chosen || joined.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}
@@ -69,7 +73,6 @@ export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props
           )
         }
       />
-      <Small>Read another existing company below to choose it.</Small>
     </>
   )
 }

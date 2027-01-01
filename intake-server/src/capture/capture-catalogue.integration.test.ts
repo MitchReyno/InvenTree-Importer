@@ -82,6 +82,25 @@ describe('capture-catalogue', () => {
     },
   ]
 
+  /** A company that is both, and a template for every model (`template_list_by_name.json`). */
+  const makers = [
+    { pk: 8, name: 'Nexperia', description: '', is_supplier: true, is_manufacturer: true },
+  ]
+  const templates = [
+    {
+      pk: 165,
+      name: 'Resistance',
+      units: 'ohm',
+      description: '',
+      model_type: null,
+      checkbox: false,
+      choices: '',
+      selectionlist: null,
+      enabled: true,
+      unique: 0,
+    },
+  ]
+
   const categories = [
     {
       pk: 5,
@@ -129,13 +148,18 @@ describe('capture-catalogue', () => {
         json(response, { ...suppliers[0], website: '' })
         return
       }
+      if (url.pathname === '/api/company/8/' || url.pathname === '/api/parameter/template/165/') {
+        json(response, url.pathname === '/api/company/8/' ? makers[0] : templates[0])
+        return
+      }
       const category = categories.find(({ pk }) => url.pathname === `/api/part/category/${pk}/`)
       if (category) {
         json(response, category)
         return
       }
       const listed: Record<string, { name: string }[]> = {
-        '/api/company/': suppliers,
+        '/api/company/': url.searchParams.has('is_manufacturer') ? makers : suppliers,
+        '/api/parameter/template/': templates,
         '/api/part/category/': categories,
       }
       const rows = listed[url.pathname] ?? locations
@@ -274,6 +298,38 @@ describe('capture-catalogue', () => {
         mapping: { kind: 'category' },
         path: 'ICs',
         structural: true,
+      })
+      for (const [model, query, pk, path] of [
+        ['manufacturer', 'Nexp', '8', '/api/company/?is_manufacturer=true'],
+        [
+          'parameter_template',
+          'Resis',
+          '165',
+          '/api/parameter/template/?enabled=true&for_model=part.part',
+        ],
+      ]) {
+        const answer = await http(`/batches/${batch.id}/catalogue/${model}?q=${query}`)
+        assert.strictEqual(answer.status, 200, model)
+        validate('CatalogueSearch', answer.value)
+        assert.deepEqual(
+          answer.value.results.map((record: { pk: string }) => record.pk),
+          [pk],
+        )
+        const listed = await http(`/batches/${batch.id}/catalogue/${model}/candidates`)
+        validate('CatalogueCandidates', listed.value)
+        assert.include(target.hits, `${path}&limit=50&offset=0&ordering=name&search=${query}`)
+        assert.include(target.hits, `${path}&limit=100&offset=0&ordering=name`)
+      }
+      const maker = await http(`/batches/${batch.id}/observations`, { model: 'company', pk: '8' })
+      assert.deepEqual(maker.value.mapping, { kind: 'company', manufacturer: true, supplier: true })
+      const template = await http(`/batches/${batch.id}/observations`, {
+        model: 'parameter_template',
+        pk: '165',
+      })
+      assert.deepEqual(template.value.mapping, {
+        kind: 'parameter_template',
+        model_type: null,
+        enabled: true,
       })
       const { observations } = (await http(`/batches/${batch.id}`)).value
       assert.deepEqual(

@@ -13,7 +13,7 @@ export type ReferenceMatch = { record: CatalogueRecordDto; tier: RankTier | 'det
 const SEARCH_DEBOUNCE_MS = 250
 
 function secondary(record: CatalogueRecordDto) {
-  return record.kind === 'supplier' ? [record.description] : [record.path, record.description]
+  return 'path' in record ? [record.path, record.description] : [record.description]
 }
 
 /** What a picker says when it holds only part of InvenTree's records, or nothing. */
