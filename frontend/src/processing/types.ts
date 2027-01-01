@@ -16,6 +16,7 @@ import type {
   ProcessingCommandReceiptDto,
   ProcessingSnapshotDto,
   ProcessingStartDto,
+  SessionInboxQueryDto,
   SessionInboxReceiptDto,
   SessionInboxSubmissionDto,
   SessionHistoryBriefDto,
@@ -96,6 +97,7 @@ export interface ProcessingClient {
     jobId: string,
     input: SessionInboxSubmissionDto,
     key: string,
+    query?: SessionInboxQueryDto,
   ): Promise<SessionInboxReceiptDto>
   /** The Match step's lots, outcomes and questions. */
   match?(batchId: string): Promise<BatchMatchDto>

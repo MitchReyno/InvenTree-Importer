@@ -36,7 +36,7 @@ test('the composer queues a message for a finished session', async () => {
   fireEvent.change(field, { target: { value: 'Is the date code readable?' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   await screen.findByText(/Queued/)
-  expect(send).toHaveBeenCalledWith('Is the date code readable?', expect.any(String), 'job')
+  expect(send).toHaveBeenCalledWith('Is the date code readable?', expect.any(String), 'job', false)
   await waitFor(() => expect(field).toHaveValue(''))
 })
 
@@ -270,7 +270,7 @@ test('a cancelled session takes no messages', () => {
   expect(screen.getByText('This session was cancelled, so it can’t take messages.')).toBeVisible()
 })
 
-test('a retry waits while sending is unavailable, then reuses the original message and key', async () => {
+test('a retry while a new message can’t go asks only for the receipt of the original', async () => {
   const send = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ seq: '1' })
 
   const panel = (unavailable?: string) => (
@@ -283,7 +283,6 @@ test('a retry waits while sending is unavailable, then reuses the original messa
       send={send}
       startFresh={vi.fn()}
       sendUnavailable={unavailable}
-      retryUnavailable={unavailable}
     />
   )
 
@@ -295,21 +294,20 @@ test('a retry waits while sending is unavailable, then reuses the original messa
   await screen.findByText(/was not confirmed/)
 
   view.rerender(panel('Updating…'))
-  expect(screen.getByRole('button', { name: 'Retry this message' })).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
-  expect(send).toHaveBeenCalledTimes(1)
-
-  view.rerender(panel())
   fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
   await screen.findByText(/Queued/)
-  expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+  const [text, key, job] = send.mock.calls[0]
+  expect(send.mock.calls).toEqual([
+    [text, key, job, false],
+    [text, key, job, true],
+  ])
 })
 
 test('a cancelled session still offers to retry its unconfirmed message', async () => {
   const send = vi
     .fn()
     .mockRejectedValueOnce(new Error('offline'))
-    .mockRejectedValueOnce(new IntakeRequestError(409, 'session_not_reading'))
+    .mockRejectedValueOnce(new IntakeRequestError(409, 'message_not_committed'))
 
   const panel = (state: 'running' | 'cancelled') => (
     <SessionChat
@@ -332,9 +330,9 @@ test('a cancelled session still offers to retry its unconfirmed message', async 
 
   view.rerender(panel('cancelled'))
   fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
-  // Never saved: the retry learns so, and the message is no longer held.
-  expect(await screen.findByText(/wasn’t sent/)).toBeVisible()
-  expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+  // It asks only for the receipt, learns there is none, and no longer holds the message.
+  expect(await screen.findByText(/The server has no record of it/)).toBeVisible()
+  expect(send.mock.calls[1]).toEqual([...send.mock.calls[0].slice(0, 3), true])
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })
 
@@ -644,11 +642,13 @@ test('preserves a newer composer draft when a delayed send refusal lands', async
     firstReply.reject(new WritesBlocked('update_required'))
   })
 
-  expect(box).toHaveValue('Message B in progress')
+  // It never left the page, so it goes back ahead of the newer draft.
+  expect(await screen.findByRole('alert')).toHaveTextContent('“Message A”')
+  expect(screen.queryByText(/was not confirmed/)).toBeNull()
+  expect(box).toHaveValue('Message A\n\nMessage B in progress')
   expect(pendingMessage('draft:batch:delayed-refusal-preserves-next|job').text).toBe(
-    'Message B in progress',
+    'Message A\n\nMessage B in progress',
   )
-  expect(await screen.findByText(/Sending “Message A” was not confirmed/)).toBeVisible()
 })
 
 test('does not resurrect a discarded send when delayed request preparation hits a post-adoption boundary', async () => {
@@ -919,4 +919,38 @@ test.each([
   expect(
     screen.getByText('This session is kept as history, so it can’t take messages.'),
   ).toBeVisible()
+})
+
+test('a refusal that lands while the drawer is closed is told when it opens again', async () => {
+  const reply = deferred<{ seq: string }>()
+
+  const panel = () => (
+    <SessionChat
+      storeKey="batch:refused-while-closed"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state="running"
+      send={() => reply.promise}
+      startFresh={vi.fn()}
+    />
+  )
+
+  const first = render(panel())
+  fireEvent.change(screen.getByLabelText('Message this session'), {
+    target: { value: 'Count them' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  first.unmount()
+  await act(async () => reply.reject(new IntakeRequestError(409, 'batch_archived')))
+  render(panel())
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    '“Count them” is back in the message box. It wasn’t sent: this batch is archived.',
+  )
+  const box = screen.getByLabelText('Message this session')
+  expect(box).toHaveValue('Count them')
+  // A changed message is a new one, so the old answer goes.
+  fireEvent.change(box, { target: { value: 'Count them again' } })
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.change(box, { target: { value: '' } })
 })

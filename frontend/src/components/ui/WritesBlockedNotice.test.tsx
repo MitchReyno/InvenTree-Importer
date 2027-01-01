@@ -7,7 +7,7 @@ import {
   type BoundaryHandoff,
 } from '#/context/WriteGateContext'
 import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
-import { clearPending, editPending } from '#/processing/pending-messages'
+import { clearPending, editPending, holdRequest } from '#/processing/pending-messages'
 import { clearPendingSends, settlePendingSend, startPendingSend } from '#/processing/pending-sends'
 import { render } from '#/test/render'
 import { WritesBlockedNotice } from './WritesBlockedNotice'
@@ -71,6 +71,15 @@ test('a restored database lists unsent drafts to copy before they are discarded'
   expect(drafts.getAllByRole('listitem').map((row) => row.textContent)).toEqual(['Check the reel'])
   expect(screen.queryByRole('region', { name: 'Unconfirmed messages' })).toBeNull()
   expect(screen.queryByRole('button')).toBeNull()
+})
+
+test('a kept message that went out is listed as unconfirmed, never as unsent', () => {
+  const sent = { jobId: 'job', attemptId: 'attempt', text: 'Merge the reels', key: 'k' }
+  holdRequest('batch:examine-lead', sent, 'unconfirmed')
+  show(restored())
+  const sends = within(screen.getByRole('region', { name: 'Unconfirmed messages' }))
+  expect(sends.getByText('Merge the reels')).toBeVisible()
+  expect(screen.queryByRole('region', { name: 'Unsent drafts' })).toBeNull()
 })
 
 test('and it lists messages never confirmed as sent', () => {

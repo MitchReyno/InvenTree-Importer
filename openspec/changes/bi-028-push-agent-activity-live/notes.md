@@ -439,3 +439,91 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 5 (`00994324`): nothing blocking. Its two minor findings, about a refused retry's text in a box that isn't on screen, are in `#1359`.
   - Merging `#1347`, which took read level 8 and client level 5: this change's history fields are read level 9, and client level is 6 because the same chat request now reaches only the session it names. The older-build schema model had never listed these fields; it now does, and both history tests check a level 8 build over HTTP.
   - Merging `#1350`, `#1360` and `#1370`, which took migrations `0091` to `0093`: this change's migration is `0094`, with its SQL unchanged. Older `#1348` commits use the earlier numbers.
+
+- PR-B3 merged as #1763 (`065a2ceac`).
+
+- PR-B4 is split into PR-B4a and PR-B4b (tasks, section 6). Departures in PR-B4a:
+  - Receipt-only and the Ask source are query options, because the inbox body is frozen for older tabs (`contracts/TESTING.md`, "Changing a browser write").
+
+  - The Ask source is the record's key, not an ID: records have no stored ID of their own.
+
+  - A receipt-only miss frees the text for a new message rather than leaving only Discard, since the server has said nothing was queued.
+
+  - Only the HTTP route treats a message that names no session as an older tab's. Callers inside the server still may name none.
+
+  - The Images read now fills its `attempt_id`, which was optional and never sent. Its session links therefore open the session that made the crops, not the lot's latest.
+
+  - Fixed here: `#1729`, `#464`, and the three message callers of `#1439` (its token row stays open). `#461` and `#1359`, both about drafts, go with PR-B4b.
+
+  - Numbers: this PR uses client level 21 and migration `0132`. BI-011's #1784 took 20 and `0131` by merging first, and the ledger refuses a skipped level.
+
+  - Pre-review pass (sends, each caller, each refusal, a session ending mid-send, a form closed mid-send). Found and fixed, each with a test:
+    - A refusal followed by the session's end hid the form with its reason and the operator's text, in Tell Examine and Records Ask. Both now stay while there is a failure to read.
+    - A form closed and opened again during a send kept showing the sent text after it arrived, so Send would have queued it twice. Both forms now read their text from the store.
+    - Records Ask could hold the navigation guard with nothing on screen.
+
+  - Readers checked: every user of `pending-messages.ts` and `pending-sends.ts`, and every HTTP sender to the inbox route (searched `/inbox` across the repository); all name their session.
+
+  - Round 1 (`gpt-6.2-sol` on `9d5847485`): four blocking and two minor. One rule covers the four: an unresolved request stays reachable and is described correctly wherever it shows. All fixed but the second minor, which is PR-B4b's.
+    - Archiving the batch hid Tell Examine's recovery. The form now stays for a message already sent, and its Processing read stops.
+    - A Records Ask lost its control when its field stopped coming from a step. Searching for what else removes a control (`AskControl` in `RecordFields.tsx` and `ParameterMatrix.tsx`) found a settled conflict and a record that goes. `HiddenRequests.tsx` shows any unresolved Ask no control on screen shows. A sharper-photo request whose photo goes is kept the same way.
+    - A retry refused for access said the message "wasn't saved". It now says the first send is still unconfirmed, in Images redo too. Other commands keep the general wording, which is #1457.
+    - The update and restore banner listed sent messages as unsent drafts.
+    - Minor: an Ask's retry could insert after the record's revision moved. It now asks only for the receipt.
+
+  - Impact check before round 2: readers of `useHeldPendingMessages` (only the banner) and `hasPendingMessages` (unchanged). `useShowsRequest` is set and cleared by mounting, counted, so two controls for one message don't clear each other. A hidden Ask only looks up its receipt, so it can't queue anything.
+
+  - Round 2 (`90948bf16`): one blocking and three minor, one of them PR-B4b's. Two rounds found recovery that went with its form, so the reason a send failed now sits in `pending-messages.ts` beside its text, set by the answer and cleared by an edit, a discard or a new attempt.
+    - A refusal that landed after its field had gone was lost. Any refused or unresolved Ask with no control on screen now shows.
+    - Dismissing an old refusal could delete a newer draft. Editing the text now retires the refusal.
+    - A lookup for a removed photo's request now says it was queued.
+
+  - Impact check before round 3: `problem` is read by Tell Examine, Ask and the hidden Asks only. Siblings with their own state: the chat box puts refused text back in its stored draft even after it unmounts, sharper-photo requests have their own store, and Images redo is held by the navigation guard.
+
+  - Round 3 (`318431a97`): two blocking, one PR-B4b's. Three rounds found the same class, so the rule is now written down and tested as a whole: a sent message stays in sight until its outcome has been told, and only its own Discard drops it.
+
+    - Discarding edits also dropped sent Asks and their keys, so asking again could queue twice. `clearDrafts` drops unsent text only. An unresolved Ask no longer counts as an edit, which would have blocked opening another record for good; closing the tab asks first instead.
+    - A receipt found after the session ended, or after the form had gone, was never told. Arrival is now kept in the store until a form or `HiddenRequests.tsx` says so.
+    - `HiddenRequests.sequence.test.tsx` runs sends, lost answers, hidden and reopened forms, edits, discards and ended sessions in random order. It failed when each of three rules was removed, and found one more bug: a form closed and reopened during a send never said the message arrived. 1,000 sequences pass at the deep count.
+
+    | Kept message field | Meaning                         | Set by          | Cleared by                                    | Read by                             | Invariant                                    |
+    | ------------------ | ------------------------------- | --------------- | --------------------------------------------- | ----------------------------------- | -------------------------------------------- |
+    | `text`             | What the form holds             | Typing, a send  | Arrival, its own Discard, a discard of drafts | The forms, the update banner        | Equals the request's text while there is one |
+    | `request`          | Sent, and its answer not known  | A send or retry | Arrival, a definite refusal, its own Discard  | Retry, the banner, the tab's prompt | Never changes between a send and its retries |
+    | `problem`          | Why the last attempt failed     | Its answer      | An edit, a new attempt, its own Discard       | The forms, `HiddenRequests.tsx`     | Only beside the text it is about             |
+    | `queued`           | It arrived, and nobody has said | Its receipt     | The form or `HiddenRequests.tsx` that says so | The forms, `HiddenRequests.tsx`     | Alone: no text or request beside it          |
+
+  - Round 4 (`2cc39b88e`): one blocking and three minor, one PR-B4b's.
+    - Sharper-photo requests had their own store in `Batch.tsx`, lost on leaving the batch. They now use `pending-messages.ts` like the rest, and that store is gone. `HiddenRequests.tsx` (first named `HiddenAsks.tsx`) covers a photo that has gone, which also fixes a minor finding about its receipt.
+    - A receipt lookup can overtake the first request, say it was never queued, and be followed by both. `sendRequest` now keeps the key of a message a lookup didn't find, so the same message sent again is taken once. #1799 was filed for this and closed, since it is fixed before merge.
+
+  - Impact check before round 5: where each sender keeps its request. Chat uses `pending-sends.ts`; Tell Examine, Ask and sharper photo use `pending-messages.ts`, both outside any component. Images redo keeps its own in the form, which the navigation guard holds open. All six go through `sendRequest`.
+
+  - Round 5 (`ab81d31ef`): one blocking and two minor, one PR-B4b's.
+    - Images redo still held its request in its form. An answer saved from the session drawer mounts Processing again, and the navigation guard doesn't see that, so the request and its key were lost. The check before round 5 was wrong to rely on the guard. Redo now uses the shared store, by lot, so no sender keeps a request in a component.
+    - After a lookup that misses, editing the text and sending it can still queue both. The page no longer says "never queued", only that the server has no record of it. The rest is open as #1799 (Medium, introduced here), with its TODO in `agent-requests.ts`.
+
+  - Impact check before round 6: searched `useRetainedCommand(` for messages to agents and found none left; its other users are edits and commands. A request from before a restore or update can't be retried from any form, which the shared hook now checks.
+
+  - Round 6 (`02c0ccd4c`): one blocking and three minor, one PR-B4b's.
+    - A redo refused after its page had mounted again showed a fresh form in place of its words. The refused text now stays until it is dismissed or a new draft starts.
+    - The key a missed message keeps was worked out at each send, so another form's success could change it. `keyFor` now chooses it once, before the request is kept.
+    - The API message and the design said a missed message was never queued. Both now say only that there is no record of it.
+
+  - Round 7 (`27651b135`): one blocking and one minor, which is PR-B4b's. Closing the tab asked first for messages in `pending-messages.ts` but not for the chat boxes' in `pending-sends.ts`. It now asks `hasUnsavedStores`, the one check over every store of unsaved work, so drafts and unanswered field answers off screen are covered too (part of #1359).
+
+  - Round 8 (`49bbd58a4`): one blocking and one minor, which is PR-B4b's. An Ask whose field changed before its answer arrived read "Asked" about the new value, and hid Ask for it. "Asked" now needs the step and value it was sent about; otherwise the message is told by its words and Ask stays. Siblings: Tell Examine and sharper photo are about no value, and Images redo's status names none.
+
+  - Round 9 (`a24575374`): one blocking and two minor, one of them PR-B4b's. Both fixed: a conflict whose alternatives changed still read "Asked", since only its chosen value was compared; and dismissing a refused sharper-photo request brought back the last one's success. Every place that tells an arrival was checked for an earlier answer outliving a new send: Tell Examine and Images redo clear theirs when sending, and Ask has no button while it shows one.
+
+  - Round 10 (`f2aaf8f6b`): one blocking and one minor, which is PR-B4b's. A receipt for a replaced session read "Asked" for the new one. Rounds 8 to 10 each found one thing "Asked" didn't compare, so the rule is now whole: it holds only while the step, value, record and session are those the message was about. The Capture revision is left out on purpose.
+
+  - Round 11 (`31f346999`): one blocking and one minor, which is PR-B4b's. The chat box kept a refused message's text but not its reason, which went with the drawer. The reason now sits with the draft, as for every other sender.
+
+  - Round 12 (`7d2b88c95`): one marked blocking, one minor and one PR-B4b's.
+    - A job page that follows a newer session hides the older one's unconfirmed message. Pre-existing, and rated minor and PR-B4b's in rounds 7 and 8. Decision: not blocking here. It needs the session binding PR-B4b builds, so it is recorded in #1359 and task 6, with the TODO in `SessionPage.tsx`.
+    - Fixed: a redo's confirmation now says its reply is in the session it went to, since the section may by then link to a newer one.
+
+  - Round 13 (`9edeac0d6`): nothing blocking, two minor, both introduced here and fixed. A sent Ask couldn't be checked while the Records read failed; it now shows beside that state. The key kept for a missed message survived a database restore; adopting a restored history now drops them, and a lookup still out can't put one back. Searched `adoptHistory(`: `App.tsx` is its only caller.
+
+  - Round 14 (`467b85463`): nothing blocking, two minor. Sending the same text again after a missed lookup can be called a refused first send if access has expired (added to #1799), and the drawer can close over a message still out when its session is replaced (pre-existing, added to #1359 for PR-B4b). CI then found one refusal's wording outside the list in `promises.policy.test.ts`; it now uses the listed sentence.

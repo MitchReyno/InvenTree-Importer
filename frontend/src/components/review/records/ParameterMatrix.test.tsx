@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { BatchRecordDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
+import { recordAsk } from '#/test/record-ask'
 import { render } from '#/test/render'
 import { ParameterMatrix } from './ParameterMatrix'
 
@@ -212,7 +213,6 @@ describe('ParameterMatrix', () => {
   it('marks a disputed value and a template the category needs, and resolves the dispute', async () => {
     const user = userEvent.setup()
     const edit = vi.fn(async () => true)
-    const send = vi.fn(async () => undefined)
     render(
       <ParameterMatrix
         batch={batch}
@@ -220,7 +220,7 @@ describe('ParameterMatrix', () => {
         open={vi.fn()}
         edit={edit}
         ask={(record, step) =>
-          record.key === 'parameter:c:5' && step === 'research' ? send : undefined
+          record.key === 'parameter:c:5' && step === 'research' ? recordAsk() : undefined
         }
       />,
     )
@@ -261,6 +261,40 @@ describe('ParameterMatrix', () => {
     expect(within(conflict).getByRole('button', { name: 'Ask Research' })).toBeVisible()
   })
 
+  it('offers Ask again once the sources disagree about something else', async () => {
+    const user = userEvent.setup()
+
+    const matrix = (shown: typeof records) => (
+      <ParameterMatrix
+        batch={batch}
+        records={shown}
+        open={vi.fn()}
+        ask={(record) => (record.key === 'parameter:c:5' ? recordAsk() : undefined)}
+      />
+    )
+
+    const view = render(matrix(records))
+
+    const conflict = () =>
+      within(screen.getByRole('group', { name: 'CAP-0101 Voltage: sources disagree' }))
+
+    await user.click(conflict().getByRole('button', { name: 'Ask Research' }))
+    await user.click(conflict().getByRole('button', { name: 'Send to Research' }))
+    await conflict().findByText('Asked Research')
+    view.rerender(
+      matrix(
+        JSON.parse(
+          JSON.stringify(records).replace(
+            '"value":"35 V","source_kind":"datasheet"',
+            '"value":"50 V","source_kind":"datasheet"',
+          ),
+        ),
+      ),
+    )
+    expect(conflict().queryByText('Asked Research')).toBeNull()
+    expect(conflict().getByRole('button', { name: 'Ask Research' })).toBeVisible()
+  })
+
   it('saves nothing while records cannot be edited, and guards an unsent question', async () => {
     const user = userEvent.setup()
     const reports = new Map<string, boolean>()
@@ -273,7 +307,7 @@ describe('ParameterMatrix', () => {
         records={records}
         open={vi.fn()}
         edit={vi.fn(async () => true)}
-        ask={(record) => (record.key === 'parameter:c:5' ? vi.fn() : undefined)}
+        ask={(record) => (record.key === 'parameter:c:5' ? recordAsk() : undefined)}
         disabled
         reportFor={reportFor}
       />,

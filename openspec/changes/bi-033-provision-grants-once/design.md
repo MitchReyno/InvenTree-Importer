@@ -469,7 +469,7 @@ Recommendation: no hard ordering. If both are ready together, merge BI-033 PR-2 
 PR-A (#321) and PR-B1 (#336) are merged without grant changes. Coming:
 
 - **PR-B2:** a single-row `history_id` table, one migration. The API gets SELECT in the `foundation` set (today the allowlist at `operations/grants.ts:21`). INSERT, UPDATE and DELETE are denied: only the restore authority, as owner, rotates it, which needs no grant. Other sets are not decided yet; until they are, the row grants them nothing, and the classification test requires the row to exist.
-- **PR-B4:** three nullable columns on `agent_session_inbox` (`expected_attempt_id`, `source_record_id`, `source_capture_revision`). The API's table-level INSERT covers them. The row's `columns` list gains the three, and the coordinator's and writer's column-scoped INSERT stays at its six columns, with a denial note.
+- **PR-B4:** three nullable columns on `agent_session_inbox` (`expected_attempt_id`, `source_record_key`, `source_capture_revision`). The API's table-level INSERT covers them. The row's `columns` list gains the three, and the coordinator's and writer's column-scoped INSERT stays at its six columns, with a denial note.
 
 The snapshot records a column inventory for every column-scoped table separately from the column grants. PR-B4's change then shows up as three new inventory lines with no new grant lines, so the snapshot proves the denial before the matrix exists.
 

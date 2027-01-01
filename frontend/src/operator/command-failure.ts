@@ -57,11 +57,6 @@ export function leavesEarlierSendUnknown(error: unknown) {
   )
 }
 
-/** As `refusedForAccess`, for a failure already classified. */
-export function isAccessFailure({ kind, code }: CommandFailure) {
-  return kind === 'rejected' && code !== null && (code === 'no_access' || ACCESS_REFUSALS.has(code))
-}
-
 export function classifyFailure(error: unknown): CommandFailure {
   // Sent before a restore: never resent, since its key and revision describe the earlier history.
   if (error instanceof HistoryChanged && error.dispatched) {

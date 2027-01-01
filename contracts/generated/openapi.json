@@ -4006,7 +4006,35 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "receipt_only",
+            "in": "query",
+            "schema": {
+              "const": "true",
+              "type": "string"
+            }
+          },
+          {
+            "name": "record_key",
+            "in": "query",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "name": "capture_revision",
+            "in": "query",
+            "schema": {
+              "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+              "format": "int64",
+              "type": "string"
+            }
+          }
+        ]
       },
       "parameters": [
         {
@@ -63076,6 +63104,26 @@
           }
         }
       },
+      "SessionInboxQuery": {
+        "additionalProperties": false,
+        "type": "object",
+        "properties": {
+          "receipt_only": {
+            "const": "true",
+            "type": "string"
+          },
+          "record_key": {
+            "minLength": 1,
+            "maxLength": 256,
+            "type": "string"
+          },
+          "capture_revision": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          }
+        }
+      },
       "SessionFailure": {
         "additionalProperties": false,
         "type": "object",
@@ -79772,6 +79820,7 @@
         "required": [
           "proposal_id",
           "job_id",
+          "attempt_id",
           "lot_id",
           "summary",
           "created_at",

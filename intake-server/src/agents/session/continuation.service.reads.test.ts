@@ -72,8 +72,8 @@ describe('readContinuations', () => {
       },
       // `selectJobMembership`
       {
-        match: 'from "processing_job" left join "processing_attempt_lot"',
-        reply: () => [[true, 'finished', false]],
+        match: 'from "processing_job" inner join "processing_attempt"',
+        reply: () => [[true, 'finished', false, testId('1', 1), 'ready', 'finished']],
       },
       // `selectAttemptMembers`: only active ones, so none
       { match: 'm.input_id, m.state', reply: () => [] },
