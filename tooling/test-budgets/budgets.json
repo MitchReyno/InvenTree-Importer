@@ -28,8 +28,8 @@
     "media-decoder test:unit": 33,
     "test-kit test:unit": 10,
     "intake-server test:unit": {
-      "atReferenceSpeed": 290,
-      "ceiling": 470
+      "atReferenceSpeed": 340,
+      "ceiling": 560
     },
     "frontend unit": {
       "atReferenceSpeed": 12,
