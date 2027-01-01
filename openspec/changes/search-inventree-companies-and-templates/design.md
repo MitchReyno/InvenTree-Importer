@@ -35,7 +35,11 @@ Rejected: one `company` model with a role. The role is a filter on InvenTree's s
 
 One rule covers every form while a choice is being read. Only the picker itself and free text stay live. A control that saves, resets the draft, or sets something the choice would replace is disabled until the read ends.
 
-An exact ID that InvenTree answers with `not_found` also drops a record of that ID from the list loaded earlier, which can be older than the search.
+A control that closes the form, or discards it whole, stays live: the picker goes with it, and its read is dropped.
+
+The newest answer about a record decides whether it is offered. An exact ID answered `not_found` removes that record from both lists, which were read earlier. Among the batch's own, the latest read decides, so a company that has lost the role is no longer offered from an older read. The one already chosen stays shown.
+
+The form's own message and the search's are both shown, never one in place of the other.
 
 Rejected: putting companies and templates into `CategoryPicker`, whose parent-only and path rules don't apply to them.
 

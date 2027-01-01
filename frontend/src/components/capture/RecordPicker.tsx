@@ -1,5 +1,11 @@
 import type { CaptureObservationDto } from '@invimport/contracts'
-import { heldRecords, unfitRecord, unreadRecords, type RecordKind } from '#/records/record-options'
+import {
+  fittingChoices,
+  heldRecords,
+  unfitRecord,
+  unreadRecords,
+  type RecordKind,
+} from '#/records/record-options'
 import { CataloguePicker, type CataloguePickerProps } from './CataloguePicker'
 
 const KINDS = {
@@ -23,14 +29,15 @@ type Props = CataloguePickerProps & {
 /** Chooses an existing manufacturer, supplier or parameter template, found by name or ID. */
 export function RecordPicker({ kind, choices, exclude = [], ...props }: Props) {
   const { batch, value } = props
+  const fitting = fittingChoices(batch, kind, choices, value)
   return (
     <CataloguePicker
       {...props}
       model={kind}
       {...KINDS[kind]}
       list={(records) => ({
-        held: heldRecords(batch, choices, records, value),
-        found: unreadRecords(batch, choices, records, exclude),
+        held: heldRecords(batch, fitting, records, value),
+        found: unreadRecords(batch, fitting, records, exclude),
       })}
       unfit={(observation) => unfitRecord(kind, observation)}
     />

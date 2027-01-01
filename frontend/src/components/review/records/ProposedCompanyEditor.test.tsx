@@ -213,15 +213,19 @@ test('a manufacturer found in InvenTree becomes the Part’s, with the proposed 
 })
 
 test('the likely match and a new company wait while another is being read', async () => {
-  const proposed: Proposed = { ...maker, can_create: true, likely: supplier.likely }
+  const proposed: Proposed = {
+    ...maker,
+    can_create: true,
+    likely: { reference: ref(910, 'company'), label: 'Vishay', why: 'A likely match' },
+  }
   const { user } = renderGaining((shown) => editor(proposed, shown, [partB], vi.fn()), {
     batch: open,
     inventree: [inInvenTree('701', 'KEMET Electronics')],
     read: unanswered,
   })
-  expect(useDigiKey()).toBeEnabled()
+  expect(button('Use Vishay (#601)')).toBeEnabled()
   await pickOption(user, 'Use another manufacturer', 'KEMET Electronics (#701)')
-  expect(useDigiKey()).toBeDisabled()
+  expect(button('Use Vishay (#601)')).toBeDisabled()
   expect(button('Create Kemet as a new manufacturer')).toBeDisabled()
   expect(button('Use this manufacturer')).toBeDisabled()
 })

@@ -32,3 +32,12 @@ Three blocking, three not. All fixed.
 - A record InvenTree no longer offers could still be picked from the list loaded earlier, when searched by its ID.
 - After a failed search the picker said only the batch's records were listed, when those loaded earlier were too. The category picker said so before this change.
 - Two fixtures: a batch the server would refuse, and a typed ID answered `not_requested` in place of `not_found`.
+
+## Round 2 (Codex, on 75a8efc48)
+
+Two blocking, four not. Two classes from round 1 came back, so each is now a rule in design D2 rather than another case.
+
+- The newest answer decides whether a record is offered: an older read that still had the role kept a company choosable, and a list row could bring back an ID answered `not_found`. Checked every source a picker lists: the loaded list, the search, the exact ID and the batch's own reads. Categories have no role or state to lose except parent-only, which `heldCategories` takes from InvenTree's latest.
+- One message no longer hides another: the form's validation message replaced the search failure.
+- Discarding a whole form stays possible during a read, which ends with it. The rule now says so.
+- Five fixtures were batches or answers the server can't give.

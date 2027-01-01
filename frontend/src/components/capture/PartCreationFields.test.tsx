@@ -131,7 +131,7 @@ test('a Part needs a category, and says so', async () => {
   await userEvent.type(screen.getByRole('textbox', { name: 'New Part name' }), 'NTC 10k')
   await press('Save')
   expect(submit).not.toHaveBeenCalled()
-  expect(screen.getByText('Choose a category.')).toBeVisible()
+  expect(screen.getByText(/^Choose a category\./)).toBeVisible()
 })
 
 test('a parameter is added with its template and mapping, or taken away', async () => {
@@ -141,7 +141,7 @@ test('a parameter is added with its template and mapping, or taken away', async 
   await press('Add mapped parameter')
   await press('Save')
   expect(submit).not.toHaveBeenCalled()
-  expect(screen.getByText('Choose a template.')).toBeVisible()
+  expect(screen.getByText(/^Choose a template\./)).toBeVisible()
   expect(screen.getByText('Choose an observed mapping.')).toBeVisible()
 
   await pick('Parameter template', /^Composition/)
@@ -196,6 +196,8 @@ test('a new batch’s Part takes its manufacturer, supplier and template from In
   const { user } = renderGaining((shown) => <Form shown={shown} />, {
     batch: {
       ...batch,
+      parts: [],
+      lots: [],
       observations: batch.observations.filter(({ model }) => model === 'category'),
     },
     inventree: [

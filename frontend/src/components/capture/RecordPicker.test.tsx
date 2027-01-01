@@ -21,7 +21,13 @@ import { fixtureScope } from '#/test/render'
 import { recordCatalogue } from './fixtures/record-catalogue'
 import { RecordPicker } from './RecordPicker'
 
-const empty: CaptureSnapshotDto = { ...partBatch, observations: [], catalogue_drafts: [] }
+const empty: CaptureSnapshotDto = {
+  ...partBatch,
+  parts: [],
+  lots: [],
+  observations: [],
+  catalogue_drafts: [],
+}
 const nexperia = maker('12345', 'Nexperia')
 const inventree = [
   nexperia,

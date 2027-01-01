@@ -134,22 +134,25 @@ test('a manufacturer changed elsewhere is named with its MPN', async () => {
 
 const mouser = supplier('700', 'Mouser')
 
-/** The batch once Part A has no company of either role, and nothing was read for one. */
+/** A batch of Part A alone, with no company of either role, and none read. */
 const empty = {
   ...batch,
+  lots: [],
   target_context_id: context,
   observations: batch.observations.filter(({ model }) => model !== 'company'),
-  parts: batch.parts.map((part) =>
-    part.id === partA && part.choice.mode === 'create'
-      ? {
-          ...part,
-          choice: {
-            ...part.choice,
-            spec: { ...part.choice.spec, manufacturer: null, supplier: null },
-          },
-        }
-      : part,
-  ),
+  parts: batch.parts
+    .filter((part) => part.id === partA)
+    .map((part) =>
+      part.choice.mode === 'create'
+        ? {
+            ...part,
+            choice: {
+              ...part.choice,
+              spec: { ...part.choice.spec, manufacturer: null, supplier: null },
+            },
+          }
+        : part,
+    ),
 } as CaptureSnapshotDto
 
 /** Part A’s editor for a role it has no company of. */

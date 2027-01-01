@@ -4,7 +4,7 @@ import { DRAFT_MAKER, partBatch, withNewSupplier } from '#/test/existing-part'
 import { maker, observationOf, supplier, template } from '#/test/inventree-picks'
 import { id, ref } from '#/test/records-stage'
 import { companyChoices } from './company-choices'
-import { heldRecords, unfitRecord, unreadRecords } from './record-options'
+import { fittingChoices, heldRecords, unfitRecord, unreadRecords } from './record-options'
 
 const makers = companyChoices(partBatch, 'manufacturer')
 
@@ -46,6 +46,25 @@ it('a company read before it had the role, or in an earlier target, is offered a
   expect(offered({ ...partBatch, target_context_id: id(4) }, '12', 'Yageo')).toEqual([
     'Yageo (#12)',
   ])
+})
+
+it('the latest read decides whether a record still fits, except for the one chosen', () => {
+  const kemet = { ...observationOf(supplier('7', 'Kemet', true), partBatch), id: id(980) }
+  const since = { ...observationOf(supplier('7', 'Kemet'), partBatch), id: id(981) }
+  const batch = { ...partBatch, observations: [...partBatch.observations, kemet, since] }
+
+  const fitting = (read: CaptureSnapshotDto, value = '') =>
+    fittingChoices(read, 'manufacturer', companyChoices(read, 'manufacturer'), value).map(
+      (choice) => choice.value,
+    )
+
+  expect(fitting(batch)).toEqual(makers.map(({ value }) => value))
+  expect(fitting(batch, kemet.id)).toContain(kemet.id)
+  const regained = [...partBatch.observations, since, kemet]
+  expect(fitting({ ...batch, observations: regained })).toContain(kemet.id)
+  // A read in an earlier target says nothing about this one's record.
+  const elsewhere = [...partBatch.observations, kemet, { ...since, target_context_id: id(4) }]
+  expect(fitting({ ...batch, observations: elsewhere })).toContain(kemet.id)
 })
 
 it('a template is labelled with its units, when it has any', () => {

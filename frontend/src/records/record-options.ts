@@ -22,6 +22,28 @@ function draftName(batch: CaptureSnapshotDto, value: string) {
     : supplierDraft(batch, id)?.value.name
 }
 
+/**
+ * The choices whose record still fits, going by the batch's latest read of it: an earlier read can
+ * hold a role or state it has since lost. The one chosen stays.
+ */
+export function fittingChoices<C extends Choice>(
+  batch: CaptureSnapshotDto,
+  kind: RecordKind,
+  choices: readonly C[],
+  value: string,
+): C[] {
+  const model = kind === 'parameter_template' ? kind : 'company'
+  const latest = new Map(
+    batch.observations
+      .filter((item) => item.model === model && heldPk(batch, item.id) !== null)
+      .map((item) => [item.pk, item]),
+  )
+  return choices.filter((choice) => {
+    const read = latest.get(heldPk(batch, choice.value) ?? '')
+    return !read || choice.value === value || unfitRecord(kind, read) === null
+  })
+}
+
 /** The batch's own choices, known by InvenTree's name for them now too, when it matched one. */
 export function heldRecords(
   batch: CaptureSnapshotDto,

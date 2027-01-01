@@ -230,16 +230,21 @@ describe('catalogue', () => {
     const catalogue = reader(
       async (operation) => {
         lists.push(operation)
-        return page([template(165, 'Resistance'), template(166, 'Fitted', { units: '' })])
+        // Names and descriptions are searched, not IDs (`ParameterTemplateList.search_fields`).
+        const rows = [template(165, 'Resistance'), template(166, 'Fitted', { units: '' })]
+        return page(operation.search === '165' ? [] : rows)
       },
       async (operation) => {
         reads.push(operation)
         return answer(template(165, 'Resistance', { model_type: 'part.part' }))()
       },
     )
+    const named = await catalogue.search('parameter_template', 't')
+    validate('CatalogueSearch', named)
     const found = await catalogue.search('parameter_template', '165')
     validate('CatalogueSearch', found)
     assert.deepEqual(lists, [
+      { kind: 'list_parameter_templates', limit: 50, offset: 0, search: 't' },
       { kind: 'list_parameter_templates', limit: 50, offset: 0, search: '165' },
     ])
     assert.deepEqual(reads, [{ kind: 'get_parameter_template', pk: '165' }])
@@ -250,7 +255,7 @@ describe('catalogue', () => {
       description: '',
       units: 'ohm',
     }
-    assert.deepEqual(found.results, [
+    assert.deepEqual(named.results, [
       resistance,
       { ...resistance, pk: '166', name: 'Fitted', units: '' },
     ])

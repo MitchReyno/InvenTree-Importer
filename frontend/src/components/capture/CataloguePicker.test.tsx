@@ -1,12 +1,13 @@
 import { screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { CatalogueClient } from '#/catalogue/types'
 import { partBatch } from '#/test/existing-part'
 import { maker, readId, renderGaining } from '#/test/inventree-picks'
 import { picker, pickOption } from '#/test/picker'
 import { CataloguePicker } from './CataloguePicker'
 
-const empty: CaptureSnapshotDto = { ...partBatch, observations: [] }
+const empty: CaptureSnapshotDto = { ...partBatch, parts: [], lots: [], observations: [] }
 const nexperia = maker('701', 'Nexperia')
 
 const option = (value: string, name: string) => ({
@@ -16,7 +17,10 @@ const option = (value: string, name: string) => ({
   disabled: false,
 })
 
-function show(props: Partial<Parameters<typeof CataloguePicker>[0]> = {}) {
+function show(
+  props: Partial<Parameters<typeof CataloguePicker>[0]> = {},
+  catalogue?: CatalogueClient,
+) {
   const onChange = vi.fn()
   const onReselect = vi.fn()
   const view = renderGaining(
@@ -40,7 +44,7 @@ function show(props: Partial<Parameters<typeof CataloguePicker>[0]> = {}) {
         {...props}
       />
     ),
-    { batch: empty, inventree: [nexperia] },
+    { batch: empty, inventree: [nexperia], catalogue },
   )
   return { ...view, onChange, onReselect }
 }
@@ -68,6 +72,17 @@ it('keeps the earlier choice when the caller refuses what was read', async () =>
     '“Nexperia” is not nexperia now. The earlier choice is kept.',
   )
   expect(onChange).not.toHaveBeenCalled()
+})
+
+it('shows the form’s own message with the search’s, not in place of it', async () => {
+  const down = async () => Promise.reject(new Error('catalogue_unavailable'))
+
+  const catalogue = { candidates: down, search: down } as unknown as CatalogueClient
+  const { user } = show({ status: 'Choose a manufacturer.' }, catalogue)
+  await user.click(picker('Maker'))
+  expect(
+    await screen.findByText(/^Choose a manufacturer\. InvenTree can’t be searched/),
+  ).toBeVisible()
 })
 
 it('shows the form’s own message, and asks InvenTree nothing while disabled', async () => {

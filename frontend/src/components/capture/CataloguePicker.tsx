@@ -32,7 +32,7 @@ export type CataloguePickerProps = {
   disabled: boolean
   required?: boolean
   invalid?: boolean
-  /** The form's own message, shown in place of the search's. */
+  /** The form's own message, shown before the search's. */
   status?: string
   inputRef?: Ref<HTMLInputElement>
 }
@@ -187,7 +187,9 @@ export function CataloguePicker({
         placeholder={placeholder}
         onMenuOpen={catalogue.onMenuOpen}
         onMenuClose={catalogue.onMenuClose}
-        status={reading ? `Reading “${reading}” into this batch…` : status || searchStatus}
+        status={[reading ? `Reading “${reading}” into this batch…` : status, searchStatus]
+          .filter(Boolean)
+          .join(' ')}
         required={required}
         invalid={invalid}
         inputRef={inputRef}

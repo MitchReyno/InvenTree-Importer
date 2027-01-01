@@ -86,12 +86,12 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     const query = input.trim()
     const current = remote?.search === search && remote.query === query ? remote : null
     const merged = new Map(candidates.map((record) => [record.pk, record]))
-    // The loaded records can be older than the search.
-    if (current?.absent) {
-      merged.delete(current.absent)
-    }
     for (const record of current?.results ?? []) {
       merged.set(record.pk, record)
+    }
+    // The ID is looked up after both lists are read, so its answer is the newest.
+    if (current?.absent) {
+      merged.delete(current.absent)
     }
     const exact = current?.exact ?? null
     if (exact) {
