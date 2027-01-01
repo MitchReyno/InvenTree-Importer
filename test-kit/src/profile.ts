@@ -21,7 +21,7 @@ export const CI_COUNTS = {
   'intake/synthetic-lead-fc': 150,
   'intake/continuation': 10,
   'intake/continuation-groups': 2,
-  'intake/fourth-effects-sequence': 4,
+  'intake/stock-line-sequence': 4,
   'intake/capture-stock-details': 250,
   'intake/capture-catalogue-drafts': 150,
   'intake/crashed-turns': 6,
@@ -96,7 +96,7 @@ export const DEEP_COUNTS = {
   'intake/fresh-batch-start': 160,
   'intake/continuation': 300,
   'intake/continuation-groups': 40,
-  'intake/fourth-effects-sequence': 120,
+  'intake/stock-line-sequence': 120,
   'intake/capture-stock-details': 3000,
   'intake/capture-catalogue-drafts': 3000,
 } as const satisfies Partial<Record<Harness, number>>

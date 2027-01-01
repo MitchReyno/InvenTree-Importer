@@ -6,7 +6,6 @@ import { sha256 } from '#/db/authority.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
 import {
-  FIFTH_EFFECTS_BUILD,
   decodeEffectsPlan,
   locationCreateKey,
   logicalEffectKey,
@@ -129,7 +128,7 @@ describe('stage-effects-plan', () => {
     return decodeEffectsPlan(bytes, sha256(bytes))
   }
 
-  const build = (value: StageEffectsPlanInput) => buildRealServerPlan(value, 'owned-fake-effects/4')
+  const build = (value: StageEffectsPlanInput) => buildRealServerPlan(value, 'owned-fake-effects/5')
 
   test('a plan’s bytes are its canonical text, and read back as it', () => {
     const built = build(input())
@@ -323,7 +322,7 @@ describe('stage-effects-plan', () => {
 
   test('a plan under another build, or with a changed effect, is refused', () => {
     const plan = build(input()).plan
-    assert.throws(() => decode({ ...plan, build: FIFTH_EFFECTS_BUILD }), /unsupported_effects_plan/)
+    assert.throws(() => decode({ ...plan, build: 'bench-effects/4' }), /unsupported_effects_plan/)
     assert.throws(
       () => decode({ ...plan, effects: plan.effects.slice(1) }),
       /effect_index_mismatch/,

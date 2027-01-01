@@ -4,7 +4,7 @@ import { rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Pool } from 'pg'
 import { LOCAL_DESIGNATED_ORIGIN } from '#/inventory/transport.ts'
-import { DESIGNATED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { selectDesignatedDeployment } from '#/execution/deployments.service.ts'
 import { loadDesignation } from '#/execution/designation.service.ts'
 import { designate, DesignationRefusal } from '#/operations/designate.service.ts'
@@ -86,14 +86,6 @@ async function designatedDeployment(pool: Pool, targetId: string) {
   return rows.rows[0]?.deployment_id
 }
 
-/** A stack designated on an earlier effects version is never moved to this one: it is wiped. */
-async function requireCurrentDesignation(pool: Pool, deploymentId: string) {
-  const designation = await loadDesignation(pool, deploymentId)
-  if (designation?.capability !== DESIGNATED_FIFTH_EFFECTS_CAPABILITY) {
-    throw new Error('designation_exists')
-  }
-}
-
 /** The runner's roles and paths for a designated deployment, kept from the state that has them. */
 async function writerState(
   pool: Pool,
@@ -141,7 +133,7 @@ async function writeRunnerConfig(
       origin: state.target.origin,
       credential: writerToken,
       protectedOrigins: [publicOrigin],
-      effectsCapability: DESIGNATED_FIFTH_EFFECTS_CAPABILITY,
+      effectsCapability: DESIGNATED_EFFECTS_CAPABILITY,
     },
     // Approved photos and files are uploaded from the app's own blob store.
     mediaBlobRoot: state.blobRoot,
@@ -165,9 +157,6 @@ export async function ensureLocalWriter(
   input: LocalWriterInput,
 ): Promise<LocalDevState> {
   const designated = await designatedDeployment(pool, state.identity.target)
-  if (designated) {
-    await requireCurrentDesignation(pool, designated)
-  }
   // A designation whose activation is missing is finished by designating again.
   if (!designated || !(await activationExists(root))) {
     await designate(
@@ -231,7 +220,6 @@ export async function designateLiveWriter(
     if (recorded?.label !== input.label) {
       throw new DesignationRefusal('designation_exists')
     }
-    await requireCurrentDesignation(pool, designated)
   } else {
     await designate(
       pool,
@@ -266,7 +254,6 @@ export async function refreshLiveWriter(
   }
   const deploymentId = await requireDeployment(pool, state)
   const writer = await writerState(pool, root, state, deploymentId)
-  await requireCurrentDesignation(pool, deploymentId)
   await writeRunnerConfig(pool, root, state, writer, input)
 }
 

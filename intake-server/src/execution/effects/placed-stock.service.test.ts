@@ -13,7 +13,7 @@ async function stockRun(
   instead?: Instead,
 ) {
   useClock(t, manualClock().clock)
-  const run = await newRecordsRun({ version: 4, makes: 'stock', unplaced }, instead)
+  const run = await newRecordsRun({ makes: 'stock', unplaced }, instead)
   if (defaultLocation) {
     run.inventory.setDefaultLocation(EXISTING_PART, defaultLocation)
   }

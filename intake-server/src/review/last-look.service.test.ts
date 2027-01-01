@@ -12,7 +12,7 @@ useSystemClock()
 
 describe('last-look.service', () => {
   test('a step has the deletions its source last found, and its run’s own marks give way', async () => {
-    const run = await newRecordsRun({ version: 5, makes: 'stock' })
+    const run = await newRecordsRun({ makes: 'stock' })
     await run.apply()
     const line = run.plan.operations[0]!
     const client = run.client as unknown as PoolClient
@@ -34,7 +34,7 @@ describe('last-look.service', () => {
   })
 
   test('a round shows an item as gone with the Part it was last seen on', async () => {
-    const run = await newRecordsRun({ version: 5, makes: 'stock' })
+    const run = await newRecordsRun({ makes: 'stock' })
     await run.apply()
     const line = run.plan.operations[0]!
     const client = run.client as unknown as PoolClient

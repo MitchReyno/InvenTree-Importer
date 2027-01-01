@@ -93,6 +93,10 @@ Round 8, 2027-01-02T04:57+11:00, Codex `gpt-6.3-astra` on `429d3ae33`: none bloc
 
 Round 9, 2027-01-02T05:05+11:00, Codex `gpt-6.3-astra` on `554b36d2e`: none blocking, one Low, fixed. Introduced: the fixtures said an operator's own lot was edited by the operator, which the server says only of an agent's.
 
+`main` then took client level 25 too (#1854), so this change's is 26.
+
+The full integration run on `554b36d2e` found one test that still corrected a region and placed it in a lot in one edit, which an edit no longer does. The page never sent that. The test now only corrects it.
+
 ## Open items
 
 - Pre-existing: #1851, accepting a suggested region doesn't say which lot it leaves.

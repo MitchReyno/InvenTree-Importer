@@ -1,7 +1,7 @@
 import { inventreeSupported, type InventreeVersion } from '@invimport/contracts'
 import { missingRoles, neededRoles, WRITE_ROLES, type Role } from '#/access/manifest.ts'
 import { ProviderError, identityProvider } from '#/access/provider.ts'
-import { DESIGNATED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import {
   IdentityReadError,
   readCurrentUser,
@@ -177,7 +177,7 @@ async function readAccount(origin: string, token: string, roles: readonly Role[]
     kind: 'account' as const,
     ...user,
     missing: missingRoles(await readRoles(reads, binding), roles),
-    canBeWritten: inventreeSupported(DESIGNATED_FIFTH_EFFECTS_CAPABILITY, server),
+    canBeWritten: inventreeSupported(DESIGNATED_EFFECTS_CAPABILITY, server),
   }
 }
 

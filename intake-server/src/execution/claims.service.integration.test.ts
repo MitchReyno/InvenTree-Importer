@@ -3,7 +3,7 @@ import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { transaction } from '#/db/database.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
-import { fifthEffectsFixture, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { effectsFixture, type Effects } from '#test/support/effects-fixture.ts'
 import { cancelRun } from './authority.service.ts'
 import { claimsReader } from './claims.service.ts'
 
@@ -16,13 +16,13 @@ const REFUSED = {
 const ALREADY = 'original_contribution_already_approved'
 
 async function setUp(t: TestContext) {
-  const f = await fifthEffectsFixture()
+  const f = await effectsFixture()
   testCleanup(t).after(() => f.dispose())
   return f
 }
 
 /** The claims on one lot, oldest first, and the live one's run. */
-async function lotClaims(f: FourthEffects, lot: 'a' | 'b' = 'a') {
+async function lotClaims(f: Effects, lot: 'a' | 'b' = 'a') {
   const key = f.capture[lot].contribution_key
   const chain = await transaction(f.fixture.db.pool, async (client) =>
     (await claimsReader(client).lots(f.input({}).targetId, [key])).get(key),
@@ -33,7 +33,7 @@ async function lotClaims(f: FourthEffects, lot: 'a' | 'b' = 'a') {
   }
 }
 
-const posts = async (f: FourthEffects) => (await f.requests('POST', '/api/stock/')).length
+const posts = async (f: Effects) => (await f.requests('POST', '/api/stock/')).length
 
 describe('claims.service', () => {
   describe('a lot whose run settled', () => {

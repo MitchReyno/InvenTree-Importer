@@ -25,7 +25,7 @@ const HELD_LINE = {
 
 /** The run's order, its one lot's own details, and whether the lot has a photo. */
 type OrderRunPlan = Partial<PurchaseOrderPlan> &
-  Pick<EffectsStockOperation, 'details'> & { photographed?: boolean }
+  Partial<Pick<EffectsStockOperation, 'details'>> & { photographed?: boolean }
 
 const IMAGE = evidence(501, 'image/png')
 const PHOTO = {

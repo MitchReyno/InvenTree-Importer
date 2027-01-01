@@ -1,9 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import { transaction } from '#/db/database.ts'
-import {
-  FIFTH_EFFECTS_BUILD,
-  OWNED_FIFTH_EFFECTS_CAPABILITY,
-} from '#/execution/effects/effects-plan.ts'
+import { EFFECTS_BUILD, OWNED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import { prepareFakeInventory } from './fake-inventory.ts'
 import { FAKE_READER_TOKEN } from './fake-tokens.ts'
@@ -32,8 +29,8 @@ export async function fakeState(root: string, admin: URL): Promise<FakeDevState>
         targetId,
         contextId,
         origin,
-        build: FIFTH_EFFECTS_BUILD,
-        capability: OWNED_FIFTH_EFFECTS_CAPABILITY,
+        build: EFFECTS_BUILD,
+        capability: OWNED_EFFECTS_CAPABILITY,
       }),
     )
     const gateRoot = localGateRoot(root)

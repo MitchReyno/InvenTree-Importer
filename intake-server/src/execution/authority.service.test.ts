@@ -133,7 +133,7 @@ describe('authority.service', () => {
 
   test('a plan is approved only for a deployment of its own capability', async () => {
     const { client, tables } = fakeExecutor({ approved: false, activeRun: null })
-    tables.executor_deployment![0]!.capability = 'inventree-effects/1'
+    tables.executor_deployment![0]!.capability = 'inventree-effects/2'
 
     await expect(reserveApprovedStock(client, input)).rejects.toThrow('deployment_binding_mismatch')
   })

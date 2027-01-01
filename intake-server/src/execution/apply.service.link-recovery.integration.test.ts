@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
-import { fourthEffectsFixture, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { effectsFixture, type Effects } from '#test/support/effects-fixture.ts'
 import {
   image,
   intentKind,
@@ -9,13 +9,13 @@ import {
   offer,
   deferredLink,
   oneKeyOnOneItem,
-} from '#test/support/fourth-effects-runs.ts'
+} from '#test/support/effects-runs.ts'
 
 useSystemClock()
 
-describe('recovering a /4 stock link', () => {
+describe('recovering a stock link', () => {
   test('a label found by the resend read leaves the sent link unknown, and its late commit confirms it', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await deferredLink(f)
       const [item] = await f.fixture.fake.items()
@@ -44,7 +44,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a link is resent once; a resend whose read-back was lost offers verification', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await deferredLink(f)
       const resend = await f.recover(runId, key, 'resend_link')
@@ -73,7 +73,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a link that committed but crashed before its result is closed as lost and confirmed by verification', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId } = await f.reserve()
       await expect(
@@ -108,7 +108,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a key-taken line offers nothing for its link and stock photo', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const version = await f.seedVersion('image/png', image('dead'))
       const attachment = f.attachment('a', version)
@@ -133,7 +133,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a resent link lost again offers settle_without_link, which keeps the stock unlinked', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await deferredLink(f)
       await f.fixture.fake.fault('link_deferred')
@@ -167,7 +167,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   /** A link and its resend both lost, leaving `settle_without_link` as the link's offer. */
-  async function settleOffered(f: FourthEffects) {
+  async function settleOffered(f: Effects) {
     const { runId, key } = await deferredLink(f)
     await f.fixture.fake.fault('link_deferred')
     const resend = await f.recover(runId, key, 'resend_link')
@@ -181,7 +181,7 @@ describe('recovering a /4 stock link', () => {
   }
 
   test('a link that landed before the settle’s scan is confirmed instead of settled', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await settleOffered(f)
       assert.strictEqual(
@@ -201,7 +201,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('an unreadable scan at settle leaves the link unknown with its offers', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await settleOffered(f)
       await f.fixture.fake.fault('scan_unreadable')
@@ -227,7 +227,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a settle whose scan reply is lost adds no assessment, and settles when chosen again', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await settleOffered(f)
       await f.fixture.fake.fault('scan_lost')
@@ -252,7 +252,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a key on another item at settle records attribution_conflict', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await settleOffered(f)
       await f.fixture.fake.fault('key_taken')
@@ -268,7 +268,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a resend proven not sent leaves the one resend unused', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await deferredLink(f)
       const resend = await f.recover(runId, key, 'resend_link')
@@ -300,7 +300,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a label that stopped the resend offers settle_without_link after a read-back, not another resend', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await deferredLink(f)
       const [item] = await f.fixture.fake.items()
@@ -326,7 +326,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a link behind a stock line whose inspection was unreadable still resumes and links', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId } = await f.reserve()
       let created = false
@@ -364,7 +364,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   /** A lost link with `resend_link` offered, whose stock line a verification then finds as given. */
-  async function stockInspected(f: FourthEffects, fault: '' | 'read_unavailable') {
+  async function stockInspected(f: Effects, fault: '' | 'read_unavailable') {
     const { runId, key } = await deferredLink(f)
     const [item] = await f.fixture.fake.items()
     if (fault === '') {
@@ -382,7 +382,7 @@ describe('recovering a /4 stock link', () => {
     ['read_unavailable', 'unavailable'],
   ] as const) {
     test(`a stock line inspected as ${verification} keeps the resend, which still links`, async () => {
-      const f = await fourthEffectsFixture()
+      const f = await effectsFixture()
       try {
         const { runId, key } = await stockInspected(f, fault)
         const stock = await stateOf(f, runId, f.capture.a.id)
@@ -404,7 +404,7 @@ describe('recovering a /4 stock link', () => {
   }
 
   test('a resend whose item is gone is stopped by its read, and the link then settles', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await deferredLink(f)
       const [item] = await f.fixture.fake.items()
@@ -427,7 +427,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   /** A run stopped after its stock create, before its link was ever sent. */
-  async function unsentLink(f: FourthEffects) {
+  async function unsentLink(f: Effects) {
     const { runId } = await f.reserve()
     let stopping = false
     await expect(
@@ -447,7 +447,7 @@ describe('recovering a /4 stock link', () => {
   }
 
   test('a link never sent still links after the lot’s quantity changes and is verified', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await unsentLink(f)
       const [item] = await f.fixture.fake.items()
@@ -472,7 +472,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a link never sent whose item was deleted settles instead of resuming forever', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await unsentLink(f)
       const [item] = await f.fixture.fake.items()
@@ -493,7 +493,7 @@ describe('recovering a /4 stock link', () => {
   })
 
   test('a link never sent whose item read names an unknown route stays resumable', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await unsentLink(f)
       await f.fixture.fake.fault('endpoint_not_found')

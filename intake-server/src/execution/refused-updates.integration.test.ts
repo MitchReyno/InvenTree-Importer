@@ -7,7 +7,7 @@ import {
   partEffectsFixture,
   writes,
 } from '#test/support/part-effects.ts'
-import { stateOf } from '#test/support/fourth-effects-runs.ts'
+import { stateOf } from '#test/support/effects-runs.ts'
 
 useSystemClock()
 
@@ -17,14 +17,12 @@ describe('refused updates', () => {
     { kind: 'part_image', fault: 'reject_part_image', refused: ['image'], pk: '144' },
   ] as const
 
-  for (const { version, kind, fault, refused, pk } of ([4, 5] as const).flatMap((version) =>
-    PATCHED.map((each) => ({ version, ...each })),
-  )) {
+  for (const { kind, fault, refused, pk } of PATCHED) {
     test(
-      `a /${version} ${kind} InvenTree refuses settles unchecked, is never sent again and frees its source`,
+      `a ${kind} InvenTree refuses settles unchecked, is never sent again and frees its source`,
       { timeout: 120000 },
       async () => {
-        const f = await partEffectsFixture(version)
+        const f = await partEffectsFixture()
         try {
           const effect = await partEffect(f, kind)
           const { runId } = await f.reserve(effect.plan)

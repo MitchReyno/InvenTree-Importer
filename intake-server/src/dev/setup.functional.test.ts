@@ -20,10 +20,7 @@ import { dropLoggedAllocations, loggedAllocations } from '#test/support/dev-allo
 import { localRoleName } from './local-writer.ts'
 import { readDevState } from './state.ts'
 import { writerSetup } from './writer-setup.ts'
-import {
-  FIFTH_EFFECTS_BUILD,
-  OWNED_FIFTH_EFFECTS_CAPABILITY,
-} from '#/execution/effects/effects-plan.ts'
+import { EFFECTS_BUILD, OWNED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './fake-tokens.ts'
 
 useSystemClock()
@@ -100,7 +97,7 @@ describe('setup', () => {
         assert.include(roles, new URL(url).username, 'cleanup finds every namespace role')
       }
       const profile = state.runnerConfig.profile
-      assert.strictEqual(profile.effectsCapability, OWNED_FIFTH_EFFECTS_CAPABILITY)
+      assert.strictEqual(profile.effectsCapability, OWNED_EFFECTS_CAPABILITY)
       assert.strictEqual(profile.credential, FAKE_WRITER_TOKEN)
       assert.strictEqual(state.readKey, FAKE_READER_TOKEN)
       const activation = JSON.parse(
@@ -108,7 +105,7 @@ describe('setup', () => {
       )
       assert.deepEqual(
         [activation.build, activation.capability, activation.deploymentId],
-        [FIFTH_EFFECTS_BUILD, OWNED_FIFTH_EFFECTS_CAPABILITY, state.runnerConfig.deploymentId],
+        [EFFECTS_BUILD, OWNED_EFFECTS_CAPABILITY, state.runnerConfig.deploymentId],
       )
       const url = new URL(process.env.INTAKE_TEST_ADMIN_URL!)
       url.pathname = `/${state.databaseName}`
@@ -120,8 +117,8 @@ describe('setup', () => {
         assert.deepEqual(deployments.rows, [
           {
             id: state.runnerConfig.deploymentId,
-            build: FIFTH_EFFECTS_BUILD,
-            capability: OWNED_FIFTH_EFFECTS_CAPABILITY,
+            build: EFFECTS_BUILD,
+            capability: OWNED_EFFECTS_CAPABILITY,
           },
         ])
       } finally {

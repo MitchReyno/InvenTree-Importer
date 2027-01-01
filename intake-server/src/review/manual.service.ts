@@ -61,7 +61,7 @@ async function draftNames(
   plan: EffectsPlan,
 ): Promise<TreeNames> {
   const named =
-    plan.existingPartChanges?.length || plan.parts.some(({ spec }) => !mappedPartSpec(spec))
+    plan.existingPartChanges.length || plan.parts.some(({ spec }) => !mappedPartSpec(spec))
   if (!named) {
     return {}
   }
@@ -92,9 +92,9 @@ async function stageNames(
     ...plan.gapsFills.flatMap((fill) =>
       fill.kind === 'datasheet' ? [fill.version.evidenceId] : [],
     ),
-    ...(plan.manufacturerDatasheets ?? []).map((item) => item.version.evidenceId),
+    ...plan.manufacturerDatasheets.map((item) => item.version.evidenceId),
   ]
-  const templates = [...plan.gapsFills, ...(plan.existingPartChanges ?? [])].flatMap((item) =>
+  const templates = [...plan.gapsFills, ...plan.existingPartChanges].flatMap((item) =>
     'template' in item ? [item.template] : [],
   )
   const evidenceRows = evidenceIds.length

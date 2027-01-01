@@ -690,8 +690,7 @@ describe('operator-review', () => {
 
   for (const duringReads of [false, true]) {
     test(`duplicate warnings ${duringReads ? 'block publication after target reads' : 'hide retained preparations until dismissed'}`, async () => {
-      // Only `/4`'s fake can hold a read open.
-      const fixture = await manualFixture({ fourth: true })
+      const fixture = await manualFixture()
       let pending: ReturnType<typeof fixture.http> | undefined
       try {
         const seeded = await fixture.seedCapture()

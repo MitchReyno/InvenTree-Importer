@@ -49,7 +49,7 @@ function bindingKey({ kind, draftId, prior }: CatalogueBinding) {
 
 /** How a preparation's tree shows the catalogue records its Parts and drafts name. */
 export function catalogueTree(plan: EffectsPlan, names: CatalogueNames) {
-  const catalogue = plan.catalogue ?? []
+  const catalogue = plan.catalogue
 
   const companies = plan.companies
 

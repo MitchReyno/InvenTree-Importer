@@ -14,7 +14,7 @@ const { tolerance, grade, power, maker, supplier } = PART_144
 const DRAFT = '00000000-0000-4000-8000-00000000ac3e'
 
 describe('changes to an existing Part through review, preparation and apply', () => {
-  test('a /5 deployment prepares, approves and applies them, with the lot’s stock', async (t) => {
+  test('a deployment prepares, approves and applies them, with the lot’s stock', async (t) => {
     const batch = await existingPartBatch(t)
     const { fixture, accepted, valueChange, companyPart, company, prepared, plan, apply } = batch
     await accepted({
@@ -336,14 +336,5 @@ describe('changes to an existing Part through review, preparation and apply', ()
     )
     await fake.lockPart('144')
     assert.deepEqual([...new Set(await codes())], ['part_locked'])
-  })
-
-  test('a /4 deployment names what it can’t plan, and plans without it', async (t) => {
-    const batch = await existingPartBatch(t, { version: 'fourth' })
-    const { accepted, valueChange, codes, prepared, plan } = batch
-    await accepted(valueChange(tolerance, '1%'))
-    assert.deepEqual(await codes(), ['existing_part_change_unavailable'])
-    await accepted(valueChange(tolerance, null, { base: '1%' }))
-    assert.strictEqual((await plan(await prepared())).version, 'bench-effects-plan/4')
   })
 })

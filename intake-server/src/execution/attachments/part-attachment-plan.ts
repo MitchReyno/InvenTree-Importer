@@ -16,8 +16,8 @@ export interface PartTransfer {
   part: string | null
   partOperationKey: string | null
   version: MediaPlanEvidence
-  /** `/5` only: what a new Part's PDF is attached as; null for a file with no such role. */
-  comment?: string | null
+  /** What a new Part's PDF is attached as; null for a file with no such role. */
+  comment: string | null
   prior: null | {
     runId: string
     operationKey: string
@@ -67,7 +67,7 @@ export function fullDocumentArtifactKey(selectionId: string) {
 }
 
 /**
- * Whether each of a `/5` plan's files is attached as what it is: a new Part's PDF as its datasheet,
+ * Whether each of a plan's files is attached as what it is: a new Part's PDF as its datasheet,
  * the whole document as such beside the pages cut from it, unless it is too large, and any other
  * file with no role.
  */

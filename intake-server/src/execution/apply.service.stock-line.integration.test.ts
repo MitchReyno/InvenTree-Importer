@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { linkEffectKey } from '#/execution/effects/stock-steps.ts'
-import { fourthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { effectsFixture, keyHash, type Effects } from '#test/support/effects-fixture.ts'
 import {
   image,
   intentKind,
@@ -9,22 +9,22 @@ import {
   offer,
   deferredLink,
   oneKeyOnOneItem,
-} from '#test/support/fourth-effects-runs.ts'
+} from '#test/support/effects-runs.ts'
 
 useSystemClock()
 
-describe('applying a /4 stock line', () => {
+describe('applying a stock line', () => {
   /** The stock line's own requests: scans, links, the create and item reads, in order. */
   const STOCK_STEP = /^\/api\/(barcode\/(link\/)?|stock\/([1-9][0-9]*\/)?)$/
 
-  async function stockSteps(f: FourthEffects) {
+  async function stockSteps(f: Effects) {
     return (await f.requests())
       .filter((record) => STOCK_STEP.test(record.path))
       .map((record) => `${record.method} ${record.path.replace(/\/[1-9][0-9]*\//, '/<pk>/')}`)
   }
 
-  test('an attributed /4 stock line scans, creates without a barcode, links and reads back', async () => {
-    const f = await fourthEffectsFixture()
+  test('an attributed stock line scans, creates without a barcode, links and reads back', async () => {
+    const f = await effectsFixture()
     try {
       const { runId } = await f.reserve()
       const result = await f.apply(runId)
@@ -53,7 +53,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('a stock create answered as a one-element list confirms a decimal quantity', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId } = await f.reserve({ operations: [f.stock('a', { quantity: '2.5' })] })
       const result = await f.apply(runId)
@@ -66,7 +66,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('several rows returned keep both PKs unknown and send no link', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId } = await f.reserve()
       await f.fixture.fake.fault('stock_two_rows')
@@ -90,7 +90,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('a lost create with no PK stays unknown and is never adopted by its key', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId } = await f.reserve({ operations: [f.stock('a'), f.stock('b')] })
       await f.fixture.fake.fault('drop_response')
@@ -120,7 +120,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('a key already owned before the create settles as attribution_key_taken', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const version = await f.seedVersion('image/png', image('taken'))
       const { runId } = await f.reserve({
@@ -148,7 +148,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('a scan answer that proves nothing sends no create and waits for recovery', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId } = await f.reserve()
       await f.fixture.fake.fault('scan_unreadable')
@@ -175,7 +175,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('a lost link response is confirmed by verify_effect when the read-back was unreadable', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId } = await f.reserve()
       await f.fixture.fake.fault('link_lost')
@@ -205,7 +205,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('a lost link that commits before the resend is refused and confirmed by the scan', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await deferredLink(f)
       const resend = await f.recover(runId, key, 'resend_link')
@@ -229,7 +229,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('a lost link that commits after the resend is refused by InvenTree', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await deferredLink(f)
       const resend = await f.recover(runId, key, 'resend_link')
@@ -243,7 +243,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('a link whose own key is already on the item sends nothing and confirms by the scan', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await deferredLink(f)
       assert.strictEqual(await f.fixture.fake.commitDeferredLinks(), 1)
@@ -258,7 +258,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('an item keyed before the link settles as attribution_conflict with no link sent', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId } = await f.reserve()
       const result = await f.apply(runId, {
@@ -288,7 +288,7 @@ describe('applying a /4 stock line', () => {
   })
 
   test('a read-back naming another item settles the link as attribution_conflict', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId } = await f.reserve()
       await f.fixture.fake.fault('link_deferred')

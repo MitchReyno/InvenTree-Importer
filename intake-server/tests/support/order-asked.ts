@@ -51,9 +51,9 @@ export function askedScope(
   orders: Chains = {},
   {
     added = [],
-    capability = 'owned-fake-effects/5',
+    deployed = true,
     boughtAs = [],
-  }: { added?: string[]; capability?: string; boughtAs?: BoughtAsRow[] } = {},
+  }: { added?: string[]; deployed?: boolean; boughtAs?: BoughtAsRow[] } = {},
 ) {
   const { pool, queries } = fakePool([
     { match: 'FROM public.capture_bought_as', reply: () => boughtAs },
@@ -71,7 +71,7 @@ export function askedScope(
     material: { effects: [effect(1)], selected: [testId('1', 1)], partChanges: new Map() },
     parts: [],
     companies: [],
-    capability,
+    deployed,
   }
   return { client: pool as unknown as PoolClient, claims, scope, queries }
 }

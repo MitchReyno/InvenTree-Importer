@@ -154,7 +154,7 @@ export type StartedDispatch = Awaited<ReturnType<typeof startedDispatch>>
 /** What an operator can choose for a barcode link whose reply was lost. */
 export type LinkChoice = 'resend_link' | 'settle_without_link'
 
-/** The run's `/4` barcode link, as the run reports it. */
+/** The run's barcode link, as the run reports it. */
 export async function linkEffect(fixture: ManualFixture, runId: string) {
   const links = (await readRun(fixture, runId)).supported_effects!.filter(
     (effect) => effect.kind === 'link_stock_barcode',
@@ -204,7 +204,7 @@ async function applyDispatch(fixture: ManualFixture, dispatch: StartedDispatch) 
 }
 
 /**
- * A `/4` run whose link reply was lost and whose read-back found no owner, with `choice` queued.
+ * A run whose link reply was lost and whose read-back found no owner, with `choice` queued.
  * The settle is offered once the one resend was lost too. No lost link ever lands.
  */
 export async function linkDispatch(fixture: ManualFixture, choice: LinkChoice) {

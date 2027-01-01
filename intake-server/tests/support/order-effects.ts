@@ -13,7 +13,7 @@ import type { StageEffectsPlanInput } from '#/execution/effects/stage-effects-pl
 import { exactProduct, exactQuotient } from '#/inventory/exact-decimals.ts'
 import { orderLineKey, orderTag } from '#/inventory/order-requests.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { fifthEffectsFixture } from './fourth-effects.ts'
+import { effectsFixture } from './effects-fixture.ts'
 import { id } from './effects-run-plan.ts'
 
 export const ORDER_DRAFT = id(820)
@@ -46,11 +46,11 @@ interface PlannedOrder extends Omit<Partial<PurchaseOrderPlan>, 'lots'> {
 }
 
 /**
- * The `/5` fixture with a supplier InvenTree can order from and its part of the seeded Part, and
+ * The fixture with a supplier InvenTree can order from and its part of the seeded Part, and
  * automatic completion turned off, as the setup guide asks.
  */
 export async function orderEffectsFixture(t: TestHooks) {
-  const f = await fifthEffectsFixture()
+  const f = await effectsFixture()
   testCleanup(t).after(() => f.dispose())
   const { fake } = f.fixture
   await fake.seedCatalogue({

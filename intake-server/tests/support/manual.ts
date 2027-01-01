@@ -12,11 +12,9 @@ import {
   type OwnedDeployment,
 } from '#/dev/owned-deployment.ts'
 import {
-  FOURTH_EFFECTS_BUILD,
-  OWNED_FOURTH_EFFECTS_CAPABILITY,
-  FIFTH_EFFECTS_BUILD,
-  DESIGNATED_FIFTH_EFFECTS_CAPABILITY,
-  OWNED_FIFTH_EFFECTS_CAPABILITY,
+  EFFECTS_BUILD,
+  OWNED_EFFECTS_CAPABILITY,
+  DESIGNATED_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { realpath } from 'node:fs/promises'
@@ -34,7 +32,6 @@ import type {
 } from '@invimport/contracts'
 import { cloneFormedTemplate, isolatedDatabase, seedAuthority } from './database.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
-import type { FakeBehaviour } from '../fixtures/inventree-1.5.0-shared.ts'
 import { FAKE_READER_TOKEN } from '#/dev/fake-tokens.ts'
 import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
 import { createServer } from '#/api/server.ts'
@@ -50,17 +47,6 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import type { SessionProfileId } from '#/processing/sessions/session-policy.ts'
 import { targetReads } from '#/target-reads.ts'
 import { registerWeb } from '#/web-routes.ts'
-
-/** The effects deployment the options ask for: `/5`, as the app deploys, unless they ask for `/4`. */
-function effectsDeployment(options: { fourth?: boolean; designated?: boolean }) {
-  if (options.fourth) {
-    return { capability: OWNED_FOURTH_EFFECTS_CAPABILITY, build: FOURTH_EFFECTS_BUILD } as const
-  }
-  const capability = options.designated
-    ? DESIGNATED_FIFTH_EFFECTS_CAPABILITY
-    : OWNED_FIFTH_EFFECTS_CAPABILITY
-  return { capability, build: FIFTH_EFFECTS_BUILD } as const
-}
 
 export type ManualFixture = Awaited<ReturnType<typeof manualFixture>>
 
@@ -85,11 +71,6 @@ export interface ManualFixtureOptions {
   media?: boolean
   /** Offers Fetch PDF over these, with `media`. */
   datasheets?: DatasheetSources
-  /**
-   * An `owned-fake-effects/4` deployment on build `bench-effects/4`, which preparation encodes
-   * `bench-effects-plan/4` for, in place of `/5`'s.
-   */
-  fourth?: boolean
   /**
    * Names a designated server's capability, for what preparation says of one.
    * Nothing can be applied: only a designated profile may hold it.
@@ -176,7 +157,8 @@ async function buildManualFixture(
   if (options.sessions) {
     options = { ...options, match: true }
   }
-  const { build, capability } = effectsDeployment(options)
+  const build = EFFECTS_BUILD
+  const capability = options.designated ? DESIGNATED_EFFECTS_CAPABILITY : OWNED_EFFECTS_CAPABILITY
   const { source } = options
   const db = source ? await cloneFormedTemplate(source.databaseName) : await isolatedDatabase()
   release(() => db.dispose())
@@ -195,8 +177,7 @@ async function buildManualFixture(
     await db.pool.query(`DROP OWNED BY ${name} CASCADE`)
     await db.pool.query(`DROP ROLE ${name}`)
   }
-  const fakeBehaviour: FakeBehaviour = options.fourth ? 'inventree-1.5.0' : 'inventree-1.5.0-fifth'
-  let fake = await inventoryFake(db.pool, 0, true, true, true, fakeBehaviour)
+  let fake = await inventoryFake(db.pool, 0, true, true, true, 'inventree-1.5.0-fifth')
   release(() => fake.close())
   // The app reads through the fake's own origin, so nothing contacts the designated one.
   const origin = options.designated ? 'https://inventory.example' : fake.origin
@@ -461,7 +442,7 @@ async function buildManualFixture(
     async restartFake() {
       const port = fake.port
       await fake.close()
-      fake = await inventoryFake(db.pool, port, true, true, true, fakeBehaviour)
+      fake = await inventoryFake(db.pool, port, true, true, true, 'inventree-1.5.0-fifth')
     },
     async seedCapture() {
       const created = await http('/batches', {

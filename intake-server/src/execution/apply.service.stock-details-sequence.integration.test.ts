@@ -8,7 +8,7 @@ import { linkEffectKey, noteEffectKey, tagsEffectKey } from '#/execution/effects
 import { noteHtml } from '#/inventory/note-html.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { STOCK_DETAILS } from '#test/support/created-part.ts'
-import { fifthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { effectsFixture, keyHash, type Effects } from '#test/support/effects-fixture.ts'
 import { assertModelled, assertRefusalsSettled } from '#test/support/part-effects.ts'
 import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
@@ -17,15 +17,15 @@ import { answerEffect, answerUnknowns, lastAnswer } from '#test/support/create-a
 useSystemClock()
 
 /**
- * Seeded `/5` runs of one stock line: its create with details, link, tags, note and photo. Events land
+ * Seeded runs of one stock line: its create with details, link, tags, note and photo. Events land
  * before the run, between attempts, and between any two calls an attempt makes.
  */
-describe('fifth-effects-sequence', () => {
+describe('stock-details-sequence', () => {
   // Twelve seeds from here reach every kind of outcome.
   const FIXED_SEED = 339
-  const SEEDS = Number(process.env.FIFTH_SEQUENCE_SEEDS ?? 12)
+  const SEEDS = Number(process.env.STOCK_DETAILS_SEQUENCE_SEEDS ?? 12)
   // A wide search runs as several processes, each from its own first seed.
-  const FIRST_SEED = Number(process.env.FIFTH_SEQUENCE_FIRST_SEED ?? FIXED_SEED)
+  const FIRST_SEED = Number(process.env.STOCK_DETAILS_SEQUENCE_FIRST_SEED ?? FIXED_SEED)
   const ATTEMPTS = 8
   const DRAIN_ROUNDS = 14
 
@@ -138,7 +138,7 @@ describe('fifth-effects-sequence', () => {
     deletion: (typeof DELETIONS)[number]
   }
 
-  type Capture = FourthEffects['capture']
+  type Capture = Effects['capture']
 
   /** An event at one checkpoint of an attempt, which passes some 40 of them. */
   function checkpointEvent(next: () => number, phase: string): Event | null {
@@ -151,7 +151,7 @@ describe('fifth-effects-sequence', () => {
 
   /** The seed's own event at this checkpoint: the item's deletion, its lead-up or a refusal. */
   async function plannedEvent(
-    f: FourthEffects,
+    f: Effects,
     runId: string,
     world: World,
     next: () => number,
@@ -221,7 +221,7 @@ describe('fifth-effects-sequence', () => {
     })
   }
 
-  async function land(f: FourthEffects, runId: string, step: Event, world: World) {
+  async function land(f: Effects, runId: string, step: Event, world: World) {
     const { fake } = f.fixture
     const [item] = await fake.items()
     switch (step.kind) {
@@ -291,7 +291,7 @@ describe('fifth-effects-sequence', () => {
    * - a write InvenTree refused is over (`assertRefusalsSettled`);
    * - a run holds at most one unknown effect, which leaves it requiring recovery.
    */
-  async function invariants(f: FourthEffects, runId: string, world: World) {
+  async function invariants(f: Effects, runId: string, world: World) {
     const records = await f.fixture.fake.records()
     const creates = records.filter((sent) => sent.method === 'POST' && sent.path === '/api/stock/')
     assert.ok(creates.length <= 1, 'the line is created at most once')
@@ -364,8 +364,8 @@ describe('fifth-effects-sequence', () => {
   }
 
   async function assertNote(
-    f: FourthEffects,
-    records: Awaited<ReturnType<FourthEffects['fixture']['fake']['records']>>,
+    f: Effects,
+    records: Awaited<ReturnType<Effects['fixture']['fake']['records']>>,
     [stock, link, note]: SupportedState[],
     world: World,
   ) {
@@ -398,7 +398,7 @@ describe('fifth-effects-sequence', () => {
   }
 
   /** The operator answers for an unknown note, truly or not. Whether there was one to answer. */
-  async function answerNote(f: FourthEffects, runId: string, world: World) {
+  async function answerNote(f: Effects, runId: string, world: World) {
     const note = (await f.states(runId)).find((state) => state.kind === 'stock_note')!
     if (note.certainty !== 'unknown') {
       return false
@@ -463,7 +463,7 @@ describe('fifth-effects-sequence', () => {
   }
 
   /** The step's read-backs of its own item that answered 200 and were assessed as a match. */
-  async function matchedReadBacks(f: FourthEffects, runId: string, key: string) {
+  async function matchedReadBacks(f: Effects, runId: string, key: string) {
     const { rows } = await f.fixture.db.pool.query(
       `SELECT count(*)::int AS n FROM executor_supported_assessment a
        JOIN executor_supported_intent i ON i.id = a.intent_id
@@ -476,7 +476,7 @@ describe('fifth-effects-sequence', () => {
   }
 
   /** The journal facts an applied recovery must add to: intents, receipts and conflicts. */
-  async function journalFacts(f: FourthEffects, runId: string) {
+  async function journalFacts(f: Effects, runId: string) {
     const { rows } = await f.fixture.db.pool.query(
       `SELECT (SELECT count(*) FROM executor_supported_intent WHERE run_id = $1)
           + (SELECT count(*) FROM executor_supported_assessment WHERE run_id = $1)
@@ -506,13 +506,7 @@ describe('fifth-effects-sequence', () => {
    * Once faults stop and late writes have landed or never will, offered recoveries settle it, with
    * the operator's answer for a create they can't.
    */
-  async function drain(
-    f: FourthEffects,
-    runId: string,
-    world: World,
-    next: () => number,
-    log: string[],
-  ) {
+  async function drain(f: Effects, runId: string, world: World, next: () => number, log: string[]) {
     for (let round = 0; round < DRAIN_ROUNDS; round += 1) {
       if (await answerNote(f, runId, world)) {
         await invariants(f, runId, world)
@@ -551,7 +545,7 @@ describe('fifth-effects-sequence', () => {
 
   /** Chooses an offered recovery, or ends the run's attempts when there is none. */
   async function choose(
-    f: FourthEffects,
+    f: Effects,
     runId: string,
     world: World,
     next: () => number,
@@ -586,7 +580,7 @@ describe('fifth-effects-sequence', () => {
   }
 
   async function attempt(
-    f: FourthEffects,
+    f: Effects,
     runId: string,
     recoveryIds: string[],
     world: World,
@@ -630,7 +624,7 @@ describe('fifth-effects-sequence', () => {
 
   /** Resumes a note nothing has sent yet, since most seeds spend their attempts on the tags. */
   async function resumeNote(
-    f: FourthEffects,
+    f: Effects,
     runId: string,
     world: World,
     next: () => number,
@@ -650,7 +644,7 @@ describe('fifth-effects-sequence', () => {
   async function sequence(seed: number) {
     const next = seededRandom(seed)
     const log: string[] = []
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const photo = await f.seedVersion('image/png', PART_ATTACHMENT_PNG)
       const { runId } = await f.reserve({
@@ -695,7 +689,7 @@ describe('fifth-effects-sequence', () => {
       const updates = (await f.requests('PATCH')).length
       const reached = [...world.reached].sort()
       const outcome = { certainty: tags.certainty, conflict: tags.conflict, updates, reached }
-      if (process.env.FIFTH_SEQUENCE_TRACE) {
+      if (process.env.STOCK_DETAILS_SEQUENCE_TRACE) {
         console.log(`seed ${seed}: ${JSON.stringify(outcome)}\n${log.join('\n')}`)
       }
       return outcome
@@ -707,7 +701,7 @@ describe('fifth-effects-sequence', () => {
   }
 
   test(
-    'seeded /5 sequences create one item, never write over other tags, and always settle',
+    'seeded sequences create one item, never write over other tags, and always settle',
     { timeout: 900000 },
     async () => {
       const outcomes: Awaited<ReturnType<typeof sequence>>[] = []

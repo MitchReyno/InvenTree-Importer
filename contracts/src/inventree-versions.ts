@@ -6,9 +6,8 @@ interface SupportedInventree {
   minPatch: number
 }
 
-/** The capabilities that write to a designated server, from the oldest patch recorded for each. */
+/** The capabilities that write to a designated server, from the oldest patch recorded. */
 const SUPPORTED: Readonly<Record<string, SupportedInventree>> = {
-  'inventree-effects/1': { apiVersion: 530, series: '1.5', minPatch: 0 },
   'inventree-effects/2': { apiVersion: 570, series: '1.7', minPatch: 8 },
 }
 

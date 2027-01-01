@@ -132,22 +132,20 @@ describe('reader.service', () => {
     await expect(reader()(BATCH)).rejects.toThrow('retained_bytes_corrupt')
   })
 
-  test('the deployment’s abilities are asked for in the read’s own snapshot', async () => {
+  test('whether it has a deployment is asked in the read’s own snapshot', async () => {
     const seen: string[] = []
-    const asked = (name: string) => async () => {
-      seen.push(name)
-      return true
-    }
     const { reader } = world({
       afterCapture: async () => {
         seen.push('capture')
       },
-      stageEffects: asked('effects'),
-      catalogueCreation: asked('creation'),
+      deployed: async () => {
+        seen.push('deployed')
+        return true
+      },
     })
 
     await reader()(BATCH)
 
-    assert.deepEqual(seen, ['capture', 'effects', 'creation'])
+    assert.deepEqual(seen, ['capture', 'deployed'])
   })
 })

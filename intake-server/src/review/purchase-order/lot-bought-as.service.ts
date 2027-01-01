@@ -49,7 +49,7 @@ async function askedForLot(
   const parts = await knownPartBindings(client, source, material, claims)
   const { companies } = await knownCompanies(client, source, material, parts, claims)
   const binding = await deploymentBinding(client, config)
-  const scope = { source, snapshot, material, parts, companies, capability: binding?.capability }
+  const scope = { source, snapshot, material, parts, companies, deployed: binding !== null }
   const round = await askedRound(client, claims, scope)
   const ask = round?.request.ask
   const lot = round?.request.lots.find(({ onOrder }) => onOrder)

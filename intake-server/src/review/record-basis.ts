@@ -5,7 +5,7 @@ import type {
   MediaSnapshotDto,
   RecordOriginDto,
 } from '@invimport/contracts'
-import { logicalEffectKey, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { logicalEffectKey, type PlanBeforeFiles } from '#/execution/effects/effects-plan.ts'
 import {
   encodeRecordBasis,
   MAX_RECORD_BASIS_BYTES,
@@ -26,7 +26,7 @@ type Said = Extract<RecordOriginDto, { kind: 'step' }>
 type Entry = NonNullable<Said['sources']>['entries'][number]
 
 export interface RecordBasisInput {
-  plan: EffectsPlan
+  plan: PlanBeforeFiles
   snapshot: CaptureSnapshotDto
   /** What Records says of the batch now, which credits each value to who gave it. */
   records: BatchRecordsDto
@@ -37,7 +37,10 @@ export interface RecordBasisInput {
 }
 
 /** The record in Records a new Part's or a stock line's step is shown as. */
-function recordKey(plan: EffectsPlan, { kind, partSubjectId: subject, operationKey }: PlanStep) {
+function recordKey(
+  plan: PlanBeforeFiles,
+  { kind, partSubjectId: subject, operationKey }: PlanStep,
+) {
   const type = GIVERS[kind]?.shownAs
   if (kind !== 'parameter') {
     return type && `${type}:${subject}`
@@ -49,7 +52,7 @@ function recordKey(plan: EffectsPlan, { kind, partSubjectId: subject, operationK
   return template && `${type}:${subject}:${templateKey(template)}`
 }
 
-type Template = EffectsPlan['parts'][number]['spec']['parameters'][number]['template']
+type Template = PlanBeforeFiles['parts'][number]['spec']['parameters'][number]['template']
 
 const templateId = (template: Template) =>
   'draft_id' in template ? template.draft_id : template.pk
