@@ -81,6 +81,27 @@ test('arrow keys that choose among an input method’s suggestions leave the hig
   expect(highlighted()).toBe('a')
 })
 
+test('a key for an input method’s suggestions doesn’t open the list', async () => {
+  const { user } = show('abc')
+  await user.click(picker('Shelf'))
+  await user.keyboard('{Escape}')
+  fireEvent.compositionStart(picker('Shelf'))
+  fireEvent.keyDown(picker('Shelf'), { key: 'ArrowUp', isComposing: true })
+  expect(screen.queryByRole('option')).toBeNull()
+  fireEvent.compositionEnd(picker('Shelf'))
+  await user.keyboard('{ArrowUp}')
+  expect(highlighted()).toBe('c')
+})
+
+test('Escape while text is composed still closes the list and goes no further', async () => {
+  const { user } = show('abc')
+  await user.type(picker('Shelf'), 's')
+  fireEvent.compositionStart(picker('Shelf'))
+  const unhandled = fireEvent.keyDown(picker('Shelf'), { key: 'Escape', isComposing: true })
+  expect(unhandled).toBe(false)
+  expect(screen.queryByRole('option')).toBeNull()
+})
+
 test('a first option the keys came back to stays highlighted below a new one', async () => {
   const { user, answer } = show('abc')
   await user.type(picker('Shelf'), 's{ArrowDown}{ArrowUp}')

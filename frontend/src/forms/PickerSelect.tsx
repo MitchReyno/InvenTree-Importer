@@ -4,6 +4,9 @@ import Select from 'react-select/base'
 type Base<O> = Select<O, false, GroupBase<O>>
 type Derived = typeof Select.getDerivedStateFromProps
 
+/** The keys that move the highlight, open the list, or with Space pick from it. */
+const MOVES = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '])
+
 /** `place` is the value of the option the operator put the highlight on; null when they haven't. */
 type Placed = { place: string | null }
 
@@ -28,6 +31,13 @@ export class PickerSelect<O> extends Select<O, false, GroupBase<O>> {
       hover(option)
       if (!this.blockOptionHover) {
         this.placeOnHighlight()
+      }
+    }
+    const press = this.onKeyDown
+    this.onKeyDown = (event) => {
+      // While text is composed these choose among the input method's suggestions.
+      if (!this.isComposing || !MOVES.has(event.key)) {
+        press(event)
       }
     }
   }
@@ -81,10 +91,6 @@ export class PickerSelect<O> extends Select<O, false, GroupBase<O>> {
   }
 
   focusOption(direction?: Parameters<Base<O>['focusOption']>[0]) {
-    // The keys are then choosing among an input method's suggestions.
-    if (this.isComposing) {
-      return
-    }
     super.focusOption(direction)
     this.placeOnHighlight()
   }
