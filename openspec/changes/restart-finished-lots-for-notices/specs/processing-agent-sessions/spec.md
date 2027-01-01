@@ -4,7 +4,7 @@
 
 ### Requirement: A finished lot starts again for a notice once its output is out of force
 
-A lot that a failed session had finished SHALL read as Done and keep its output. Once the newest output that session published for it is no longer in force, and it has an unread notice that would wake a session, whether it came before, during or after the failure, the system SHALL queue the lot's stage again when Match lets it start. Its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling, SHALL NOT queue it.
+A lot that a failed session had finished SHALL stay Done and keep its output. As with any job, Processing SHALL show it as superseded instead while its photos can't be used, for example while one is being decoded. Once the newest output that session published for it is no longer in force, and it has an unread notice that would wake a session, whether it came before, during or after the failure, the system SHALL queue the lot's stage again when Match lets it start. Its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling, SHALL NOT queue it.
 
 #### Scenario: A notice after the group failed
 
@@ -44,7 +44,7 @@ An output SHALL count as in force until it is marked stale, a note it rests on i
 
 ### Requirement: A finished lot stays Done while its input can't be sealed
 
-The system SHALL take a finished lot from its last session's attempt only in the transaction that sealed its input and found that one session can take it. While the input can't be sealed, the lot SHALL stay Done with its out-of-date output, and the notice SHALL wait. The system SHALL look again within 30 seconds of a change to the batch or the agent settings, and otherwise at least every 15 minutes, and SHALL NOT seal the input in between.
+The system SHALL take a finished lot from its last session's attempt only in the transaction that sealed its input and found that one session can take it. While the input can't be sealed, the lot SHALL stay Done with its out-of-date output, or superseded while its photos can't be used, and the notice SHALL wait. The system SHALL look again within 30 seconds of a change to the batch or the agent settings, and otherwise at least every 15 minutes, and SHALL NOT seal the input in between.
 
 #### Scenario: The lot can't be sealed yet
 

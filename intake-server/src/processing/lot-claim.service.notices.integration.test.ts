@@ -630,7 +630,9 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     await lot.pass()
 
     assert.deepInclude(await lot.now(), { state: 'queued', attempts: 2 })
-    assert.includeMembers(await lot.unread(), waiting)
+    const unread = await lot.unread()
+    assert.includeMembers(unread, waiting)
+    assert.deepEqual((await lot.deliver()).keys, unread)
   })
 
   test('leaves a lot its session kept through a new identity there, and starts it once when that fails', async (t) => {

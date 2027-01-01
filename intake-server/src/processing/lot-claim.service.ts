@@ -638,7 +638,7 @@ async function settleFailedGroups(
  * Starts each lot again that a failed group had finished, once its output is no longer in force
  * and it has an unread notice that would wake a session (`wakingInboxItem`), whenever that came:
  * before the failed turn, during it or since. While the output is in force the lot is left alone,
- * because queueing it would hide that output. A lot gives up its attempt only in the transaction
+ * because a new session would repeat work that stands. A lot gives up its attempt only in the transaction
  * that sealed its input and found that it fits. One that can't be sealed yet stays Done, and later
  * passes leave it out until something may have changed (`restartLooks`).
  */

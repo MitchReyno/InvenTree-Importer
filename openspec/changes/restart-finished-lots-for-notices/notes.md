@@ -194,3 +194,5 @@
 - **The pass asks about the newest output only.** It looked for any output in force of the failed session, so an older one, which was replaced, could keep the lot Done beside an unread notice. It now shares its query with `finishedIn`. A new case fails without it.
 - **Settling a failed group asks what the pass asks,** so an output citing a replaced note no longer counts as finished work there.
 - **Readers checked** (search: `git grep -n "readsStaleSql\|newestStageOutputSql\|finishedIn" -- intake-server/src`): each takes the newest output first.
+
+**Round 18 (Codex):** one blocking finding and three others, all Introduced and fixed. The spec said such a lot reads as Done, but Processing shows any job as superseded while its photos can't be used. A comment still said a restart hides output, a case didn't read the notices it named, and the tasks left out #1703 as a prerequisite. Searched the change and the architecture guide for every other "Done": the rest have usable photos or name the stored state.

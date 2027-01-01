@@ -15,14 +15,14 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 | Task | Type             | Outcome                              | Prerequisites |
 | ---- | ---------------- | ------------------------------------ | ------------- |
-| 1    | Behaviour        | A notice starts a finished lot again | None          |
+| 1    | Behaviour        | A notice starts a finished lot again | #1703 merged  |
 | 2    | Sync and archive | Specs synced and change archived     | PR-A merged   |
 
 ## PR delivery map
 
 | Bundle | Outcome and included work               | Task/checklist coverage | Why this boundary is sensible                      | Prerequisites and merge order | Base, branch and subject                                                                                                                               | Verification and merge gates                       |
 | ------ | --------------------------------------- | ----------------------- | -------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| PR-A   | The pass, its limit and Start fresh     | Task 1                  | Restarting without the limit could repeat for ever | None                          | Base `main`; branch `fix/restart-finished-lots-for-notices`; subject `fix(restart-finished-lots-for-notices): start a finished lot again for a notice` | Checks in task 1, exact-head review, CI green      |
+| PR-A   | The pass, its limit and Start fresh     | Task 1                  | Restarting without the limit could repeat for ever | #1703                         | Base `main`; branch `fix/restart-finished-lots-for-notices`; subject `fix(restart-finished-lots-for-notices): start a finished lot again for a notice` | Checks in task 1, exact-head review, CI green      |
 | PR-Z   | Sync delta specs and archive the change | Task 2                  | Closes the change once the work has merged         | PR-A merged                   | Base `main`; branch `docs/restart-finished-lots-for-notices-archive`; subject `docs(restart-finished-lots-for-notices): sync specs and archive`        | Overlap check, strict validation, review, CI green |
 
 ## 1. Start a finished lot again for a notice
@@ -33,7 +33,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: `intake-server/src/processing/` (`lot-claim`, `lot-work`, `start-fresh-eligibility` and their repositories), as DA-1 to DA-6 say.
 
-- Prerequisites: None.
+- Prerequisites: [#1703](https://github.com/MitchReyno/InvenTree-Importer/pull/1703) (`show-outputs-that-still-count`) has merged.
 
 - Acceptance: the scenarios of the delta spec.
 
