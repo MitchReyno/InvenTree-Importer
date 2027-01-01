@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve, sep } from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { PACKAGES, checkPackages, scriptRunnerArguments } from '../test-placement/check.cjs'
 import { intakePolicy } from '../test-placement/intake-guard.mjs'
 import nodeProjects from '../test-placement/node-projects.cjs'
@@ -78,6 +79,19 @@ function run(t, file, body, { contracts, header = '', extra = '', script } = {})
   assert.ifError(result.error)
   const output = result.stdout + result.stderr
   return { output, status: result.status, root, cwd }
+}
+
+/** Makes `scratch` the temporary folder of this process until the test ends. */
+function useScratch(t, scratch) {
+  const before = process.env.TMPDIR
+  t.after(() => {
+    if (before === undefined) {
+      delete process.env.TMPDIR
+    } else {
+      process.env.TMPDIR = before
+    }
+  })
+  process.env.TMPDIR = scratch
 }
 
 function passes(result) {
@@ -222,16 +236,7 @@ for (const [made, allowed] of [
     symlinkSync(join(scratch, 'in/deep'), join(scratch, 'inner'))
     symlinkSync(join(root, 'out/deep'), join(scratch, 'outer'))
     const before = new Set(readdirSync(root, { recursive: true }))
-    const temporary = process.env.TMPDIR
-    t.after(() => {
-      if (temporary === undefined) {
-        delete process.env.TMPDIR
-      } else {
-        process.env.TMPDIR = temporary
-      }
-    })
-
-    process.env.TMPDIR = scratch
+    useScratch(t, scratch)
     const args = [scratch + '/' + made, { recursive: true }]
     const permitted = intakePolicy('/intake-server/' + unit).permits('fs-write', 'fs.mkdir', args)
     mkdirSync(...args)
@@ -267,6 +272,22 @@ test('unit paths are followed by their bytes', { skip: process.platform === 'dar
     fs.writeFileSync(name,'x')`
   passes(run(t, unit, write('')))
   refuses(run(t, unit, write("fs.symlinkSync(process.cwd()+'/package.json',name)")), 'fs-write')
+})
+
+test('unit cannot copy over a link outside the scratch folder, or through one that leads out', (t) => {
+  const root = realpathSync(tree(t, { 'scratch/real': '', 'scratch/victim': '', 'out/deep/f': '' }))
+  const scratch = join(root, 'scratch')
+  symlinkSync(join(scratch, 'real'), join(root, 'out/victim'))
+  symlinkSync(join(root, 'out/deep'), join(scratch, 'link'))
+  useScratch(t, scratch)
+  const copies = (to) =>
+    intakePolicy('/intake-server/' + unit).permits('fs-write', 'fs.cpSync', ['from', to])
+
+  assert.equal(copies(join(root, 'out/victim')), false)
+  assert.equal(copies(scratch + '/link/../victim'), false)
+  assert.equal(copies(join(scratch, 'link')), false)
+  assert.equal(copies(join(scratch, 'victim')), true)
+  assert.equal(copies(pathToFileURL(join(scratch, 'new'))), true)
 })
 
 test('unit may go up through a folder, or a link that stays in the scratch folder', (t) => {

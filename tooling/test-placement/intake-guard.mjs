@@ -93,15 +93,20 @@ function entryTargets(call, args) {
   return /\.(unlink|rm|rmdir|lchown|lchmod|lutimes)(Sync)?$/.test(call) ? [args[0]] : null
 }
 
+/**
+ * Whether all that `cp` may write is in scratch. Node replaces a link at the destination or writes
+ * through it, and may name the files below with `path.join`, which drops a link before `..`.
+ */
+function copiesIntoScratch(to) {
+  const readings = typeof to === 'string' ? [to, path.resolve(to)] : [to]
+  return readings.every((file) => temporary(file) && inScratch(entryOf(file)))
+}
+
 function writeTargets(call, args, receiver) {
   if (call.startsWith('FileHandle.')) {
     return [receiver]
   }
-  if (/\.cp(?:Sync)?$/.test(call) && typeof args[1] === 'string') {
-    // Node names each file under the folder with `path.join`, which drops a link before `..`.
-    return [args[1], path.resolve(args[1])]
-  }
-  if (/\.(?:copyFile|cp|backup)(?:Sync)?$/.test(call)) {
+  if (/\.(?:copyFile|backup)(?:Sync)?$/.test(call)) {
     return [args[1]]
   }
   if (/\.link(?:Sync)?$/.test(call)) {
@@ -283,6 +288,9 @@ export function intakePolicy(file) {
       }
       if (capability === 'network') {
         return network(call, args, receiver)
+      }
+      if (/\.cp(Sync)?$/.test(call)) {
+        return copiesIntoScratch(args[1])
       }
       const entries = entryTargets(call, args)
       if (entries) {
