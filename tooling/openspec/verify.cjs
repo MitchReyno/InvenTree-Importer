@@ -383,6 +383,7 @@ function verifyHistory(base, merge, get = api) {
       console.warn('Checking repair after ' + commit + ': ' + error.message)
     }
   }
+  // TODO(#1745): commits between `base` and a push's tip are not replayed.
   const candidate = filesAt(merge)
   preserved(anchor, candidate)
   keepsVerifier(filesAt(base), candidate)
