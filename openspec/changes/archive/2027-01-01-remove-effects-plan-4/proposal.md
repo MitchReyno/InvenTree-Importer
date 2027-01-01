@@ -35,9 +35,9 @@ Non-goals:
 
 - No change to a `/5` plan's or manifest's bytes. Retained approvals seal them.
 - No renumbering of `/5`, its capabilities or its build.
-- No reader for a retained `/4` plan, as [AGENTS.md](../../../AGENTS.md#database-contents) directs until real batches exist.
+- No reader for a retained `/4` plan, as [AGENTS.md](../../../../AGENTS.md#database-contents) directs until real batches exist.
 - The recordings of InvenTree 1.5.0 stay where a `/5` rule or its mock cites them.
-- The mock's duplicate record stores (#1220, #1357).
+- The mock's duplicate record stores (#1220).
 
 Rows that must be removed first: any `owned-fake-effects/4` deployment an approval or a prepare command still names. Only a test ever made one, so no development database should hold any. The migration refuses, and changes nothing, if one does.
 

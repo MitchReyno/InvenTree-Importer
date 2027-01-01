@@ -177,7 +177,7 @@ async function buildManualFixture(
     await db.pool.query(`DROP OWNED BY ${name} CASCADE`)
     await db.pool.query(`DROP ROLE ${name}`)
   }
-  let fake = await inventoryFake(db.pool, 0, true, true, true, 'inventree-1.5.0-fifth')
+  let fake = await inventoryFake(db.pool, { behaviour: 'inventree-1.7.8' })
   release(() => fake.close())
   // The app reads through the fake's own origin, so nothing contacts the designated one.
   const origin = options.designated ? 'https://inventory.example' : fake.origin
@@ -442,7 +442,7 @@ async function buildManualFixture(
     async restartFake() {
       const port = fake.port
       await fake.close()
-      fake = await inventoryFake(db.pool, port, true, true, true, 'inventree-1.5.0-fifth')
+      fake = await inventoryFake(db.pool, { port, behaviour: 'inventree-1.7.8' })
     },
     async seedCapture() {
       const created = await http('/batches', {

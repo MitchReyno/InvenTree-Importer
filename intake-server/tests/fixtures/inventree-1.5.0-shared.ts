@@ -1,16 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
-import { caseNamed, recordingsOf, sequenceNamed } from '../support/inventree-recordings.ts'
+import { recordingsOf } from '../support/inventree-recordings.ts'
 
 // What the InvenTree fakes share: replies built from the recordings, request parsing, paging
 // and the refusal of anything the recordings don't cover.
 
 /**
- * The owned fake's behaviour set. `owned-fake` is the one reads alone use; `inventree-1.5.0`
- * follows the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` uses, and
- * `inventree-1.5.0-fifth` adds those `/5` uses and answers as the recorded 1.7.8 server.
+ * What the owned fake answers as: `owned-fake` answers only the reads Match's tests make, and
+ * `inventree-1.7.8` every request a plan sends, as the recorded server.
  */
-export type FakeBehaviour = 'owned-fake' | 'inventree-1.5.0' | 'inventree-1.5.0-fifth'
+export type FakeBehaviour = 'owned-fake' | 'inventree-1.7.8'
 
 export type Json = Record<string, unknown>
 export type Client = { query: Pool['query'] }
@@ -29,7 +28,7 @@ export interface ImageFile {
   bytes: Buffer
 }
 
-/** An admitted `/5` request, answered in one transaction. */
+/** An admitted request, answered in one transaction. */
 export interface Turn {
   client: Client
   request: IncomingMessage
@@ -43,18 +42,13 @@ export interface Turn {
   requestId: string
 }
 
+const { caseNamed, sequenceNamed } = recordingsOf('1.7.8')
+
 /**
- * A recorded reply body from the task 1 fixtures. Replies are built from these rather than
- * retyped, so the fake answers what the server answered.
+ * A reply body the 1.7.8 server answered. Replies are built from these rather than retyped, so the
+ * fake answers what the server answered.
  */
 export function recorded(name: string, step?: number): Json {
-  const entry = step === undefined ? caseNamed(name) : sequenceNamed(name).steps[step]!
-  return entry.response.body as Json
-}
-
-/** The same from the 1.7.8 recordings, which `/5`'s behaviour follows. */
-export function recordedIn178(name: string, step?: number): Json {
-  const { caseNamed, sequenceNamed } = recordingsOf('1.7.8')
   const entry = step === undefined ? caseNamed(name) : sequenceNamed(name).steps[step]!
   return entry.response.body as Json
 }
@@ -158,8 +152,8 @@ const NOT_FOUND = {
   StockItem: recorded('stock_read_deleted'),
   Part: recorded('part_read_deleted'),
   Attachment: recorded('attachment_read_deleted'),
-  Note: recordedIn178('note_read_without_view_role'),
-  PurchaseOrder: recordedIn178('sequence_order_deleted', 1),
+  Note: recorded('note_read_without_view_role'),
+  PurchaseOrder: recorded('sequence_order_deleted', 1),
   // Not recorded: read from 1.7.8's source, whose order lines take the same `get_object`.
   PurchaseOrderLineItem: { detail: 'No PurchaseOrderLineItem matches the given query.' },
   // Not recorded: read from 1.5.0's source. `ParameterDetail` (common/api.py) is the same
@@ -190,7 +184,7 @@ export function notFoundAnswer(model: keyof typeof NOT_FOUND): Answer {
   return { status: 404, body: NOT_FOUND[model] }
 }
 
-/** The first PK each generated range gives out. Under `/5` a seed at or past its own is refused. */
+/** The first PK each generated range gives out. A seed at or past its own is refused. */
 export const FIRST_PKS = {
   stock: 7101,
   part: 8101,
@@ -232,7 +226,7 @@ export const IMAGE_REFUSED = {
  */
 export const RECORD_REFUSED = { non_field_errors: ['Not allowed'] }
 
-/** DRF's refusal of a related field that names no row (rest_framework/relations.py; not recorded). */
+/** DRF's refusal of a related field that names no row (`barcode_link_item_missing.json`). */
 export function missingPk(pk: string) {
   return `Invalid pk "${pk}" - object does not exist.`
 }

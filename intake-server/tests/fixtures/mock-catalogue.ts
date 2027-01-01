@@ -7,14 +7,14 @@ const PART = { pk: 29, name: 'Existing Part 29' }
 
 const CATEGORIES = ['81', '82']
 const TEMPLATES = ['201', '202']
-/** The category parameters of `effects-fake.ts`, and the one its default is. */
+/** The category parameters of `unseeded-catalogue.ts`, and the one its default is. */
 const LINKS = ['301', '311', '312', '313']
 /** A manufacturer, a supplier and a company that is both. */
 const COMPANIES = ['601', '602', '603']
 
 /**
  * The records `pnpm dev`'s mock starts with: the Part it advertises, so Match can check a lot that
- * uses it and a run can set its image, and what the pickers offer. `/5`'s creates refuse to name a
+ * uses it and a run can set its image, and what the pickers offer. Creates refuse to name a
  * record nobody seeded, so each is stored as its detail read already describes it
  * (`unseededCatalogue`). A record an earlier start seeded keeps what runs changed.
  */

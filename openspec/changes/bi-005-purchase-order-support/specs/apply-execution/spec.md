@@ -249,7 +249,7 @@ An unknown create SHALL block its sibling operations, earlier recovery selection
 
 #### Scenario: Lost create is not adopted by its key
 
-- **GIVEN** a `/4` stock create whose response was lost before any primary key was retained
+- **GIVEN** a stock create whose response was lost before any primary key was retained
 - **WHEN** recovery is requested
 - **THEN** the create blocks as above until the operator answers for it, and no barcode scan is offered as a way to adopt it, because the key is linked only after a confirmed create.
 
@@ -289,7 +289,7 @@ Each operation SHALL report certainty `none`, `confirmed` or `unknown`, separate
 
 ### Requirement: Apply stock tags after create
 
-Under `bench-effects-plan/5`, a stock line's tags SHALL be set by one tags update once its key is confirmed on the item, by a barcode link or a receive. The update SHALL be confirmed only when a read of the item with tags shows the planned tags as a set, ignoring order and case, never by the update's response alone. A lost update SHALL stay unknown until that read. A read showing no tags SHALL offer a resend of the update alone, because a late commit of the first update sets the same tags.
+A stock line's tags SHALL be set by one tags update once its key is confirmed on the item, by a barcode link or a receive. The update SHALL be confirmed only when a read of the item with tags shows the planned tags as a set, ignoring order and case, never by the update's response alone. A lost update SHALL stay unknown until that read. A read showing no tags SHALL offer a resend of the update alone, because a late commit of the first update sets the same tags.
 
 #### Scenario: Tags confirmed by read-back
 
@@ -503,11 +503,11 @@ An unknown create with no attributed record SHALL take one of two answers from t
 
 ### Requirement: Apply what a settled create rules out
 
-A create that was refused, answered as not made or stopped by a conflict before it was sent, and a record kept as found, SHALL rule out every unsent step that needs it, on every plan version and however far on. A step so ruled out SHALL never be sent or offered. Its result SHALL say why, and SHALL NOT say it is waiting.
+A create that was refused, answered as not made or stopped by a conflict before it was sent, and a record kept as found, SHALL rule out every unsent step that needs it, however far on. A step so ruled out SHALL never be sent or offered. Its result SHALL say why, and SHALL NOT say it is waiting.
 
 #### Scenario: Refused Part on the fourth version
 
-- **GIVEN** a `/4` run whose Part create InvenTree refuses, with a parameter, stock and a stock photo that need it
+- **GIVEN** a run whose Part create InvenTree refuses, with a parameter, stock and a stock photo that need it
 - **WHEN** the run is read
 - **THEN** all three say the Part was never made, none offers a resume, and another Part's steps are applied.
 

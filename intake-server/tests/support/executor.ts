@@ -32,7 +32,7 @@ export async function executorFixture() {
   const root = await mkdtemp(join(tmpdir(), 'bench-executor-'))
   let fake: Awaited<ReturnType<typeof inventoryFake>> | undefined
   try {
-    fake = await inventoryFake(db.pool, 0, true, true, true, 'inventree-1.5.0-fifth')
+    fake = await inventoryFake(db.pool, { behaviour: 'inventree-1.7.8' })
     const authority = await seedAuthority(db.pool)
     const planned = (
       operations: EffectsStockOperation[],
@@ -174,7 +174,7 @@ export async function executorFixture() {
       async restartFake() {
         const port = fake!.port
         await fake!.close()
-        fake = await inventoryFake(db.pool, port, true, true, true, 'inventree-1.5.0-fifth')
+        fake = await inventoryFake(db.pool, { port, behaviour: 'inventree-1.7.8' })
       },
       async dispose() {
         await fake!.close()
