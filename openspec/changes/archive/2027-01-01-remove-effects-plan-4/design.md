@@ -70,13 +70,13 @@ A retained `/4` plan can't be read: the decoder refuses it with `unsupported_eff
 - Unit: the pinned bytes; the holder table; every effects send and gated read refused without the right capability, with nothing sent.
 - Integration on PostgreSQL: the migration (a `/4` row goes, `/5` rows stay, a designated `/4` row refuses it, and a row an approval names refuses it), and every executor, preparation and review file that ran on `/4`.
 - Seeded sequence tests keep their seeds and counts. Two of them ran each seed on both versions and now run it on one.
-- Not established here: behaviour against a real InvenTree. The [qualification run](../../../intake-server/src/dev/qualification/README.md) on 1.7.8 covers `/5`, whose requests don't change.
+- Not established here: behaviour against a real InvenTree. The [qualification run](../../../../intake-server/src/dev/qualification/README.md) on 1.7.8 covers `/5`, whose requests don't change.
 
 Core flows touched: None. No flow's behaviour or boundary changes, and the register's tests keep their claims. Two entries name a renamed file.
 
 ## Migration, rollout and recovery
 
-The migration runs with the release that removes the code. A database that refuses it still works with the previous release. To recover, wipe the development batches that name the `/4` deployment, as [development](../../../docs/development.md) describes.
+The migration runs with the release that removes the code. A database that refuses it still works with the previous release. To recover, wipe the development batches that name the `/4` deployment, as [development](../../../../docs/development.md) describes.
 
 An open browser tab from before the release can't write until it reloads, because the client level changed.
 

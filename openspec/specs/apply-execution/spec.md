@@ -10,10 +10,10 @@ Apply an approved plan through one supervised writer that journals a committed i
 
 The executor SHALL apply only plans whose version, build and capability match a qualified capability:
 
-- the owned-fake capabilities `owned-fake-effects/4` and `owned-fake-effects/5`;
-- the designated-server capabilities `inventree-effects/1` and `inventree-effects/2`.
+- `owned-fake-effects/5`, for an owned fake;
+- `inventree-effects/2`, for a designated server.
 
-A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`. A `bench-effects-plan/5` plan SHALL run only under `owned-fake-effects/5` or `inventree-effects/2`. A target SHALL have at most one deployment, and so SHALL an origin. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the reads of the designated server's version and its writer's identity.
+Each runs only `bench-effects-plan/5` plans, on build `bench-effects/5`. A target SHALL have at most one deployment, and so SHALL an origin. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the reads of the designated server's version and its writer's identity.
 
 #### Scenario: Unsupported plan
 
@@ -65,13 +65,13 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 #### Scenario: New location under the third effects version
 
-- **GIVEN** a runner with `owned-fake-effects/4` and a batch with a new-location draft
+- **GIVEN** a runner with `owned-fake-effects/5` and a batch with a new-location draft
 - **WHEN** a lot using that location is prepared and applied
 - **THEN** the location is created and the lot's stock uses it.
 
 #### Scenario: Add stock under the third effects version
 
-- **GIVEN** a runner deployment with `owned-fake-effects/4` and a `bench-effects-plan/4` plan that sets an existing Part's image, creates stock and attaches its stock image
+- **GIVEN** a runner deployment with `owned-fake-effects/5` and a plan that sets an existing Part's image, creates stock and attaches its stock image
 - **WHEN** it applies
 - **THEN** all three effects run under that runner, which is the target's only writer.
 
@@ -83,15 +83,15 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 #### Scenario: Earlier plan against a designated server
 
-- **GIVEN** a `designated-inventree` deployment with `inventree-effects/1`
-- **WHEN** a plan of any version before `/4` is reserved for it
+- **GIVEN** a `designated-inventree` deployment with `inventree-effects/2`
+- **WHEN** a plan of any version before `/5` is reserved for it
 - **THEN** reservation refuses the plan as unsupported and nothing is sent.
 
 #### Scenario: Stock details need the fifth version
 
-- **GIVEN** a deployment with `inventree-effects/1` and a lot with a confirmed batch
-- **WHEN** the lot is prepared
-- **THEN** preparation reports that stock details need a newer capability, and the lot can't be approved with its batch dropped.
+- **GIVEN** a deployment with any supported capability and a lot with a confirmed batch
+- **WHEN** the lot is prepared and applied
+- **THEN** its stock is created with that batch.
 
 ### Requirement: Apply launch is explicit and separate
 
@@ -209,7 +209,7 @@ An unknown create SHALL block its sibling operations, earlier recovery selection
 
 #### Scenario: Lost create is not adopted by its key
 
-- **GIVEN** a `/4` stock create whose response was lost before any primary key was retained
+- **GIVEN** a stock create whose response was lost before any primary key was retained
 - **WHEN** recovery is requested
 - **THEN** the create blocks as above until the operator answers for it, and no barcode scan is offered as a way to adopt it, because the key is linked only after a confirmed create.
 
@@ -237,7 +237,7 @@ Cancellation SHALL be a durable, idempotent request on the run, checked before e
 
 #### Scenario: Cancel after a recovery was claimed
 
-- **GIVEN** a recovery of a `/4` effect that the runner has claimed
+- **GIVEN** a recovery of an effect that the runner has claimed
 - **WHEN** cancellation is recorded before its next request is authorized
 - **THEN** no further request is sent, the dispatch finishes, and the source is released unless a result is unknown.
 
@@ -352,11 +352,11 @@ A run SHALL report its round, state, overall and per-operation certainty, dispat
 
 ### Requirement: Apply real stock attribution
 
-Under `bench-effects-plan/4`, each stock line SHALL run four separately committed steps: scan its own `bi1:` key and require it unowned, create the stock without a barcode, link the key to the confirmed item, and scan again. The link SHALL be confirmed only when a scan after it names exactly the created item. A key owned before the create SHALL stop the line and its dependants as `attribution_key_taken`.
+Each stock line SHALL run four separately committed steps: scan its own `bi1:` key and require it unowned, create the stock without a barcode, link the key to the confirmed item, and scan again. The link SHALL be confirmed only when a scan after it names exactly the created item. A key owned before the create SHALL stop the line and its dependants as `attribution_key_taken`.
 
 #### Scenario: Attributed stock
 
-- **GIVEN** a `/4` stock line whose key scan answers "No match found for barcode data"
+- **GIVEN** a stock line whose key scan answers "No match found for barcode data"
 - **WHEN** it applies
 - **THEN** one stock POST and one link POST are sent, the read-back scan names the created item, and the line is confirmed with that PK.
 
@@ -408,7 +408,7 @@ Every stock barcode link and resend SHALL first read the item, and SHALL send on
 
 ### Requirement: Every unsettled link can make progress
 
-Under `bench-effects-plan/4`, an unknown link SHALL offer one recovery whenever its run has no queued or running request:
+An unknown link SHALL offer one recovery whenever its run has no queued or running request:
 
 - `verify_effect`, unless the latest recorded read-back found no owner and came after the latest link and after any item read that stopped a resend. An unreadable reply is recorded and doesn't count as finding no owner; a lost reply isn't recorded, so the earlier read-back stands;
 - then `resend_link`, while its one resend is unused, no item read has stopped it, its stock line is confirmed and nothing else is unknown. The resend's own item read can still stop it;
@@ -466,7 +466,7 @@ Settling SHALL send no write, SHALL scan the key once more, and only on a scan f
 
 ### Requirement: Apply real response shapes
 
-Under `bench-effects-plan/4`, a create's own reply SHALL confirm it only when it is HTTP 201 in InvenTree 1.5.0's real shape, names one primary key and matches the fields the plan sent:
+A create's own reply SHALL confirm it only when it is HTTP 201 in the shape InvenTree 1.7.8 was recorded answering, names one primary key and matches the fields the plan sent:
 
 - a stock create answers with a one-element list;
 - quantities compare as decimals, whole numbers as text, and a sent `model_type` of `part` as `part.part`;
@@ -490,7 +490,7 @@ Any other reply SHALL leave the effect unknown with every trustworthy primary ke
 
 ### Requirement: Apply real stock attachments
 
-Under `bench-effects-plan/4`, stock attachments SHALL be uploaded through the shared attachment endpoint with `model_type` `stockitem` and the confirmed stock PK. They SHALL be confirmed as Part attachments are: the retained remote PK, its metadata and downloaded bytes matching the approved version's digest. An upload whose response is lost before its PK is retained SHALL stay unknown until the operator answers for it, and never be uploaded again.
+Stock attachments SHALL be uploaded through the shared attachment endpoint with `model_type` `stockitem` and the confirmed stock PK. They SHALL be confirmed as Part attachments are: the retained remote PK, its metadata and downloaded bytes matching the approved version's digest. An upload whose response is lost before its PK is retained SHALL stay unknown until the operator answers for it, and never be uploaded again.
 
 #### Scenario: Stock photo attached
 
@@ -604,7 +604,7 @@ Once InvenTree answers one of a `bench-effects-plan` run's effect reads or check
 
 #### Scenario: Stock item deleted with a photo unsent
 
-- **GIVEN** a `/4` stock item proven deleted by the check of one of its photos
+- **GIVEN** a stock item proven deleted by the check of one of its photos
 - **WHEN** the operator opens the run
 - **THEN** its other, unsent photo offers no resume and is never uploaded.
 
@@ -644,7 +644,7 @@ In sign-in mode, starting or recovering a run SHALL require a check of the signe
 
 ### Requirement: Apply stock tags after create
 
-Under `bench-effects-plan/5`, a stock line's tags SHALL be set by one tags update after its barcode link is confirmed. The update SHALL be confirmed only when a read of the item with tags shows the planned tags as a set, ignoring order and case, never by the update's response alone. A lost update SHALL stay unknown until that read. A read showing no tags SHALL offer a resend of the update alone, because a late commit of the first update sets the same tags.
+A stock line's tags SHALL be set by one tags update after its barcode link is confirmed. The update SHALL be confirmed only when a read of the item with tags shows the planned tags as a set, ignoring order and case, never by the update's response alone. A lost update SHALL stay unknown until that read. A read showing no tags SHALL offer a resend of the update alone, because a late commit of the first update sets the same tags.
 
 #### Scenario: Tags confirmed by read-back
 
@@ -676,7 +676,7 @@ Each update SHALL follow its own read of the item with tags, since an update rep
 
 ### Requirement: Effects on a deleted record under the fifth version
 
-Under `bench-effects-plan/5`, an effect on a deleted record SHALL settle, be withheld or stay confirmed as under `/4`. InvenTree's deleted-record 404 for a stock item SHALL settle an unknown tags update on it as `own_record_missing`. A tags update never sent SHALL be withheld for good, with no conflict.
+InvenTree's deleted-record 404 for a stock item SHALL settle an unknown tags update on it as `own_record_missing`. A tags update never sent SHALL be withheld for good, with no conflict.
 
 #### Scenario: Stock item deleted after its tags update was sent
 
@@ -973,11 +973,11 @@ When the latest check of an unknown effect read a record of its kind, on its Par
 
 ### Requirement: Apply what a settled create rules out
 
-A create that was refused, answered as not made or stopped by a conflict before it was sent, and a record kept as found, SHALL rule out every unsent step that needs it, on every plan version and however far on. A step so ruled out SHALL never be sent or offered. Its result SHALL say why, and SHALL NOT say it is waiting.
+A create that was refused, answered as not made or stopped by a conflict before it was sent, and a record kept as found, SHALL rule out every unsent step that needs it, however far on. A step so ruled out SHALL never be sent or offered. Its result SHALL say why, and SHALL NOT say it is waiting.
 
 #### Scenario: Refused Part on the fourth version
 
-- **GIVEN** a `/4` run whose Part create InvenTree refuses, with a parameter, stock and a stock photo that need it
+- **GIVEN** a run whose Part create InvenTree refuses, with a parameter, stock and a stock photo that need it
 - **WHEN** the run is read
 - **THEN** all three say the Part was never made, none offers a resume, and another Part's steps are applied.
 
@@ -1010,7 +1010,7 @@ A Part image has no record of its own, and SHALL settle as `part_missing` on the
 
 ### Requirement: Apply stock notes as their own record
 
-Under `bench-effects-plan/5`, a stock line's notes SHALL be created as one titled note record on the stock item the run made, after that item is confirmed. The stock create itself SHALL carry no notes. The note SHALL show the approved text in InvenTree with its characters, lines and paragraphs kept, and SHALL be confirmed only when the reply, or a read of the note the operator names after a lost reply, shows a note on that item with the title and content that were sent.
+A stock line's notes SHALL be created as one titled note record on the stock item the run made, after that item is confirmed. The stock create itself SHALL carry no notes. The note SHALL show the approved text in InvenTree with its characters, lines and paragraphs kept, and SHALL be confirmed only when the reply, or a read of the note the operator names after a lost reply, shows a note on that item with the title and content that were sent.
 
 #### Scenario: Notes saved with the stock
 

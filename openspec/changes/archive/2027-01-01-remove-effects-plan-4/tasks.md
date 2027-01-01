@@ -93,8 +93,8 @@ All branches target `main`. This session's branch is used for each PR in turn.
 
 - Verification: `pnpm openspec:overlap --change remove-effects-plan-4`, strict validation, no unchecked box in the PR head's `tasks.md`.
 
-- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 3.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 3.2 Run `pnpm openspec:overlap --change remove-effects-plan-4`, then sync the delta specs into the main specs.
+- [x] 3.2 Run `pnpm openspec:overlap --change remove-effects-plan-4`, then sync the delta specs into the main specs.
 
-- [ ] 3.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 3.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
