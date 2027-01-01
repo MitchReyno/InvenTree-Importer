@@ -206,7 +206,7 @@ export function RestructureDialog({
     onDirtyChange?.(JSON.stringify(getValues()) !== JSON.stringify(initial) || previewed.waits())
   }
 
-  useReportDirty(isDirty || apply.pending || Boolean(preview?.note), onDirtyChange)
+  useReportDirty(isDirty || apply.pending || previewed.note !== '', onDirtyChange)
 
   /** A split leaves an observation it doesn't name on the retired lot, so each needs a new lot. */
   function missingObservations(on: CaptureSnapshotDto) {
@@ -459,7 +459,7 @@ export function RestructureDialog({
             batch={preview.batch}
             impact={preview.impact}
             selectedLotIds={lotIds}
-            note={preview.note}
+            note={previewed.note}
           />
           {apply.message && (
             <div role="alert">

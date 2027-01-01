@@ -172,7 +172,7 @@ test('a change is only ever applied once, as it was previewed, whatever lands ar
         } else if (discards > discarded) {
           expectNothingLeft()
         } else {
-          expect(page().command.message || page().problem || page().preview?.note).toBeTruthy()
+          expect(page().command.message || page().problem || page().note).toBeTruthy()
         }
         return done
       }
@@ -196,13 +196,16 @@ test('a change is only ever applied once, as it was previewed, whatever lands ar
           }
         }
 
+        if (pending()) {
+          expect(page().note).not.toMatch(/nothing was applied/)
+        }
         const shown = page().preview
         if (shown) {
           expect(shown.input).toBe(String(typed))
           const moved =
             shown.batch.lots.find(({ id }) => id === a)!.revision !==
             opened.lots.find(({ id }) => id === a)!.revision
-          expect(shown.note.includes('Changed since you began: Packet A.')).toBe(moved)
+          expect(page().note.includes('Changed since you began: Packet A.')).toBe(moved)
         }
         const keys = live.applied.map(({ key }) => key)
         expect(new Set(keys).size).toBe(keys.length)

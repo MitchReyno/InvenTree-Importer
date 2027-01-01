@@ -19,8 +19,10 @@ interface Preview<I> {
   impact: OperatorImpactDto
   /** The batch it was previewed on, whose revision an apply sends. */
   batch: CaptureSnapshotDto
-  /** What the operator should know before applying: what changed since they began. */
-  note: string
+  /** Says the last apply was refused, until the next. */
+  refused: string
+  /** What changed since they began. */
+  changed: string
 }
 
 interface Options<I, T extends FieldValues> {
@@ -92,7 +94,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
   )
 
   const present = useCallback((value: Preview<I> | null) => {
-    noted.current = Boolean(value?.note)
+    noted.current = Boolean(value?.refused || value?.changed)
     setPreview(value)
   }, [])
 
@@ -141,7 +143,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
           if (!left()) {
             const changed = changedSince(opened, on, names(input))
             const since = changed.length ? `Changed since you began: ${changed.join(', ')}.` : ''
-            present({ input, impact, batch: on, note: `${refused}${since}`.trim() })
+            present({ input, impact, batch: on, refused, changed: since })
           }
           return
         } catch (error) {
@@ -164,6 +166,8 @@ export function usePreviewedCommand<I, T extends FieldValues>({
 
   async function settle(shown: Preview<I>, press: () => Promise<OperatorOutcomeDto | null>) {
     const accessHeld = gate?.watchAccess()
+    // This send's outcome is its own: lost, it may have been applied.
+    present({ ...shown, refused: '' })
     const result = await press()
     if (!result && command.failureNow()?.code === 'revision_conflict') {
       command.discard()
@@ -179,6 +183,8 @@ export function usePreviewedCommand<I, T extends FieldValues>({
 
   return {
     preview,
+    /** What the operator should know before applying what is shown. */
+    note: preview ? `${preview.refused}${preview.changed}`.trim() : '',
     problem,
     previewing,
     /** The newest batch known here, which the page may not show yet. */

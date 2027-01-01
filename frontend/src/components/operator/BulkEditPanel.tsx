@@ -222,9 +222,9 @@ export function BulkEditPanel({
         </div>
       )}
       {/* Its preview is hidden once other lots are selected, but not that nothing was applied. */}
-      {!preview && previewed.preview?.note && (
+      {!preview && previewed.note && (
         <div role="alert">
-          <Banner tone="warn">{previewed.preview.note}</Banner>
+          <Banner tone="warn">{previewed.note}</Banner>
         </div>
       )}
       {preview && (
@@ -233,7 +233,7 @@ export function BulkEditPanel({
             batch={preview.batch}
             impact={preview.impact}
             selectedLotIds={preview.input.lotIds}
-            note={preview.note}
+            note={previewed.note}
           />
           {apply.message && (
             <div role="alert">
