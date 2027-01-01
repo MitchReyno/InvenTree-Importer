@@ -494,6 +494,38 @@ test('a lot read since a draft was opened is on the page, which is updating unti
   await waitFor(() => expect(screen.queryByText('Updating…')).toBeNull())
 })
 
+test('a lot split elsewhere leaves the step totals while a draft keeps the page’s own batch', async () => {
+  const [lot] = batch.lots
+  const [job] = snapshot.jobs
+  const client = clientFixture()
+  const revision = String(BigInt(batch.revision) + 1n)
+  const research = { ...job, stage: 'research' as const, subject_id: lot.id }
+  vi.mocked(client.read).mockResolvedValue({ ...snapshot, jobs: [research] })
+  const { queryClient } = mountView(client, 'overview')
+  const steps = within(await screen.findByRole('list', { name: 'Steps' }))
+  await waitFor(() => expect(steps.getByText(/^Research · \d of 1$/)).toBeVisible())
+
+  // The retired lot's attempted job stays in Processing as history.
+  vi.mocked(client.read).mockResolvedValue({
+    ...snapshot,
+    capture_revision: revision,
+    jobs: [research],
+  })
+  await act(async () => {
+    queryClient.setQueryData(serverQueryKey(scope, 'capture', batchId), {
+      ...batch,
+      revision,
+      lots: [
+        { ...lot, retired: true },
+        { ...lot, id: attemptId, label: 'First half' },
+      ],
+    })
+    await queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batchId) })
+  })
+  await waitFor(() => expect(steps.queryByText(/of 1$/)).toBeNull())
+  expect(screen.queryByText('Updating…')).toBeNull()
+})
+
 test('Examine marks a lot with a field question', async () => {
   const quiet: ProcessingSnapshotDto = {
     ...snapshot,

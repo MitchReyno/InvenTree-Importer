@@ -87,6 +87,15 @@ function segment(step: StepProgress, paused: boolean): ProgressStep {
   return { ...stageSegment(step.step, counts, step.lots, paused), label: step.label }
 }
 
+/** How many agents work; that none do is said only from a current read. */
+function headline(working: number, standing: Standing) {
+  if (working) {
+    return `${plural(working, 'agent')} working`
+  }
+
+  return standing === 'current' ? 'No agents working' : 'Progress'
+}
+
 /**
  * Processing at a glance, after the canvas: progress, questions and activity on the left, the
  * batch's sessions beside them. Review and Changes counts stay on their tabs.
@@ -125,9 +134,7 @@ export function ProcessingOverview({
       <Main>
         <Card aria-label="Progress">
           <TitleRow>
-            <CardTitle>
-              {working ? `${plural(working, 'agent')} working` : 'No agents working'}
-            </CardTitle>
+            <CardTitle>{headline(working, standing)}</CardTitle>
             <StandingNote standing={standing} />
             <HelpButton
               label="About Processing"

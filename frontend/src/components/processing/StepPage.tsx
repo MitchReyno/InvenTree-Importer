@@ -93,7 +93,11 @@ export function StepPage({
       {focus && !focus.hasOutput && (
         <Focus aria-label={focus.label} data-focused-lot>
           <b>{focus.label}</b>
-          <span>No {label} output for this lot yet</span>
+          {standing === 'current' ? (
+            <span>No {label} output for this lot yet</span>
+          ) : (
+            <StandingNote standing={standing} />
+          )}
           <StatePill state={focus.state} />
         </Focus>
       )}

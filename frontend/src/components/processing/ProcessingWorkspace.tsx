@@ -777,7 +777,12 @@ export function ProcessingWorkspace({
   const subjectLabel = (id: string | null) =>
     id === null ? 'Whole batch' : (subjects.get(id) ?? 'Unknown subject')
 
-  const liveLots = shownBatch.lots.filter((lot) => !lot.retired && !retiredLotIds.has(lot.id))
+  // `retiredLotIds` follows the page's own batch, so it can miss one the newest read has retired.
+  const retired = new Set([
+    ...retiredLotIds,
+    ...shownBatch.lots.flatMap((lot) => (lot.retired ? [lot.id] : [])),
+  ])
+  const liveLots = shownBatch.lots.filter((lot) => !retired.has(lot.id))
   const activeLotIds = new Set(liveLots.map((lot) => lot.id))
   // A lot can be retired while Processing stays open.
   const startable = selected.filter((id) => activeLotIds.has(id))
@@ -853,9 +858,7 @@ export function ProcessingWorkspace({
     return next ? { kind: 'question', questionId: next.id } : { kind: 'answered' }
   }
 
-  const retained = snapshot
-    ? retainedJobsSource(snapshot, subjects, activeLotIds, retiredLotIds)
-    : null
+  const retained = snapshot ? retainedJobsSource(snapshot, subjects, activeLotIds, retired) : null
   // A question this tab answered leaves the open lists at once, before any read says so.
   const source = retained && {
     ...retained,
@@ -883,7 +886,7 @@ export function ProcessingWorkspace({
       return freshUnavailable(undefined)
     }
     // The batch read knows a retired lot whatever the job's eligibility says.
-    if (job?.subject_id && retiredLotIds.has(job.subject_id)) {
+    if (job?.subject_id && retired.has(job.subject_id)) {
       return startFreshReason({ allowed: false, reason: 'subject_retired' })
     }
     const eligibility = job?.start_fresh
@@ -1400,22 +1403,20 @@ export function ProcessingWorkspace({
               ).catch(() => {})
             }}
           />
-          {job.subject_id !== null &&
-            batch.lots.some((lot) => lot.id === job.subject_id) &&
-            !retiredLotIds.has(job.subject_id) && (
-              <Button
-                as="a"
-                variant="link"
-                size="sm"
-                href={batchHref(batch.id, {
-                  tab: 'review',
-                  view: 'lots',
-                  lotId: job.subject_id ?? undefined,
-                })}
-              >
-                Open this lot in Review
-              </Button>
-            )}
+          {job.subject_id !== null && activeLotIds.has(job.subject_id) && (
+            <Button
+              as="a"
+              variant="link"
+              size="sm"
+              href={batchHref(batch.id, {
+                tab: 'review',
+                view: 'lots',
+                lotId: job.subject_id ?? undefined,
+              })}
+            >
+              Open this lot in Review
+            </Button>
+          )}
         </FocusTarget>
       ))}
     </>
@@ -1529,7 +1530,7 @@ export function ProcessingWorkspace({
                     batch={batch}
                     client={client}
                     questionId={routeQuestionId}
-                    retiredLotIds={retiredLotIds}
+                    retiredLotIds={retired}
                     processing={{
                       archived,
                       unavailableReason: revisionlessReason,
@@ -1650,6 +1651,7 @@ export function ProcessingWorkspace({
                         {view === 'examine' && (
                           <ExamineView
                             batch={batch}
+                            behind={shownBatch !== batch}
                             lead={jobs.find(
                               (job) => job.stage === 'examine' && job.subject_id === null,
                             )}

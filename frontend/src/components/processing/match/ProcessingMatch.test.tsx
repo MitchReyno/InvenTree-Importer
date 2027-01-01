@@ -211,7 +211,7 @@ const table = () => within(screen.getByRole('region', { name: 'Lots and their ma
 test('a batch and matches read together are current, so a lot without a match was never searched', async () => {
   await show()
   expect(table().getByText('Not searched yet')).toBeVisible()
-  expect(summary()).not.toContain('Updating…')
+  expect(screen.queryByText('Updating…')).toBeNull()
 })
 
 test.each([
@@ -220,7 +220,8 @@ test.each([
   ['the batch can’t be read', { captureFailed: true }, 'Status unavailable'],
 ])('when %s, no lot is called unsearched', async (_why, reads, said) => {
   await show(reads)
-  expect(summary()).toContain(said)
+  // Beside the lot count, and for the lot itself.
+  expect(screen.getAllByText(said)).toHaveLength(2)
   expect(table().getByText(said)).toBeVisible()
   expect(table().queryByText('Not searched yet')).toBeNull()
 })
@@ -238,10 +239,32 @@ test('while a draft holds the page at an older batch, the newest read’s lots a
   const half = { ...batch.lots[1], id: '20000000-0000-4000-8000-00000000000c', label: 'First half' }
   await show({
     shown: { revision: '7', lots: [batch.lots[0], { ...batch.lots[1], retired: true }, half] },
+    retired: [LOT_B],
   })
   expect(table().getByText('First half')).toBeVisible()
   expect(table().queryByText('Packet B')).toBeNull()
   expect(screen.getByText(/2 lots$/)).toBeVisible()
+})
+
+test('before Match is first read, the lot count says so once the batch can’t be read', async () => {
+  const reading = deferred<BatchMatchDto>()
+  render(
+    <ProcessingMatch
+      batch={batch}
+      client={{ match: () => reading.promise } as unknown as ProcessingClient}
+      retiredLotIds={new Set()}
+      shownBatch={batch}
+      captureFailed
+      processing={{ archived: false, settledNow: () => true }}
+      displayOnly={false}
+      dirty={false}
+      onDirtyChange={vi.fn()}
+      onSaved={vi.fn()}
+    />,
+    { cache },
+  )
+  expect(screen.getByText(/2 lots$/)).toBeVisible()
+  expect(screen.getByText('Status unavailable')).toBeVisible()
 })
 
 test('a lot’s own Search sends only that lot', async () => {

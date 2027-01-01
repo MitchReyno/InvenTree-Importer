@@ -1259,3 +1259,13 @@ it('shows the text of a reading with no markings in both lenses, and shortens it
     within(lot).getByText(/^2 observations: Packing slip line: .*… · 3 visible, No/),
   ).toBeVisible()
 })
+
+it('while an edit holds an older batch, it says its readings and lots are from before', () => {
+  const { rerender } = render(<ExamineView batch={batch} lead={lead} />)
+  expect(screen.queryByRole('status')).toBeNull()
+  rerender(<ExamineView batch={batch} behind lead={lead} />)
+  expect(screen.getByRole('status')).toHaveTextContent(
+    /changed since these readings and lots were read/,
+  )
+  expect(screen.getByLabelText('Lot LED reel')).toBeVisible()
+})

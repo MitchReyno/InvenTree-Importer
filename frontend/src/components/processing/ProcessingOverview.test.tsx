@@ -678,3 +678,12 @@ describe('InstructionField', () => {
     expect(container.querySelectorAll('[data-animated="true"]')).toHaveLength(0)
   })
 })
+
+it.each([
+  ['current', 'No agents working'],
+  ['updating', 'Progress'],
+  ['unavailable', 'Progress'],
+] as const)('with no agent at work, a %s read’s headline is “%s”', (standing, headline) => {
+  overview({ standing, source: { ...source, sessions: [], steps: [step('examine', 'Examine')] } })
+  expect(screen.getByRole('heading', { name: headline })).toBeVisible()
+})

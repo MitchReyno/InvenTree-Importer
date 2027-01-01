@@ -147,21 +147,20 @@ export function ProcessingMatch({
   const lotLabel = (lotId: string) =>
     shownBatch.lots.find((lot) => lot.id === lotId)?.label ?? 'This lot'
 
-  const liveLots = shownBatch.lots.filter((lot) => !lot.retired && !retiredLotIds.has(lot.id))
+  const liveLots = shownBatch.lots.filter((lot) => !retiredLotIds.has(lot.id))
   const rows: MatchRow[] = liveLots.map((lot) => ({
     lotId: lot.id,
     label: lot.label,
     match: match?.lots.find((item) => item.lot_id === lot.id),
   }))
-  const standing = match
-    ? batchStanding(
-        [
-          { revision: match.capture_revision, standing: fresh.standing },
-          { revision: shownBatch.revision, standing: captureFailed ? 'unavailable' : 'current' },
-        ],
-        [processing.captureRevision],
-      )
-    : fresh.standing
+  // The lot count needs no match, so it has a standing before the first one is read.
+  const standing = batchStanding(
+    [
+      ...(match ? [{ revision: match.capture_revision, standing: fresh.standing }] : []),
+      { revision: shownBatch.revision, standing: captureFailed ? 'unavailable' : 'current' },
+    ],
+    [processing.captureRevision],
+  )
   const summary = matchSummary(rows.flatMap((row) => (row.match ? [row.match] : [])))
   const batchQuestions = batchAddStockQuestions(match?.questions ?? []).filter(
     (question) => !answeredHere.has(question.id),
@@ -344,6 +343,7 @@ export function ProcessingMatch({
             The app searches InvenTree and this app’s other batches with each lot’s identity ·{' '}
             {liveLots.length === 1 ? '1 lot' : `${liveLots.length} lots`}
           </FieldNote>
+          <StandingNote standing={standing} />
         </div>
         {client.checkMatches && (
           <Button
@@ -359,7 +359,6 @@ export function ProcessingMatch({
       </Head>
       {match && (
         <Pills aria-label="Match summary">
-          <StandingNote standing={standing} />
           {summary.needYou > 0 && (
             <Pill tone="warn" glyph="?">
               {summary.needYou} need you

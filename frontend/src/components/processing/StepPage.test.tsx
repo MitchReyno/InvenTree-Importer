@@ -249,6 +249,24 @@ describe('StepPage', () => {
     expect(within(focus).getByText('Not started')).toBeInTheDocument()
   })
 
+  it('doesn’t say the focused lot has no output while the read is being made again', () => {
+    render(
+      <StepPage
+        batchId={b}
+        step="images"
+        source={source}
+        standing="updating"
+        summary={{ text: 'No work yet', state: 'not_started' }}
+        focus={{ label: 'GE S2CN1 diodes', state: 'not_started', hasOutput: false }}
+        onOpenSession={vi.fn()}
+      />,
+    )
+    const focus = screen.getByRole('region', { name: 'GE S2CN1 diodes' })
+
+    expect(focus).toHaveTextContent('Updating…')
+    expect(focus).not.toHaveTextContent('output for this lot')
+  })
+
   it('leaves the focused lot to its outputs once it has any, done or not', () => {
     render(
       <StepPage
