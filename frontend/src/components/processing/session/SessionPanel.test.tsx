@@ -9,9 +9,12 @@ import {
 } from '@testing-library/react'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
+import { clearPending } from '#/processing/pending-messages'
+import { clearPendingSends } from '#/processing/pending-sends'
 import { render } from '#/test/render'
+import { composerGate } from '#/test/composer'
 import { deferred } from '#/test/deferred'
 import {
   H,
@@ -28,33 +31,53 @@ import { ALL_HELD } from '#/test/continuation'
 import { SessionPanel } from './SessionPanel'
 import { IntakeRequestError } from '@invimport/contracts/client'
 
+// A lot's draft and its unsettled messages outlive the panel.
+afterEach(() =>
+  act(() => {
+    clearPending('')
+    clearPendingSends()
+  }),
+)
+
 const job = {
   id: H.job,
   stage: 'research',
   attempt_id: H.attempt,
   session_state: 'running',
+  chat_eligible: true,
 } as ProcessingJobDto
+
+type Shown = {
+  attemptId?: string
+  currentJob?: ProcessingJobDto
+  sendUnavailable?: string
+  grouped?: boolean
+}
 
 function mount(
   read: () => Promise<SessionHistoryDto>,
   chat: () => Promise<{ seq: string; item_id: string }> = () =>
     Promise.resolve({ seq: '9', item_id: H.inboxItem }),
-  props: { attemptId?: string; live?: boolean; sendUnavailable?: string } = {
-    attemptId: H.attempt,
-  },
+  props: Shown = { attemptId: H.attempt },
 ) {
   const client = { history: vi.fn(read), chat: vi.fn(chat) }
   const cache = createServerQueryClient()
 
-  const panel = (shown: { attemptId?: string; live?: boolean; sendUnavailable?: string }) => (
-    <SessionPanel batchId={H.batch} job={job} client={client} startFresh={vi.fn()} {...shown} />
+  const panel = ({ sendUnavailable, grouped, ...shown }: Shown) => (
+    <SessionPanel
+      batchId={H.batch}
+      job={job}
+      currentJob={job}
+      client={client}
+      composer={composerGate({ sendUnavailable, grouped })}
+      {...shown}
+    />
   )
 
   const view = render(panel(props), { cache })
   return Object.assign(client, {
     cache,
-    show: (shown: { attemptId?: string; live?: boolean; sendUnavailable?: string }) =>
-      view.rerender(panel(shown)),
+    show: (shown: Shown) => view.rerender(panel(shown)),
   })
 }
 
@@ -254,10 +277,20 @@ test('the rail dots each action, none on bubbles, solid between actions and dash
 })
 
 test('the latest action is a plain dot while the session waits', async () => {
-  mount(() => Promise.resolve(conversationPage(true)))
+  mount(() => Promise.resolve(conversationPage(true)), undefined, {
+    currentJob: { ...job, session_state: 'waiting_input' },
+  })
   const list = await screen.findByRole('list', { name: 'Session history' })
   expect(rows(list).some((row) => row.dataset.now)).toBe(false)
   expect(rows(list).at(-1)?.dataset.rail).toBe('action')
+})
+
+test('a cancelled session stops showing as working before its history says so', async () => {
+  mount(() => Promise.resolve(conversationPage()), undefined, {
+    currentJob: { ...job, session_state: 'cancelled', chat_eligible: false },
+  })
+  const list = await screen.findByRole('list', { name: 'Session history' })
+  expect(rows(list).some((row) => row.dataset.now)).toBe(false)
 })
 
 test('a message being sent shows last with “Sending…” until the read returns it', async () => {
@@ -447,7 +480,7 @@ test('a pending message stays with its server scope', async () => {
         targetContextId: H.failure,
       }}
     >
-      <SessionPanel batchId={H.batch} job={job} client={client} startFresh={vi.fn()} />
+      <SessionPanel batchId={H.batch} job={job} client={client} composer={composerGate()} />
     </ServerStateProvider>,
   )
   await screen.findByRole('list', { name: 'Session history' })
@@ -504,7 +537,7 @@ test('a drawer sends only once it has pinned its session', async () => {
   expect(screen.getByText(/Waiting for this session/)).toBeVisible()
 })
 
-test('an unconfirmed send stays with its session, and its retry names that session', async () => {
+test('an unconfirmed send is shown by the lot’s next session, and its retry names its own', async () => {
   const client = mount(
     () => Promise.resolve(history([status(1, 5, 'Reading')])),
     () => Promise.reject(new TypeError('connection reset')),
@@ -514,13 +547,16 @@ test('an unconfirmed send stays with its session, and its retry names that sessi
   expect(await screen.findByText(/was not confirmed/)).toBeVisible()
   const key = (client.chat.mock.calls[0] as unknown[])[3] as string
 
-  // The lot's next session doesn't offer the other session's message.
-  client.show({ attemptId: H.attempt2 })
-  await waitFor(() => expect(screen.queryByText(/was not confirmed/)).toBeNull())
+  // The lot's next session keeps it in reach, and holds a new message until it is settled.
+  const moved = { ...job, attempt_id: H.attempt2 }
+  client.show({ attemptId: H.attempt2, currentJob: moved })
+  expect(await screen.findByText(/to another session of this lot was not confirmed/)).toBeVisible()
+  fireEvent.change(screen.getByLabelText('Message Research'), { target: { value: 'Next' } })
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
 
   // Back on its own session after the lot moved on: no new message, but the retry recovers it.
   client.chat.mockResolvedValue({ seq: '9', item_id: H.inboxItem })
-  client.show({ attemptId: H.attempt, live: false })
+  client.show({ attemptId: H.attempt, currentJob: { ...job, attempt_id: H.attempt2 } })
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   const retry = await screen.findByRole('button', { name: 'Retry this message' })
   expect(retry).toBeEnabled()
@@ -571,9 +607,10 @@ test('a group’s unconfirmed send shows through another lot, and retries throug
       key={jobId}
       batchId={H.batch}
       job={{ ...job, id: jobId }}
+      currentJob={{ ...job, id: jobId }}
       client={{ history: read, chat }}
       attemptId={H.attempt}
-      startFresh={vi.fn()}
+      composer={composerGate()}
     />
   )
 
@@ -604,6 +641,8 @@ test('a group’s unconfirmed send shows through another lot, and retries throug
   )
 })
 
+const STOPPED = { action: 'fresh' as const, needs: [], stopped: 'resume_unavailable' as const }
+
 test('a stopped group’s drawer says Start fresh moves only this lot’s messages', async () => {
   const lots = [H.job, H.otherJob].map((id) => ({
     job_id: id,
@@ -612,18 +651,25 @@ test('a stopped group’s drawer says Start fresh moves only this lot’s messag
     membership: 'active' as const,
     held: false,
   }))
-  mount(() =>
-    Promise.resolve(
-      history([status(1, 5, 'Stopped')], {
-        attempts: [
-          attemptHeader({
-            lots,
-            session_state: 'resume_unavailable',
-            continuation: { action: 'fresh', needs: [], stopped: 'resume_unavailable' },
-          }),
-        ],
-      }),
-    ),
+  mount(
+    () =>
+      Promise.resolve(
+        history([status(1, 5, 'Stopped')], {
+          attempts: [
+            attemptHeader({
+              lots,
+              session_state: 'resume_unavailable',
+              continuation: STOPPED,
+            }),
+          ],
+        }),
+      ),
+    undefined,
+    {
+      attemptId: H.attempt,
+      currentJob: { ...job, session_state: 'resume_unavailable', continuation: STOPPED },
+      grouped: true,
+    },
   )
 
   expect(await screen.findByText(/messages sent through this lot that/)).toBeVisible()
@@ -637,7 +683,7 @@ test('a send the session refuses says it wasn’t sent', async () => {
   await screen.findByLabelText('Message Research')
   send('Check the reel label')
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    /“Check the reel label” is back in the message box\. It wasn’t sent: that session isn’t reading these messages now/,
+    /The refused message is back in the message box\. It wasn’t sent: that session isn’t reading these messages now/,
   )
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })
@@ -686,12 +732,23 @@ test('with every lot of its group held, the drawer says no lot can message the s
     membership: 'active' as const,
     held: true,
   }))
-  const client = mount(() =>
-    Promise.resolve(
-      history([status(1, 5, 'Waiting')], {
-        attempts: [attemptHeader({ lots, session_state: 'finished', continuation: ALL_HELD })],
-      }),
-    ),
+  const client = mount(
+    () =>
+      Promise.resolve(
+        history([status(1, 5, 'Waiting')], {
+          attempts: [attemptHeader({ lots, session_state: 'finished', continuation: ALL_HELD })],
+        }),
+      ),
+    undefined,
+    {
+      attemptId: H.attempt,
+      currentJob: {
+        ...job,
+        session_state: 'finished',
+        chat_eligible: false,
+        continuation: ALL_HELD,
+      },
+    },
   )
   await screen.findByLabelText('Message Research')
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()

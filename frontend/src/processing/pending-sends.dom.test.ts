@@ -4,15 +4,19 @@ import { chat, H, history, status } from '#/test/session-history'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import {
+  chatDraftKey,
   clearPendingSends,
   dropScopeSends,
   hasAnyPendingSend,
+  lotDraftPrefix,
   nextHistoryOrder,
   pendingSendKey,
   retireCoveredSends,
   settlePendingSend,
+  siblingSendKey,
   startPendingSend,
   unreadPendingSends,
+  unsettledSends,
   usePendingSends,
   type PendingSend,
 } from './pending-sends'
@@ -299,5 +303,41 @@ describe('the send store', () => {
     clearPendingSends()
     expect(hasAnyPendingSend()).toBe(false)
     expect(heldSends()).toHaveLength(0)
+  })
+})
+
+describe('what a lot’s message box answers for', () => {
+  const later = {
+    storeKey: pendingSendKey(scope, 'batch', H.attempt2),
+    batchId: 'batch',
+    attemptId: H.attempt2,
+  }
+
+  const held = (view: { storeKey: string }, jobId: string = H.job) =>
+    unsettledSends(view.storeKey, jobId).map(({ key, session: to }) => [key, to.attemptId])
+
+  it('is the lot’s own to any session, and the shown session’s through any lot', () => {
+    startPendingSend(session, send('own', 'To the first session'))
+    startPendingSend(session, send('peer', 'Through another lot', { jobId: H.otherJob }))
+    startPendingSend(later, send('saved', 'Arrived'))
+    settlePendingSend(later.storeKey, send('saved', 'Arrived', { status: 'saved', seq: 4 }))
+
+    expect(held(later)).toEqual([['own', H.attempt]])
+    expect(held(session)).toEqual([
+      ['own', H.attempt],
+      ['peer', H.attempt],
+    ])
+    expect(held(later, H.otherJob)).toEqual([['peer', H.attempt]])
+    // The list is the same one until a send changes, as React's store needs.
+    expect(unsettledSends(later.storeKey, H.job)).toBe(unsettledSends(later.storeKey, H.job))
+  })
+
+  it('is a draft for each session, all under the lot', () => {
+    const draft = chatDraftKey(session.storeKey, H.job)
+    expect(draft).not.toBe(chatDraftKey(later.storeKey, H.job))
+    expect(siblingSendKey(session.storeKey, H.attempt2)).toBe(later.storeKey)
+    const lot = lotDraftPrefix(later.storeKey, H.job)
+    expect(draft.startsWith(lot)).toBe(true)
+    expect(chatDraftKey(session.storeKey, H.otherJob).startsWith(lot)).toBe(false)
   })
 })

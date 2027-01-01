@@ -96,6 +96,7 @@ export const SNAPSHOT_KINDS: { [K in SnapshotKind]: SnapshotProjection<K> } = {
         runner_status: read.runner_status,
         batch_id: read.batch_id,
         capture_revision: read.capture_revision,
+        archived: read.archived,
         jobs: read.jobs.map((job) => displayJob(job, standIn)),
         cursor: read.cursor,
         ...(read.paused ? { paused: read.paused } : {}),

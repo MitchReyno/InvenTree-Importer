@@ -42,6 +42,7 @@ import { hostAgentProfile, vmAgentProfile } from './sessions/session-policy.ts'
 import { batchVersionBlobs } from '#/media/reads.service.ts'
 import { readContinuations, viewKey } from '#/agents/session/continuation.service.ts'
 import { startFreshEligibility } from './start-fresh-eligibility.service.ts'
+import { jobsTakingMessages } from '#/agents/tools/inbox.service.ts'
 import { latestStatuses } from '#/agents/tools/outbox.service.ts'
 import { canCancelProcessingAttempt } from './state.service.ts'
 import { readStageHolds } from './field-questions.service.ts'
@@ -409,6 +410,7 @@ export async function processingSnapshot(
   const sessionJobIds = retainedJobs
     .filter((job) => sessionStates.get(job.attemptId))
     .map((job) => job.id)
+  const chatEligible = await jobsTakingMessages(client, sessionJobIds, capture.archived)
   // Start fresh and the continuations ask the same of the same lots.
   const holds = readStageHolds(client)
   const eligibility = startFresh
@@ -518,7 +520,13 @@ export async function processingSnapshot(
       ),
       ...(currency.blockedCode ? { blocked_code: currency.blockedCode } : {}),
       ...(jobParked({ state, attemptState: job.attemptState }) ? { parked: true as const } : {}),
-      ...(sessionState ? { session_state: sessionState } : {}),
+      ...(sessionState
+        ? {
+            session_state: sessionState,
+            // The job as stored: one whose media is unavailable reads superseded but takes chat.
+            chat_eligible: chatEligible.has(job.id) && job.attemptId === job.currentAttemptId,
+          }
+        : {}),
       ...(continuation ? { continuation } : {}),
       ...(latestStatus ? { latest_status: latestStatus } : {}),
       ...(sessionState ? { earlier_sessions: earlier.get(job.id) ?? 0 } : {}),
@@ -569,6 +577,7 @@ export async function processingSnapshot(
     runner_status: configuredRunnerStatus(configured, config),
     batch_id: capture.id,
     capture_revision: capture.revision,
+    archived: capture.archived,
     jobs,
     cursor: capture.cursor,
     ...((await pausedAmong(client, [capture.id])).size ? { paused: true as const } : {}),

@@ -165,7 +165,9 @@ test('a refused ask says why, and sends again as a new message', async () => {
   renderAsk(send)
   await user.click(screen.getByRole('button', { name: 'Ask Research' }))
   await user.click(screen.getByRole('button', { name: 'Send to Research' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('this record has changed since')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'the batch has changed since this record was read',
+  )
   expect(screen.getByLabelText('Message to Research')).toBeEnabled()
   await user.click(screen.getByRole('button', { name: 'Send to Research' }))
   await screen.findByText('Asked Research')

@@ -17,8 +17,14 @@ import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { recipientOf, sameRecipient, sendRequest } from '#/processing/agent-requests'
-import { clearPending } from '#/processing/pending-messages'
-import { UNPINNED_SESSION, chatDraftKey, pendingSendKey } from '#/processing/pending-sends'
+import { confirmPending, usePendingMessage, usePendingQueued } from '#/processing/pending-messages'
+import {
+  UNPINNED_SESSION,
+  chatDraftKey,
+  pendingSendKey,
+  recoveredKey,
+  useUnsettledSends,
+} from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
@@ -340,9 +346,12 @@ export function ProcessingWorkspace({
   const revisionlessReady = !displayOnly && fresh.settledAfterHint
   const revisionlessReason = revisionlessReady ? undefined : (fresh.reason ?? 'Updating…')
   // A message carries no revision either, on the session page and in the drawer alike.
-  const messageUnavailable = batch.archived
-    ? 'Resume the batch to send messages.'
-    : revisionlessReason
+  // Once current, this read says alone if the batch is archived; Capture's can lag behind it.
+  const archived =
+    revisionlessReady && snapshot
+      ? snapshot.archived
+      : batch.archived || snapshot?.archived === true
+  const messageUnavailable = archived ? 'Resume the batch to send messages.' : revisionlessReason
   const pause =
     agents?.pause && snapshot
       ? {
@@ -883,6 +892,16 @@ export function ProcessingWorkspace({
       : undefined
   // The session the drawer shows, once pinned: its history, header and sends name it.
   const drawerAttempt = (drawer.route === route && drawer.attemptId) || undefined
+  const drawerStoreKey = pendingSendKey(scope, batch.id, drawerAttempt ?? UNPINNED_SESSION)
+  // A message still out keeps the drawer, where its Retry is, when its session is replaced.
+  const drawerSending = useUnsettledSends(drawerStoreKey, sessionJobId ?? '').length > 0
+  // How it ended keeps the drawer too: that it was queued, or its text back in the box.
+  const drawerRecovered = recoveredKey(drawerStoreKey, sessionJobId ?? '')
+  /** The draft in the drawer's message box, which closing it discards. */
+  const drawerBox = useRef<string | null>(null)
+  const drawerDraftKey = chatDraftKey(drawerStoreKey, sessionJobId ?? '')
+  const drawerReturned = usePendingMessage(drawerDraftKey) !== ''
+  const sendKept = usePendingQueued(drawerRecovered) !== '' || drawerSending || drawerReturned
 
   /**
    * Opens a job's session in the drawer while this read holds it live, and the row's attempt if it
@@ -964,7 +983,9 @@ export function ProcessingWorkspace({
   }
   const sessionJob =
     liveSessionJob ??
-    (drawerHasUnsaved && lastDrawerJob?.id === sessionJobId ? lastDrawerJob : undefined)
+    ((drawerHasUnsaved || sendKept) && lastDrawerJob?.id === sessionJobId
+      ? lastDrawerJob
+      : undefined)
   // Every session drawer answers its questions in place (`DrawerAnswers`); a question already
   // pinned on the page is answered there and linked from the drawer.
   const answersInDrawer = sessionJob !== undefined
@@ -1016,10 +1037,11 @@ export function ProcessingWorkspace({
 
   function closeDrawer() {
     if (sessionJobId) {
-      // The drawer's draft, and one typed before its session was pinned.
-      new Set([drawerAttempt ?? UNPINNED_SESSION, UNPINNED_SESSION]).forEach((attempt) =>
-        clearPending(chatDraftKey(pendingSendKey(scope, batch.id, attempt), sessionJobId)),
-      )
+      // Only the draft in its box; the lot's others are kept.
+      if (drawerBox.current) {
+        confirmPending(drawerBox.current)
+      }
+      confirmPending(drawerRecovered)
     }
     drawerRestore?.disarm()
     setCloseBlocked(false)
@@ -1037,7 +1059,8 @@ export function ProcessingWorkspace({
     !waitingForRead &&
     !offline &&
     liveSessionJob === undefined &&
-    !drawerHasUnsaved
+    !drawerHasUnsaved &&
+    !sendKept
   // Each leave is its own event, so a session that leaves again has its link cleared again.
   const [leave, setLeave] = useState<{ jobId: string } | null>(null)
   if (sessionLeft) {
@@ -1101,6 +1124,18 @@ export function ProcessingWorkspace({
     )
   }
 
+  /** What the message box of a job's session is told, in the drawer and on its page. */
+  const composerGate = (job: ProcessingJobDto | undefined) => ({
+    sendUnavailable: messageUnavailable,
+    readyNow: messagesReadyNow,
+    freshDisabled: runnerDisabled || !client.replaceSession || job === undefined,
+    freshReason: freshUnavailable(job),
+    grouped:
+      job?.attempt_id !== undefined &&
+      (snapshot?.jobs ?? []).filter(({ attempt_id }) => attempt_id === job.attempt_id).length > 1,
+    lotLabel: subjectLabel,
+  })
+
   const pageJob = snapshot?.jobs.find((job) => job.id === sessionPageJobId)
   const sessionPage = sessionPageJobId !== undefined && client.history && client.chat && (
     <SessionPage
@@ -1120,14 +1155,15 @@ export function ProcessingWorkspace({
         answeredGroup(questionsInSessions(snapshot?.jobs ?? [], attemptIds))
       }
       isAnswerDirty={(questionId) => drafts.isDirty(`answer:${questionId}`)}
-      sendUnavailable={messageUnavailable}
-      startFresh={() => {
-        if (pageJob) {
-          restart(pageJob)
-        }
+      verified={!waitingForRead}
+      composer={{
+        ...composerGate(pageJob),
+        startFresh: () => {
+          if (pageJob) {
+            restart(pageJob)
+          }
+        },
       }}
-      freshDisabled={runnerDisabled || !client.replaceSession || pageJob === undefined}
-      freshReason={freshUnavailable(pageJob)}
     />
   )
 
@@ -1649,12 +1685,13 @@ export function ProcessingWorkspace({
                         rawOutput: client.rawOutput,
                         rawOutputTurn: client.rawOutputTurn,
                       }}
-                      startFresh={() => restart(sessionJob, { fromDrawer: true })}
-                      freshDisabled={runnerDisabled || !client.replaceSession}
-                      freshReason={freshUnavailable(sessionJob)}
+                      currentJob={waitingForRead ? undefined : drawerJob}
                       attemptId={drawerAttempt}
-                      live={liveSessionJob !== undefined}
-                      sendUnavailable={messageUnavailable}
+                      composer={{
+                        ...composerGate(sessionJob),
+                        boxDraft: drawerBox,
+                        startFresh: () => restart(sessionJob, { fromDrawer: true }),
+                      }}
                     />
                   </Dialog>
                 )}

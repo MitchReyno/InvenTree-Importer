@@ -7,12 +7,11 @@ import { attemptSend, forgetNotFound, keyFor, recipientOf, sendRequest } from '.
 const request = { jobId: 'job', attemptId: 'attempt', text: 'Count them', key: 'key' }
 
 describe('recipientOf', () => {
-  it('names the job’s session while it takes messages', () => {
-    const job = { id: 'job', attempt_id: 'attempt', session_state: 'running' as const }
+  it('names the job’s session while the server would take a message for it', () => {
+    const job = { id: 'job', attempt_id: 'attempt', chat_eligible: true }
     expect(recipientOf(job)).toEqual({ jobId: 'job', attemptId: 'attempt' })
-    expect(recipientOf({ ...job, session_state: 'cancelled' })).toBeUndefined()
-    expect(recipientOf({ ...job, session_state: 'cancelling' })).toBeUndefined()
-    expect(recipientOf({ ...job, session_state: undefined })).toBeUndefined()
+    expect(recipientOf({ ...job, chat_eligible: false })).toBeUndefined()
+    expect(recipientOf({ ...job, chat_eligible: undefined })).toBeUndefined()
     expect(recipientOf({ ...job, attempt_id: undefined })).toBeUndefined()
     expect(recipientOf(undefined)).toBeUndefined()
   })
