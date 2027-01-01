@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
+import { EMPTY_CAPTURE, nextCapture } from '@invimport/contracts/testing'
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -380,16 +380,21 @@ it('a parent saved elsewhere while one is read is never replaced unasked', async
   const fuses = category('77', 'Fuses')
   const slow = deferred<CaptureObservationDto | null>()
 
-  const under = (n: number, version: string) => [
-    {
-      draft_id: draftId,
-      kind: 'category' as const,
-      value: { name: 'Film', parent: ref(n, 'category') },
-      version,
-      actor_id: readBatch.actor_id,
-      created_at: '2026-12-11T00:00:00.000Z',
-    },
-  ]
+  /** The draft saved under a parent, which gives it the batch's new revision (`retain`). */
+  const under = (before: CaptureSnapshotDto, n: number) =>
+    nextCapture(before, { events: 1, batch: 1 }, (read) => ({
+      ...read,
+      catalogue_drafts: [
+        {
+          draft_id: draftId,
+          kind: 'category',
+          value: { name: 'Film', parent: ref(n, 'category') },
+          version: read.revision,
+          actor_id: read.actor_id,
+          created_at: '2026-12-11T00:00:00.000Z',
+        },
+      ],
+    }))
 
   const { user, change } = renderGaining(
     (shown) => (
@@ -403,13 +408,13 @@ it('a parent saved elsewhere while one is read is never replaced unasked', async
       />
     ),
     {
-      batch: { ...readBatch, catalogue_drafts: under(901, '4') },
+      batch: under(readBatch, 901),
       inventree: [fuses],
       read: () => slow.promise,
     },
   )
   await pickOption(user, 'Parent category', /Fuses/)
-  change((now) => ({ ...now, catalogue_drafts: under(902, '5') }))
+  change((now) => under(now, 902))
   const found = observationOf(fuses, readBatch)
   await act(async () => slow.resolve(found))
   expect(screen.getByRole('group', { name: /^Parent/ })).toHaveTextContent('now Capacitors')

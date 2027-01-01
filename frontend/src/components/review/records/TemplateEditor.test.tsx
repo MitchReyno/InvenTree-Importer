@@ -7,9 +7,10 @@ import type {
   InventoryPartSpecDto,
 } from '@invimport/contracts'
 import { deferred } from '#/test/deferred'
-import { observationOf, readId, renderGaining, template } from '#/test/inventree-picks'
+import { observationOf, readId, renderGaining, template, unanswered } from '#/test/inventree-picks'
 import { listedOptions, picker, pickerText, pickOption, searchAndPick } from '#/test/picker'
-import { batch, id, partA, partB, partC, readBatch, ref } from '#/test/records-stage'
+import { nextCapture } from '@invimport/contracts/testing'
+import { batch, chooses, id, partA, partB, partC, readBatch, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { TemplateEditor } from './TemplateEditor'
@@ -184,7 +185,10 @@ test('a template found in InvenTree is read first, and a Part that joins meanwhi
       />
     ),
     {
-      batch: { ...readBatch, observations: [...readBatch.observations, inResistors] },
+      batch: nextCapture(readBatch, { events: 1 }, (read) => ({
+        ...read,
+        observations: [...read.observations, inResistors],
+      })),
       inventree: [template(COMPOSITION, 'Composition'), tolerance],
       read: () => slow.promise,
     },
@@ -195,9 +199,8 @@ test('a template found in InvenTree is read first, and a Part that joins meanwhi
   await user.keyboard('{Escape}')
   await searchAndPick(user, 'Use another template', 'toler', /Tolerance/)
   expect(saveButton()).toBeDisabled()
-  // Leaving a Part out is no part of what the pick replaces.
-  await user.click(leaveOut('Ceramic capacitor'))
-  change((now) => ({ ...now, parts: withPartC().parts }))
+  const { choice } = withPartC().parts.find((part) => part.id === partC)!
+  change((now) => chooses(now, partC, choice))
   await act(async () => slow.resolve(observationOf(tolerance, readBatch)))
   expect(pickerText('Use another template')).toMatch(/^Tolerance/)
   await pickOption(user, 'Mapping in Resistors', 'Resistors · Tolerance')
@@ -206,6 +209,7 @@ test('a template found in InvenTree is read first, and a Part that joins meanwhi
   )
   expect(saveButton()).toBeDisabled()
   await user.click(screen.getByRole('button', { name: /^Keep/ }))
+  await user.click(leaveOut('Ceramic capacitor'))
   await user.click(saveButton())
   expect(save.mock.calls[0]?.[0]).toMatchObject({
     operation: {
@@ -214,4 +218,24 @@ test('a template found in InvenTree is read first, and a Part that joins meanwhi
       base_parts: [partA, partB, partC],
     },
   })
+})
+
+test('leaving no Part out after all still counts as unsaved while a template is read', async () => {
+  const report = vi.fn()
+  const { user } = renderGaining(
+    (shown) => (
+      <TemplateEditor
+        batch={shown}
+        pk={COMPOSITION}
+        save={vi.fn()}
+        disabled={false}
+        report={report}
+      />
+    ),
+    { batch: readBatch, inventree: [template('700', 'Tolerance')], read: unanswered },
+  )
+  await searchAndPick(user, 'Use another template', 'toler', /Tolerance/)
+  await user.click(leaveOut('Ceramic capacitor'))
+  await user.click(leaveOut('Ceramic capacitor'))
+  expect(report).toHaveBeenLastCalledWith(true)
 })

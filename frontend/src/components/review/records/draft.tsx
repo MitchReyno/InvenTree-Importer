@@ -116,7 +116,7 @@ export function useFieldDraft<T>(
     setDraft(null)
     // A reply can land once this editor closed, when the source may be another's.
     if (open.current) {
-      report(false)
+      report(reading)
     }
   }
 

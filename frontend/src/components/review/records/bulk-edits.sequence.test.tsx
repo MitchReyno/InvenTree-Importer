@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { expect, test, vi } from 'vitest'
 import {
   applyRecordChange,
+  DEFAULT_DECISION_SETTINGS,
+  projectRecords,
   recordScope,
   type BatchRecordDto,
   type CaptureObservationDto,
@@ -18,7 +20,7 @@ import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
 import { observationOf, supplier, template } from '#/test/inventree-picks'
 import { picker } from '#/test/picker'
-import { entry, id, partA, partB, readBatch as readable, records } from '#/test/records-stage'
+import { chooses, id, partA, partB, readBatch as readable } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { RecordDetail } from './RecordDetail'
 import type { Save } from './draft'
@@ -32,6 +34,7 @@ import type { Save } from './draft'
  *    the operator kept.
  * 2. Nothing can be saved, kept or taken while a pick is being read.
  * 3. With nothing chosen or left out, nothing is asked.
+ * 4. The page is told of unsaved changes exactly while there is an edit or a read.
  */
 
 const HARNESS = 'frontend/bulk-edits'
@@ -66,10 +69,10 @@ const forms = {
 const mapping = readable.observations.find((item) => item.model === 'category_parameter')!
 
 /** With a mapping for each template InvenTree has, which a move to it needs. */
-const readBatch: CaptureSnapshotDto = {
-  ...readable,
+const readBatch = nextCapture(readable, { events: 4 }, (read) => ({
+  ...read,
   observations: [
-    ...readable.observations,
+    ...read.observations,
     ...forms.template.found.flatMap(({ pk, name }, row) =>
       [
         { category_id: '81', label: 'Resistors' },
@@ -83,7 +86,8 @@ const readBatch: CaptureSnapshotDto = {
       })),
     ),
   ],
-}
+}))
+
 const given = readBatch.parts
 
 /** Another operator's save that makes the Part use the record, or stop. */
@@ -91,10 +95,7 @@ function toggled(batch: CaptureSnapshotDto, partId: string) {
   const mine = given.find((part) => part.id === partId)!
   const now = batch.parts.find((part) => part.id === partId)!
   const choice = now.choice.mode === 'create' ? { mode: 'unset' as const } : mine.choice
-  return nextCapture(batch, { events: 1, batch: 1, parts: { [partId]: 1 } }, (read) => ({
-    ...read,
-    parts: read.parts.map((part) => (part.id === partId ? { ...part, choice } : part)),
-  }))
+  return chooses(batch, partId, choice)
 }
 
 const usedBy = (batch: CaptureSnapshotDto, target: RecordRefDto) => {
@@ -104,6 +105,15 @@ const usedBy = (batch: CaptureSnapshotDto, target: RecordRefDto) => {
     return []
   }
 }
+
+/** The record as the server's Records answer gives it, or none once no Part uses it. */
+const recordIn = (capture: CaptureSnapshotDto, target: RecordRefDto) =>
+  projectRecords({
+    capture,
+    processing: undefined,
+    lotGroups: null,
+    settings: DEFAULT_DECISION_SETTINGS,
+  }).records.find((item) => JSON.stringify(item.target) === JSON.stringify(target))
 
 async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
   const random = generator(seed)
@@ -121,7 +131,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
     draw(server)
   }
 
-  let showRecord: (record: BatchRecordDto) => void = () => {}
+  let showRecord: (record: BatchRecordDto | undefined) => void = () => {}
 
   const reads: { pk: string; end: (found: boolean) => void }[] = []
   /** The Parts the operator has agreed to change. */
@@ -131,9 +141,8 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
   /** Left out for as long as the edit lasts, even while the Part doesn't use the record. */
   const leftOut = new Set<string>()
   let saved = 0
-  const first = records.records.find(
-    (item) => JSON.stringify(item.target) === JSON.stringify(form.target),
-  )!
+  let kept = 0
+  const first = recordIn(server, form.target)!
 
   const save: Save = async (change) => {
     saved += 1
@@ -142,6 +151,10 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
     }
     const { base_parts } = change.operation
     unseen.push(...(base_parts ?? []).filter((part) => !agreed.has(part)))
+    // An edit names the revision the page read, and a newer one refuses it (capture.service.ts).
+    if (page.revision !== server.revision) {
+      return false
+    }
     try {
       const { specs } = applyRecordChange(server, change)
       // Each Part it changes is raised in one command (intake-server/src/capture/capture.service.ts).
@@ -177,18 +190,16 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
           if (!found) {
             return answer.resolve(null)
           }
-          const observation = observationOf(
-            form.found.find((item) => item.pk === pk)!,
-            server,
-          )
-          const held = server.observations.some((item) => item.id === observation.id)
-          if (!held) {
-            server = nextCapture(server, { events: 1 }, (read) => ({
-              ...read,
-              observations: [...read.observations, observation],
-            }))
-            show()
-          }
+          const inventree = form.found.find((item) => item.pk === pk)!
+          // Each read is kept as its own (`observe`, intake-server/src/capture/routes.ts).
+          const observation = { ...observationOf(inventree, server), id: id(3000 + (kept += 1)) }
+          server = nextCapture(server, { events: 1 }, (read) => ({
+            ...read,
+            observations: [...read.observations, observation],
+          }))
+          // The page adds it to the batch it has, whatever else was saved since.
+          page = { ...page, observations: [...page.observations, observation] }
+          draw(page)
           answer.resolve(observation)
         },
       })
@@ -198,14 +209,18 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
 
   function Page() {
     const [batch, setBatch] = useState(server)
-    const [record, setRecord] = useState(first)
+    const [record, setRecord] = useState<BatchRecordDto | undefined>(first)
+    // Records keeps an open record its answer no longer has.
+    const open = useRef(first)
+    open.current = record ?? open.current
     draw = setBatch
     showRecord = setRecord
     return (
       <BatchCommandsProvider value={commands}>
         <RecordDetail
           batch={batch}
-          record={record}
+          record={open.current}
+          dropped={record === undefined}
           save={save}
           disabled={false}
           reportFor={reportFor}
@@ -319,10 +334,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
     refresh: { when: () => page !== server, do: () => act(async () => show()) },
     records: {
       when: () => true,
-      do: () =>
-        act(async () =>
-          showRecord(entry({ ...first, part_ids: [...usedBy(server, form.target)] })),
-        ),
+      do: () => act(async () => showRecord(recordIn(server, form.target))),
     },
     keep: {
       when: () => ready('Keep mine'),
@@ -354,6 +366,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
       trace.push(name)
       await take()
       expect(unseen, 'changed without being shown').toEqual([])
+      expect(report).toHaveBeenLastCalledWith(begun())
       if (!edited()) {
         expect(question(), 'asked with nothing begun').toBeNull()
       }

@@ -5,7 +5,7 @@ import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contr
 import { deferred } from '#/test/deferred'
 import { observationOf, readId, renderGaining, supplier } from '#/test/inventree-picks'
 import { listedOptions, pickerText, pickOption, picker, searchAndPick } from '#/test/picker'
-import { batch as records, partA, partB, readBatch, ref } from '#/test/records-stage'
+import { batch as records, partA, partB, readBatch, ref, chooses } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { CompanyEditor } from './CompanyEditor'
 import type { Save } from './draft'
@@ -112,14 +112,6 @@ test('a refused save keeps the choice', async () => {
 
 const mouser = supplier('700', 'Mouser')
 
-/** The batch before a Part had anything chosen. */
-const without = (from: CaptureSnapshotDto, partId: string): CaptureSnapshotDto => ({
-  ...from,
-  parts: from.parts.map((part) =>
-    part.id === partId ? { ...part, choice: { mode: 'unset' as const } } : part,
-  ),
-})
-
 /** The form over a batch where only Part A uses Yageo, and a read of Mouser the test ends. */
 function searching() {
   const save = vi.fn<Save>(async () => true)
@@ -136,11 +128,17 @@ function searching() {
         report={report}
       />
     ),
-    { batch: without(readBatch, partB), inventree: [mouser], read: () => slow.promise },
+    {
+      batch: chooses(readBatch, partB, { mode: 'unset' }),
+      inventree: [mouser],
+      read: () => slow.promise,
+    },
   )
 
   // Part B is bought as Yageo again.
-  const joins = () => view.change((now) => ({ ...now, parts: readBatch.parts }))
+  const { choice } = readBatch.parts.find((part) => part.id === partB)!
+
+  const joins = () => view.change((now) => chooses(now, partB, choice))
 
   return { ...view, save, report, slow, joins }
 }

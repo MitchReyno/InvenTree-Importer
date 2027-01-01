@@ -10,7 +10,7 @@ import type {
 import { specOf } from '#/records/model'
 import { deferred } from '#/test/deferred'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
-import { batch, partA, readBatch, ref } from '#/test/records-stage'
+import { batch, chooses, partA, readBatch, ref } from '#/test/records-stage'
 import { category } from '#/components/capture/fixtures/category-catalogue'
 import { observationOf, renderGaining, unanswered } from '#/test/inventree-picks'
 import { render } from '#/test/render'
@@ -343,20 +343,11 @@ test('the rest of a move waits while another category is being read', async () =
 })
 
 /** Part A moved by another operator, its parameter dropped. */
-const movedElsewhere = (now: CaptureSnapshotDto): CaptureSnapshotDto => ({
-  ...now,
-  parts: now.parts.map((part) =>
-    part.id === partA && part.choice.mode === 'create'
-      ? {
-          ...part,
-          choice: {
-            ...part.choice,
-            spec: { ...part.choice.spec, category: ref(902, 'category'), parameters: [] },
-          },
-        }
-      : part,
-  ),
-})
+const movedElsewhere = (now: CaptureSnapshotDto) =>
+  chooses(now, partA, {
+    mode: 'create',
+    spec: { ...specOf(now, partA)!, category: ref(902, 'category'), parameters: [] },
+  })
 
 /** A pick of Fuses, with the Part moved elsewhere before the read of it ends. */
 async function movedDuringRead() {

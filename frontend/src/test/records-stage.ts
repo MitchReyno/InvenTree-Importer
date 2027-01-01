@@ -227,6 +227,17 @@ export const readBatch = (() => {
   return addLot(made, 4, partC)
 })()
 
+/** The batch once an operator saves another choice for a Part (the `part` edit). */
+export const chooses = (
+  before: CaptureSnapshotDto,
+  partId: string,
+  choice: CaptureSnapshotDto['parts'][number]['choice'],
+) =>
+  nextCapture(before, { events: 1, batch: 1, parts: { [partId]: 1 } }, (read) => ({
+    ...read,
+    parts: read.parts.map((part) => (part.id === partId ? { ...part, choice } : part)),
+  }))
+
 export const operatorOrigin = { kind: 'operator' as const }
 export const research = { kind: 'step' as const, step: 'research' as const, proposal_id: id(710) }
 
