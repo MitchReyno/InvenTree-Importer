@@ -798,6 +798,14 @@ test('a drawer stays for its message, and says how that ended, until it is close
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
+test('a replaced session’s drawer stays for a message that comes back refused', async () => {
+  const { user, client, drawer } = await drawerOfReplacedSession()
+  client.chat.mockRejectedValue(new IntakeRequestError(409, 'message_not_committed'))
+  await user.click(within(drawer).getByRole('button', { name: 'Retry this message' }))
+  expect(await within(drawer).findByText(/“Look again” is back in the message box/)).toBeVisible()
+  expect(screen.getByRole('dialog')).toBe(drawer)
+})
+
 test('closing a replaced session’s drawer keeps the lot’s draft for the newer one', async () => {
   const { user, drawer } = await drawerOfReplacedSession()
   const draftKey = chatDraftKey(pendingSendKey(scope, batchId, laterAttempt), jobId)

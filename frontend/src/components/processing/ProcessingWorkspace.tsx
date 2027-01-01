@@ -17,11 +17,19 @@ import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { recipientOf, sameRecipient, sendRequest } from '#/processing/agent-requests'
-import { clearPending, pendingMessage } from '#/processing/pending-messages'
+import {
+  clearPending,
+  confirmPending,
+  pendingMessage,
+  usePendingMessage,
+  usePendingQueued,
+  useWrittenFor,
+} from '#/processing/pending-messages'
 import {
   UNPINNED_SESSION,
   chatDraftKey,
   pendingSendKey,
+  recoveredKey,
   useUnsettledSends,
 } from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
@@ -890,12 +898,13 @@ export function ProcessingWorkspace({
   const drawerStoreKey = pendingSendKey(scope, batch.id, drawerAttempt ?? UNPINNED_SESSION)
   // A message still out keeps the drawer, where its Retry is, when its session is replaced.
   const drawerSending = useUnsettledSends(drawerStoreKey, sessionJobId ?? '').length > 0
-  // It then stays until it is closed, so how that message ended is seen.
-  const [keptFor, setKeptFor] = useState<string | null>(null)
-  const sendKept = drawerSending || (drawerAttempt !== undefined && keptFor === drawerAttempt)
-  if (drawerSending && liveSessionJob === undefined && drawerAttempt && keptFor !== drawerAttempt) {
-    setKeptFor(drawerAttempt)
-  }
+  // How it ended keeps the drawer too: that it was queued, or its text back in the box.
+  const drawerRecovered = recoveredKey(drawerStoreKey, sessionJobId ?? '')
+  const drawerDraftKey = chatDraftKey(drawerStoreKey, sessionJobId ?? '')
+  const drawerDraft = usePendingMessage(drawerDraftKey)
+  const drawerDraftFor = useWrittenFor(drawerDraftKey)
+  const drawerReturned = drawerDraft !== '' && drawerDraftFor === drawerAttempt
+  const sendKept = usePendingQueued(drawerRecovered) !== '' || drawerSending || drawerReturned
 
   /**
    * Opens a job's session in the drawer while this read holds it live, and the row's attempt if it
@@ -1038,6 +1047,7 @@ export function ProcessingWorkspace({
       if (shown) {
         clearPending(draftKey)
       }
+      confirmPending(drawerRecovered)
     }
     drawerRestore?.disarm()
     setCloseBlocked(false)

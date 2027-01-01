@@ -225,7 +225,14 @@ test('a chat message goes only to the session it was written for, and is never l
             pinned = true
           } else if (kind === 'unpin') {
             pinned = false
-          } else if (kind === 'readdress' && press('Use it for this session')) {
+          } else if (
+            kind === 'readdress' &&
+            press(
+              visible && visible !== shown()
+                ? 'Use it for the newer session'
+                : 'Use it for this session',
+            )
+          ) {
             addressed = shown()
           } else if (kind === 'history') {
             visible = `attempt-${server.state.attempt}`
@@ -236,7 +243,7 @@ test('a chat message goes only to the session it was written for, and is never l
             expect(put).toBeDefined()
             returned = returned.filter((text) => text !== put)
             draft = box().value
-            addressed = shown()
+            addressed = visible ?? shown()
           } else if (kind === 'leave') {
             view.unmount()
             view = render(page())
@@ -254,7 +261,7 @@ test('a chat message goes only to the session it was written for, and is never l
           expect(box().value).toBe(draft)
           if (draft && pinned && !seen.ended && !seen.archived) {
             // The page says so exactly while the draft is for another session than the one shown.
-            const note = screen.queryByText(/written for another session/)
+            const note = screen.queryByText(/written for another session|isn’t for it/)
             expect(note !== null, `addressed to ${addressed}, shown ${shown()}`).toBe(
               addressed !== shown(),
             )

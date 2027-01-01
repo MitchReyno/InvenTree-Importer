@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react'
+import { act, cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { ProcessingJobDto } from '@invimport/contracts'
@@ -186,7 +186,10 @@ test('a draft answers the session on screen, though the lot has moved on from it
   const composer = show({ ...next, history: shown })
   await userEvent.type(box(), 'Look again{Enter}')
   expect(composer.chat).not.toHaveBeenCalled()
-  await userEvent.click(screen.getByRole('button', { name: 'Use it for this session' }))
+  // The page says the destination isn't what it shows, rather than calling it this session.
+  expect(screen.getByText(/newer session, which isn’t shown here yet/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Use it for this session' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Use it for the newer session' }))
   await userEvent.click(sendButton())
   expect(composer.chat.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt2 })
 })
@@ -227,4 +230,41 @@ test('a message recovered where nothing more can be sent is still said to be que
   composer.show({ job: jobIn(H.attempt, { session_state: 'cancelled', chat_eligible: false }) })
   await userEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
   expect(await screen.findByText('“Look again” was queued.')).toBeVisible()
+})
+
+test('a refused message put back is for the session on screen, not one it doesn’t show', async () => {
+  const shown = history([], { attempts: [attemptHeader()] })
+  const composer = show({ history: shown })
+  const reply = deferred<never>()
+  composer.chat.mockReturnValueOnce(reply.promise)
+  await userEvent.type(box(), 'For the first{Enter}')
+  const moved = history([], { attempts: [attemptHeader({ id: H.attempt2, number: 2 })] })
+  composer.show({ ...next, history: moved })
+  await userEvent.type(box(), 'For the second')
+  await act(async () => reply.reject(new IntakeRequestError(409, 'session_not_reading')))
+  // A third session takes over, which the page doesn't show yet.
+  const third = 'f4000000-0000-4000-8000-00000000000f'
+  composer.show({ attemptId: third, job: jobIn(third), history: moved })
+  await userEvent.click(screen.getByRole('button', { name: 'Put it in the message box' }))
+  expect(box()).toHaveValue('For the first\n\nFor the second')
+  expect(sendButton()).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Use it for the newer session' })).toBeVisible()
+})
+
+test('what became of a recovered message is told by the lot’s next box, until dismissed', async () => {
+  const composer = show()
+  composer.chat.mockRejectedValueOnce(new TypeError('connection reset'))
+  await userEvent.type(box(), 'Look again{Enter}')
+  await screen.findByText(/was not confirmed/)
+  const reply = deferred<{ item_id: string; seq: string }>()
+  composer.chat.mockReturnValueOnce(reply.promise)
+  composer.show(next)
+  await userEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
+  cleanup()
+  await act(async () => reply.resolve({ item_id: H.inboxItem, seq: '9' }))
+
+  show(next)
+  expect(screen.getByText('“Look again” was queued.')).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByText('“Look again” was queued.')).toBeNull()
 })

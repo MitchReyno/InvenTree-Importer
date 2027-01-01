@@ -113,6 +113,11 @@ export function chatDraftKey(storeKey: string, jobId: string) {
   return `draft:${lotKey(storeKey, jobId)}`
 }
 
+/** Where a lot's box keeps that Retry found a message queued, until the operator has seen it. */
+export function recoveredKey(storeKey: string, jobId: string) {
+  return `recovered:${lotKey(storeKey, jobId)}`
+}
+
 /** Stands for the session before one is chosen; nothing can be sent under it. */
 export const UNPINNED_SESSION = 'unpinned'
 

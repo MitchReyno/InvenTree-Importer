@@ -1,3 +1,4 @@
+import { QueuedRequest } from '#/components/processing/UnconfirmedRequest'
 import { attemptSend, keyFor, type SendResult } from '#/processing/agent-requests'
 import { useState } from 'react'
 import styled from 'styled-components'
@@ -7,10 +8,13 @@ import { useWriteGate, useWritesBlocked } from '#/context'
 import type { WriteGate } from '#/lifecycle/write-gate'
 import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
 import {
+  confirmPending,
   editPending,
+  noteQueued,
   pendingMessage,
   usePendingMessage,
   usePendingProblem,
+  usePendingQueued,
   useWrittenFor,
 } from '#/processing/pending-messages'
 import {
@@ -21,6 +25,7 @@ import {
 import {
   chatDraftKey,
   dropPendingSend,
+  recoveredKey,
   hasPendingSendKey,
   nextHistoryOrder,
   settlePendingSend,
@@ -84,7 +89,8 @@ interface Props {
 }
 
 /**
- * Sends one message and keeps how it ended. `gone` is one discarded, or whose scope ended, while it
+ * Sends one message and keeps how it ended; the caller drops a refused one once its text is
+ * kept elsewhere, so a drawer held open for it never sees neither. `gone` is one discarded, or whose scope ended, while it
  * was out.
  */
 async function deliver(
@@ -101,6 +107,9 @@ async function deliver(
     return { outcome: 'gone' }
   }
   if (result.outcome === 'saved') {
+    if (sentBefore) {
+      noteQueued(recoveredKey(session.storeKey, jobId), text)
+    }
     // Kept until the history reads cover the saved row, so it neither vanishes nor shows twice.
     settlePendingSend(session.storeKey, {
       text,
@@ -113,7 +122,6 @@ async function deliver(
     })
     refresh?.()
   } else if (result.outcome === 'refused') {
-    dropPendingSend(session.storeKey, key)
     refresh?.()
   } else {
     settlePendingSend(session.storeKey, { text, key, jobId, after, status: 'unconfirmed' })
@@ -185,6 +193,9 @@ export function SessionChatPanel({
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
   const [message, setMessage] = useState('')
+  // Kept outside this box, which another view's can replace before the answer comes.
+  const recoveredAt = recoveredKey(storeKey, jobId)
+  const recovered = usePendingQueued(recoveredAt)
   // The last refusal seen here of a message sent through another lot, whose box has it back.
   const [refused, setRefused] = useState<{
     jobId: string
@@ -197,6 +208,9 @@ export function SessionChatPanel({
   const kept = usePendingMessage(draftKey)
   const writtenFor = useWrittenFor(draftKey)
   const foreign = kept.trim() !== '' && target !== undefined && writtenFor !== target
+  // What is on screen is what the operator answers, even if the lot has moved on since.
+  const onScreen = shownAttemptId ?? target ?? null
+  const newerUnseen = target !== undefined && onScreen !== target
   // A past session's box shows only what was written for it.
   const draft = past && foreign ? '' : kept
   const keptProblem = usePendingProblem(draftKey)
@@ -213,13 +227,7 @@ export function SessionChatPanel({
   const setDraft = (text: string) => {
     const before = pendingMessage(draftKey)
     const first = before.text.trim() === '' || before.writtenFor === undefined
-    editPending(
-      draftKey,
-      text,
-      undefined,
-      // What is on screen is what it answers, even if the lot has moved on since.
-      first ? (shownAttemptId ?? target ?? null) : before.writtenFor,
-    )
+    editPending(draftKey, text, undefined, first ? onScreen : before.writtenFor)
   }
 
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
@@ -267,10 +275,11 @@ export function SessionChatPanel({
         `“${item.text}” is back in the message box. ${problem}`,
         to.attemptId,
       )
+      dropPendingSend(to.storeKey, item.key)
       setRefused({ jobId: item.jobId, text: item.text, problem })
     }
-    if (result.outcome === 'saved') {
-      setMessage(retried ? `“${item.text}” was queued.` : CHAT_CONFIRMATION)
+    if (result.outcome === 'saved' && !retried) {
+      setMessage(CHAT_CONFIRMATION)
     }
   }
 
@@ -285,6 +294,7 @@ export function SessionChatPanel({
       return false
     }
     setMessage('')
+    confirmPending(recoveredAt)
     setRefused(null)
     const item = { text, key: keyFor({ jobId, attemptId, text }), jobId, after: newestInboxSeq }
     void deliver(session, item, () => send(text, item.key, jobId, false, attemptId), refresh, {
@@ -311,14 +321,14 @@ export function SessionChatPanel({
     ).then((result) => settled(item, item.session, result, { retried: true }))
   }
 
-  /** Puts a refused message ahead of the draft, which is for the session on screen. */
+  /** Puts a refused message ahead of the draft, both for the session on screen. */
   const addReturned = (item: UnsettledSend) => {
     const typed = pendingMessage(draftKey).text
     editPending(
       draftKey,
       typed.trim() === '' ? item.text : `${item.text}\n\n${typed}`,
       undefined,
-      target,
+      onScreen,
     )
     dropPendingSend(item.session.storeKey, item.key)
   }
@@ -370,7 +380,11 @@ export function SessionChatPanel({
           <span>
             {target !== undefined && !closed && item.jobId === jobId && (
               <>
-                <Button type="button" disabled={misaddressed} onClick={() => addReturned(item)}>
+                <Button
+                  type="button"
+                  disabled={kept.trim() !== '' && writtenFor !== onScreen}
+                  onClick={() => addReturned(item)}
+                >
                   Put it in the message box
                 </Button>{' '}
               </>
@@ -402,9 +416,11 @@ export function SessionChatPanel({
       )}
       {misaddressed && !closed && !sendUnavailable && (
         <Paragraph>
-          This draft was written for another session of this lot.{' '}
+          {newerUnseen
+            ? 'This lot has a newer session, which isn’t shown here yet. This draft isn’t for it.'
+            : 'This draft was written for another session of this lot.'}{' '}
           <Button type="button" onClick={() => editPending(draftKey, draft, undefined, target)}>
-            Use it for this session
+            {newerUnseen ? 'Use it for the newer session' : 'Use it for this session'}
           </Button>
         </Paragraph>
       )}
@@ -413,7 +429,10 @@ export function SessionChatPanel({
       )}
       {!closed && tooLong && <Small>Shorten this to {MAX_MESSAGE} characters to send it.</Small>}
       {!cancelled && sendUnavailable && <Small>{sendUnavailable}</Small>}
-      {message && <Small role="status">{message}</Small>}
+      {recovered && (
+        <QueuedRequest text={recovered} onDismiss={() => confirmPending(recoveredAt)} />
+      )}
+      {!closed && message && <Small role="status">{message}</Small>}
     </Panel>
   )
 }

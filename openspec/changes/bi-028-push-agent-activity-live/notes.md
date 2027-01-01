@@ -557,3 +557,9 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A message recovered by Retry on a closed box, or in a drawer kept only for it, ended with nothing said. The box now names it as queued whatever its state, and such a drawer stays until it is closed.
 
   - Impact check before round 2: every reader of a send's status. `refused` counts as unsaved, is copyable when writes are blocked, never shows in the transcript, and doesn't hold back a new message or Start fresh. The sequence test gained a history that lags behind Processing, and catches both blocking bugs when put back.
+
+  - Round 2 (`5da214e5f`): one blocking and one minor, both fixed.
+    - With Processing ahead of the history, the box offered "Use it for this session" while meaning one the page didn't show. It now says a newer session isn't shown yet and offers "Use it for the newer session". A refused message put back in the box is for the session on screen.
+    - A recovered message's confirmation was kept in the box that retried it, so changing view lost it. It is now in `pending-messages.ts`, under `recoveredKey`, until dismissed, the next send or the drawer closing.
+
+  - Rule behind rounds 1 and 2: what the operator acts on is the session on screen, and how a message ended is kept in a store, never in a box. Impact check before round 3: every place that sets `writtenFor` (typing, a refusal, put back, retarget) and every end of a send (queued, refused, unknown, discarded). Two gaps showed: the store dropped a send before its result was kept, which closed a drawer held for it, and the drawer heard of a returned draft one render late. The result is now kept first, and the drawer reads the draft from its store.

@@ -99,6 +99,12 @@ export function releaseRequest(storeKey: string, problem?: string) {
   }
 }
 
+/** Keeps that this message arrived, where no kept request held it. */
+export function noteQueued(storeKey: string, text: string) {
+  pending.set(storeKey, { text: '', request: null, queued: text })
+  refreshHeldSnapshot()
+}
+
 /** Keeps only that a message arrived, until whichever form is on screen has said so. */
 export function confirmQueued(storeKey: string) {
   const current = pending.get(storeKey)
