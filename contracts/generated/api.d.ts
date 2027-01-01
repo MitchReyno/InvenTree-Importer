@@ -10367,6 +10367,8 @@ export interface components {
             /** @constant */
             parent_deleted?: true;
             /** Format: int64 */
+            moved_to_part?: string;
+            /** Format: int64 */
             stock_item?: string;
             /** @constant */
             may_prepare_again?: true;

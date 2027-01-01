@@ -24745,6 +24745,11 @@
             "const": true,
             "type": "boolean"
           },
+          "moved_to_part": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
           "stock_item": {
             "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
             "format": "int64",

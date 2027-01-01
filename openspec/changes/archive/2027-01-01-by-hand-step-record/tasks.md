@@ -8,6 +8,6 @@
 
 ## 2. Delivery
 
-- [ ] 2.1 Review the exact head until a round finds nothing blocking.
-- [ ] 2.2 Merge with CI green, and check that #1518 closes.
-- [ ] 2.3 Sync the delta spec and archive.
+- [x] 2.1 Review the exact head until a round finds nothing blocking.
+- [x] 2.2 Merge with CI green, and check that #1518 closes.
+- [x] 2.3 Sync the delta spec and archive.

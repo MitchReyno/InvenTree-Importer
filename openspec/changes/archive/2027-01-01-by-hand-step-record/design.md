@@ -32,7 +32,7 @@ InvenTree deletes a stock item and a manufacturer part with their Part, and a ro
 InvenTree also deletes a company's manufacturer parts with it, so that file's record is deleted when the company the plan added it for is. A plan that uses a manufacturer part InvenTree already had doesn't name its company, so that one isn't followed.
 Deleting a category or a location takes what is in it only when asked to, and a round can't tell which was chosen, so neither counts.
 
-This reads what was last found of the Part or the company, not of the record. One moved to another Part in InvenTree before its old Part was deleted is taken for deleted too. See [the open items](#risks-and-open-items).
+A record moved to another Part in InvenTree goes with the one it was last seen on, and one seen since is there. One moved and never read since is taken for deleted, as nothing shows otherwise.
 
 ### DR-5. Archiving changes nothing
 
@@ -65,6 +65,5 @@ The core flow is approving and adding a round. Its flow tests don't change, sinc
 
 ## Risks and open items
 
-- **A record moved before its Part was deleted reads as deleted.** Somebody has to move it in InvenTree, then delete the Part it was on, and a round has to look for that Part. The row then gives no advice where there was some. It errs towards not sending anyone to a record that is gone.
-  A later read of the record itself could correct it, but few rounds make one, so most cases would stay. The same rule on `main` marks a file a round did upload (`ownerOfTarget`), so one fix belongs to both. #1803 owns it.
+- **A record moved before its Part was deleted, and not read since, reads as deleted.** It errs towards not sending anyone to a record that is gone. Checking the record's own step again reads it.
 - **The company of a manufacturer part InvenTree already had isn't followed.** The plan doesn't name it. #1459 owns it, with the files a round did upload.

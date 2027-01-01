@@ -139,6 +139,13 @@ function inspectionTarget(effect: SupportedEffectResultDto) {
   return 'the Part'
 }
 
+/** What was found deleted after InvenTree confirmed an effect. */
+function deletedSince(effect: SupportedEffectResultDto) {
+  return effect.moved_to_part
+    ? `what it made was moved to Part ${effect.moved_to_part}, which`
+    : inspectionTarget(effect)
+}
+
 /** What an unsent effect needed that was deleted, or each record it could be, by its kind. */
 const DELETED_TARGETS: Partial<Record<SupportedEffectResultDto['kind'], string>> = {
   supplier: 'the Part, or the manufacturer part it names,',
@@ -418,7 +425,7 @@ export function EffectOutcome({
   if (planned) {
     status = 'Planned effect · not queued'
   } else if (effect.parent_deleted) {
-    status = `InvenTree confirmed this when it was sent, but ${inspectionTarget(effect)} has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.`
+    status = `InvenTree confirmed this when it was sent, but ${deletedSince(effect)} has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.`
   } else if (effect.certainty === 'confirmed') {
     status = confirmedStatus(effect, record)
   } else if (hasLine && (effect.rejected || stopsAgain(effect))) {
