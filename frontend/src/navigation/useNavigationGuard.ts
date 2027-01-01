@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
-import { hasSentMessages } from '#/processing/pending-messages'
+import { hasUnsavedStores } from '#/lifecycle/unsaved-work'
 import { appPage, settingsSection } from './app-route'
 import {
   settingsReturnAfter,
@@ -199,8 +199,8 @@ export function useNavigationGuard() {
     }
 
     function guardUnload(event: BeforeUnloadEvent) {
-      // A message whose answer hasn't been seen is kept in this tab alone.
-      if (isDirty() || hasSentMessages()) {
+      // What is kept outside the forms is in this tab alone, such as a message not yet answered.
+      if (isDirty() || hasUnsavedStores()) {
         event.preventDefault()
         event.returnValue = ''
       }

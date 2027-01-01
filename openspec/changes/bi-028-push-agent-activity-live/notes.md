@@ -509,3 +509,5 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A redo refused after its page had mounted again showed a fresh form in place of its words. The refused text now stays until it is dismissed or a new draft starts.
     - The key a missed message keeps was worked out at each send, so another form's success could change it. `keyFor` now chooses it once, before the request is kept.
     - The API message and the design said a missed message was never queued. Both now say only that there is no record of it.
+
+  - Round 7 (`27651b135`): one blocking and one minor, which is PR-B4b's. Closing the tab asked first for messages in `pending-messages.ts` but not for the chat boxes' in `pending-sends.ts`. It now asks `hasUnsavedStores`, the one check over every store of unsaved work, so drafts and unanswered field answers off screen are covered too (part of #1359).

@@ -102,11 +102,6 @@ export function confirmPending(storeKey: string) {
   }
 }
 
-/** Whether any message may be queued without its answer having been seen. */
-export function hasSentMessages() {
-  return heldSnapshot.some(({ sent }) => sent)
-}
-
 /** Whether any non-blank message draft is still unsent. */
 export function hasPendingMessages() {
   return heldSnapshot.length > 0

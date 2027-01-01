@@ -2,7 +2,7 @@ import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { clearPending, hasSentMessages } from '#/processing/pending-messages'
+import { clearPending, hasPendingMessages } from '#/processing/pending-messages'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { SharperButton, SharperOutcome, sharperPrefix, type SharperAsk } from './SharperPhoto'
@@ -34,7 +34,7 @@ test('a request survives leaving the batch, and its retry repeats it', async () 
   await user.click(screen.getByRole('button', { name: ASK }))
   await screen.findByText(/was not confirmed/)
   first.unmount()
-  expect(hasSentMessages()).toBe(true)
+  expect(hasPendingMessages()).toBe(true)
 
   render(photo(send))
   expect(screen.queryByRole('button', { name: ASK })).toBeNull()

@@ -6,7 +6,6 @@ import {
   confirmQueued,
   editPending,
   hasPendingMessages,
-  hasSentMessages,
   holdRequest,
   pendingMessage,
   releaseRequest,
@@ -67,7 +66,7 @@ describe('pending-messages', () => {
     expect(pendingMessage('one/a').text).toBe('')
     expect(pendingMessage('one/b').request).not.toBeNull()
     expect(pendingMessage('one/c').request).not.toBeNull()
-    expect(hasSentMessages()).toBe(true)
+    expect(hasPendingMessages()).toBe(true)
   })
 
   it('keeps that a message arrived, which is no longer unsaved work', () => {
@@ -75,7 +74,6 @@ describe('pending-messages', () => {
     confirmQueued('one/a')
     expect(pendingMessage('one/a')).toEqual({ text: '', request: null, queued: 'Try the label' })
     expect(hasPendingMessages()).toBe(false)
-    expect(hasSentMessages()).toBe(false)
   })
 
   it('tells its listeners of each change, and of nothing else', () => {
