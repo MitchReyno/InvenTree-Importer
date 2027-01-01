@@ -1171,6 +1171,10 @@ Delivered by #1144 (PR-A), #1155 (PR-H), #1158 (PR-M), #1175 (PR-C), #1291 (PR-B
 
 Claude Opus 5.6 on `10ab33bd7`: nothing blocking, two minor, both introduced here and fixed. "Estimated count only" said the quantity was unset, which is another mode than the `inherit` it reads. BI-034's proposal, design and `.openspec.yaml` still planned the dropped `/6` work. It also saw that two main requirements predate #1645 about a lot staying in its group; `revalidate-stale-lots-in-session` is active and already holds that text.
 
+### Round 2
+
+Claude Opus 5.6 on `0d17354e5`: nothing blocking, two nitpicks in BI-034's plan, both fixed. It still counted four parts after one was removed (introduced here), and its open items still listed #386, closed by #1451 (pre-existing).
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.
