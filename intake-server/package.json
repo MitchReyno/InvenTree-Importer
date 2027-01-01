@@ -46,7 +46,7 @@
     "ipaddr.js": "2.5.0",
     "jsonc-parser": "3.3.1",
     "openid-client": "6.9.1",
-    "pg": "8.16.3",
+    "pg": "8.23.1",
     "pino": "10.4.0",
     "sharp": "0.35.5",
     "tsx": "4.23.15",
@@ -55,7 +55,7 @@
   "devDependencies": {
     "@invimport/test-kit": "workspace:*",
     "@types/node": "24.19.2",
-    "@types/pg": "8.15.6",
+    "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
     "typescript": "6.0.3"
   }

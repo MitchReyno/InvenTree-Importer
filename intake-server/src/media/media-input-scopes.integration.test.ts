@@ -20,6 +20,7 @@ import {
   readMediaInputScopes,
 } from '#/media/inputs.service.ts'
 import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
+import { mediaRemovalImpact, operatorMediaSnapshot } from '#/media/read.service.ts'
 import {
   insertScopeCommand,
   mediaScopeFixture,
@@ -230,6 +231,16 @@ describe('media-input-scopes', () => {
       await expect(
         captureService(fixture.pool, fixture.binding).read(fixture.batch.id),
       ).rejects.toThrow('invalid_contract')
+      // The operator's page and removal preview name lots, so they need the contents.
+      const evidenceIds = [evidence.evidenceId]
+      for (const operatorRead of [
+        () => operatorMediaSnapshot(client, fixture.binding, fixture.batch.id),
+        () => mediaRemovalImpact(client, fixture.binding, fixture.batch.id, evidenceIds),
+      ]) {
+        await client.query('BEGIN')
+        await expect(operatorRead()).rejects.toThrow('invalid_contract')
+        await client.query('ROLLBACK')
+      }
     } finally {
       await rollback(client)
       client.release()
