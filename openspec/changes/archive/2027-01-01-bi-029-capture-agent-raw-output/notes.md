@@ -1150,10 +1150,13 @@ Run with Mitch's go-ahead through `pnpm dev` on `bench-agent-m1-local`, with the
   - A controlled Claude subscription turn on the VM failed with `rate_limit` and a message holding the capability and the token. The stored record keeps "quota canary-7f3a exceeded for token" with both values replaced by named placeholders. The diagnostics hold `rate_limit` and 429, and not the message.
   - That turn's stored record and diagnostics were then shown in the running app, in debug mode. Show details gives `rate_limit`, `error_during_execution` and HTTP 429, and not the message. Raw output shows the error frame with both placeholders.
   - The controlled run has a database of its own, so the browser was given its record in place of the real failed turn's. The app's own reads of a stored record were exercised by the four turns above.
+- **Departure, acceptance:** the task asked for that scenario end to end. It was verified in two halves joined by one record: the VM turn up to the stored row, then the app's display of it. The app's API never read that row from its own database.
 - **Departure:** the controlled provider had no rate-limited mode, so this run added one, and a case for it, in a temporary checkout. Neither was merged. The shipped `raw-output` smoke mode's two cases passed in the same run.
 - **Found:** the dialog counts image placeholders as replaced credentials (#1783).
 
 **Archive review round 1** (GPT-6.2 Sol, `90e71657e`): two blocking and one Low, all introduced here and fixed. The scenario had been checked on two different turns, so the rate-limited record was then shown in the app as above. The delivery checklist overstated the reviews of PR-A and PR-F. The list below left out open issues. The fixes change plan text only.
+
+**Archive review round 2** (GPT-6.2 Sol, `ad1628e36`): two blocking, both about checked lines claiming more than happened, and fixed as it suggested. The PR-A, PR-F and 7.7 lines now state the real outcome, and the split check is recorded as a departure. Wording only, so there is no third round.
 
 ## Open items at archive
 
