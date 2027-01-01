@@ -83,6 +83,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
   const [latest, setLatest] = useState<CaptureSnapshotDto | null>(null)
   const draft = useRef(0)
   const noted = useRef(false)
+  // TODO(#1769): a review made since the preview leaves the revision, so this can undo it unseen.
   const command = useRetainedCommand(({ input, batch: on }: Preview<I>, key: string) =>
     send(input, { expected_revision: on.revision, preview: false }, key),
   )
@@ -140,6 +141,8 @@ export function usePreviewedCommand<I, T extends FieldValues>({
       }
     } catch (error) {
       if (!left()) {
+        present(null)
+        noted.current = refused !== ''
         setProblem(`${refused}${unpreviewed(error)}`)
       }
     } finally {
@@ -169,7 +172,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
     command,
     show: (input: I) => previewOn(input, async () => newest(latest, batch)),
     fail: setProblem,
-    /** Whether something waits for the operator: an unconfirmed send, or a changed preview. */
+    /** Whether something waits for the operator: an unconfirmed send, or word that nothing was applied. */
     waits: () => command.hasPendingIntent() || noted.current,
     clear() {
       present(null)

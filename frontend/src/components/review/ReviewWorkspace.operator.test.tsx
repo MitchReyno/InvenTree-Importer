@@ -272,6 +272,7 @@ test('a conflicting bulk edit keeps the local input and does not reapply', async
   expect(
     await screen.findByText(/nothing was applied.*could not be previewed\. Try again/),
   ).toBeVisible()
+  expect(screen.queryByRole('button', { name: /^Apply to/ })).not.toBeInTheDocument()
   expect(screen.getByLabelText('Exact pieces for every selected lot')).toHaveValue('9')
   expect(operator.bulkEdit).toHaveBeenCalledTimes(2)
   expect(reload).not.toHaveBeenCalled()

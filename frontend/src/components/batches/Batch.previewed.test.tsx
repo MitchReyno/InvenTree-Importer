@@ -116,6 +116,22 @@ test('a move that wasn’t applied stays open to say so when the page reads the 
   expect(BigInt(page.saved().revision)).toBe(BigInt(before) + 1n)
 })
 
+test('a move that wasn’t applied stays open to say so when it can’t be previewed again', async () => {
+  const page = mountFollowed(`review/lots/${a}`)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Move to Part proposal…' }))
+  await user.click(screen.getByRole('button', { name: 'Preview impact' }))
+  const apply = await screen.findByRole('button', { name: 'Apply move lots to a part proposal' })
+  page.addLotUnread()
+  page.client.read.mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await user.click(apply)
+  await screen.findByText(NOT_APPLIED)
+  expect(apply).not.toBeInTheDocument()
+  await page.readAgain('capture')
+  await page.readAgain('operator-review')
+  expect(screen.getByText(NOT_APPLIED)).toBeVisible()
+})
+
 test('a move first previewed on a newer batch stays open to say what changed', async () => {
   const page = mountFollowed(`review/lots/${a}`)
   const user = userEvent.setup()
