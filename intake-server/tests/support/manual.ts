@@ -168,14 +168,28 @@ export async function manualFixture(
   }
 }
 
-/** Runs every release, and gives the error to throw: `error`, with any release that failed too. */
-async function releasedAfter(error: unknown, releases: readonly (() => Promise<void>)[]) {
+/** Runs every release in order, whichever of them fail, and returns the failures. */
+async function releaseAll(releases: readonly (() => Promise<unknown>)[]) {
   const failures: unknown[] = []
   for (const release of releases) {
-    await release().catch((failure: unknown) => {
+    try {
+      await release()
+    } catch (failure) {
       failures.push(failure)
-    })
+    }
   }
+  return failures
+}
+
+function throwReleaseFailures(failures: readonly unknown[]) {
+  if (failures.length > 0) {
+    throw new AggregateError(failures, 'manual_fixture_cleanup_failed')
+  }
+}
+
+/** Runs every release, and gives the error to throw: `error`, with any release that failed too. */
+async function releasedAfter(error: unknown, releases: readonly (() => Promise<unknown>)[]) {
+  const failures = await releaseAll(releases)
   return failures.length > 0
     ? new AggregateError([error, ...failures], 'manual_fixture_cleanup_failed')
     : error
@@ -496,12 +510,14 @@ async function buildManualFixture(
   }
 
   async function closeEveryUser() {
-    await stop()
-    await signIn?.issuer.close()
-    await fake.close()
-    for (const connection of connections) {
-      await connection.close()
-    }
+    throwReleaseFailures(
+      await releaseAll([
+        stop,
+        async () => signIn?.issuer.close(),
+        () => fake.close(),
+        ...connections.map((connection) => () => connection.close()),
+      ]),
+    )
   }
 
   return {
@@ -623,19 +639,17 @@ async function buildManualFixture(
       if (owned) {
         throw new Error('manual_fixture_released_by_owner')
       }
-      await closeUsers()
       // A sealed database is no longer this fixture's: the process that sealed it drops it.
-      if (!sealed) {
-        try {
-          for (const name of [...roles].reverse()) {
-            await dropRole(name)
-          }
-        } finally {
-          // A seal that failed has closed the pool the roles are dropped through.
-          await db.dispose()
-        }
-      }
-      await rm(root, { recursive: true, force: true })
+      const databaseReleases = sealed
+        ? []
+        : [...[...roles].reverse().map((name) => () => dropRole(name)), () => db.dispose()]
+      throwReleaseFailures(
+        await releaseAll([
+          closeUsers,
+          ...databaseReleases,
+          () => rm(root, { recursive: true, force: true }),
+        ]),
+      )
     },
   }
 }
