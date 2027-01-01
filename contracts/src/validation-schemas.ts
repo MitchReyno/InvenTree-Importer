@@ -271,7 +271,8 @@ function supported(
     return false
   }
   return (
-    !UNSUPPORTED_KEY.test(serialise(schema)) && !usesNodeKeyword(schema as SchemaNode, declared)
+    serialise(schema).search(UNSUPPORTED_KEY) === -1 &&
+    !usesNodeKeyword(schema as SchemaNode, declared)
   )
 }
 

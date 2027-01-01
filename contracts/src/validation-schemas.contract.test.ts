@@ -316,6 +316,20 @@ test('an inherited toJSON hook that changes a fragment is seen by every later co
   }
 })
 
+test('a schema an inherited toJSON hook writes as nothing fails the rewrite', () => {
+  // The caller then uses every original schema, so the reference is never read as absent.
+  const input = { Reference: { $ref: '#/$defs/a' } }
+  function toJSON(this: unknown) {
+    return this === input.Reference ? undefined : this
+  }
+  Object.defineProperty(Object.prototype, 'toJSON', { value: toJSON, configurable: true })
+  try {
+    assert.throws(() => sharedValidationSchemas(input), TypeError)
+  } finally {
+    delete (Object.prototype as { toJSON?: unknown }).toJSON
+  }
+})
+
 test('a symbol getter leaves its contract out, while symbol data is ignored', () => {
   const repeated = () => {
     const fragment = { type: 'string', description: 'y'.repeat(240) }
