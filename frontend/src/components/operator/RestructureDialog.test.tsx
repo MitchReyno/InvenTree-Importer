@@ -21,6 +21,8 @@ const batch = {
   parts: [],
   evidence_observations: [observation('o1', 'Reel'), observation('o2', 'Reel')],
   notes: [],
+  context: [],
+  stock: { lots: [] },
 } as unknown as CaptureSnapshotDto
 
 it('keeps each observation with the new lot shown after another is removed', async () => {

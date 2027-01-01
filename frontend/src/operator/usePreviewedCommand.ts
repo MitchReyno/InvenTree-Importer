@@ -60,14 +60,18 @@ function unpreviewed(error: unknown) {
     : failureMessage(failure)
 }
 
-/** The named lots and Parts that are not as they were, by label. A note leaves its lot's revision. */
+/** The named lots and Parts that are not as they were, by label. */
 function changedSince(opened: CaptureSnapshotDto, now: CaptureSnapshotDto, ids: string[]) {
   const find = ({ lots, parts }: CaptureSnapshotDto, id: string) =>
     lots.find((lot) => lot.id === id) ?? parts.find((part) => part.id === id)
 
+  // Everything of its own counts: a note or an observation can change and leave its lot's revision.
   const facts = (read: CaptureSnapshotDto, id: string) => [
     find(read, id),
     read.notes.filter((note) => note.subject_id === id),
+    read.context.filter((record) => record.subject_id === id),
+    read.stock.lots.filter((stock) => stock.lot_id === id),
+    read.evidence_observations.filter((observation) => observation.lot_id === id),
   ]
 
   return ids
