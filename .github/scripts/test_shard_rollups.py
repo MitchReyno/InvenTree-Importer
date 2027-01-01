@@ -42,9 +42,9 @@ class ShardRollupTests(unittest.TestCase):
             ("functional", "Functional"),
         ):
             with self.subTest(shard_job=shard_job):
-                self.assertIn(f"needs: {shard_job}\n", workflow)
+                self.assertIn(f"needs: [{shard_job}, {shard_job}-deep]\n", workflow)
                 self.assertIn(f"name: {rollup_name}\n", workflow)
-        self.assertEqual(workflow.count("fail-fast: false"), 2)
+        self.assertEqual(workflow.count("fail-fast: false"), 4)
         self.assertIn("python3 .github/scripts/shard_report.py", workflow)
         self.assertIn("actions/upload-artifact@v6", workflow)
         self.assertEqual(workflow.count("actions/download-artifact@v7"), 2)
@@ -110,6 +110,8 @@ class ShardRollupTests(unittest.TestCase):
                     f"          EXPECTED_SHARDS: {rows}\n"
                     f"          TIER_KINDS: {kinds}\n"
                     "          BASELINE: ${{ inputs.baseline }}\n"
+                    "          FILES_RUN_ELSEWHERE: "
+                    "${{ inputs.deep && 'intake-server/tests/deep-files.json' || '' }}\n"
                     "        run: python3 .github/scripts/shard_report.py",
                 )
                 # Nothing before the verdict can stop it from running.
@@ -254,6 +256,8 @@ class ShardRollupTests(unittest.TestCase):
                 # A skipped matrix job shows its name unexpanded, so the kind is literal.
                 "Integration (${{ matrix.tier.label }})",
                 "Functional (${{ matrix.tier.label }})",
+                "Integration deep (${{ matrix.file }})",
+                "Functional deep (${{ matrix.file }})",
                 "Integration",
                 "Functional",
             ],

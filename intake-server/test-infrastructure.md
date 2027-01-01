@@ -11,7 +11,7 @@ Run only affected files locally. Leave complete integration and functional tiers
 ## Named files
 
 **Named files run through the launcher.** `scripts/run-test-files.cjs` takes test files and runs each under the runner that owns it, serial files last and one at a time.
-`test:files`, `scripts/run-media-pg.cjs`, the deep workflow and the host-decoder contention check all call it, and `tooling/tests/direct-runner-calls.test.mjs` fails a new script or workflow that starts a runner on named files itself.
+`test:files`, `scripts/run-media-pg.cjs`, CI's Deep jobs and the host-decoder contention check all call it, and `tooling/tests/direct-runner-calls.test.mjs` fails a new script or workflow that starts a runner on named files itself.
 
 - Usage, from `intake-server`: `node scripts/run-test-files.cjs [--name-pattern=<regex>] [--concurrency=<n>] [--timeout=<ms>|none] [--no-sweep] [--checkout=<dir>] [--] <file>...`.
   Cases get the two-minute deadline unless `--timeout` names another, and files run two at a time unless `--concurrency` says otherwise.
@@ -113,7 +113,13 @@ Generated roles are left because dev setup creates roles with the same names, an
 
 ### Which decoder a test uses
 
-A test that needs decoded media only as setup, such as a Part attachment, the inbox thumbnail or a Processing input, uses the host test decoder.
+Integration tests start no child processes, so pick the lightest stand-in that matches the claim:
+
+- **SQL seeding**: `seedReadyVersion` for a ready version without a preview (such as an attachment), or direct `media_decode_result` and `media_preview` rows when the test reads a page (such as the inbox thumbnail).
+- **In-process stand-in dispatcher** (`installInProcessDispatcher()` from `tests/support/stand-in-dispatcher.ts`): when a test exercises `media-decode/1` or `media-renditions/1` logic (such as backfill, rendition routes or rollback) without testing container isolation. Rows decoded in process record `IN_PROCESS_DECODER_IMAGE` (`sha256:1a10…`) in `decoder_build`.
+- **Image-operations fake** (`fakeImageOperations()` from `tests/support/fake-image-operations.ts`): when a test exercises `SessionImageOperations` tool rules, budgets, citations or group coordination without pixel rendering.
+
+A functional test that needs decoded media only as setup, such as a Part attachment or a Processing input, uses the host test decoder.
 Call `installHostDecoder()` from `tests/support/host-decoder.ts` in a `before` hook, pass its `image` to `decodeQueuedMedia` or `decodeNext`, and call `restore()` in `after`.
 It starts a dispatcher for that test file, which runs the real decoder program and output parsers as a plain host child, and points `INTAKE_MEDIA_DISPATCH_SOCKET` at it.
 Such a test needs no decoder image, no decoder container and no host-wide dispatcher, so other test runs cannot hold it up.
@@ -123,5 +129,5 @@ The host child gets the container's Node flags, output bound and 25-second deadl
 
 The host decoder tests need a PID 1 that reaps orphaned processes, as a normal host or CI runner has; in a container, start it with `--init`.
 
-A test about the decoder itself, its container isolation or resource limits, admission, dispatching or the media pipeline uses the Docker decoder with `INTAKE_MEDIA_DECODER_IMAGE`, as `src/media/media.functional.test.ts`, `src/media/media-admission.functional.test.ts` and `src/media/decoder-runner.functional.test.ts` do.
+A test about the decoder itself, its container isolation or resource limits, admission or dispatching uses the Docker decoder with `INTAKE_MEDIA_DECODER_IMAGE`, as `src/media/media.functional.test.ts`, `src/media/media-admission.functional.test.ts`, `src/media/media-busy-decoder.functional.test.ts` and `src/media/decoder-runner.functional.test.ts` do.
 `tests/qualification/host-decoder-parity.ts` checks that both give the same readiness, page count, dimensions and rendition sizes for the test fixtures.

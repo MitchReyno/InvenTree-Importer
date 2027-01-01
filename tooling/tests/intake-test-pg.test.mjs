@@ -83,5 +83,5 @@ test('every workflow database is this container and no service container', () =>
     }
     callers.push(...calls.map(() => workflow.name))
   }
-  assert.deepEqual(callers, ['deep.yml', 'deep.yml', 'intake-tests.yml', 'test.yml'])
+  assert.deepEqual(callers, ['intake-tests.yml', 'intake-tests.yml', 'test.yml'])
 })
