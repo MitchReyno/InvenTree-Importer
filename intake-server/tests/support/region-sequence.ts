@@ -3,6 +3,7 @@
  * its photos, including between a choice and its save. The fake and PostgreSQL run the same steps.
  */
 import assert from 'node:assert/strict'
+import { isDeepStrictEqual } from 'node:util'
 import { fc } from '@invimport/test-kit/sequence'
 import {
   sameShownRegion,
@@ -86,33 +87,37 @@ const headOf = (region: StoredRegion) => region.sameItemAs ?? region.id
 const places = (regions: StoredRegion[]) =>
   Object.fromEntries(regions.map((item) => [item.id, [item.lot, headOf(item)]]))
 
+/** The region each of the five starts marked the same as, by position; its own when it is first. */
+export const STARTING_GROUPS = [0, 0, 0, 3, 3]
+
 /**
  * Puts every region in the first lot with the photo there: the first three as one item, and the last
  * two as another. Deleting the photo then hides one group's first region and the other's second.
  */
 async function reset(world: RegionWorld) {
   await world.setPhoto('restore')
+  const before = await world.stored()
+  const ids = before.map((item) => item.id)
+  const starts = before.map((_, n) => [world.lots[0], ids[STARTING_GROUPS[n]]])
+  // An edit costs far more than a read, so none is sent where the last run changed nothing.
+  if (isDeepStrictEqual(Object.values(places(before)), starts)) {
+    return
+  }
   const send = async (change: Record<string, unknown>) => {
     const now = await world.read()
     const outcome = await world.send(chosenOn(now.evidence_observations, change), now.revision)
     assert.equal(outcome, 'saved')
   }
-  const before = await world.stored()
-  const ids = before.map((item) => item.id)
-  // An edit costs far more than a read, so only marks and moves out of the first lot are undone.
   for (const { id: observation_id } of before.filter((item) => item.sameItemAs)) {
     await send({ kind: 'observation_same_item', observation_id, same_as: null })
   }
   for (const { id: observation_id } of before.filter((item) => item.lot !== world.lots[0])) {
     await send({ kind: 'observation_move', observation_id, lot_id: world.lots[0] })
   }
-  for (const [one, other] of [
-    [1, 0],
-    [2, 0],
-    [4, 3],
-  ]) {
-    const [observation_id, same_as] = [ids[one], ids[other]]
-    await send({ kind: 'observation_same_item', observation_id, same_as })
+  for (const [n, first] of STARTING_GROUPS.entries()) {
+    if (n !== first) {
+      await send({ kind: 'observation_same_item', observation_id: ids[n], same_as: ids[first] })
+    }
   }
 }
 

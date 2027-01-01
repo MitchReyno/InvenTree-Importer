@@ -11,23 +11,34 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { FIRST, SECOND, fakeLead } from '#test/support/fake-lead.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
 import { OTHER_PHOTO } from '#test/support/fake-photo-batch.ts'
-import { regionSteps, runRegionSequence, type RegionWorld } from '#test/support/region-sequence.ts'
+import {
+  regionSteps,
+  runRegionSequence,
+  STARTING_GROUPS,
+  type RegionWorld,
+} from '#test/support/region-sequence.ts'
 
 useSystemClock()
 
 /** Five regions of the fake batch, two of them on the photo that stays. */
 function world(): RegionWorld {
   const lead = fakeLead()
-  const ids = [1, 2, 3, 4, 5].map((n) =>
-    lead.observe(n, FIRST, n % 2 ? {} : { evidence_version_id: OTHER_PHOTO }),
-  )
-  // What the whole batch last showed, from a save's answer where there is one: reading it is slow.
-  let whole: CaptureEvidenceObservationDto[] | undefined
+  const ids: string[] = []
+  for (const [n, first] of STARTING_GROUPS.entries()) {
+    const photo = n % 2 ? { evidence_version_id: OTHER_PHOTO } : {}
+    const mark = n === first ? {} : { same_item_as: ids[first] }
+    ids.push(lead.observe(n + 1, FIRST, { ...photo, ...mark }))
+  }
+  // What the whole batch showed at each revision, with the photo there or not: reading it is slow,
+  // and a save answers with it.
+  const wholes = new Map<string, CaptureEvidenceObservationDto[]>()
+  const now = () => `${lead.revision()} ${lead.removed.photo}`
   return {
     lots: [FIRST, SECOND],
     read: async () => {
       const { observations } = await readEvidenceObservations(lead.client, BATCH)
-      whole ??= await lead.shown()
+      const whole = wholes.get(now()) ?? (await lead.shown())
+      wholes.set(now(), whole)
       assert.deepEqual(whole, observations, 'the batch shows its regions otherwise')
       return { revision: lead.revision(), evidence_observations: observations }
     },
@@ -43,7 +54,9 @@ function world(): RegionWorld {
         const answer = await lead.send(change as CaptureEditDto['change'], revision)
         const { evidence_observations } = answer as CaptureSnapshotDto
         // A photo changed meanwhile may or may not be in the answer.
-        whole = lead.removed.photo === photo ? evidence_observations : undefined
+        if (lead.removed.photo === photo) {
+          wholes.set(now(), evidence_observations)
+        }
         return 'saved'
       } catch (error) {
         return (error as { code?: string }).code ?? String(error)
@@ -51,7 +64,6 @@ function world(): RegionWorld {
     },
     setPhoto: async (state) => {
       lead.removed.photo = state === 'remove'
-      whole = undefined
     },
   }
 }
