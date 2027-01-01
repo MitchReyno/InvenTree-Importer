@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer'
 import fs from 'node:fs'
 import { isIPv4 } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -18,25 +19,37 @@ function followed(entry) {
   }
 }
 
-/**
- * The path a call reaches, missing parts included. It follows each part in turn, as the system does,
- * because `..` after a link is the folder above the link's target. `path` and the plain
- * `realpathSync` drop the two together.
- */
-function canonical(value) {
+/** A path's parts from the root, `..` included, or null for what is not a path. */
+function partsOf(value) {
   if (value instanceof URL) {
     value = fileURLToPath(value)
   }
   if (Buffer.isBuffer(value)) {
-    value = value.toString()
+    // Other bytes would be read as another name.
+    value = isUtf8(value) ? value.toString() : null
   }
   if (typeof value !== 'string' || !value) {
     return null
   }
-  const parts = (path.isAbsolute(value) ? value : process.cwd() + path.sep + value).split(path.sep)
+  return (path.isAbsolute(value) ? value : process.cwd() + path.sep + value).split(path.sep)
+}
+
+/**
+ * Where a path's parts lead, missing ones included. Each is followed in turn, as the system does,
+ * because `..` after a link is the folder above the link's target. `path` and the plain
+ * `realpathSync` drop the two together.
+ */
+function follow(parts) {
   let current = path.sep
   for (const part of parts) {
-    current = part === '..' ? path.dirname(current) : followed(path.join(current, part))
+    if (part !== '..') {
+      current = followed(path.join(current, part))
+    } else if (fs.existsSync(current)) {
+      current = path.dirname(current)
+    } else {
+      // Only a recursive `mkdir` can go up from a missing folder, and it makes that folder first.
+      return null
+    }
     if (current === null) {
       return null
     }
@@ -44,32 +57,48 @@ function canonical(value) {
   return current
 }
 
-function temporary(value) {
-  const file = canonical(value)
+function canonical(value) {
+  const parts = partsOf(value)
+  return parts && follow(parts)
+}
+
+/**
+ * The entry a path names in its folder, which may itself be a link. A path ending in `/`, `.` or
+ * `..` names the folder a link leads to instead.
+ */
+function entryOf(value) {
+  const parts = partsOf(value)
+  const folder = parts && follow(parts.slice(0, -1))
+  return folder && path.join(folder, parts.at(-1))
+}
+
+function inScratch(file) {
   return file !== null && file.startsWith(fs.realpathSync.native(tmpdir()) + path.sep)
 }
 
-function writeTargets(call, args, receiver) {
-  // These operations affect the directory entry, even for a dangling link.
-  if (/\.(unlink|rm|rmdir|lchown|lchmod|lutimes|symlink)(Sync)?$/.test(call)) {
-    const target = call.includes('symlink') ? args[1] : args[0]
-    if (typeof target === 'string' || Buffer.isBuffer(target)) {
-      const parts = String(target).split(path.sep)
-      // Ending in one of these, the path names the folder a link leads to, not the link.
-      if (['', '.', '..'].includes(parts.at(-1))) {
-        return [target]
-      }
-      return [[...parts.slice(0, -1), '.entry'].join(path.sep)]
-    }
-    return [target]
+function temporary(value) {
+  return inScratch(canonical(value))
+}
+
+/** What a call changes as an entry of its folder, even a link to nothing, or null for other calls. */
+function entryTargets(call, args) {
+  if (/\.rename(Sync)?$/.test(call)) {
+    return args.slice(0, 2)
   }
+  if (/\.symlink(Sync)?$/.test(call)) {
+    return [args[1]]
+  }
+  return /\.(unlink|rm|rmdir|lchown|lchmod|lutimes)(Sync)?$/.test(call) ? [args[0]] : null
+}
+
+function writeTargets(call, args, receiver) {
   if (call.startsWith('FileHandle.')) {
     return [receiver]
   }
-  if (/\.(?:copyFile|cp|symlink|backup)(?:Sync)?$/.test(call)) {
+  if (/\.(?:copyFile|cp|backup)(?:Sync)?$/.test(call)) {
     return [args[1]]
   }
-  if (/\.(?:rename|link)(?:Sync)?$/.test(call)) {
+  if (/\.link(?:Sync)?$/.test(call)) {
     return args.slice(0, 2)
   }
   return [args[0]]
@@ -246,6 +275,10 @@ export function intakePolicy(file) {
       }
       if (capability === 'network') {
         return network(call, args, receiver)
+      }
+      const entries = entryTargets(call, args)
+      if (entries) {
+        return entries.every((entry) => inScratch(entryOf(entry)))
       }
       return writeTargets(call, args, receiver).every(owned)
     },

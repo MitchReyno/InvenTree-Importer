@@ -190,6 +190,32 @@ test('unit cannot listen on a socket up through a link out of the scratch folder
   refuses(run(t, unit, body), 'network')
 })
 
+test('unit cannot make a folder outside on the way to one in the scratch folder', (t) => {
+  const make = (way) => `fs.mkdirSync(os.tmpdir()+'${way}/x',{recursive:true})`
+  refuses(run(t, unit, make('/../absent/../scratch')), 'fs-write')
+  passes(run(t, unit, make('/../scratch')))
+})
+
+test('unit may rename or remove a scratch link wherever it leads, whatever its folder holds, by path, URL or Buffer', (t) => {
+  const body = `
+    const { pathToFileURL } = await import('node:url')
+    fs.symlinkSync(process.cwd(),os.tmpdir()+'/.entry')
+    for (const as of [String, pathToFileURL, Buffer.from]) {
+      fs.symlinkSync(process.cwd(),scratch)
+      fs.renameSync(as(scratch),as(scratch+'2'))
+      fs.unlinkSync(as(scratch+'2'))
+    }`
+  passes(run(t, unit, body))
+  refuses(run(t, unit, 'fs.unlinkSync(new URL(import.meta.url))'), 'fs-write')
+  refuses(run(t, unit, 'fs.renameSync(new URL(import.meta.url),scratch)'), 'fs-write')
+  refuses(run(t, unit, "fs.renameSync(os.tmpdir()+'/marker','outside')"), 'fs-write')
+})
+
+test('unit cannot write to a path whose bytes are not text', (t) => {
+  const write = "fs.writeFileSync(Buffer.concat([Buffer.from(scratch),Buffer.from([255])]),'x')"
+  refuses(run(t, unit, write), 'fs-write')
+})
+
 test('unit may go up through a folder, or a link that stays in the scratch folder', (t) => {
   passes(
     run(
