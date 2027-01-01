@@ -1,6 +1,6 @@
 import { QueuedRequest } from '#/components/processing/UnconfirmedRequest'
 import { attemptSend, keyFor, type SendResult } from '#/processing/agent-requests'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
 import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
@@ -202,6 +202,14 @@ export function SessionChatPanel({
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
   const [message, setMessage] = useState('')
+  const mounted = useRef(true)
+  // Whether this box is still on screen when an answer comes, which React doesn't say.
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   // Kept outside this box, which another view's can replace before the answer comes.
   const recoveredAt = recoveredKey(storeKey, jobId)
   const recovered = usePendingQueued(recoveredAt)
@@ -278,7 +286,12 @@ export function SessionChatPanel({
       setRefused({ jobId: item.jobId, text: item.text, problem })
     }
     if (result.outcome === 'saved' && !retried) {
-      setMessage(CHAT_CONFIRMATION)
+      if (mounted.current) {
+        setMessage(CHAT_CONFIRMATION)
+      } else {
+        // This box has gone, as when the full page opens; the lot's next one says it.
+        noteQueued(recoveredAt, item.text)
+      }
     }
   }
 

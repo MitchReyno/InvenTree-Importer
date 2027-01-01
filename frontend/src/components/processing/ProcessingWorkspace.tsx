@@ -347,7 +347,11 @@ export function ProcessingWorkspace({
   const revisionlessReady = !displayOnly && fresh.settledAfterHint
   const revisionlessReason = revisionlessReady ? undefined : (fresh.reason ?? 'Updating…')
   // A message carries no revision either, on the session page and in the drawer alike.
-  const archived = batch.archived || snapshot?.archived === true
+  // Once current, this read says alone if the batch is archived; Capture's can lag behind it.
+  const archived =
+    revisionlessReady && snapshot
+      ? snapshot.archived
+      : batch.archived || snapshot?.archived === true
   const messageUnavailable = archived ? 'Resume the batch to send messages.' : revisionlessReason
   const pause =
     agents?.pause && snapshot

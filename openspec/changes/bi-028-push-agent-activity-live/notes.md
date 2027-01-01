@@ -587,3 +587,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Declined: after "Write to that session", Retry may queue the message though the history still doesn't show that session. The design asks for a receipt-only Retry where the view can't authorise a new send. Here it can, since the operator chose that session in this box, and Retry repeats the same message to it under the same key. A test pins this.
     - Fixed: closing a replaced session's drawer dropped a draft typed before any session was known, which that drawer doesn't show.
     - Fixed: `table-ownership.json` still held the old fingerprint of the membership query. The intake-server policy tests catch it, and hadn't been run.
+
+  - Round 7 (`f1f195480`): one blocking and one minor, both fixed. The reviewer didn't raise the declined finding again.
+    - A first send confirmed after its box had gone, as when the full page opens while the history can't be read, was never said to be queued. The lot's next box now says so, as it does for a retried one.
+    - Chat stayed closed after another tab resumed the batch until Capture's read caught up. Once current, the Processing read alone decides it.

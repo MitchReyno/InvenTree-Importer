@@ -410,11 +410,22 @@ test('a drawer refusal that lands after the drawer was closed is said on the pag
   expect(await screen.findByRole('alert')).toHaveTextContent(REFUSED_FRESH)
 })
 
-test('the drawer says an archived batch takes no message', async () => {
-  mount(clients(failedJob()), 'research', H.job, undefined, { ...batch, archived: true })
+test.each([
+  ['closes chat once Processing says the batch is archived', false, true],
+  ['opens chat once Processing says it was resumed', true, false],
+])('the drawer %s, though Capture’s read lags', async (_what, capture, processing) => {
+  const api = clients(failedJob())
+  // An archived batch takes no message, so none of its jobs is eligible.
+  const read = snapshotWith({ ...failedJob(), chat_eligible: !processing })
+  api.processing.read.mockResolvedValue({ ...read, archived: processing })
+  mount(api, 'research', H.job, undefined, { ...batch, archived: capture })
   const drawer = await screen.findByRole('dialog')
-  expect(await within(drawer).findByText('Resume the batch to send messages.')).toBeVisible()
-  expect(within(drawer).getByRole('button', { name: 'Send' })).toBeDisabled()
+  const box = await within(drawer).findByRole('textbox', { name: /^Message/ })
+  fireEvent.change(box, { target: { value: 'Again' } })
+  const send = within(drawer).getByRole('button', { name: 'Send' })
+  await waitFor(() => expect(send.hasAttribute('disabled')).toBe(processing))
+  const reason = within(drawer).queryByText('Resume the batch to send messages.')
+  expect(reason !== null).toBe(processing)
 })
 
 test('the drawer closes Send while the Processing read has failed', async () => {

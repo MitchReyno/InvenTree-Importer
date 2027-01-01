@@ -343,3 +343,14 @@ test('Retry may queue a message for a session the operator turned the box to', a
   expect(composer.chat.mock.calls[1]).toEqual(composer.chat.mock.calls[0])
   expect(composer.chat.mock.calls[1][2]).toMatchObject({ attempt_id: H.attempt2 })
 })
+
+test('a message confirmed after its box has gone is told by the lot’s next box', async () => {
+  const composer = show()
+  const reply = deferred<{ item_id: string; seq: string }>()
+  composer.chat.mockReturnValueOnce(reply.promise)
+  await userEvent.type(box(), 'Look again{Enter}')
+  cleanup()
+  show()
+  await act(async () => reply.resolve({ item_id: H.inboxItem, seq: '9' }))
+  expect(screen.getByText('“Look again” was queued.')).toBeVisible()
+})
