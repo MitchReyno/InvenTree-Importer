@@ -42,7 +42,11 @@ const lost = () => new TypeError('Failed to fetch')
 
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
 
-const button = (name: RegExp) => screen.queryByRole<HTMLButtonElement>('button', { name })
+/** Found by its words: a role query works out every name on the page, which takes most of a run. */
+const button = (name: RegExp) =>
+  [...document.querySelectorAll('button')].find((item) =>
+    name.test(item.getAttribute('aria-label') ?? item.textContent),
+  ) ?? null
 
 const usable = (control: HTMLElement | null) =>
   control !== null &&
