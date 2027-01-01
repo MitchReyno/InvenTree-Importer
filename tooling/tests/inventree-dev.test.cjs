@@ -379,6 +379,7 @@ test('the reset command only prints its plan without --write, and refuses flags 
     assert.match(plan.stdout, expected)
     assert.match(plan.stdout, /Nothing was changed\. To do this, add --write\.\n$/)
   }
+  assert.match(run('--write', '--help').stdout, /^pnpm dev:inventree <command>/)
   for (const [flags, code] of [
     [['--yes'], 'yes_was_removed_use_write'],
     [['--write', '--database'], 'invalid_reset_arguments'],

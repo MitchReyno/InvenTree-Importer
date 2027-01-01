@@ -45,6 +45,7 @@ async function removeWitnesses(root) {
     })
     if (names.length === 0) return
     if ((await realpath(directory)) !== directory || !names.every((name) => WITNESS.test(name))) {
+      process.stderr.write(`Only the app's own files belong in ${directory}\n`)
       throw new Error('unexpected_gate_contents')
     }
     for (const name of names) {
@@ -71,7 +72,10 @@ async function clean({ target, appState, write, run, log, clearWitnesses }) {
     return wiped
   }
   if (write) {
-    await clearWitnesses()
+    await clearWitnesses().catch((error) => {
+      log(RESET_FAILED)
+      throw error
+    })
   } else {
     log('\n')
   }

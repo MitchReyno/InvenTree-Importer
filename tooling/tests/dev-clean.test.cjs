@@ -59,6 +59,16 @@ test('a failed reset says the batches are gone and how to finish', async () => {
   assert.match(h.output(), /batches are gone.*\nRun pnpm dev:inventree up, then pnpm dev:clean/)
 })
 
+test('witnesses that cannot be removed stop it before the reset, and it says how to finish', async () => {
+  const h = harness()
+  const clearWitnesses = async () => {
+    throw new Error('development_app_running')
+  }
+  await assert.rejects(clean({ ...h.options, clearWitnesses }), /development_app_running/)
+  assert.deepEqual(h.steps, [[WIPE, '--write']])
+  assert.match(h.output(), /batches are gone/)
+})
+
 test('nothing runs for another server or an explicit app state', async () => {
   const h = harness()
   for (const kind of ['fake', 'read-only']) {

@@ -160,7 +160,7 @@ Nothing was changed. To do this, add --write.
 
 async function main() {
   const [command, ...flags] = process.argv.slice(2)
-  if (!command || command === '--help' || command === 'help') {
+  if (!command || command === 'help' || [command, ...flags].includes('--help')) {
     process.stdout.write(USAGE)
     return
   }
