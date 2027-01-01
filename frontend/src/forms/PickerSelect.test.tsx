@@ -68,6 +68,19 @@ test('the option the arrow keys reached stays highlighted when the list is built
   expect(onChange.mock.calls).toEqual([['z']])
 })
 
+test('arrow keys that choose among an input method’s suggestions leave the highlight alone', async () => {
+  const { user, answer } = show('abc')
+  await user.type(picker('Shelf'), 's')
+  fireEvent.compositionStart(picker('Shelf'))
+  fireEvent.keyDown(picker('Shelf'), { key: 'ArrowDown', isComposing: true })
+  expect(highlighted()).toBe('a')
+  answer('xabc')
+  expect(highlighted()).toBe('x')
+  fireEvent.compositionEnd(picker('Shelf'))
+  await user.keyboard('{ArrowDown}')
+  expect(highlighted()).toBe('a')
+})
+
 test('a first option the keys came back to stays highlighted below a new one', async () => {
   const { user, answer } = show('abc')
   await user.type(picker('Shelf'), 's{ArrowDown}{ArrowUp}')

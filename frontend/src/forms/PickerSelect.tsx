@@ -81,6 +81,10 @@ export class PickerSelect<O> extends Select<O, false, GroupBase<O>> {
   }
 
   focusOption(direction?: Parameters<Base<O>['focusOption']>[0]) {
+    // The keys are then choosing among an input method's suggestions.
+    if (this.isComposing) {
+      return
+    }
     super.focusOption(direction)
     this.placeOnHighlight()
   }
