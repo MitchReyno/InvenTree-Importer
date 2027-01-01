@@ -7,6 +7,8 @@ import { OptionRow } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { useReplan, type Replaced } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
+import type { ReviewReadFailure } from '#/context'
+import { ReviewUnread } from './ReviewUnread'
 
 type Part = CaptureSnapshotDto['parts'][number]
 type Observation = CaptureSnapshotDto['observations'][number]
@@ -20,6 +22,7 @@ interface Props {
   edit: CaptureEdit
   /** Why the latest edit was not saved, said here as the page's own message is behind. */
   problem: string
+  reviewUnread?: ReviewReadFailure | null
   onClose: () => void
   onDirtyChange?: (dirty: boolean) => void
   /** Opens the shared Part editor in Review, where existing Parts are read. */
@@ -59,6 +62,7 @@ export function CompareMatches({
   disabled,
   edit,
   problem,
+  reviewUnread = null,
   onClose,
   onDirtyChange,
   onEditPart,
@@ -125,6 +129,7 @@ export function CompareMatches({
       title={`Compare matches · ${part.label}`}
       onClose={onClose}
       closeDisabled={pending !== null || saving}
+      notice={reviewUnread && <ReviewUnread failure={reviewUnread} />}
     >
       <Paragraph>≠ marks a candidate another Part proposal in this batch already uses.</Paragraph>
       <DebugDetails label="Match candidates">
@@ -243,7 +248,6 @@ export function CompareMatches({
             </div>
           )}
           <span>
-            {/* TODO(#1766): a failed review read disables this without saying so here. */}
             <Button disabled={disabled || saving} onClick={() => void confirm(pending)}>
               Use #{pending.pk} for {affectedLotIds.length} lot
               {affectedLotIds.length === 1 ? '' : 's'}

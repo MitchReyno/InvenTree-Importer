@@ -231,8 +231,16 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   const others: Record<string, () => void> = {
     'another lot': () => void page.addLotUnread(),
-    theirs: () => void page.change((batch) => editor.theirs(batch, (count += 1)), editor.lot),
-    beside: () => void page.change((batch) => editor.beside(batch, (count += 1)), editor.lot),
+    theirs: () =>
+      void page.change(
+        (batch) => editor.theirs(batch, (count += 1)),
+        ...(editor.lot ? [editor.lot] : []),
+      ),
+    beside: () =>
+      void page.change(
+        (batch) => editor.beside(batch, (count += 1)),
+        ...(editor.lot ? [editor.lot] : []),
+      ),
   }
 
   /** Someone else's change landing between two of the save's own calls. */

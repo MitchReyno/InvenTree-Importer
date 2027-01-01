@@ -34,12 +34,14 @@ function show(selected: string[], props: Partial<Props> = {}) {
         lotIds={active}
         activeLotIds={active}
         disabled={false}
+        typedDisabled={false}
         maxReviewLots={2}
         selected={selection}
         setSelection={(ids) => {
           setSelection(ids)
           change(ids)
         }}
+        selectable={() => true}
         inspect={vi.fn()}
         reviewLots={reviewLots}
         {...props}
