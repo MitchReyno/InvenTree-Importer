@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { captureClient, manualClient } from '@invimport/contracts/client'
 import { Batch } from './components/batches/Batch'
@@ -904,5 +904,35 @@ test('an answer sent again on a newer batch, then left unconfirmed, is retried a
   await waitFor(() => expect(answers).toHaveLength(1))
   expect(lost.sends).toHaveLength(1)
   expect(answers[0]).toEqual(lost.sends[0])
+  expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
+})
+
+test('a choice left unconfirmed is retried once a live update has brought a newer batch', async () => {
+  const user = userEvent.setup()
+  const { server, answers, refused, lost } = askedQuantityServer()
+
+  location.hash = `${batchId}/changes`
+  render(<App />)
+  await user.click(
+    within(await screen.findByRole('region', { name: 'Packet A' })).getByRole('link', {
+      name: 'Answer',
+    }),
+  )
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity\. Holds approval/ }))
+  lost.next = true
+  await user.click(screen.getByRole('button', { name: '45' }))
+  expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
+
+  server.batch = editedRead(server.batch, (read) => ({
+    ...read,
+    lots: [{ ...read.lots[0], label: 'Packet A, renamed' }],
+  }))
+  act(() => void window.dispatchEvent(new Event('focus')))
+  expect((await screen.findAllByText(/Packet A, renamed/)).length).toBeGreaterThan(0)
+
+  await user.click(await screen.findByRole('button', { name: '45' }))
+  await waitFor(() => expect(answers).toHaveLength(1))
+  // Sent first as it was, in case that one was saved after all.
+  expect(refused).toEqual(lost.sends)
   expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
 })
