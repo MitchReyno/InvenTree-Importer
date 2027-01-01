@@ -4,7 +4,7 @@
 
 ### Requirement: A finished lot starts again for a notice once its output is out of force
 
-A lot that a failed session had finished SHALL stay Done and keep its output. As with any job, Processing SHALL show it as superseded instead while its photos can't be used, for example while one is being decoded. Once the newest output that session published for it is no longer in force, and it has an unread notice that would wake a session, whether it came before, during or after the failure, the system SHALL queue the lot's stage again when Match lets it start. Its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling, SHALL NOT queue it.
+A lot that a failed session had finished SHALL stay Done and keep its output. Once the newest output that session published for it is no longer in force, and it has an unread notice that would wake a session, whenever that came, the system SHALL queue the lot's stage again when Match lets it start. Its next session SHALL be given every unread notice. A notice that would wake no session yet, such as a value notice still settling, SHALL NOT queue it.
 
 #### Scenario: A notice after the group failed
 
@@ -42,9 +42,9 @@ An output SHALL count as in force until it is marked stale, a note it rests on i
 - **THEN** no session starts for the notice alone, and the lot stays Done with its output shown and Start fresh available
 - **AND** its next session, from Start fresh, Match or a later notice that stales the output, is given the notice.
 
-### Requirement: A finished lot stays Done while its input can't be sealed
+### Requirement: A notice leaves a finished lot Done while its input can't be sealed
 
-The system SHALL take a finished lot from its last session's attempt only in the transaction that sealed its input and found that one session can take it. While the input can't be sealed, the lot SHALL stay Done with its out-of-date output, or superseded while its photos can't be used, and the notice SHALL wait. The system SHALL look again within 30 seconds of a change to the batch or the agent settings, and otherwise at least every 15 minutes, and SHALL NOT seal the input in between.
+For a notice, the system SHALL take a finished lot from its last session's attempt only in the transaction that sealed its input and found that one session can take it. While the input can't be sealed, the notice SHALL wait and leave the lot Done with its out-of-date output. The system SHALL look again within 30 seconds of a change to the batch or the agent settings, and otherwise at least every 15 minutes, and SHALL NOT seal the input in between.
 
 #### Scenario: The lot can't be sealed yet
 
@@ -52,6 +52,13 @@ The system SHALL take a finished lot from its last session's attempt only in the
 - **WHEN** the operator corrects a count that its output relied on
 - **THEN** the lot stays Done with its out-of-date output, and Start fresh is refused because of the attachment
 - **AND** once the operator clears the attachment, the lot is queued again, or shows as Failed if its photos and notes no longer fit a session.
+
+#### Scenario: A photo is still being decoded
+
+- **GIVEN** a lot left Done by a session that finished it and then failed, with a photo still being decoded
+- **WHEN** the operator corrects a count that its output relied on
+- **THEN** the lot's job stays Done, and Processing shows it as superseded, as it does any job whose photos can't be used, with its out-of-date output
+- **AND** once the photo is decoded, the lot is queued again.
 
 ### Requirement: Restarting a finished lot for notices is limited
 
@@ -73,13 +80,24 @@ When the failed session had finished the lot, and the lot's group before that fa
 
 ### Requirement: A finished lot too large for a session is marked Failed
 
-When a notice would queue a finished lot whose input can be sealed but is over what one session can take, the system SHALL mark the lot Failed without queueing it, and the lot SHALL keep its last attempt. Under a Match outcome it got while its input couldn't be sealed, the lot SHALL instead stay Done, and SHALL be queued once its input fits, whatever failed before.
+When a notice would queue a finished lot whose input can be sealed but is over what one session can take, the system SHALL mark the lot Failed without queueing it, and the lot SHALL keep its last attempt. Under a new Match outcome that Match didn't queue it for, because its photos couldn't be used then, the lot SHALL instead stay Done, and SHALL be queued once its input fits, whatever failed before.
 
 #### Scenario: The lot no longer fits a session
 
 - **GIVEN** a lot left Done by a session that finished it and then failed, whose notes have since grown past the size limit of one session's input
 - **WHEN** the operator corrects a count that its output relied on
 - **THEN** no session starts and the lot shows as Failed, with Start fresh once its input fits again.
+
+### Requirement: The rules on notices leave other ways to queue a finished lot alone
+
+The rules on notices to a finished lot SHALL NOT limit Match, Start or Start fresh, which queue it by rules of their own.
+
+#### Scenario: A new identity while the lot can't be sealed
+
+- **GIVEN** a finished lot with a notice waiting, whose Part has a selected attachment
+- **WHEN** the operator says that the lot is something else
+- **THEN** Match queues its stage for the new identity at once, and it waits without an attempt, with its out-of-date output still listed
+- **AND** once the operator clears the attachment, a session starts and is given the notice.
 
 ### Requirement: Start fresh measures a lot as its next claim would
 

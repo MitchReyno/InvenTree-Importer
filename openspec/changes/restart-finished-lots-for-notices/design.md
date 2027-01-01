@@ -43,7 +43,7 @@ At the limit the job goes from `ready` to `failed` and keeps its attempt. Proces
 
 The pass asks what Start fresh asks of a lot with no session (`preclaimRestartRefusal`). While Match holds the lot, or its identity isn't current, the lot stays as it is, as a held lot of a live group isn't woken. A later pass starts it, as DA-5 says.
 
-### DA-5. A lot gives up its attempt only once its input is sealed and fits
+### DA-5. For a notice, a lot gives up its attempt only once its input is sealed and fits
 
 The pass seals the lot's input as the claim would, with the same media, identity, mode and step instructions (`fitsSession`, which shares `sealable` and DA-6's rule with the claim), in the transaction that would queue the lot. There are three answers:
 
@@ -51,9 +51,9 @@ The pass seals the lot's input as the claim would, with the same media, identity
 - **It is over a limit:** the job goes from `ready` to `failed` on its existing attempt, as at the limit in DA-2, so it is never queued and the operator still sees it.
 - **It can't be sealed now:** nothing changes. The lot stays Done on its attempt. This is so while Match holds it, its Part has a selected attachment, a photo is still being decoded, it has no photo or note left, or no provider has been set up.
 
-So a lot whose Part has a selected attachment keeps showing its out-of-date output until the operator clears the attachment. The output reads as stale, and Start fresh is refused with the attachment as its reason.
+So a lot whose Part has a selected attachment stays Done with its out-of-date output until the operator clears the attachment or Match queues it. The output reads as stale, and Start fresh is refused with the attachment as its reason.
 
-**A new Match outcome.** Match queues a lot itself when its outcome changes, whatever failed before, but not while the lot's media can't be used (`lotsMedia`). For a lot with an unread notice the pass then does it instead, once the input fits, and DA-2's limit doesn't apply. Without one the lot stays Done, with its output shown as stale, until Start or Start fresh ([#1652](https://github.com/MitchReyno/InvenTree-Importer/issues/1652)). Nothing has failed under the new outcome, so such a lot isn't marked Failed for its size. It stays Done and waits like one that can't be sealed, and starts by itself once it fits.
+**A new Match outcome.** Match queues a lot itself when its outcome changes, whatever failed before, but not while the lot's media can't be used (`lotsMedia`). A selected attachment doesn't stop Match: the lot is queued, gives up its attempt and waits for the claim, as any lot Match queues does, with its output still listed. When a photo does stop Match, for a lot with an unread notice the pass queues it instead, once the input fits, and DA-2's limit doesn't apply. Without one the lot stays Done, with its output shown as stale, until Start or Start fresh ([#1652](https://github.com/MitchReyno/InvenTree-Importer/issues/1652)). Nothing has failed under the new outcome, so such a lot isn't marked Failed for its size. It stays Done and waits like one that can't be sealed, and starts by itself once it fits.
 
 **A lot its session kept.** A live session keeps its lot through a new identity (`reconcileOutcomeStages`) and is told of it in a `match` item. The pass leaves that lot alone, because it takes only lots a *failed* session had *finished*. If the session fails before it publishes under the new identity, the lot counts as unfinished, and gets the one retry any unfinished lot gets, unless its group before that failed without finishing it, with no Start fresh since. The next session's input has the new identity. It is given the item only if no session has acknowledged it.
 
@@ -101,7 +101,7 @@ None needed. The first pass starts lots that are already waiting this way.
 
 - A notice that leaves the output in force waits until the stage next starts, and nothing shows it ([#1638](https://github.com/MitchReyno/InvenTree-Importer/issues/1638)).
 - A lot over the media limit is Failed, but reads as superseded until its media fits ([#1639](https://github.com/MitchReyno/InvenTree-Importer/issues/1639)).
-- A finished lot whose Part has a selected attachment keeps its out-of-date output, and its notice waits, until the attachment is cleared. This is chosen (DA-5).
+- A finished lot whose Part has a selected attachment keeps its out-of-date output, and its notice waits, until the attachment is cleared, whether the lot stays Done or Match has queued it. This is chosen (DA-5).
 - A lot already Failed when a new outcome came while its media couldn't be used still gets no new session from Match, and nor does a Done lot without a notice. Start fresh and Start queue them ([#1652](https://github.com/MitchReyno/InvenTree-Importer/issues/1652)).
 - A lot that fits when it is queued and grows too large before its claim fails with no reason shown, as any queued lot does ([#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644)). Start queues it again. So does an unfinished lot that is requeued after a failure.
 - A session that acted on a notice and failed before acknowledging it leaves the notice unread, so the lot is started once more. That repeats work and loses none.

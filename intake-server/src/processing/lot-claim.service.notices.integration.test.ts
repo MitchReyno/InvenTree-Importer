@@ -719,6 +719,25 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     assert.deepEqual(await lot.unread(), notices)
   })
 
+  test('is queued by Match for a new identity while its Part has a selected attachment, and starts once that ends', async (t) => {
+    const lot = await finishedThenFailed(t, { ofPart: true })
+    await lot.changes.attach()
+    await lot.count(12)
+    await lot.pass()
+    const notices = await lot.unread()
+    assert.deepInclude(await lot.now(), { state: 'ready', attempt: lot.failedAttempt })
+
+    await lot.identify('KP-3216')
+    await lot.pass()
+    assert.deepInclude(await lot.now(), { state: 'unclaimed', attempt: null })
+    assert.deepEqual((await lot.followsRule())?.outputs, [[lot.output, 'stale']])
+
+    await lot.changes.detach()
+    await lot.pass()
+    assert.strictEqual((await lot.now()).state, 'queued')
+    assert.includeMembers((await lot.deliver()).keys, notices)
+  })
+
   // A lot reads as superseded for as long as its media can't be used.
   for (const [block, unblock, why, reads] of [
     ['attach', 'detach', 'its Part has a selected attachment', 'ready'],

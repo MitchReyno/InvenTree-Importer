@@ -204,3 +204,12 @@
 **Round 20 (Codex), on `9156147d1`:** one blocking point in the text and one low, both Introduced and fixed. The guide and a comment said an unfinished lot stays Failed when its previous group failed, but only a failure before finishing it counts, so a lot started again for a notice gets its one retry. A fake named a query by its old name. Searched the package, the main specs and this change for every other statement of the limit: the rest agree with the code.
 
 **Round 21 (Codex), on `5b8c6a70d`:** one blocking point in the text and one low, both Introduced and fixed. The guide no longer said that Start fresh resets the limit. The design said the sequence changes photos and notes between a session's calls, but it did so only within passes. It now does both, and 8 random cases pass.
+
+**Round 22 (Codex), on `aa67b6c69`:** one blocking point in the spec, Introduced and fixed: it said a finished lot keeps its attempt while its input can't be sealed, but Match queues it for a new identity even while its Part has a selected attachment.
+
+**Rule for the text:** rounds 18 and 20 to 22 each found a sentence wider than the code. The pass decides only what a notice does, and Match, Start and Start fresh queue a lot by their own rules. Each requirement, decision and risk was checked against that:
+
+- Only what a notice does: the first five requirements, DA-1, DA-2, DA-4 and DA-5. A short requirement now says that they limit nothing else, and the sealing requirement and DA-5 name the notice.
+- Also what others do: Start fresh (DA-3, DA-6), the kept lot (Match) and the state table, which lists each of them.
+
+A PostgreSQL case covers the combination the round named.
