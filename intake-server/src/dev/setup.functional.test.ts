@@ -23,7 +23,7 @@ import {
   FIFTH_EFFECTS_BUILD,
   OWNED_FIFTH_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
-import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './fake-tokens.ts'
 
 useSystemClock()
 
