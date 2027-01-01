@@ -13,6 +13,7 @@ function target(overrides: Partial<Target>): Target {
     freshness: 'fresh',
     observed_at: fresh,
     navigation_url: 'https://inventory.example.test/',
+    kind: 'configured',
     ...overrides,
   } as Target
 }

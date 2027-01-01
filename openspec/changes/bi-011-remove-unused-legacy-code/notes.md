@@ -1063,7 +1063,7 @@ BI-032, BI-040 and BI-077 are archived, so nothing else holds the requirements t
     - Header and inbox: `batch_steps` with its `match_work`, and `possible_duplicates`.
     - Runs: `approved_at`, `capability`, and an operation's `part_label` and `location_label`.
     - Processing and files: a job's `can_cancel`, and deleted evidence's `removed_versions`.
-  - **Optional still, as absence says something.** A Processing job's `continuation` (the job has no session), the attention read's `match_work`, the connection's write fields (no deployment applies) and every flag sent only when true.
+  - **Optional still, as absence says something.** A Processing job's `continuation` (the job has no session), the attention read's `match_work`, the connection's write fields (the app isn't set up yet) and every flag sent only when true.
   - **Optional still, as the plan decides.** `supported_effects`, `part_outputs`, `part_attachments` and a preview's `attachments`, `evidence` and `media_inputs_sha256`. No read level withheld them.
   - **Optional still, as no server sends them yet.** The fields BI-028 added ahead of use, such as a batch's `paused` and a decision's `settings_revision`. Their comments said an older server left them out, and now say they aren't sent yet.
 
@@ -1098,6 +1098,12 @@ BI-032, BI-040 and BI-077 are archived, so nothing else holds the requirements t
 - **Siblings.** Searched all code and guides for any other request header or comment that serves an older client, browser, tab or build. What is left is the write level, the history header and the raw-output limit, which bounds stored rows.
 
 - **`failed_at` and `kind`.** Followed each to its one producer and each of its branches, including a target that isn't configured or hasn't been probed.
+
+- **Round 2** (`ca1e7c828`): nothing blocking. Nine fixtures that a cast or an untyped mock hid now carry the required fields. A comment gave the wrong reason for the connection's write fields being absent: a running app always sends them, as `none` when nothing can be written. They are absent only from the answer of an app that isn't set up (`header/routes.ts`), so they stay optional.
+
+### Before round 3
+
+- Read every place that builds a connection answer, and checked each corrected fixture against the contract. Only a comment, notes and fixtures change.
 
 ## Open items
 

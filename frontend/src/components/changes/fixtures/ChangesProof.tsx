@@ -509,6 +509,7 @@ const header = {
     ...identity,
     observed_at: new Date().toISOString(),
     work: [],
+    batch_steps: [],
     active_sessions: [],
     paused_batches: [],
     paused_truncated: false,
