@@ -147,3 +147,4 @@ Nothing blocking, two not. Both are fixtures, and are #1873.
 - The "Target semantic read allowlist" names the two new reads. `bi-005-purchase-order-support` restates that requirement, so its delta names them too and its own sync won't drop them.
 - `load-inventory-details-on-demand` only adds another requirement to `capture-reference-selection`, so the order of the two syncs doesn't matter.
 - The archive's review found its `decision` still In progress, which makes `pnpm openspec:backlog` refuse every change. It is Done, with its delivery.
+- The spec said a company without the role is never offered. One the batch read while it had the role still is, as design D2 allows, so the requirement and its scenarios now say so.

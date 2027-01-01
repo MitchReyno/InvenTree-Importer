@@ -160,7 +160,7 @@ A category that InvenTree marks as holding only subcategories SHALL be listed bu
 
 ### Requirement: Company and template pickers search InvenTree
 
-Every control that chooses an existing manufacturer, supplier or parameter template for one Part SHALL list the batch's own that fit, and its drafts where the control takes them, and SHALL search the configured InvenTree by name or exact ID, within the bounds of the category pickers. It SHALL offer only companies with the role asked for, and only templates that are enabled and apply to Parts. The batch's own SHALL stay on offer when InvenTree can't be searched.
+Every control that chooses an existing manufacturer, supplier or parameter template for one Part SHALL list the batch's own that fit, and its drafts where the control takes them, and SHALL search the configured InvenTree by name or exact ID, within the bounds of the category pickers. It SHALL offer from InvenTree only companies with the role asked for, and only templates that are enabled and apply to Parts. The batch's own fit by what they were when last read into it, and SHALL stay on offer when InvenTree can't be searched.
 
 #### Scenario: First manufacturer in a new batch
 
@@ -170,13 +170,13 @@ Every control that chooses an existing manufacturer, supplier or parameter templ
 
 #### Scenario: Company without the role
 
-- **GIVEN** InvenTree has "Acme" as a supplier and not as a manufacturer
+- **GIVEN** InvenTree has "Acme" as a supplier and not as a manufacturer, and the batch hasn't read it as one
 - **WHEN** the operator searches for "acme", or its ID, in a manufacturer picker
 - **THEN** it isn't offered
 
 #### Scenario: Template that Parts can't use
 
-- **GIVEN** InvenTree has a disabled template "Tolerance", and a template "Lead time" for companies only
+- **GIVEN** InvenTree has a disabled template "Tolerance", and a template "Lead time" for companies only, and the batch has read neither as one Parts can use
 - **WHEN** the operator searches for either in a template picker
 - **THEN** neither is offered
 
@@ -204,7 +204,7 @@ Choosing an InvenTree company or template the batch doesn't hold SHALL read it i
 
 #### Scenario: Role removed since the list was loaded
 
-- **GIVEN** a company listed as a manufacturer, which InvenTree has since stopped marking as one
+- **GIVEN** a company listed from InvenTree as a manufacturer, which InvenTree has since stopped marking as one
 - **WHEN** the operator picks it
 - **THEN** the earlier choice is kept, and the picker says the company isn't a manufacturer now
 
