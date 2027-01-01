@@ -102,10 +102,16 @@ A question SHALL stop taking answers once the round that claimed its lot is over
 
 ### Requirement: A question is searched again once
 
-When Match searches a lot again because its question no longer holds, and InvenTree can't be read, the lot SHALL show that InvenTree is unavailable. Match SHALL NOT search it again by itself while nothing about the lot has changed. Check again SHALL search it.
+When Match searches a lot again because its question no longer holds, and InvenTree can't be read, the lot SHALL show that InvenTree is unavailable. Match SHALL NOT search it again by itself while nothing about the lot has changed. Check again SHALL search it. On a lot with an amendment's question and a current base identity, Check again SHALL be refused only while an answer to that question is taken.
 
 #### Scenario: InvenTree is away when a round ends
 
 - **GIVEN** a lot asked about as already added by a round that ended without adding it, while InvenTree can't be read
 - **WHEN** Match has searched it once
 - **THEN** it isn't searched again until the operator uses Check again.
+
+#### Scenario: A draft named back while InvenTree is away
+
+- **GIVEN** an operator's lot with an open question an amendment opened, whose draft was renamed and then given its first name again while InvenTree couldn't be read
+- **WHEN** InvenTree is back and the operator uses Check again
+- **THEN** the lot is searched, and its question takes an answer.

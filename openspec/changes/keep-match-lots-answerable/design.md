@@ -35,6 +35,8 @@ A question also stops taking answers when Capture binds its lot elsewhere, until
 
 Settlement never keeps a question whose amendment is stale (`asking` in `outcome.ts`), even when the search would ask the same. Answers refuse it and the sweep finds it, so keeping it would search the lot for ever. With that, every search the sweep requests for a stale amendment ends with the question replaced or closed, and its sessions told.
 
+Check again is refused for an amendment's question only while that question takes an answer, and it asks `answerRefusal`, as the answer command does. So for every such question either an answer is taken or Check again is, unless Examine's identity is stale and the lot waits for the next one. A list of its own missed a reason each time one was added.
+
 **Rejected:** storing the binding for every question. Each edit of a draft's identifiers would replace a question whose candidates are the same. **Rejected:** copying the settlement to the new question, since a second record of the same fact can miss a later path that asks again.
 
 ### DA-5. An operator's identifiers outlive an empty draft
@@ -59,7 +61,7 @@ No stored field is added or changes meaning.
 
 - Unit: the rule, and which drops are told.
 - PostgreSQL: each issue's reproduction, and both loops with InvenTree away.
-- Sequence: a seeded harness, `intake/answerable-questions`, runs random orders of amendments that agree or conflict, going stale before, during and after searches, with answers, Check again, Decide again, notes and Examine's next identity. An answer is accepted exactly when nothing behind the question is stale, and once drained no lot waits with nothing to move it on.
+- Sequence: a seeded harness, `intake/answerable-questions`, runs random orders of amendments that agree or conflict, going stale before, during and after searches, with answers, Check again, Decide again, notes and Examine's next identity. An answer is accepted exactly when nothing behind the question is stale, and once drained no lot waits with nothing to move it on. A second, `intake/operator-lot-questions`, does the same on an operator's lot, whose draft is also renamed: whenever Check again is refused, an answer is taken.
 
 Core flows touched: None. No flow in the register covers a stale amendment, and the paths it shares with matching keep their steps.
 

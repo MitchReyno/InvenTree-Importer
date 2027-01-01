@@ -41,7 +41,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: a failing PostgreSQL case for each issue and for the sweep's loop, before the fix.
 
-- Verification: `amendment-currentness.service.test.ts`, `stale-amendments.service.test.ts`, `match.service.released.integration.test.ts` and `identity-work.service.stale-outputs.integration.test.ts` with its `intake/answerable-questions` sequence.
+- Verification: `amendment-currentness.service.test.ts`, `stale-amendments.service.test.ts`, `match.service.released.integration.test.ts` and `identity-work.service.stale-outputs.integration.test.ts` with its `intake/answerable-questions` sequence, and `identity-work.service.integration.test.ts` with `intake/operator-lot-questions`.
 
 - Risks and decisions: see the design's risks.
 

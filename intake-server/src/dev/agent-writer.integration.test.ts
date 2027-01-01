@@ -39,7 +39,14 @@ describe('agent-writer', () => {
         await writeFile(join(root, AGENT_WRITER_FILE), JSON.stringify({ url: address }), {
           mode: 0o600,
         })
+        // A privilege an earlier build granted goes when the grants are applied again.
+        await db.pool.query(`GRANT UPDATE(binding) ON processing_match_question TO ${role}`)
         await ensureAgentWriter(db.pool, root, db.url)
+        const old = await db.pool.query(
+          "SELECT has_column_privilege($1, 'processing_match_question', 'binding', 'UPDATE') AS permitted",
+          [role],
+        )
+        assert.strictEqual(old.rows[0].permitted, false)
         const after = await db.pool.query(
           "SELECT has_column_privilege($1, 'agent_session', 'progress', 'UPDATE') AS permitted",
           [role],

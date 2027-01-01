@@ -35,7 +35,7 @@ import { catalogue } from '#test/support/field-figures.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
 import { running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { citations, result, revisions, tools } from '#test/support/stage-outputs.ts'
-import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { edit, matchCommand, snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -1816,10 +1816,10 @@ describe('identity work beside stale outputs', () => {
                 (await lot.row()).state !== 'question'
               const { status, value } = await answerNewPart(lot)
               assert.strictEqual(status, waits ? 409 : 200, JSON.stringify(value))
+              return status
             }
-            const post = (path: string, body: object) =>
-              lot.fixture.http(`/batches/${lot.batchId}/match/${path}`, body)
-            const checked = () => post('checks', { lot_ids: [lot.lotId] })
+            const checked = () =>
+              matchCommand(lot.fixture, lot.batchId, 'checks', { lot_ids: [lot.lotId] })
             const conflict = async () => {
               await amend({}, { mpn: 'BC547B' })
             }
@@ -1870,9 +1870,13 @@ describe('identity work beside stale outputs', () => {
                 if (stale) {
                   assert.strictEqual(status, 202, JSON.stringify(value))
                 }
+                if ((value as { code?: string }).code === 'match_waiting') {
+                  assert.strictEqual(await answered(), 200, 'neither checked again nor answered')
+                }
               },
               answer: answered,
-              decide: () => post(`lots/${lot.lotId}/question`, {}),
+              decide: () =>
+                matchCommand(lot.fixture, lot.batchId, `lots/${lot.lotId}/question`, {}),
             }
             let moved = false
             const drained = async () => {

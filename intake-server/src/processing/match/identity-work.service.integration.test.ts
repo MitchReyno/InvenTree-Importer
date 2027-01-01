@@ -4,7 +4,8 @@ import { applyIdentifyResults, formedBatch, settleMatch } from '#test/support/lo
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { citations, researchOutput, result, tools } from '#test/support/stage-outputs.ts'
 import { running, inputOf } from '#test/support/stage-sessions.ts'
-import type { TestHooks } from '@invimport/test-kit'
+import { cleanupScope, type TestHooks } from '@invimport/test-kit'
+import { check, fc } from '@invimport/test-kit/sequence'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { matchGate } from './gate.service.ts'
@@ -19,7 +20,13 @@ import {
   stageJobs,
   answer,
 } from '#test/support/match-lots.ts'
-import { edit, matchOf, openQuestion, snapshotOf } from '#test/support/batch-routes.ts'
+import {
+  edit,
+  matchCommand,
+  matchOf,
+  openQuestion,
+  snapshotOf,
+} from '#test/support/batch-routes.ts'
 import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
@@ -222,17 +229,135 @@ describe('identity-work.service', () => {
       const { parts } = await snapshotOf(lot.fixture, lot.batchId)
       const { choice } = parts.find(({ id }) => id === lot.part.id)!
       assert.ok(choice.mode === 'create')
-      await edit(lot.fixture, lot.batchId, {
-        kind: 'part',
-        id: lot.part.id,
-        choice: { ...choice, spec: { ...choice.spec, name: 'Renamed resistor' } },
-      })
-      await settleMatch(lot.fixture)
-      assert.strictEqual((await lot.now()).state, 'unavailable')
+      const renameOffline = async (name: string) => {
+        await edit(lot.fixture, lot.batchId, {
+          kind: 'part',
+          id: lot.part.id,
+          choice: { ...choice, spec: { ...choice.spec, name } },
+        })
+        await settleMatch(lot.fixture)
+        assert.strictEqual((await lot.now()).state, 'unavailable')
+      }
+      await renameOffline('Renamed resistor')
+      // Named as before, the lot holds all its question was asked with, and still can't take an answer.
+      await renameOffline(choice.spec.name)
+      await lot.checkAgain()
+      assert.strictEqual((await lot.open())?.id, asked.id)
+      assert.strictEqual((await lot.now()).state, 'question')
+      await renameOffline('Renamed resistor')
       await lot.checkAgain()
       assert.notStrictEqual((await lot.open())?.id, asked.id)
       assert.notStrictEqual((await lot.now()).state, 'unavailable')
     })
+
+    // Random orders of what makes an amendment's question on an operator lot take no answer: a
+    // stale amendment, a draft renamed, InvenTree away. Whenever Check again is refused an answer
+    // is taken, and no order leaves the lot searched without end or waiting on nothing.
+    test(
+      'in any order of events, an operator lot’s conflict takes an answer or Check again',
+      { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000 : 300_000 },
+      async (t) => {
+        const events = [
+          'rename',
+          'stale',
+          'away',
+          'sweep',
+          'answer',
+          'decideAgain',
+          'check',
+        ] as const
+        await check(
+          'intake/operator-lot-questions',
+          'one lot',
+          [
+            // Each lot with an order chance seldom gives it, followed by any.
+            fc.constantFrom(
+              {
+                named: true,
+                first: ['rename', 'away', 'rename', 'away', 'check'] as const,
+              },
+              { named: false, first: ['answer', 'decideAgain', 'stale', 'sweep'] as const },
+            ),
+            fc.array(fc.constantFrom(...events), { minLength: 3, maxLength: 8 }),
+          ],
+          ({ named, first }, rest) =>
+            cleanupScope(async (step) => {
+              const lot = named
+                ? await withResearch(step, 'HOUSE-10K', 'clear')
+                : await withResearch(step, null, 'question', 'new_part')
+              const amendment = await lot.conflict('BC547B')
+              const post = (path: string, body: object) =>
+                matchCommand(lot.fixture, lot.batchId, path, body)
+              const answered = async () => {
+                const question = await lot.open()
+                return question
+                  ? post(`questions/${question.id}/answers`, answer(question, 'new_part'))
+                  : undefined
+              }
+              const steps = {
+                rename: async () => {
+                  const { lots, parts } = await snapshotOf(lot.fixture, lot.batchId)
+                  const bound = lots.find(({ id }) => id === lot.a.id)!.part_subject_id
+                  const { id, choice } = parts.find((part) => part.id === bound)!
+                  assert.ok(choice.mode === 'create')
+                  const { name } = choice.spec
+                  const suffix = ' (renamed)'
+                  const next = name.endsWith(suffix) ? name.slice(0, -suffix.length) : name + suffix
+                  const spec = { ...choice.spec, name: next }
+                  await edit(lot.fixture, lot.batchId, {
+                    kind: 'part',
+                    id,
+                    choice: { ...choice, spec },
+                  })
+                },
+                stale: async () => {
+                  await lot.fixture.db.pool.query(
+                    `INSERT INTO processing_proposal_stale(proposal_id,reason)
+                     VALUES ($1,'answer_received') ON CONFLICT DO NOTHING`,
+                    [amendment],
+                  )
+                },
+                away: async () => {
+                  await settleMatch(lot.fixture)
+                },
+                sweep: lot.sweep,
+                answer: answered,
+                // Refused while the lot has a question open.
+                decideAgain: () => post(`lots/${lot.a.id}/question`, {}),
+                check: async () => {
+                  const { value } = await post('checks', { lot_ids: [lot.a.id] })
+                  if ((value as { code?: string }).code === 'match_waiting') {
+                    assert.strictEqual(
+                      (await answered())?.status,
+                      200,
+                      'neither checked again nor answered',
+                    )
+                  }
+                },
+              }
+              const drained = async () => {
+                for (let pass = 0; pass < 3; pass += 1) {
+                  await lot.sweep()
+                }
+                assert.deepEqual(await lot.sweep(), [], 'a settled lot was searched again')
+              }
+              for (const name of [...first, ...rest]) {
+                await steps[name]()
+              }
+              await drained()
+              if ((await lot.now()).state === 'unavailable') {
+                await steps.check()
+                await drained()
+              }
+              assert.notStrictEqual((await lot.now()).state, 'unavailable')
+              const last = await answered()
+              assert.strictEqual(last?.status ?? 200, 200, JSON.stringify(last?.value))
+              await drained()
+              assert.isUndefined(await lot.open())
+            }, t),
+        )
+      },
+    )
 
     test('a match note Research adds while filling an operator lot’s Part leaves the decision in force', async (t) => {
       const lot = await withResearch(t, MPN, 'question', 'fill_gaps_1')

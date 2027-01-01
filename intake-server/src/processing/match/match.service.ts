@@ -28,6 +28,7 @@ import {
   followCorrections,
   recordIdentityCorrections,
 } from './correction.service.ts'
+import { answerRefusal } from './answers.service.ts'
 import { contributionReleased } from './local-reads.service.ts'
 import { keysOfIdentity, searchKeysOf } from './identity.service.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
@@ -36,7 +37,7 @@ import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memor
 import { driftedLots } from './match.repository.ts'
 import { streamHeads } from '#/db/stream.repository.ts'
 import { matchQuestion } from './questions.ts'
-import { openMatchQuestion, questionPinned, standingOf } from './settle.service.ts'
+import { openMatchQuestion, standingOf } from './settle.service.ts'
 import {
   currentBinding,
   decodeIdentity,
@@ -153,31 +154,28 @@ async function identityNow(
 }
 
 /**
- * Whether the lot's open question is an amendment's, opened with no search, that still holds: every
- * amendment behind it current, and the lot's identity and Capture binding as when it was asked.
+ * Whether the lot's open question is an amendment's that takes an answer now. Asking what an answer
+ * asks leaves no lot where neither an answer nor Check again is taken.
  */
-async function openConflict(client: PoolClient, row: MatchRow) {
+async function amendmentQuestionWaits(
+  client: PoolClient,
+  config: ProcessingConfig,
+  batchId: string,
+  row: MatchRow,
+) {
   if (!row.questionId) {
     return false
   }
-  const rows = await selectOpenQuestionRequest(client, row.questionId)
-  const found = rows.rows[0]
-  if (!found?.request_bytes) {
+  const asked = (await selectOpenQuestionRequest(client, row.questionId)).rows[0]?.request_bytes
+  if (!asked || decodeRequest(asked).reason !== 'amendment_question') {
     return false
   }
-  if (decodeRequest(found.request_bytes).reason !== 'amendment_question') {
+  const [question] = await selectBatchQuestion(client, row.questionId, batchId)
+  if (!question) {
     return false
   }
-  // A stale amendment dropped since leaves another identity, whose search asks anew.
-  if (!(await questionPinned(client, row, BigInt(found.generation), row.searchGeneration))) {
-    return false
-  }
-  const binding = await currentBinding(client, row.lotId)
-  if (found.binding && !sameBinding(found.binding, binding)) {
-    return false
-  }
-  const { questionId } = row
-  return !(await staleBehind(client, { identity: decodeIdentity(row), questionId })).length
+  const revision = question.generation.toString()
+  return !(await answerRefusal(client, config, row, question, revision, false))
 }
 
 /**
@@ -209,7 +207,7 @@ export async function checkMatches(
           fail('match_not_searchable', 409)
         }
         // An amendment's question waits for its answer: Check again searches nothing.
-        if (row && (await openConflict(client, row))) {
+        if (row && (await amendmentQuestionWaits(client, config, batchId, row))) {
           if (several) {
             continue
           }
