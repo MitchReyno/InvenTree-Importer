@@ -6,6 +6,7 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import { clearPending } from '#/processing/pending-messages'
 import { clearPendingSends, pendingSendKey } from '#/processing/pending-sends'
 import { composerGate } from '#/test/composer'
+import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { attemptHeader, H, history } from '#/test/session-history'
 import { SessionComposer } from './SessionComposer'
@@ -157,7 +158,7 @@ test('a message lost on the way to a replaced session is recovered from the lot�
   await userEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
   // The same request, to its own session, asking only whether it arrived.
   expect(composer.chat.mock.calls[1]).toEqual([...first.slice(0, 4), { receipt_only: 'true' }])
-  expect(await screen.findByText('Queued.')).toBeVisible()
+  expect(await screen.findByText('“Look again” was queued.')).toBeVisible()
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })
 
@@ -177,4 +178,53 @@ test('a message the replaced session never got comes back still addressed to it'
   await userEvent.click(screen.getByRole('button', { name: 'Use it for this session' }))
   await userEvent.click(sendButton())
   expect(composer.chat.mock.calls[2][2]).toMatchObject({ attempt_id: H.attempt2 })
+})
+
+test('a draft answers the session on screen, though the lot has moved on from it', async () => {
+  // Processing lands first; the history still shows the earlier session.
+  const shown = history([], { attempts: [attemptHeader()] })
+  const composer = show({ ...next, history: shown })
+  await userEvent.type(box(), 'Look again{Enter}')
+  expect(composer.chat).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Use it for this session' }))
+  await userEvent.click(sendButton())
+  expect(composer.chat.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt2 })
+})
+
+test('a refused message stays apart from a draft for the newer session', async () => {
+  const composer = show()
+  const reply = deferred<never>()
+  composer.chat.mockReturnValueOnce(reply.promise)
+  await userEvent.type(box(), 'For the first{Enter}')
+  composer.show(next)
+  await userEvent.type(box(), 'For the second')
+  await act(async () => reply.reject(new IntakeRequestError(409, 'session_not_reading')))
+
+  expect(box()).toHaveValue('For the second')
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    '“For the first” to another session of this lot wasn’t queued. It wasn’t sent: that session isn’t reading these messages now.',
+  )
+  await userEvent.click(sendButton())
+  expect(composer.chat.mock.calls[1][2]).toMatchObject({
+    text: 'For the second',
+    attempt_id: H.attempt2,
+  })
+  await userEvent.click(screen.getByRole('button', { name: 'Put it in the message box' }))
+  expect(box()).toHaveValue('For the first')
+  expect(screen.queryByRole('alert')).toBeNull()
+  await userEvent.click(sendButton())
+  expect(composer.chat.mock.calls[2][2]).toMatchObject({
+    text: 'For the first',
+    attempt_id: H.attempt2,
+  })
+})
+
+test('a message recovered where nothing more can be sent is still said to be queued', async () => {
+  const composer = show()
+  composer.chat.mockRejectedValueOnce(new TypeError('connection reset'))
+  await userEvent.type(box(), 'Look again{Enter}')
+  await screen.findByText(/was not confirmed/)
+  composer.show({ job: jobIn(H.attempt, { session_state: 'cancelled', chat_eligible: false }) })
+  await userEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
+  expect(await screen.findByText('“Look again” was queued.')).toBeVisible()
 })

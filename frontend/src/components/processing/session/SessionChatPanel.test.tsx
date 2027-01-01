@@ -68,7 +68,7 @@ test('an unconfirmed send keeps its message and key until retried or discarded',
   fireEvent.change(screen.getByLabelText('Message this session'), { target: { value: 'Another' } })
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
-  await screen.findByText(/Queued/)
+  await screen.findByText(/was queued/)
   expect(send).toHaveBeenCalledTimes(2)
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
   expect(send.mock.calls[1][0]).toBe('Is the date code readable?')
@@ -144,7 +144,7 @@ test('an unconfirmed send survives leaving and returning to the session', async 
     />,
   )
   fireEvent.click(await screen.findByRole('button', { name: 'Retry this message' }))
-  await screen.findByText(/Queued/)
+  await screen.findByText(/was queued/)
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
 })
 
@@ -188,7 +188,7 @@ test('leaving during an unresolved send cannot start a second send of it', async
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   reject(new Error('lost'))
   fireEvent.click(await screen.findByRole('button', { name: 'Retry this message' }))
-  await screen.findByText(/Queued/)
+  await screen.findByText(/was queued/)
   expect(send).toHaveBeenCalledTimes(2)
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
 })
@@ -301,7 +301,7 @@ test('a retry while a new message can’t go asks only for the receipt of the or
 
   view.rerender(panel('Updating…'))
   fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
-  await screen.findByText(/Queued/)
+  await screen.findByText(/was queued/)
   const [text, key, job] = send.mock.calls[0]
   expect(send.mock.calls).toEqual([
     [text, key, job, false, 'attempt'],

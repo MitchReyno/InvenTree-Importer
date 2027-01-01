@@ -95,6 +95,16 @@ test('and it lists messages never confirmed as sent', () => {
   ])
 })
 
+test('a refused message waiting apart from a draft is listed as unsent', () => {
+  const session = { storeKey: 'scope|batch|attempt', batchId: 'batch', attemptId: 'attempt' }
+  const send = { text: 'For the first session', key: 'k', jobId: 'job', after: 0 }
+  startPendingSend(session, { ...send, status: 'refused', problem: 'It wasn’t sent.' })
+  show(restored())
+  const drafts = within(screen.getByRole('region', { name: 'Unsent drafts' }))
+  expect(drafts.getByText('For the first session')).toBeVisible()
+  expect(screen.queryByRole('region', { name: 'Unconfirmed messages' })).toBeNull()
+})
+
 test('the restored data loads only once it has been read', async () => {
   const name = 'Discard unsaved input and load the restored data'
   show(restored(), 'reading')

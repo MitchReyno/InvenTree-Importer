@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
-import type { ProcessingJobDto } from '@invimport/contracts'
+import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { clearPending } from '#/processing/pending-messages'
@@ -67,6 +67,9 @@ const step = fc.oneof(
   { weight: 5, arbitrary: fc.constant({ kind: 'read' as const }) },
   { weight: 2, arbitrary: fc.constant({ kind: 'unpin' as const }) },
   { weight: 3, arbitrary: fc.constant({ kind: 'readdress' as const }) },
+  // The history's own read, which can lag behind Processing's.
+  { weight: 2, arbitrary: fc.constant({ kind: 'history' as const }) },
+  { weight: 2, arbitrary: fc.constant({ kind: 'put-back' as const }) },
   { weight: 2, arbitrary: fc.constant({ kind: 'leave' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'discard' as const }) },
 )
@@ -86,8 +89,17 @@ test('a chat message goes only to the session it was written for, and is never l
       let addressed: string | null = null
       /** Sent text whose outcome the page hasn't told. */
       let waiting: string | null = null
+      /** Refused messages kept apart from a draft for another session. */
+      let returned: string[] = []
+      /** The session the history on screen shows. */
+      let visible: string | null = null
       /** The draft as the operator left it. */
       let draft = ''
+
+      /** Text as the page shows it, where a line break is a space. */
+      const oneLine = (text: string) => text.replace(/\s+/g, ' ')
+
+      const words = () => oneLine(document.body.textContent ?? '')
 
       const shown = () => (pinned ? `attempt-${seen.attempt}` : null)
 
@@ -130,7 +142,14 @@ test('a chat message goes only to the session it was written for, and is never l
             attemptId={attemptId}
             label="Message"
             chat={chat}
-            history={undefined}
+            history={
+              visible === null
+                ? undefined
+                : ({
+                    session: { job_id: 'job', current_attempt_id: visible, attempts: [] },
+                    entries: [],
+                  } as unknown as SessionHistoryDto)
+            }
             refresh={() => {}}
           />
         )
@@ -141,8 +160,8 @@ test('a chat message goes only to the session it was written for, and is never l
       const box = () => screen.getByLabelText<HTMLTextAreaElement>('Message')
 
       const press = (name: string) => {
-        const button = screen.queryByRole<HTMLButtonElement>('button', { name })
-        const live = button !== null && !button.disabled
+        const button = screen.queryAllByRole<HTMLButtonElement>('button', { name }).at(0)
+        const live = button !== undefined && !button.disabled
         if (live) {
           fireEvent.click(button)
         }
@@ -153,7 +172,7 @@ test('a chat message goes only to the session it was written for, and is never l
         for (const { kind, ...rest } of steps) {
           if (kind === 'type') {
             if (draft === '') {
-              addressed = shown()
+              addressed = visible ?? shown()
             }
             draft = draft ? `${draft} more` : `Message ${(written += 1)}.`
             fireEvent.change(box(), { target: { value: draft } })
@@ -185,10 +204,14 @@ test('a chat message goes only to the session it was written for, and is never l
               waiting = null
               if (refusal) {
                 expect(server.committed.has(wire.key)).toBe(false)
-                // Back in the box ahead of what was typed since, for the session it was sent to.
-                draft = draft ? `${wire.text}\n\n${draft}` : wire.text
-                addressed = wire.attempt
-                expect(screen.getByRole('alert')).toHaveTextContent('is back in the message box')
+                if (draft && addressed !== wire.attempt) {
+                  returned.push(wire.text)
+                } else {
+                  // Ahead of what was typed since, for the session it was sent to.
+                  draft = draft ? `${wire.text}\n\n${draft}` : wire.text
+                  addressed = wire.attempt
+                  expect(document.body).toHaveTextContent('is back in the message box')
+                }
               }
             }
           } else if (kind === 'end') {
@@ -204,14 +227,30 @@ test('a chat message goes only to the session it was written for, and is never l
             pinned = false
           } else if (kind === 'readdress' && press('Use it for this session')) {
             addressed = shown()
+          } else if (kind === 'history') {
+            visible = `attempt-${server.state.attempt}`
+          } else if (kind === 'put-back' && press('Put it in the message box')) {
+            const put = returned.find(
+              (text) => box().value === (draft ? `${text}\n\n${draft}` : text),
+            )
+            expect(put).toBeDefined()
+            returned = returned.filter((text) => text !== put)
+            draft = box().value
+            addressed = shown()
           } else if (kind === 'leave') {
             view.unmount()
             view = render(page())
           } else if (kind === 'discard' && !out && press('Discard')) {
-            waiting = null
+            // The unconfirmed message is listed first.
+            if (waiting) {
+              waiting = null
+            } else {
+              returned = returned.filter((text) => words().includes(`“${oneLine(text)}”`))
+            }
           }
           view.rerender(page())
           expect(misdirected).toEqual([])
+          returned.forEach((text) => expect(words()).toContain(`“${oneLine(text)}”`))
           expect(box().value).toBe(draft)
           if (draft && pinned && !seen.ended && !seen.archived) {
             // The page says so exactly while the draft is for another session than the one shown.
@@ -221,8 +260,7 @@ test('a chat message goes only to the session it was written for, and is never l
             )
           }
           if (waiting && !out) {
-            // Compared as the page shows it, where a line break is a space.
-            expect(document.body).toHaveTextContent(`Sending “${waiting.replace(/\s+/g, ' ')}”`)
+            expect(words()).toContain(`Sending “${oneLine(waiting)}”`)
           }
           const texts = [...server.committed.values()].map(({ text }) => text)
           expect(new Set(texts).size).toBe(texts.length)

@@ -3,7 +3,7 @@ import { useAccessControl } from '#/context/AccessContext'
 import { useBoundaryHandoff, useWritesBlocked } from '#/context/WriteGateContext'
 import { isBoundaryBlock } from '#/lifecycle/write-gate'
 import { useHeldPendingMessages } from '#/processing/pending-messages'
-import { useHeldPendingSends } from '#/processing/pending-sends'
+import { useHeldPendingSends, type PendingSend } from '#/processing/pending-sends'
 import { Banner } from './Banner'
 import { Button } from './Button'
 
@@ -15,10 +15,19 @@ export function WritesBlockedNotice() {
   const blocked = useWritesBlocked()
   const handoff = useBoundaryHandoff()
   const kept = useHeldPendingMessages()
-  const heldMessages = kept.filter(({ sent }) => !sent)
+  const sends = useHeldPendingSends()
+
+  const toCopy = (status: (send: PendingSend) => boolean) =>
+    sends.filter(status).map(({ key, text }) => ({ key, text }))
+
+  // A refused message was never queued, so it is unsent too.
+  const heldMessages = [
+    ...kept.filter(({ sent }) => !sent).map(({ id, text }) => ({ key: id, text })),
+    ...toCopy(({ status }) => status === 'refused'),
+  ]
   // What went out may be queued, whichever store keeps it.
   const heldSends = [
-    ...useHeldPendingSends().map(({ key, text }) => ({ key, text })),
+    ...toCopy(({ status }) => status !== 'refused'),
     ...kept.filter(({ sent }) => sent).map(({ id, text }) => ({ key: id, text })),
   ]
   const access = useAccessControl()
@@ -49,7 +58,7 @@ export function WritesBlockedNotice() {
           <p>Unsent drafts (copy any text you need before discarding):</p>
           <ul>
             {heldMessages.map((draft) => (
-              <li key={draft.id}>{draft.text}</li>
+              <li key={draft.key}>{draft.text}</li>
             ))}
           </ul>
         </div>

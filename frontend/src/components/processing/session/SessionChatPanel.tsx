@@ -217,12 +217,15 @@ export function SessionChatPanel({
       draftKey,
       text,
       undefined,
-      first ? (target ?? shownAttemptId ?? null) : before.writtenFor,
+      // What is on screen is what it answers, even if the lot has moved on since.
+      first ? (shownAttemptId ?? target ?? null) : before.writtenFor,
     )
   }
 
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
-  const unsettled = useUnsettledSends(storeKey, jobId)
+  const held = useUnsettledSends(storeKey, jobId)
+  const unsettled = held.filter((send) => send.status !== 'refused')
+  const returned = held.filter((send) => send.status === 'refused')
   const unconfirmed = unsettled.filter((send) => send.status === 'unconfirmed')
   // A cancelled session takes no messages, and one kept as history reads nothing sent to it.
   const cancelled = state === 'cancelled' || continuation?.stopped === 'cancelled'
@@ -238,29 +241,36 @@ export function SessionChatPanel({
   const session = { storeKey, batchId, attemptId }
 
   const settled = (
-    item: Pick<PendingSend, 'text' | 'key' | 'jobId'>,
+    item: Pick<PendingSend, 'text' | 'key' | 'jobId' | 'after'>,
     to: PendingSendSession,
     result: Awaited<ReturnType<typeof deliver>>,
+    { retried = false } = {},
   ) => {
     setRetryProblem({
       key: item.key,
       problem: result.outcome === 'unconfirmed' ? (result.problem ?? '') : '',
     })
     if (result.outcome === 'refused') {
-      // Back in its own lot's box ahead of anything typed since, where it outlives this page.
-      const box = chatDraftKey(storeKey, item.jobId)
-      const typed = pendingMessage(box).text
       const { problem } = result
+      const box = chatDraftKey(storeKey, item.jobId)
+      const typed = pendingMessage(box)
+      const own = typed.text.trim() === '' || typed.writtenFor === to.attemptId
+      if (!own) {
+        // What is in the box is for another session, so this stays apart from it.
+        startPendingSend(to, { ...item, status: 'refused', problem })
+        return
+      }
+      // Back in its own lot's box ahead of anything typed since, where it outlives this page.
       editPending(
         box,
-        typed.trim() === '' ? item.text : `${item.text}\n\n${typed}`,
+        typed.text.trim() === '' ? item.text : `${item.text}\n\n${typed.text}`,
         `“${item.text}” is back in the message box. ${problem}`,
         to.attemptId,
       )
       setRefused({ jobId: item.jobId, text: item.text, problem })
     }
     if (result.outcome === 'saved') {
-      setMessage(CHAT_CONFIRMATION)
+      setMessage(retried ? `“${item.text}” was queued.` : CHAT_CONFIRMATION)
     }
   }
 
@@ -269,7 +279,7 @@ export function SessionChatPanel({
       closed ||
       sendBlocked ||
       !readyNow() ||
-      unsettledSends(storeKey, jobId).length > 0 ||
+      unsettledSends(storeKey, jobId).some((send) => send.status !== 'refused') ||
       (gate !== undefined && gate.blocked() !== null)
     ) {
       return false
@@ -298,7 +308,19 @@ export function SessionChatPanel({
       () => send(item.text, item.key, item.jobId, receiptOnly, item.session.attemptId),
       refresh,
       { sentBefore: true, gate },
-    ).then((result) => settled(item, item.session, result))
+    ).then((result) => settled(item, item.session, result, { retried: true }))
+  }
+
+  /** Puts a refused message ahead of the draft, which is for the session on screen. */
+  const addReturned = (item: UnsettledSend) => {
+    const typed = pendingMessage(draftKey).text
+    editPending(
+      draftKey,
+      typed.trim() === '' ? item.text : `${item.text}\n\n${typed}`,
+      undefined,
+      target,
+    )
+    dropPendingSend(item.session.storeKey, item.key)
   }
 
   return (
@@ -341,6 +363,24 @@ export function SessionChatPanel({
           </span>
         </Unconfirmed>
       ))}
+      {returned.map((item) => (
+        <Unconfirmed role="alert" key={item.key}>
+          “{item.text}” {item.session.attemptId !== attemptId && 'to another session of this lot '}
+          wasn’t queued. {item.problem}
+          <span>
+            {target !== undefined && !closed && item.jobId === jobId && (
+              <>
+                <Button type="button" disabled={misaddressed} onClick={() => addReturned(item)}>
+                  Put it in the message box
+                </Button>{' '}
+              </>
+            )}
+            <Button type="button" onClick={() => dropPendingSend(item.session.storeKey, item.key)}>
+              Discard
+            </Button>
+          </span>
+        </Unconfirmed>
+      ))}
       {refusal && <Small role="alert">{refusal}</Small>}
       <SessionChat
         messages={[]}
@@ -373,7 +413,7 @@ export function SessionChatPanel({
       )}
       {!closed && tooLong && <Small>Shorten this to {MAX_MESSAGE} characters to send it.</Small>}
       {!cancelled && sendUnavailable && <Small>{sendUnavailable}</Small>}
-      {!closed && message && <Small role="status">{message}</Small>}
+      {message && <Small role="status">{message}</Small>}
     </Panel>
   )
 }

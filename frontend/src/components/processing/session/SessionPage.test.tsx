@@ -187,10 +187,12 @@ test('a session its lot has moved on from can be read but not messaged', async (
   expect(screen.queryByText(/was cancelled/)).toBeNull()
 })
 
-test('a message goes to the session Processing names, though the history is behind it', async () => {
+test('a message goes to a session the history doesn’t show yet only when told to', async () => {
   const { send } = show(undefined, { job: { ...job, attempt_id: H.attempt2 } })
   await loaded()
   await userEvent.type(screen.getByRole('textbox', { name: 'Message Research' }), 'Look again')
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Use it for this session' }))
   await userEvent.click(screen.getByRole('button', { name: 'Send' }))
   await waitFor(() => expect(send).toHaveBeenCalledOnce())
   expect(send.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt2 })

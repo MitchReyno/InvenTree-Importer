@@ -550,3 +550,10 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Tests: `SessionComposer.sequence.test.tsx` mixes typing, sends, lost answers, replacements, archives, reads and leaving the page. With each of four rules removed it failed: three every time at the CI count, and the fourth, a refused message's own session, in about one run of three, so `SessionComposer.test.tsx` pins that one.
 
   - Impact check: searched `session_state` beside an attempt for other places that decide whether a message can go (`recipientOf` was the only one), `chatDraftKey` and `usePendingSends` for every reader of the two stores, and `sendUnavailable` for both views.
+
+  - Round 1 (`ec10df0ec`): two blocking and one minor, all fixed.
+    - With Processing ahead of the history, a new draft was bound to a session the page didn't show yet. It is now bound to the one on screen, and asks before it goes to the newer one.
+    - A refused message was merged into a draft written for another session, and took that draft's address. It now waits apart from it (status `refused` in `pending-sends.ts`), with "Put it in the message box" and Discard.
+    - A message recovered by Retry on a closed box, or in a drawer kept only for it, ended with nothing said. The box now names it as queued whatever its state, and such a drawer stays until it is closed.
+
+  - Impact check before round 2: every reader of a send's status. `refused` counts as unsaved, is copyable when writes are blocked, never shows in the transcript, and doesn't hold back a new message or Start fresh. The sequence test gained a history that lags behind Processing, and catches both blocking bugs when put back.

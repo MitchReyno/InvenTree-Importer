@@ -785,7 +785,7 @@ async function drawerOfReplacedSession() {
   return { user, client, drawer }
 }
 
-test('a drawer stays while its message is out, and closes once that settles', async () => {
+test('a drawer stays for its message, and says how that ended, until it is closed', async () => {
   const { user, client, drawer } = await drawerOfReplacedSession()
   client.chat.mockResolvedValue({ item_id: laterAttempt, seq: '3' })
   await user.click(within(drawer).getByRole('button', { name: 'Retry this message' }))
@@ -793,6 +793,8 @@ test('a drawer stays while its message is out, and closes once that settles', as
     ...client.chat.mock.calls[0].slice(0, 4),
     { receipt_only: 'true' },
   ])
+  expect(await within(drawer).findByText('“Look again” was queued.')).toBeVisible()
+  await user.click(within(drawer).getByRole('button', { name: /Close/ }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 

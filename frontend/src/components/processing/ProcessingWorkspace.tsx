@@ -890,6 +890,12 @@ export function ProcessingWorkspace({
   const drawerStoreKey = pendingSendKey(scope, batch.id, drawerAttempt ?? UNPINNED_SESSION)
   // A message still out keeps the drawer, where its Retry is, when its session is replaced.
   const drawerSending = useUnsettledSends(drawerStoreKey, sessionJobId ?? '').length > 0
+  // It then stays until it is closed, so how that message ended is seen.
+  const [keptFor, setKeptFor] = useState<string | null>(null)
+  const sendKept = drawerSending || (drawerAttempt !== undefined && keptFor === drawerAttempt)
+  if (drawerSending && liveSessionJob === undefined && drawerAttempt && keptFor !== drawerAttempt) {
+    setKeptFor(drawerAttempt)
+  }
 
   /**
    * Opens a job's session in the drawer while this read holds it live, and the row's attempt if it
@@ -971,7 +977,7 @@ export function ProcessingWorkspace({
   }
   const sessionJob =
     liveSessionJob ??
-    ((drawerHasUnsaved || drawerSending) && lastDrawerJob?.id === sessionJobId
+    ((drawerHasUnsaved || sendKept) && lastDrawerJob?.id === sessionJobId
       ? lastDrawerJob
       : undefined)
   // Every session drawer answers its questions in place (`DrawerAnswers`); a question already
@@ -1050,7 +1056,7 @@ export function ProcessingWorkspace({
     !offline &&
     liveSessionJob === undefined &&
     !drawerHasUnsaved &&
-    !drawerSending
+    !sendKept
   // Each leave is its own event, so a session that leaves again has its link cleared again.
   const [leave, setLeave] = useState<{ jobId: string } | null>(null)
   if (sessionLeft) {

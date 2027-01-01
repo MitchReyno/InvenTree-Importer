@@ -8,14 +8,16 @@ import { serverQueryKey, type ServerScope } from '#/queries/scope'
  * history read. `after` is the newest inbox row the history showed when it was sent; a saved
  * send has its row's `seq` and `savedOrder`, its receipt's place in the history read order. Rows
  * are numbered per lot, so both count the rows of `jobId`, the lot it went through. A retry repeats
- * the send through that lot, whichever lot the session is open through.
+ * the send through that lot, whichever lot the session is open through. A `refused` one queued
+ * nothing, and waits apart from a draft written for another session, with its `problem`.
  */
 export type PendingSend = {
   text: string
   key: string
   jobId: string
   after: number
-  status: 'sending' | 'unconfirmed' | 'saved'
+  status: 'sending' | 'unconfirmed' | 'saved' | 'refused'
+  problem?: string
   seq?: number
   savedOrder?: number
 }
@@ -49,7 +51,7 @@ function refreshHeldSnapshot() {
   const next: PendingSend[] = []
   for (const sends of pendingSends.values()) {
     for (const send of sends) {
-      if (send.status === 'sending' || send.status === 'unconfirmed') {
+      if (send.status !== 'saved') {
         next.push(send)
       }
     }
@@ -228,13 +230,13 @@ export function useHeldPendingSends(): readonly PendingSend[] {
   return useSyncExternalStore(subscribePendingSends, () => heldSnapshot)
 }
 
-/** A send that isn't settled, with the session it names. */
+/** A send that still needs something, with the session it names. */
 export type UnsettledSend = PendingSend & { session: PendingSendSession }
 
 const NO_UNSETTLED: readonly UnsettledSend[] = []
 
 /**
- * The sends in flight or unconfirmed that a lot's message box answers for: the shown session's,
+ * The sends in flight, unconfirmed or refused that a lot's message box answers for: the shown session's,
  * through any of its lots, and the lot's own to any of its sessions, so a newer session never hides
  * one sent to an earlier.
  */
@@ -331,7 +333,7 @@ export function unreadPendingSends(sends: readonly PendingSend[], read: HeldRead
   )
   const shown: PendingSend[] = []
   for (const send of sends) {
-    if (send.status === 'unconfirmed') {
+    if (send.status === 'unconfirmed' || send.status === 'refused') {
       continue
     }
     if (send.status === 'saved') {
