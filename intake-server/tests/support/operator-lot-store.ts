@@ -381,7 +381,7 @@ export function operatorLotStore(
    * PostgreSQL tests' part, so the decision is taken at its word.
    */
   const ontoPart = async () => {
-    if (pending()) {
+    if (refusesAnswer()) {
       return
     }
     addPart({ mode: 'set', value: PART.reference } as Part['choice'])
@@ -398,6 +398,10 @@ export function operatorLotStore(
 
   const pins = () => `${row!.identityRevision} ${keysDigest(latestKeys()).toString('hex')}`
 
+  /** Whether no decision is taken now: during a search, or under a question that has moved on. */
+  const refusesAnswer = () =>
+    byExamine && row !== undefined && (pending() || (row.state === 'question' && !asks()))
+
   /** `answerRefusal`: a question settled, for the lot's Part, identity and keys now. */
   const asks = () => {
     const bound = canonicalRecord(row!.binding) === canonicalRecord(binding())
@@ -405,8 +409,8 @@ export function operatorLotStore(
   }
 
   /**
-   * As `nextStep` settles a search of Examine's lot that finds nothing: a decision for what the lot
-   * is now stands, one with nothing to search with is asked about, and any other is clear.
+   * As `nextStep` settles a search of Examine's lot, which finds only the Part a decision is onto,
+   * if there is one: a decision for what the lot is now stands, one with nothing to search with is asked about, and any other is clear.
    */
   const settleExamined = () => {
     if (row!.state === 'question' && row!.searchGeneration === askedAt) {
@@ -501,8 +505,7 @@ export function operatorLotStore(
     },
     /** As `recordDecision` does for New Part: from an existing Part, it makes an empty draft. */
     newPart: async () => {
-      // `answerRefusal`
-      if (pending()) {
+      if (refusesAnswer()) {
         return
       }
       if (binding().part_pk !== null) {
@@ -588,6 +591,9 @@ export function operatorLotStore(
     },
     /** Whether the lot has an open question that takes an answer now. */
     asks,
+    /** Whether it has an open question at all. */
+    asked: () => row!.state === 'question',
+    refusesAnswer,
     /** Whether a decision for what the lot is now is in force. */
     decided: () => outcomeFor === pins(),
     /** Whether a search is still to settle, during which nothing is answered or read. */

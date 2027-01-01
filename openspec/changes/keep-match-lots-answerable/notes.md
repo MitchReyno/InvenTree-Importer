@@ -204,6 +204,10 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 3, round 23, own attempt to break it:** listed who can name a manufacturer (Examine's maker, each candidate, each amendment, nobody) against whether it is the same company. A test covers them, also two of Examine's candidates in either order. 4,000 orders pass, with the store settling by the decision's pins and refusing Check again under an amendment's question.
 
+- **2027-01-02, task 3, round 24, impact:** `confirmedSearched` has three readers: an edit, `examineSearch` and Review's forecast of whether confirming searches again (`lot-fields.ts`). All take the narrower rule for a house number. It still covers a confirmed SKU beside a key that finds a Part alone, as `searchedKeys` searches it then. `strongKey` moved to the contracts unchanged, so both sides use one definition.
+
+- **2027-01-02, task 3, round 24, own attempt to break it:** compared each kind of identifier a draft confirms with each weaker form Examine can give: an MPN with no maker, with an agreeing maker, and as a later candidate, and a SKU as a house number alone and beside another key. Each has a test. 4,000 orders pass with decisions refused under a question that has moved on.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -326,3 +330,6 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Pre-existing: with the operator's company named by Examine's second candidate only, the first one's stayed the lot's.
   - Introduced: the store kept a decision after what it was for had changed, and let Check again run under an amendment's question. The sequence took a bound lot for one whose question can be answered.
   - Introduced: a comment described the earlier, wider limit.
+- **Task 3, round 23 (`1c139547d`), Codex, one blocking, two others, all fixed:**
+  - Pre-existing: a supplier's SKU on the draft counted as searched when Examine gave it only as a house number, which alone searches nothing.
+  - Introduced: the store didn't say that its searches find the Part a decision is onto, and took decisions under a question that had moved on. The sequence asked whether a question takes an answer only for a lot with nothing to search with.

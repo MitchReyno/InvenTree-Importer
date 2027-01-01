@@ -116,8 +116,7 @@ async function run(events: readonly Event[]) {
         await lot.settle()
         break
       default:
-        // Match takes no decision while a search is still to settle.
-        if (event.kind !== 'move' && lot.pending()) {
+        if (event.kind !== 'move' && lot.refusesAnswer()) {
           continue
         }
         // A draft left behind takes along what it only confirmed of Examine's identity.
@@ -147,7 +146,8 @@ async function run(events: readonly Event[]) {
       // With nothing to go by and no decision, only the operator's answer moves the lot on.
       const waiting =
         !lot.keys().some((key) => key.kind !== 'mpn' || key.manufacturer) && !lot.decided()
-      const moves = lot.pending() || (waiting ? lot.asks() : lot.bound())
+      const open = waiting || lot.asked()
+      const moves = lot.pending() || (open ? lot.asks() : lot.bound())
       assert.isTrue(moves, 'its question takes an answer, or a search is asked for')
     }
     kinds.push(lot.identity().kind)

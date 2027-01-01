@@ -98,12 +98,18 @@ describe('identity-now.service', () => {
 
   describe('on a draft', () => {
     /** The lot on a draft that gives this MPN by a manufacturer drafted for it, or only a name. */
-    const drafted = (mpn?: string) => {
+    const drafted = (mpn?: string, sku?: string) => {
       const company = { draft_id: 'maker', kind: 'manufacturer' }
       const manufacturer = mpn ? { mpn, company } : null
+      const supplier = sku ? { sku, company } : null
       return {
         ...snapshotOf({ ...AGENT_LOT, part_subject_id: 'part' }),
-        parts: [{ id: 'part', choice: { mode: 'create', spec: { name: 'Diode', manufacturer } } }],
+        parts: [
+          {
+            id: 'part',
+            choice: { mode: 'create', spec: { name: 'Diode', manufacturer, supplier } },
+          },
+        ],
         catalogue_drafts: [
           { draft_id: 'maker', kind: 'manufacturer', value: { name: 'Diodes Incorporated' } },
         ],
@@ -148,6 +154,16 @@ describe('identity-now.service', () => {
       assert.strictEqual(await kind([by('1N4148W'), by('BC547B')]), 'examine')
       assert.strictEqual(await kind([by('BC547B'), by('1N4148W')]), 'operator')
       assert.strictEqual(await kind([{ ...candidate!, mpn: '1N4148W' }]), 'operator')
+    })
+
+    test('a supplier’s SKU is still searched when Examine reads it as a house number alone', async () => {
+      const note = { kind: 'alias', text: 'Bag', key: { kind: 'house_number', value: 'RH-1' } }
+      const base = { ...examineIdentity({ subject_id: LOT }), candidates: [], match_notes: [note] }
+      const database = client(PROPOSAL, { [PROPOSAL]: base })
+      const now = await identityNow(database, drafted(undefined, 'RH-1'), LOT, undefined)
+      assert.strictEqual(now?.identity.kind, 'operator')
+      assert.deepInclude(now?.keys[0], { kind: 'sku', sku: 'RH-1' })
+      assert.notProperty(now?.keys[0], 'house_number')
     })
 
     test('a withdrawn correction goes back to Examine, or else keeps what Research finds', async () => {
