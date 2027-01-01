@@ -29,6 +29,7 @@ export function useShownRegions(
 
   return (id: string, stays: (other: string) => boolean = () => false): ShownRegion | null => {
     const shown = shownRegion(observations, id)
+    // TODO(#1866): also drops what says the drawn ones are the same item, until all are drawn.
     if (!shown?.group.every((one) => names.has(one))) {
       return null
     }

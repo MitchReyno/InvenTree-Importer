@@ -89,22 +89,32 @@ it('shows the lot’s observations as crops and resolves suggestions as operator
   expect(edit).toHaveBeenLastCalledWith(expect.objectContaining({ decision: 'dismiss' }))
 })
 
-const other = { ...lot, id: 'l2', label: 'Spare reels' } as CaptureSnapshotDto['lots'][number]
+const other = {
+  ...lot,
+  id: 'l2',
+  label: 'Spare reels',
+  operator_edited: true,
+} as CaptureSnapshotDto['lots'][number]
 
-// `moveByOperator` in evidence-observations.service.ts leaves suggestions for other lots in place.
+/**
+ * Suggested for `l1`, and then moved to `l2` by the operator. `moveRegion` and `markSameItem` in
+ * evidence-observations.service.ts mark what they change as edited, and keep other lots' suggestions.
+ */
+const movedAway = { ...observation('o2', 'Reel back', 'l2', ['l1']), operator_edited: true }
+
 const LEAVES = 'Now in Spare reels. Adding it moves it here.'
 
 it.each([
   {
     of: 'a region in another lot',
-    observations: [observation('o2', 'Reel back', 'l2', ['l1'])],
+    observations: [movedAway],
     says: LEAVES,
   },
   {
     of: 'a marked region in another lot',
     observations: [
-      observation('o2', 'Reel back', 'l2', ['l1']),
-      { ...observation('o3', 'Reel side', 'l2'), same_item_as: 'o2' },
+      movedAway,
+      { ...observation('o3', 'Reel side', 'l2'), same_item_as: 'o2', operator_edited: true },
     ],
     says: `${LEAVES} Same item as Reel side. Moving it ends that.`,
   },
@@ -115,7 +125,7 @@ it.each([
   },
   {
     of: 'a region left on a retired lot',
-    observations: [observation('o2', 'Reel back', 'l2', ['l1'])],
+    observations: [movedAway],
     retired: true,
     says: '',
   },

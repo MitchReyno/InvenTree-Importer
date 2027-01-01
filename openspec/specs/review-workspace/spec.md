@@ -256,7 +256,7 @@ Observations marked as one item SHALL still show and count as one item when the 
 
 ### Requirement: A move says which mark it ends
 
-Wherever the operator can move an observation away from another it is marked the same item as, Review SHALL say which one, also to assistive technology at that control. This covers a move, an accepted suggestion, a new lot, the offer to finish a new lot's move that failed, and a split that sends them to different lots. The control that removes the mark SHALL tell assistive technology which one too.
+Wherever the operator can move an observation away from another it is marked the same item as, Review SHALL say which one, also to assistive technology at that control. This covers a move, an accepted suggestion, a new lot, the offer to finish a new lot's move that failed, and a split that sends them to different lots. The control that removes the mark SHALL tell assistive technology which one too, whenever it can be used.
 
 #### Scenario: A suggested lot for a marked region
 
