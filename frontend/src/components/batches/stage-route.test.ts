@@ -25,7 +25,9 @@ describe('stageRoute', () => {
       preparationId: 'x',
     })
     expect(stageRoute('results', 'x')).toEqual({ tab: 'changes', view: 'added', runId: 'x' })
-    expect(stageRoute('review')).toEqual({ tab: 'review', view: 'lots' })
+    expect(stageRoute('review')).toStrictEqual({ tab: 'review', view: 'lots' })
+    expect(stageRoute('approve')).toStrictEqual({ tab: 'changes', view: 'ready' })
+    expect(stageRoute('results')).toStrictEqual({ tab: 'changes', view: 'added' })
     expect(stageRoute('capture', 'x')).toEqual({ tab: 'capture' })
   })
 
