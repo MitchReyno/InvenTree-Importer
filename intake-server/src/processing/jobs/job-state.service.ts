@@ -38,7 +38,7 @@ export async function unclaimedJobs(client: PoolClient, batchId: string) {
 /**
  * Lot jobs whose wait ended before a session took them, such as by Cancel. One that never had a
  * session is among them only if it failed in a live batch: otherwise it has nothing to show. In an
- * archived batch they read as superseded, like every job there.
+ * archived batch they read as superseded, like a job with an attempt there.
  */
 export async function endedJobs(
   client: PoolClient,

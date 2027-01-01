@@ -31,3 +31,9 @@
 - An archived batch listed a failed first wait as superseded, so the card said its inputs changed since it ran. It is now left out there, as it was before this change.
 - The requirement missed cases where the reason isn't given: an attachment named first, a cancelled wait, an archived batch. It now states them.
 - The design said that a regroup clears a failed wait. It doesn't.
+
+**Round 4 (Codex), on `e0766fff2`:** two blocking findings and one lesser, all fixed.
+
+- Introduced: the contract builder refused a waiting lot over the media limit, which the server now sends.
+- Pre-existing, in text this change modifies: an ended wait was said to keep its own state in an archived batch too. It reads as superseded there.
+- Introduced: two comments on archived batches left out that a waiting job still reads as waiting.

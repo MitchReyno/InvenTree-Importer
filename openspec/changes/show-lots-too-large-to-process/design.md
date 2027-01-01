@@ -8,7 +8,7 @@
 
 ### DA-1. A failed wait is its own record of the reason
 
-A lot job that is `failed` with no attempt was refused for its size, so the read gives it `blocked_code: media_input_capacity`, and nothing new is stored. `selectEndedJobs` lists it whether or not a session ever had it. Other ends of a first wait, such as Cancel, have nothing to show and stay unlisted. So does a failed one once its batch is archived, where every listed job reads as superseded by changed inputs.
+A lot job that is `failed` with no attempt was refused for its size, so the read gives it `blocked_code: media_input_capacity`, and nothing new is stored. `selectEndedJobs` lists it whether or not a session ever had it. Other ends of a first wait, such as Cancel, have nothing to show and stay unlisted. So does a failed one once its batch is archived, where a listed job that isn't waiting reads as superseded by changed inputs.
 
 The reason says why the wait failed, and stays until the lot is queued again. So the card says the lot *had* too much, and to queue it again once it has less.
 

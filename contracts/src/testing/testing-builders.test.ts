@@ -433,6 +433,12 @@ test('processingJob builds an unclaimed row with no attempt, and refuses one giv
   )
 })
 
+test('processingJob names media over a limit on a waiting lot and on one with a session', () => {
+  const blocked_code = 'media_input_capacity' as const
+  assert.deepInclude(processingJob({ state: 'unclaimed', blocked_code }), { blocked_code })
+  assert.deepInclude(processingJob({ state: 'running', blocked_code }), { blocked_code })
+})
+
 test('processingJob builds a job whose wait ended with no attempt, only in a state a wait ends in', () => {
   const ended = processingJob({ state: 'failed' }, { ended: true })
   assert.notProperty(ended, 'attempt_id')

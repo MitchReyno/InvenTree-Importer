@@ -224,8 +224,10 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     if ((job.subject_id === null) !== (job.stage === 'examine')) {
       return `job ${job.id} is ${job.stage} with subject ${job.subject_id}`
     }
+    // Media over a limit is named whether the lot waits or has had a session.
     if (
       job.blocked_code &&
+      job.blocked_code !== 'media_input_capacity' &&
       WAITING_BLOCKERS.has(job.blocked_code) !== (job.state === 'unclaimed')
     ) {
       return `job ${job.id} is ${job.state} but blocked by ${job.blocked_code}`
