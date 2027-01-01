@@ -98,6 +98,20 @@ test('unsaved instructions hold the batch, which says to save or discard, and fo
   expect(banner()).not.toBeInTheDocument()
 })
 
+test('a changed batch is said under a draft even when only its review can’t be read', async () => {
+  const user = userEvent.setup()
+  const page = mountFollowed()
+  const field = await instructions()
+  await waitFor(() => expect(field).toBeEnabled())
+  await user.type(field, 'Keep packets apart.')
+
+  vi.mocked(page.operator.read).mockRejectedValue(new Error('offline'))
+  await page.agentAddsLot()
+  expect(await screen.findByText(/changed since you started editing/)).toBeVisible()
+  expect(screen.queryByText(/review can’t be read right now/)).toBeNull()
+  expect(field).toHaveValue('Keep packets apart.')
+})
+
 test('instructions saved over a changed batch are refused, and stay typed', async () => {
   const user = userEvent.setup()
   const page = mountFollowed()

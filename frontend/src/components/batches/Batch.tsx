@@ -797,6 +797,8 @@ export function Batch({
   // A draft holds `batch` at an older read, so the header counts the newest one's lots.
   const newest =
     batch && captureQuery.data && isLaterRead(captureQuery.data, batch) ? captureQuery.data : batch
+  // Either read can be first to see the change, or the only one that still can.
+  const changedSince = batchChanged || (newest !== null && batch !== null && isNewer(newest, batch))
   const gone = useMemo(
     () =>
       new Set([
@@ -1060,14 +1062,14 @@ export function Batch({
       <PageContent $width={batchRoute?.tab === 'review' ? 'review' : 'content'}>
         {operatorUnavailable &&
           !operatorReviewPending &&
-          (acceptedOperatorReview || batchChanged) &&
+          (acceptedOperatorReview || changedSince) &&
           !visibleError &&
           // The saved values notice covers it: a review at the values shown can't be read either.
           !savedValuesUnavailable && (
             <div role="status">
               <Banner tone="bad">
                 <Paragraph>
-                  {batchChanged
+                  {changedSince
                     ? draftDirty
                       ? 'The batch has changed since you started editing. Save or discard your changes to see the latest version. If a save is refused, it says why.'
                       : 'The batch has changed. Load the saved values to see the latest version.'
