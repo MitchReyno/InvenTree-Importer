@@ -32,8 +32,10 @@ function partsOf(value) {
     return null
   }
   const file = Buffer.from(value).toString('latin1')
-  const from = Buffer.from(process.cwd() + path.sep).toString('latin1')
-  return (path.isAbsolute(file) ? file : from + file).split(path.sep)
+  if (path.isAbsolute(file)) {
+    return file.split(path.sep)
+  }
+  return (Buffer.from(process.cwd()).toString('latin1') + path.sep + file).split(path.sep)
 }
 
 /**
@@ -91,15 +93,6 @@ function entryTargets(call, args) {
     return [args[1]]
   }
   return /\.(unlink|rm|rmdir|lchown|lchmod|lutimes)(Sync)?$/.test(call) ? [args[0]] : null
-}
-
-/**
- * Whether all that `cp` may write is in scratch. Node replaces a link at the destination or writes
- * through it, and may name the files below with `path.join`, which drops a link before `..`.
- */
-function copiesIntoScratch(to) {
-  const readings = typeof to === 'string' ? [to, path.resolve(to)] : [to]
-  return readings.every((file) => temporary(file) && inScratch(entryOf(file)))
 }
 
 function writeTargets(call, args, receiver) {
@@ -290,7 +283,8 @@ export function intakePolicy(file) {
         return network(call, args, receiver)
       }
       if (/\.cp(Sync)?$/.test(call)) {
-        return copiesIntoScratch(args[1])
+        // It writes below its destination through links no single path shows, so none is judged safe.
+        return false
       }
       const entries = entryTargets(call, args)
       if (entries) {

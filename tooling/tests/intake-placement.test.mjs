@@ -14,7 +14,6 @@ import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve, sep } from 'node:path'
 import test from 'node:test'
-import { pathToFileURL } from 'node:url'
 import { PACKAGES, checkPackages, scriptRunnerArguments } from '../test-placement/check.cjs'
 import { intakePolicy } from '../test-placement/intake-guard.mjs'
 import nodeProjects from '../test-placement/node-projects.cjs'
@@ -185,7 +184,7 @@ for (const [call, write] of [
   ['a missing folder', "fs.mkdirSync(scratch+'/../absent/../x',{recursive:true})"],
   ['mkdirSync', "fs.mkdirSync(scratch+'/../x/y',{recursive:true})"],
   ['renameSync', "fs.renameSync(os.tmpdir()+'/marker',scratch+'/../x')"],
-  ['cpSync', "fs.cpSync(os.tmpdir()+'/marker',scratch+'/../x')"],
+  ['copyFileSync', "fs.copyFileSync(os.tmpdir()+'/marker',scratch+'/../x')"],
   ['symlinkSync', "fs.symlinkSync('x',scratch+'/../x')"],
   ['unlinkSync', "fs.unlinkSync(scratch+'/../x')"],
   ['rmSync', "fs.rmSync(scratch+'/../a',{recursive:true})"],
@@ -274,22 +273,6 @@ test('unit paths are followed by their bytes', { skip: process.platform === 'dar
   refuses(run(t, unit, write("fs.symlinkSync(process.cwd()+'/package.json',name)")), 'fs-write')
 })
 
-test('unit cannot copy over a link outside the scratch folder, or through one that leads out', (t) => {
-  const root = realpathSync(tree(t, { 'scratch/real': '', 'scratch/victim': '', 'out/deep/f': '' }))
-  const scratch = join(root, 'scratch')
-  symlinkSync(join(scratch, 'real'), join(root, 'out/victim'))
-  symlinkSync(join(root, 'out/deep'), join(scratch, 'link'))
-  useScratch(t, scratch)
-  const copies = (to) =>
-    intakePolicy('/intake-server/' + unit).permits('fs-write', 'fs.cpSync', ['from', to])
-
-  assert.equal(copies(join(root, 'out/victim')), false)
-  assert.equal(copies(scratch + '/link/../victim'), false)
-  assert.equal(copies(join(scratch, 'link')), false)
-  assert.equal(copies(join(scratch, 'victim')), true)
-  assert.equal(copies(pathToFileURL(join(scratch, 'new'))), true)
-})
-
 test('unit may go up through a folder, or a link that stays in the scratch folder', (t) => {
   passes(
     run(
@@ -321,17 +304,12 @@ test('unit cannot remove what a scratch link leads to by ending its path with a 
   refuses(run(t, unit, "fs.rmSync(os.tmpdir()+'/',{recursive:true})"), 'fs-write')
 })
 
-test('unit cannot copy files that Node puts outside the scratch folder', (t) => {
-  // With a filter, Node shortens `link/../..` itself when it names each file. It writes over one
-  // that exists without a call the guard watches.
-  const copy = (to) => `
-    const [from,deep]=[os.tmpdir()+'/from',os.tmpdir()+'/up/deep']
-    for(const folder of [from,deep,os.tmpdir()+'/intake-server'])fs.mkdirSync(folder,{recursive:true})
-    fs.writeFileSync(from+'/package.json','{}')
-    fs.symlinkSync(deep,scratch)
-    fs.cpSync(from,${to}+'/intake-server',{recursive:true,filter:()=>true})`
-  refuses(run(t, unit, copy("scratch+'/../..'")), 'fs-write')
-  passes(run(t, unit, copy("os.tmpdir()+'/up/..'")))
+test('unit cannot use cp, even in the scratch folder, but may copy one file', (t) => {
+  const marker = "os.tmpdir()+'/marker'"
+  refuses(run(t, unit, `fs.cpSync(${marker},scratch)`), 'fs-write')
+  refuses(run(t, unit, `await fs.promises.cp(${marker},scratch)`), 'fs-write')
+  refuses(run(t, unit, `fs.cp(${marker},scratch,()=>{})`), 'fs-write')
+  passes(run(t, unit, `fs.copyFileSync(${marker},scratch)`))
 })
 
 test('unit descriptors and handles retain the scratch file identity', (t) => {
