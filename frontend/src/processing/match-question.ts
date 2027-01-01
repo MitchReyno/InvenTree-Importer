@@ -164,7 +164,7 @@ export function matchCommandFailure(failure: unknown, unanswered = false) {
       case 'subject_retired':
         return 'This lot was split or merged, so its match can’t be changed. Use the lots that replaced it.'
       case 'match_not_searchable':
-        return 'There was nothing Match could search: a lot has nothing to search with yet, or waits for your answer.'
+        return 'There’s nothing Match can search right now. It needs a lot with something to search with and no question waiting for your answer.'
       case 'stale_question':
         return 'A question was answered or replaced since this page read it, so nothing was saved. Check them again before answering.'
       case 'batch_archived':

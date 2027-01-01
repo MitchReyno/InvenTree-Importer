@@ -69,7 +69,7 @@ describe('a refused answer', () => {
 
   it.each([
     ['match_waiting', /still searching/],
-    ['match_not_searchable', /nothing to search/],
+    ['match_not_searchable', /nothing Match can search right now/],
     ['stale_question', /answered or replaced/],
     ['batch_archived', /archived/],
     ['subject_retired', /split or merged/],
