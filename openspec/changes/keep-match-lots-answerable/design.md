@@ -83,6 +83,14 @@ Nothing records that a correction was withdrawn. The last row used to be a state
 
 An edit follows the correction of every lot not on an existing Part, also when the whole draft is unset.
 
+#### When a correction begins
+
+An edit records a correction when what the draft confirms says otherwise than the merged identity, or wasn't searched. While they agree, the identity stays Examine's. Examine's side can then change with no edit: it publishes again (#1880), or an amendment the draft agreed with goes stale. So whatever would be searched as Examine's is compared with the draft first, by the same rule (`examineSearch`), for the sweep, Check again and Examine's own output.
+
+Research's amendments that say nothing else than the operator stay with such a correction. A stale one left out is told as dropped, since its base still holds and nobody else tells of it.
+
+Once a lot is corrected, an edit no longer corrects the others on its draft. Each is compared by itself, so one that Examine reads as the draft does keeps its decision.
+
 #### Who has an identifier after each event
 
 This table is for lots the operator added, and a correction follows the same rules. Each cell gives whose the identifiers are afterwards, whether a New Part decision stands, and what stays of Research's findings. "Asks" means Match asks again. "Settles" means the decision goes and the new search finds no Part to ask about. A test asserts every cell.
@@ -102,10 +110,7 @@ This table is for lots the operator added, and a correction follows the same rul
 
 Giving the draft only a name behaves as taking the identifier back does, and changing the name of a draft that gives one behaves as confirming it does. The test has both, but a name Research never read is a new search key, so the decision goes and the findings stay.
 
-Two parts of this class belong elsewhere:
-
-- **#1325 (task 4):** lots whose photos left. They keep nothing on a new Part, as before.
-- **#1880:** Examine publishes another identity for a lot whose draft confirmed the earlier one. No correction was recorded, since the two agreed, so Match takes Examine's until the next edit.
+One part of this class belongs elsewhere: lots whose photos left (#1325, task 4). They keep nothing on a new Part, as before.
 
 **Rejected:** checking before each step whether a finding would override the operator's value, instead of in the merge. Four review rounds in a row each found a step that had missed it.
 

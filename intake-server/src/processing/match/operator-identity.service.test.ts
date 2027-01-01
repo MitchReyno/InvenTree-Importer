@@ -422,9 +422,11 @@ describe('operator-identity.service', () => {
     for (const mpn of [MPN, 'OTHER-1']) {
       const lot = operatorLotStore(undefined, 'now')
       await lot.examine(MPN, theirs)
+      await lot.settle()
       await lot.draft({ mpn, from: 'National Instruments' })
       // Confirming what Examine said leaves the identity Examine's. Another MPN corrects it.
       assert.strictEqual(lot.identity().kind, mpn === MPN ? 'examine' : 'operator')
+      await lot.settle()
       const read = await lot.research({ mpn, maker: other })
       assert.strictEqual(read.outcome, 'merges')
       assert.deepEqual(await lot.part(), { mpn, maker: theirs })
@@ -435,8 +437,11 @@ describe('operator-identity.service', () => {
     const lot = operatorLotStore(undefined, 'now')
     await lot.examine('OTHER-1')
     await lot.draft({ mpn: MPN })
+    await lot.settle()
     await lot.research({ mpn: MPN, maker: 'Yageo' })
+    await lot.settle()
     await lot.fillGaps()
+    await lot.settle()
     assert.strictEqual((await lot.research({ mpn: `${MPN}-R`, maker: 'Yageo' })).outcome, 'asks')
   })
 })

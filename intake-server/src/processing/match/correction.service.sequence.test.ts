@@ -54,6 +54,8 @@ const held = async (lot: ReturnType<typeof operatorLotStore>) => ({
 async function run(events: readonly Event[]) {
   const lot = operatorLotStore(undefined, 'now')
   await lot.examine(MPNS[0]!)
+  await lot.settle()
+  const kinds = [lot.identity().kind]
   /** What the operator's draft gives, or gave before a New Part decision. */
   let given: string[] = []
   /** Whether a New Part decision's draft has yet to be given one, so those before it stand. */
@@ -83,8 +85,6 @@ async function run(events: readonly Event[]) {
         break
       case 'examine':
         await lot.examine(event.mpn)
-        // TODO(#1880): only an edit notices that it contradicts the operator's draft.
-        await lot.follow()
         break
       case 'stale': {
         const id = lot.amendments()[event.at]
@@ -101,7 +101,14 @@ async function run(events: readonly Event[]) {
       case 'edit':
         await lot.follow()
         break
+      case 'settle':
+        await lot.settle()
+        break
       default:
+        // Match takes no decision while a search is still to settle.
+        if (event.kind !== 'move' && lot.pending()) {
+          continue
+        }
         given = event.kind === 'move' ? [] : given
         kept = event.kind === 'newPart' ? existing || kept : event.kind !== 'move' && kept
         await lot[event.kind]()
@@ -112,48 +119,69 @@ async function run(events: readonly Event[]) {
     if (before.identity.kind === 'operator' && given.length) {
       assert.strictEqual(lot.identity().kind, 'operator', 'Examine never undoes a correction')
     }
+    const own = given.find((item) => item.includes(' '))
+    if (own) {
+      const { mpn: named, maker } = await lot.part()
+      assert.strictEqual(`${maker} ${named}`, own, 'the lot is what the operator says it is')
+    }
+    const searched = JSON.stringify(lot.keys())
+    for (const sku of given.filter((item) => item !== own)) {
+      assert.include(searched, `"${sku}"`, 'Match searches with what the operator gives')
+    }
     if (lot.identity().kind === 'operator') {
       assert.deepEqual(await lot.own(), given, 'a correction is what the operator gives now')
-      const own = given.find((item) => item.includes(' '))
-      if (own) {
-        const { mpn: named, maker } = await lot.part()
-        assert.strictEqual(`${maker} ${named}`, own, 'no finding overrides a correction')
-      }
-      assert.isTrue(lot.bound(), 'its question takes an answer, or a search is asked for')
+      const answerable = lot.bound() || lot.pending()
+      assert.isTrue(answerable, 'its question takes an answer, or a search is asked for')
     }
+    kinds.push(lot.identity().kind)
     assert.isFalse(await lot.follow(), 'nothing is searched again with nothing changed')
   }
+  return kinds
 }
 
 const draft = (given: Draft = {}): Event => ({ kind: 'draft', name: 'A resistor', ...given })
 const read = (given: Reading): Event => ({ kind: 'read', ...given })
-const [empty, newPart, move, edit, fillGaps, check] = (
-  ['empty', 'newPart', 'move', 'edit', 'fillGaps', 'check'] as const
-).map((kind): Event => ({ kind })) as [Event, Event, Event, Event, Event, Event]
+const stale: Event = { kind: 'stale', at: 0 }
+const examine = (named: string): Event => ({ kind: 'examine', mpn: named })
+const [empty, newPart, move, edit, fillGaps, check, settle] = (
+  ['empty', 'newPart', 'move', 'edit', 'fillGaps', 'check', 'settle'] as const
+).map((kind): Event => ({ kind })) as [Event, Event, Event, Event, Event, Event, Event]
+/** These, each settled before the next. */
+const settled = (...events: Event[]) => events.flatMap((event) => [event, settle])
 const corrected = draft({ mpn: 'BB-22K' })
-const examineAgain: Event = { kind: 'examine', mpn: 'AA-10K' }
 
 const ORDERS: Record<string, Event[]> = {
-  'withdrawn, then moved to another draft': [corrected, draft(), move, draft({ name: 'Renamed' })],
-  'withdrawn, then read by Research, then something else is edited': [
+  'withdrawn, then moved to another draft': settled(
+    ...[corrected, draft(), move, draft({ name: 'Renamed' })],
+  ),
+  'withdrawn, then read by Research, then something else is edited': settled(
     ...[corrected, draft(), newPart, read({ mpn: 'CC-33K', maker: 'Yageo' }), edit],
-  ],
-  'unset with its whole draft': [corrected, empty],
-  'its MPN taken back once Research has read the same': [
+  ),
+  'unset with its whole draft': settled(corrected, empty),
+  'its MPN taken back once Research has read the same': settled(
     draft({ mpn: 'BB-22K', by: 'New Maker', sku: 'S-1' }),
     ...[read({ mpn: 'BB-22K', maker: 'New Maker' }), draft({ sku: 'S-1' })],
-  ],
-  'kept when the lot is decided again as New Part, and Examine reads it again': [
-    ...[corrected, fillGaps, newPart, examineAgain],
-  ],
-  'kept when the lot is decided again as New Part, and checked': [
+  ),
+  'kept when the lot is decided again as New Part, and Examine reads it again': settled(
+    ...[corrected, fillGaps, newPart, examine('AA-10K')],
+  ),
+  'kept when the lot is decided again as New Part, and checked': settled(
     ...[corrected, fillGaps, newPart, check],
-  ],
+  ),
+  'made when Examine reads it again as another part than its draft': settled(
+    ...[draft({ mpn: 'AA-10K' }), examine('CC-33K')],
+  ),
+  'made when the reading its draft agreed with goes stale': settled(
+    ...[examine('BB-22K'), read({ mpn: 'BB-22K-T5', maker: 'Yageo' })],
+    ...[draft({ mpn: 'BB-22K-T5' }), stale],
+  ),
 }
 
 describe('correction.service', () => {
   for (const [name, events] of Object.entries(ORDERS)) {
-    test(`an operator’s correction of Examine’s lot, ${name}`, () => run(events))
+    test(`an operator’s correction of Examine’s lot, ${name}`, async () => {
+      assert.include(await run(events), 'operator', 'the order makes a correction')
+    })
   }
 
   test('in any order, a correction lasts exactly until the operator withdraws it', async () => {
@@ -161,7 +189,9 @@ describe('correction.service', () => {
       'intake/operator-corrections',
       'events',
       [fc.array(EVENTS, { minLength: 1, maxLength: 12 })],
-      run,
+      async (events) => {
+        await run(events)
+      },
     )
   })
 })

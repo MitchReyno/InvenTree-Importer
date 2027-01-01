@@ -32,11 +32,12 @@ const snapshotOf = (...lots: object[]) =>
   }) as unknown as CaptureSnapshotDto
 
 /** A database where Examine's identity of the lot is `stable`, or none is current. */
-function client(stable?: string) {
+function client(stable?: string, said: Record<string, object> = {}) {
   const values = new Map<string, object>([
     [PROPOSAL, examineIdentity({ subject_id: LOT })],
     [STALE, AMENDMENT],
     [CURRENT, AMENDMENT],
+    ...Object.entries(said),
   ])
   return fakePool([
     // `selectStableLotIdentity`
@@ -51,6 +52,9 @@ function client(stable?: string) {
         (ids as string[]).filter((id) => id === STALE).map((id) => ({ root: id, id })),
     },
     { match: 'AS moved', reply: () => [{ moved: false }] },
+    // `operatorKeysOf` finds no request: the operator gave nothing
+    { match: 'FROM public.processing_match_search', reply: () => [] },
+    { match: 'FROM public.capture_selection', reply: () => [] },
     {
       match: 'processing_proposal',
       reply: ([id]) => [{ value_bytes: Buffer.from(canonicalRecord(values.get(String(id))!)) }],
@@ -90,5 +94,73 @@ describe('identity-now.service', () => {
   test('a lot the operator added is theirs, whatever it gives', async () => {
     const next = await identityNow(client(), snapshotOf(OPERATOR_LOT), LOT, undefined)
     assert.deepEqual([next?.identity.kind, next?.keys], ['operator', []])
+  })
+
+  describe('on a draft', () => {
+    /** The lot on a draft that gives this MPN by a manufacturer drafted for it, or only a name. */
+    const drafted = (mpn?: string) => {
+      const company = { draft_id: 'maker', kind: 'manufacturer' }
+      const manufacturer = mpn ? { mpn, company } : null
+      return {
+        ...snapshotOf({ ...AGENT_LOT, part_subject_id: 'part' }),
+        parts: [{ id: 'part', choice: { mode: 'create', spec: { name: 'Diode', manufacturer } } }],
+        catalogue_drafts: [
+          { draft_id: 'maker', kind: 'manufacturer', value: { name: 'Diodes Incorporated' } },
+        ],
+      } as unknown as CaptureSnapshotDto
+    }
+    const examined: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
+
+    test('what it gives corrects an identity that says otherwise once an amendment is gone', async () => {
+      const now = async (amendments: string[]) => {
+        const row = matchRow({ ...examined, amendments })
+        return identityNow(client(PROPOSAL), drafted('1N4148W'), LOT, row)
+      }
+      const alone = await now([STALE])
+      assert.deepEqual(alone?.identity, { kind: 'operator', revision: '1' })
+      assert.deepEqual(alone?.keys, [
+        { kind: 'mpn', mpn: '1N4148W', manufacturer: 'Diodes Incorporated' },
+      ])
+      // What Research still says of the same part stays, and the request says whose each key is.
+      const kept = await now([STALE, CURRENT])
+      assert.deepEqual(kept?.identity, { ...alone!.identity, amendments: [CURRENT] })
+      assert.deepEqual(kept?.operatorKeys, alone?.keys)
+    })
+
+    test('an amendment that names another part than the draft goes with the identity it amended', async () => {
+      const evidence = { confidence: 'high', sources }
+      const other = { ...AMENDMENT, mpn: 'BC547B', mpn_evidence: evidence }
+      const row = matchRow({ ...examined, amendments: [CURRENT] })
+      const database = client(PROPOSAL, { [CURRENT]: other })
+      const now = await identityNow(database, drafted('1N4148W'), LOT, row)
+      assert.deepEqual(now?.identity, { kind: 'operator', revision: '1' })
+    })
+
+    test('it corrects an identity as an edit would: one with another part first, or no maker', async () => {
+      const [candidate] = examineIdentity().candidates
+      const by = (mpn: string) => ({ ...candidate!, mpn, manufacturer: 'Diodes Incorporated' })
+      const kind = async (candidates: object[]) => {
+        const database = client(PROPOSAL, {
+          [PROPOSAL]: { ...examineIdentity({ subject_id: LOT }), candidates },
+        })
+        return (await identityNow(database, drafted('1N4148W'), LOT, undefined))?.identity.kind
+      }
+      assert.strictEqual(await kind([by('1N4148W'), by('BC547B')]), 'examine')
+      assert.strictEqual(await kind([by('BC547B'), by('1N4148W')]), 'operator')
+      assert.strictEqual(await kind([{ ...candidate!, mpn: '1N4148W' }]), 'operator')
+    })
+
+    test('a withdrawn correction goes back to Examine, or else keeps what Research finds', async () => {
+      const withdrawn = { kind: 'operator' as const, revision: '3', amendments: [CURRENT] }
+      const row = matchRow(withdrawn)
+      const none = await identityNow(client(), drafted(), LOT, row)
+      assert.deepEqual([none?.identity, none?.changed], [withdrawn, false])
+      const back = await identityNow(client(PROPOSAL), drafted(), LOT, row)
+      assert.deepEqual(back?.identity, examined)
+      // Its photos came back to an empty draft: Examine is still to read them.
+      const returned = { ...row, binding: { ...row.binding, operator: true } }
+      const onEmpty = snapshotOf({ ...AGENT_LOT, part_subject_id: null })
+      assert.isUndefined(await identityNow(client(), onEmpty, LOT, returned))
+    })
   })
 })

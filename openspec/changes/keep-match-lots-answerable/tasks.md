@@ -121,6 +121,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 3.5 Update the Match guide.
 
+- [x] 3.6 Compare Examine's identity with the draft whenever it is searched, not only after an edit (#1880).
+
 ## 4. Take none of Examine's identifiers when photos leave
 
 - PR delivery: PR-D.

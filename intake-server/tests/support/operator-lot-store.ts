@@ -9,7 +9,13 @@ import type {
 } from '@invimport/contracts'
 import { validate } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { captureLot, captureSnapshot, examineIdentity, testId } from '@invimport/contracts/testing'
+import {
+  AGENT_LOT,
+  captureLot,
+  captureSnapshot,
+  examineIdentity,
+  testId,
+} from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { validatePartSpec } from '#/capture/part-spec.ts'
 import { sha256 } from '#/digest.ts'
@@ -18,10 +24,10 @@ import {
   confirmsMergedIdentity,
   correctedIdentity,
   correctionStands,
-  followCorrections,
+  examineSearch,
   recordIdentityCorrections,
 } from '#/processing/match/correction.service.ts'
-import { identityNow } from '#/processing/match/identity-now.service.ts'
+import { followCorrections, identityNow } from '#/processing/match/identity-now.service.ts'
 import { searchable } from '#/processing/match/keys.ts'
 import * as operatorIdentity from '#/processing/match/operator-identity.service.ts'
 import {
@@ -118,6 +124,9 @@ export function operatorLotStore(
   let askedAt = 0n
   /** Whether the decision in force has Research skip the lot, as the gate then refuses it. */
   let skipsResearch = false
+  /** The latest search that has settled, kept for a lot Examine identifies. */
+  let settled = 0n
+  const pending = () => byExamine && row !== undefined && row.searchGeneration > settled
 
   const addPart = (choice: Part['choice'] = { mode: 'unset' }) => {
     skipsResearch = false
@@ -138,7 +147,7 @@ export function operatorLotStore(
       lots: [
         captureLot({
           ...{ id: LOT, part_subject_id: part },
-          ...(byExamine ? { origin: 'agent' as const } : {}),
+          ...(byExamine ? AGENT_LOT : {}),
         }),
       ],
       catalogue_drafts: [...makers].map(([name, draft_id]) => ({
@@ -167,7 +176,7 @@ export function operatorLotStore(
       part_subject_id: part,
       part_pk: choice.mode === 'set' ? choice.value.pk : null,
       operator: !byExamine,
-      draft: spec ? sha256(canonicalRecord(named(spec))).toString('hex') : null,
+      draft: spec && !byExamine ? sha256(canonicalRecord(named(spec))).toString('hex') : null,
     }
   }
 
@@ -317,6 +326,9 @@ export function operatorLotStore(
 
   /** As `requestBatchSearches` does. */
   const sweep = async () => {
+    if (pending()) {
+      return
+    }
     const identity = decodeIdentity(row!)
     const drifted = canonicalRecord(row!.binding) !== canonicalRecord(binding())
     if (!drifted && !(identity.amendments ?? []).some((id) => stale.has(id))) {
@@ -356,6 +368,9 @@ export function operatorLotStore(
 
   /** The operator decides the lot is the Part InvenTree has. */
   const ontoPart = async () => {
+    if (pending()) {
+      return
+    }
     addPart({ mode: 'set', value: PART.reference } as Part['choice'])
     row = { ...row!, binding: binding(), state: 'decided' }
     decidedFor = undefined
@@ -423,26 +438,32 @@ export function operatorLotStore(
         stable,
         examineIdentity({
           subject_id: LOT,
+          relies_on: {
+            fields: ['identity'],
+            sources: [source!, { kind: 'observation_set', lot_id: LOT, version: '1' }],
+          },
           candidates: [{ mpn, manufacturer, confidence: 'high', sources: examinedBy }],
         }),
       )
+      // `leadSearch`
       const capture = snapshot()
-      const corrected = await correctionStands(client, capture, capture.lots[0]!, row)
-      const identity: MatchIdentityDto = { kind: 'examine', proposal_id: stable }
-      const asked = { batchId: testId('c', 2), lotId: LOT }
-      if (!corrected) {
-        const keys = await searchKeysOf(client, identity)
-        await rules.requestSearch(client, { ...asked, identity, ...keys, reason: 'examine' })
-        return
-      }
-      const next = await correctedIdentity(client, capture, capture.lots[0]!, row!)
+      const lot = capture.lots[0]!
+      const identity = { kind: 'examine' as const, proposal_id: stable }
+      const next = (await correctionStands(client, capture, lot, row))
+        ? await correctedIdentity(client, capture, lot, row!)
+        : await examineSearch(client, capture, lot, identity)
       await rules.requestSearch(client, {
-        ...{ ...asked, identity: next.identity, keys: next.keys, coreKeys: next.coreKeys },
-        ...{ operatorKeys: next.operatorKeys, reason: 'operator' },
+        ...{ batchId: testId('c', 2), lotId: LOT, reason: 'examine' },
+        ...{ identity: next.identity, keys: next.keys, coreKeys: next.coreKeys },
+        operatorKeys: 'operatorKeys' in next ? next.operatorKeys : undefined,
       })
     },
     /** As `recordDecision` does for New Part: from an existing Part, it makes an empty draft. */
     newPart: async () => {
+      // `answerRefusal`
+      if (pending()) {
+        return
+      }
       if (binding().part_pk !== null) {
         addPart()
         row = { ...row!, binding: binding() }
@@ -460,7 +481,7 @@ export function operatorLotStore(
     /** As `applyAmendment` does: one that names another part is asked about, and never merged. */
     research: async ({ mpn, maker, ipn, alias }: Reading) => {
       // `refuseHeldLot` and `matchGate`
-      if (skipsResearch || row!.state === 'question') {
+      if (skipsResearch || row!.state === 'question' || pending()) {
         return { outcome: 'refused' as const }
       }
       const evidence = { confidence: 'high' as const, sources: [source!] }
@@ -504,6 +525,7 @@ export function operatorLotStore(
      * question, unless there was nothing to search with and no decision stands.
      */
     settle: async () => {
+      settled = row!.searchGeneration
       if (row!.state === 'question' && row!.searchGeneration > askedAt) {
         const asks = !searchable(requests.at(-1)!.keys) && decidedFor !== pins()
         row = { ...row!, state: asks ? 'question' : 'clear' }
@@ -513,6 +535,8 @@ export function operatorLotStore(
     },
     /** Check again. */
     check: searchAgain,
+    /** Whether a search is still to settle, during which nothing is answered or read. */
+    pending,
     identity: () => decodeIdentity(row!),
     keys: () => requests.at(-1)!.keys,
     /** Whether Match's search is for the lot's Part now, without which it takes no answer. */

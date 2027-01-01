@@ -922,6 +922,38 @@ describe('the operator correcting an identity in Records', () => {
     }
   })
 
+  test('another identity from Examine doesn’t replace what the lot’s draft already confirmed', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const led = await ledLot(batch)
+    const refs = await catalogue(batch)
+    const identified = (mpn: string) =>
+      publishIdentity(batch, led, { mpn, manufacturer: 'Lite-On' })
+    const now = async () => revisionOf(await matchOf(fixture, batchId), led.lot.id)
+    await identified('LTST-C191KGKT')
+    await settleClear(fixture)
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Green LED',
+      lot_ids: [led.lot.id],
+      spec: {
+        ...{ name: 'Green LED', category: refs.category, parameters: [], tags: [] },
+        ...{ manufacturer: { company: refs.company, mpn: 'LTST-C191KGKT' }, supplier: null },
+      },
+    })
+    await settleClear(fixture)
+    assert.strictEqual((await now()).identity.kind, 'examine')
+
+    await identified('LTST-C190KRKT')
+    await settleClear(fixture)
+    const { identity, keys } = await now()
+    assert.strictEqual(identity.kind, 'operator')
+    assert.include(JSON.stringify(keys), 'LTST-C191KGKT')
+    assert.notInclude(JSON.stringify(keys), 'LTST-C190KRKT')
+    await edit(fixture, batchId, { kind: 'add_part', label: 'Unrelated' })
+    assert.deepEqual((await now()).identity, identity)
+  })
+
   test('a correction stands once its lot is on an existing Part, when checked again and when Examine republishes', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch

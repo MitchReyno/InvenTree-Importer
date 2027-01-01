@@ -1,3 +1,4 @@
+import { notCurrent } from '#/processing/identity-basis.service.ts'
 import type { PoolClient } from 'pg'
 import { type MatchIdentityDto, type ResearchIdentityV1Dto } from '@invimport/contracts'
 import { lineageLive, revisionSent, toldStale } from '#/agents/tools/inbox.service.ts'
@@ -23,17 +24,17 @@ const WHY: Record<StaleReason, string> = {
 }
 
 /** The identity without its stale amendments; the same object when it has none. */
-export async function withoutStaleAmendments(
+export async function withoutStaleAmendments<T extends MatchIdentityDto>(
   client: PoolClient,
-  identity: MatchIdentityDto,
-): Promise<MatchIdentityDto> {
+  identity: T,
+): Promise<T> {
   const stale = await staleAmendments(client, identity.amendments)
   if (!stale.length) {
     return identity
   }
   const { amendments = [], ...rest } = identity
   const kept = amendments.filter((id) => !stale.includes(id))
-  return kept.length ? { ...rest, amendments: kept } : rest
+  return (kept.length ? { ...rest, amendments: kept } : rest) as T
 }
 
 /** What an identity's amendments are merged into, as text: Examine's identity or the operator's. */
@@ -48,20 +49,26 @@ function sameBase(before: MatchIdentityDto, after: MatchIdentityDto) {
   return baseOf(before) === baseOf(after)
 }
 
-/** The stale amendments a new identity leaves out while keeping the base they were merged into. */
+/** Whether an identity starts from one of Examine's that is still current. */
+const examineHolds = async (client: PoolClient, identity: MatchIdentityDto) =>
+  identity.kind === 'examine' && (await notCurrent(client, [identity.proposal_id])).size === 0
+
+/**
+ * The stale amendments a new identity leaves out while the base they were merged into still holds:
+ * it keeps that base, or is a correction that only their going brought up. Whoever replaces a base
+ * tells of that instead.
+ */
 export async function droppedBy(
   client: PoolClient,
   before: MatchIdentityDto,
   after: MatchIdentityDto,
 ) {
-  if (!sameBase(before, after)) {
+  const kept = new Set(after.amendments ?? [])
+  const left = (before.amendments ?? []).filter((id) => !kept.has(id))
+  if (!left.length || !(sameBase(before, after) || (await examineHolds(client, before)))) {
     return []
   }
-  const kept = new Set(after.amendments ?? [])
-  return staleAmendments(
-    client,
-    (before.amendments ?? []).filter((id) => !kept.has(id)),
-  )
+  return staleAmendments(client, left)
 }
 
 /** These amendments as they were published. */

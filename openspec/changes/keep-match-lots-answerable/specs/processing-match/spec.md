@@ -115,7 +115,7 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 
 ### Requirement: A correction stands until it is withdrawn
 
-An operator's correction of a lot Examine identified SHALL stand until they withdraw it, also after a New Part decision and when Examine publishes again. Once withdrawn, the lot SHALL go back to Examine's identity. While none is current, Match SHALL ask what the lot is, SHALL keep what Research finds, and SHALL take an answer or search again wherever the lot moves. No finding SHALL replace an MPN or manufacturer confirmed on such a lot's draft.
+An operator's correction of a lot Examine identified SHALL stand until they withdraw it, also after a New Part decision and when Examine publishes again. Once withdrawn, the lot SHALL go back to Examine's identity. While none is current, Match SHALL ask what the lot is, SHALL keep what Research finds, and SHALL take an answer or search again wherever the lot moves. No finding, and no later identity from Examine, SHALL replace an MPN or manufacturer confirmed on such a lot's draft.
 
 #### Scenario: Decided again as New Part after a correction
 
@@ -146,6 +146,18 @@ An operator's correction of a lot Examine identified SHALL stand until they with
 - **GIVEN** a lot whose draft gives a corrected MPN and a SKU, and Research has read the same MPN
 - **WHEN** the operator clears the MPN alone
 - **THEN** only the SKU is still the operator's.
+
+#### Scenario: Examine reads the lot as another part than its draft
+
+- **GIVEN** a lot whose draft confirmed the MPN Examine read
+- **WHEN** Examine publishes another MPN for it
+- **THEN** Match searches with the draft's MPN, with no edit from the operator.
+
+#### Scenario: The reading the draft agreed with goes stale
+
+- **GIVEN** a lot whose draft confirmed an MPN that only Research had read
+- **WHEN** Research's amendment goes stale
+- **THEN** the lot is searched again with that MPN as the operator's, and Research and the Examine lead are told what was dropped.
 
 #### Scenario: A manufacturer that only agrees with the draft's
 

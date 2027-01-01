@@ -69,7 +69,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **2026-12-31T01:03+11:00, task 1:** the first sequence test passed with parts of the rule removed. Its lot started from an amendment that went stale together with the question's, and later events hid a stuck lot. It now starts from an amendment that stays current, opens each case with an order that chance seldom gives, and lets Match finish after every few events. Removing the sweep's half, its once-only condition, Check again's use of the rule or the answer's then fails it.
 - **2027-01-01, task 2:** #1325's direction, to use the core keys of Examine's identity, would still record Examine's identifiers as the operator's. Giving none loses the lot's decision instead, because the identity changes. DA-6 keeps the decision as the operator's choice of the Part.
 - **2027-01-01, task 2:** an operator's correction of an Examine lot was lost after New Part in the same way as #1324. Pre-existing, and now task 3 (#1830).
-- **2027-01-02, task 3:** the sequence of corrections was written first and run on `main`'s rules. It found each fault: #1828's three, #1829 with an MPN cleared and a SKU left, and #1830 twice. It also found #1880, which is pre-existing and filed: its fix is in when Examine's identity is applied, not in how a correction is followed.
+- **2027-01-02, task 3:** the sequence of corrections was written first and run on `main`'s rules. It found each fault: #1828's three, #1829 with an MPN cleared and a SKU left, and #1830 twice. It also found #1880, which is pre-existing. That was first left out of the task, until review found the same cause reached another way.
 
 ## Checks before each review round
 
@@ -186,11 +186,15 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 2, before round 15, own attempt to break it:** besides the comparisons above, tried the operator's MPN spelled another way, a bare draft name, three makers that agree in turn, a closer MPN on an existing Part and for a drafted maker, an Examine lot's draft, and an alias and an MPN that swap places three times with a decision between. Each part of the rule was then removed in turn. Five removals passed at first. Two were an old check that the merge had made redundant, which is gone, and three now have a test.
 
-- **2027-01-02, task 3, scope:** when an operator's correction of a lot Examine identified stands, what Match searches once it doesn't, and which values of such a lot's draft no finding replaces. Not in scope: lots whose photos left (#1325) and #1880. A finding blocks if someone using Match normally can lose a correction or a finding without being told, see one that isn't theirs, or be left with a lot that takes neither an answer nor a search.
+- **2027-01-02, task 3, scope:** when an operator's correction of a lot Examine identified stands, what Match searches once it doesn't, and which values of such a lot's draft no finding replaces. Not in scope: lots whose photos left (#1325). A finding blocks if someone using Match normally can lose a correction or a finding without being told, see one that isn't theirs, or be left with a lot that takes neither an answer nor a search.
 
 - **2027-01-02, task 3, round 20, impact:** `identityNow` is what the sweep, Check again, settlement and now `followCorrections` ask, so the four agree. It moved to its own file because corrections now need it. `mergedIdentityOf` takes the lot's row and the batch's snapshot. Its callers (`applyAmendment`, `judgedFields`, `labelSuggestion`, `shownIdentity`) each have both, and Match's read for a brief or a notice now passes the snapshot too. `fillTargetOf` and `locationProposalOf` don't read what the lot is, so they pass none. `keysMayBeExamines` replaces each use of `searchedForExamine` outside `state.service.ts`: a corrected lot was searched under Examine's identity as well, but its keys are the operator's.
 
 - **2027-01-02, task 3, round 20, own attempt to break it:** 4,000 random orders of corrections, withdrawals, moves, decisions, Examine's and Research's readings and stale marks found nothing more but #1880 and a fault of the test's own model. Each part of the rule was removed in turn and a test failed each time. Examine publishing over a draft that only confirmed it was tried on `main`'s rules too, and behaves the same there.
+
+- **2027-01-02, task 3, round 21, impact:** round 20's blocking finding and #1880 share a rule: a correction existed only once an edit had recorded it. `examineSearch` now decides wherever Examine's identity is searched. Searched for every place that builds one: `identityNow` (sweep, Check again, edits) and `leadSearch`. Applying an amendment and Decide again keep the identity the lot has. `droppedBy` also told nothing when only the amendment went and the base changed hands, so it asks whether the base still holds. `recordIdentityCorrections` no longer corrects every lot on a draft because one already is, or the next edit would drop the others' decisions.
+
+- **2027-01-02, task 3, round 21, own attempt to break it:** the sequence now takes what the lot is from the draft alone, whoever owns the identity, and waits for searches as the server does. It passed 4,000 orders. Tried a draft agreeing with Examine's second candidate, one giving a maker Examine didn't, an amendment naming another part, and two lots on one draft with one corrected. Each has a test, and removing each part of the rule fails one.
 
 ## Review findings
 
@@ -300,3 +304,8 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **Task 2, round 18 (`ee4edcff9`), Codex, nothing blocking, two others, both fixed:**
   - Introduced: when a later reading went stale, Match could suggest an earlier one's label, naming another MPN than the operator's.
   - Introduced: the store without PostgreSQL closed a question as soon as a search was requested. Match keeps it until the search settles.
+- **Task 3, round 20 (`ba38e19cd`), Codex, one blocking, five others, all fixed:**
+  - Pre-existing, the cause of #1880 reached another way: when the amendment a draft agreed with went stale, Match went back to Examine's MPN until the next edit.
+  - Introduced: the store gave a lot Examine identified a draft digest in its binding, an operator's origin fields and another lot's observation set, and let decisions and Research act while a search was pending.
+  - Introduced: the sequence checked who owned an identity only once it was the operator's, so it could pass with no correction made.
+  - Introduced: two files imported each other. `followCorrections` is now beside `identityNow`.

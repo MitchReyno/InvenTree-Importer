@@ -2,14 +2,18 @@ import type { PoolClient } from 'pg'
 import {
   confirmedSearched,
   type CaptureSnapshotDto,
+  type MatchIdentityDto,
   type MatchKeyDto,
   type MergedIdentityFieldDto,
 } from '@invimport/contracts'
-import { identityProposals, mergeIdentity, searchKeysOf } from './identity.service.ts'
-import { identityNow } from './identity-now.service.ts'
+import {
+  amendmentsStand,
+  identityProposals,
+  mergeIdentity,
+  searchKeysOf,
+} from './identity.service.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
 import { operatorIdentity } from './operator-identity.service.ts'
-import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import { companiesAgree, mpnKey, namesCompany, operatorKeys, operatorLot } from './keys.ts'
 import {
   decodeIdentity,
@@ -165,37 +169,45 @@ export async function correctedIdentity(
 }
 
 /** The operator's identity of a lot with these identifiers, and what it is searched with. */
-async function operatorSearch(client: PoolClient, row: MatchRow, keys: readonly MatchKeyDto[]) {
+export async function operatorSearch(
+  client: PoolClient,
+  row: MatchRow,
+  keys: readonly MatchKeyDto[],
+) {
   const next = await operatorIdentity(client, row, keys)
   return { ...next, ...(await searchKeysOf(client, next.identity, keys)) }
 }
 
 /**
- * What an Examine lot the operator corrected is searched with now: their correction or, once they
- * have withdrawn it, Examine's identity. With none current it stays the operator's, with no
- * identifiers, so what Research finds is kept and Match asks. Undefined for a lot they never
- * corrected.
+ * What a lot is searched with under this identity of Examine's: that identity or, when the lot's
+ * draft confirms otherwise, the operator's correction of it. An edit records a correction, but
+ * Examine's side also changes without one: it publishes again, or an amendment goes stale.
  */
-export async function correctionNow(
+export async function examineSearch(
   client: PoolClient,
   snapshot: CaptureSnapshotDto,
   lot: Lot,
-  row: MatchRow,
+  identity: Extract<MatchIdentityDto, { kind: 'examine' }>,
 ) {
-  if (await correctionStands(client, snapshot, lot, row)) {
-    return correctedIdentity(client, snapshot, lot, row)
+  const found = await searchKeysOf(client, identity)
+  const confirmed = confirmedIdentifiers(snapshot, lot)
+  const proposals = await identityProposals(client, identity)
+  const merged = mergeIdentity(proposals, identity.proposal_id)
+  if (!contradicts(confirmed, merged) && confirmedSearched(confirmed, found.keys)) {
+    return { identity, ...found }
   }
-  // TODO(#1325): a lot whose photos came back, still on an empty draft, waits for Examine.
-  const part = snapshot.parts.find((item) => item.id === lot.part_subject_id)
-  const waits = row.binding.operator && part?.choice.mode !== 'create'
-  if (
-    decodeIdentity(row).kind !== 'operator' ||
-    waits ||
-    (await stableIdentityOf(client, snapshot.id, lot.id)).length
-  ) {
-    return undefined
+  const corrected: MatchIdentityDto = { kind: 'operator', revision: '1' }
+  // Research's amendments stay as far as they say nothing else than the operator.
+  const alone = { ...proposals, base: undefined }
+  if (!identity.amendments?.length || !amendmentsStand(alone, confirmed, confirmed)) {
+    return { identity: corrected, ...(await searchKeysOf(client, corrected, confirmed)) }
   }
-  return operatorSearch(client, row, [])
+  const amended = { ...corrected, amendments: identity.amendments }
+  return {
+    identity: amended,
+    ...(await searchKeysOf(client, amended, confirmed)),
+    operatorKeys: confirmed,
+  }
 }
 
 /** The keys the lot's latest request searched with. */
@@ -240,7 +252,7 @@ export async function recordIdentityCorrections(client: PoolClient, after: Captu
     const unsearched = new Set<string>()
     for (const [lotId, row] of rows) {
       const merged = await examineMerged(client, row)
-      if (merged === undefined || contradicts(confirmed, merged)) {
+      if (merged && contradicts(confirmed, merged)) {
         contradicted = true
       }
       if (!confirmedSearched(confirmed, await requestedKeys(client, row))) {
@@ -269,41 +281,4 @@ export async function recordIdentityCorrections(client: PoolClient, after: Captu
     }
   }
   return corrected
-}
-
-/**
- * After an operator's Capture edit of a batch, an Examine lot's correction follows its draft: with
- * other identifiers left it is searched with those, and with none it is withdrawn (`identityNow`),
- * so its outcome is no longer in force. Only a lot still on a new Part is followed, whether or not
- * its draft is filled in. Caller holds the capture lock, in the edit's transaction.
- */
-export async function followCorrections(client: PoolClient, after: CaptureSnapshotDto) {
-  const examineLots = after.lots
-    .filter((lot) => !lot.retired && !operatorLot(lot))
-    .sort((a, b) => a.id.localeCompare(b.id))
-  for (const lot of examineLots) {
-    const row = await lockMatch(client, lot.id)
-    if (!row || decodeIdentity(row).kind !== 'operator') {
-      continue
-    }
-    // A lot moved off its draft (to an existing Part by a decision, say) is Match's binding to
-    // follow; only a draft's identifiers can be withdrawn under the correction.
-    const part = after.parts.find((item) => item.id === lot.part_subject_id)
-    if (!part || part.choice.mode === 'set') {
-      continue
-    }
-    const next = await identityNow(client, after, lot.id, row)
-    if (!next?.changed) {
-      continue
-    }
-    await requestSearch(client, {
-      batchId: after.id,
-      lotId: lot.id,
-      identity: next.identity,
-      keys: next.keys,
-      coreKeys: next.coreKeys,
-      operatorKeys: next.operatorKeys,
-      reason: 'operator',
-    })
-  }
 }

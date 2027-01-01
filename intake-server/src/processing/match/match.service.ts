@@ -21,8 +21,8 @@ import {
   recordOperatorChoice,
   recordOwnParts,
 } from './choice.service.ts'
-import { followCorrections, recordIdentityCorrections } from './correction.service.ts'
-import { identityNow } from './identity-now.service.ts'
+import { recordIdentityCorrections } from './correction.service.ts'
+import { followCorrections, identityNow } from './identity-now.service.ts'
 import { answerRefusal } from './answers.service.ts'
 import { contributionReleased } from './local-reads.service.ts'
 import { searchKeysOf } from './identity.service.ts'

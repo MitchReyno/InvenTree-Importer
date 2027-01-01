@@ -15,7 +15,6 @@ import {
   confirmedIdentifiers,
   confirmsMergedIdentity,
   correctedIdentity,
-  correctionNow,
   correctionStands,
 } from './correction.service.ts'
 import { decodeIdentity } from './state.service.ts'
@@ -217,21 +216,5 @@ describe('correction.service', () => {
     )
     const moved = await corrected(operator, [{ ...key, mpn: 'LM324' }])
     assert.deepEqual([moved.identity, moved.changed], [{ kind: 'operator', revision: '4' }, true])
-  })
-
-  test('a withdrawn correction goes back to Examine, or else keeps what Research finds', async () => {
-    const withdrawn = { ...operator, amendments: [CURRENT] }
-    const row = matchRow(withdrawn)
-    const now = (at: ReturnType<typeof captured>, known: typeof row, stable = false) =>
-      correctionNow(client(known, [], stable), ...at, known)
-
-    assert.deepInclude(await now(captured({}), row), { identity: withdrawn, changed: false })
-    assert.isUndefined(await now(captured({}), row, true), 'Examine’s identity is current')
-    assert.isUndefined(await now(captured({}), matchRow(examine)), 'nothing was corrected')
-    // Its photos came back to an empty draft: Examine is still to read them.
-    const returned = { ...row, binding: { ...row.binding, operator: true } }
-    const [snapshot, lot] = captured({})
-    const empty = { ...snapshot, parts: [{ ...snapshot.parts[0]!, choice: { mode: 'unset' } }] }
-    assert.isUndefined(await now([empty as CaptureSnapshotDto, lot], returned))
   })
 })

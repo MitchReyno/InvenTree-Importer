@@ -8,7 +8,7 @@ import {
   type RevisionContext,
 } from './currentness.service.ts'
 import { brokenBases, notCurrent } from './identity-basis.service.ts'
-import { correctedIdentity, correctionStands } from './match/correction.service.ts'
+import { correctedIdentity, correctionStands, examineSearch } from './match/correction.service.ts'
 import { identitySources } from './match/modes.service.ts'
 import { lockMatch, movesIdentity, requestSearch } from './match/state.service.ts'
 import { searchKeysOf } from './match/identity.service.ts'
@@ -161,7 +161,8 @@ async function successorsThatRan(client: PoolClient, batchId: string, lotId: str
 
 /**
  * The search Examine's new identity asks for. An operator's correction stands over it while the
- * draft keeps the identifiers they confirmed, or the lot is on an existing Part.
+ * draft keeps the identifiers they confirmed, or the lot is on an existing Part. Identifiers the
+ * draft already had become a correction when this identity says otherwise.
  */
 async function leadSearch(
   client: PoolClient,
@@ -176,10 +177,17 @@ async function leadSearch(
     const { identity, keys, coreKeys, operatorKeys } = next
     return { identity, keys, coreKeys, operatorKeys, reason: 'operator' as const }
   }
-  // TODO(#1880): what the draft confirms may contradict this one, which only an edit notices.
-  const identity = { kind: 'examine' as const, proposal_id: proposalId }
-  // The one builder every search request uses.
-  return { identity, ...(await searchKeysOf(client, identity)), reason: 'examine' as const }
+  const examined = { kind: 'examine' as const, proposal_id: proposalId }
+  if (!lot) {
+    return {
+      identity: examined,
+      ...(await searchKeysOf(client, examined)),
+      reason: 'examine' as const,
+    }
+  }
+  const next = await examineSearch(client, snapshot, lot, examined)
+  const reason = next.identity.kind === 'examine' ? ('examine' as const) : ('operator' as const)
+  return { ...next, reason }
 }
 
 /**
