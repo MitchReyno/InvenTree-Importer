@@ -783,15 +783,16 @@ describe('capture-catalogue-drafts', () => {
 
   test('seeded sequences of draft edits, choices, Confirms, splits and merges never overwrite a value their writer didn’t read', async () => {
     const baseSeed = Number(process.env.DRAFT_SEQUENCE_SEED ?? 3)
-    const totalSteps = Number(
-      process.env.DRAFT_SEQUENCE_STEPS ?? runs('intake/capture-catalogue-drafts'),
-    )
     // A single batch caps at 100 subjects and 200 active drafts, so Deep splits its 3000 steps
     // across fresh batches of at most 300 steps each; explicit env overrides replay one sequence.
     const MAX_BATCH_STEPS = 300
-    const replaySingle =
-      process.env.DRAFT_SEQUENCE_SEED !== undefined ||
-      process.env.DRAFT_SEQUENCE_STEPS !== undefined
+    const seedOverride = process.env.DRAFT_SEQUENCE_SEED !== undefined
+    const stepsOverride = process.env.DRAFT_SEQUENCE_STEPS !== undefined
+    const totalSteps = Number(
+      process.env.DRAFT_SEQUENCE_STEPS ??
+        (seedOverride ? MAX_BATCH_STEPS : runs('intake/capture-catalogue-drafts')),
+    )
+    const replaySingle = seedOverride || stepsOverride
     const batchCount = replaySingle ? 1 : Math.max(1, Math.ceil(totalSteps / MAX_BATCH_STEPS))
     const executed = executedTuples('intake/capture-catalogue-drafts', 'drafts')
     const tally = new Map<string, number>()
@@ -1255,10 +1256,8 @@ describe('capture-catalogue-drafts', () => {
             )
           }
         }
-        process.stdout.write(`draft sequence seed ${seed}: ${JSON.stringify(seen)}\n`)
-        process.stdout.write(`draft sequence outcomes: ${JSON.stringify([...tally].sort())}\n`)
       } catch (error) {
-        console.error(`draft sequence seed ${seed}: ${JSON.stringify(trace)}`)
+        console.error(`draft sequence seed ${seed}@${steps}: ${JSON.stringify(trace)}`)
         throw error
       } finally {
         executed.add(seed, reached)
@@ -1273,6 +1272,10 @@ describe('capture-catalogue-drafts', () => {
           : Math.min(MAX_BATCH_STEPS, totalSteps - batchIndex * MAX_BATCH_STEPS)
         await runBatch(baseSeed + batchIndex, batchSteps)
       }
+      process.stdout.write(
+        `draft sequence seed ${baseSeed} (${batchCount} batch${batchCount === 1 ? '' : 'es'}, ${totalSteps} steps): ${JSON.stringify(seen)}\n`,
+      )
+      process.stdout.write(`draft sequence outcomes: ${JSON.stringify([...tally].sort())}\n`)
       if (fullCorpus() && !replaySingle) {
         assert.ok(seen.refusedByField > 1, 'no write was refused by a changed field')
         assert.ok(seen.staleDraftUpdate > 1, 'no draft update was sent from a stale base')

@@ -142,7 +142,7 @@ jobs:
     needs: draft-state
     if: ${{ needs.draft-state.outputs.draft != 'true' }}
     runs-on: ubuntu-latest
-    # One job per file: at ten times the ci counts each continuation file runs for about 25 minutes.
+    # One job per file: at the deep counts each continuation file runs for about 25 minutes.
     timeout-minutes: 60
     strategy:
       fail-fast: false

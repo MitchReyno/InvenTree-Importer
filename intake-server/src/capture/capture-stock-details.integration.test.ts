@@ -1107,15 +1107,16 @@ describe('capture-stock-details', () => {
    */
   test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits and merges never change a value their writer didn’t read', async () => {
     const baseSeed = Number(process.env.STOCK_SEQUENCE_SEED ?? 20261211)
-    const totalSteps = Number(
-      process.env.STOCK_SEQUENCE_STEPS ?? runs('intake/capture-stock-details'),
-    )
     // A single batch caps at 100 subjects (retired lots included), so Deep splits its 3000 steps
     // across fresh batches of at most 300 steps each; explicit env overrides replay one sequence.
     const MAX_BATCH_STEPS = 300
-    const replaySingle =
-      process.env.STOCK_SEQUENCE_SEED !== undefined ||
-      process.env.STOCK_SEQUENCE_STEPS !== undefined
+    const seedOverride = process.env.STOCK_SEQUENCE_SEED !== undefined
+    const stepsOverride = process.env.STOCK_SEQUENCE_STEPS !== undefined
+    const totalSteps = Number(
+      process.env.STOCK_SEQUENCE_STEPS ??
+        (seedOverride ? MAX_BATCH_STEPS : runs('intake/capture-stock-details')),
+    )
+    const replaySingle = seedOverride || stepsOverride
     const batchCount = replaySingle ? 1 : Math.max(1, Math.ceil(totalSteps / MAX_BATCH_STEPS))
     const accepted = { afterOthers: 0, refusedByField: 0, fullTags: 0, tooMany: 0 }
     const executed = executedTuples('intake/capture-stock-details', 'stock')
@@ -1367,9 +1368,8 @@ describe('capture-stock-details', () => {
           assert.deepEqual(read.stock, expectedDetails(model))
           assert.strictEqual(currencyMissing(model), false)
         }
-        process.stdout.write(`stock sequence seed ${seed}: ${JSON.stringify(accepted)}\n`)
       } catch (error) {
-        console.error(`stock sequence seed ${seed}: ${JSON.stringify(trace)}`)
+        console.error(`stock sequence seed ${seed}@${steps}: ${JSON.stringify(trace)}`)
         throw error
       } finally {
         executed.add(seed, reached)
@@ -1384,6 +1384,9 @@ describe('capture-stock-details', () => {
           : Math.min(MAX_BATCH_STEPS, totalSteps - batchIndex * MAX_BATCH_STEPS)
         await runBatch(baseSeed + batchIndex, batchSteps)
       }
+      process.stdout.write(
+        `stock sequence seed ${baseSeed} (${batchCount} batch${batchCount === 1 ? '' : 'es'}, ${totalSteps} steps): ${JSON.stringify(accepted)}\n`,
+      )
       // The sequence must reach the cases it is for, not only stale refusals.
       if (fullCorpus() && !replaySingle) {
         // Each case is reached more than once, so one lucky step doesn't stand for it.

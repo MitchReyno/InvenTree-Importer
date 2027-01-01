@@ -526,3 +526,12 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **N1 (Enforce Deep floor):** Updated `runs()` to return `Math.max(scaled(ci, 'deep'), DEEP_COUNTS[harness])` and asserted `deepCount >= ciCount * 10` in `profile.test.ts`.
 - **N2 (Wording):** Clarified "lowest tried (in steps of 50)" in `notes.md` and PR `#1742` body.
 - **Pre-round-2 impact check:** Verified `pnpm --filter @invimport/test-kit test`, `capture-stock-details` and `capture-catalogue-drafts` at `TEST_PROFILE=ci`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, and `pnpm lint:tests`.
+
+### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `b598c85ee` (2027-01-01)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 4`. Confirmed B1, B2, and N1 resolved.
+- **Addressed all 4 non-blocking findings:**
+  1. Updated PR `#1742` body to document the 10 × 300 Deep batch split, "lowest tried in steps of 50" wording, `DEEP_COUNTS` floor enforcement, and review status.
+  2. Defaulted `STOCK_SEQUENCE_SEED` / `DRAFT_SEQUENCE_SEED` single-seed replays (without `*_STEPS`) to `MAX_BATCH_STEPS` (300) and printed `seed@steps` in failure logs.
+  3. Updated `.github/workflows/deep.yml:145` comment from "at ten times the ci counts" to "at the deep counts".
+  4. Moved `stock sequence` and `draft sequence` summary `process.stdout.write` lines out of `runBatch` so totals print once after the batch loop.
