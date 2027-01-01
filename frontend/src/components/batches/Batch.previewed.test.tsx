@@ -1,0 +1,194 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { mountFollowed, observedBatch } from '#/test/followed-batch'
+import { a, b, installOperatorReviewTest } from '#/test/operator-review'
+
+installOperatorReviewTest()
+
+/** Two lots selected in the Table, with a quantity typed for both. */
+async function typeBulk() {
+  const page = mountFollowed('review/lots')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Table' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Select Packet A' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Select Packet B' }))
+  await user.selectOptions(screen.getByLabelText('Quantity'), 'set')
+  await user.type(screen.getByLabelText('Exact pieces for every selected lot'), '12')
+
+  return {
+    page,
+    user,
+    preview: () => user.click(screen.getByRole('button', { name: 'Preview bulk edit' })),
+    apply: async () => user.click(await screen.findByRole('button', { name: 'Apply to 2 lots' })),
+    quantities: () =>
+      page
+        .saved()
+        .lots.filter(({ id }) => id === a || id === b)
+        .map(({ quantity }) => (quantity.mode === 'set' ? quantity.value : quantity.mode)),
+  }
+}
+
+/** A split of the first lot, which has one observation, with both quantities typed. */
+async function typeSplit() {
+  const page = mountFollowed(`review/lots/${a}`, observedBatch)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Split lot…' }))
+  const dialog = within(screen.getByRole('dialog', { name: 'Split lot' }))
+  await user.type(dialog.getByLabelText('New lot 1 quantity'), '3')
+  await user.type(dialog.getByLabelText('New lot 2 quantity'), '5')
+
+  return {
+    page,
+    user,
+    dialog,
+    preview: () => user.click(dialog.getByRole('button', { name: 'Preview impact' })),
+    apply: async () => user.click(await dialog.findByRole('button', { name: 'Apply split lot' })),
+  }
+}
+
+const NOT_APPLIED = /The batch changed, so nothing was applied/
+
+test('a bulk edit typed before another client’s change is previewed and applied after it', async () => {
+  const { page, preview, apply, quantities } = await typeBulk()
+  page.addLotUnread()
+  await page.readAgain('manual')
+  await page.readAgain('operator-review')
+  await preview()
+  await apply()
+  await waitFor(() => expect(quantities()).toEqual(['12', '12']))
+})
+
+test('a batch that moves on after a preview shows what the change does now before it is applied', async () => {
+  const { page, preview, apply, quantities } = await typeBulk()
+  const before = quantities()
+  await preview()
+  await screen.findByRole('button', { name: 'Apply to 2 lots' })
+  page.change(
+    (read) => ({
+      ...read,
+      lots: read.lots.map((lot) =>
+        lot.id === b ? { ...lot, quantity: { mode: 'set' as const, value: '7' } } : lot,
+      ),
+    }),
+    b,
+  )
+  await apply()
+  const note = await screen.findByText(NOT_APPLIED)
+  expect(note).toHaveTextContent('Changed since you began: Packet B.')
+  expect(quantities()).toEqual([before[0], '7'])
+
+  await apply()
+  await waitFor(() => expect(quantities()).toEqual(['12', '12']))
+})
+
+test('a split typed before another client’s change is applied after it', async () => {
+  const { page, preview, apply } = await typeSplit()
+  page.addLotUnread()
+  await page.readAgain('manual')
+  await page.readAgain('operator-review')
+  await preview()
+  await apply()
+  await waitFor(() => expect(page.saved().lots.find(({ id }) => id === a)?.retired).toBe(true))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a move that wasn’t applied stays open to say so when the page reads the newer batch', async () => {
+  const page = mountFollowed(`review/lots/${a}`)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Move to Part proposal…' }))
+  await user.click(screen.getByRole('button', { name: 'Preview impact' }))
+  const apply = { name: 'Apply move lots to a part proposal' }
+  await screen.findByRole('button', apply)
+  page.addLotUnread()
+  await user.click(screen.getByRole('button', apply))
+  await screen.findByText(NOT_APPLIED)
+  await page.readAgain('capture')
+  await page.readAgain('operator-review')
+  expect(screen.getByText(NOT_APPLIED)).toBeVisible()
+
+  const before = page.saved().revision
+  await user.click(screen.getByRole('button', apply))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(BigInt(page.saved().revision)).toBe(BigInt(before) + 1n)
+})
+
+test('an observation read since a split was typed is given a new lot before it is applied', async () => {
+  const { page, user, dialog, preview, apply } = await typeSplit()
+  const found = 'a0000000-0000-4000-8000-000000000009'
+  page.change(
+    (read) => ({
+      ...read,
+      lots: read.lots.map((lot) =>
+        lot.id === a
+          ? {
+              ...lot,
+              evidence_observation_ids: [...lot.evidence_observation_ids, found],
+              observation_set_version: '2',
+            }
+          : lot,
+      ),
+      evidence_observations: [
+        ...read.evidence_observations,
+        {
+          ...read.evidence_observations[0],
+          id: found,
+          revision: read.revision,
+          readings: { markings: ['NE555'] },
+        },
+      ],
+    }),
+    a,
+  )
+  await user.selectOptions(dialog.getByLabelText('Observation: LM358'), 'New lot 2: Packet A · 2')
+  await preview()
+  expect(await dialog.findByText(/observations changed since you began/)).toBeVisible()
+  expect(dialog.queryByRole('button', { name: 'Apply split lot' })).not.toBeInTheDocument()
+  expect(dialog.getByLabelText('New lot 1 quantity')).toHaveValue('3')
+
+  expect(dialog.getByLabelText('Observation: LM358')).toHaveDisplayValue('New lot 2: Packet A · 2')
+  expect(dialog.getByLabelText('Observation: NE555')).toHaveDisplayValue('New lot 1: Packet A · 1')
+  await preview()
+  await apply()
+
+  const held = (label: string) =>
+    page.saved().lots.find((lot) => lot.label === label)?.evidence_observation_ids
+
+  await waitFor(() => expect(held('Packet A · 1')).toEqual([found]))
+  expect(held('Packet A · 2')).toEqual([observedBatch.evidence_observations[0].id])
+  expect(held('Packet A')).toEqual([])
+})
+
+test('a batch that never stops changing keeps the typed change and says to try again', async () => {
+  const { page, preview, quantities } = await typeBulk()
+  const before = quantities()
+  const send = vi.mocked(page.operator.bulkEdit)
+  const real = send.getMockImplementation()!
+  send.mockImplementation((...sent) => {
+    page.addLotUnread()
+    return real(...sent)
+  })
+  await preview()
+  expect(await screen.findByText(/The batch keeps changing/)).toBeVisible()
+  expect(screen.getByLabelText('Exact pieces for every selected lot')).toHaveValue('12')
+  expect(quantities()).toEqual(before)
+})
+
+test('an applied bulk edit whose reply is lost is confirmed by its retry, on any later batch', async () => {
+  const { page, user, preview, apply, quantities } = await typeBulk()
+  const send = vi.mocked(page.operator.bulkEdit)
+  const real = send.getMockImplementation()!
+  await preview()
+  await screen.findByRole('button', { name: 'Apply to 2 lots' })
+  send.mockImplementationOnce(async (...sent) => {
+    await real(...sent)
+    throw new IntakeRequestError(500, 'internal_error')
+  })
+  await apply()
+  page.addLotUnread()
+  await user.click(await screen.findByRole('button', { name: 'Retry exact bulk edit' }))
+  await waitFor(() => expect(screen.getByLabelText('Quantity')).toHaveValue('keep'))
+  expect(quantities()).toEqual(['12', '12'])
+  expect(screen.queryByText(NOT_APPLIED)).not.toBeInTheDocument()
+})

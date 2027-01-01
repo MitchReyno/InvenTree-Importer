@@ -1,17 +1,14 @@
-import { useState } from 'react'
 import { Banner, Panel, Paragraph, Small, Button } from '#/components/ui'
 import { useConfirmation } from '#/context'
 import { ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
 import { Controller, useForm } from 'react-hook-form'
 import styled from 'styled-components'
 import { color, radius, space } from '#/theme/generated/tokens'
-import type { BulkEditDto, CaptureSnapshotDto, OperatorImpactDto } from '@invimport/contracts'
+import type { BulkEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import type { OperatorReviewClient } from '#/operator/types'
-import { classifyFailure, failureMessage } from '#/operator/command-failure'
-import { useRetainedCommand } from '#/operator/useRetainedCommand'
+import { usePreviewedCommand } from '#/operator/usePreviewedCommand'
 import { ImpactSummary } from './ImpactSummary'
 import { useReportDirty } from '#/navigation/useReportDirty'
-import { useDraftGeneration } from '#/operator/useDraftGeneration'
 
 const QUANTITY_PATTERN = /^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\.[0-9]{0,5}[1-9])?$/
 
@@ -25,6 +22,7 @@ interface Values {
 }
 
 type BulkChange = BulkEditDto['change']
+type BulkInput = { lotIds: string[]; change: BulkChange }
 
 const DEFAULTS: Values = { quantityMode: 'keep', quantity: '', location: 'keep' }
 
@@ -35,9 +33,10 @@ function differsFromDefaults(values: Values) {
 interface Props {
   batch: CaptureSnapshotDto
   selectedIds: string[]
-  activeLotIds: string[]
   client: OperatorReviewClient
   disabled: boolean
+  /** Reads the batch as it is now. */
+  read: () => Promise<CaptureSnapshotDto>
   reload: () => Promise<void>
   onDirtyChange?: (dirty: boolean) => void
 }
@@ -76,9 +75,9 @@ export function bulkChange(batch: CaptureSnapshotDto, values: Values): BulkChang
 export function BulkEditPanel({
   batch,
   selectedIds,
-  activeLotIds,
   client,
   disabled,
+  read,
   reload,
   onDirtyChange,
 }: Props) {
@@ -91,77 +90,45 @@ export function BulkEditPanel({
     getValues,
     formState: { errors, isDirty },
   } = useForm<Values>({ defaultValues: DEFAULTS })
-  const [retainedPreview, setPreview] = useState<{
-    lotIds: string[]
-    change: BulkChange
-    impact: OperatorImpactDto
-    /** The revision the preview described; apply sends exactly this revision. */
-    revision: string
-  } | null>(null)
-  const [previewError, setPreviewError] = useState('')
-  const [previewBusy, setPreviewBusy] = useState(false)
   const confirm = useConfirmation()
-  const apply = useRetainedCommand(
-    (input: { lotIds: string[]; change: BulkChange; revision: string }, key: string) =>
-      client.bulkEdit(
-        batch.id,
-        {
-          expected_revision: input.revision,
-          preview: false,
-          lot_ids: input.lotIds,
-          change: input.change,
-        },
-        key,
-      ),
-  )
+  const previewed = usePreviewedCommand({
+    batch,
+    opened: batch,
+    read,
+    watch,
+    names: ({ lotIds }: BulkInput) => lotIds,
+    send: ({ lotIds, change }: BulkInput, sent, key) =>
+      client.bulkEdit(batch.id, { ...sent, lot_ids: lotIds, change }, key),
+  })
+  const { command: apply, previewing } = previewed
   const quantityMode = watch('quantityMode')
   const locations = batch.observations.filter((item) => item.model === 'location')
   const locked = apply.busy || apply.pending
   // The fieldset disables native inputs; the location picker takes it as a prop.
-  const rowDisabled = disabled || locked || previewBusy || !selectedIds.length
-  const selectionKey = selectedIds.join(',')
+  const rowDisabled = disabled || locked || previewing || !selectedIds.length
   // A different selection invalidates the shown preview; a pending exact intent keeps it.
   const preview =
-    retainedPreview && (locked || retainedPreview.lotIds.join(',') === selectionKey)
-      ? retainedPreview
+    previewed.preview &&
+    (locked || previewed.preview.input.lotIds.join(',') === selectedIds.join(','))
+      ? previewed.preview
       : null
 
   useReportDirty(isDirty || apply.pending, onDirtyChange)
 
-  // Any edit makes the shown preview stale.
-  const draftGeneration = useDraftGeneration(watch, () => setPreview(null))
-
   async function runPreview(values: Values) {
     const change = bulkChange(batch, values)
     if (!change) {
-      setPreviewError('Choose at least one field to change.')
+      previewed.fail('Choose at least one field to change.')
       return
     }
-    const lotIds = [...selectedIds]
-    const generation = draftGeneration.current
-    setPreviewBusy(true)
-    setPreviewError('')
-    try {
-      const result = await client.bulkEdit(
-        batch.id,
-        { expected_revision: batch.revision, preview: true, lot_ids: lotIds, change },
-        crypto.randomUUID(),
-      )
-      if (generation === draftGeneration.current) {
-        setPreview({ lotIds, change, impact: result.impact, revision: batch.revision })
-      }
-    } catch (error) {
-      setPreviewError(failureMessage(classifyFailure(error)))
-    } finally {
-      setPreviewBusy(false)
-    }
+    await previewed.show({ lotIds: [...selectedIds], change })
   }
 
   async function finish(result: unknown, count: number) {
     if (result) {
       // The applied change is done; the panel starts again from "Keep".
       reset()
-      setPreview(null)
+      previewed.clear()
       onDirtyChange?.(false)
       // An applied bulk edit has no inverse command, so the confirmation offers no Undo.
       confirm(`Applied to ${count} lot${count === 1 ? '' : 's'}`)
@@ -179,7 +146,7 @@ export function BulkEditPanel({
         disabled={locked || !isDirty}
         onClick={() => {
           reset()
-          setPreview(null)
+          previewed.clear()
           apply.discard()
           onDirtyChange?.(false)
         }}
@@ -243,24 +210,24 @@ export function BulkEditPanel({
               />
             )}
           />
-          <Button type="submit" disabled={previewBusy}>
+          <Button type="submit" disabled={previewing}>
             Preview bulk edit
           </Button>
         </Row>
       </Form>
       {errors.quantity && <Small role="alert">{errors.quantity.message}</Small>}
-      {previewError && (
+      {previewed.problem && (
         <div role="alert">
-          <Banner tone="bad">{previewError}</Banner>
+          <Banner tone="bad">{previewed.problem}</Banner>
         </div>
       )}
       {preview && (
         <PreviewBox>
           <ImpactSummary
-            batch={batch}
+            batch={preview.batch}
             impact={preview.impact}
-            selectedLotIds={preview.lotIds}
-            excludedLotIds={activeLotIds.filter((id) => !preview.lotIds.includes(id))}
+            selectedLotIds={preview.input.lotIds}
+            note={preview.note}
           />
           {apply.message && (
             <div role="alert">
@@ -272,7 +239,9 @@ export function BulkEditPanel({
               <Button
                 disabled={apply.busy || apply.boundary}
                 onClick={() =>
-                  void apply.retry().then((result) => finish(result, preview.lotIds.length))
+                  void previewed
+                    .retry()
+                    .then((result) => finish(result, preview.input.lotIds.length))
                 }
               >
                 Retry exact bulk edit
@@ -283,18 +252,13 @@ export function BulkEditPanel({
             </span>
           ) : (
             <Button
-              disabled={disabled || apply.busy}
+              disabled={disabled || apply.busy || previewing}
               onClick={() =>
-                void apply
-                  .submit({
-                    lotIds: preview.lotIds,
-                    change: preview.change,
-                    revision: preview.revision,
-                  })
-                  .then((result) => finish(result, preview.lotIds.length))
+                void previewed.apply().then((result) => finish(result, preview.input.lotIds.length))
               }
             >
-              Apply to {preview.lotIds.length} lot{preview.lotIds.length === 1 ? '' : 's'}
+              Apply to {preview.input.lotIds.length} lot
+              {preview.input.lotIds.length === 1 ? '' : 's'}
             </Button>
           )}
           <Small>The change applies to every selected lot, or to none of them.</Small>

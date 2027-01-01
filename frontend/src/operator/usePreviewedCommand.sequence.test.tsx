@@ -1,0 +1,194 @@
+import { act, renderHook } from '@testing-library/react'
+import { useForm } from 'react-hook-form'
+import { expect, test } from 'vitest'
+import { check, fc } from '@invimport/test-kit/sequence'
+import type { CaptureSnapshotDto, OperatorOutcomeDto } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { nextCapture } from '@invimport/contracts/testing'
+import { a, b, batch, impact } from '#/test/operator-review'
+import { usePreviewedCommand } from './usePreviewedCommand'
+
+const step = fc.constantFrom(
+  'edit' as const,
+  'preview' as const,
+  'preview' as const,
+  'apply' as const,
+  'apply' as const,
+  'give up' as const,
+  'theirs' as const,
+  'elsewhere' as const,
+)
+
+/** What happens to one of the page's calls: someone saves first, or its reply is lost either way. */
+const call = fc.oneof(
+  { weight: 6, arbitrary: fc.constant('answered' as const) },
+  { weight: 2, arbitrary: fc.constantFrom('theirs first' as const, 'elsewhere first' as const) },
+  { weight: 1, arbitrary: fc.constantFrom('lost' as const, 'not sent' as const) },
+)
+
+/**
+ * The server's commands: a key answers as it first did, before the revision is checked, and a
+ * preview saves nothing (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
+ * `idempotent` in `intake-server/src/db/authority.ts`).
+ */
+function server(calls: readonly string[]) {
+  let current: CaptureSnapshotDto = batch
+  let count = 0
+  const left = [...calls]
+  const applied: { input: string; revision: string; key: string }[] = []
+  const replies = new Map<string, OperatorOutcomeDto>()
+
+  const change = (id: string) => {
+    count += 1
+    current = nextCapture(current, { events: 1, batch: 1, lots: { [id]: 1 } }, (read) => ({
+      ...read,
+      lots: read.lots.map((lot) =>
+        lot.id === id ? { ...lot, quantity: { mode: 'set', value: String(count) } } : lot,
+      ),
+    }))
+  }
+
+  const others = { theirs: () => change(a), elsewhere: () => change(b) }
+
+  async function answer<R>(work: () => R) {
+    const fate = left.shift() ?? 'answered'
+    if (fate === 'theirs first') {
+      others.theirs()
+    } else if (fate === 'elsewhere first') {
+      others.elsewhere()
+    } else if (fate === 'not sent') {
+      throw new TypeError('connection reset')
+    }
+    const reply = work()
+    if (fate === 'lost') {
+      throw new TypeError('connection reset')
+    }
+    return reply
+  }
+
+  return {
+    applied,
+    others,
+    current: () => current,
+    settles: () => left.splice(0),
+    read: () => answer(() => current),
+    send: (input: string, sent: { expected_revision: string; preview: boolean }, key: string) =>
+      answer((): OperatorOutcomeDto => {
+        const known = replies.get(key)
+        if (known) {
+          return known
+        }
+        if (sent.expected_revision !== current.revision) {
+          throw new IntakeRequestError(412, 'revision_conflict')
+        }
+        if (sent.preview) {
+          return { status: 'previewed', revision: current.revision, impact }
+        }
+        applied.push({ input, revision: sent.expected_revision, key })
+        change(a)
+        const outcome = { status: 'applied' as const, revision: current.revision, impact }
+        replies.set(key, outcome)
+        return outcome
+      }),
+  }
+}
+
+test('a change is only ever applied once, as it was previewed, whatever lands around it', async () => {
+  await check(
+    'frontend/previewed-changes',
+    'overlapping',
+    [fc.array(step, { minLength: 4, maxLength: 20 }), fc.array(call, { maxLength: 40 })],
+    async (steps, calls) => {
+      const live = server(calls)
+      const opened = live.current()
+      const { result, unmount } = renderHook(() => {
+        const form = useForm({ defaultValues: { text: '0' } })
+        const previewed = usePreviewedCommand({
+          batch: opened,
+          opened,
+          read: live.read,
+          send: live.send,
+          names: () => [a],
+          watch: form.watch,
+        })
+        return { form, previewed }
+      })
+
+      const page = () => result.current.previewed
+
+      const pending = () => page().command.pending
+
+      let typed = 0
+
+      const press = async (run: () => Promise<unknown>) => {
+        let answered: unknown
+        await act(async () => void (answered = await run()))
+        return answered
+      }
+
+      async function preview() {
+        await press(() => page().show(String(typed)))
+        expect(page().preview || page().problem).toBeTruthy()
+      }
+
+      /** Applies or retries what is shown; anything but success says why. */
+      async function apply() {
+        const shown = page().preview!
+        const before = live.applied.length
+        const done = await press(pending() ? page().retry : page().apply)
+        for (const { input, revision } of live.applied.slice(before)) {
+          expect({ input, revision }).toEqual({
+            input: shown.input,
+            revision: shown.batch.revision,
+          })
+        }
+        if (done) {
+          // As both forms do.
+          act(() => page().clear())
+        } else {
+          expect(page().command.message || page().problem || page().preview?.note).toBeTruthy()
+        }
+        return done
+      }
+
+      for (const each of steps) {
+        if (each === 'theirs' || each === 'elsewhere') {
+          live.others[each]()
+        } else if (each === 'give up') {
+          act(() => page().command.discard())
+        } else if (each === 'apply') {
+          if (page().preview) {
+            await apply()
+          }
+        } else if (!pending()) {
+          if (each === 'edit') {
+            typed += 1
+            act(() => result.current.form.setValue('text', String(typed)))
+            expect(page().preview).toBeNull()
+          } else {
+            await preview()
+          }
+        }
+
+        const shown = page().preview
+        if (shown) {
+          expect(shown.input).toBe(String(typed))
+          const moved =
+            shown.batch.lots.find(({ id }) => id === a)!.revision !==
+            opened.lots.find(({ id }) => id === a)!.revision
+          expect(shown.note.includes('Changed since you began: Packet A.')).toBe(moved)
+        }
+        const keys = live.applied.map(({ key }) => key)
+        expect(new Set(keys).size).toBe(keys.length)
+      }
+
+      // Once nothing else changes, what is typed can always be applied.
+      live.settles()
+      act(() => page().command.discard())
+      await preview()
+      expect(page().preview!.batch.revision).toBe(live.current().revision)
+      expect(await apply()).toBeTruthy()
+      unmount()
+    },
+  )
+})

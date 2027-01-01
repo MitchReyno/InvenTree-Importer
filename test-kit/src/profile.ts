@@ -69,6 +69,7 @@ export const CI_COUNTS = {
   'frontend/record-edits': 60,
   'frontend/page-access': 300,
   'frontend/existing-part-changes': 12,
+  'frontend/previewed-changes': 150,
   'frontend/region-choice': 2000,
 } as const satisfies Record<string, number>
 

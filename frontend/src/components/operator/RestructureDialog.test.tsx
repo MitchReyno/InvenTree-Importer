@@ -30,7 +30,7 @@ it('keeps each observation with the new lot shown after another is removed', asy
       kind="split"
       batch={batch}
       lotIds={['l1']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -68,7 +68,7 @@ it('reports a draft from typing and rows, and is clean again once it matches the
       kind="split"
       batch={batch}
       lotIds={['l1']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure: vi.fn() } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -110,7 +110,7 @@ it('a refused apply of an unedited move leaves the guard released', async () => 
         { ...batch, parts: [{ id: 'p1', label: 'Resistor' }] } as unknown as CaptureSnapshotDto
       }
       lotIds={['l1']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -135,7 +135,7 @@ it('states what splitting and merging keep in the dialog itself, with no help po
     ],
   } as unknown as CaptureSnapshotDto
   const props = {
-    excludedLotIds: [],
+    read: async () => batch,
     client: { restructure: vi.fn() } as unknown as OperatorReviewClient,
     disabled: false,
     reload: vi.fn(),
@@ -188,7 +188,7 @@ it('a move chooses its destination from a segmented control and searches its Par
       kind="move"
       batch={twoParts}
       lotIds={['l1']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -228,7 +228,7 @@ it('a merge can leave out the Part proposal', async () => {
         } as unknown as CaptureSnapshotDto
       }
       lotIds={['l1', 'l2']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -258,7 +258,7 @@ it('a move with no Part proposal chosen names the error on the picker', async ()
       kind="move"
       batch={batch}
       lotIds={['l1']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}

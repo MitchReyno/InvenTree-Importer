@@ -4,15 +4,14 @@ import { CheckboxLabel, ChoicePicker, Fieldset, Form, Input, Label, Select } fro
 import { Controller, useFieldArray, useForm, type FieldErrors } from 'react-hook-form'
 import styled from 'styled-components'
 import { color, radius, space } from '#/theme/generated/tokens'
-import type { CaptureSnapshotDto, OperatorImpactDto, RestructureDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, RestructureDto } from '@invimport/contracts'
 import type { OperatorReviewClient } from '#/operator/types'
-import { classifyFailure, failureMessage } from '#/operator/command-failure'
-import { useRetainedCommand } from '#/operator/useRetainedCommand'
+import { usePreviewedCommand } from '#/operator/usePreviewedCommand'
 import { ImpactSummary } from './ImpactSummary'
 import { observationNames } from './observation-names'
 import { useReportDirty } from '#/navigation/useReportDirty'
-import { useDraftGeneration } from '#/operator/useDraftGeneration'
 
+type Change = RestructureDto['change']
 export type RestructureKind = 'split' | 'merge' | 'move'
 
 const QUANTITY_PATTERN = /^(?=.*[1-9])(0|[1-9][0-9]{0,12})(\.[0-9]{0,5}[1-9])?$/
@@ -36,10 +35,10 @@ interface Props {
   kind: RestructureKind
   batch: CaptureSnapshotDto
   lotIds: string[]
-  /** Active lots outside this command, for the impact preview. */
-  excludedLotIds: string[]
   client: OperatorReviewClient
   disabled: boolean
+  /** Reads the batch as it is now. */
+  read: () => Promise<CaptureSnapshotDto>
   reload: () => Promise<void>
   onClose: () => void
   onDirtyChange?: (dirty: boolean) => void
@@ -82,6 +81,18 @@ function defaults(batch: CaptureSnapshotDto, lotIds: string[]): Values {
     destinationPartId: batch.parts[0]?.id ?? '',
     newPartLabel: '',
   }
+}
+
+/** The lots and the Part a change names. */
+function namedIn(change: Change) {
+  if (change.kind === 'split_lot') {
+    return [change.lot_id]
+  }
+  const part =
+    change.kind === 'merge_lots'
+      ? change.part_subject_id
+      : change.destination.kind === 'existing' && change.destination.part_subject_id
+  return part ? [...change.lot_ids, part] : change.lot_ids
 }
 
 /** The exact change both the preview and the apply send; only `preview` differs. */
@@ -139,14 +150,15 @@ export function RestructureDialog({
   kind,
   batch,
   lotIds,
-  excludedLotIds,
   client,
   disabled,
+  read,
   reload,
   onClose,
   onDirtyChange,
 }: Props) {
   // The dialog's baseline, compared with the form on every change the operator makes.
+  const [opened] = useState(batch)
   const [initial] = useState(() => defaults(batch, lotIds))
   const {
     register,
@@ -154,91 +166,65 @@ export function RestructureDialog({
     handleSubmit,
     watch,
     getValues,
+    setValue,
     formState: { errors, isDirty },
   } = useForm<Values>({ defaultValues: initial })
   const children = useFieldArray({ control, name: 'children' })
-  const splitObservations = kind === 'split' ? defaults(batch, lotIds).observations : []
-  const names = observationNames(batch.evidence_observations)
   const childLabels = watch('children')
-  const [preview, setPreview] = useState<{
-    change: RestructureDto['change']
-    impact: OperatorImpactDto
-    revision: string
-  } | null>(null)
-  const [previewError, setPreviewError] = useState('')
-  const [previewBusy, setPreviewBusy] = useState(false)
-  // Apply sends the revision the preview described, so a retry stays byte-identical.
-  const apply = useRetainedCommand(
-    (input: { change: RestructureDto['change']; revision: string }, key: string) =>
-      client.restructure(
-        batch.id,
-        { expected_revision: input.revision, preview: false, change: input.change },
-        key,
-      ),
-  )
+  const observations = watch('observations')
+  const previewed = usePreviewedCommand({
+    batch,
+    opened,
+    read,
+    watch,
+    names: namedIn,
+    missing: kind === 'split' ? missingObservations : undefined,
+    send: (change: Change, sent, key) => client.restructure(batch.id, { ...sent, change }, key),
+  })
+  const { command: apply, preview, previewing } = previewed
+  const names = observationNames(previewed.newest.evidence_observations)
   const destination = watch('destination')
   const locked = apply.busy || apply.pending
   // The fieldset disables native inputs; the pickers take it as a prop.
-  const fieldsDisabled = disabled || locked || previewBusy
+  const fieldsDisabled = disabled || locked || previewing
   const partChoices = batch.parts.map((part) => ({ value: part.id, label: part.label }))
 
   // Field-array rows and the retained command change without a native change event.
   function reportDraft() {
-    onDirtyChange?.(
-      JSON.stringify(getValues()) !== JSON.stringify(initial) || apply.hasPendingIntent(),
+    onDirtyChange?.(JSON.stringify(getValues()) !== JSON.stringify(initial) || previewed.waits())
+  }
+
+  useReportDirty(isDirty || apply.pending || Boolean(preview?.note), onDirtyChange)
+
+  /** A split leaves an observation it doesn't name on the retired lot, so each needs a new lot. */
+  function missingObservations(on: CaptureSnapshotDto) {
+    if (on.lots.find((lot) => lot.id === lotIds[0])?.retired) {
+      // The server says so.
+      return ''
+    }
+    const held = getValues('observations')
+    const now = defaults(on, lotIds).observations
+    if (now.length === held.length && now.every(({ id }) => held.some((item) => item.id === id))) {
+      return ''
+    }
+    setValue(
+      'observations',
+      now.map((item) => held.find(({ id }) => id === item.id) ?? item),
+      { shouldDirty: true },
     )
+    reportDraft()
+    return 'This lot’s observations changed since you began. Check which new lot each goes to, then preview again.'
   }
 
-  useReportDirty(isDirty || apply.pending, onDirtyChange)
-
-  // Any edit makes the shown preview stale.
-  const draftGeneration = useDraftGeneration(watch, () => setPreview(null))
-
-  async function runPreview(values: Values) {
-    const change = restructureChange(kind, lotIds, values)
-    const generation = draftGeneration.current
-    setPreviewBusy(true)
-    setPreviewError('')
-    try {
-      const result = await client.restructure(
-        batch.id,
-        { expected_revision: batch.revision, preview: true, change },
-        crypto.randomUUID(),
-      )
-      if (generation === draftGeneration.current) {
-        setPreview({ change, impact: result.impact, revision: batch.revision })
-      }
-    } catch (error) {
-      setPreviewError(failureMessage(classifyFailure(error)))
-    } finally {
-      setPreviewBusy(false)
-    }
-  }
-
-  async function confirm() {
-    if (!preview) {
-      return
-    }
+  async function finish(sent: Promise<unknown>) {
     onDirtyChange?.(true)
-    const result = await apply.submit({ change: preview.change, revision: preview.revision })
-    if (result) {
+    if (await sent) {
       onDirtyChange?.(false)
       onClose()
       await reload()
       return
     }
     // A refusal releases the retained intent, so an unedited dialog is clean again.
-    reportDraft()
-  }
-
-  async function retryApply() {
-    const result = await apply.retry()
-    if (result) {
-      onDirtyChange?.(false)
-      onClose()
-      await reload()
-      return
-    }
     reportDraft()
   }
 
@@ -271,7 +257,10 @@ export function RestructureDialog({
       >
         Discard restructure edits
       </Button>
-      <Form onChange={reportDraft} onSubmit={handleSubmit(runPreview)}>
+      <Form
+        onChange={reportDraft}
+        onSubmit={handleSubmit((values) => previewed.show(restructureChange(kind, lotIds, values)))}
+      >
         <Fieldset disabled={fieldsDisabled}>
           {kind === 'split' && (
             <>
@@ -311,10 +300,10 @@ export function RestructureDialog({
               >
                 Add another new lot
               </Button>
-              {splitObservations.length > 0 && (
+              {observations.length > 0 && (
                 <Fieldset>
                   <legend>Where each observation goes</legend>
-                  {splitObservations.map((observation, index) => (
+                  {observations.map((observation, index) => (
                     <ObservationLabel key={observation.id}>
                       Observation: {names.get(observation.id) ?? 'unread item'}
                       <Select {...register(`observations.${index}.child`)}>
@@ -438,23 +427,23 @@ export function RestructureDialog({
             </>
           )}
           <RestructureErrors errors={errors} />
-          <Button type="submit" disabled={previewBusy}>
+          <Button type="submit" disabled={previewing}>
             Preview impact
           </Button>
         </Fieldset>
       </Form>
-      {previewError && (
+      {previewed.problem && (
         <div role="alert">
-          <Banner tone="bad">{previewError}</Banner>
+          <Banner tone="bad">{previewed.problem}</Banner>
         </div>
       )}
       {preview && (
         <PreviewBox>
           <ImpactSummary
-            batch={batch}
+            batch={preview.batch}
             impact={preview.impact}
             selectedLotIds={lotIds}
-            excludedLotIds={excludedLotIds}
+            note={preview.note}
           />
           {apply.message && (
             <div role="alert">
@@ -463,7 +452,10 @@ export function RestructureDialog({
           )}
           {apply.pending ? (
             <span>
-              <Button disabled={apply.busy || apply.boundary} onClick={() => void retryApply()}>
+              <Button
+                disabled={apply.busy || apply.boundary}
+                onClick={() => void finish(previewed.retry())}
+              >
                 Retry exact change
               </Button>{' '}
               <Button
@@ -477,7 +469,10 @@ export function RestructureDialog({
               </Button>
             </span>
           ) : (
-            <Button disabled={disabled || apply.busy} onClick={() => void confirm()}>
+            <Button
+              disabled={disabled || apply.busy || previewing}
+              onClick={() => void finish(previewed.apply())}
+            >
               Apply {TITLES[kind].toLowerCase()}
             </Button>
           )}

@@ -36,9 +36,9 @@ function renderPanel(bulkEdit: OperatorReviewClient['bulkEdit']) {
     <BulkEditPanel
       batch={batch}
       selectedIds={['lot-a', 'lot-b']}
-      activeLotIds={['lot-a', 'lot-b']}
       client={client}
       disabled={false}
+      read={async () => batch}
       reload={reload}
       onDirtyChange={onDirtyChange}
     />,

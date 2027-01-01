@@ -1,0 +1,172 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { FieldValues, UseFormWatch } from 'react-hook-form'
+import type {
+  CaptureSnapshotDto,
+  OperatorImpactDto,
+  OperatorOutcomeDto,
+} from '@invimport/contracts'
+import { same } from '#/capture/replan'
+import { classifyFailure, failureMessage } from './command-failure'
+import { useRetainedCommand } from './useRetainedCommand'
+
+/** How many newer batches one press previews before asking the operator to press again. */
+const REREADS = 3
+
+interface Preview<I> {
+  input: I
+  impact: OperatorImpactDto
+  /** The batch it was previewed on, whose revision an apply sends. */
+  batch: CaptureSnapshotDto
+  /** What the operator should know before applying: what changed since they began. */
+  note: string
+}
+
+interface Options<I, T extends FieldValues> {
+  batch: CaptureSnapshotDto
+  /** The batch the draft was begun on. */
+  opened: CaptureSnapshotDto
+  read: () => Promise<CaptureSnapshotDto>
+  send: (
+    input: I,
+    sent: { expected_revision: string; preview: boolean },
+    key: string,
+  ) => Promise<OperatorOutcomeDto>
+  /** The lots and Parts an input names. */
+  names: (input: I) => string[]
+  /** What the draft lacks on a batch, which stops its preview; empty when nothing. */
+  missing?: (batch: CaptureSnapshotDto) => string
+  watch: UseFormWatch<T>
+}
+
+const newest = (read: CaptureSnapshotDto | null, batch: CaptureSnapshotDto) =>
+  read && read.id === batch.id && BigInt(read.revision) > BigInt(batch.revision) ? read : batch
+
+const isConflict = (error: unknown) => classifyFailure(error).kind === 'conflict'
+
+/** Why a preview failed, which saved nothing whether or not it was answered. */
+function unpreviewed(error: unknown) {
+  const failure = classifyFailure(error)
+  if (failure.kind === 'conflict') {
+    return 'The batch keeps changing. Try again.'
+  }
+  return failure.kind === 'uncertain'
+    ? 'The change could not be previewed. Try again.'
+    : failureMessage(failure)
+}
+
+/** The named lots and Parts that are not as they were, by label. */
+function changedSince(opened: CaptureSnapshotDto, now: CaptureSnapshotDto, ids: string[]) {
+  const find = ({ lots, parts }: CaptureSnapshotDto, id: string) =>
+    lots.find((lot) => lot.id === id) ?? parts.find((part) => part.id === id)
+
+  return ids
+    .filter((id) => !same(find(opened, id), find(now, id)))
+    .map((id) => find(now, id)?.label ?? find(opened, id)?.label ?? id)
+}
+
+/**
+ * A change the operator previews, then applies at exactly the revision previewed. When the batch has
+ * moved on it is previewed again on the newer one, and applied only once they have seen that.
+ */
+export function usePreviewedCommand<I, T extends FieldValues>({
+  batch,
+  opened,
+  read,
+  send,
+  names,
+  missing,
+  watch,
+}: Options<I, T>) {
+  const [preview, setPreview] = useState<Preview<I> | null>(null)
+  const [problem, setProblem] = useState('')
+  const [previewing, setPreviewing] = useState(false)
+  const [latest, setLatest] = useState<CaptureSnapshotDto | null>(null)
+  const draft = useRef(0)
+  const noted = useRef(false)
+  const command = useRetainedCommand(({ input, batch: on }: Preview<I>, key: string) =>
+    send(input, { expected_revision: on.revision, preview: false }, key),
+  )
+
+  const present = useCallback((value: Preview<I> | null) => {
+    noted.current = Boolean(value?.note)
+    setPreview(value)
+  }, [])
+
+  // Any edit makes the shown preview stale. A field array changes without a native change event.
+  useEffect(() => {
+    const subscription = watch(() => {
+      draft.current += 1
+      present(null)
+    })
+    return () => subscription.unsubscribe()
+  }, [watch, present])
+
+  async function previewOn(input: I, first: () => Promise<CaptureSnapshotDto>, refused = '') {
+    const asked = draft.current
+    setPreviewing(true)
+    setProblem('')
+    try {
+      let on = await first()
+      for (let reread = 0; ; reread += 1) {
+        setLatest(on)
+        const lacking = missing?.(on)
+        if (lacking) {
+          present(null)
+          setProblem(`${refused}${lacking}`)
+          return
+        }
+        try {
+          const sent = { expected_revision: on.revision, preview: true }
+          const { impact } = await send(input, sent, crypto.randomUUID())
+          if (asked === draft.current) {
+            const changed = changedSince(opened, on, names(input))
+            const since = changed.length ? `Changed since you began: ${changed.join(', ')}.` : ''
+            present({ input, impact, batch: on, note: `${refused}${since}`.trim() })
+          }
+          return
+        } catch (error) {
+          if (!isConflict(error) || reread === REREADS) {
+            throw error
+          }
+        }
+        on = await read()
+      }
+    } catch (error) {
+      setProblem(`${refused}${unpreviewed(error)}`)
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
+  async function settle(shown: Preview<I>, sent: Promise<OperatorOutcomeDto | null>) {
+    const result = await sent
+    if (!result && command.failureNow()?.code === 'revision_conflict') {
+      command.discard()
+      await previewOn(
+        shown.input,
+        read,
+        'The batch changed, so nothing was applied. Check what the change does now, then apply it. ',
+      )
+    }
+    return result
+  }
+
+  return {
+    preview,
+    problem,
+    previewing,
+    /** The newest batch known here, which the page may not show yet. */
+    newest: newest(latest, batch),
+    command,
+    show: (input: I) => previewOn(input, async () => newest(latest, batch)),
+    fail: setProblem,
+    /** Whether something waits for the operator: an unconfirmed send, or a changed preview. */
+    waits: () => command.hasPendingIntent() || noted.current,
+    clear() {
+      present(null)
+      setProblem('')
+    },
+    apply: async () => (preview ? settle(preview, command.submit(preview)) : null),
+    retry: async () => (preview ? settle(preview, command.retry()) : null),
+  }
+}

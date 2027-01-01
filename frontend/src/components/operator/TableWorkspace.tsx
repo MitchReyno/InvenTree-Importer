@@ -21,6 +21,8 @@ interface Props {
   lotIds: string[]
   activeLotIds: string[]
   disabled: boolean
+  /** The same for what is being typed, which a newer batch doesn't lock. */
+  typedDisabled: boolean
   maxReviewLots: number
   /** The selection shared with the Workspace view. */
   selected: string[]
@@ -50,6 +52,7 @@ export function TableWorkspace({
   lotIds,
   activeLotIds,
   disabled,
+  typedDisabled,
   maxReviewLots,
   selected: shared,
   setSelection,
@@ -57,7 +60,7 @@ export function TableWorkspace({
   reviewLots,
   onDirtyChange,
 }: Props) {
-  const { reload } = useBatchCommands()
+  const { read, reload } = useBatchCommands()
   const drafts = useDirtySources(onDirtyChange)
   const selection: ReadonlySet<string> = new Set(shared)
   const [dialog, setDialog] = useState<'merge' | 'move' | null>(null)
@@ -146,9 +149,9 @@ export function TableWorkspace({
       <BulkEditPanel
         batch={batch}
         selectedIds={selected}
-        activeLotIds={activeLotIds}
         client={client}
-        disabled={disabled || drafts.isDirty('restructure')}
+        disabled={typedDisabled || drafts.isDirty('restructure')}
+        read={read}
         reload={reload}
         onDirtyChange={drafts.forSource('bulk')}
       />
@@ -157,9 +160,9 @@ export function TableWorkspace({
           kind={dialog}
           batch={batch}
           lotIds={selected}
-          excludedLotIds={activeLotIds.filter((id) => !selection.has(id))}
           client={client}
-          disabled={disabled}
+          disabled={typedDisabled}
+          read={read}
           reload={reload}
           onClose={() => setDialog(null)}
           onDirtyChange={drafts.forSource('restructure')}

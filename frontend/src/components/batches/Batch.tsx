@@ -1055,7 +1055,14 @@ export function Batch({
           </div>
         )}
         <BatchCommandsProvider
-          value={{ edit, answerField, observe, problem: error, reload: reloadForStage }}
+          value={{
+            edit,
+            answerField,
+            observe,
+            problem: error,
+            read: () => client.read(id),
+            reload: reloadForStage,
+          }}
         >
           {content}
         </BatchCommandsProvider>

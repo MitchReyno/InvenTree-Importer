@@ -55,7 +55,7 @@ export function ReviewMapStage({
   onDirtyChange,
   discarded,
 }: Props) {
-  const { edit, reload } = useBatchCommands()
+  const { edit, read, reload } = useBatchCommands()
   const { media, operator } = useApiClients()
   const drafts = useDirtySources(onDirtyChange)
   const pollInterval = useRetainedPollInterval()
@@ -357,11 +357,9 @@ export function ReviewMapStage({
           kind={restructure.kind}
           batch={batch}
           lotIds={restructure.lotIds}
-          excludedLotIds={batch.lots
-            .filter((lot) => !retiredLotIds.has(lot.id) && !restructure.lotIds.includes(lot.id))
-            .map((lot) => lot.id)}
           client={operator}
           disabled={batch.archived}
+          read={read}
           reload={reload}
           onClose={() => setRestructure(null)}
           onDirtyChange={drafts.forSource('restructure')}
