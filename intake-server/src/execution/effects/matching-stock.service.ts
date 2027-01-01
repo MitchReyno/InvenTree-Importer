@@ -119,7 +119,7 @@ export async function readMatchingStock(
       return gone ? [] : null
     }
     for (const item of rows) {
-      if (mayBeSent(lost, lost.request, item, lost, 'list')) {
+      if (mayBeSent(lost.request, item, lost, 'list')) {
         candidates.add(item.pk)
       }
     }
@@ -145,7 +145,7 @@ export async function readMatchingStock(
     if (!row && item?.status !== 404) {
       return null
     }
-    if (row && mayBeSent(lost, lost.request, { pk, row }, lost)) {
+    if (row && mayBeSent(lost.request, { pk, row }, lost)) {
       found.push({ pk, intentId: item!.intentId })
     }
   }

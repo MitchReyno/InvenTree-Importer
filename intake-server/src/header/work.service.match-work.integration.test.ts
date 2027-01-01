@@ -135,7 +135,7 @@ describe('Match work in the header and attention reads', () => {
   }
 
   async function matchFixture(t: TestContext) {
-    const fixture = await manualFixture({ effects: true, match: true, sessions: true })
+    const fixture = await manualFixture({ match: true, sessions: true })
     testCleanup(t).after(() => fixture.dispose())
     await fixture.fake.seedMatch(RES_0144)
     return fixture
@@ -326,7 +326,7 @@ describe('Match work in the header and attention reads', () => {
 
   test('outside its batch, cleared lots waiting for a group claim are counted until they finish', async (t) => {
     // No Part in InvenTree matches either lot, so both come back clear and queue their stages.
-    const fixture = await manualFixture({ effects: true, match: true, sessions: true })
+    const fixture = await manualFixture({ match: true, sessions: true })
     testCleanup(t).after(() => fixture.dispose())
     const batchId = (await operatorLots(fixture)).batch.id
     await settle(fixture)
@@ -364,7 +364,7 @@ describe('Match work in the header and attention reads', () => {
   })
 
   test('a batch with an agent job is counted before those only being searched', async (t) => {
-    const fixture = await manualFixture({ effects: true, match: true, sessions: true })
+    const fixture = await manualFixture({ match: true, sessions: true })
     testCleanup(t).after(() => fixture.dispose())
     const busy = (await operatorLots(fixture)).batch.id
     await settle(fixture)

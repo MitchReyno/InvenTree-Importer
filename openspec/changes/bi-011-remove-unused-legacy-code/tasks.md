@@ -257,25 +257,25 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 11.2 RED: with the cutover table dropped, designation and claim reads fail under the restricted roles while the grants are conditional. Move the grants.
 
-- [ ] 11.3 Remove the machinery; migration in D8's drop order; write the delta; run the common gates.
+- [x] 11.3 Remove the machinery; migration in D8's drop order; write the delta; run the common gates.
 
 ## 12. Effects plans before `/4`
 
 - PR delivery: PR-L. Prerequisites: PR-K merged.
 
-- Outcome: only effects plan `/4` and later; no `bench-stock-plan/1`, `bench-media-plan/1`, `owned-fake-stock/1` or `owned-fake-media/1` paths; fixtures default to `/4`; one deployment per target and origin.
+- Outcome: only effects plan `/4` and later; no `bench-stock-plan/1`, `bench-media-plan/1`, `owned-fake-stock/1` or `owned-fake-media/1` paths; `manualFixture` defaults to `/5`, the version the app deploys; the stock and media plans' journal tables are dropped; one deployment per target and origin.
 
 - Invariants and traps: design D8 and D6's PR-L row.
 
-- Spec obligations: none written here; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves. BI-043's lag is accepted.
+- Spec obligations: writes the deltas the design lists for PR-L, as no other change holds them; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
 
 - Wipe: design, "Wipe scope per PR"; the developer starts a fresh mock namespace.
 
-- [ ] 12.1 Derive.
+- [x] 12.1 Derive.
 
-- [ ] 12.2 RED: decoding a `bench-effects-plan/3` is refused; a `/3` plus `/4` pair migrates to one survivor with claims and origin bindings intact.
+- [x] 12.2 RED: decoding a `bench-effects-plan/3` is refused; a `/3` plus `/4` pair migrates to one survivor with claims and origin bindings intact.
 
-- [ ] 12.3 Move fixtures to `/4`; remove the versions, plans and capabilities; migration; regenerate contracts; run the common gates.
+- [ ] 12.3 Move fixtures to `/5`, or `/4` where a test needs it; remove the versions, plans and capabilities; migration; regenerate contracts; run the common gates.
 
 ## 13. `documentary-crop/1`
 

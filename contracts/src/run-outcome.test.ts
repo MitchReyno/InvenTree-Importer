@@ -11,7 +11,6 @@ import {
 
 type Run = Parameters<typeof recoverable>[0]
 type Effect = NonNullable<ManualRunDto['supported_effects']>[number]
-type Attachment = NonNullable<ManualRunDto['attachments']>[number]
 
 const stopped = (extra: Partial<Run> = {}): Run => ({
   state: 'settled_incomplete',
@@ -22,10 +21,6 @@ const effect = (extra: Partial<Effect>) =>
   stopped({
     supported_effects: [{ recovery_action: null, verification: null, ...extra } as Effect],
   })
-const attachment = (extra: Partial<Attachment>) =>
-  stopped({ attachments: [{ recovery_action: null, verification: null, ...extra } as Attachment] })
-const line = (recovery_allowed: boolean) =>
-  stopped({ operations: [{ recovery_allowed } as ManualRunDto['operations'][number]] })
 
 test.each<[string, Run, boolean]>([
   ['a run with nothing to offer', stopped(), false],
@@ -42,15 +37,6 @@ test.each<[string, Run, boolean]>([
   [
     'a check that couldn’t read the record',
     effect({ recovery_action: 'verify_effect', verification: 'unavailable' }),
-    true,
-  ],
-  ['a line to resume', line(true), true],
-  ['a line that is over', line(false), false],
-  ['an upload to repair', attachment({ recovery_action: 'repair_attachment' }), true],
-  ['an upload’s optional check', attachment({ recovery_action: 'verify_attachment' }), false],
-  [
-    'an upload found changed',
-    attachment({ recovery_action: 'verify_attachment', verification: 'missing_or_changed' }),
     true,
   ],
 ])('%s: recoverable %s', (_case, run, expected) => {

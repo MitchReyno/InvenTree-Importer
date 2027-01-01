@@ -6,7 +6,6 @@ import { mayBeSent, recordRow, sentPart } from './answer-facts.service.ts'
 
 const SENT_AT = new Date('2026-01-01T12:00:00Z')
 const facts = { sentAt: SENT_AT, heldBefore: new Set(['7300']) }
-const PLAN = { version: 'bench-effects-plan/5' } as const
 const request = Buffer.from(
   JSON.stringify({ body: { part: '144', location: '43', quantity: '17', batch: '9402' } }),
 )
@@ -30,7 +29,7 @@ describe('answer-facts.service', () => {
 
   test('an item may be the one sent only when it holds everything sent and isn’t older', () => {
     const may = (change: Record<string, unknown>, pk = '7101') =>
-      mayBeSent(PLAN, request, { pk, row: { ...row, ...change } }, facts)
+      mayBeSent(request, { pk, row: { ...row, ...change } }, facts)
 
     assert.isTrue(may({}))
     assert.isFalse(may({ quantity: 16 }))
@@ -42,7 +41,7 @@ describe('answer-facts.service', () => {
   test('a list’s row may lack a field, and is still read to be sure', () => {
     const { batch: _batch, ...listed } = row
     const may = (change: Record<string, unknown>) =>
-      mayBeSent(PLAN, request, { pk: '7101', row: { ...listed, ...change } }, facts, 'list')
+      mayBeSent(request, { pk: '7101', row: { ...listed, ...change } }, facts, 'list')
 
     assert.isTrue(may({}))
     assert.isFalse(may({ batch: 'other' }))

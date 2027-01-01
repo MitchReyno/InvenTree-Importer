@@ -59,7 +59,7 @@ async function newState(
   }
   // The mock starts on `/5`, with the fake answering as InvenTree 1.7.8. A namespace on an earlier
   // version is refused when read, not migrated (`state.ts`).
-  const fixture = await manualFixture({ media: true, fifth: true, retainedRoot: retained })
+  const fixture = await manualFixture({ media: true, retainedRoot: retained })
   try {
     await fixture.stop()
     await grantProcessing(fixture.db.pool, fixture.api.name)

@@ -103,7 +103,12 @@ export function ProcessingJobCard({
   const attemptLine =
     job.state === 'unclaimed'
       ? 'Waiting for a session.'
-      : `Attempt ${job.attempt_number}${reason ? ` · ${reason}` : ''}`
+      : [
+          job.attempt_number ? `Attempt ${job.attempt_number}` : 'Ended before a session took it',
+          reason,
+        ]
+          .filter(Boolean)
+          .join(' · ')
   return (
     <Panel>
       <Row>

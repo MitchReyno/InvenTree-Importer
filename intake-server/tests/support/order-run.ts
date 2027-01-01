@@ -18,6 +18,7 @@ const HELD_LINE = {
   part: EXISTING_PART,
   partOperationKey: null,
   location: '61',
+  locationOperationKey: null,
   quantity: '2.5',
   barcode: contributionBarcode(SOURCE, id(202)),
 }

@@ -4,16 +4,16 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { newRecordsRun } from '#test/support/effects-run.ts'
 import { fakeExecutor, journalCreate, RUN, STOCK_PLAN } from '#test/support/fake-executor.ts'
 import { FIRST } from '#test/support/fake-inventory.ts'
-import { approvedStock, journalledStock } from './stock-outcome.service.ts'
+import { approvedStock } from './stock-outcome.service.ts'
 
 useSystemClock()
 
 const KEY = STOCK_PLAN.operations[0]!.operationKey
 
 describe('stock-outcome.service', () => {
-  test('a stock-only run’s lines are read from its own journal', async () => {
+  test('a run’s lines are read from its journal', async () => {
     const { client, tables } = fakeExecutor()
-    const line = async () => (await journalledStock(client, RUN.runId, STOCK_PLAN))[0]
+    const line = async () => (await approvedStock(client, RUN.runId))[0]
     assert.deepEqual(await line(), { operationKey: KEY, certainty: 'none', remotePk: null })
 
     journalCreate(tables, KEY, { id: testId('f', 1), certainty: 'unknown' })

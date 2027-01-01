@@ -1,5 +1,6 @@
 import {
   examinePickEntry,
+  namesTheItem,
   recordSources,
   referencedEntries,
   type ConfidenceDto,
@@ -256,24 +257,6 @@ export function examineFields(value: Value, proposalId: string, media: MediaKind
 }
 
 /**
- * Whether a record says what the lot is, as the intake server judges it (`carriesIdentity` and
- * `requireOwnObservationSet` in `agents/tools/handlers.service.ts`). A markings-only identity
- * doesn't, and leaves the lot's identity as it was.
- */
-function namesTheItem(value: Proposal['value']) {
-  if (value.schema_version !== 'examine-identity/2') {
-    return true
-  }
-  return (
-    value.relies_on.fields.includes('identity') ||
-    value.candidates.length > 0 ||
-    [value.maker, value.nsn, value.match_notes, value.undetermined].some(
-      (item) => item !== undefined,
-    )
-  )
-}
-
-/**
  * The lot's newest identity and facts records from Examine, each value with its level and sources
  * summary: the one that is still current, or a stale one when none is.
  */
@@ -288,7 +271,7 @@ export function examineRecords(
     const given = own.filter(
       (candidate) => candidate.value.schema_version === schema && namesTheItem(candidate.value),
     )
-    // The read gives them in no useful order; a newer record makes those before it stale.
+    // The read gives them newest first.
     const proposal = given.find(({ currentness }) => currentness?.state !== 'stale') ?? given[0]
     const fields = proposal ? (examineFields(proposal.value, proposal.id, media) ?? []) : []
     // An identity whose candidates name nothing has no row to show.

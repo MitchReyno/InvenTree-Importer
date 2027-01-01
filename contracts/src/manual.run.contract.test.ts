@@ -35,7 +35,6 @@ test('a run names its plan capability and where each stock line goes', () => {
     quantity: '10',
     certainty: 'unknown',
     remote_pk: null,
-    recovery_allowed: false,
   }
   validate('ManualRun', {
     ...run,

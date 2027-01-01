@@ -45,7 +45,6 @@ const line = (extra: Partial<Operation> = {}): Operation => ({
   quantity: '10',
   certainty: 'none',
   remote_pk: null,
-  recovery_allowed: false,
   ...extra,
 })
 
@@ -76,11 +75,8 @@ const output = (extra: Partial<PartOutputDto> = {}): PartOutputDto => ({
 })
 
 /** One word for what a round sent came to, as `runs.service.ts` works out `effectCertainty`. */
-function certaintyOf({
-  operations = [],
-  attachments = [],
-}: Partial<ManualRunDto>): ManualRunDto['effect_certainty'] {
-  const certainties = new Set([...operations, ...attachments].map(({ certainty }) => certainty))
+function certaintyOf({ operations = [] }: Partial<ManualRunDto>): ManualRunDto['effect_certainty'] {
+  const certainties = new Set(operations.map(({ certainty }) => certainty))
 
   return certainties.size > 1 ? 'mixed' : (operations[0]?.certainty ?? 'none')
 }
@@ -396,34 +392,25 @@ test('added stock says nothing of a location that InvenTree gave it none of', ()
 
 const lost = { certainty: 'unknown' } as const
 
-test.each<[string, Partial<ManualRunDto>, Partial<Operation>, RegExp]>([
-  [
-    'is checked by its reference on an old plan',
-    { capability: 'owned-fake-effects/3' },
-    {},
-    /checked by its import reference/,
-  ],
+test.each<[string, Partial<Operation>, RegExp]>([
   [
     'names what to look for',
-    {},
     { part_label: 'Resistor', location_label: 'Drawer 1' },
     /Look there for a stock item of Resistor in Drawer 1\./,
   ],
   [
     'says InvenTree may have placed it, when its lot gives no location',
-    {},
     { part_label: 'Resistor', location_label: 'No location', unplaced: { location_pk: null } },
     /Look there for a stock item of Resistor in the Part’s default location, or with none\./,
   ],
-  ['says where in general', {}, {}, /Look there for a stock item of its Part in its location\./],
+  ['says where in general', {}, /Look there for a stock item of its Part in its location\./],
   [
     'keeps the item it matched',
-    {},
     { remote_pk: '7' },
     /^Packet A’s result isn’t known yet\. This round never/,
   ],
-])('a stock line whose reply was lost %s', (_case, plan, place, words) => {
-  show(round({ ...checking, ...plan, operations: [line({ ...lost, ...place })] }))
+])('a stock line whose reply was lost %s', (_case, place, words) => {
+  show(round({ ...checking, operations: [line({ ...lost, ...place })] }))
   expect(screen.getByText(words)).toBeVisible()
 })
 
@@ -460,16 +447,6 @@ test.each<[string, SupportedEffectResultDto[], Partial<Operation>, string]>([
   )
   const row = within(screen.getByText('Packet A · 10').parentElement!)
   expect(row.getByText(words)).toBeVisible()
-})
-
-test('a stock line left unfinished resumes by its own key', async () => {
-  const run = round({
-    state: 'settled_incomplete',
-    operations: [line({ recovery_allowed: true })],
-  })
-  const command = show(run)
-  await press('Resume original operation: Packet A')
-  expect(command.mock.calls).toEqual([[run, 'recover', { kind: 'stock', keys: [LOT] }]])
 })
 
 test('an unknown result, which nobody refused, links to nothing to correct', () => {

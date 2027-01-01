@@ -2,7 +2,6 @@ import { lstat, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
 import { Id } from '@invimport/contracts'
-import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { OWNED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import {
@@ -272,7 +271,8 @@ export async function parseDevState(root: string, text: string): Promise<DevStat
     fields.contextId !== identityFields.context ||
     fields.credential !== FAKE_WRITER_TOKEN ||
     raw.readKey !== FAKE_READER_TOKEN ||
-    fields.attachmentCapability !== MEDIA_CAPABILITY ||
+    // One prepared before stock attachments went through `/api/attachment/` is prepared afresh.
+    fields.attachmentCapability !== undefined ||
     fields.effectsCapability !== OWNED_FIFTH_EFFECTS_CAPABILITY
   ) {
     throw new Error('invalid_dev_profile')

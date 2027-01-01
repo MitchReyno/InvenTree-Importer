@@ -19,10 +19,7 @@ import { join } from 'node:path'
 import { canonical } from '@invimport/contracts/json'
 import { database, transaction } from '#/db/database.ts'
 import { reserveApprovedStock } from '#/execution/authority.service.ts'
-import {
-  buildRealServerPlan,
-  buildStageEffectsPlan,
-} from '#/execution/effects/stage-effects-plan.ts'
+import { buildRealServerPlan } from '#/execution/effects/stage-effects-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { ExternalGate, publishExclusive } from '#/execution/ownership.service.ts'
 import { bindDesignatedProfile, requireDesignatedWriter } from '#/execution/designation.service.ts'
@@ -846,7 +843,7 @@ describe('designation', () => {
         { origin: 'https://other.example' },
         { targetId: randomUUID() },
         { contextId: randomUUID() },
-        { effectsCapability: 'owned-fake-effects/3' as const },
+        { effectsCapability: 'owned-fake-effects/5' as const },
         { effectsCapability: 'inventree-effects/1' as const },
       ]) {
         await expect(
@@ -1011,8 +1008,10 @@ describe('designation', () => {
             digest: built.digest,
           }),
         )
-      await expect(reserve(buildStageEffectsPlan(input))).rejects.toThrow(/unsupported_capability/)
-      // A `/5` plan passes the capability check and stops only at the missing source.
+      // The deployment is for `inventree-effects/2`, which a plan must name to get past this check.
+      await expect(reserve(buildRealServerPlan(input, 'inventree-effects/1'))).rejects.toThrow(
+        /deployment_binding_mismatch/,
+      )
       await expect(reserve(buildRealServerPlan(input, 'inventree-effects/2'))).rejects.toThrow(
         /original_source_authority_missing/,
       )

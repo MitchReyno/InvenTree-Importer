@@ -223,11 +223,12 @@ export function selectCurrentJobs(client: PoolClient, jobIds: readonly string[])
 }
 
 // Arguments are SQL expressions supplied by this module. Query data remains parameterized.
-// `scope` picks the proposals asked about, `p` of attempt `a`.
+// `scope` picks the proposals asked about, `asked` of attempt `asked_attempt`: names no caller's query
+// has, since one it shared would hide the caller's own and match every proposal.
 function failingSql(scope: string, includeStale: string) {
   return `WITH RECURSIVE scoped(id) AS (
-       SELECT p.id FROM public.processing_proposal p
-       JOIN public.processing_attempt a ON a.id=p.attempt_id
+       SELECT asked.id FROM public.processing_proposal asked
+       JOIN public.processing_attempt asked_attempt ON asked_attempt.id=asked.attempt_id
        WHERE ${scope}
      ), ${restsOnSql('SELECT id FROM scoped')}
      SELECT r.root, r.id FROM rests r
@@ -259,7 +260,7 @@ function failingSql(scope: string, includeStale: string) {
 
 /** Each part of a lot's identity, a match note excepted, that fails; `lot` is a SQL lot id. */
 export function identityFailuresSql(lot: string) {
-  return failingSql(`p.id IN (${identityPartsSql(lot)})`, 'true')
+  return failingSql(`asked.id IN (${identityPartsSql(lot)})`, 'true')
 }
 
 /** The proposals a lot's identity is made of, as `pinsOf`: Examine's base and the amendments. */
@@ -272,8 +273,27 @@ function identityPartsSql(lot: string) {
 
 /** Whether any of these proposals, a SQL array of ids, is no longer current; see `failingSql`. */
 export function anyFailingSql(ids: string) {
-  return `EXISTS (${failingSql(`p.id = ANY(${ids})`, 'true')})`
+  return `EXISTS (${failingSql(`asked.id = ANY(${ids})`, 'true')})`
 }
+
+/**
+ * Whether any of these proposals, a SQL array of ids, or any they rely on was published under a
+ * Match outcome or identity its lot has moved on from.
+ */
+export const movedOutcomeSql = (ids: string) => `EXISTS (
+  WITH RECURSIVE ${restsOnSql(`SELECT unnest(${ids}) AS id`)}
+  SELECT 1 FROM rests r
+  JOIN public.processing_proposal_match pm ON pm.proposal_id=r.id
+  JOIN public.processing_match m ON m.lot_id=pm.lot_id
+  WHERE m.outcome_revision<>pm.outcome_revision OR m.identity_revision<>pm.identity_revision
+    OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)`
+
+/**
+ * Whether any of these proposals, a SQL array of ids, reads as stale: what
+ * `proposalCurrentnessFacts` gives, in SQL. Some causes, a replaced note among them, write no
+ * stale row.
+ */
+export const readsStaleSql = (ids: string) => `(${anyFailingSql(ids)} OR ${movedOutcomeSql(ids)})`
 
 /** Each proposal in scope with each proposal it rests on that fails; see `failingSql`. */
 export function selectFailingProposals(
@@ -284,7 +304,7 @@ export function selectFailingProposals(
 ) {
   return client.query<{ root: string; id: string }>(
     failingSql(
-      '($1::uuid IS NULL OR a.batch_id=$1) AND ($2::uuid[] IS NULL OR p.id = ANY($2))',
+      '($1::uuid IS NULL OR asked_attempt.batch_id=$1) AND ($2::uuid[] IS NULL OR asked.id = ANY($2))',
       '$3::boolean',
     ),
     [batchId, proposalIds, withStale],

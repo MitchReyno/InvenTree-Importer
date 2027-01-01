@@ -18,7 +18,6 @@ import {
   selectScanReplies,
   selectSupportedCreateAttempts,
 } from './supported-journal.repository.ts'
-import { isRealServerVersion } from './effects-version.ts'
 import { selectSourceLooks } from './source-looks.repository.ts'
 import { linkFactsFor } from './link-facts.service.ts'
 import type { LinkFacts } from './link-recovery.ts'
@@ -56,11 +55,11 @@ export interface SupportedState {
   /** The fields that refusal names, else empty. */
   refusedFields: string[]
   /**
-   * A `/3` existing-Part write refused because its re-read found the field filled; never sent.
-   * Under `/4`, a stock line whose key another item owned before its create, or a link whose item
+   * An existing-Part write refused because its re-read found the field filled; never sent.
+   * Also a stock line whose key another item owned before its create, or a link whose item
    * or key another barcode holds. Under `/5`, tags whose item held others, or a change to an
    * existing Part whose re-read found another state than the reviewed one. Also an unknown Part
-   * attachment (`/1`–`/5`), Part image or gaps fill (`/3`–`/5`) or stock attachment (`/4`, `/5`)
+   * attachment, Part image, gaps fill or stock attachment
    * that InvenTree said is deleted, with its Part or stock item, and any unknown create, upload or
    * tags update whose own record it said is deleted. Also an unknown effect the operator answered
    * for: it made nothing, or its record is kept as it is. Also stock never sent, because an item may
@@ -124,9 +123,7 @@ export async function supportedStates(
   const linkFacts = await linkFactsFor(client, runId, plan)
   const tagsFacts = await tagsFactsFor(client, runId, plan)
   const orderFacts = await orderFactsFor(client, runId, plan)
-  const scans = isRealServerVersion(plan.version)
-    ? await latestScans(client, runId)
-    : new Map<string, ScanOutcome>()
+  const scans = await latestScans(client, runId)
   const assessments = await selectSupportedAssessments(client, runId)
   const attempts = written.map((row) => withAnsweredRecord(row, assessments, conflicts))
   const deleted = await provenDeleted(client, runId)

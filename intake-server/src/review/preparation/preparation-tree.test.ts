@@ -7,11 +7,11 @@ import {
   type ManualStockDetailsDto,
 } from '@invimport/contracts'
 import { accountsForPlan, preparationTree } from './preparation-tree.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import {
   logicalEffectKey,
   partEffects,
   locationCreateKey,
+  type EffectsPlan,
 } from '#/execution/effects/effects-plan.ts'
 import { stockSteps } from '#/execution/effects/stock-steps.ts'
 import {
@@ -89,7 +89,7 @@ describe('preparation-tree', () => {
       plan_sha256: 'a'.repeat(64),
       review_fingerprint: 'b'.repeat(64),
       target_revision: '1',
-      capability: 'owned-fake-stock/1',
+      capability: 'owned-fake-effects/4',
       effects,
       ...extra,
     } as unknown as ManualPreviewDto
@@ -98,31 +98,42 @@ describe('preparation-tree', () => {
   const shape = (nodes: ReturnType<typeof preparationTree>) =>
     nodes?.map((node) => [node.kind, node.label, node.state, node.parent_key, node.location_key])
 
-  test('a stock plan places each stock item under its existing Part and location', () => {
-    const plan = {
+  /** A plan of stock on an existing Part, which makes no other record. */
+  function stockPlan(lines: object[], attachments: object[] = []) {
+    const operations = lines.map((line, index) => ({
+      contributionKey: id(200 + index),
+      part: '29',
+      partOperationKey: null,
+      locationOperationKey: null,
+      barcode: `x${index}`,
+      ...line,
+    }))
+    return {
       ...header,
-      version: 'bench-stock-plan/1',
-      build: 'bench-stock/1',
-      capability: 'owned-fake-stock/1',
-      operations: [
-        {
-          operationKey: lotA,
-          contributionKey: id(200),
-          part: '29',
-          location: '43',
-          quantity: '10',
-          barcode: 'x',
-        },
-        {
-          operationKey: lotB,
-          contributionKey: id(201),
-          part: '29',
-          location: null,
-          quantity: '5',
-          barcode: 'y',
-        },
-      ],
-    } as unknown as ExecutablePlan
+      version: 'bench-effects-plan/4',
+      build: 'bench-effects/4',
+      capability: 'owned-fake-effects/4',
+      mediaConfigured: false,
+      manifestDigest: 'd'.repeat(64),
+      parts: [],
+      locations: [],
+      companies: [],
+      partAttachments: [],
+      partImages: [],
+      gapsFills: [],
+      effects: stockSteps(operations as never, attachments as never),
+      operations,
+      attachments,
+      evidence: [],
+      mediaInputsDigest: 'e'.repeat(64),
+    } as unknown as EffectsPlan
+  }
+
+  test('a stock plan places each stock item under its existing Part and location', () => {
+    const plan = stockPlan([
+      { operationKey: lotA, location: '43', quantity: '10' },
+      { operationKey: lotB, location: null, quantity: '5' },
+    ])
     const nodes = preparationTree(
       plan,
       preview([
@@ -147,7 +158,8 @@ describe('preparation-tree', () => {
     assert.strictEqual(accountsForPlan(plan, nodes), true)
   })
 
-  function effectsPlan(version: 'bench-effects-plan/1' | 'bench-effects-plan/2', prior = false) {
+  /** A plan of one new Part with its stock, in a new location and beside a new company if `drafts`. */
+  function effectsPlan({ drafts = false, prior = false } = {}) {
     const binding = {
       subjectId: subject,
       spec,
@@ -155,55 +167,40 @@ describe('preparation-tree', () => {
       prior: prior ? { runId: id(60), intentId: id(61), pk: '77' } : null,
     }
     const draft = id(30)
+    const operations = [
+      {
+        operationKey: lotA,
+        contributionKey: id(200),
+        part: null,
+        partOperationKey: logicalEffectKey(subject, 'create_part'),
+        location: drafts ? null : '43',
+        locationOperationKey: drafts ? locationCreateKey(draft) : null,
+        quantity: '10',
+        barcode: 'x',
+      },
+    ]
+    const location = { name: 'Shelf B', description: '', parent: null }
+    const company = { name: 'New Supply Co', description: '', isManufacturer: false, logo: null }
+    const made = { specDigest: 'f'.repeat(64), prior: null }
     return {
       ...header,
-      version,
-      build: version === 'bench-effects-plan/1' ? 'bench-effects/1' : 'bench-effects/2',
-      capability:
-        version === 'bench-effects-plan/1' ? 'owned-fake-effects/1' : 'owned-fake-effects/2',
+      version: 'bench-effects-plan/4',
+      build: 'bench-effects/4',
+      capability: 'owned-fake-effects/4',
       mediaConfigured: false,
       manifestDigest: 'd'.repeat(64),
       parts: [binding],
       partAttachments: [],
-      effects: partEffects(binding),
-      operations: [
-        {
-          operationKey: lotA,
-          contributionKey: id(200),
-          part: null,
-          partOperationKey: logicalEffectKey(subject, 'create_part'),
-          location: version === 'bench-effects-plan/1' ? '43' : null,
-          ...(version === 'bench-effects-plan/2'
-            ? { locationOperationKey: locationCreateKey(draft) }
-            : {}),
-          quantity: '10',
-          barcode: 'x',
-        },
-      ],
+      partImages: [],
+      gapsFills: [],
+      effects: [...partEffects(binding), ...stockSteps(operations as never, [])],
+      operations,
       evidence: [],
       attachments: [],
       mediaInputsDigest: 'e'.repeat(64),
-      ...(version === 'bench-effects-plan/2'
-        ? {
-            locations: [
-              {
-                draftId: draft,
-                spec: { name: 'Shelf B', description: '', parent: null },
-                specDigest: 'f'.repeat(64),
-                prior: null,
-              },
-            ],
-            companies: [
-              {
-                draftId: id(31),
-                spec: { name: 'New Supply Co', description: '', isManufacturer: false, logo: null },
-                specDigest: 'f'.repeat(64),
-                prior: null,
-              },
-            ],
-          }
-        : {}),
-    } as unknown as ExecutablePlan
+      locations: drafts ? [{ draftId: draft, spec: location, ...made }] : [],
+      companies: drafts ? [{ draftId: id(31), spec: company, ...made }] : [],
+    } as unknown as EffectsPlan
   }
 
   const newPartEffect = (extra: object = {}) =>
@@ -215,7 +212,7 @@ describe('preparation-tree', () => {
     })
 
   test('an effects plan nests a new Part and its records under its category', () => {
-    const plan = effectsPlan('bench-effects-plan/1')
+    const plan = effectsPlan()
     const nodes = preparationTree(plan, preview([newPartEffect()]), label)
     const part = `part:${subject}`
     assert.deepEqual(shape(nodes), [
@@ -243,8 +240,8 @@ describe('preparation-tree', () => {
     assert.strictEqual(accountsForPlan(plan, nodes), true)
   })
 
-  test('a /2 plan lists the new location and company it creates', () => {
-    const plan = effectsPlan('bench-effects-plan/2')
+  test('a plan lists the new location and company it creates', () => {
+    const plan = effectsPlan({ drafts: true })
     const draft = id(30)
     const nodes = preparationTree(
       plan,
@@ -275,11 +272,7 @@ describe('preparation-tree', () => {
   })
 
   test('a Part created by an earlier run, and its records, already exist', () => {
-    const nodes = preparationTree(
-      effectsPlan('bench-effects-plan/1', true),
-      preview([newPartEffect()]),
-      label,
-    )
+    const nodes = preparationTree(effectsPlan({ prior: true }), preview([newPartEffect()]), label)
     assert.deepEqual(
       nodes
         ?.filter((node) => node.parent_key === `part:${subject}` || node.kind === 'part')
@@ -294,32 +287,14 @@ describe('preparation-tree', () => {
     )
   })
 
-  test('a media plan places each stock attachment under its stock item', () => {
-    const plan = {
-      ...header,
-      version: 'bench-media-plan/1',
-      build: 'bench-media/1',
-      capability: 'owned-fake-media/1',
-      operations: [
-        {
-          operationKey: lotA,
-          contributionKey: id(200),
-          part: '29',
-          location: '43',
-          quantity: '10',
-          barcode: 'x',
-        },
-      ],
-      attachments: [
-        { artifactKey: id(70), stockOperationKey: lotA, destination: 'stock_attachment' },
-      ],
-      evidence: [],
-      mediaInputsDigest: 'e'.repeat(64),
-    } as unknown as ExecutablePlan
+  test('a plan places each stock attachment under its stock item', () => {
+    const plan = stockPlan(
+      [{ operationKey: lotA, location: '43', quantity: '10' }],
+      [{ artifactKey: id(70), stockOperationKey: lotA, destination: 'stock_attachment' }],
+    )
     const nodes = preparationTree(
       plan,
       preview([stockEffect(lotA, { part_id: '29' })], {
-        capability: 'owned-fake-media/1',
         attachments: [
           {
             artifact_key: id(70),
@@ -342,16 +317,12 @@ describe('preparation-tree', () => {
   })
 
   test('names fall back to the primary key when no observation is retained', () => {
-    const nodes = preparationTree(
-      effectsPlan('bench-effects-plan/1'),
-      preview([newPartEffect()]),
-      () => undefined,
-    )
+    const nodes = preparationTree(effectsPlan(), preview([newPartEffect()]), () => undefined)
     assert.strictEqual(nodes?.[0].label, 'Category 81')
   })
 
   test('an unknown plan version gives no tree', () => {
-    const plan = { ...header, version: 'bench-future-plan/9' } as unknown as ExecutablePlan
+    const plan = { ...header, version: 'bench-future-plan/9' } as unknown as EffectsPlan
     assert.strictEqual(
       preparationTree(plan, preview([stockEffect(lotA, { part_id: '29' })]), label),
       null,
@@ -359,7 +330,7 @@ describe('preparation-tree', () => {
   })
 
   test('a new record carries what else it sets, and a long name is cut without splitting a character', () => {
-    const plan = effectsPlan('bench-effects-plan/2') as unknown as {
+    const plan = effectsPlan({ drafts: true }) as unknown as {
       parts: { spec: InventoryPartSpecDto }[]
       locations: { spec: { description: string; parent: string | null } }[]
     }
@@ -370,11 +341,7 @@ describe('preparation-tree', () => {
       tags: ['SMD', '0603'],
     }
     plan.locations[0].spec = { ...plan.locations[0].spec, description: 'Top shelf', parent: '43' }
-    const nodes = preparationTree(
-      plan as unknown as ExecutablePlan,
-      preview([newPartEffect()]),
-      label,
-    )
+    const nodes = preparationTree(plan as unknown as EffectsPlan, preview([newPartEffect()]), label)
     const part = nodes?.find((node) => node.kind === 'part')
     assert.strictEqual(part?.detail, 'Through-hole · Tags: SMD, 0603')
     assert.strictEqual(Array.from(part!.label).length, 512)
@@ -412,7 +379,7 @@ describe('preparation-tree', () => {
   })
 
   test('a location and company made by an earlier run appear once, by their pk', () => {
-    const plan = effectsPlan('bench-effects-plan/2') as unknown as {
+    const plan = effectsPlan({ drafts: true }) as unknown as {
       operations: { location: string | null; locationOperationKey?: string | null }[]
       locations: { prior: object | null }[]
       companies: { prior: object | null }[]
@@ -422,7 +389,7 @@ describe('preparation-tree', () => {
     plan.operations[0].location = '88'
     plan.operations[0].locationOperationKey = null
     const nodes = preparationTree(
-      plan as unknown as ExecutablePlan,
+      plan as unknown as EffectsPlan,
       preview([newPartEffect({ location_id: '88', location_label: 'Shelf B' })]),
       label,
     )
@@ -443,7 +410,7 @@ describe('preparation-tree', () => {
   })
 
   test('an unticked lot stays in the tree under its Part, with the reason it is left out', () => {
-    const plan = effectsPlan('bench-effects-plan/1')
+    const plan = effectsPlan()
     const nodes = preparationTree(plan, preview([newPartEffect()]), label, [
       { lot_id: lotB, label: 'Lot B', reason: 'Changed since review', part_subject_id: subject },
       { lot_id: id(103), label: 'Lot C', reason: 'Needs review', part_subject_id: id(11) },
@@ -467,7 +434,7 @@ describe('preparation-tree', () => {
   })
 
   test('an existing Part that gains a file is an update, naming the field it changes', () => {
-    const plan = effectsPlan('bench-effects-plan/1', true)
+    const plan = effectsPlan({ prior: true })
     const attachment = {
       artifact_key: id(70),
       part_subject_id: subject,
@@ -514,9 +481,9 @@ describe('preparation-tree', () => {
     recipeDigest: 'c'.repeat(64),
   })
 
-  /** A `/3` plan: a new Part with its image, and an existing Part 29 filled and given an image. */
+  /** A plan of a new Part with its image, and an existing Part 29 filled and given an image. */
   function stagePlan() {
-    const base = effectsPlan('bench-effects-plan/2') as unknown as Record<string, unknown>
+    const base = effectsPlan({ drafts: true }) as unknown as Record<string, unknown>
     const createKey = logicalEffectKey(subject, 'create_part')
     const fillSubject = id(11)
     const partImages = [
@@ -563,9 +530,6 @@ describe('preparation-tree', () => {
     ]
     return {
       ...base,
-      version: 'bench-effects-plan/3',
-      build: 'bench-effects/3',
-      capability: 'owned-fake-effects/3',
       effects: [
         ...(base.effects as object[]),
         ...stageEffects(
@@ -592,7 +556,7 @@ describe('preparation-tree', () => {
       ],
       partImages,
       gapsFills,
-    } as unknown as ExecutablePlan
+    } as unknown as EffectsPlan
   }
 
   const stagePreview = () =>
@@ -606,7 +570,6 @@ describe('preparation-tree', () => {
         stockEffect(lotB, { part_id: '29', part_label: 'MCU-0012' }),
       ],
       {
-        capability: 'owned-fake-effects/3',
         attachments: [id(71), id(72)].map((key, index) => ({
           artifact_key: key,
           lot_id: lotB,
@@ -624,7 +587,7 @@ describe('preparation-tree', () => {
     template: (pk: string) => ({ '202': 'Flash' })[pk],
   }
 
-  test('a /3 plan shows every Part image, gaps fill and stock attachment with where it goes', () => {
+  test('a plan shows every Part image, gaps fill and stock attachment with where it goes', () => {
     const plan = stagePlan()
     const nodes = preparationTree(plan, stagePreview(), label, [], names)
     const fill = (key: string) => nodes?.find((node) => node.key === key)
@@ -678,28 +641,22 @@ describe('preparation-tree', () => {
 
   test('a plan whose effects the tree cannot all show is not accounted for', () => {
     const plan = stagePlan() as unknown as { effects: { kind: string; operationKey: string }[] }
-    const shown = preparationTree(
-      plan as unknown as ExecutablePlan,
-      stagePreview(),
-      label,
-      [],
-      names,
-    )
-    assert.strictEqual(accountsForPlan(plan as unknown as ExecutablePlan, shown), true)
+    const shown = preparationTree(plan as unknown as EffectsPlan, stagePreview(), label, [], names)
+    assert.strictEqual(accountsForPlan(plan as unknown as EffectsPlan, shown), true)
     // An effect kind the tree does not know, or one with no node, leaves the plan unaccounted for.
     const unknown = {
       ...plan,
       effects: [...plan.effects, { kind: 'part_update', operationKey: id(99), input: {} }],
-    } as unknown as ExecutablePlan
+    } as unknown as EffectsPlan
     assert.strictEqual(
       accountsForPlan(unknown, preparationTree(unknown, stagePreview(), label, [], names)),
       false,
     )
     const missing = shown!.filter((node) => !node.key.startsWith('datasheet:'))
-    assert.strictEqual(accountsForPlan(plan as unknown as ExecutablePlan, missing), false)
-    assert.strictEqual(accountsForPlan(plan as unknown as ExecutablePlan, null), false)
-    // Earlier plans are accounted for by the records they already show.
-    const earlier = effectsPlan('bench-effects-plan/2')
+    assert.strictEqual(accountsForPlan(plan as unknown as EffectsPlan, missing), false)
+    assert.strictEqual(accountsForPlan(plan as unknown as EffectsPlan, null), false)
+    // One without images or fills is accounted for by the records it shows.
+    const earlier = effectsPlan({ drafts: true })
     assert.strictEqual(
       accountsForPlan(
         earlier,
@@ -721,18 +678,19 @@ describe('preparation-tree', () => {
 
   test('a /5 stock item shows its details, and counts as shown only with exactly the plan’s', () => {
     const line = (details: object, tags: string[]) => {
-      const plan = effectsPlan('bench-effects-plan/2') as unknown as {
+      const plan = effectsPlan({ drafts: true }) as unknown as {
         operations: object[]
-        effects: object[]
+        effects: { kind: string }[]
       }
       const operations = [{ ...plan.operations[0], details, tags }]
       const steps = stockSteps(operations as never, [])
+      const others = plan.effects.filter((effect) => effect.kind !== 'link_stock_barcode')
       return {
         ...plan,
         version: 'bench-effects-plan/5',
         operations,
-        effects: [...plan.effects, ...steps],
-      } as unknown as ExecutablePlan
+        effects: [...others, ...steps],
+      } as unknown as EffectsPlan
     }
     const plan = line({ batch: '9402', status: '55' }, ['NOS'])
     const details: ManualStockDetailsDto = {

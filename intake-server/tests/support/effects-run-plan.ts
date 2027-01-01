@@ -14,7 +14,6 @@ import {
 import { linkEffectKey, stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import {
   buildRealServerPlan,
-  buildStageEffectsPlan,
   gapsFillKey,
   partImageKey,
   type GapsFill,
@@ -228,7 +227,7 @@ export async function createdPartWrite({
 /** The PK of the empty parameter row `existingPartPlan` updates. */
 export const EMPTY_PARAMETER = '5501'
 
-/** A `/3` plan that only fills gaps on a Part already in InvenTree, so it reuses no earlier run. */
+/** A `/4` plan that only fills gaps on a Part already in InvenTree, so it reuses no earlier run. */
 export function existingPartPlan() {
   const datasheet = evidence(502, 'application/pdf')
   const target = { partSubjectId: id(405), part: EXISTING_PART }
@@ -256,29 +255,32 @@ export function existingPartPlan() {
       expected: { row: EMPTY_PARAMETER, data: '' },
     },
   } satisfies Record<string, GapsFill>
-  const { plan } = buildStageEffectsPlan({
-    ...SCOPE,
-    parts: [],
-    partAttachments: [],
-    locations: [],
-    companies: [],
-    operations: [
-      {
-        operationKey: id(103),
-        contributionKey: id(203),
-        part: EXISTING_PART,
-        partOperationKey: null,
-        location: null,
-        locationOperationKey: null,
-        quantity: '2.5',
-        barcode: contributionBarcode(SOURCE, id(203)),
-      },
-    ],
-    evidence: [datasheet],
-    attachments: [],
-    partImages: [],
-    gapsFills: Object.values(fills),
-  })
+  const { plan } = buildRealServerPlan(
+    {
+      ...SCOPE,
+      parts: [],
+      partAttachments: [],
+      locations: [],
+      companies: [],
+      operations: [
+        {
+          operationKey: id(103),
+          contributionKey: id(203),
+          part: EXISTING_PART,
+          partOperationKey: null,
+          location: null,
+          locationOperationKey: null,
+          quantity: '2.5',
+          barcode: contributionBarcode(SOURCE, id(203)),
+        },
+      ],
+      evidence: [datasheet],
+      attachments: [],
+      partImages: [],
+      gapsFills: Object.values(fills),
+    },
+    'owned-fake-effects/4',
+  )
 
   const step = (fill: GapsFill) =>
     plan.effects.find((effect) => effect.operationKey === gapsFillKey(fill))!

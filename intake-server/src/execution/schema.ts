@@ -178,8 +178,8 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
-// Migration 0053: one recorded conflict per `/3` existing-Part write, bound to its re-read.
-// Migration 0072 adds a `/4` stock line's key owned before its create, or a link's conflict;
+// Migration 0053: one recorded conflict per existing-Part write, bound to its re-read.
+// Migration 0072 adds a stock line's key owned before its create, or a link's conflict;
 // 0073 adds the run's own key found on an item it never linked, a link settled unlinked, a link
 // never sent whose item is gone, and an unknown attachment whose record is gone.
 // 0081 adds an unknown Part image or parameter fill whose Part is gone; 0089 an unknown create or
@@ -379,125 +379,5 @@ export const executorCancels = pgTable('executor_cancel', {
   id: bigint('id', { mode: 'bigint' }).primaryKey().generatedAlwaysAsIdentity(),
   runId: uuid('run_id').notNull(),
   actorId: uuid('actor_id').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
-export const executorRecoveries = pgTable('executor_recovery', {
-  id: uuid('id').primaryKey(),
-  runId: uuid('run_id').notNull(),
-  operationKey: uuid('operation_key').notNull(),
-  actorId: uuid('actor_id').notNull(),
-  cancelVersion: bigint('cancel_version', { mode: 'bigint' }).notNull(),
-  kind: text('kind').notNull(),
-})
-
-export const executorIntents = pgTable('executor_intent', {
-  id: uuid('id').primaryKey(),
-  runId: uuid('run_id').notNull(),
-  operationKey: uuid('operation_key').notNull(),
-  attempt: integer('attempt').notNull(),
-  recoveryId: uuid('recovery_id'),
-  kind: text('kind').notNull(),
-  requestBytes: bytea('request_bytes').notNull(),
-  requestDigest: bytea('request_digest').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
-export const executorResults = pgTable('executor_result', {
-  intentId: uuid('intent_id').primaryKey(),
-  outcome: text('outcome').notNull(),
-  status: integer('status'),
-  responseBytes: bytea('response_bytes'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
-export const executorEffects = pgTable('executor_effect', {
-  intentId: uuid('intent_id').primaryKey(),
-  runId: uuid('run_id').notNull(),
-  operationKey: uuid('operation_key').notNull(),
-  certainty: text('certainty').notNull(),
-  remotePk: text('remote_pk'),
-})
-
-export const executorVerifications = pgTable('executor_verification', {
-  intentId: uuid('intent_id').primaryKey(),
-  effectIntentId: uuid('effect_intent_id').notNull(),
-  runId: uuid('run_id').notNull(),
-  operationKey: uuid('operation_key').notNull(),
-  outcome: text('outcome').notNull(),
-})
-
-export const executorAttachments = pgTable(
-  'executor_attachment',
-  {
-    runId: uuid('run_id').notNull(),
-    artifactKey: uuid('artifact_key').notNull(),
-    stockOperationKey: uuid('stock_operation_key').notNull(),
-    requestBytes: bytea('request_bytes').notNull(),
-    requestDigest: bytea('request_digest').notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.runId, table.artifactKey] })],
-)
-
-export const executorAttachmentRecoveries = pgTable('executor_attachment_recovery', {
-  id: uuid('id').primaryKey(),
-  runId: uuid('run_id').notNull(),
-  artifactKey: uuid('artifact_key').notNull(),
-  actorId: uuid('actor_id').notNull(),
-  cancelVersion: bigint('cancel_version', { mode: 'bigint' }).notNull(),
-  kind: text('kind').$type<'repair_attachment' | 'verify_attachment'>().notNull(),
-  createIntentId: uuid('create_intent_id'),
-})
-
-export const executorAttachmentIntents = pgTable('executor_attachment_intent', {
-  id: uuid().primaryKey(),
-  runId: uuid('run_id').notNull(),
-  artifactKey: uuid('artifact_key').notNull(),
-  attempt: integer().notNull(),
-  recoveryId: uuid('recovery_id'),
-  kind: text()
-    .$type<
-      | 'create_attachment'
-      | 'get_attachment'
-      | 'download_attachment'
-      | 'lookup_attachment'
-      | 'get_stock'
-    >()
-    .notNull(),
-  requestBytes: bytea('request_bytes').notNull(),
-  requestDigest: bytea('request_digest').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
-export const executorAttachmentResults = pgTable('executor_attachment_result', {
-  intentId: uuid('intent_id').primaryKey(),
-  outcome: text().$type<'response' | 'transport_loss' | 'proven_not_sent'>().notNull(),
-  status: integer(),
-  responseBytes: bytea('response_bytes'),
-  responseDigest: bytea('response_digest'),
-  responseSize: bigint('response_size', { mode: 'bigint' }),
-  remotePk: text('remote_pk'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
-export const executorAttachmentEffects = pgTable('executor_attachment_effect', {
-  intentId: uuid('intent_id').primaryKey(),
-  runId: uuid('run_id').notNull(),
-  artifactKey: uuid('artifact_key').notNull(),
-  certainty: text().$type<'unknown' | 'none'>().notNull(),
-  remotePk: text('remote_pk'),
-})
-
-export const executorAttachmentVerifications = pgTable('executor_attachment_verification', {
-  id: uuid().primaryKey(),
-  intentId: uuid('intent_id').notNull(),
-  createIntentId: uuid('create_intent_id').notNull(),
-  runId: uuid('run_id').notNull(),
-  artifactKey: uuid('artifact_key').notNull(),
-  outcome: text().$type<'matches' | 'missing_or_changed' | 'unavailable'>().notNull(),
-  remotePk: text('remote_pk'),
-  verifiedDigest: bytea('verified_digest'),
-  observedStockPk: text('observed_stock_pk'),
-  observedArtifactKey: uuid('observed_artifact_key'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })

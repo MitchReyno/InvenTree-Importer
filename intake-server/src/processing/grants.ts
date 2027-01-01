@@ -58,7 +58,7 @@ export async function grantProcessing(
       GRANT INSERT ON processing_match_own_part TO ${role};
       GRANT UPDATE(state,closed_at) ON processing_match_question TO ${role};
       GRANT SELECT ON agent_session_raw_output TO ${role};
-      GRANT SELECT ON executor_operation,executor_run,executor_guard,executor_approval,executor_intent,executor_result,executor_effect,
+      GRANT SELECT ON executor_operation,executor_run,executor_guard,executor_approval,
         executor_supported_operation,executor_supported_intent,executor_supported_result,executor_supported_effect,
         executor_supported_assessment,executor_supported_conflict,executor_supported_recovery,
         executor_part_identity,executor_record_identity,manual_preparation,manual_list_read_intent,manual_list_read_result TO ${role};`)

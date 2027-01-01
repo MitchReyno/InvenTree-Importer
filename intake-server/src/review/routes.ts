@@ -172,8 +172,6 @@ export function registerManual(
       scope.post<{
         Body: {
           expected_run_revision: string
-          operation_keys?: string[]
-          attachment_keys?: string[]
         }
       }>(
         `/api/v1/runs/:id/${action}`,

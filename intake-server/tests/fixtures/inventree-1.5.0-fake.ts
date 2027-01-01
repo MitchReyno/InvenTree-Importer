@@ -149,7 +149,7 @@ const PICKER_ROUTES: Route[] = [
 ]
 
 /**
- * The routes `/4` needs beyond those, carried over from the `/3` scope. Each keeps the owned
+ * The routes `/4` needs beyond those, unchanged by its own new effects. Each keeps the owned
  * fake's answer (Match, effects and record fakes) and is unrecorded unless its note says so.
  */
 const OWNED_FAKE_ROUTES: Route[] = [
@@ -280,7 +280,6 @@ export async function addItem(
  */
 export async function deleteItem(pool: Pool, item: string) {
   await transaction(pool, async (client) => {
-    await deleteOwnedStockAttachments(client, [item])
     await deleteAttachments(client, 'stockitem', item)
     await deleteItemNotes(client, [item])
     await client.query('DELETE FROM fake_stock WHERE pk = $1', [item])
@@ -319,7 +318,6 @@ export async function deletePart(pool: Pool, part: string) {
       part,
     ])
     const items = stock.rows.map((row) => row.pk)
-    await deleteOwnedStockAttachments(client, items)
     await deleteItemNotes(client, items)
     for (const table of [
       'fake_match_manufacturer_part',
@@ -334,13 +332,6 @@ export async function deletePart(pool: Pool, part: string) {
       part,
     ])
   })
-}
-
-/** The owned fake's `/3` stock attachments, a protocol InvenTree doesn't have, go with their items. */
-async function deleteOwnedStockAttachments(client: { query: Pool['query'] }, items: string[]) {
-  if ((await client.query("SELECT to_regclass('fake_attachment') AS t")).rows[0].t) {
-    await client.query('DELETE FROM fake_attachment WHERE stock = ANY($1::bigint[])', [items])
-  }
 }
 
 async function deleteAttachments(
@@ -564,6 +555,7 @@ export async function stockRow(client: Client, pk: string): Promise<StockRow | u
 /**
  * Faults for the `/4` steps:
  * - `drop_response`: the create is stored and its reply lost;
+ * - `hold_response`: the create is stored and its reply waits until the fault is cleared;
  * - `stock_two_rows`: the create stores two items and lists both, as no `/4` create should;
  * - `scan_unreadable`: a scan answers 503;
  * - `scan_lost`: a scan's reply is lost;
@@ -897,6 +889,9 @@ async function stockCreate(
     }
     return { status: 201, body: rows }
   })
+  if (fault === 'hold_response') {
+    await released(pool, response)
+  }
   if (fault === 'drop_response' && outcome.status === 201) {
     response.destroy()
     return
@@ -907,6 +902,16 @@ async function stockCreate(
     return
   }
   answer(response, outcome)
+}
+
+/** Waits until the test clears `hold_response`, or the client has gone. */
+async function released(pool: Pool, response: ServerResponse) {
+  const held = async () =>
+    (await pool.query('SELECT fault FROM fake_control WHERE id=1')).rows[0].fault ===
+    'hold_response'
+  while (!response.destroyed && (await held())) {
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
 }
 
 async function defaultLocation(client: Client, part: string) {

@@ -154,11 +154,7 @@ describe('transport.designated', () => {
   test('owned-fake capabilities never authorize a designated write, nor inventree-effects an owned one', async () => {
     const { calls, send } = recordingSend()
     const multipart = 'multipart/form-data; boundary=bench-0a1b'
-    for (const capability of [
-      'owned-fake-effects/1',
-      'owned-fake-effects/3',
-      'owned-fake-effects/4',
-    ] as const) {
+    for (const capability of ['owned-fake-effects/4', 'owned-fake-effects/5'] as const) {
       const transport = inventoryTransport(designated({ effectsCapability: capability }), send)
       await expect(
         transport.sendSupported(binding, 'create_stock', '{}'),
@@ -187,31 +183,6 @@ describe('transport.designated', () => {
     await expect(owned.sendSupported(binding, 'create_stock', '{}')).rejects.toThrow(
       /effects_capability_refused/,
     )
-
-    assert.deepEqual(calls, [])
-  })
-
-  test('a designated profile never sends the owned fake stock or media requests', async () => {
-    const { calls, send } = recordingSend()
-    const transport = inventoryTransport(
-      designated({ attachmentCapability: 'owned-fake-media/1' }),
-      send,
-    )
-
-    await expect(transport.sendStock(binding, '{}')).rejects.toThrow(/mutation_target_refused/)
-    await expect(
-      transport.sendAttachment(
-        binding,
-        {
-          artifactKey: '00000000-0000-4000-8000-000000000001',
-          stockPk: '7',
-          digest: '0'.repeat(64),
-          byteSize: '1',
-          mediaType: 'image/png',
-        },
-        Buffer.from('x'),
-      ),
-    ).rejects.toThrow(/mutation_target_refused|attachment_capability_refused/)
 
     assert.deepEqual(calls, [])
   })

@@ -15,10 +15,7 @@ import {
 import {
   EFFECTS_VERSIONS,
   FIFTH_EFFECTS_VERSION,
-  STAGE_EFFECTS_BUILD,
-  STAGE_EFFECTS_CAPABILITY,
   decodeEffectsPlan,
-  effectsPlanManifestDigest,
   effectsVersionFor,
   partEffects,
   recordEffects,
@@ -27,7 +24,7 @@ import {
   type EffectsStockOperation,
   type LocationBinding,
   type PartBinding,
-  type RealServerCapability,
+  type EffectsCapability,
 } from './effects-plan.ts'
 import {
   orderEffects,
@@ -49,8 +46,8 @@ export {
 } from './stage-effects-scope.ts'
 
 /**
- * Everything a `bench-effects-plan/3` holds apart from what the version derives (version, build,
- * capability, manifest digest and the effect index). Preparation fills it from Review material:
+ * Everything a plan holds apart from what the version derives (version, build, capability,
+ * manifest digest and the effect index). Preparation fills it from Review material:
  * the deployment binding, the retained source, typed Part and record bindings, stock lines with
  * their stock images, and the lots' Part images and gaps fills. Every media version a Part
  * image, datasheet or attachment names must also be in `evidence`.
@@ -91,41 +88,11 @@ export interface StageEffectsPlanInput {
 }
 
 /**
- * Builds the server-encoded `/3` plan bytes and checks them with the same decoder approval and
- * apply use, so a builder mistake fails here rather than at reservation.
+ * Builds the server-encoded plan bytes, as the capability's version, and checks them with the same
+ * decoder approval and apply use, so a builder mistake fails here rather than at reservation. A
+ * `/5` line also holds its details and tags, and a `/5` plan its purchase order.
  */
-export function buildStageEffectsPlan(input: StageEffectsPlanInput) {
-  const plan: EffectsPlan = {
-    ...input,
-    version: 'bench-effects-plan/3',
-    build: STAGE_EFFECTS_BUILD,
-    capability: STAGE_EFFECTS_CAPABILITY,
-    manifestDigest: effectsManifestDigestFor('bench-effects-plan/3'),
-    operations: input.operations.map((operation) => ({
-      ...operation,
-      locationOperationKey: operation.locationOperationKey ?? null,
-    })),
-    effects: [
-      ...recordEffects(input.locations, input.companies),
-      ...input.parts.flatMap((part) => partEffects(part)),
-      ...partTransferEffects(input.partAttachments),
-      ...stageEffects(input.partImages, input.gapsFills),
-    ],
-  }
-  const bytes = Buffer.from(canonical(plan))
-  const digest = sha256(bytes)
-  return { plan: decodeEffectsPlan(bytes, digest), bytes, digest }
-}
-
-/**
- * Builds `/4` or `/5` bytes from the same input, as the capability's version: the `/3` scope plus
- * the steps each stock line derives. A `/5` line also holds its details and tags, and a `/5` plan its
- * purchase order.
- */
-export function buildRealServerPlan(
-  input: StageEffectsPlanInput,
-  capability: RealServerCapability,
-) {
+export function buildRealServerPlan(input: StageEffectsPlanInput, capability: EffectsCapability) {
   const version = effectsVersionFor(capability)
   const fifth = version === FIFTH_EFFECTS_VERSION
   const {
@@ -153,7 +120,7 @@ export function buildRealServerPlan(
     version,
     build: EFFECTS_VERSIONS[version].build,
     capability,
-    manifestDigest: effectsPlanManifestDigest(version, capability),
+    manifestDigest: effectsManifestDigestFor(capability),
     operations,
     effects: [
       ...recordEffects(input.locations, input.companies),

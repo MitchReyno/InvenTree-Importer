@@ -1,13 +1,20 @@
 import type { PoolClient } from 'pg'
 import { selectDeploymentWithTarget } from '#/execution/deployments.repository.ts'
-import type { StockDeployment } from '#/execution/source.service.ts'
 import { capabilityHeldBy } from './effects-capability.ts'
 import { effectsBuildFor, type EffectsBuild, type EffectsCapability } from './effects-plan.ts'
-export interface EffectsDeployment extends Omit<StockDeployment, 'build' | 'capability'> {
+
+export interface EffectsDeployment {
+  deploymentId: string
+  epoch: string
+  targetId: string
+  contextId: string
+  continuity: string
+  targetRevision: string
   build: EffectsBuild
   capability: EffectsCapability
 }
 
+/** The configured deployment and its target's revision; a successful lookup grants no apply authority. */
 export async function effectsDeployment(
   client: PoolClient,
   input: { deploymentId: string; targetId: string; contextId: string; origin: string },
