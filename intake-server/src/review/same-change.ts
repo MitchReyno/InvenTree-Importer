@@ -258,6 +258,9 @@ export function plannedWrite(
       )
       return file ? byKey(canonical(['stock', file.stockOperationKey, file.versionId])) : null
     }
+    case 'create_order_line':
+      // Its key names only the lot, which another order can have a line for.
+      return byKey(canonical(['order_line', plan.purchaseOrder?.draftId ?? null, operationKey]))
     case 'create_stock':
     case 'link_stock_barcode':
     case 'stock_tags':
@@ -274,7 +277,6 @@ export function plannedWrite(
     case 'create_category_link':
     case 'create_order':
     case 'order_note':
-    case 'create_order_line':
     case 'issue_order':
     case 'complete_order':
       return byKey(operationKey)

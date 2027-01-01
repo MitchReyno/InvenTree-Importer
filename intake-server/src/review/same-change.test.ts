@@ -1,3 +1,4 @@
+import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { supportedState } from '#test/support/effects-run-plan.ts'
 import {
@@ -8,6 +9,7 @@ import {
 } from '#test/support/existing-part-changes.ts'
 import { DRAFTS } from '#test/support/catalogue-plan.ts'
 import { ON } from '#test/support/manufacturer-datasheets.ts'
+import { orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   imageOf,
@@ -126,6 +128,15 @@ describe('same-change', () => {
     const file = byKey('part_attachment', keys.file)
     assert.isTrue(plannedWrites(planned).some((item) => sameChange(file, item)))
     assert.strictEqual(plannedWrites(planned).length, plan.effects.length + plan.operations.length)
+  })
+
+  test('a lot’s line on another order is another change', () => {
+    const line = (draftId?: string) => {
+      const order = orderOf({ lots: [orderLot(2)], ...(draftId ? { draftId } : {}) })
+      return write({ plan: orderPlan(order).plan, states: [] }, 'create_order_line')
+    }
+    assert.isTrue(sameChange(line(), line()))
+    assert.isFalse(sameChange(line(), line(testId('f', 9))))
   })
 
   test('a step its plan doesn’t hold is no change', () => {

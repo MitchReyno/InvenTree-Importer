@@ -20,6 +20,15 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
 - **2027-01-01T23:47+11:00, tried:** the same value as a fill and as a change; `1%` against `1 %`; two lots with two values, two company numbers and two images; a supplier part on another manufacturer part; a value chosen again after the later round was approved; a lot with no Part; a company drafted only for a cleared part; a split lot, a split of a split and a merged lot; each file cleared while a round holds its lot, which the media commands allow.
 - **2027-01-01T23:47+11:00, found and fixed:** the order's completion, above. A lot with no Part for now counted as having declined, so a round went quiet when a Match answer was reset.
 
+## Review rounds
+
+- **2027-01-02T00:11+11:00, round 1 (`43a5ba475`, Codex `gpt-6.3-astra`), three blocking and one not, all Introduced and fixed:**
+  - Clearing a supplier part also dropped its lot from the batch's own supplier, when they were the same draft. That supplier is now every lot's first, by the rule that plans it (`isBatchSupplier`).
+  - A lot split from one that wanted a change still wanted it after moving to another Part, because its Part was read only once it had chosen something.
+  - A lot split twice took its first lot's choice, and lost the choice and the rounds of the lot between. One walk down the lineage now decides, and every lot on the way is read.
+  - Not blocking: an order line was matched without its order. It now names it.
+  - **Pass over the fixes:** searched every reader of a step's lots (`git grep -nE "everyLotOf|linesNeeding|lotSuccessors|onlyForParts"`). The lots between are read for choices and claims, and never offered for a new round. **Tried:** a value chosen back after a replacement, a lot between moved to another Part, a merge of one lot that wants it with one that doesn't, and a lot between whose own round was refused.
+
 ## Remaining limits
 
 The design lists them under risks. #1702 owns saying that a step was done by hand.

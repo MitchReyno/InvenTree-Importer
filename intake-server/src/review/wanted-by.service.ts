@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 import { companyPartChoices, lotTargets } from '#/capture/existing-part-choices.service.ts'
 import { confirmationTimes, latestFillConfirmations } from '#/capture/reads.service.ts'
 import { allAnswered } from '#/db/database.ts'
-import { linesNeeding } from '#/execution/effects/needing-lines.ts'
+import { isBatchSupplier, linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { everyStep } from '#/execution/effects/state-rules.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { chosenPartFiles } from '#/media/reads.service.ts'
@@ -79,11 +79,14 @@ function valueStanding(
   lotId: string,
   { targets, values }: Choices,
 ): Standing {
+  if (!usesPart(targets, lotId, part)) {
+    return 'declines'
+  }
   const chosen = values.get(`${lotId}:${part}:${template}`)
   if (chosen === undefined) {
     return 'unsaid'
   }
-  return chosen === value && usesPart(targets, lotId, part) ? 'wants' : 'declines'
+  return chosen === value ? 'wants' : 'declines'
 }
 
 function companyStanding(
@@ -91,6 +94,9 @@ function companyStanding(
   lotId: string,
   { targets, times, companies }: Choices,
 ): Standing {
+  if (!usesPart(targets, lotId, part)) {
+    return 'declines'
+  }
   if (!times.has(`${lotId}:${part}:${role}`)) {
     return 'unsaid'
   }
@@ -141,8 +147,10 @@ function plannedFor(planned: Planned, operationKey: string): { lotId: string; wa
   const { plan } = planned
   const step = plan.effects.find((item) => item.operationKey === operationKey)
   const needed = linesNeeding(plan, operationKey)
+  if (step && isBatchSupplier(plan, step)) {
+    return needed.map(asLot)
+  }
   if (step && FOR_OTHERS.has(step.kind)) {
-    // The batch's own supplier goes with every line, whatever needs it.
     const needing = everyStep(plan).filter(({ needs }) => needs.includes(operationKey))
     const found = needing.flatMap(({ key }) => plannedFor(planned, key))
     const lots = new Set(found.map(({ lotId }) => lotId))
@@ -162,55 +170,59 @@ const asLot = ({ operationKey }: { operationKey: string }) => ({
 export interface Wanting {
   lotId: string
   want: Want
+  /** `unsaid` for a lot that only inherits it, and so has no choice of its own to clear. */
   standing: Exclude<Standing, 'declines'>
 }
 
-/** The lots a lot is now: itself, or the last ones it was split or merged into. */
-function lotsNow(lotId: string, successors: ReadonlyMap<string, readonly string[]>): string[] {
-  return successors.get(lotId)?.flatMap((next) => lotsNow(next, successors)) ?? [lotId]
+type Successors = ReadonlyMap<string, readonly string[]>
+
+/**
+ * The lots that a lot is now, itself or the last ones it was split or merged into, which want this.
+ * Each takes what the lot it came from wanted, unless it chose for itself before or since.
+ */
+function wantingNow(
+  lotId: string,
+  want: Want,
+  choices: Choices,
+  successors: Successors,
+  inherited: Standing = 'unsaid',
+): Wanting[] {
+  const own = standingOf(want, lotId, choices)
+  const standing = own === 'unsaid' ? inherited : own
+  const next = successors.get(lotId)
+  if (next) {
+    return next.flatMap((id) => wantingNow(id, want, choices, successors, standing))
+  }
+  return standing === 'wants' ? [{ lotId, want, standing: own === 'wants' ? own : 'unsaid' }] : []
 }
 
 /**
  * Which lots still want a step, or null when nothing says who asked for it. A lot of the round that
- * never said didn't ask. One made from a lot that did is still to say, so it counts.
+ * never said didn't ask.
  */
 export function wantedBy(
   planned: Planned,
   operationKey: string,
   choices: Choices,
-  successors: ReadonlyMap<string, readonly string[]>,
+  successors: Successors,
 ): Wanting[] | null {
-  const said = plannedFor(planned, operationKey).map((item) => ({
-    ...item,
-    standing: standingOf(item.want, item.lotId, choices),
-  }))
-  if (said.every(({ standing }) => standing === 'unsaid')) {
-    return null
-  }
-  return said.flatMap(({ lotId, want, standing }): Wanting[] => {
-    if (standing !== 'wants') {
-      return []
-    }
-    if (!successors.has(lotId)) {
-      return [{ lotId, want, standing }]
-    }
-    return lotsNow(lotId, successors).flatMap((next) => {
-      const now = standingOf(want, next, choices)
-      return now === 'declines' ? [] : [{ lotId: next, want, standing: now }]
-    })
-  })
+  const asked = plannedFor(planned, operationKey)
+  const wanting = asked.flatMap(({ lotId, want }) => wantingNow(lotId, want, choices, successors))
+  const isKnown = asked.some(({ lotId, want }) => standingOf(want, lotId, choices) !== 'unsaid')
+  return wanting.length || isKnown ? wanting : null
 }
 
-/** The lots a round's step was planned for, and those they went into since. */
-export function everyLotOf(
-  { plan }: Planned,
-  operationKey: string,
-  successors: ReadonlyMap<string, readonly string[]>,
-) {
-  const lots = linesNeeding(plan, operationKey).flatMap(({ operationKey: id }) => [
-    id,
-    ...lotsNow(id, successors),
-  ])
+/** A lot and every lot it was split or merged into since, retired ones too. */
+function withSuccessors(lotId: string, successors: Successors): string[] {
+  const next = successors.get(lotId) ?? []
+  return [lotId, ...next.flatMap((id) => withSuccessors(id, successors))]
+}
+
+/** The lots a round's step was planned for, and every lot they went into since. */
+export function everyLotOf({ plan }: Planned, operationKey: string, successors: Successors) {
+  const lots = linesNeeding(plan, operationKey).flatMap((line) =>
+    withSuccessors(line.operationKey, successors),
+  )
   return [...new Set(lots)]
 }
 

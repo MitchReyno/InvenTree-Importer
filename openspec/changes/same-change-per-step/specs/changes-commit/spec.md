@@ -19,7 +19,7 @@ A lot SHALL want a step as follows, and as unknown choices can't show that nobod
 - a datasheet for a manufacturer part this round was to add, and any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
 - anything else, always: a lot's stock and what goes with it, a new Part and its fields and attachments for each lot of the Part, and an order for each lot on it.
 
-The lots a lot was split or merged into SHALL want what it wanted, unless they chose otherwise. A later round SHALL count as approved without a value or company part only when the lot hadn't confirmed it again since, and never as approved without a file, which the operator clears or replaces instead. A lot that was split or merged into and has chosen nothing there SHALL count as having gone in without it.
+The lots a lot was split or merged into SHALL want what it wanted, unless they chose otherwise, and hand on the same way what they want when they are split or merged themselves. A later round SHALL count as approved without a value or company part only when the lot hadn't confirmed it again since, and never as approved without a file, which the operator clears or replaces instead. A lot that was split or merged into and has chosen nothing there SHALL count as having gone in without it.
 
 #### Scenario: Kept as found
 

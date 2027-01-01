@@ -44,7 +44,8 @@ Rejected: matching by operation key, which is #1717. Also rejected: matching by 
 
 - A lot of the round that never chose anything for that place didn't ask for the step.
 - A lot moved to another Part wants none of the values or company parts it chose for this one. A lot with no Part for now may come back, so it still does.
-- A lot that was split or merged hands what it wanted to the lots it is now. Each still wants it unless it chose otherwise.
+- A lot that was split or merged hands what it wanted to the lots it went into, and they to theirs. Each lot on the way can choose otherwise or move to another Part, and hands on that instead. Only the lots still in the batch are named.
+- The batch's own supplier is wanted by every lot, whatever else names it.
 - While no lot has a recorded choice, nobody is known to want the step and it asks.
 
 ### DR-3. What ends a step
@@ -77,9 +78,10 @@ Nothing new is stored. Each fact is worked out on every read:
 
 ## Risks / Trade-offs
 
-The first three ask for longer than they must:
+All but the last ask for longer than they must:
 
 - A step on a stock item its round made, such as a barcode, can't be cleared. It asks until the operator can say it was done by hand ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)).
+- The batch's own supplier can't be cleared from one round, so a round that added its lots without it asks even after another supplier is chosen. It did before this change too.
 - A lot outside the round that makes the same change in its own round isn't noticed.
 - A lot moved to another Part still wants the files it was to send to this one. An image or datasheet can be cleared. Another file can't.
 - A company the operator retired can't be compared, so a part chosen for it counts as no longer chosen. This one ends the step, since no round can add a part for a retired company.

@@ -460,6 +460,25 @@ describe('when a round stops asking for somebody', () => {
     }
   })
 
+  test('a round that had a split lot still took the change up once that lot is split too', async (t) => {
+    const { a, change, asks, ...batch } = await stoppedChange(t, REFUSED_PRICE)
+    const { fixture, batchId } = batch
+    await splitLot(batch, a)
+    const { lots } = await snapshotOf(fixture, batchId)
+    const half = lots.find(({ label }) => label === 'Half one')!.id
+    await batch.decide(half)
+    await confirmImages(fixture, batchId, half, null, await crops(fixture, batchId, half, 1))
+    const held = { ...tolerance, data: '2%' }
+    await batch.accepted(batch.valueChange(held, '1%', { lot_id: half }))
+    await batch.price(REFUSED_PRICE, half)
+    await batch.decide(half)
+    const { runId } = await batch.round([half])
+
+    assert.deepEqual((await change()).prepared_again, { round_number: '2', run_id: runId })
+    await splitLot(batch, half)
+    assert.deepEqual((await change()).prepared_again, { round_number: '2', run_id: runId })
+  })
+
   test('a refused lot stops asking while it is excluded', async (t) => {
     const batch = await releasedBatch(t)
     const { needing } = pages(batch.fixture, batch.batchId, batch.a)

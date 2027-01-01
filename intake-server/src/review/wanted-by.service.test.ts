@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import { DRAFTS, cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { EXISTING_PART, id } from '#test/support/effects-run-plan.ts'
+import { supplierPartAddition } from '#test/support/existing-part-changes.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { orderLot, orderOf, orderPlan, PLANNED_SUPPLIER_PART } from '#test/support/order-plan.ts'
 import {
@@ -12,6 +13,7 @@ import {
   OTHER_SHEET,
   PART_SUBJECT,
   SHEET,
+  twoLotPlan,
 } from '#test/support/two-lot-plans.ts'
 import type { Planned, StepKind } from './same-change.ts'
 import { everyLotOf, saidSince, wantedBy, type Choices } from './wanted-by.service.ts'
@@ -200,8 +202,47 @@ describe('wanted-by.service', () => {
     assert.deepEqual(wanting(partSteps, 'parameter_change', given, new Map([[LOT_B, [first]]])), [
       LOT_A,
     ])
+    // Merged with a lot that chose otherwise, it still carries what the first wanted.
+    const merged = new Map([LOT_A, LOT_B].map((lot) => [lot, [last]]))
+    assert.deepEqual(wanting(partSteps, 'parameter_change', given, merged), [last])
     const lots = everyLotOf(partSteps, keyOf(partSteps, 'parameter_change'), successors)
-    assert.sameMembers(lots, [LOT_A, LOT_B, first, last])
+    assert.sameMembers(lots, [LOT_A, LOT_B, first, second, last])
+  })
+
+  test('a lot split again hands on what it chose since, not what it was split from', () => {
+    const [half, last] = [id(111), id(112)]
+    const successors = new Map([
+      [LOT_A, [half]],
+      [half, [last]],
+    ])
+    const given = choices()
+    const after = (fields: Partial<Choices>) =>
+      wanting(partSteps, 'parameter_change', choices(fields), successors)
+    const replaced = new Map([...given.values, [field(half, '201'), '1 kΩ']])
+    assert.deepEqual(after({ values: replaced }), [])
+    const back = new Map([...replaced, [field(last, '201'), '4.7 kΩ']])
+    assert.deepEqual(after({ values: back }), [last])
+    const moved = new Map([...given.targets, [half, '145']])
+    assert.deepEqual(after({ targets: moved }), [])
+  })
+
+  test('a lot split from one that wanted it wants nothing of this Part on another', () => {
+    const [stays, moves] = [id(111), id(112)]
+    const successors = new Map([[LOT_A, [stays, moves]]])
+    const given = choices()
+    const moved = choices({ targets: new Map([...given.targets, [moves, '145']]) })
+    for (const kind of ['parameter_change', 'add_manufacturer_part'] as const) {
+      assert.deepEqual(wanting(partSteps, kind, moved, successors), [stays], kind)
+    }
+  })
+
+  test('the batch’s supplier is wanted by every lot, whatever company part named it', () => {
+    const supplierDraft = newRecords.plan.companies[0]!.draftId
+    const planned = twoLotPlan([supplierPartAddition({ supplier: { draftId: supplierDraft } })], {
+      companies: newRecords.plan.companies,
+    })
+    assert.deepEqual(wanting(planned, 'add_supplier_part', choices({ companies: [] })), [])
+    assert.deepEqual(wanting(planned, 'create_company', choices({ companies: [] })), [LOT_A, LOT_B])
   })
 
   test('only a value or company part says when it was chosen', () => {

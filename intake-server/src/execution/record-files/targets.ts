@@ -9,6 +9,7 @@ import { logicalEffectKey } from '#/execution/effects/effects-keys.ts'
 import type { EffectKind, EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
 import { manufacturerDatasheetKey } from '#/execution/effects/manufacturer-datasheets.ts'
+import { isBatchSupplier } from '#/execution/effects/needing-lines.ts'
 import { orderCreateKey } from '#/execution/effects/order-steps.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
@@ -200,9 +201,8 @@ export function lotsOfStep(plan: EffectsPlan, step: PlanStep): string[] {
       ? [partSubjectId]
       : plan.purchaseOrder!.lots.map((lot) => lot.stockOperationKey)
   }
-  const supplier = plan.companies?.find((item) => item.draftId === partSubjectId)
   // All the batch's lots came from its own new supplier.
-  if (kind === 'create_company' && !supplier?.onlyForParts) {
+  if (isBatchSupplier(plan, step)) {
     return plan.operations.map((line) => line.operationKey)
   }
   if (kind === 'create_manufacturer' || kind === 'create_company') {
