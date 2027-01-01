@@ -2,13 +2,13 @@
 
 **Purpose** — Check which effects a plan can request and when the executor can confirm them.
 
-**Include** — Attachment children, supervised record creation, gap fills, barcode attribution and failure handling by plan version.
+**Include** — Attachment children, supervised record creation, gap fills, barcode attribution, stock details, catalogue creates and failure handling.
 
-**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. For `/5` use its guides to [existing-Part changes](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md).
+**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. Use the separate guides to [existing-Part changes](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md).
 
 ## Supported effects
 
-`effects/effects-plan.ts` holds the effects plan, which is `/4` or `/5`. Its supporting evidence and attachment destinations are sealed and pinned inside the approval's reservation, so no current media pointer can reconstruct missing approved scope. Before any request, apply checks every supporting blob.
+`effects/effects-plan.ts` holds the one effects plan version, `bench-effects-plan/5` (build `bench-effects/5`), for InvenTree 1.7. Its supporting evidence and attachment destinations are sealed and pinned inside the approval's reservation, so no current media pointer can reconstruct missing approved scope. Before any request, apply checks every supporting blob.
 Migration `0010_supported_effects.sql` adds the effects journal, Part identity and transfer tables, and the immutable triggers and projection events those rows use. `applySupportedEffects` only orchestrates:
 `effects-journal` commits one intent, result, effect or assessment; `effects-request` sends
 at most once and checkpoints; `effects-body` builds the create payload; `effects-preconditions`
@@ -25,7 +25,7 @@ create. A stock line takes an observed location or a `locationOperationKey`, nev
 and resolves that PK only from a confirmed single-PK create that no inspection found missing,
 changed or unavailable; every new
 location must be consumed by a stock line. A company has `is_supplier: true` and
-`is_manufacturer` from the draft. A `/5` supplier part may name it; one marked `onlyForParts`
+`is_manufacturer` from the draft. A supplier part may name it; one marked `onlyForParts`
 holds only the lots whose Parts need it. An optional logo is sent as the company `image` in one multipart create, confirmed only when the output has an
 image. Migration `0016_record_effects.sql` admits the capability and kinds and adds
 `executor_record_identity`; a later run of the same source reuses a confirmed, verified output
@@ -75,8 +75,8 @@ Someone can delete the record an unknown effect made, or the Part or stock item 
 - **Settled as a conflict**, when InvenTree says the effect's own record is deleted, or, for a Part image or tags, the Part or stock item they are on (`effects/deleted-parent.service.ts`). The run then stops blocking later rounds of its source.
 - **Still unknown**, on any other answer to that read, with another verification offered. That includes a record that still exists but was edited, or a stock item InvenTree moved when its location was deleted; putting it back or deleting it settles the effect, and so does the operator's "Keep it as it is".
 
-`settleDeletedCreate` covers every record create (location, company, Part, parameter, manufacturer, supplier, stock, and `/5`'s stock notes, catalogue records and company parts added to an existing Part) and a `/5` tags update.
-`settleDeletedParent` covers Part attachments, datasheet fills, parameter fills, Part images, stock attachments and `/5`'s changed parameters and manufacturer part datasheets.
+`settleDeletedCreate` covers every record create (location, company, Part, parameter, manufacturer, supplier, stock, stock notes, catalogue records and company parts added to an existing Part) and a tags update.
+`settleDeletedParent` covers Part attachments, datasheet fills, parameter fills, Part images, stock attachments, changed parameters and manufacturer part datasheets.
 The conflict's proof is InvenTree's deleted-record 404 for that model (`recordGone`), in the check's own read of the record by its known PK. InvenTree never gives that PK to another record, so the write can't be found there later.
 The Part or stock item's 404 alone proves nothing about an attachment or parameter, which can outlive it: 1.5.0 stores one that arrives after the deletion, and deleting a Part leaves its stock items' photos. An image is a field of the Part and tags of the stock item, so there that record's 404 is the proof.
 `settleDeletedParent` still reads the Part, stock item or manufacturer part, to say which went and to stop the run's other writes to it. If that is deleted too, an attachment or datasheet records `attachment_parent_missing` and a Part image, parameter fill or changed parameter `part_missing`. Otherwise, and for every create and tags update, the conflict is `own_record_missing`.
@@ -88,10 +88,10 @@ A 404 whose body the journal didn't keep (over 64 KiB, as a file download can an
 By the rules in `effects/state-rules.ts`, `supportedStates` then marks three things:
 
 - **`recordDeleted`**, on the create that made it. The create stays confirmed, but `recordUsable` refuses its record: no later effect is written to that Part, the run's Part output says `deleted` rather than `usable`, and preparation doesn't reuse it. A stock create doesn't ask `recordUsable` of its new Part: `targetDeleted` stops it, and otherwise it reads the Part again before it sends.
-- **`targetDeleted`**, on each effect never sent that would be written to it or name it, whether the run created it or not. A supplier Part names its manufacturer Part, a stock line its location, and a new location its parent. A stock line is also marked when its new location is, since that location will never be made. Under `/5` an effect also names the catalogue records it needs (`effects/catalogue-records.ts`), and the mark follows every create that will never be made, through to the stock line. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.
+- **`targetDeleted`**, on each effect never sent that would be written to it or name it, whether the run created it or not. A supplier Part names its manufacturer Part, a stock line its location, and a new location its parent. A stock line is also marked when its new location is, since that location will never be made. An effect also names the catalogue records it needs (`effects/catalogue-records.ts`), and the mark follows every create that will never be made, through to the stock line. Apply skips it, and `resumable`, which Review's offer, recovery selection and the cutover share, refuses it.
 - **`parentDeleted`**, on each confirmed effect written to it. The effect stays confirmed, since InvenTree stored it, and Changes says that its Part or stock item has gone and that what it wrote may be left on nothing.
 
-An effect already sent is still verified. A link never sent isn't marked, since its own item read settles it. Two cases still offer a resume that can't send (#1335): stock in a reused location that only the run that made it has found deleted, and, before `/5`, a write that names a deleted company or parameter template.
+An effect already sent is still verified. A link never sent isn't marked, since its own item read settles it. One case still offers a resume that can't send (#1335): stock in a reused location that only the run that made it has found deleted.
 
 A new Part's parameter, manufacturer and supplier creates each read that Part after their template or company and before the witness (`effects/effects-preconditions.service.ts`), and stop unless InvenTree still holds it. They don't compare its name or category, since the run made that Part whatever it is called now. A stock create reads it too, and also stops if it no longer has its approved name, category and tags. A supplier then reads the manufacturer Part it names, which must still be on that Part.
 The read and the create are separate requests, so the Part can still go between them. 1.5.0 then refuses a manufacturer, supplier or stock create, which settles as refused, but stores a parameter on no Part. That parameter is confirmed, and the next create's read stops the rest and marks it `parentDeleted`. A Part or stock attachment, and a gaps fill that adds a row, can be stored the same way. If no later read finds the Part or stock item gone, nothing says so (#1339).
@@ -113,17 +113,16 @@ An upload isn't settled this way, because InvenTree can keep the file and then a
 
 Review's offer, recovery selection, the runner and apply all ask `answerOffered`. A create interrupted before its result is first closed as `transport_loss`.
 
-What needs a record that was refused, not made or kept is never sent (`ruledOutBy`), on every plan version. So is what needs a create that settled as a conflict and names no record, such as a manufacturer part the Part already has one of.
+What needs a record that was refused, not made or kept is never sent (`ruledOutBy`). So is what needs a create that settled as a conflict and names no record, such as a manufacturer part the Part already has one of.
 `neverSent` joins this with `targetDeleted`. Apply's skip, `resumable` and the hold on a waiting step all ask it.
 Migration `0099` admits the recovery kinds and conflicts, the named record (`remote_pk`) and the ruled-out items (`ruled_out_pks`). Design D11 in BI-043 gives the reasons and the accepted limits.
 
-## Effects plan 4: barcode attribution, real replies and stock attachments
+## Barcode attribution, replies and stock attachments
 
-`bench-effects-plan/4` (build `bench-effects/4`) has two capabilities on that one build: `owned-fake-effects/4` for an owned target and `inventree-effects/1` for a designated one.
-Each has its own manifest (`bench-effects-capability/4`), keyed by capability rather than by version, and a plan's `manifestDigest` names the one for its capability.
-Preparation chooses the version by the deployment's capability (`effectsVersionFor`), and the runner configuration admits an owned `/4` profile and a designated profile with a media root.
+The plan's build has two capabilities: `owned-fake-effects/5` for an owned target and `inventree-effects/2` for a designated one.
+Each has its own manifest (`bench-effects-capability/5`), and a plan's `manifestDigest` names the one for its capability.
 Besides the effects above, a plan derives two kinds per stock line (`effects/stock-steps.ts`): its `link_stock_barcode`, which depends on the stock create, and one `stock_attachment` per stock photo, which depends on the create and the link.
-Derived steps don't count against the 100-effect budget (`catalogueEffects`); they have their own bound of ten lines with eight photos each.
+Derived steps don't count against the budget of 300 effects (`MAX_CATALOGUE_EFFECTS`, counted by `catalogueEffects`); they have their own bound of ten lines with eight photos each.
 Migration `0072` admits the two kinds, the conflicts `attribution_key_taken` and `attribution_conflict`, and the recovery `resend_link`.
 Migration `0073` admits the conflicts `attribution_key_unlinked` and `link_not_attributed` and the recovery `settle_without_link`, and gives each journal intent an insert-ordered `sequence`.
 
@@ -163,18 +162,15 @@ A stock attachment is uploaded only once its line's link is confirmed: one multi
 It is confirmed as a Part attachment is, by its retained PK, metadata naming the item and downloaded bytes matching the approved digest.
 An upload whose reply is lost before its PK is retained takes the operator's answer, names the stock item (`stock_item` in the result), and is never uploaded again.
 Left unknown on a stock item that was deleted, it settles as [a deleted record's effects](#effects-on-a-deleted-record) do.
-Preparation blocks any `/4` upload over 10 MiB with `attachment_exceeds_server_limit` naming the file, because InvenTree 1.5.0 refuses it.
+Preparation blocks any upload over 10 MiB with `attachment_exceeds_server_limit` naming the file, because InvenTree refuses it.
 
-`/4` parameter creates and fills send `model_type` `part`, as 1.5.0 was recorded accepting; replies and reads keep the dotted `part.part`, which the `/4` decoder treats as the same model. The same decoder serves a create's confirmation and its `verify_effect`.
+Parameter creates and fills send `model_type` `part`, as InvenTree was recorded accepting; replies and reads keep the dotted `part.part`, which the decoder treats as the same model. The same decoder serves a create's confirmation and its `verify_effect`.
 
 InvenTree has no conditional link, so a barcode applied to the item between the read in step 3 and the link is overwritten. That window, one request long, is accepted.
 
-## Effects plan 5: stock details, tags and notes
+## Stock details, tags and notes
 
-`bench-effects-plan/5` (build `bench-effects/5`) does everything `/4` does, by the same code: `effects/effects-version.ts`'s `isRealServerVersion` covers both. It is for InvenTree 1.7, and `/4` for 1.5.0. It adds what a stock line carries, and [catalogue creates](#effects-plan-5-catalogue-creates).
-It also makes [changes to an existing Part](existing-part-changes.md), [orders stock](purchase-orders.md) and places [datasheets](datasheets.md). Its limit is 300 catalogue effects, not 100 (`maxCatalogueEffects`).
-
-**Details.** A `/5` line holds `details` and `tags`, and a line of any other version holding either is refused. The stock create sends the details: batch, packaging, status, and a price with its currency. InvenTree 1.7 drops a stock item's `notes` silently, so none are sent.
+**Details.** A stock line holds `details` and `tags`, either of which can be empty. The stock create sends the details: batch, packaging, status, and a price with its currency. InvenTree 1.7 drops a stock item's `notes` silently, so none are sent.
 `stock-line-details.ts` admits only values InvenTree stores as sent, so the create's reply can be compared with them. All are text in the plan; the status becomes a number only in the request.
 
 **Tags.** InvenTree ignores tags on a stock create, so a line with tags has a `stock_tags` step after its link and before its note and photos (`effects/stock-tags.service.ts`):
@@ -194,9 +190,9 @@ InvenTree saves a note even for a deleted item (#1339), so the item is read firs
 
 Migrations `0092` (tags) and `0105` (notes) admit these steps. `0092` also raises the journal's limits on steps and requests to 64 KiB.
 
-## Effects plan 5: catalogue creates
+## Catalogue creates
 
-A `/5` plan's `catalogue` holds each catalogue draft its Parts need (`effects/catalogue-plan.ts`): a category, parameter template, category link or manufacturer, with its text as InvenTree will store it.
+A plan's `catalogue` holds each catalogue draft its Parts need (`effects/catalogue-plan.ts`): a category, parameter template, category link or manufacturer, with its text as InvenTree will store it.
 InvenTree 1.7 only lets staff create a template, so preparation for a designated server blocks a new one with `template_needs_staff` (`templateCreationAdmitted`).
 A Part's spec names a draft by its ID. `orderedCatalogue` puts each draft after the ones it names. The encoder and decoder both use it, so a missing, extra or misplaced draft is refused.
 

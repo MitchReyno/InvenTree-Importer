@@ -14,7 +14,7 @@ A plan adds stock with an exact positive canonical decimal quantity, an explicit
 `effects/effects-plan.ts` checks canonical bytes, build, scalar patterns, fields and capability before reservation or transport, with the primitives in `plan.ts`.
 
 InvenTree's stock serializer has no writable barcode and its `barcode_hash` is read-only, so a barcode is linked after its item is created.
-Deterministic barcodes attribute contributions and cannot make creates idempotent. See [plan 4](effects.md#effects-plan-4-barcode-attribution-real-replies-and-stock-attachments) for scan, link and read-back.
+Deterministic barcodes attribute contributions and cannot make creates idempotent. See [plan 4](effects.md#barcode-attribution-replies-and-stock-attachments) for scan, link and read-back.
 Check [target designation](#designated-targets) and the exact capability before any send. A new real profile needs reviewed endpoint and effect rules and observed disposable HTTP evidence.
 
 ## Authority and server-internal integration
@@ -117,12 +117,12 @@ Checking an effect or attachment again is a request of its run. It goes through 
 
 A target is writable through one of two profiles. An **owned-disposable** target is a loopback fake this project runs; its origin check groups the loopback spellings of one listener.
 A **designated-inventree** target is a real InvenTree server an operator has designated; the transport compares its origin exactly (`requireWritableTarget`) and refuses one that is also a protected origin.
-Which kinds of send each capability admits, and which profile may hold it, is the gate table in `effects/effects-capability.ts` (`CAPABILITY_GATES`), kept beside the effects manifests because their digests are sealed in retained approvals.
-`inventree-effects/1` and `inventree-effects/2` are held only by a designated profile and admit the same kinds as `owned-fake-effects/4` and `owned-fake-effects/5`.
-Only `bench-effects-plan/4` and `/5` run on a designated deployment, each on its own capability: an earlier plan version is refused when it is decoded (`unsupported_effects_plan`).
+Each has one capability, and each capability admits every kind of send: `owned-fake-effects/5` is held only by an owned profile and `inventree-effects/2` only by a designated one.
+`effects/effects-capability.ts` holds that table (`CAPABILITY_HOLDERS`), kept beside the effects manifests because their digests are sealed in retained approvals.
+Both run `bench-effects-plan/5` alone: an earlier plan version is refused when it is decoded (`unsupported_effects_plan`).
 
 Designation is the trusted provisioning step for a designated target (`operations/designate.service.ts`, run as `pnpm apply:designate`).
-It reads identity only: `GET /api/` first and alone (each capability's supported API version, series and oldest patch are in `contracts/src/inventree-versions.ts`), then `GET /api/user/me/` with the writer and read tokens, which must name different users, and `GET /api/user/me/roles/` for the writer's add and change rulesets; a reply that echoes its token is refused (`designation_token_echoed`).
+It reads identity only: `GET /api/` first and alone (the capability's supported API version, series and oldest patch are in `contracts/src/inventree-versions.ts`), then `GET /api/user/me/` with the writer and read tokens, which must name different users, and `GET /api/user/me/roles/` for the writer's add and change rulesets; a reply that echoes its token is refused (`designation_token_echoed`).
 An external origin must be canonical HTTPS that the origin trigger admits, retyped by the operator; the only HTTP origin is the local development stack at `http://127.0.0.1:4320`.
 Before any write it also refuses a target that is owned, deployed or without a context, an origin another target uses (`designation_origin_in_use`), a gate that exists and holds anything but an empty `witnesses/` (`designation_gate_refused`) and a gate path another target claims (`designation_gate_in_use`).
 One transaction then marks the target `designated-inventree` and inserts the `bench-effects/5` deployment, its `deployment_designation` row (writer user, API version, label) and the target's claim location.
@@ -168,10 +168,7 @@ The queue runs one dispatch at a time (`workerConcurrency: 1`), so a waiting dis
 
 An attempt checks the runner's stop in its claim's transaction just before it writes the claim: a stop seen there means nothing is claimed (`runner_stopping`) and the dispatch stays queued, but a claim already under way may still commit and launch. The runner stops DBOS with a 30 s drain, then waits for every attempt still running (`drainRunner` in `review/runner/runner-lifecycle.ts`), so an apply child launched before the stop is reaped and its host claim released before the runner exits (`exitOnceStopped`). DBOS resumes a pending wait at the next start; the workflow's recovery limit is raised so a long wait is never dead-lettered.
 
-Migration `0070` admits the owned fake's `owned-fake-effects/4` on build `bench-effects/4` only (`executor_deployment_owned_fourth_build`), the build a designated server runs, so the fake exercises the same executor code.
-It is held by an owned-disposable target. Only tests provision it, with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
-
-### Effects plan 5
+### Effects deployments
 
 Migration `0092` admits `owned-fake-effects/5` and `inventree-effects/2`, each on build `bench-effects/5` only, and extends every `0069` rule for a designated capability to `inventree-effects/2`.
 Migration `0097` admits the four catalogue creates, and the identities that carry a created catalogue record into a source's later runs.
@@ -179,7 +176,8 @@ Migration `0098` admits the three changes to an existing Part and their conflict
 Migration `0117` admits how a purchase order's steps settle, and a provenance file on the order.
 The `record_files` migration adds the tables for a round's provenance files, their requests and what the preparation knew, and `evidence_archive` those for an order's archive.
 Designation makes the designated one. `pnpm dev`'s mock and `manualFixture()` make the owned one, each in a new namespace. A mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
-Execution effects describes what the version adds: [stock details, tags and notes](effects.md#effects-plan-5-stock-details-tags-and-notes) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
+Migration `0133` removes effects plan `/4`: it deletes the owned deployments on it, and refuses a database designated on `inventree-effects/1`.
+Execution effects describes [stock details, tags and notes](effects.md#stock-details-tags-and-notes) and [catalogue creates](effects.md#catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
 
 ## Qualification on a real server
 
@@ -210,9 +208,9 @@ A recorded run against a real server is the only evidence for a real-server clai
 
 [The qualification's guide](../dev/qualification/README.md) says how to run it again. Do so when a write kind or the local InvenTree's version changes, and replace this result.
 
-### `/4` on InvenTree 1.5.0
+### InvenTree 1.5.0
 
-No deployment can be designated on `/4` any more, and its results count for neither `/5` nor 1.7. BI-042's [notes](../../../openspec/changes/archive/2026-12-23-bi-042-write-to-real-inventree/notes.md) hold them.
+Effects plan `/4` was qualified on InvenTree 1.5.0 before it was removed. Those results don't count for `/5` or 1.7. BI-042's [notes](../../../openspec/changes/archive/2026-12-23-bi-042-write-to-real-inventree/notes.md) hold them.
 
 ## Reproducible checks
 

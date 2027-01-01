@@ -119,14 +119,14 @@ describe('approve-preparation.service', () => {
   test('a deployment of the earlier plan version takes the same lots', async () => {
     const batch = fakeManualBatch()
     Object.assign(batch.tables.executor_deployment![0]!, {
-      build: 'bench-effects/4',
-      capability: 'owned-fake-effects/4',
+      build: 'bench-effects/5',
+      capability: 'owned-fake-effects/5',
     })
     const { approve, preparation } = await batch.prepared()
 
     const { run_id } = (await approve()) as Accepted
 
-    assert.strictEqual(preparation.capability, 'owned-fake-effects/4')
+    assert.strictEqual(preparation.capability, 'owned-fake-effects/5')
     assert.deepEqual(
       preparation.supported_effects!.map(({ kind }) => kind),
       ['link_stock_barcode', 'link_stock_barcode'],

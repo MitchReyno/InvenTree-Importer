@@ -53,7 +53,7 @@ describe('transport.designated', () => {
       designatedOrigin: EXTERNAL,
       protectedOrigins: ['http://127.0.0.1:4300'],
       credential: 'synthetic-writer',
-      effectsCapability: 'inventree-effects/1',
+      effectsCapability: 'inventree-effects/2',
       ...overrides,
     } as TargetProfile
   }
@@ -151,24 +151,22 @@ describe('transport.designated', () => {
     }
   })
 
-  test('owned-fake capabilities never authorize a designated write, nor inventree-effects an owned one', async () => {
+  test('the owned fake’s capability never authorizes a designated write, nor the designated one an owned write', async () => {
     const { calls, send } = recordingSend()
     const multipart = 'multipart/form-data; boundary=bench-0a1b'
-    for (const capability of ['owned-fake-effects/4', 'owned-fake-effects/5'] as const) {
-      const transport = inventoryTransport(designated({ effectsCapability: capability }), send)
-      await expect(
-        transport.sendSupported(binding, 'create_stock', '{}'),
-        capability,
-      ).rejects.toThrow(/effects_capability_refused/)
-      await expect(
-        transport.sendPartImage(binding, '7', Buffer.from('x'), multipart),
-        capability,
-      ).rejects.toThrow(/effects_capability_refused/)
-      await expect(
-        transport.readSupported(binding, 'create_stock', '7'),
-        capability,
-      ).rejects.toThrow(/effects_read_refused/)
-    }
+    const transport = inventoryTransport(
+      designated({ effectsCapability: 'owned-fake-effects/5' }),
+      send,
+    )
+    await expect(transport.sendSupported(binding, 'create_stock', '{}')).rejects.toThrow(
+      /effects_capability_refused/,
+    )
+    await expect(
+      transport.sendPartImage(binding, '7', Buffer.from('x'), multipart),
+    ).rejects.toThrow(/effects_capability_refused/)
+    await expect(transport.readSupported(binding, 'create_stock', '7')).rejects.toThrow(
+      /effects_read_refused/,
+    )
     const owned = inventoryTransport(
       {
         ...binding,
@@ -176,7 +174,7 @@ describe('transport.designated', () => {
         origin: 'http://127.0.0.1:4399',
         protectedOrigins: ['https://protected.invalid'],
         credential: 'fake-only',
-        effectsCapability: 'inventree-effects/1',
+        effectsCapability: 'inventree-effects/2',
       },
       send,
     )

@@ -57,7 +57,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'intake/synthetic-lead-fc': 150,
     'intake/continuation': 10,
     'intake/continuation-groups': 2,
-    'intake/fourth-effects-sequence': 4,
+    'intake/stock-line-sequence': 4,
     'intake/capture-stock-details': 250,
     'intake/capture-catalogue-drafts': 150,
     'intake/crashed-turns': 6,
@@ -128,7 +128,7 @@ test('deep overrides keep lowered harnesses at their original deep floor', () =>
     'intake/fresh-batch-start': 160,
     'intake/continuation': 300,
     'intake/continuation-groups': 40,
-    'intake/fourth-effects-sequence': 120,
+    'intake/stock-line-sequence': 120,
     'intake/capture-stock-details': 3000,
     'intake/capture-catalogue-drafts': 3000,
   })
@@ -139,8 +139,8 @@ test('deep overrides keep lowered harnesses at their original deep floor', () =>
   assert.strictEqual(runs('intake/continuation', { TEST_PROFILE: 'deep' }), 300)
   assert.strictEqual(runs('intake/continuation-groups', { TEST_PROFILE: 'ci' }), 2)
   assert.strictEqual(runs('intake/continuation-groups', { TEST_PROFILE: 'deep' }), 40)
-  assert.strictEqual(runs('intake/fourth-effects-sequence', { TEST_PROFILE: 'ci' }), 4)
-  assert.strictEqual(runs('intake/fourth-effects-sequence', { TEST_PROFILE: 'deep' }), 120)
+  assert.strictEqual(runs('intake/stock-line-sequence', { TEST_PROFILE: 'ci' }), 4)
+  assert.strictEqual(runs('intake/stock-line-sequence', { TEST_PROFILE: 'deep' }), 120)
   assert.strictEqual(runs('intake/capture-stock-details', { TEST_PROFILE: 'quick' }), 25)
   assert.strictEqual(runs('intake/capture-stock-details', { TEST_PROFILE: 'ci' }), 250)
   assert.strictEqual(runs('intake/capture-stock-details', { TEST_PROFILE: 'deep' }), 3000)

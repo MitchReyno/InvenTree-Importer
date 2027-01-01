@@ -68,10 +68,9 @@ export async function checkedSelection(
     issues.push(
       issue('unsupported_capability', 'This target has no deployment that can add stock.'),
     )
-  }
-  if (binding) {
+  } else {
     for (const [lotId, stock] of material.stockDetails) {
-      issues.push(...stockDetailIssues(lotId, stock, binding.capability))
+      issues.push(...stockDetailIssues(lotId, stock))
     }
   }
   issues.push(

@@ -9,7 +9,6 @@ describe('earlier-plans-migration', () => {
   const MIGRATION = '0130_drop_earlier_plans.sql'
   const ORIGIN = 'http://127.0.0.1:4399'
   const THIRD = ['bench-effects/3', 'owned-fake-effects/3'] as const
-  const FOURTH = ['bench-effects/4', 'owned-fake-effects/4'] as const
   const FIFTH = ['bench-effects/5', 'owned-fake-effects/5'] as const
 
   /** A database as deployed before the migration, whose target's claim directory is bound. */
@@ -47,7 +46,7 @@ describe('earlier-plans-migration', () => {
   test('a retired deployment goes, and the other keeps its target’s claim and origin', async (t) => {
     const { pool, deploy, held, read } = await earlierDatabase(t)
     await deploy(THIRD)
-    const kept = await deploy(FOURTH)
+    const kept = await deploy(FIFTH)
     const before = await held()
     assert.lengthOf(before.deployments, 2)
     assert.deepEqual(await read(journalTables), [{ count: 11 }])
@@ -56,7 +55,7 @@ describe('earlier-plans-migration', () => {
 
     assert.deepEqual(await held(), {
       ...before,
-      deployments: [{ id: kept, capability: FOURTH[1] }],
+      deployments: [{ id: kept, capability: FIFTH[1] }],
     })
     assert.deepEqual(await read(journalTables), [{ count: 0 }])
     await expect(pool.query('DELETE FROM executor_deployment')).rejects.toThrow()
@@ -68,7 +67,7 @@ describe('earlier-plans-migration', () => {
 
     await expect(deploy(THIRD)).rejects.toThrow('executor_deployment_capability_check')
     await deploy(FIFTH)
-    await expect(deploy(FOURTH, 'http://127.0.0.1:4398')).rejects.toThrow(
+    await expect(deploy(FIFTH, 'http://127.0.0.1:4398')).rejects.toThrow(
       'executor_deployment_target',
     )
   })
@@ -92,7 +91,7 @@ describe('earlier-plans-migration', () => {
     ] as const) {
       const { pool, identity, deploy, held, read } = await earlierDatabase(t)
       const retired = await deploy(THIRD)
-      await deploy(FOURTH)
+      await deploy(FIFTH)
       await transaction(pool, async (client) => {
         // The rest of what the row names doesn't matter to what refuses.
         await client.query('SET LOCAL session_replication_role = replica')

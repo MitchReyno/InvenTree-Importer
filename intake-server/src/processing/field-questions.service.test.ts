@@ -192,7 +192,7 @@ describe('field questions service', () => {
 
   test('a lot asks nothing while a round has it, and asks again when that round ends without adding it', async () => {
     const run = await newRecordsRun(
-      { version: 5, makes: 'stock' },
+      { makes: 'stock' },
       ([method, kind]) =>
         method === 'sendSupported' && kind === 'create_stock'
           ? caseNamed('stock_create_currency_unsupported').response

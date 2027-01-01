@@ -9,11 +9,8 @@ import { RECORD_FILE_MODELS } from '#/execution/record-files/model.ts'
 import { recordFileCounts } from '#/execution/record-files/targets.ts'
 import { evidencePreview } from './media/media-preview.ts'
 
-/** How many records of each kind a plan's provenance files can go on, for a plan with them. */
+/** How many records of each kind a plan's provenance files can go on. */
 export function recordFileCountsPreview(plan: EffectsPlan): ManualPreviewDto['record_file_counts'] {
-  if (!plan.recordFiles) {
-    return undefined
-  }
   const counts = recordFileCounts(plan)
   return RECORD_FILE_MODELS.flatMap((model) => {
     const count = counts[model]
@@ -63,7 +60,7 @@ export function supportedEffectsPreview(plan: EffectsPlan): SupportedEffectPrevi
   }))
 }
 
-/** What the row says it does; a `/5` file says which document it attaches. */
+/** What the row says it does. A file says which document it attaches. */
 function effectLabel({ kind, input }: EffectOperation) {
   if (kind === 'part_attachment' && input.comment) {
     return `Attach “${input.comment}” to the Part`
@@ -75,7 +72,7 @@ function effectLabel({ kind, input }: EffectOperation) {
 
 /** A new template's choices, which its effect input holds only by count and digest. */
 function templateChoices(plan: EffectsPlan, effect: EffectOperation) {
-  const draft = plan.catalogue?.find((item) => item.draftId === effect.partSubjectId)
+  const draft = plan.catalogue.find((item) => item.draftId === effect.partSubjectId)
   return effect.kind === 'create_template' &&
     draft?.kind === 'parameter_template' &&
     draft.spec.choices.length

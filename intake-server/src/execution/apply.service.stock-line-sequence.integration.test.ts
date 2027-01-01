@@ -6,16 +6,16 @@ import { cancelRun } from '#/execution/authority.service.ts'
 import { linkEffectKey } from '#/execution/effects/stock-steps.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { fourthEffectsFixture, keyHash, type FourthEffects } from '#test/support/fourth-effects.ts'
+import { effectsFixture, keyHash, type Effects } from '#test/support/effects-fixture.ts'
 import { assertRefusalsSettled } from '#test/support/part-effects.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
 import { answerUnknowns } from '#test/support/create-answers.ts'
 
 useSystemClock()
 
-describe('fourth-effects-sequence', () => {
+describe('stock-line-sequence', () => {
   /**
-   * What can land between any two calls one `/4` attempt makes (before an intent, after it commits,
+   * What can land between any two calls one attempt makes (before an intent, after it commits,
    * after its send and before its result is retained, after its result commits): a changed fake
    * fault, a lost link committing late or never arriving, an operator cancel, another label keying
    * the created item, the supervisor stopping apply (so a committed intent is proven not sent), or a
@@ -46,9 +46,9 @@ describe('fourth-effects-sequence', () => {
     | { kind: 'delete_part' }
     | { kind: 'crash' }
 
-  const SEEDS = Number(process.env.FOURTH_SEQUENCE_SEEDS ?? runs('intake/fourth-effects-sequence'))
+  const SEEDS = Number(process.env.STOCK_LINE_SEQUENCE_SEEDS ?? runs('intake/stock-line-sequence'))
   // A wide search runs as several processes, each from its own first seed.
-  const FIRST_SEED = Number(process.env.FOURTH_SEQUENCE_FIRST_SEED ?? 1)
+  const FIRST_SEED = Number(process.env.STOCK_LINE_SEQUENCE_FIRST_SEED ?? 1)
   const ATTEMPTS = 10
   // A run settles within a few recoveries once faults stop: verify, resume, resend and settle.
   const DRAIN_ROUNDS = 10
@@ -61,7 +61,7 @@ describe('fourth-effects-sequence', () => {
    * `lost_links` loses every link send until a late commit lands it, so seeds reach a lost resend,
    * the once-only rule and a label before the resend; `mixed` draws every fault.
    */
-  const PROFILE = process.env.FOURTH_SEQUENCE_PROFILE === 'lost_links' ? 'lost_links' : 'mixed'
+  const PROFILE = process.env.STOCK_LINE_SEQUENCE_PROFILE === 'lost_links' ? 'lost_links' : 'mixed'
   const LOST_LINK_FAULTS = ['link_deferred', 'link_deferred', 'read_unavailable']
   /** How often the supervisor stops apply after an intent commits; lost resends need it most. */
   const STOP_AT_COMMIT = PROFILE === 'lost_links' ? 0.12 : 0.04
@@ -167,7 +167,7 @@ describe('fourth-effects-sequence', () => {
   }
 
   async function land(
-    f: FourthEffects,
+    f: Effects,
     runId: string,
     step: Event,
     world: World,
@@ -223,7 +223,7 @@ describe('fourth-effects-sequence', () => {
    * - an unknown create leaves the run requiring recovery, and a run holds at most one unknown
    *   effect (the journal refuses every create while one exists, except the link's own resend).
    */
-  async function invariants(f: FourthEffects, runId: string, world: World) {
+  async function invariants(f: Effects, runId: string, world: World) {
     const creates = await f.requests('POST', '/api/stock/')
     assert.ok(creates.length <= 1, 'the line is created at most once')
     const links = await f.requests('POST', '/api/barcode/link/')
@@ -287,7 +287,7 @@ describe('fourth-effects-sequence', () => {
   }
 
   /** Item reads before a link that answered something other than a 200. */
-  async function unprovableItemReads(f: FourthEffects, runId: string) {
+  async function unprovableItemReads(f: Effects, runId: string) {
     const { rows } = await f.fixture.db.pool.query(
       `SELECT count(*)::int AS n FROM executor_supported_intent i
        JOIN executor_supported_result r ON r.intent_id = i.id
@@ -299,7 +299,7 @@ describe('fourth-effects-sequence', () => {
   }
 
   /** The journal facts an applied recovery must add to: intents, receipts and conflicts. */
-  async function journalFacts(f: FourthEffects, runId: string) {
+  async function journalFacts(f: Effects, runId: string) {
     const { rows } = await f.fixture.db.pool.query(
       `SELECT (SELECT count(*) FROM executor_supported_intent WHERE run_id = $1)
           + (SELECT count(*) FROM executor_supported_assessment WHERE run_id = $1)
@@ -313,7 +313,7 @@ describe('fourth-effects-sequence', () => {
    * An offered recovery that runs without interruption changes the journal: Review never offers a
    * recovery that apply then skips.
    */
-  async function assertProgress(f: FourthEffects, runId: string, before: number, action: string) {
+  async function assertProgress(f: Effects, runId: string, before: number, action: string) {
     assert.notStrictEqual(
       await journalFacts(f, runId),
       before,
@@ -340,13 +340,7 @@ describe('fourth-effects-sequence', () => {
    * changed or deleted item. It stops each chosen resend before it is sent half the time, at most
    * twice.
    */
-  async function drain(
-    f: FourthEffects,
-    runId: string,
-    world: World,
-    next: () => number,
-    log: string[],
-  ) {
+  async function drain(f: Effects, runId: string, world: World, next: () => number, log: string[]) {
     let stops = 0
     let extras = 0
     for (let round = 0; round < DRAIN_ROUNDS + stops + extras; round += 1) {
@@ -424,7 +418,7 @@ describe('fourth-effects-sequence', () => {
   async function sequence(seed: number) {
     const next = seededRandom(seed)
     const log: string[] = []
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const version = await f.seedVersion('image/png', Buffer.from(`sequence photo ${seed}`))
       const { runId } = await f.reserve({
@@ -522,7 +516,7 @@ describe('fourth-effects-sequence', () => {
       }
       await invariants(f, runId, world)
       await drain(f, runId, world, next, log)
-      if (process.env.FOURTH_SEQUENCE_TRACE) {
+      if (process.env.STOCK_LINE_SEQUENCE_TRACE) {
         console.log(`seed ${seed}:
 ${log.join('\n')}`)
       }
@@ -534,10 +528,10 @@ ${log.join('\n')}`)
   }
 
   test(
-    'seeded /4 attribution sequences keep one create and one key on one item, and always settle',
+    'seeded attribution sequences keep one create and one key on one item, and always settle',
     { timeout: 900000 },
     async () => {
-      const executed = executedTuples('intake/fourth-effects-sequence', PROFILE)
+      const executed = executedTuples('intake/stock-line-sequence', PROFILE)
       try {
         for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
           executed.add(seed, ATTEMPTS)

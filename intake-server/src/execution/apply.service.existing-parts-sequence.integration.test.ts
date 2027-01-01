@@ -32,7 +32,7 @@ import {
   manufacturerPartAddition,
   suppliedBy,
 } from '#test/support/existing-part-changes.ts'
-import type { FourthEffects } from '#test/support/fourth-effects.ts'
+import type { Effects } from '#test/support/effects-fixture.ts'
 import type { InProcessApply } from '#test/support/in-process-apply.ts'
 import { assertModelled, assertRefusalsSettled, laterRun } from '#test/support/part-effects.ts'
 import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
@@ -40,7 +40,7 @@ import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
 useSystemClock()
 
 /**
- * Seeded `/5` runs that change an existing Part, then add stock to it. Someone else changes the
+ * Seeded runs that change an existing Part, then add stock to it. Someone else changes the
  * same Part before the run, between attempts, and between any two calls an attempt makes. The
  * operator answers for what is left unknown, between attempts and once events stop.
  */
@@ -422,7 +422,7 @@ describe('existing-part-changes-sequence', () => {
     }
   }
 
-  async function make(f: FourthEffects, change: Change, world: World) {
+  async function make(f: Effects, change: Change, world: World) {
     const { fake, db } = f.fixture
     const part = Number(EXISTING_PART)
     const value = String(HELD.value.pk)
@@ -504,7 +504,7 @@ describe('existing-part-changes-sequence', () => {
     }
   }
 
-  async function land(f: FourthEffects, runId: string, event: Event, world: World) {
+  async function land(f: Effects, runId: string, event: Event, world: World) {
     if (event.kind === 'fault') {
       await f.fixture.fake.fault(event.value)
     } else if (event.kind === 'change') {
@@ -525,7 +525,7 @@ describe('existing-part-changes-sequence', () => {
   }
 
   /** The PKs of what the run has made so far, which others can then change too. */
-  async function learnPks(f: FourthEffects, runId: string, world: World) {
+  async function learnPks(f: Effects, runId: string, world: World) {
     const states = await f.states(runId)
     const made = (step: Step) =>
       world.steps.includes(step) ? (stateOf(states, world, step).remotePks[0] ?? null) : null
@@ -607,7 +607,7 @@ describe('existing-part-changes-sequence', () => {
    * Every write is sent at most once, after a read since the last write showed nothing in its way:
    * a change someone made before that read is never written over or added beside.
    */
-  async function assertSends(f: FourthEffects, states: SupportedState[], world: World) {
+  async function assertSends(f: Effects, states: SupportedState[], world: World) {
     const requests = await f.requests()
     const isWrite = ({ method, path }: { method: string; path: string }) =>
       method !== 'GET' && !path.startsWith('/api/barcode/')
@@ -658,7 +658,7 @@ describe('existing-part-changes-sequence', () => {
    * - a run holds at most one unknown effect, which leaves it requiring recovery. With one record
    *   attributed it offers a check, and without one it takes the operator's answer.
    */
-  async function invariants(f: FourthEffects, runId: string, world: World) {
+  async function invariants(f: Effects, runId: string, world: World) {
     const states = await f.states(runId)
     await learnPks(f, runId, world)
     await assertSends(f, states, world)
@@ -750,7 +750,7 @@ describe('existing-part-changes-sequence', () => {
   const isFile = (step: Step | undefined) => step === 'datasheet' || step === 'book'
 
   /** Whether InvenTree answered an upload with a 400, which doesn't say if it kept the file. */
-  async function uploadRefused(f: FourthEffects, { createIntentId }: SupportedState) {
+  async function uploadRefused(f: Effects, { createIntentId }: SupportedState) {
     const { rowCount } = await f.fixture.db.pool.query(
       'SELECT 1 FROM executor_supported_result WHERE intent_id = $1 AND status = 400',
       [createIntentId],
@@ -780,7 +780,7 @@ describe('existing-part-changes-sequence', () => {
   }
 
   /** The records of the run's own that InvenTree holds and no effect names, newest first. */
-  async function unnamedRecords(f: FourthEffects, states: SupportedState[], step: Step) {
+  async function unnamedRecords(f: Effects, states: SupportedState[], step: Step) {
     const families: Partial<Record<Step, string>> = {
       note: 'parameter',
       makerPart: 'manufacturer',
@@ -807,7 +807,7 @@ describe('existing-part-changes-sequence', () => {
 
   /** What the operator can say of the unknown effect now, or null when it has a check to run. */
   async function answerFor(
-    f: FourthEffects,
+    f: Effects,
     states: SupportedState[],
     world: World,
     random: Random,
@@ -834,7 +834,7 @@ describe('existing-part-changes-sequence', () => {
 
   /** Notes what the operator says, then applies it. */
   function give(
-    f: FourthEffects,
+    f: Effects,
     runId: string,
     { key, answer }: { key: string; answer: GivenAnswer },
     world: World,
@@ -856,7 +856,7 @@ describe('existing-part-changes-sequence', () => {
       .join(' ')
 
   async function attempt(
-    f: FourthEffects,
+    f: Effects,
     dispatch: (options: InProcessApply) => Promise<unknown>,
     runId: string,
     world: World,
@@ -891,7 +891,7 @@ describe('existing-part-changes-sequence', () => {
   }
 
   /** Selects what the run offers, one at a time, until nothing it offers changes anything. */
-  async function follow(f: FourthEffects, runId: string, world: World, log: string[]) {
+  async function follow(f: Effects, runId: string, world: World, log: string[]) {
     const tried = new Set<string>()
     for (let round = 0; round < DRAIN_ROUNDS; round += 1) {
       const states = await f.states(runId)
@@ -920,13 +920,7 @@ describe('existing-part-changes-sequence', () => {
    * every effect is confirmed, settled or barred, and the source is free. A supplier part or file
    * goes on once the operator names the manufacturer part it is of.
    */
-  async function drain(
-    f: FourthEffects,
-    runId: string,
-    world: World,
-    random: Random,
-    log: string[],
-  ) {
+  async function drain(f: Effects, runId: string, world: World, random: Random, log: string[]) {
     let states = await follow(f, runId, world, log)
     for (let round = 0; round < DRAIN_ROUNDS; round += 1) {
       const said = await answerFor(f, states, world, random)
@@ -952,7 +946,7 @@ describe('existing-part-changes-sequence', () => {
   }
 
   /** A supplier part or file sent after its manufacturer part was named is made on that record. */
-  async function assertNamedMakerPart(f: FourthEffects, states: SupportedState[], world: World) {
+  async function assertNamedMakerPart(f: Effects, states: SupportedState[], world: World) {
     const makerPart = stateOf(states, world, 'makerPart')
     const [pk] = makerPart.remotePks
     const named = world.said.get(makerPart.operationKey)?.has(`name_record ${pk}`)
@@ -976,7 +970,7 @@ describe('existing-part-changes-sequence', () => {
   }
 
   /** The files of a plan that has any, kept as the approval would name them. */
-  async function filesOf(f: FourthEffects, { files }: Plan) {
+  async function filesOf(f: Effects, { files }: Plan) {
     if (!files) {
       return { evidence: [], manufacturerDatasheets: [] }
     }

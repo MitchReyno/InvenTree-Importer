@@ -13,8 +13,8 @@ const activation = {
   contextId: '44444444-4444-4444-8444-444444444444',
   origin: 'http://127.0.0.1:8000',
   continuity: 'kept',
-  build: 'bench-effects/4',
-  capability: 'owned-fake-effects/4',
+  build: 'bench-effects/5',
+  capability: 'owned-fake-effects/5',
 }
 const WITNESS = '55555555-5555-4555-8555-555555555555.json'
 
@@ -40,7 +40,7 @@ describe('quiescence', () => {
     const result = await requireDisabledGate(gate)
     // The binding's fields in canonical key order, without `enabled`.
     const binding =
-      '{"build":"bench-effects/4","capability":"owned-fake-effects/4",' +
+      '{"build":"bench-effects/5","capability":"owned-fake-effects/5",' +
       '"contextId":"44444444-4444-4444-8444-444444444444","continuity":"kept",' +
       '"deploymentId":"11111111-1111-4111-8111-111111111111",' +
       '"epoch":"22222222-2222-4222-8222-222222222222","origin":"http://127.0.0.1:8000",' +

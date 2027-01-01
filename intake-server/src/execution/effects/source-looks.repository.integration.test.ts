@@ -4,7 +4,7 @@ import { sha256 } from '#/digest.ts'
 import { responseObject } from '#/execution/response.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { reserveWithFiles } from '#test/support/record-files-sent.ts'
 import { selectSourceLooks } from './source-looks.repository.ts'
 
@@ -12,7 +12,7 @@ useSystemClock()
 
 describe('source-looks.repository', () => {
   test('a source’s looks are every run’s reads and those before its files, oldest first', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { pool } = f.fixture.db
     const first = await reserveWithFiles(f)

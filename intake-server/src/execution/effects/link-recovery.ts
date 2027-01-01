@@ -1,7 +1,7 @@
 import type { SupportedState } from './effects-state.service.ts'
 import { dependencyMet } from './state-rules.ts'
 
-/** What a `/4` link's recovery depends on, derived from its journal in insert order (design D4). */
+/** What a link's recovery depends on, derived from its journal in insert order (design D4). */
 export interface LinkFacts {
   /** The one resend's link may have reached InvenTree: it was not proven unsent. */
   resent: boolean

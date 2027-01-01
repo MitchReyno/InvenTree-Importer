@@ -23,7 +23,7 @@ import { partAttachmentMultipart } from './part-attachment-wire.ts'
 type Transport = ReturnType<typeof inventoryTransport>
 
 /**
- * A `/4` stock attachment (design D6): one multipart upload to `/api/attachment/` naming
+ * A stock attachment (design D6): one multipart upload to `/api/attachment/` naming
  * `stockitem` and the line's confirmed, linked item, confirmed only by its metadata and downloaded
  * bytes, as a Part attachment is. A lost upload with no PK is never uploaded again.
  */

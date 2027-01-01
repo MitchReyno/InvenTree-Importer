@@ -5,8 +5,8 @@ import { effectsDeployment } from './effects-source.service.ts'
 const row = {
   ...deploymentRow,
   profile: 'designated-inventree',
-  build: 'bench-effects/4',
-  capability: 'inventree-effects/1',
+  build: 'bench-effects/5',
+  capability: 'inventree-effects/2',
 }
 const found = (change: Partial<typeof deploymentRow> = {}, input = DEPLOYMENT) =>
   effectsDeployment(deploymentClient({ ...row, ...change }), input)
@@ -19,8 +19,8 @@ describe('effects-source.service', () => {
       targetId: row.target_id,
       contextId: row.context_id,
       continuity: row.continuity,
-      build: 'bench-effects/4',
-      capability: 'inventree-effects/1',
+      build: 'bench-effects/5',
+      capability: 'inventree-effects/2',
       targetRevision: '3',
     })
   })
@@ -32,7 +32,7 @@ describe('effects-source.service', () => {
       { current_context_id: DEPLOYMENT.targetId },
       { profile: 'owned-disposable' },
       { build: 'bench-effects/3' },
-      { capability: 'owned-fake-effects/4' },
+      { capability: 'owned-fake-effects/5' },
       { capability: 'owned-fake-stock/1' },
     ]) {
       assert.isNull(await found(change), JSON.stringify(change))
@@ -40,8 +40,8 @@ describe('effects-source.service', () => {
   })
 
   test('the fake holds the same build under its own capability', async () => {
-    const fake = { profile: 'owned-disposable', capability: 'owned-fake-effects/4' }
+    const fake = { profile: 'owned-disposable', capability: 'owned-fake-effects/5' }
 
-    assert.strictEqual((await found(fake))?.capability, 'owned-fake-effects/4')
+    assert.strictEqual((await found(fake))?.capability, 'owned-fake-effects/5')
   })
 })

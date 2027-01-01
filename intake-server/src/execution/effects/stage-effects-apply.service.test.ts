@@ -40,10 +40,28 @@ describe('stage-effects-apply', () => {
         category: 81,
         image: null,
         active: true,
+        locked: false,
         variant_of: null,
       },
     },
   }
+  /** `CATALOGUE` (fake-inventory.ts): a template that takes any text. */
+  const templateFound = ({ template }: { template: string }): Exchange => ({
+    call: ['read', { kind: 'get_parameter_template', pk: template }],
+    reply: {
+      status: 200,
+      body: {
+        pk: Number(template),
+        name: 'Resistance',
+        model_type: 'part.part',
+        enabled: true,
+        units: '',
+        choices: '',
+        checkbox: false,
+        selectionlist: null,
+      },
+    },
+  })
   const partGone: Exchange = { call: PART_CALL, reply: caseNamed('part_read_deleted').response }
 
   /** `matchList` (inventory-match-lists.ts): one complete page of the Part's rows. */
@@ -68,6 +86,7 @@ describe('stage-effects-apply', () => {
     model_id: Number(EXISTING_PART),
     data,
   })
+  const emptyTemplateFound = templateFound(fills.emptyParameter)
   const emptyParameterListed = listed('list_part_parameters', [emptyRow('')])
 
   /** `updateFakeRequest` (effects-fake.ts); a null reply is its `parameter_fill_drop` fault. */
@@ -228,7 +247,7 @@ describe('stage-effects-apply', () => {
   /** A run whose update of the empty parameter was sent and its reply lost. */
   async function parameterReplyLost() {
     const run = startRun(steps.emptyParameter)
-    await run.apply([partFound, emptyParameterListed, parameterUpdated(null)])
+    await run.apply([partFound, emptyTemplateFound, emptyParameterListed, parameterUpdated(null)])
     const { certainty, remotePks } = await run.state()
     assert.deepEqual([certainty, remotePks], ['unknown', [EMPTY_PARAMETER]])
     return run
@@ -239,7 +258,10 @@ describe('stage-effects-apply', () => {
     async function interrupted(phase: 'intent_committed' | 'response_received') {
       const run = startRun(steps.emptyParameter)
       const sent = phase === 'response_received' ? [parameterUpdated(null)] : []
-      const crashed = run.crash([partFound, emptyParameterListed, ...sent], phase)
+      const crashed = run.crash(
+        [partFound, emptyTemplateFound, emptyParameterListed, ...sent],
+        phase,
+      )
       await expect(crashed).rejects.toThrow('apply_child_killed')
       const { certainty, remotePks } = await run.state()
       assert.deepEqual([certainty, remotePks], ['unknown', [EMPTY_PARAMETER]])
@@ -356,6 +378,7 @@ describe('stage-effects-apply', () => {
     const run = startRun(steps.newParameter)
     const next = await run.apply([
       partFound,
+      templateFound(fills.newParameter),
       listed('list_part_parameters', []),
       {
         call: ['sendParameterFill', { mode: 'create' }, canonical(body)],
@@ -371,6 +394,7 @@ describe('stage-effects-apply', () => {
     const run = startRun(steps.emptyParameter)
     const next = await run.apply([
       partFound,
+      emptyTemplateFound,
       emptyParameterListed,
       parameterUpdated({ status: 200, body: emptyRow(fills.emptyParameter.value) }),
     ])
@@ -384,6 +408,7 @@ describe('stage-effects-apply', () => {
     const refusal = { data: ['Could not convert 1% to ohm'] }
     const next = await run.apply([
       partFound,
+      emptyTemplateFound,
       emptyParameterListed,
       parameterUpdated({ status: 400, body: refusal }),
     ])

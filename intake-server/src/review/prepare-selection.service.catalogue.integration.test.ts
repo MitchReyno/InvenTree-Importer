@@ -337,7 +337,6 @@ describe('catalogue drafts through review, preparation and apply', () => {
   test('a designated server’s new parameter blocks its lot until InvenTree has it', async (t) => {
     const { capture, fake, ids, issues, useTemplate, prepared, sent } = await catalogueBatch(
       t,
-      'fifth',
       true,
     )
 
@@ -414,12 +413,5 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.strictEqual((await sent('/api/part/'))[0]!.name, 'NMC27C256')
     const [value] = await sent('/api/parameter/')
     assert.deepInclude(value, { template: '5004', data: 'Military' })
-  })
-
-  test('a /4 deployment still can’t plan a draft', async (t) => {
-    const { review } = await catalogueBatch(t, 'fourth')
-    const reviewed = await review()
-    assert.strictEqual(reviewed.status, 409, JSON.stringify(reviewed.value))
-    assert.include(JSON.stringify(reviewed.value), 'catalogue_draft_unplanned')
   })
 })

@@ -35,7 +35,7 @@ describe('transport', () => {
         origin: `http://127.0.0.1:${boundPort}`,
         protectedOrigins: [],
         credential: 'fake-alias-only',
-        effectsCapability: 'owned-fake-effects/4',
+        effectsCapability: 'owned-fake-effects/5',
       }
     })
 
@@ -143,7 +143,7 @@ describe('transport', () => {
       origin: local,
       protectedOrigins: [local],
       credential: 'fake-only',
-      effectsCapability: 'owned-fake-effects/4',
+      effectsCapability: 'owned-fake-effects/5',
     }
     const observedSend: typeof fetch = async (url, init) => {
       transportCalls++
@@ -221,7 +221,7 @@ describe('transport', () => {
       origin: `http://127.0.0.1:${address.port}`,
       protectedOrigins: ['https://protected.invalid'],
       credential: 'fake-only',
-      effectsCapability: 'owned-fake-effects/4',
+      effectsCapability: 'owned-fake-effects/5',
     })
     try {
       await (
@@ -263,7 +263,7 @@ describe('transport', () => {
       origin: `http://127.0.0.1:${address.port}`,
       protectedOrigins: ['https://protected.invalid'],
       credential: 'fake-only',
-      effectsCapability: 'owned-fake-effects/4',
+      effectsCapability: 'owned-fake-effects/5',
     })
     try {
       await (
@@ -389,7 +389,7 @@ describe('transport', () => {
       ]) {
         const refused = inventoryTransport({
           ...profile,
-          effectsCapability: 'owned-fake-effects/4',
+          effectsCapability: 'owned-fake-effects/5',
         })
         await expect(refused.sendSupported(binding, 'create_location', '{}')).rejects.toThrow(
           /mutation_target_refused/,
@@ -399,7 +399,7 @@ describe('transport', () => {
         ).rejects.toThrow(/mutation_target_refused/)
       }
       assert.deepEqual(observed, [], 'no refused record create reaches any endpoint')
-      const records = inventoryTransport({ ...owned, effectsCapability: 'owned-fake-effects/4' })
+      const records = inventoryTransport({ ...owned, effectsCapability: 'owned-fake-effects/5' })
       await (await records.sendSupported(binding, 'create_location', '{"name":"Shelf"}')).text()
       await (await records.readSupported(binding, 'create_company', '12001')).text()
       assert.deepEqual(observed, ['POST /api/stock/location/', 'GET /api/company/12001/'])
@@ -449,13 +449,13 @@ describe('transport', () => {
       const refused = inventoryTransport({
         ...owned,
         kind: 'protected-read-only',
-        effectsCapability: 'owned-fake-effects/4',
+        effectsCapability: 'owned-fake-effects/5',
       })
       await expect(
         refused.sendPartImage(binding, '144', Buffer.from('x'), multipart),
       ).rejects.toThrow(/mutation_target_refused/)
       assert.deepEqual(observed, [], 'no refused send reaches any endpoint')
-      const stage = inventoryTransport({ ...owned, effectsCapability: 'owned-fake-effects/4' })
+      const stage = inventoryTransport({ ...owned, effectsCapability: 'owned-fake-effects/5' })
       await expect(stage.sendPartImage(binding, '0', Buffer.from('x'), multipart)).rejects.toThrow(
         /effects_capability_refused|part_image_send_refused/,
       )

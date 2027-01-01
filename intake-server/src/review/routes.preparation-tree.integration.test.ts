@@ -55,7 +55,7 @@ describe('preparation-tree', () => {
       assert.strictEqual(read.plan_version, 'bench-effects-plan/5')
       assert.strictEqual(read.complete, true)
       assert.deepEqual(
-        read.nodes?.map((node) => [node.kind, node.state, node.parent_key, node.location_key]),
+        read.nodes.map((node) => [node.kind, node.state, node.parent_key, node.location_key]),
         [
           ['location', 'exists', null, null],
           ['part', 'exists', null, null],
@@ -63,10 +63,10 @@ describe('preparation-tree', () => {
           ['stock_item', 'not_ticked', null, null],
         ],
       )
-      assert.strictEqual(read.nodes?.[2].lot_id, capture.a.id)
+      assert.strictEqual(read.nodes[2].lot_id, capture.a.id)
       // The lot left out stays in the tree with why it was not ticked.
       assert.deepEqual(
-        [read.nodes?.[3].lot_id, read.nodes?.[3].label, read.nodes?.[3].detail],
+        [read.nodes[3].lot_id, read.nodes[3].label, read.nodes[3].detail],
         [capture.b.id, 'Packet B', 'Needs review'],
       )
 

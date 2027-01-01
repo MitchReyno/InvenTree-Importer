@@ -302,7 +302,7 @@ export async function retainedPreparation(
       made?: MadeBinding
     }
   >()
-  const catalogue = plan.catalogue ?? []
+  const catalogue = plan.catalogue
   // The lot's own validation reads a manufacturer only a change names.
   const partDrafts = draftsOfParts(catalogue, plan.companies, plan.parts)
   for (const read of madeCatalogueReads(partDrafts)) {
@@ -617,7 +617,7 @@ export async function manualRunSnapshot(
     part_attachments: preparation.preview.part_attachments,
     part_outputs: partOutputs,
     supported_effects: supportedEffects,
-    ...(recordFiles ? { record_files: recordFiles } : {}),
+    record_files: recordFiles,
     ...(order ? { round_order: order } : {}),
     cursor: { stream_id: row.stream_id, sequence: streamResult[0].head },
   }

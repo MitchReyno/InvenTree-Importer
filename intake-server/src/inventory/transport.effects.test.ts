@@ -15,17 +15,15 @@ const PROFILES = {
     origin: 'https://inventory.example',
     designatedOrigin: 'https://inventory.example',
   },
-  'owned-fake-effects/4': { kind: 'owned-disposable', origin: 'http://127.0.0.1:4399' },
-  'inventree-effects/1': {
-    kind: 'designated-inventree',
-    origin: 'https://inventory.example',
-    designatedOrigin: 'https://inventory.example',
-  },
 } as const
 type Capability = keyof typeof PROFILES
 
 /** The capability's transport, recording every request instead of sending it. */
-function recording(effectsCapability: Capability, answer?: typeof fetch) {
+function recording(
+  effectsCapability: Capability | undefined,
+  answer?: typeof fetch,
+  target: (typeof PROFILES)[Capability] = PROFILES[effectsCapability ?? 'owned-fake-effects/5'],
+) {
   const calls: string[] = []
   const send: typeof fetch = async (url, init) => {
     const { pathname, search } = new URL(String(url))
@@ -35,13 +33,20 @@ function recording(effectsCapability: Capability, answer?: typeof fetch) {
   }
   const profile = {
     ...binding,
-    ...PROFILES[effectsCapability],
+    ...target,
     protectedOrigins: ['https://protected.invalid'],
     credential: 'synthetic-writer',
     effectsCapability,
   } as TargetProfile
   return { calls, transport: inventoryTransport(profile, send) }
 }
+
+/** Profiles that may write nothing: one with no capability, and each with the other kind's. */
+const unentitled = () => [
+  recording(undefined),
+  recording('inventree-effects/2', undefined, PROFILES['owned-fake-effects/5']),
+  recording('owned-fake-effects/5', undefined, PROFILES['inventree-effects/2']),
+]
 
 const PLAIN = { part: '1', quantity: '2.5', location: '3' }
 const DETAILS = {
@@ -52,7 +57,7 @@ const DETAILS = {
   purchase_price_currency: 'AUD',
 }
 
-describe('transport-fifth', () => {
+describe('transport-effects', () => {
   test('an item is read with its tags, and an update replaces them and nothing else', async () => {
     for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
       const { calls, transport } = recording(capability)
@@ -66,7 +71,7 @@ describe('transport-fifth', () => {
   })
 
   test('a Part’s newest stock is one page of its own items, not its variants’', async () => {
-    const { calls, transport } = recording('inventree-effects/1')
+    const { calls, transport } = recording('inventree-effects/2')
 
     await transport.listNewestStock(binding, {
       part: '29',
@@ -90,14 +95,28 @@ describe('transport-fifth', () => {
     assert.lengthOf(calls, 1)
   })
 
-  test('a tags request before the fifth version is refused unsent', async () => {
-    for (const capability of ['owned-fake-effects/4', 'inventree-effects/1'] as const) {
-      const { calls, transport } = recording(capability)
-      await expect(transport.readTaggedStock(binding, '812')).rejects.toThrow(/refused/)
-      await expect(transport.sendStockTags(binding, '812', ['NOS'])).rejects.toThrow(
-        /effects_capability_refused/,
-      )
-      assert.deepEqual(calls, [])
+  test('no effect is sent or read back without the capability its profile’s kind holds', async () => {
+    const type = 'multipart/form-data; boundary=bench-0a'
+    const body = Buffer.from('file')
+    for (const { calls, transport } of unentitled()) {
+      const asks = {
+        tagged: () => transport.readTaggedStock(binding, '812'),
+        tags: () => transport.sendStockTags(binding, '812', ['NOS']),
+        note: () => transport.sendSupported(binding, 'stock_note', JSON.stringify(NOTE)),
+        readNote: () => transport.readSupported(binding, 'stock_note', '9'),
+        stock: () => transport.sendSupported(binding, 'create_stock', canonical(PLAIN)),
+        parameter: () => transport.sendParameterChange(binding, '5501', '{}'),
+        maker: () => transport.sendSupported(binding, 'add_manufacturer_part', '{}'),
+        supplier: () => transport.sendSupported(binding, 'add_supplier_part', '{}'),
+        datasheet: () => transport.sendManufacturerDatasheet(binding, body, type),
+        recordFile: () => transport.sendRecordFile(binding, body, type),
+      }
+      for (const [name, ask] of Object.entries(asks)) {
+        await expect(ask(), name).rejects.toThrow(
+          /^(effects_capability|effects_read|stock_tags_read|tagged_stock_read)_refused$/,
+        )
+      }
+      assert.isEmpty(calls)
     }
   })
 
@@ -130,7 +149,7 @@ describe('transport-fifth', () => {
     assert.deepEqual(calls, [`POST /api/note/ ${JSON.stringify(NOTE)}`, 'GET /api/note/9/'])
   })
 
-  test('a note on another model, with another title or field, or before the fifth version is refused unsent', async () => {
+  test('a note on another model, or with another title or field is refused unsent', async () => {
     const { calls, transport } = recording('inventree-effects/2')
     for (const change of [
       { model_type: 'part' },
@@ -145,14 +164,7 @@ describe('transport-fifth', () => {
         'stock_note_refused',
       )
     }
-    const fourth = recording('inventree-effects/1')
-    await expect(
-      fourth.transport.sendSupported(binding, 'stock_note', JSON.stringify(NOTE)),
-    ).rejects.toThrow('effects_capability_refused')
-    await expect(fourth.transport.readSupported(binding, 'stock_note', '9')).rejects.toThrow(
-      'effects_read_refused',
-    )
-    assert.deepEqual([...calls, ...fourth.calls], [])
+    assert.isEmpty(calls)
   })
 
   test('a stock create carries its details, its status as a number', async () => {
@@ -166,16 +178,8 @@ describe('transport-fifth', () => {
     assert.deepEqual(sent, { ...PLAIN, ...DETAILS, status: 50 })
   })
 
-  test('a detail before the fifth version, and tags or another field in any, are refused unsent', async () => {
-    const earlier = recording('owned-fake-effects/4')
-    for (const [field, value] of Object.entries(DETAILS)) {
-      const body = canonical({ ...PLAIN, [field]: value })
-      await expect(
-        earlier.transport.sendSupported(binding, 'create_stock', body),
-        field,
-      ).rejects.toThrow(/stock_create_fields_refused/)
-    }
-    const fifth = recording('owned-fake-effects/5')
+  test('tags or another field in a stock create are refused unsent', async () => {
+    const { calls, transport } = recording('owned-fake-effects/5')
     for (const field of [
       'notes',
       'tags',
@@ -184,14 +188,11 @@ describe('transport-fifth', () => {
       'delete_on_deplete',
     ]) {
       const body = canonical({ ...PLAIN, [field]: 'x' })
-      await expect(
-        fifth.transport.sendSupported(binding, 'create_stock', body),
-        field,
-      ).rejects.toThrow(/stock_create_fields_refused/)
+      await expect(transport.sendSupported(binding, 'create_stock', body), field).rejects.toThrow(
+        /stock_create_fields_refused/,
+      )
     }
-    assert.deepEqual([...earlier.calls, ...fifth.calls], [])
-    await earlier.transport.sendSupported(binding, 'create_stock', canonical(PLAIN))
-    assert.strictEqual(earlier.calls.length, 1)
+    assert.isEmpty(calls)
   })
 
   test('a changed parameter replaces one row’s value, and company parts go to their own lists', async () => {
@@ -208,7 +209,7 @@ describe('transport-fifth', () => {
     }
   })
 
-  test('a manufacturer part’s file goes to the attachments, only from the fifth version', async () => {
+  test('a manufacturer part’s file goes to the attachments', async () => {
     const type = 'multipart/form-data; boundary=bench-0a'
     const body = Buffer.from('file')
     for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
@@ -216,31 +217,16 @@ describe('transport-fifth', () => {
       await transport.sendManufacturerDatasheet(binding, body, type)
       assert.deepEqual(calls, ['POST /api/attachment/'])
     }
-    const earlier = recording('owned-fake-effects/4')
-    await expect(earlier.transport.sendManufacturerDatasheet(binding, body, type)).rejects.toThrow(
-      /effects_capability_refused/,
-    )
     const { calls, transport } = recording('owned-fake-effects/5')
     await expect(
       transport.sendManufacturerDatasheet(binding, body, 'application/json'),
     ).rejects.toThrow(/manufacturer_datasheet_send_refused/)
     // It is a file, so the JSON route never takes it.
     await expect(transport.sendSupported(binding, 'manufacturer_datasheet', '{}')).rejects.toThrow()
-    assert.isEmpty([...earlier.calls, ...calls])
+    assert.isEmpty(calls)
   })
 
-  test('a change before the fifth version, or to no row, is refused unsent', async () => {
-    for (const capability of ['owned-fake-effects/4', 'inventree-effects/1'] as const) {
-      const { calls, transport } = recording(capability)
-      for (const send of [
-        transport.sendParameterChange(binding, '5501', '{}'),
-        transport.sendSupported(binding, 'add_manufacturer_part', '{}'),
-        transport.sendSupported(binding, 'add_supplier_part', '{}'),
-      ]) {
-        await expect(send).rejects.toThrow(/effects_capability_refused/)
-      }
-      assert.isEmpty(calls)
-    }
+  test('a change to no row is refused unsent', async () => {
     const { calls, transport } = recording('owned-fake-effects/5')
     for (const pk of ['0', '', '5501/../1', '9223372036854775808']) {
       await expect(transport.sendParameterChange(binding, pk, '{}')).rejects.toThrow(
@@ -250,7 +236,7 @@ describe('transport-fifth', () => {
     assert.isEmpty(calls)
   })
 
-  test('a round’s own file goes to the attachments from the fifth version, as a bounded form', async () => {
+  test('a round’s own file goes to the attachments, as a bounded form', async () => {
     const type = 'multipart/form-data; boundary=bench-0a'
     const body = Buffer.from('file')
     for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
@@ -258,10 +244,6 @@ describe('transport-fifth', () => {
       await transport.sendRecordFile(binding, body, type)
       assert.deepEqual(calls, ['POST /api/attachment/'])
     }
-    const earlier = recording('inventree-effects/1')
-    await expect(earlier.transport.sendRecordFile(binding, body, type)).rejects.toThrow(
-      /effects_capability_refused/,
-    )
     const { calls, transport } = recording('owned-fake-effects/5')
     const large = Buffer.alloc(INVENTREE_UPLOAD_LIMIT_BYTES + 8193)
     for (const [bytes, contentType] of [
@@ -272,7 +254,7 @@ describe('transport-fifth', () => {
         /record_file_send_refused/,
       )
     }
-    assert.isEmpty([...earlier.calls, ...calls])
+    assert.isEmpty(calls)
   })
 
   test('a file as large as InvenTree takes has time for a slow link, and nothing else waits longer', async (t) => {

@@ -19,8 +19,8 @@ useSystemClock()
 describe('stock details through review, preparation and apply', () => {
   type StockEdit = Partial<Omit<CaptureStockDetailsDto['lots'][number], 'lot_id'>>
 
-  async function seeded(t: TestContext, version: 'fourth' | 'fifth') {
-    const fixture = await manualFixture({ media: true, [version]: true })
+  async function seeded(t: TestContext) {
+    const fixture = await manualFixture({ media: true })
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     /** Saves lot A's details as its stock record does, each with the value it showed. */
@@ -51,8 +51,8 @@ describe('stock details through review, preparation and apply', () => {
   const codes = (result: ManualPreparationResultDto) =>
     result.status === 'blocked' ? result.issues.map((issue) => issue.code) : [result.status]
 
-  test('a /5 deployment prepares, shows and applies the details and tags the operator set', async (t) => {
-    const { fixture, capture, save, review, prepare } = await seeded(t, 'fifth')
+  test('a deployment prepares, shows and applies the details and tags the operator set', async (t) => {
+    const { fixture, capture, save, review, prepare } = await seeded(t)
     await save({
       batch: set('9402'),
       packaging: set({ kind: 'Tube', seal: 'sealed' as const }),
@@ -79,7 +79,7 @@ describe('stock details through review, preparation and apply', () => {
     const tree = (await fixture.http(`/preparations/${preparation.id}/tree`))
       .value as PreparationTreeDto
     assert.isTrue(tree.complete)
-    const item = tree.nodes!.find((node) => node.lot_id === capture.a.id)!
+    const item = tree.nodes.find((node) => node.lot_id === capture.a.id)!
     assert.deepEqual(item.stock_details, details as never)
 
     const approved = await fixture.http(
@@ -116,7 +116,7 @@ describe('stock details through review, preparation and apply', () => {
   })
 
   test('a detail changed after the review needs another review', async (t) => {
-    const { save, review, prepare } = await seeded(t, 'fifth')
+    const { save, review, prepare } = await seeded(t)
     await save({ batch: set('9402') })
     assert.isTrue(await review())
     await save({ batch: set('9403') })
@@ -126,23 +126,15 @@ describe('stock details through review, preparation and apply', () => {
     assert.deepEqual(codes(await prepare()), ['prepared'])
   })
 
-  test('new old stock without its packaging, and details on /4, are blocked by name', async (t) => {
-    const fifth = await seeded(t, 'fifth')
-    await fifth.save({ tags: set(['NOS']) })
-    await fifth.review()
-    assert.include(codes(await fifth.prepare()), 'nos_packaging_required')
-
-    const fourth = await seeded(t, 'fourth')
-    await fourth.save({ batch: { mode: 'unknown' } })
-    assert.isTrue(await fourth.review())
-    assert.deepEqual(codes(await fourth.prepare()), ['prepared'])
-    await fourth.save({ batch: set('9402') })
-    await fourth.review()
-    assert.include(codes(await fourth.prepare()), 'stock_details_unavailable')
+  test('new old stock without its packaging is blocked by name', async (t) => {
+    const { save, review, prepare } = await seeded(t)
+    await save({ tags: set(['NOS']) })
+    await review()
+    assert.include(codes(await prepare()), 'nos_packaging_required')
   })
 
   test('repeated large preparations leave the batch readable, listing the newest that fit', async (t) => {
-    const { fixture, capture, save, review, prepare } = await seeded(t, 'fifth')
+    const { fixture, capture, save, review, prepare } = await seeded(t)
     const workspace = async () => {
       const read = await fixture.http(`/batches/${capture.batch.id}/manual`)
       assert.strictEqual(read.status, 200, JSON.stringify(read.value))

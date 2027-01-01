@@ -5,7 +5,7 @@ import { resumable } from '#/execution/effects/state-rules.ts'
 import { catalogueRunFixture, CREATE_FAULTS, draftedRun } from '#test/support/catalogue-run.ts'
 import { DRAFTS, SMALL } from '#test/support/catalogue-plan.ts'
 import { answerEffect, onceWaited } from '#test/support/create-answers.ts'
-import { fifthEffectsFixture, fourthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { assertModelled } from '#test/support/part-effects.ts'
 
 useSystemClock()
@@ -13,7 +13,7 @@ useSystemClock()
 describe('apply.service', () => {
   describe('a create whose reply holds what InvenTree made of it', () => {
     test('stock sent with no location is confirmed in its Part’s default one', async (t) => {
-      for (const fixture of [fourthEffectsFixture, fifthEffectsFixture]) {
+      for (const fixture of [effectsFixture, effectsFixture]) {
         const f = await fixture()
         testCleanup(t).after(() => f.dispose())
         await f.fixture.fake.setDefaultLocation('144', '55')
@@ -59,10 +59,7 @@ describe('apply.service', () => {
 
   describe('an answer for a create whose record nothing names', () => {
     /** One stock line whose create reached InvenTree and whose reply was lost. */
-    async function lostStock(
-      t: TestContext,
-      { fixture = fifthEffectsFixture, unplaced = false } = {},
-    ) {
+    async function lostStock(t: TestContext, { fixture = effectsFixture, unplaced = false } = {}) {
       const f = await fixture()
       testCleanup(t).after(() => f.dispose())
       const line = unplaced ? { location: null } : {}
@@ -126,7 +123,7 @@ describe('apply.service', () => {
     })
 
     test('"nothing was made" settles once the Part is deleted, whose stock list InvenTree refuses', async (t) => {
-      for (const fixture of [fourthEffectsFixture, fifthEffectsFixture]) {
+      for (const fixture of [effectsFixture, effectsFixture]) {
         const { f, runId, key, own, posts } = await lostStock(t, { fixture })
         await f.fixture.fake.deletePart('144')
 
@@ -140,7 +137,7 @@ describe('apply.service', () => {
     })
 
     test('an item sent with no location is found where its Part keeps its stock', async (t) => {
-      for (const fixture of [fourthEffectsFixture, fifthEffectsFixture]) {
+      for (const fixture of [effectsFixture, effectsFixture]) {
         const { f, runId, key, own, made } = await lostStock(t, { fixture, unplaced: true })
         assert.strictEqual(made.location, '55')
 
@@ -156,7 +153,7 @@ describe('apply.service', () => {
     })
 
     test('an item another lot’s create already made can’t be named as this one’s', async (t) => {
-      const f = await fifthEffectsFixture()
+      const f = await effectsFixture()
       testCleanup(t).after(() => f.dispose())
       const line = { quantity: '17' }
       const { runId } = await f.reserve({ operations: [f.stock('a', line), f.stock('b', line)] })

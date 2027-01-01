@@ -19,8 +19,8 @@ const lost = async (): Promise<Response> => {
 }
 
 /** One effect of a run and the request that sends it, whatever the reply. */
-async function sending(version: 4 | 5 = 4, plan = newRecordsPlan({ version }).plan) {
-  const { keys } = newRecordsPlan({ version })
+async function sending(plan = newRecordsPlan().plan) {
+  const { keys } = newRecordsPlan()
   const run = await effectsRun(plan)
   const stepOf = (key: string): EffectStep =>
     [...plan.effects, ...plan.operations].find((step) => step.operationKey === key)!
@@ -127,7 +127,7 @@ describe('effects-request.service', () => {
       [json(201, body), 'unknown'],
       [lost, 'unknown'],
     ] as const) {
-      const { request, state } = await sending(4, plan)
+      const { request, state } = await sending(plan)
       await request('create', spec, send, { key })
 
       assert.deepInclude(await state(key), { certainty, remotePks: [EMPTY_PARAMETER] })
@@ -135,7 +135,7 @@ describe('effects-request.service', () => {
   })
 
   test('a file or a link is never confirmed by its own reply', async () => {
-    const { request, keys, kept } = await sending(4)
+    const { request, keys, kept } = await sending()
 
     await request('create', { kind: 'part_attachment', body: {} }, json(201, { pk: '13001' }), {
       key: keys.file,
@@ -150,7 +150,7 @@ describe('effects-request.service', () => {
       // No InvenTree sends this; it is the reply that would confirm any other create.
       [201, { pk: '7101', ...body }],
     ] as const) {
-      const other = await sending(4)
+      const other = await sending()
       await other.request('create', link, json(status, reply), { key: keys.link })
       assert.deepEqual(other.kept(), ['response', status, 'unknown'])
       assert.deepEqual((await other.state(keys.link)).remotePks, ['7101'])

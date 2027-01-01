@@ -19,8 +19,9 @@ import {
   logicalEffectKey,
   partEffects,
   partSpecDigest,
-  FOURTH_EFFECTS_BUILD,
-  OWNED_FOURTH_EFFECTS_CAPABILITY,
+  EFFECTS_BUILD,
+  MAX_CATALOGUE_EFFECTS,
+  OWNED_EFFECTS_CAPABILITY,
   type EffectsPlan,
 } from '#/execution/effects/effects-plan.ts'
 import {
@@ -72,9 +73,9 @@ describe('effects-plan', () => {
     const part = { subjectId: subject, spec, specDigest: partSpecDigest(spec), prior: null }
     const contribution = randomUUID()
     const plan = indexed({
-      version: 'bench-effects-plan/4',
-      build: FOURTH_EFFECTS_BUILD,
-      capability: OWNED_FOURTH_EFFECTS_CAPABILITY,
+      version: 'bench-effects-plan/5',
+      build: EFFECTS_BUILD,
+      capability: OWNED_EFFECTS_CAPABILITY,
       deploymentId: randomUUID(),
       targetId: randomUUID(),
       contextId: context,
@@ -83,7 +84,7 @@ describe('effects-plan', () => {
       sourceId: source,
       originalSourceKey: source,
       mediaConfigured: false,
-      manifestDigest: effectsManifestDigestFor(OWNED_FOURTH_EFFECTS_CAPABILITY),
+      manifestDigest: effectsManifestDigestFor(OWNED_EFFECTS_CAPABILITY),
       parts: [part],
       partAttachments: [],
       locations: [],
@@ -101,11 +102,17 @@ describe('effects-plan', () => {
           locationOperationKey: null,
           quantity: '9007199254740.123456',
           barcode: contributionBarcode(source, contribution),
+          details: {},
+          tags: [],
         },
       ],
       evidence: [],
       attachments: [],
       mediaInputsDigest: 'a'.repeat(64),
+      catalogue: [],
+      existingPartChanges: [],
+      manufacturerDatasheets: [],
+      recordFiles: { basisDigest: 'b'.repeat(64) },
     })
     return { plan, spec, context, category }
   }
@@ -142,6 +149,7 @@ describe('effects-plan', () => {
       'bench-effects-plan/1',
       'bench-effects-plan/2',
       'bench-effects-plan/3',
+      'bench-effects-plan/4',
     ]) {
       assert.throws(() => decode({ ...plan, version }), /unsupported_effects_plan/)
     }
@@ -374,6 +382,7 @@ describe('effects-plan', () => {
       part: null,
       partOperationKey: logicalEffectKey(part.subjectId, 'create_part'),
       version,
+      comment: null,
       prior: null,
     }
     const selected = indexed({
@@ -503,7 +512,7 @@ describe('effects-plan', () => {
   test('an oversized supported-effects selection is a typed capacity issue, not a decoder failure', () => {
     const { plan } = fixture()
     assert.strictEqual(planCapacityIssue(plan), null)
-    const effects = Array.from({ length: 101 }, () => plan.effects[0])
+    const effects = Array.from({ length: MAX_CATALOGUE_EFFECTS + 1 }, () => plan.effects[0])
     assert.strictEqual(planCapacityIssue({ ...plan, effects })?.code, 'effects_capacity')
     const operations = Array.from({ length: 11 }, () => plan.operations[0])
     assert.strictEqual(planCapacityIssue({ ...plan, operations })?.code, 'effects_capacity')

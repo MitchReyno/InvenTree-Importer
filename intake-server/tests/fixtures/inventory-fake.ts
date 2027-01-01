@@ -204,10 +204,6 @@ export async function inventoryFake(
       }
     },
     async fault(value: string) {
-      if (fifth && value.startsWith('hold_')) {
-        // A held request would keep the requests behind it waiting for their turn.
-        throw new Error('fake_unmodelled_hold')
-      }
       await change(() => pool.query('UPDATE fake_control SET fault=$1 WHERE id=1', [value]))
     },
     async records() {

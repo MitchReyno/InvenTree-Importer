@@ -93,7 +93,7 @@ describe('runs.service', () => {
         { selected_lot_ids: [FIRST] },
         { plan_sha256: '0'.repeat(64) },
         { review_fingerprint: '0'.repeat(64) },
-        { capability: 'owned-fake-effects/4' },
+        { capability: 'inventree-effects/2' },
         { batch_id: testId('7', 9) },
       ]) {
         const run = fakeManualRun()

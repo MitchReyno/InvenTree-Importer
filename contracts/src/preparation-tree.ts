@@ -60,7 +60,7 @@ export const PreparationNode = object({
 export const PreparationTree = object({
   preparation_id: Id,
   plan_version: Type.String({ minLength: 1, maxLength: 64 }),
-  nodes: Type.Union([Type.Array(PreparationNode, { maxItems: 2000 }), Type.Null()]),
+  nodes: Type.Array(PreparationNode, { maxItems: 2000 }),
   /** The nodes show every write the plan makes; approval waits until they do. */
   complete: Type.Boolean(),
 })
