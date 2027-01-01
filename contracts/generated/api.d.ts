@@ -13148,7 +13148,19 @@ export interface components {
         BulkEdit: {
             /** Format: int64 */
             expected_revision: string;
-            preview: boolean;
+            /** @constant */
+            preview: true;
+            lot_ids: string[];
+            change: {
+                quantity?: components["schemas"]["CaptureQuantity"];
+                location?: components["schemas"]["CaptureLocation"];
+            };
+        } | {
+            /** Format: int64 */
+            expected_revision: string;
+            /** @constant */
+            preview: false;
+            previewed: components["schemas"]["OperatorImpact"];
             lot_ids: string[];
             change: {
                 quantity?: components["schemas"]["CaptureQuantity"];
@@ -13179,7 +13191,49 @@ export interface components {
         Restructure: {
             /** Format: int64 */
             expected_revision: string;
-            preview: boolean;
+            /** @constant */
+            preview: true;
+            change: {
+                /** @constant */
+                kind: "split_lot";
+                lot_id: string;
+                children: {
+                    label: string;
+                    quantity: string;
+                    observation_ids?: string[];
+                }[];
+            } | {
+                /** @constant */
+                kind: "merge_lots";
+                lot_ids: string[];
+                label: string;
+                quantity: string;
+                part_subject_id: string | null;
+                /** @constant */
+                confirm_same_physical_contribution: true;
+            } | {
+                /** @constant */
+                kind: "move_lots";
+                lot_ids: string[];
+                destination: {
+                    /** @constant */
+                    kind: "existing";
+                    part_subject_id: string;
+                } | {
+                    /** @constant */
+                    kind: "new";
+                    label: string;
+                } | {
+                    /** @constant */
+                    kind: "none";
+                };
+            };
+        } | {
+            /** Format: int64 */
+            expected_revision: string;
+            /** @constant */
+            preview: false;
+            previewed: components["schemas"]["OperatorImpact"];
             change: {
                 /** @constant */
                 kind: "split_lot";

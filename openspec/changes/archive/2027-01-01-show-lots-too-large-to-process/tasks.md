@@ -21,6 +21,6 @@
 
 - PR delivery: PR-Z, branch `docs/show-lots-too-large-to-process-archive`.
 
-- [ ] 2.1 Run `pnpm openspec:overlap --change show-lots-too-large-to-process`, then sync the delta specs into the main specs. In the main spec scenario "A lot started fresh", say "still counting" for "as it was", which a review of #1800 asked for.
+- [x] 2.1 Run `pnpm openspec:overlap --change show-lots-too-large-to-process`, then sync the delta specs into the main specs. In the main spec scenario "A lot started fresh", say "still counting" for "as it was", which a review of #1800 asked for.
 
-- [ ] 2.2 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 2.2 Record final open items in `notes.md`, archive the change and repair active links to its new path.

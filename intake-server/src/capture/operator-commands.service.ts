@@ -57,7 +57,10 @@ function lot(scope: OperatorCommandScope, lotId: string) {
   return scope.snapshot.lots.find((value) => value.id === lotId)!
 }
 
-export async function applyBulkEdit(scope: OperatorCommandScope, input: BulkEditDto) {
+export async function applyBulkEdit(
+  scope: OperatorCommandScope,
+  input: Pick<BulkEditDto, 'lot_ids' | 'change'>,
+) {
   requireActiveLots(scope, input.lot_ids)
   for (const lotId of input.lot_ids) {
     await scope.setSelection(lotId, 'quantity', input.change.quantity)
@@ -231,7 +234,7 @@ async function moveLots(scope: OperatorCommandScope, change: MoveLots) {
 export async function applyRestructure(
   client: PoolClient,
   scope: OperatorCommandScope,
-  input: RestructureDto,
+  input: Pick<RestructureDto, 'change'>,
 ): Promise<StructuralOutcome> {
   switch (input.change.kind) {
     case 'split_lot':

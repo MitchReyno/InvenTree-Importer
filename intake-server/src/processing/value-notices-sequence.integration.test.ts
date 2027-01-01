@@ -43,7 +43,7 @@ import { saveAgentSettings, readAgentSettings } from '#/agents/settings.service.
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { notifyRevisionOnce } from '#/processing/currentness.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
@@ -1005,7 +1005,7 @@ async function run(
         return written(await edit({ kind: 'lot', id: item.id, part_subject_id: part }), step.lot)
       }
       case 'merge_lots': {
-        const review = operatorReviewService(pool, fixture.config)
+        const review = previewedCommands(pool, fixture.config)
         const change = {
           kind: 'merge_lots' as const,
           lot_ids: [...lotIds],
@@ -1014,7 +1014,7 @@ async function run(
           part_subject_id: null,
           confirm_same_physical_contribution: true as const,
         }
-        const expected = { expected_revision: fresh.revision, preview: false }
+        const expected = { expected_revision: fresh.revision }
         await review.restructure(batchId, randomUUID(), { ...expected, change })
         const merged = (await snapshotOf(fixture, batchId)).lots.find(
           (item) => item.label === 'Merged',
@@ -1309,11 +1309,10 @@ async function run(
           : written('nothing to confirm')
       }
       case 'bulk': {
-        const review = operatorReviewService(pool, fixture.config)
+        const review = previewedCommands(pool, fixture.config)
         return review
           .bulkEdit(batchId, randomUUID(), {
             expected_revision: fresh.revision,
-            preview: false,
             lot_ids: lotIds,
             change: { quantity: { mode: 'set', value: step.value } },
           })

@@ -7,7 +7,7 @@ import { UNPACED } from '#test/support/claim-pacing.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { startProcessing } from '#/processing/jobs/jobs.service.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { stageInput, requeueResearch, stageInputsOf } from '#test/support/stage-briefs.ts'
 import { call, running, withClients, inputOf } from '#test/support/stage-sessions.ts'
 import { testCleanup } from '@invimport/test-kit'
@@ -102,12 +102,11 @@ describe('the Processing start command on a session profile', () => {
     const retired = await batch.lot(LED)
     const active = await batch.lot(CRYSTAL)
     await batch.successors(active.id)
-    const split = await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+    const split = await previewedCommands(fixture.db.pool, fixture.config).restructure(
       batchId,
       randomUUID(),
       {
         expected_revision: (await snapshotOf(fixture, batchId)).revision,
-        preview: false,
         change: {
           kind: 'split_lot',
           lot_id: retired.id,

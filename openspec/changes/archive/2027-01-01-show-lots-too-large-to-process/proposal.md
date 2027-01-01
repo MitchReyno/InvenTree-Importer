@@ -12,7 +12,7 @@ The operator should see such a lot in its own state, with the limit as the reaso
 ## Change identity and linked items
 
 - Canonical change name: `show-lots-too-large-to-process`.
-- Related changes: [`show-outputs-that-still-count`](../archive/2027-01-01-show-outputs-that-still-count/) lists a lot whose wait ended, and [`restart-finished-lots-for-notices`](../archive/2027-01-01-restart-finished-lots-for-notices/) marks a finished lot Failed when it has grown too large. Both left these two issues.
+- Related changes: [`show-outputs-that-still-count`](../2027-01-01-show-outputs-that-still-count/) lists a lot whose wait ended, and [`restart-finished-lots-for-notices`](../2027-01-01-restart-finished-lots-for-notices/) marks a finished lot Failed when it has grown too large. Both left these two issues.
 
 ## Scope and non-goals
 
