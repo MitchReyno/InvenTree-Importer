@@ -64,6 +64,27 @@ describe('statements issued together on one connection', () => {
     assert.deepEqual(rows, [{ n: 3 }])
   })
 
+  test('report the cause, not what a read listed earlier met once the transaction had aborted', async () => {
+    await expect(
+      transaction(db.pool, (client) => {
+        const twoSteps = client.query('SELECT 1').then(() => client.query('SELECT 2'))
+        return allAnswered([twoSteps, client.query('SELECT 1/0')])
+      }),
+    ).rejects.toMatchObject({ code: '22012' })
+  })
+
+  test('closing between two answers drops the connection too', async () => {
+    const client = await db.pool.connect()
+    client.on('error', () => undefined)
+    const started = performance.now()
+    const slow: Promise<unknown>[] = []
+    const failed = client.query('SELECT 1/0').catch(() => client.release(true))
+    slow.push(client.query('SELECT pg_sleep(4)').catch((error: unknown) => error))
+    await failed
+    await Promise.all(slow)
+    assert.isBelow(performance.now() - started, 2_000)
+  })
+
   test('wait for a read that fails before its statement is answered', async () => {
     const damaged = Object.assign(new Error('damaged'), { code: 'damaged' })
     const client = await db.pool.connect()
@@ -79,7 +100,7 @@ describe('statements issued together on one connection', () => {
     }
   })
 
-  test('a cancel stops the running one alone, and pg gives no warning of it', async () => {
+  test('a cancel that arrives in time leaves the next one to answer, and pg gives no warning of it', async () => {
     const warnings: Error[] = []
     const warned = (warning: Error) => warnings.push(warning)
     process.on('warning', warned)

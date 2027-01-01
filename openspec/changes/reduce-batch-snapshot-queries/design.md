@@ -42,7 +42,7 @@ The statements go in two waves:
 So a batch costs one round trip for its row, one for its contents and, with group locations, those of the second wave.
 
 - **Consistency.** At read committed each statement takes its own snapshot, as today. The statements run closer together, so the window between them shrinks.
-- **Errors.** Each statement has its own `Sync`. In a transaction, the ones after a failure fail with `25P02`, and the read rejects with the first failure, which is the cause. The rollback is sent after them.
+- **Errors.** Each statement has its own `Sync`. In a transaction, the ones after a failure fail with `25P02`. `allAnswered` reports the failure that came first, which is the cause, even when a read listed before it failed later. The rollback is sent after them.
 - **Cancelling.** `cancelRunningStatement` cancels the statement running now. Any already sent after it still run, so it suits only callers that send one at a time. The live projection, raw output and the figure preview's deadline do, and raw output's own connection does not pipeline.
 - **Closing.** A pipelining client's `end()` waits for a running statement, where a plain one drops the socket. The app depends on the drop when a peer stalls, so `PooledClient` drops the socket itself.
 - **Failures outside SQL.** A reader can fail on damaged data while others still run. `allAnswered` waits for all of them before it rejects, so none uses the client after the caller has moved on.

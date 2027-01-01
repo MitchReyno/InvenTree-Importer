@@ -38,13 +38,13 @@ class PooledClient extends Client {
   }
 
   /**
-   * Drops the socket when a statement is still running. A pipelining client would otherwise wait
-   * for its answer, which a stalled peer never sends.
+   * Drops the socket when a statement is still unanswered. A pipelining client would otherwise
+   * wait for its answer, which a stalled peer never sends.
    */
   override end(): Promise<void>
   override end(callback: (error: Error) => void): void
   override end(callback?: (error: Error) => void): Promise<void> | void {
-    if (runningQuery(this)) {
+    if (runningQuery(this) || sentQueries(this).length) {
       destroySocket(this)
     }
     return callback ? super.end(callback) : super.end()
@@ -199,6 +199,11 @@ function runningQuery(client: Client | PoolClient): unknown {
   return (client as unknown as { _activeQuery?: unknown })._activeQuery
 }
 
+/** The statements sent after the running one. Between two answers, none is running. */
+function sentQueries(client: Client): readonly unknown[] {
+  return (client as unknown as { _sentQueryQueue?: unknown[] })._sentQueryQueue ?? []
+}
+
 /** pg's `Client` keeps its socket as `connection.stream`, which its types leave out. */
 function destroySocket(client: Client | PoolClient) {
   const socket = client as unknown as { connection?: { stream?: { destroy(): void } } }
@@ -207,10 +212,17 @@ function destroySocket(client: Client | PoolClient) {
 
 /**
  * The answers of reads issued together on one client, in order. It waits for every read even when
- * one fails, so none is still using the client once the caller goes on.
+ * one fails, so none is still using the client once the caller goes on. The failure reported is the
+ * one that came first: in a transaction the later ones only say that it has aborted.
  */
 export async function allAnswered<T extends readonly unknown[] | []>(reads: T) {
-  await Promise.allSettled(reads)
+  const failures: unknown[] = []
+  await Promise.all(
+    reads.map((read) => Promise.resolve(read).catch((error: unknown) => failures.push(error))),
+  )
+  if (failures.length) {
+    throw failures[0]
+  }
   return Promise.all(reads)
 }
 
@@ -303,9 +315,10 @@ interface CancellingClient {
 const CANCEL_SOCKET_LIFETIME_MS = 5_000
 
 /**
- * Asks the server to stop the statement a pool client is running, and no other it was sent, with a protocol cancel request
+ * Asks the server to stop the statement a pool client is running, with a protocol cancel request
  * on a fresh socket rather than a new session, so it works when the role's connection limit is
- * reached. Best effort: the server answers nothing, a refused socket is ignored, and a stalled
+ * reached. For a client given one statement at a time: a late request stops whichever statement
+ * the session has reached. Best effort: the server answers nothing, a refused socket is ignored, and a stalled
  * one is closed after `CANCEL_SOCKET_LIFETIME_MS`. Returns whether a statement was running, so a
  * cancel was sent.
  */
