@@ -165,6 +165,11 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - `main` loses a draft's bare name on New Part and the decision with it. This branch keeps both, and another name or an identifier still replaces it.
   - The same on both: #1831, which the orders also reached on an existing Part, and #1856.
 
+- **2027-01-02, task 2, the rule moved into the merge:** tried on a scratch branch before more was built on the old design, which checked at each step whether a finding may stay. Findings then can't override the operator's values wherever they are merged, and the sequences hold with no exceptions.
+  - Compared with the old design over about 24,000 random orders, and by the table, the operator sees two things change. Their MPN or manufacturer now stands where Research's replaced it (#1831, #1856), with a question about a closer MPN. An MPN whose manufacturer they drafted is now shown as the lot's (#1810). One cell of 120 changed, which is #1831's. Compared with `main` over 8,000 more, no order is worse.
+  - The first form also kept every finding. PostgreSQL showed that an alias the operator gave then opened a question about the Part with Research's MPN, so findings still go in that case.
+  - Impact: `mergeIdentity` is read by Match's read, the comparison of a new amendment, the suggested label, a correction's check and the identity's digest. Only an operator's identity has values the operator holds, so Examine's are merged as before. The digest now takes the operator's own keys, so a stored operator identity with amendments gets a new revision at its next search and its decision is asked again, once. Only test rows are affected. Search keys are unchanged.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**

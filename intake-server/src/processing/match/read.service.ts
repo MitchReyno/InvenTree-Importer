@@ -14,13 +14,14 @@ import { sha256 } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { identityProposals, mergeIdentity } from './identity.service.ts'
-import { searchable } from './keys.ts'
+import { namesCompany, searchable } from './keys.ts'
 import type { DecidedPart } from '#/processing/value-notices.ts'
 import {
   currentBinding,
   currentOutcome,
   decodeIdentity,
   decodeRequest,
+  operatorKeysOf,
   outcomePinned,
   readMatch,
   sameBinding,
@@ -107,10 +108,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
   const merged = mergeIdentity(
     await identityProposals(client, identity),
     identity.kind === 'examine' ? identity.proposal_id : undefined,
-    // The operator's own identifiers name the company they confirmed; amendments' don't.
-    identity.kind === 'operator'
-      ? keys.filter((key) => key.kind === 'mpn' && key.manufacturer_pk !== undefined)
-      : [],
+    (await operatorKeysOf(client, row.lotId, identity)).filter(namesCompany),
   )
   return {
     lot_id: row.lotId,

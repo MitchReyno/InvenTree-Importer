@@ -88,20 +88,20 @@ function coreOf(identity: MatchIdentityDto): MatchIdentityDto {
 
 async function contentOf(
   client: PoolClient,
+  lotId: string,
   identity: MatchIdentityDto,
   coreKeys: readonly MatchKeyDto[],
+  operatorKeys?: readonly MatchKeyDto[],
 ) {
   const core = coreOf(identity)
-  return identityContent(core, await identityProposals(client, core), coreKeys)
+  const mixed = core.kind === 'operator' && core.amendments?.length
+  const own = mixed ? (operatorKeys ?? (await operatorKeysOf(client, lotId, core))) : coreKeys
+  return identityContent(core, await identityProposals(client, core), coreKeys, own)
 }
 
 /** The digest of what an identity says, which its revision counts. */
-async function contentDigest(
-  client: PoolClient,
-  identity: MatchIdentityDto,
-  coreKeys: readonly MatchKeyDto[],
-) {
-  return sha256(Buffer.from(await contentOf(client, identity, coreKeys)))
+async function contentDigest(...given: Parameters<typeof contentOf>) {
+  return sha256(Buffer.from(await contentOf(...given)))
 }
 
 /**
@@ -122,7 +122,13 @@ export async function identityContentAt(
     return undefined
   }
   const request = decodeRequest(found.request_bytes)
-  return contentOf(client, request.identity, request.core_keys ?? request.keys)
+  return contentOf(
+    client,
+    lotId,
+    request.identity,
+    request.core_keys ?? request.keys,
+    request.operator_keys,
+  )
 }
 
 /** Whether a search request for this identity would advance the lot's identity revision. */
@@ -132,7 +138,7 @@ export async function movesIdentity(
   input: Pick<Parameters<typeof requestSearch>[1], 'identity' | 'keys' | 'coreKeys'>,
 ) {
   const row = await readMatch(client, lotId)
-  const digest = await contentDigest(client, input.identity, input.coreKeys ?? input.keys)
+  const digest = await contentDigest(client, lotId, input.identity, input.coreKeys ?? input.keys)
   return nextIdentityRevision(row, digest) !== row?.identityRevision
 }
 
@@ -169,7 +175,13 @@ export async function requestSearch(
   }
   const existing = await lockMatch(client, input.lotId)
   const coreKeys = input.coreKeys ?? input.keys
-  const digest = await contentDigest(client, input.identity, coreKeys)
+  const digest = await contentDigest(
+    client,
+    input.lotId,
+    input.identity,
+    coreKeys,
+    input.operatorKeys,
+  )
   const identityRevision = nextIdentityRevision(existing, digest)
   // Research's match notes stand while the identity says the same under the same binding, whoever
   // asks: a new revision or binding is searched by its core alone, the notes' keys left out.

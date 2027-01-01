@@ -5,7 +5,6 @@ import {
   identityProposals,
   mergeIdentity,
   operatorFields,
-  overridesGiven,
 } from './identity.service.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
 import { namesCompany, operatorKeys } from './keys.ts'
@@ -68,13 +67,7 @@ export async function operatorIdentity(
   }
   const current = await withoutStaleAmendments(client, identity)
   if (await madeFromOperatorKeys(client, row!.lotId, identity, keys)) {
-    if (current === identity) {
-      return { identity, changed: false }
-    }
-    // With a later reading gone, an earlier one can be the last to name the part.
-    const { amendments: _overriding, ...without } = current
-    const overrides = overridesGiven(await identityProposals(client, current), keys)
-    return { identity: overrides ? without : current, changed: true }
+    return { identity: current, changed: current !== identity }
   }
   const revision = (BigInt(identity.revision) + 1n).toString()
   const held = await operatorKeysOf(client, row!.lotId, identity)
@@ -84,25 +77,6 @@ export async function operatorIdentity(
     return { identity: revised, changed: true, operatorKeys: keys }
   }
   return { identity: { kind: 'operator', revision }, changed: true }
-}
-
-/**
- * The identifiers the operator confirmed, whoever's identity the lot has: those its empty new Part
- * keeps, or its draft's MPN with the company they chose. A bare name isn't a confirmed identifier.
- */
-async function confirmedKeysOf(client: PoolClient, snapshot: CaptureSnapshotDto, row: MatchRow) {
-  const lot = snapshot.lots.find((candidate) => candidate.id === row.lotId)
-  if (!lot) {
-    return []
-  }
-  const kept = await keptIdentifiers(client, snapshot, lot, row)
-  if (kept) {
-    return kept.filter(namesCompany)
-  }
-  // TODO(#1831): an MPN whose manufacturer is a draft isn't counted, nor any on an existing Part.
-  return operatorKeys(snapshot, lot).filter(
-    (key) => key.kind === 'mpn' && key.manufacturer_pk !== undefined,
-  )
 }
 
 /**
@@ -119,5 +93,8 @@ export async function judgedFields(
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
   const operator = await operatorKeysOf(client, row.lotId, identity)
   const merged = mergeIdentity(await identityProposals(client, identity), baseId, operator)
-  return [...merged, ...operatorFields(await confirmedKeysOf(client, snapshot, row))]
+  // A lot Examine identified has the operator's on its draft alone. A bare name isn't confirmed.
+  const lot = snapshot.lots.find((candidate) => candidate.id === row.lotId)
+  const theirs = [...operator, ...(lot ? operatorKeys(snapshot, lot) : [])]
+  return [...merged, ...operatorFields(theirs.filter(namesCompany))]
 }

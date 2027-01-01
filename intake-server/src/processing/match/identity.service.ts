@@ -158,26 +158,8 @@ export async function searchKeysOf(
 }
 
 /**
- * Whether the MPN or maker these amendments name last is another than the operator gives. They take
- * over those fields, even from a reading of the same part: an alias, a closer MPN or an earlier
- * maker. Makers that only agree can be two companies, and no question is asked here.
- */
-export function overridesGiven(proposals: IdentityProposals, keys: readonly MatchKeyDto[]) {
-  const [mpn, maker] = [mergedMpn(proposals), makerOf(proposals)]
-  return keys.some(
-    (key) =>
-      key.kind === 'mpn' &&
-      namesCompany(key) &&
-      ((mpn !== undefined && mpnKey(key.mpn) !== mpnKey(mpn)) ||
-        (maker !== undefined &&
-          key.manufacturer !== undefined &&
-          !sameCompanyName(key.manufacturer, maker))),
-  )
-}
-
-/**
  * Whether Research's amendments still describe the lot when the operator gives `keys` after `held`:
- * it says the same, so only who gives an identifier changed, and none overrides the operator's.
+ * it says the same, so only who gives an identifier changed, and Research named their part last.
  */
 export function amendmentsStand(
   proposals: IdentityProposals,
@@ -186,7 +168,12 @@ export function amendmentsStand(
 ) {
   const names = [...held, ...keys].filter((key) => !namesCompany(key))
   const [before, after] = [identityKeys(proposals, held), identityKeys(proposals, keys)]
-  return !overridesGiven(proposals, keys) && sayTheSame(before, after, names)
+  const given = keys.filter(namesCompany)
+  return (
+    allowsMpn(given, mergedMpn(proposals)) &&
+    allowsMaker(given, makerOf(proposals)) &&
+    sayTheSame(before, after, names)
+  )
 }
 
 /** The keys of an identity read from the database, with an operator lot's keys given. */
@@ -244,7 +231,8 @@ export function operatorFields(operatorKeys: readonly MatchKeyDto[]): MergedIden
 /**
  * A lot's merged identity: Examine's base (or the operator's identifiers), then each applied
  * amendment in order. An amendment's MPN or manufacturer takes that field over, keeping its own
- * source; aliases accumulate. Each field names the stage and proposal it came from.
+ * source, but never puts another value over one the operator holds: another MPN is then an alias.
+ * Aliases accumulate. Each field names the stage and proposal it came from.
  */
 export function mergeIdentity(
   proposals: IdentityProposals,
@@ -253,6 +241,17 @@ export function mergeIdentity(
 ): MergedIdentityFieldDto[] {
   return mergedFields(proposals, baseProposalId, operatorKeys).slice(0, MAX_MERGED_FIELDS)
 }
+
+/** Whether the operator holds no MPN, or this one. */
+const allowsMpn = (held: readonly MatchKeyDto[], mpn: string | undefined) =>
+  !mpn || held.every((key) => key.kind !== 'mpn' || mpnKey(key.mpn) === mpnKey(mpn))
+
+/** Whether the operator names no manufacturer, or this company. */
+const allowsMaker = (held: readonly MatchKeyDto[], maker: string | undefined) =>
+  !maker ||
+  held.every(
+    (key) => key.kind !== 'mpn' || !key.manufacturer || sameCompanyName(key.manufacturer, maker),
+  )
 
 /** Every merged field, however many. */
 function mergedFields(
@@ -264,18 +263,23 @@ function mergedFields(
     proposals.base && baseProposalId
       ? examineFields(proposals.base, baseProposalId)
       : operatorFields(operatorKeys)
+  const held = proposals.base ? [] : operatorKeys.filter(namesCompany)
   for (const amendment of proposals.amendments) {
     const value = amendment.value
     const source = { stage: 'research' as const, proposal_id: amendment.id }
     const mpn = keyText(value.mpn)
-    if (mpn) {
+    const another = !allowsMpn(held, mpn)
+    if (mpn && another && !fields.some(({ value: known }) => mpnKey(known) === mpnKey(mpn))) {
+      fields.push({ field: 'alias', value: mpn, kind: 'mpn', ...source })
+    }
+    if (mpn && !another) {
       fields = [
         { field: 'mpn', value: mpn, ...source },
         ...fields.filter((field) => field.field !== 'mpn'),
       ]
     }
     const manufacturer = keyText(value.manufacturer)
-    if (manufacturer) {
+    if (manufacturer && allowsMaker(held, manufacturer)) {
       fields = [
         ...fields.filter((field) => field.field !== 'manufacturer'),
         { field: 'manufacturer', value: manufacturer, ...source },
@@ -301,10 +305,11 @@ export function identityContent(
   identity: MatchIdentityDto,
   proposals: IdentityProposals,
   coreKeys: readonly MatchKeyDto[],
+  own: readonly MatchKeyDto[] = coreKeys,
 ) {
   const { base } = proposals
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
-  const merged = mergedFields(proposals, baseId, coreKeys).map(({ field, value, ...rest }) =>
+  const merged = mergedFields(proposals, baseId, own).map(({ field, value, ...rest }) =>
     canonicalRecord({ field, value, ...('kind' in rest && rest.kind ? { kind: rest.kind } : {}) }),
   )
   // A house number comes from an amendment's alias, which `merged` has with its own kind.
@@ -409,7 +414,7 @@ function overridesOperator(
     return true
   }
   const manufacturer = keyText(amendment.manufacturer)
-  // TODO(#1856): a maker whose name only agrees can be another company, and isn't asked about.
+  // A shorter form of the operator's name isn't worth a question, and the merge keeps theirs.
   const makers = confirmed('manufacturer')
   return Boolean(
     manufacturer && makers.length && !makers.some((maker) => companiesAgree(manufacturer, maker)),

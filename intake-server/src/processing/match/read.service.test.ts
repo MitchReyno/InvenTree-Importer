@@ -1,6 +1,7 @@
 import type {
   MatchDecisionDto,
   MatchIdentityDto,
+  MatchKeyDto,
   MatchPartCandidateDto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
@@ -303,6 +304,20 @@ describe('match read.service', () => {
       assert.isUndefined(await place('already_imported'))
       assert.isUndefined(await locationProposalOf(client, testId('1', 9)))
     })
+  })
+
+  test('an MPN the operator gave is theirs, also by a maker they drafted', async () => {
+    const { first, row } = world()
+    const keys: MatchKeyDto[] = [{ kind: 'mpn', mpn: 'NM-10K', manufacturer: 'New Maker' }]
+    const search = row('processing_match_search')
+    const request = JSON.parse(String(search['request_bytes'])) as object
+    const bytes = Buffer.from(canonicalRecord({ ...request, keys }))
+    Object.assign(search, { request_bytes: bytes, request_digest: sha256(bytes) })
+
+    assert.deepEqual((await first()).merged, [
+      { field: 'mpn', value: 'NM-10K', stage: 'operator' },
+      { field: 'manufacturer', value: 'New Maker', stage: 'operator' },
+    ])
   })
 
   test('an identity nobody has settled a search for shows its keys alone', async () => {

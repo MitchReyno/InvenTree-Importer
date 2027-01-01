@@ -307,7 +307,6 @@ describe('operator-identity.service', () => {
           let sku: string | null = null
           let maker = 'Yageo'
           let given = false
-          let repeated = ''
           /** What Research last read, and the IPN only it gave. */
           let reading: { mpn: string; maker: string; ipn: string } | undefined
           let count = 0
@@ -422,7 +421,6 @@ describe('operator-identity.service', () => {
                 return false
               }
               assert.deepEqual(await readAs(own, maker), ['merged'])
-              repeated = owned().join()
             },
             // Research reads one where the operator gave none. It asks first if the draft has a name.
             read: async () => {
@@ -437,14 +435,11 @@ describe('operator-identity.service', () => {
                 return false
               }
               ;[given, own, maker, sku] = [true, reading.mpn, reading.maker, null]
-              repeated = owned().join()
               await lot.draft('A resistor', own, maker === 'Yageo' ? {} : { by: maker })
             },
             closer: async () => {
               const from = own === null ? reading : { mpn: own, maker }
-              // TODO(#1831): once repeated, a drafted maker's MPN is replaced with no question.
-              const unprotected = maker !== 'Yageo' && repeated === owned().join()
-              const known = own === null ? await found() : !unprotected
+              const known = own !== null || (await found())
               if (!from || !known || !(await lot.gate('research')).allowed) {
                 return false
               }

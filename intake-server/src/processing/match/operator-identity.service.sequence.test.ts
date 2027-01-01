@@ -59,11 +59,6 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
   let given = false
   /** The reading merged last, while it's current. */
   let reading: (Reading & { id: string }) | undefined
-  // TODO(#1831): Research closes in on an MPN with no question when a drafted maker's, or on an
-  // existing Part.
-  // TODO(#1856): so is a maker whose name agrees with another company's.
-  let replaced = false
-  let drafted = false
 
   if (kept) {
     own = { mpn: MPNS[0], maker: 'Yageo' }
@@ -77,7 +72,6 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
     if (gave || sku) {
       own = { mpn: gave, maker: gave && (by ?? from ?? 'Yageo'), sku }
       given = true
-      drafted = gave !== undefined && by !== undefined
     } else if (given) {
       own = {}
     }
@@ -90,12 +84,15 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
   const act = async (event: Event) => {
     if (event.kind === 'read') {
       const applied = await lot.research(event)
+      if (own.mpn && event.mpn !== own.mpn) {
+        assert.strictEqual(
+          applied.outcome,
+          'asks',
+          'another MPN than the operator’s is asked about',
+        )
+      }
       if (applied.outcome === 'merges') {
         reading = { ...event, id: applied.id }
-        const unprotected = drafted || lot.onExistingPart()
-        const another = event.mpn !== own.mpn
-        const agrees = own.maker !== undefined && !sameCompanyName(event.maker, own.maker)
-        replaced = own.mpn !== undefined && ((unprotected && another) || agrees)
       }
       return
     }
@@ -123,14 +120,10 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
 
   for (const event of events) {
     const held = reading && lot.amendments().includes(reading.id) && sameAsRead()
-    const before = JSON.stringify(own)
     await act(event)
-    if (JSON.stringify(own) !== before) {
-      replaced = false
-    }
     const theirs = [...(own.mpn ? [`${own.maker} ${own.mpn}`] : []), ...(own.sku ? [own.sku] : [])]
     assert.deepEqual(await lot.own(), theirs, 'the operator’s are the last they gave')
-    if (own.mpn && !(replaced && lot.amendments().includes(reading!.id))) {
+    if (own.mpn) {
       const { mpn: named, maker } = await lot.part()
       assert.strictEqual(named, own.mpn, 'no finding overrides the operator’s MPN')
       // A reading can shorten or lengthen the same maker's name.
@@ -186,6 +179,17 @@ const ORDERS: Record<string, Event[]> = {
   'an earlier, closer reading outlives the one the operator confirmed': [
     ...[move, read(reading), read({ ...reading, mpn: 'NM-10K-T5' }), read(reading)],
     ...[draft(drafted), stale(2), edit],
+  ],
+  'Research closes in on a drafted maker’s MPN it has repeated': [
+    ...[move, draft(drafted), read(reading), read({ ...reading, mpn: 'NM-10K-T5' })],
+  ],
+  'Research repeats an MPN, and closes in once the lot is on InvenTree’s Part': [
+    ...[read({ mpn: MPNS[0]!, maker: 'Yageo' }), addStock],
+    read({ mpn: MPNS[1]!, maker: 'Yageo' }),
+  ],
+  'Research names a maker whose name only agrees with the operator’s': [
+    ...[move, draft({ mpn: 'NM-10K', from: 'National Instruments' })],
+    byMaker('National Semiconductor'),
   ],
   'the operator gives an alias Research read, then the MPN': [
     ...[move, read({ ...reading, alias: 'ALT-10K' }), draft(drafted)],

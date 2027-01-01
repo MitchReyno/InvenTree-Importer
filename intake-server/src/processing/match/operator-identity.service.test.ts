@@ -1,5 +1,11 @@
+import type { PoolClient } from 'pg'
+import { canonicalRecord } from '@invimport/contracts/json'
+import { captureLot, captureSnapshot, examineIdentity, testId } from '@invimport/contracts/testing'
+import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
+import { LOT, matchRow, PROPOSAL } from '#test/support/match-results.ts'
 import { operatorLotStore } from '#test/support/operator-lot-store.ts'
+import { judgedFields } from './operator-identity.service.ts'
 
 const MPN = 'AA-10K-T5'
 /** What Research read before that, and another number it gave for the same part. */
@@ -134,7 +140,7 @@ const CELLS = {
     'give what was read earlier': 'New Maker AA-10K | lapses | none',
     move: 'nobody | stands | kept',
     'decide again': 'New Maker AA-10K-T5 | stands | kept',
-    closer: 'New Maker AA-10K-T5 | lapses | kept',
+    closer: 'New Maker AA-10K-T5 | asks | kept',
     stale: 'New Maker AA-10K-T5 | lapses | none',
   },
   nobody: {
@@ -250,5 +256,80 @@ describe('operator-identity.service', () => {
     }
     assert.isUndefined((await lot.part()).mpn)
     assert.isEmpty(await lot.own())
+  })
+
+  test('findings go when the operator gives an earlier maker whose name only agrees', async () => {
+    const lot = operatorLotStore()
+    await lot.move()
+    for (const maker of ['National Instruments', 'National', 'National Semiconductor']) {
+      assert.strictEqual((await lot.research({ mpn: MPN, maker })).outcome, 'merges')
+    }
+    await lot.draft({ mpn: MPN, from: 'National Instruments' })
+    assert.isEmpty(lot.amendments())
+  })
+
+  test('a decision goes when Research names the lot by what was its alias', async () => {
+    const lot = operatorLotStore()
+    await lot.move()
+    const numbers = [EARLIER, MPN]
+    await lot.research({ mpn: EARLIER, maker: 'Yageo', alias: MPN })
+    for (const [alias, mpn] of [numbers, [...numbers].reverse(), numbers]) {
+      await lot.newPart()
+      await lot.research({ mpn: mpn!, maker: 'Yageo', alias })
+      assert.deepEqual(await lot.part(), { mpn, maker: 'Yageo' })
+      assert.isFalse(lot.stands())
+    }
+  })
+
+  test('on a lot Examine identified, an MPN confirmed on the draft is the operator’s', async () => {
+    const [part, draft_id, at] = [testId('9', 1), testId('7', 1), '2026-11-02T00:00:00.000Z']
+    const category = {
+      ...{ observation_id: testId('8', 1), target_context_id: testId('d', 1) },
+      ...{ model: 'category' as const, pk: '81' },
+    }
+    const snapshot = captureSnapshot({
+      revision: '2',
+      lots: [captureLot({ id: LOT, origin: 'agent', part_subject_id: part })],
+      parts: [
+        {
+          ...{ id: part, label: 'A resistor', revision: '1' },
+          choice: {
+            mode: 'create',
+            spec: {
+              ...{ name: 'A resistor', category, parameters: [], supplier: null, tags: [] },
+              manufacturer: { company: { draft_id, kind: 'manufacturer' }, mpn: MPN },
+            },
+          },
+        },
+      ],
+      catalogue_drafts: [
+        {
+          ...{ draft_id, kind: 'manufacturer', value: { name: 'New Maker' } },
+          ...{ version: '1', actor_id: testId('e', 1), created_at: at },
+        },
+      ],
+      observations: [
+        {
+          ...{ id: testId('8', 1), observed_at: at, label: 'Resistors' },
+          ...{ target_context_id: testId('d', 1), model: 'category', pk: '81' },
+          mapping: { kind: 'category' },
+        },
+      ],
+    })
+    const { pool } = fakePool([
+      {
+        match: 'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
+        reply: () => [{ value_bytes: Buffer.from(canonicalRecord(examineIdentity())) }],
+      },
+    ])
+    const row = matchRow({ kind: 'examine', proposal_id: PROPOSAL })
+    const fields = await judgedFields(pool as unknown as PoolClient, snapshot, row)
+    assert.deepEqual(
+      fields.filter(({ stage }) => stage === 'operator'),
+      [
+        { field: 'mpn', value: MPN, stage: 'operator' },
+        { field: 'manufacturer', value: 'New Maker', stage: 'operator' },
+      ],
+    )
   })
 })

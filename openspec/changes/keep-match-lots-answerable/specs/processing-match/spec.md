@@ -40,7 +40,7 @@ From when a merged amendment goes stale until the lot has been matched again wit
 
 ### Requirement: An operator's identifiers stay their own
 
-On a lot the operator added, Match SHALL keep the identifiers they confirmed apart from the keys Research adds. Once a decision puts the lot on an existing Part, those identifiers SHALL stay the lot's core keys, and a note's key SHALL NOT become the operator's. After a New Part decision moves the lot to a new Part, they SHALL stay its core keys until that Part is first given an identifier. Keys Match derived from Examine's identity SHALL NOT become the operator's when the lot loses its photos.
+On a lot the operator added, Match SHALL keep the identifiers they confirmed apart from the keys Research adds. Once a decision puts the lot on an existing Part, those SHALL stay its core keys. After a New Part decision they SHALL stay so until the new Part is first given an identifier. No finding SHALL replace an MPN or manufacturer the operator confirmed. A note's key, or one from Examine's identity when the lot loses its photos, SHALL NOT become the operator's.
 
 #### Scenario: A note while filling what's missing
 
@@ -72,6 +72,18 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 - **GIVEN** a lot the operator added, whose MPN and IPN only Research has read
 - **WHEN** the operator gives the lot's draft that MPN
 - **THEN** the MPN is the operator's, and the IPN stays as Research's finding.
+
+#### Scenario: A closer MPN for a drafted manufacturer
+
+- **GIVEN** a lot the operator added, with an MPN by a manufacturer they drafted, which Research has read as well
+- **WHEN** Research reads a more specific MPN
+- **THEN** Match asks the operator about it, and the lot's MPN stays theirs.
+
+#### Scenario: A manufacturer whose name only agrees
+
+- **GIVEN** a lot the operator added, with an MPN by National Instruments
+- **WHEN** Research reads the same MPN and names National Semiconductor
+- **THEN** the lot's manufacturer stays the one the operator gave.
 
 #### Scenario: An alias given that Research read
 

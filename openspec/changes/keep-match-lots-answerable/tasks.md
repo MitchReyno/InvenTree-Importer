@@ -90,6 +90,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.6 Drop what Research found when the operator gives an alias or an earlier reading, and compare random orders with `main`.
 
+- [x] 2.7 Enforce in the merge that no finding overrides the operator's MPN or manufacturer, which also fixes #1810, #1831 and #1856.
+
 ## 3. Follow an operator's correction by one rule
 
 - PR delivery: PR-B, with task 2.
