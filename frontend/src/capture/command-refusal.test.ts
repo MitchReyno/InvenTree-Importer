@@ -40,6 +40,16 @@ describe('captureCommandRefusal', () => {
     })
   })
 
+  it.each([
+    ['proposal_changed', /propose here changed.*nothing was saved/],
+    ['proposed_values_unavailable', /can’t be read now.*nothing was saved/],
+  ])('reads %s as a proposed value not offered, in its own words', (code, words) => {
+    expect(captureCommandRefusal(new IntakeRequestError(409, code))).toEqual({
+      kind: 'not_offered',
+      message: expect.stringMatching(words),
+    })
+  })
+
   it('reads a command this page couldn’t send as refused', () => {
     expect(captureCommandRefusal(new WritesBlocked('no_database'))).toMatchObject({
       kind: 'refused',

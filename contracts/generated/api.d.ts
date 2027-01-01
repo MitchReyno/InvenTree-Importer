@@ -8532,6 +8532,8 @@ export interface components {
                 basis: string;
                 manufacturer_name: string | null;
             };
+            /** @constant */
+            confirms_proposed?: true;
             change: {
                 /** @constant */
                 kind: "batch";

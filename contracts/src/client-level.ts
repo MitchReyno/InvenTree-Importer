@@ -26,13 +26,14 @@
  * level 25 reads a round as applied with `owned-fake-effects/5` or `inventree-effects/2` alone;
  * level 26 moves or marks a region with the lot and same-item regions it was shown with, which the server
  * checks;
- * level 27 asks Match to check the whole batch without naming its lots.
+ * level 27 asks Match to check the whole batch without naming its lots;
+ * level 28 says when an edit confirms a proposed value, which the server checks is still offered.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 27
+export const CLIENT_LEVEL = 28
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

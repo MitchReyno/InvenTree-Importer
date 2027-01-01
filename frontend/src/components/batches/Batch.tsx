@@ -40,7 +40,7 @@ import type {
 } from '@invimport/contracts'
 import { withKeptReads } from '#/capture/kept-reads'
 import type { Client } from '#/capture/client'
-import type { Replan, SettingsPorts } from '#/capture/types'
+import type { EditBasis, Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
@@ -406,7 +406,7 @@ export function Batch({
   async function edit(
     change: CaptureEditDto['change'],
     expectedRevision?: string,
-    fieldBasis?: CaptureEditDto['field_basis'],
+    basis?: EditBasis,
     replan?: Replan,
     given?: string,
   ): Promise<CaptureSnapshotDto | false> {
@@ -417,7 +417,7 @@ export function Batch({
     const request = {
       expected_revision: expectedRevision ?? batch.revision,
       change,
-      ...(fieldBasis ? { field_basis: fieldBasis } : {}),
+      ...basis,
     }
     return commit(
       'edit',
@@ -554,6 +554,11 @@ export function Batch({
         editIntent.current = null
         setError(refusal.message)
         void queryClient.invalidateQueries({ queryKey })
+      } else if (refusal.kind === 'not_offered') {
+        // Nothing was applied. Records is read again for what the agents propose now.
+        editIntent.current = null
+        setError(refusal.message)
+        void queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'records', id) })
       } else if (refusal.kind === 'company_ambiguous') {
         // Nothing was applied: the answer stays, and its form offers the companies this reads.
         editIntent.current = null

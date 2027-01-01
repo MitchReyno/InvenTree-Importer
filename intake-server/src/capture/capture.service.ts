@@ -1797,6 +1797,15 @@ export interface CaptureHooks {
     capture: CaptureSnapshotDto,
     fieldBasis: FieldBasisDto,
   ): Promise<void>
+  /**
+   * Records' check of an edit that confirms a proposed value, under the capture lock: refuses it as
+   * `proposal_changed` unless the record still offers it.
+   */
+  checkProposed?(
+    client: PoolClient,
+    capture: CaptureSnapshotDto,
+    change: CaptureEditDto['change'],
+  ): Promise<void>
   /** Left out until a purchase order can be asked for, which refuses a save that asks for one. */
   orderSettings?: OrderSettingsHook
 }
@@ -1921,6 +1930,12 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
       if (name !== null) {
         checkNamedCompany(locked.snapshot, 'manufacturer', name, editedManufacturer(input.change))
       }
+    }
+    if (input.confirms_proposed) {
+      if (!hooks?.checkProposed) {
+        fail('proposed_values_unavailable', 409)
+      }
+      await hooks.checkProposed(c, locked.snapshot, input.change)
     }
     if (input.change.kind === 'confirm_company_part' && input.change.choice) {
       const { role, choice, company_name: name } = input.change

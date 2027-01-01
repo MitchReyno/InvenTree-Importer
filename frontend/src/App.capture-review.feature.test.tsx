@@ -571,6 +571,66 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   return { server, answers, refused, keys, moving, lost }
 }
 
+test('a proposed value whose photo was removed before it was confirmed saves nothing, and goes', async () => {
+  const user = userEvent.setup()
+  const server = batchServer(
+    editedRead(fixture, (read) => ({
+      ...read,
+      lots: [{ ...read.lots[0], quantity: { mode: 'inherit' as const } }],
+    })),
+  )
+  const change = {
+    kind: 'lot' as const,
+    id: lotId,
+    quantity: { mode: 'set' as const, value: '45' },
+  }
+  const photo = { removed: false }
+  server.on('GET /api/v1/batches/{id}/records', () => {
+    const read = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: server.batch,
+      processing: processingSnapshot(server.batch),
+      lotGroups: null,
+    })
+    const value = {
+      field: 'quantity' as const,
+      label: 'Quantity',
+      value: '45',
+      step: 'examine' as const,
+      state: 'proposed' as const,
+      confirm: change,
+    }
+    return {
+      ...read,
+      records: read.records.map((record) =>
+        record.type === 'stock_item' && !photo.removed
+          ? { ...record, proposed_values: [value] }
+          : record,
+      ),
+    }
+  })
+  const sent: CaptureEditDto[] = []
+  server.on('POST /api/v1/batches/{id}/edits', (request) => {
+    sent.push(request.body as CaptureEditDto)
+    // Removed in another tab just before: an event with no new revision, which withdraws what relied
+    // on the photo. `checkProposed` then refuses it (intake-server/src/records/reader.service.ts).
+    photo.removed = true
+    server.batch = nextCapture(server.batch, { events: 1 }, (read) => read)
+    return fail(409, 'proposal_changed', 'refresh')
+  })
+
+  location.hash = `${batchId}/review/records/stock_item/${lotId}`
+  render(<App />)
+  await screen.findByRole('listitem', { name: 'Quantity: 45' })
+  await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+  expect(await screen.findByText(/propose here changed since it was shown/)).toBeVisible()
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Quantity: 45' })).toBeNull())
+  expect(sent).toEqual([
+    { expected_revision: server.batch.revision, change, confirms_proposed: true },
+  ])
+})
+
 test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {
   const user = userEvent.setup()
   const { answers } = askedQuantityServer()

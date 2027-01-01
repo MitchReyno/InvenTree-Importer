@@ -529,7 +529,7 @@ describe('CompanyDecision', () => {
           operation: expect.objectContaining({ op: 'set_mpn', mpn: 'CF-47B' }),
         }),
         undefined,
-        { lot_id: lotId, basis, manufacturer_name: 'Vishay' },
+        { field_basis: { lot_id: lotId, basis, manufacturer_name: 'Vishay' } },
         expect.any(Function),
         expect.any(String),
       ),
