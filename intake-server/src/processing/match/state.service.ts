@@ -389,6 +389,17 @@ export async function currentOutcome(client: PoolClient, row: MatchRow) {
   }
 }
 
+/**
+ * The lot's outcome, if it was decided for the identity and keys of the lot's latest search request:
+ * the only one that stands, as none is carried to another identity.
+ */
+export async function standingOutcome(client: PoolClient, row: MatchRow) {
+  const outcome = await currentOutcome(client, row)
+  return outcome && (await outcomePinned(client, row, outcome, row.searchGeneration))
+    ? outcome
+    : undefined
+}
+
 /** The lot's latest recorded outcome, in force or not; none before the first. */
 export async function latestOutcome(client: PoolClient, lotId: string) {
   const rows = await selectLatestOutcome(client, lotId)

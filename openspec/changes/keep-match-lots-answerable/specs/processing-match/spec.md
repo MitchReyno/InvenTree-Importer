@@ -70,7 +70,13 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 
 ### Requirement: An operator's correction outlives the draft that made it
 
-When an operator corrects the identifiers of a lot Examine identified, the correction SHALL stand after a decision puts the lot on an existing Part or on a new, empty one. It SHALL also stand while the lot's photos are away and after they come back. On the new Part it SHALL follow that Part's identifiers once it is first given one.
+When an operator corrects the identifiers of a lot Examine identified, the correction SHALL stand after a decision puts the lot on an existing Part or on a new, empty one. It SHALL also stand while the lot's photos are away and after they come back. On the new Part it SHALL follow that Part's identifiers once it is first given one, and lapse when they are cleared.
+
+#### Scenario: The whole draft is cleared
+
+- **GIVEN** a lot whose MPN the operator corrected on a new Part, with a match question open
+- **WHEN** they unset that Part's choice
+- **THEN** the correction lapses, the lot is searched again, and the question takes no answer.
 
 #### Scenario: A corrected lot's photos leave and come back
 
@@ -80,7 +86,7 @@ When an operator corrects the identifiers of a lot Examine identified, the corre
 
 ### Requirement: A lot that loses its photos keeps its decision and none of Examine's keys
 
-When a lot the operator added loses the photos Examine identified it from, Examine's identifiers and keys from Research's notes SHALL NOT become the operator's. On an existing Part, the lot SHALL stay as the operator decided it for that Part. If they decided something else since, or were deciding again or holding the lot, Match SHALL ask.
+When a lot the operator added loses the photos Examine identified it from, Examine's identifiers and keys from Research's notes SHALL NOT become the operator's. On an existing Part, the lot SHALL stay as the operator decided it for that Part. If they decided something else since, or were deciding again or holding the lot, or Examine has since identified it as something else, Match SHALL ask.
 
 #### Scenario: All photos moved away
 
@@ -93,6 +99,12 @@ When a lot the operator added loses the photos Examine identified it from, Exami
 
 - **GIVEN** a lot Examine identified on an existing Part, which the operator then answered was already imported
 - **WHEN** they move all its photos to another lot
+- **THEN** Match asks about the lot.
+
+#### Scenario: Examine reads something else, and then the photos leave
+
+- **GIVEN** a lot Examine identified, decided as fill what's missing on an existing Part
+- **WHEN** Examine identifies it as another part, and the operator moves its photos away before Match has searched
 - **THEN** Match asks about the lot.
 
 #### Scenario: All photos moved away while deciding again

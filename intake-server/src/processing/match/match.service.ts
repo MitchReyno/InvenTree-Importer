@@ -40,7 +40,6 @@ import { matchQuestion } from './questions.ts'
 import { openMatchQuestion, standingOf } from './settle.service.ts'
 import {
   currentBinding,
-  currentOutcome,
   decodeIdentity,
   decodeRequest,
   latestOutcome,
@@ -50,6 +49,7 @@ import {
   requestSearch,
   sameBinding,
   searchPending,
+  standingOutcome,
   type MatchRow,
   type SearchInput,
 } from './state.service.ts'
@@ -181,7 +181,8 @@ async function amendmentQuestionWaits(
 /**
  * Requests the search `identityNow` gives. A lot that lost the evidence Examine identified it from
  * stays on the existing Part the operator put it on, as their choice of that Part, unless they
- * decided something else since, or are still to: after Decide again, or while they hold the lot.
+ * decided something else since, or are still to: after Decide again, while they hold the lot, or
+ * once Examine identified it as something else.
  */
 async function requestNow(
   client: PoolClient,
@@ -195,10 +196,10 @@ async function requestNow(
   if (!row || !partPk || decodeIdentity(row).kind !== 'examine') {
     return requestSearch(client, input)
   }
-  const inForce = await currentOutcome(client, row)
+  const outcome = await standingOutcome(client, row)
   const standing =
-    inForce?.outcome.basis.kind === 'decision' && inForce.targetPartPk === partPk
-      ? inForce.outcome
+    outcome?.outcome.basis.kind === 'decision' && outcome.targetPartPk === partPk
+      ? outcome.outcome
       : undefined
   const decided = (await latestOutcome(client, row.lotId))?.outcome.basis.kind === 'decision'
   if (row.state === 'held' || (decided && !standing)) {

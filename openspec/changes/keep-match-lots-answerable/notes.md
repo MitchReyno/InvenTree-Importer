@@ -88,6 +88,10 @@ None.
 
 - **2027-01-01, task 2, round 2, own attempt to break it:** photos leaving while a search is pending, with a question reopened, held, left out or never asked; photos back before Match noticed; corrections before, between and after those; an operator's lot getting its first photos on an existing Part, where its MPN now stands as it does on a draft, and a bare name doesn't. Ten mutants, one for each rule, each fail a test. Both sequences also ran once at the deep count, 60 and 40 cases.
 
+- **2027-01-01, task 2, round 3, impact:** searched for every use of `currentOutcome` and `outcomePinned`. Settlement and `requestNow` now share `standingOutcome`. The gate and validation compare with the last settled search and tell the two causes apart, so they keep their own. The rest show or compare an outcome and keep none. Searched every test of a draft's mode too: only `followCorrections` left an unset one out.
+
+- **2027-01-01, task 2, round 3, own attempt to break it:** Examine reading something else, settled or not, before the photos leave; the draft cleared before and after it gave an identifier, and while a search is pending. A lapsed correction has nothing to search with until Examine reads the lot, so Check again refuses and the lot's question still takes an answer. The sequence now works out which decision is in force from the events, not from Match. Twelve mutants each fail a test, and it ran once at the deep count.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -132,3 +136,7 @@ None.
   - Pre-existing: an operator's correction was lost when the lot's photos left and came back. The check behind it was there because Match could hold Examine's keys as the operator's, which DA-6 ended.
   - Introduced: both new sequences settled after every event, and one asked and answered in a single step. Settling, asking, answering and holding are now separate events.
   - Introduced: two signatures took their types by position. They use named types.
+- **Task 2, round 2 (`939d564b5`), Codex, two blocking, one other, all fixed:**
+  - Introduced: a decision made before Examine read the lot as something else was kept when its photos then left. Round 1 had found the same kind of case: `requestNow` had its own idea of a decision in force. It now uses settlement's.
+  - Pre-existing: clearing the whole draft behind a correction left the correction, and a question asked for it, in force.
+  - Introduced: the photo sequence took the decision it expected from Match's own read, so it agreed with the first finding.

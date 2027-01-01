@@ -55,13 +55,15 @@ After a New Part decision, the lot's identifiers stay the ones Match holds for t
 
 - A correction stands on whatever identifiers Match holds as the operator's, whether or not the lot had photos when it was last searched. Match used to ignore those of a lot searched without photos, as they could have been Examine's. By DA-6 they no longer can.
 
+- A correction lapses when its draft is cleared in full, as it does when only the identifiers are.
+
 **Rejected:** copying the identifiers into the new draft. Capture would then hold facts the operator didn't enter for that Part.
 
 ### DA-6. Only what the operator gave is theirs
 
 A lot whose identity is still Examine's when it loses its photos has no identifiers of the operator's in Match, so none of that search's keys become theirs.
 
-The reproduction showed that taking those keys was also what kept the lot's decision. Without them the operator would be asked about an existing Part they had already put the lot on, in a question that doesn't offer that Part. The lot therefore stays on it as the operator's own choice, as a lot they add and put on a Part is, and a decision to fill what's missing stays that. If they had decided something else since, such as leaving the lot out, Match asks. It also asks if they were deciding again or held the lot, as no decision is then in force to keep.
+The reproduction showed that taking those keys was also what kept the lot's decision. Without them the operator would be asked about an existing Part they had already put the lot on, in a question that doesn't offer that Part. The lot therefore stays on it as the operator's own choice, as a lot they add and put on a Part is, and a decision to fill what's missing stays that. If they had decided something else since, such as leaving the lot out, Match asks. It also asks if they were deciding again, held the lot, or decided before Examine read it as something else, as no decision is then in force to keep. Whether one is in force is settlement's own rule, `standingOutcome`, which both use.
 
 **Rejected:** asking every time. The question couldn't offer the Part, and choosing the same Part again in Capture changes nothing, so the operator would have to move the lot away and back.
 

@@ -297,8 +297,8 @@ function stillConfirms(confirmed: readonly MatchKeyDto[], searched: readonly Mat
  * identifiers left but fewer than its search used, the correction is searched again with what
  * remains at a new revision. With none left (the last removed or weakened) it lapses: the lot
  * returns to Examine's identity at a new revision, or, with no current Examine identity, is
- * searched with nothing so Match asks. Only a lot still on a draft is followed. Caller holds the
- * capture lock, in the edit's transaction.
+ * searched with nothing so Match asks. Only a lot still on a new Part is followed, whether or not
+ * its draft is filled in. Caller holds the capture lock, in the edit's transaction.
  */
 export async function followCorrections(client: PoolClient, after: CaptureSnapshotDto) {
   const examineLots = after.lots
@@ -313,7 +313,7 @@ export async function followCorrections(client: PoolClient, after: CaptureSnapsh
     // A lot moved off its draft (to an existing Part by a decision, say) is Match's binding to
     // follow; only a draft's identifiers can be withdrawn under the correction.
     const part = after.parts.find((item) => item.id === lot.part_subject_id)
-    if (part?.choice.mode !== 'create') {
+    if (!part || part.choice.mode === 'set') {
       continue
     }
     const confirmed = await correctionKeys(client, after, lot, row)

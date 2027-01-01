@@ -35,11 +35,11 @@ import { tellStaleAmendments } from './stale-amendments.service.ts'
 import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.service.ts'
 import {
   requestKeysDigest,
-  outcomePinned,
   currentOutcome,
   decodeIdentity,
   latestOutcome,
   sameBinding,
+  standingOutcome,
   decodeRequest,
   lockMatch,
   type MatchRequest,
@@ -93,12 +93,7 @@ export async function standingOf(
   row: MatchRow,
   snapshot?: CaptureSnapshotDto,
 ): Promise<MatchStanding> {
-  // Only an outcome decided for this identity and key set stands; none is carried to another.
-  const inForce = await currentOutcome(client, row)
-  const outcome =
-    inForce && (await outcomePinned(client, row, inForce, row.searchGeneration))
-      ? inForce
-      : undefined
+  const outcome = await standingOutcome(client, row)
   const recorded = await latestOutcome(client, row.lotId)
 
   const chosen = async (generation: bigint) =>
