@@ -309,7 +309,7 @@ What will change SHALL show the order with its supplier, number and date, each l
 
 - **GIVEN** a preparation with a new order and three lines
 - **WHEN** By type shows
-- **THEN** the purchase order group has one new order and three new lines, counted in the approve button's total
+- **THEN** the purchase order group has one new order and the order lines group three new lines, all counted in the approve button's total
 
 #### Scenario: Second round
 

@@ -1112,7 +1112,7 @@ Preparation SHALL block with `order_supplier_missing` when the batch asks for an
 
 ### Requirement: The supplier part on a line
 
-A line SHALL use the supplier part this plan makes for the lot's Part, else the one chosen for the lot, else the one with the lot's number. A lot with no number SHALL use the only one its Part has with the order's supplier. Otherwise, or when a planned one shared by several lots has another number than the lot, preparation SHALL block with `order_supplier_part_unclear`, and Records SHALL offer the choice.
+A line SHALL use the supplier part chosen for the lot, else the one with the lot's number, among those the lot's Part has with the order's supplier and the one this plan makes for it. A lot with no number SHALL use the only one there. Otherwise, or when a planned one shared by several lots has another number than the lot, preparation SHALL block with `order_supplier_part_unclear`, and Records SHALL offer the choice.
 
 #### Scenario: Several supplier parts
 
@@ -1150,7 +1150,7 @@ When a lot has a number, its Part has no supplier part with the order's supplier
 
 ### Requirement: Where a lot's supplier part number comes from
 
-A lot's number SHALL be the one the operator confirmed for it, else the one read from its evidence. One that Research found SHALL NOT count, since nothing says whose it is. A number read with no supplier SHALL count as the order's supplier's, whether read as a supplier's, house or distributor number, and one known to be another supplier's SHALL NOT count. Of several from one source, the only one its Part has or will have there SHALL be used. Otherwise several SHALL count as unclear, never as none.
+A lot's number SHALL be the one the operator confirmed for it, else the one read from its evidence. One that Research found SHALL NOT count, since nothing says whose it is. A number read with no supplier SHALL count as the order's supplier's, whether read as a supplier's, house or distributor number, and one known to be another supplier's SHALL NOT count. Of several from one source, the only one its Part has or will have there SHALL be used. Otherwise several SHALL count as unclear, or as missing when the Part has none there and will have none, and never as no number.
 
 #### Scenario: Read but not confirmed
 

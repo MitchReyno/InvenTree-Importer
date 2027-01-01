@@ -119,13 +119,17 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 ## Open items
 
-None. #1378 and #1603, listed here earlier, are fixed.
+- **Introduced:** #1895, Batch settings doesn't say that a read-only app can't make an order that is already on. Left because preparation stops and says so, and it takes a change of the app's setup. #1666 introduced it.
+
+\#1378 and #1603, listed here earlier, are fixed.
 
 Limits that stay, each by decision and none a defect:
 
 - An order made outside the app can't be added to. Owner: [receive-against-existing-orders](../../receive-against-existing-orders/README.md).
 - Extra costs aren't on the order (design, risks).
-- An order line's price, more than one currency and packs haven't been tried on a real InvenTree. The [execution architecture](../../../../intake-server/src/execution/ARCHITECTURE.md) lists them as not qualified.
+- An order line's price, more than one currency and packs aren't covered by the qualification. Single requests with each were recorded on a real InvenTree. The [execution architecture](../../../../intake-server/src/execution/ARCHITECTURE.md) lists them as not qualified.
+- An archive that someone deletes in InvenTree isn't sent again until the evidence changes.
+- An issue that did nothing twice and was left as it is isn't marked as able to go again, though the next round plans it.
 
 ## Review rounds
 
@@ -476,3 +480,12 @@ My own pass read each page against the server's rules for the same setting, look
 **PR-H, review round 6 (`463874e9a`, Claude Opus 5.6).** Clean. Three wording nits are fixed in PR-Z: a seeding sentence in the development guide, introduced by PR-H, and the design's `CAPABILITY_GATES` and a test comment, both pre-existing. #1721 merged as `972512e74`. Its Test speed check named two files it doesn't touch, tracked by #1879 and #1888, both pre-existing.
 
 **PR-Z, before syncing.** Compared each modified requirement with the main spec. Three changes that archived first had already rebased these deltas, and only this change's additions differ. The settings delta didn't say what an app that can't make orders shows, so that is added from the delivered behaviour.
+
+**PR-Z, review round 1 (`caae35837`, Claude Opus 5.6).** Three blocking findings and five smaller ones, all introduced. The sync had undone nothing, and the links and metadata were right.
+
+- **The specs said a lost completion can be left open at once.** The code and the recovery table in the design offer one more send first, and then leaving it. The requirement, its scenario and a stale row of the design are corrected.
+- **The text added before syncing was wrong for an order already on.** Such an app shows the usual settings then. Corrected, and the missing notice is #1895.
+- **"Apply real stock attribution" still said that every stock line is linked.** A received lot isn't. It is now modified, as is the list of recovery actions.
+- **Smaller:** the order lines' own group, which supplier part comes first, several numbers on a Part with none, and two accepted decisions missing from the list above.
+- **Left:** the formatting hook re-aligned tables in two older archived plans. The meaning is the same, and the hook would do it again.
+- **Own pass.** Read `orderRecovery`, `chooseSupplierPart`, `stockSteps` and the panel against each new sentence. That found one more gap: the recovery list also left out settling a receive as not received. A script compared every added and modified delta with its main spec, and all are equal.

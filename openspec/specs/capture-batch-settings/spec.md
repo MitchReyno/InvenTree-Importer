@@ -150,7 +150,7 @@ When a save in the settings panel is confirmed by an exact retry, a draft waitin
 
 ### Requirement: Purchase order settings
 
-Batch settings SHALL offer **Create a purchase order** directly below the supplier, off in a new batch. On, it SHALL show the order number, purchase date and order notes, and two choices: **Receiving** (receive the lots, or only link their stock) and **Lots without a supplier part number** (link without a line, ask for a number, or use a placeholder). A new choice SHALL start as receive and link without a line. Turning it off SHALL keep every value. An app that can't make orders SHALL show the values kept with the batch, disabled, and say that it isn't set up to make them. An order that is already on SHALL still be possible to turn off there.
+Batch settings SHALL offer **Create a purchase order** directly below the supplier, off in a new batch. On, it SHALL show the order number, purchase date and order notes, and two choices: **Receiving** (receive the lots, or only link their stock) and **Lots without a supplier part number** (link without a line, ask for a number, or use a placeholder). A new choice SHALL start as receive and link without a line. Turning it off SHALL keep every value. While no order is on, an app that can't make orders SHALL keep the setting disabled, say that it isn't set up to make them, and offer a disabled preview of the order number, date and notes kept with the batch. An order that is already on SHALL show there as it does elsewhere, so that it can be turned off, and preparation SHALL block with `order_unavailable` while it is on.
 
 #### Scenario: Turn it on
 

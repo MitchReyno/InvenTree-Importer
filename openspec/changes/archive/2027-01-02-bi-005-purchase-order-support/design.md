@@ -116,12 +116,12 @@ A lot with no line is always linked this way, in either mode.
 
 Both are settled by reading the order's status, after a refusal or a lost reply:
 
-| The status is                 | Issue or complete                                                                                                                                                          |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The one asked for             | Confirmed                                                                                                                                                                  |
-| Unchanged, after a refusal    | Refused                                                                                                                                                                    |
-| Unchanged, after a lost reply | Offered again. InvenTree refuses a repeat, so a late first one does no harm. For a completion the operator can also choose **Leave it open**, which settles it as not done |
-| Any other                     | Settled as not done, naming the status                                                                                                                                     |
+| The status is                 | Issue or complete                                                                                                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The one asked for             | Confirmed                                                                                                                                                                                         |
+| Unchanged, after a refusal    | Refused                                                                                                                                                                                           |
+| Unchanged, after a lost reply | Offered again. InvenTree refuses a repeat, so a late first one does no harm. If the second did nothing either, the operator can choose **Leave the order as it is**, which settles it as not done |
+| Any other                     | Settled as not done, naming the status                                                                                                                                                            |
 
 An issue that isn't confirmed rules out the round's receives. While it is unknown they wait.
 
