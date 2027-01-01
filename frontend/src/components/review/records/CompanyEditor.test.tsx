@@ -184,8 +184,8 @@ test('a company being read counts as unsaved until it is the choice, so the Part
   )
   report.mockClear()
   await pickOption(user, 'Use another supplier', 'Mouser (#700)')
+  await waitFor(() => expect(report).toHaveBeenLastCalledWith(true))
   await act(async () => slow.resolve(observationOf(mouser, batch)))
-  expect(report).toHaveBeenCalled()
   expect(report).not.toHaveBeenCalledWith(false)
 })
 
