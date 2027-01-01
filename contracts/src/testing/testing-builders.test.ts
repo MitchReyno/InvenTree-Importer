@@ -482,10 +482,15 @@ test('every builder given a Capture read applies the Capture rules to it', () =>
 test('every builder given a Processing read applies the Processing rules to it', () => {
   const capture = twoLots()
   const valid = processingSnapshot(capture, { jobs: [processingJob()] })
-  const { can_cancel: _omitted, ...job } = valid.jobs[0]
-  const hidden = { ...valid, jobs: [job] } as ProcessingSnapshotDto
+  const hidden = {
+    ...valid,
+    jobs: [processingJob()].map((job) => ({
+      ...job,
+      blocked_code: 'retained_evidence_required' as const,
+    })),
+  }
   const restore = (read: ProcessingSnapshotDto) => ({ ...read, jobs: valid.jobs })
-  assert.throws(() => nextProcessing(hidden, { events: 0 }, restore), /has no can_cancel/)
+  assert.throws(() => nextProcessing(hidden, { events: 0 }, restore), /is queued but blocked by/)
   assert.doesNotThrow(() => nextProcessing(valid, { events: 0 }, restore))
   const other = { ...valid, batch_id: TEST_IDS.job }
   assert.throws(
@@ -1045,9 +1050,6 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
     /is queued but blocked by retained_evidence_required/,
   )
   // An unclaimed row says whether it can be cancelled, which is exactly while the batch is live.
-  const { can_cancel, ...silent } = waiting
-  void can_cancel
-  assert.throws(() => processingSnapshot(lots, { jobs: [silent] }), /has no can_cancel/)
   assert.throws(
     () => processingSnapshot(lots, { jobs: [{ ...waiting, can_cancel: false }] }),
     /is unclaimed with can_cancel false/,

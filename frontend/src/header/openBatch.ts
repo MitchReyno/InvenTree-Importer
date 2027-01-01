@@ -88,7 +88,7 @@ export function hasOwnWork(
 
 /** The other batches whose counts have work under way, listed or not. */
 export function countedElsewhere(data: HeaderWorkDto, batchId: string | undefined) {
-  return (data.batch_steps ?? [])
+  return data.batch_steps
     .filter((entry) => entry.batch_id !== batchId && hasWorkUnderWay(entry.steps, entry.match_work))
     .map((entry) => entry.batch_id)
 }

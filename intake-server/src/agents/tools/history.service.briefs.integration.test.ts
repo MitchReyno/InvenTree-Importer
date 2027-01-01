@@ -3,7 +3,6 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
-  READ_LEVEL_HEADER,
   type BriefEntryDto,
   type SessionHistoryBriefDto,
   type SessionHistoryDto,
@@ -22,9 +21,7 @@ import { wakePendingSessions } from '#/agents/session/session-execution.service.
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { recordingScheduler, scriptedRunner } from '#test/support/continuation.ts'
-import { clientLevel } from '#test/support/client-level.ts'
 import { groupBatch, requeueLot, stageJobs } from '#test/support/lot-jobs.ts'
-import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
 import { ofKind, successorOf } from '#test/support/stage-briefs.ts'
 
@@ -552,16 +549,6 @@ describe('session-history-brief', () => {
         name,
       )
     }
-
-    // A build at read level 8 is sent the brief without its lots, which its schema refuses.
-    const path = `/batches/${batchId}/processing/${first.job_id}/history?attempt_id=${shared}`
-    const current = (await fixture.http(path)).value
-    const older = await fixture.http(path, undefined, undefined, {
-      ...clientLevel,
-      [READ_LEVEL_HEADER]: '8',
-    })
-    assert.isNotEmpty(olderBuildIssues('SessionHistory', current, 8))
-    assert.deepEqual(olderBuildIssues('SessionHistory', older.value, 8), [])
 
     // Read by itself, a lot still says how it came to start again.
     const own = await history(fixture, batchId, first.job_id)

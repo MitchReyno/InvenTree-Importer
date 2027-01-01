@@ -275,7 +275,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 12.2 RED: decoding a `bench-effects-plan/3` is refused; a `/3` plus `/4` pair migrates to one survivor with claims and origin bindings intact.
 
-- [ ] 12.3 Move fixtures to `/5`, or `/4` where a test needs it; remove the versions, plans and capabilities; migration; regenerate contracts; run the common gates.
+- [x] 12.3 Move fixtures to `/5`, or `/4` where a test needs it; remove the versions, plans and capabilities; migration; regenerate contracts; run the common gates.
 
 ## 13. `documentary-crop/1`
 
@@ -301,7 +301,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 13.3 Remove the recipe, its decoder path and bounds branch; move the tests; regenerate contracts; confirm the `openapi.json` difference matches the one above and bump `CLIENT_LEVEL`.
 
-- [ ] 13.4 Update docs; run the common gates, the decoder tests and the media files the derivation names.
+- [x] 13.4 Update docs; run the common gates, the decoder tests and the media files the derivation names.
 
 ## 14. Read levels, older-server fallbacks and the Inventory model selection
 
@@ -311,15 +311,15 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Invariants: meaningful optional fields stay optional.
 
-- Spec obligations: the two deltas PR-O writes at its start (design, "Deltas a waiting PR writes at its start"); any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
+- Spec obligations: the four deltas PR-O writes (design, "Deltas a waiting PR writes at its start"); any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
 
-- [ ] 14.1 Derive; classify every optional field the PR touches by D9's rule.
+- [x] 14.1 Derive; classify every optional field the PR touches by D9's rule.
 
-- [ ] 14.2 RED: required-field contract tests; a settings migration test with an `inventory` selection saved.
+- [x] 14.2 RED: required-field contract tests; a settings migration test with an `inventory` selection saved.
 
-- [ ] 14.3 Remove; migration; write the deltas; regenerate contracts and move the write level on any projection difference.
+- [x] 14.3 Remove; migration; write the deltas; regenerate contracts and move the write level on any projection difference.
 
-- [ ] 14.4 Run the common gates, with the three `legacy`-mode feature files unchanged.
+- [x] 14.4 Run the common gates, with the `legacy`-mode tests in the three feature files unchanged.
 
 ## 15. Sync specs and archive
 

@@ -1,11 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { READ_LEVEL_HEADER, type SessionContinuationDto } from '@invimport/contracts'
+import { type SessionContinuationDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
-import { clientLevel } from '#test/support/client-level.ts'
-import { levelZeroIssues } from '#test/support/read-level-zero.ts'
 import { leadSession, storedSessionQuestion } from '#test/support/sessions.ts'
 import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
@@ -404,7 +402,7 @@ describe('session-continuation', () => {
             item?.kind === 'processing' && item.resume_unavailable === true,
             unresumable,
           )
-          const steps = read.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
+          const steps = read.batch_steps.find((entry) => entry.batch_id === batchId)?.steps
           const stage = Object.values(steps ?? {}).find((step) => step.jobs > 0 && step.ready === 0)
           assert.deepEqual(
             [stage?.failed, stage?.waiting],
@@ -445,53 +443,6 @@ describe('session-continuation', () => {
       assert.strictEqual(woke, false)
       // The send arrived during the turn, so the turn settles queued to read it.
       assert.strictEqual(settled, 'queued')
-    } finally {
-      await runner.dispose()
-      await fixture.dispose()
-    }
-  })
-
-  test('a build from before read levels gets every read without continuations, as it validates them', async () => {
-    const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    const runner = await scriptedRunner({
-      pool: fixture.runner.pool,
-      config: fixture.config,
-      toolUrl: 'http://127.0.0.1:1/unused',
-    })
-    try {
-      const { batchId, job, attempt } = await arrange(fixture, runner, {
-        outcome: 'interrupted',
-        job: 'current',
-        cancel: false,
-        paused: false,
-        archived: false,
-      })
-      const levelZero = { ...clientLevel, [READ_LEVEL_HEADER]: undefined }
-      const reads = [
-        ['AgentSessionList', `/agent-sessions?batch_id=${batchId}`],
-        ['ProcessingSnapshot', `/batches/${batchId}/processing`],
-        ['SessionHistory', `/batches/${batchId}/processing/${job}/history?attempt_id=${attempt}`],
-      ] as const
-      for (const [name, path] of reads) {
-        const current = (await fixture.http(path)).value
-        const old = await fixture.http(path, undefined, undefined, levelZero)
-        assert.strictEqual(old.status, 200, name)
-        assert.ok(JSON.stringify(current).includes('"continuation"'), `${name} names it for today`)
-        assert.ok(!JSON.stringify(old.value).includes('"continuation"'), `${name} leaves it out`)
-        assert.deepEqual(levelZeroIssues(name, old.value), [], `${name}: an old build takes it`)
-        // Without the field, the old build would refuse today's response.
-        assert.notDeepEqual(levelZeroIssues(name, current), [], `${name}: today's needs the level`)
-        // Otherwise the response is the same.
-        assert.deepEqual(
-          old.value,
-          JSON.parse(
-            JSON.stringify(current, (field, value) =>
-              field === 'continuation' ? undefined : value,
-            ),
-          ),
-          `${name}: nothing else differs`,
-        )
-      }
     } finally {
       await runner.dispose()
       await fixture.dispose()

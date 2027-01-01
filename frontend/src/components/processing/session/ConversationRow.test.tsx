@@ -2,7 +2,16 @@ import { screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import type { SessionHistoryEntryDto } from '@invimport/contracts'
 import { render } from '#/test/render'
-import { agent, attemptHeader, briefRef, H, input, question, status } from '#/test/session-history'
+import {
+  agent,
+  attemptHeader,
+  briefRef,
+  H,
+  input,
+  question,
+  status,
+  sentAttempt,
+} from '#/test/session-history'
 import { ConversationRow, type ConversationRowProps } from './ConversationRow'
 
 const context = { batchId: H.batch, jobId: H.job, step: 'research' as const }
@@ -37,7 +46,7 @@ test('other entries are plain history, with no bubble', () => {
 })
 
 test('Start fresh shows only on the attempt it is for', () => {
-  const attempt = attemptHeader({ state: 'failed', session_state: 'failed' })
+  const attempt = sentAttempt(attemptHeader({ state: 'failed', session_state: 'failed' }))
   const item = { kind: 'attempt' as const, id: attempt.id, attempt }
   const fresh = { run: vi.fn(), disabled: false }
   show(item, { startFresh: { ...fresh, attemptId: H.attempt2 } })

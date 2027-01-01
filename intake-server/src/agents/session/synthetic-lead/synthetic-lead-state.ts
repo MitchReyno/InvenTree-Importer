@@ -23,9 +23,9 @@ export interface RecordedObservation {
   revision: string
   evidenceId: string
   /** The note text its item was read from; a reading under a note edited since is not cited. */
-  readFrom?: string
-  /** Whether that text was the photo's note rather than its label; unset in older checkpoints. */
-  fromNote?: boolean
+  readFrom: string
+  /** Whether that text was the photo's note rather than its label. */
+  fromNote: boolean
 }
 
 /**
@@ -61,7 +61,7 @@ export interface LeadState {
   pending: string[]
   /**
    * The identity last stated for each lot, one key per lot, as `lot@set version@cited ids@note
-   * sources`; an earlier release's key has the set version only. Kept after the lot settles.
+   * sources`. Kept after the lot settles.
    */
   identityPublished: string[]
   /** Each photo version's items as first read, so a note edited meanwhile cannot shift them. */

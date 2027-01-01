@@ -57,6 +57,7 @@ const enrichedPage: InboxListDto = {
         active_jobs: 1,
         latest_round: null,
         thumbnail: null,
+        possible_duplicates: 0,
       },
     },
     {
@@ -71,6 +72,7 @@ const enrichedPage: InboxListDto = {
         active_jobs: 0,
         latest_round: null,
         thumbnail: null,
+        possible_duplicates: 0,
       },
     },
   ],
@@ -231,6 +233,7 @@ test('Processing Overview shows Recent activity while the jobs snapshot is still
   await act(async () => {
     activityDeferred.resolve({
       entries: [],
+      stream_cursor: { stream_id: '90000000-0000-4000-8000-000000000009', sequence: '1' },
     })
     await activityDeferred.promise
   })

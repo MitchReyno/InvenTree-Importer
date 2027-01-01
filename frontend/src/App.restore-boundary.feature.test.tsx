@@ -407,8 +407,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   }
   const bootstrapReply = bootstrapFor(fixtureHistory, { ...identity, csrf_token: 'a'.repeat(64) })
   // A configured server probes its target (`registerHeader` in `header/routes.ts`,
-  // `connectionStatus` in `header/connection.ts`); only a format-2 read keeps `root_responded`
-  // (`formatObservation` in `header/routes.ts`). The URL and version are free values.
+  // `connectionStatus` in `header/connection.ts`). The URL and version are free values.
   const connectionReply = {
     ...identity,
     target: {
@@ -624,7 +623,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
 
   // The session has recorded no action yet (`readBatchActivity` in
   // `agents/tools/activity.service.ts`).
-  const activityReply = { entries: [] }
+  const activityReply = { entries: [], stream_cursor: fixture.cursor }
   // The batch's own session list, as the Processing page asks for it: its one session, working in
   // a slot since its claim (`listAgentSessions` and `sessionRow` in
   // `agents/session/sessions.service.ts`, `selectSessionCounts` in
@@ -718,13 +717,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   const intake = fakeIntake({ history: fixtureHistory })
   vi.stubGlobal('fetch', intake.fetch)
   const routes: Record<string, (request: FakeRequest) => unknown> = {
-    'GET /api/v1/connection-status': ({ headers }) => {
-      if (headers.get('x-intake-health-format') === '2') {
-        return connectionReply
-      }
-      const { root_responded: _dropped, ...target } = connectionReply.target
-      return { ...connectionReply, target }
-    },
+    'GET /api/v1/connection-status': () => connectionReply,
     'GET /api/v1/header-work': headerWork,
     'GET /api/v1/batches/{id}/attention': () => attention,
     'GET /api/v1/batches/{id}/operator-review': () => operatorReview,

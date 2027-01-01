@@ -349,6 +349,8 @@ describe('stage-effects-plan', () => {
       batch_id: randomUUID(),
       revision: '3',
       round_number: '1',
+      approved_at: '2026-09-01T00:00:00.000Z',
+      capability: 'inventree-effects/2',
       state: 'settled_complete',
       effect_certainty: 'confirmed',
       confirmed_stock_ids: ['7101'],

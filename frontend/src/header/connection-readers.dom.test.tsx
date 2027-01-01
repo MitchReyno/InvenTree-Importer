@@ -11,7 +11,12 @@ import { useTargetNavigation } from './useTargetNavigation'
 const key = serverQueryKey(fixtureScope, 'header-connection')
 
 const connection = {
-  target: { writes: 'owned_test', stock_details: true, navigation_url: 'http://127.0.0.1:4320/' },
+  target: {
+    kind: 'owned_test',
+    writes: 'owned_test',
+    stock_details: true,
+    navigation_url: 'http://127.0.0.1:4320/',
+  },
 } as unknown as ConnectionStatusDto
 
 function Header({ read }: { read: () => Promise<ConnectionStatusDto> }) {

@@ -10,7 +10,7 @@ import type {
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import { READ_NOT_STARTED, requestProblem } from '#/components/agents/credential-failure'
-import { catalogBusy, catalogViews, readUnderway } from './model-catalog'
+import { catalogBusy, catalogViews } from './model-catalog'
 import { useRefusals } from './useRefusals'
 
 /** How often the list is read while a read runs or it is from an earlier sign-in, at first. */
@@ -47,7 +47,7 @@ function withSchedule(catalog: AgentModelCatalogDto, previous: CatalogRead | und
   const now = Date.now()
 
   const since = (provider: AgentProviderId) =>
-    readUnderway(catalog[provider]) ? (previous?.readingSince[provider] ?? now) : null
+    catalog[provider].read_underway ? (previous?.readingSince[provider] ?? now) : null
 
   const readingSince = { claude: since('claude'), codex: since('codex') }
   if (!catalogBusy(catalog)) {

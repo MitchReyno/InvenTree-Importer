@@ -25,6 +25,7 @@ const job = (subject: string | null) =>
     subject_id: subject,
     stage: subject ? 'research' : 'examine',
     state: 'running',
+    can_cancel: true,
     attempt_number: 1,
     qualification: 'fixture_only',
     questions: [],
@@ -249,8 +250,7 @@ it('says a superseded attempt’s inputs changed, without claiming a newer attem
   expect(screen.queryByText(/newer attempt/)).toBeNull()
 })
 
-// The card words the read's continuation (the server's `decideContinuation`); without one, as from
-// an older server, it falls back to the job state's own reason.
+// The card words the read's continuation (the server's `decideContinuation`).
 it.each([
   [
     'interrupted',
@@ -288,14 +288,6 @@ it.each([
     "Attempt 1 · Interrupted. The batch's agents are paused. The batch is archived. Resume the batch's agents, then press Resume archived batch, then send the session a message to continue it.",
     'Interrupted',
   ],
-  [
-    'interrupted',
-    undefined,
-    undefined,
-    'Attempt 1 · Interrupted. Start a new attempt to continue.',
-    'Interrupted',
-  ],
-  ['failed', 'failed', undefined, 'Attempt 1', 'Failed'],
 ] as const)(
   'a %s attempt whose session is %s, continuing by %o, reads %s',
   (state, sessionState, continuation, line, word) => {
@@ -306,8 +298,8 @@ it.each([
           {
             ...job('l1'),
             state,
-            ...(sessionState ? { session_state: sessionState } : {}),
-            ...(continuation ? { continuation } : {}),
+            session_state: sessionState,
+            continuation,
           } as unknown as ProcessingJobDto
         }
         {...props}

@@ -224,10 +224,6 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     if ((job.subject_id === null) !== (job.stage === 'examine')) {
       return `job ${job.id} is ${job.stage} with subject ${job.subject_id}`
     }
-    // Every row says whether it can be cancelled (`processing/read.service.ts`).
-    if (typeof job.can_cancel !== 'boolean') {
-      return `job ${job.id} has no can_cancel`
-    }
     if (
       job.blocked_code &&
       WAITING_BLOCKERS.has(job.blocked_code) !== (job.state === 'unclaimed')

@@ -24,7 +24,6 @@ type Job = ProcessingJobDto
 const STATE_REASON: Partial<Record<Job['state'], string>> = {
   waiting_for_login: 'The provider needs signing in.',
   waiting_for_capacity: 'Waiting for subscription capacity.',
-  interrupted: 'Interrupted. Start a new attempt to continue.',
   cancelled: 'Cancelled.',
   superseded: 'Its inputs changed since it ran.',
 }
@@ -99,18 +98,6 @@ export function ProcessingJobCard({
   startFresh?: { run: () => void; reason?: string }
 }) {
   const subject = [...batch.lots, ...batch.parts].find((value) => value.id === job.subject_id)
-  const cancellable =
-    job.can_cancel ??
-    [
-      'queued',
-      'running',
-      'waiting_for_user',
-      'waiting_for_login',
-      'waiting_for_capacity',
-      'interrupted',
-    ].includes(job.state)
-  // TODO(#544): on a server without continuations, an interrupted card falls back to "Start a new
-  // attempt", though a message may continue the session.
   const reason = sessionReason(job) ?? STATE_REASON[job.state]
   const advice = blockerAdvice(job)
   const attemptLine =
@@ -183,7 +170,7 @@ export function ProcessingJobCard({
         })}
       {session}
       <Actions>
-        {cancellable && (
+        {job.can_cancel && (
           <Button
             disabled={disabled && !waitReason}
             reasonDisplay="quiet"
