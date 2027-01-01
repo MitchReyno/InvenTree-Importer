@@ -183,6 +183,7 @@ export function ProposedValues({ batch, record, save, disabled }: Props) {
   }
 
   function confirm(change: RecordConfirmChangeDto) {
+    // TODO(#1872): a saved value's button goes, and with it the retry of a send whose reply was lost.
     void send(change, { confirms_proposed: true })
   }
 

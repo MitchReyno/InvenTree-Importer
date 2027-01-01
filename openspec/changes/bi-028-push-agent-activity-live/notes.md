@@ -690,3 +690,4 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Fixed: the plan still gave the steps this PR replaced. They are rewritten in place in the design, tasks and proposal.
     - Declined: a settings save committing between the check and the edit's commit. A settings save reads nothing of the batch, so the result is the same as confirming just before it, when the value was offered.
     - Fixed: the page test replaced an estimate without the new revision the server gives it. It now removes the photo, as the PostgreSQL test does.
+  - Round 2 (`90994b9e7`): one called blocking, introduced, fixed: the spec promised an unavailable refusal for every unreadable result. A value Records still offers without Processing or Match is saved, and damaged data keeps its own refusal. One minor, pre-existing, filed as #1872: a lost reply can leave nothing to retry with.

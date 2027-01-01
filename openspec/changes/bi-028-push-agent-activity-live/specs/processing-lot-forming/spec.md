@@ -18,9 +18,9 @@ An edit that confirms proposed values, one of them or several at once, SHALL say
 
 #### Scenario: What is proposed can't be read
 
-- **GIVEN** a proposed value on screen, and Processing or Match since unreadable on the server
+- **GIVEN** a proposed value on screen, and Records on the server now read without Processing or Match, so that it doesn't offer the value
 - **WHEN** the operator confirms it
-- **THEN** the edit is refused as unavailable, without saying that the proposal changed.
+- **THEN** the edit is refused as unavailable, without saying that the proposal changed. A value Records still offers without them is saved, and damaged stored data is refused as damaged.
 
 #### Scenario: Tags proposed for a Part
 

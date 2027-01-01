@@ -17,7 +17,7 @@ useSystemClock()
 
 /** The operator's two lots, read as records; `broken` fails the read of Processing. */
 function world(options: RecordsReadOptions = {}) {
-  const state = { broken: null as (() => unknown) | null, executor: true }
+  const state = { broken: null as (() => unknown) | null, executor: true, matchRead: true }
   const fake = fakeManualBatch({
     routes: [
       { match: "has_table_privilege('executor_run'", reply: () => [{ executor: state.executor }] },
@@ -41,6 +41,16 @@ function world(options: RecordsReadOptions = {}) {
         },
       },
       { match: /^RELEASE SAVEPOINT /, reply: () => [] },
+      {
+        // `selectBatchMatchIn`
+        match: /from "processing_match" where "processing_match"\."batch_id" = \$1 order by/,
+        reply: () => {
+          if (!state.matchRead) {
+            throw new ProcessingError('processing_capacity', 409)
+          }
+          return []
+        },
+      },
       // `selectAnswerDeliveries`: no session has been told anything
       { match: "AND i.idempotency_key LIKE 'answer:%'", reply: () => [] },
       // `selectPausedAmong` and `selectSettings`: nothing is paused or saved
@@ -152,13 +162,14 @@ describe('reader.service', () => {
     await expect(confirm(recordsReader(pool, config, undefined, false))).rejects.toMatchObject(
       refused,
     )
+    const unavailable = { code: 'proposed_values_unavailable', statusCode: 409 }
+    state.matchRead = false
+    await expect(confirm(reader())).rejects.toMatchObject(unavailable)
+    state.matchRead = true
     state.broken = () => {
       throw new ProcessingError('processing_capacity', 409)
     }
-    await expect(confirm(reader())).rejects.toMatchObject({
-      code: 'proposed_values_unavailable',
-      statusCode: 409,
-    })
+    await expect(confirm(reader())).rejects.toMatchObject(unavailable)
   })
 
   test('whether it has a deployment is asked in the read’s own snapshot', async () => {
