@@ -390,6 +390,14 @@ async function choosePart() {
   const page = mountFollowed(`review/lots/${a}`, {
     ...splitBatch,
     lots: splitBatch.lots.map((lot) => (lot.retired ? { ...lot, part_subject_id: partId } : lot)),
+    observations: [
+      ...splitBatch.observations,
+      {
+        ...splitBatch.observations.find(({ id }) => id === otherPart)!,
+        id: 'd0000000-0000-4000-8000-000000000033',
+        pk: '33',
+      },
+    ],
   })
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: 'Compare matches' }))
@@ -397,6 +405,7 @@ async function choosePart() {
 
   return {
     page,
+    user,
     use: () => user.click(screen.getByRole('button', { name: /^Use #31 for/ })),
     chosen() {
       const { choice } = page.saved().parts[0]
@@ -427,15 +436,18 @@ test('a Part chosen for lots that have changed since says so, and is saved on th
   await waitFor(() => expect(chosen()).toBe('31'))
 })
 
-test('a chosen Part that is read again meanwhile stays chosen as it was shown', async () => {
-  const { page, use, chosen } = await choosePart()
+test('a Part comparison stays as it was shown until the choice is saved or discarded', async () => {
+  const { page, user, use, chosen } = await choosePart()
   page.readsPartAgain(otherPart, '100 Ω resistor, 5%')
   page.splits(b)
   await use()
   const dialog = within(screen.getByRole('dialog'))
   expect(await dialog.findByText(/The lots sharing it changed since you began/)).toBeVisible()
   expect(dialog.getByRole('radio', { name: /#31/ })).toBeChecked()
+  await user.click(dialog.getByRole('radio', { name: /#33/ }))
+  expect(dialog.getByText(/The lots sharing it changed since you began/)).toBeVisible()
   expect(dialog.queryByText(/5%/)).not.toBeInTheDocument()
+  await user.click(dialog.getByRole('radio', { name: /#31/ }))
   await use()
   await waitFor(() => expect(chosen()).toBe('31'))
   expect(page.saved().parts[0].choice).toMatchObject({ value: { observation_id: otherPart } })

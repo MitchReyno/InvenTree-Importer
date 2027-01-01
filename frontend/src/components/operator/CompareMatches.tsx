@@ -26,19 +26,13 @@ interface Props {
   onEditPart?: () => void
 }
 
-/**
- * Latest observation per existing Part PK; older reads stay retained but are not repeated. The one
- * chosen stays as it was chosen when its Part is read again, as that is what a save names.
- */
-function partCandidates(batch: CaptureSnapshotDto, chosen: Observation | null): Observation[] {
+/** Latest observation per existing Part PK; older reads stay retained but are not repeated. */
+function partCandidates(batch: CaptureSnapshotDto): Observation[] {
   const byPk = new Map<string, Observation>()
   for (const observation of batch.observations) {
     if (observation.model === 'part') {
       byPk.set(observation.pk, observation)
     }
-  }
-  if (chosen) {
-    byPk.set(chosen.pk, chosen)
   }
   return [...byPk.values()]
 }
@@ -74,9 +68,18 @@ export function CompareMatches({
   useReportDirty(pending !== null, onDirtyChange)
   const replan = useReplan(pending !== null)
   const [refused, setRefused] = useState(false)
-  const candidates = partCandidates(batch, pending)
+  // From the first choice until it is saved or discarded, the candidates stay as they were shown.
+  const [offered, setOffered] = useState<Observation[] | null>(null)
+  const candidates = offered ?? partCandidates(batch)
   const current = part.choice.mode === 'set' ? part.choice.value.pk : null
   const partNotes = batch.notes.filter((note) => note.subject_id === part.id)
+
+  function discard() {
+    setPending(null)
+    setOffered(null)
+    setRefused(false)
+    onDirtyChange?.(false)
+  }
 
   async function confirm(observation: Observation) {
     // A saved revision remounts the dialog; a resolved refusal keeps the local choice.
@@ -213,9 +216,13 @@ export function CompareMatches({
             value={pending?.id ?? KEEP}
             onChange={(id) => {
               const candidate = candidates.find((value) => value.id === id) ?? null
-              setPending(candidate)
-              setRefused(false)
-              onDirtyChange?.(candidate !== null)
+              if (candidate) {
+                setPending(candidate)
+                setOffered(candidates)
+                onDirtyChange?.(true)
+              } else {
+                discard()
+              }
             }}
           />
         </ChoiceSet>
@@ -240,14 +247,7 @@ export function CompareMatches({
               Use #{pending.pk} for {affectedLotIds.length} lot
               {affectedLotIds.length === 1 ? '' : 's'}
             </Button>{' '}
-            <Button
-              disabled={saving}
-              onClick={() => {
-                setPending(null)
-                setRefused(false)
-                onDirtyChange?.(false)
-              }}
-            >
+            <Button disabled={saving} onClick={discard}>
               Discard Part choice
             </Button>
           </span>
