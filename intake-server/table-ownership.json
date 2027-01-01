@@ -606,6 +606,12 @@
           "function": "pendingCounts",
           "fingerprint": "3fa0a1786eddc674",
           "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempts.repository.ts",
+          "function": "selectNoticedFinishedLots",
+          "fingerprint": "208b882452495fd0",
+          "count": 1
         }
       ]
     },
@@ -1254,6 +1260,12 @@
       "constants": [],
       "consumers": [
         {
+          "file": "src/processing/attempts/attempts.repository.ts",
+          "function": "selectNoticedFinishedLots",
+          "fingerprint": "208b882452495fd0",
+          "count": 1
+        },
+        {
           "file": "src/processing/identity-notices.repository.ts",
           "function": "selectOutputsToDecide",
           "fingerprint": "808703672f43a638",
@@ -1273,14 +1285,14 @@
         },
         {
           "file": "src/processing/proposals.repository.ts",
-          "function": "selectLotProposals",
-          "fingerprint": "2b68e7b4cbf4ee46",
+          "function": "selectInForceLotProposal",
+          "fingerprint": "0c4a659872ff90bf",
           "count": 1
         },
         {
           "file": "src/processing/proposals.repository.ts",
-          "function": "selectInForceLotProposal",
-          "fingerprint": "2f995a40066cd61a",
+          "function": "selectLotProposals",
+          "fingerprint": "2b68e7b4cbf4ee46",
           "count": 1
         },
         {
@@ -1750,6 +1762,29 @@
           "file": "src/processing/inputs.repository.ts",
           "function": "movedOutcomeSql",
           "fingerprint": "b8fbeaac3a1dd26c",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposals.repository.ts",
+        "name": "newestStageOutputSql",
+        "fingerprint": "190d5032e7d6daac"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempts.repository.ts",
+          "function": "selectNoticedFinishedLots",
+          "fingerprint": "208b882452495fd0",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectInForceLotProposal",
+          "fingerprint": "0c4a659872ff90bf",
           "count": 1
         }
       ]
@@ -2871,6 +2906,23 @@
       },
       "constants": ["commands", "outbox"],
       "reason": "Reads the account's queued current attempts whose commands wait unacknowledged in the outbox, oldest first, so dispatch sends only commands that can run."
+    },
+    {
+      "file": "src/processing/attempts/attempts.repository.ts",
+      "fingerprint": "208b882452495fd0",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_batch_pause": "agents",
+        "agent_session_cursor": "agents",
+        "agent_session_inbox": "agents",
+        "agent_session_inbox_withdrawal": "agents",
+        "capture_batch": "capture",
+        "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing"
+      },
+      "reason": "Finds the lots a failed group had finished whose output is no longer in force and that hold an unread notice which would wake a session, in batches neither paused nor archived, in one statement, so a lot's work, its batch and its inbox are read from one snapshot."
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",

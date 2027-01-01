@@ -16,12 +16,12 @@ describe('raw-output-storage.raw-output-connection-open', () => {
       pg.Client.prototype.end = end
     })
     const until = performance.now() + 5
-    pg.Client.prototype.connect = function () {
+    pg.Client.prototype.connect = function (this: pg.Client) {
       // The dial completes only once its deadline has passed, with the timer not yet run.
       while (performance.now() < until + 20) {
         /* busy: an event-loop stall */
       }
-      return Promise.resolve()
+      return Promise.resolve(this)
     } as typeof connect
     pg.Client.prototype.end = function () {
       ended += 1
