@@ -13,6 +13,7 @@ import { serverQueryKey } from '#/queries/scope'
 import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { readAfterHint } from '#/queries/useReadAfterHint'
+import { useCachedData } from '#/queries/useCachedData'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { ReadAbandoned } from '#/queries/replaced-reads'
@@ -68,6 +69,7 @@ import {
   type AnswerFocusTarget,
   type AnswerOutcomeStore,
 } from '#/processing/answer-outcomes'
+import { batchArchived } from '#/processing/batch-archived'
 import { answeredItems, closedLinks, isAnswered } from '#/processing/answered-items'
 import { questionStanding } from '#/processing/question-standing'
 import { AnsweredQuestions } from './questions/AnsweredQuestions'
@@ -362,11 +364,16 @@ export function ProcessingWorkspace({
   const revisionlessReady = !displayOnly && fresh.settledAfterHint
   const revisionlessReason = revisionlessReady ? undefined : (fresh.reason ?? 'Updating…')
   // A message carries no revision either, on the session page and in the drawer alike.
-  // Once current, this read says alone if the batch is archived; Capture's can lag behind it.
-  const archived =
-    revisionlessReady && snapshot
-      ? snapshot.archived
-      : batch.archived || snapshot?.archived === true
+  // `batch` can be older than either: a draft pins it, and Capture's read can lag behind this one.
+  // A read that has since failed still says what it saw.
+  const capture = useCachedData<CaptureSnapshotDto>(serverQueryKey(scope, 'capture', batch.id), {
+    lastKnown: true,
+  })
+  const archived = batchArchived(
+    batch,
+    capture,
+    snapshot && { revision: snapshot.capture_revision, archived: snapshot.archived === true },
+  )
   const messageUnavailable = archived ? 'Resume the batch to send messages.' : revisionlessReason
   const pause =
     agents?.pause && snapshot
@@ -395,9 +402,9 @@ export function ProcessingWorkspace({
   }).query
   const offline = fresh.phase === 'failed'
   // Edits and instructions are closed in an archived batch, and while only restored data shows.
-  const fenced = batch.archived || displayOnly
+  const fenced = archived || displayOnly
   let imagesClosedReason: string | undefined
-  if (batch.archived) {
+  if (archived) {
     imagesClosedReason = 'Resume the batch to confirm images.'
   } else if (displayOnly) {
     imagesClosedReason = 'Updating…'
@@ -458,7 +465,7 @@ export function ProcessingWorkspace({
   }
 
   function commandReadAvailable() {
-    return !batch.archived && !busy && !displayOnly && fresh.commandsReadyNow()
+    return !archived && !busy && !displayOnly && fresh.commandsReadyNow()
   }
 
   /**
@@ -638,7 +645,7 @@ export function ProcessingWorkspace({
   const messagesReadyNow = () => !displayOnly && fresh.settledAfterHintNow()
 
   // An archived batch takes no messages.
-  const leadRecipient = batch.archived ? undefined : recipientOf(examineLead)
+  const leadRecipient = archived ? undefined : recipientOf(examineLead)
   const sharper: SharperAsk | undefined = client.chat && {
     ...(leadRecipient ? { recipient: leadRecipient } : {}),
     ...(revisionlessReason ? { reason: revisionlessReason } : {}),
@@ -745,10 +752,10 @@ export function ProcessingWorkspace({
     .flatMap((job) => job.questions)
     .find((question) => question.id === questionId)
   const unconfigured = snapshot?.runner_status === 'unconfigured'
-  const disabled = batch.archived || busy || offline || waitingForRead
+  const disabled = archived || busy || offline || waitingForRead
   // Waiting only for this mount's read is said quietly: the commands stay focusable and say why.
   const waitReason =
-    waitingForRead && !displayOnly && !batch.archived && !busy && !offline ? 'Updating…' : undefined
+    waitingForRead && !displayOnly && !archived && !busy && !offline ? 'Updating…' : undefined
   const runnerDisabled = disabled || unconfigured
   const freshBlocked = busy || offline || waitingForRead || unconfigured
   const subjects = new Map(
@@ -1158,7 +1165,7 @@ export function ProcessingWorkspace({
           disabled={
             runnerDisabled || drafts.isDirty('instructions') || drafts.isDirty('correction')
           }
-          readOnly={batch.archived || saving === 'instructions'}
+          readOnly={archived || saving === 'instructions'}
           saving={saving === 'answer'}
           isDirty={(questionId) =>
             !confirmedAnswer(questionId) && drafts.isDirty(`answer:${questionId}`)
@@ -1284,7 +1291,7 @@ export function ProcessingWorkspace({
     <details>
       <Summary>Queue work for selected saved subjects</Summary>
       <Selection
-        disabled={batch.archived}
+        disabled={archived}
         aria-label="Select saved subjects for a new processing attempt"
       >
         {/* Only a lot has work to start; the server never starts any for a Part. */}
@@ -1404,7 +1411,7 @@ export function ProcessingWorkspace({
 
   return (
     <Workspace ref={workspace}>
-      {batch.archived && (
+      {archived && (
         <div role="status">
           <Banner tone="plain">
             Processing is read-only while this batch is archived. Resume it in the batch header to
@@ -1472,7 +1479,7 @@ export function ProcessingWorkspace({
                           ? 'Save or discard the other answer first; saving it reloads Processing.'
                           : undefined
                       }
-                      readOnly={batch.archived || saving === 'instructions'}
+                      readOnly={archived || saving === 'instructions'}
                       captureHref={batchHref(batch.id, { tab: 'capture' })}
                       answer={answer}
                       onDirtyChange={drafts.forSource('answer')}
@@ -1514,7 +1521,6 @@ export function ProcessingWorkspace({
                       archived,
                       settled: fresh.settledAfterHint,
                       settledNow: fresh.settledAfterHintNow,
-                      captureRevision: snapshot?.capture_revision,
                     }}
                     displayOnly={displayOnly}
                     dirty={drafts.isDirty('match')}
@@ -1545,9 +1551,7 @@ export function ProcessingWorkspace({
                         locked={saving === 'answer'}
                         unavailable={instructions?.unavailable}
                         readOnlyReason={
-                          batch.archived
-                            ? 'Resume the batch to change its instructions.'
-                            : undefined
+                          archived ? 'Resume the batch to change its instructions.' : undefined
                         }
                         saveBlockedReason={
                           answerDirty
@@ -1612,7 +1616,7 @@ export function ProcessingWorkspace({
                             processing={client}
                             sessions={{
                               takes: (to) =>
-                                !batch.archived &&
+                                !archived &&
                                 sameRecipient(
                                   to,
                                   recipientOf(snapshot?.jobs.find((job) => job.id === to.jobId)),
@@ -1722,7 +1726,7 @@ export function ProcessingWorkspace({
                           drafts.isDirty('instructions') ||
                           drafts.isDirty('correction')
                         }
-                        readOnly={batch.archived || saving === 'instructions'}
+                        readOnly={archived || saving === 'instructions'}
                         saving={saving === 'answer'}
                         isDirty={(id) => !confirmedAnswer(id) && drafts.isDirty(`answer:${id}`)}
                         otherAnswerDirty={(id) => otherAnswerDirty(`answer:${id}`)}

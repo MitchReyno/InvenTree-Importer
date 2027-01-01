@@ -20,7 +20,6 @@ import {
 import { identitySource, matchSummary } from '#/processing/match-view'
 import type { ProcessingClient } from '#/processing/types'
 import { serverQueryKey } from '#/queries/scope'
-import { useCachedData } from '#/queries/useCachedData'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import { MatchBatchAnswer } from './MatchBatchAnswer'
@@ -37,14 +36,13 @@ type Props = {
   questionId?: string
   retiredLotIds: ReadonlySet<string>
   /**
-   * The batch's Processing read, which says if it is archived (Capture's can lag behind): whether
-   * it was made since the last live hint, as shown and at a press, and the batch revision it names.
+   * Whether the batch is archived, and whether its Processing read was made since the last live
+   * hint, as shown and at a press.
    */
   processing: {
     archived: boolean
     settled: boolean
     settledNow: () => boolean
-    captureRevision?: string
   }
   /** Shown from restored snapshots: nothing can be sent. */
   displayOnly: boolean
@@ -85,12 +83,6 @@ export function ProcessingMatch({
     refetchInterval: pollInterval,
   })
   const match = fresh.data
-  // Archiving moves the batch's revision, so the newer of the two reads says whether it is archived.
-  const capture = useCachedData<CaptureSnapshotDto>(serverQueryKey(scope, 'capture', batch.id))
-  const archived =
-    capture && BigInt(capture.revision) > BigInt(processing.captureRevision ?? 0)
-      ? capture.archived
-      : processing.archived
   const [pinned, setPinned] = useState<MatchQuestionDto | null>(null)
   const [answeredHere, setAnsweredHere] = useState<ReadonlySet<string>>(() => new Set())
   const [busy, setBusy] = useState<Busy>(null)
@@ -122,6 +114,7 @@ export function ProcessingMatch({
     )
   }
 
+  const { archived } = processing
   const fenced = archived || displayOnly
   const failed = fresh.phase === 'failed'
   const answerReady = !fenced && !busy && fresh.commandsReady

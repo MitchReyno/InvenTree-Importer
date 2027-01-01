@@ -418,7 +418,9 @@ test.each([
   const api = clients(failedJob())
   // An archived batch takes no message, so none of its jobs is eligible.
   const read = snapshotWith({ ...failedJob(), chat_eligible: !processing })
-  api.processing.read.mockResolvedValue({ ...read, archived: processing })
+  // Archiving and resuming are Capture edits, so the read that saw it names a newer revision.
+  const capture_revision = String(BigInt(batch.revision) + 1n)
+  api.processing.read.mockResolvedValue({ ...read, capture_revision, archived: processing })
   mount(api, 'research', H.job, undefined, { ...batch, archived: capture })
   const drawer = await screen.findByRole('dialog')
   const box = await within(drawer).findByRole('textbox', { name: /^Message/ })
@@ -427,6 +429,7 @@ test.each([
   await waitFor(() => expect(send.hasAttribute('disabled')).toBe(processing))
   const reason = within(drawer).queryByText('Resume the batch to send messages.')
   expect(reason !== null).toBe(processing)
+  expect(screen.queryByText(/read-only while this batch is archived/) !== null).toBe(processing)
 })
 
 test('the drawer closes Send while the Processing read has failed', async () => {

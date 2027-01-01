@@ -13,10 +13,9 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
-import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import { matchLot, matchOutcome, matchPart, matchQuestion } from '#/test/match'
-import { fixtureScope, render } from '#/test/render'
+import { render } from '#/test/render'
 import { at, H } from '#/test/session-history'
 import { ProcessingMatch } from './ProcessingMatch'
 
@@ -195,25 +194,6 @@ test('a check waits for Processing’s read after a live hint, as shown and at t
 
   await show({ processing: { settled: false } })
   expect(button(all)).toHaveAccessibleDescription('Updating…')
-})
-
-test.each([
-  ['Capture’s newer read archived it', '8', true, true],
-  ['Capture’s newer read resumed it', '8', false, false],
-  ['Capture’s older read hasn’t seen it resumed', '6', true, false],
-])('the newer read says if the batch is archived: %s', async (_why, revision, said, archived) => {
-  cache.setQueryData(serverQueryKey(fixtureScope, 'capture', H.batch), {
-    ...batch,
-    revision,
-    archived: said,
-  })
-  await show({ processing: { archived: revision === '8' && !said, captureRevision: '7' } })
-  const reason = 'Resume the batch to change its matches.'
-  if (archived) {
-    expect(button(all)).toHaveAccessibleDescription(reason)
-  } else {
-    expect(button(all)).not.toHaveAccessibleDescription(reason)
-  }
 })
 
 test('a lot’s own Search sends only that lot', async () => {
