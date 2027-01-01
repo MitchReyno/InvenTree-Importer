@@ -2,15 +2,15 @@
 
 ## PR delivery map
 
-| PR   | Scope                           | Tasks    | Branch                                    | Gate                                   |
-| ---- | ------------------------------- | -------- | ----------------------------------------- | -------------------------------------- |
-| PR-A | The flags, jobs, tests and docs | Task 1   | `ci/run-deep-tests-in-ci`                 | After #1737; clean review and green CI |
-| PR-B | Frontend limits in a deep run   | Task 1.6 | `ci/run-deep-tests-in-ci-frontend-limits` | After PR-A                             |
-| PR-Z | Archive                         | Task 2   | `docs/run-deep-tests-in-ci-archive`       | After PR-A and a passing manual run    |
+| PR   | Scope                           | Tasks         | Branch                                    | Gate                                   |
+| ---- | ------------------------------- | ------------- | ----------------------------------------- | -------------------------------------- |
+| PR-A | The flags, jobs, tests and docs | Tasks 1.1–1.5 | `ci/run-deep-tests-in-ci`                 | After #1737; clean review and green CI |
+| PR-B | Frontend limits in a deep run   | Task 1.6      | `ci/run-deep-tests-in-ci-frontend-limits` | After PR-A                             |
+| PR-Z | Archive                         | Task 2        | `docs/run-deep-tests-in-ci-archive`       | After PR-A and a passing manual run    |
 
 ## 1. Run the deep tests from ci.yml
 
-- PR delivery: PR-A.
+- PR delivery: PR-A, and PR-B for 1.6.
 
 - Outcome: one workflow, in which no test runs twice for a commit.
 
