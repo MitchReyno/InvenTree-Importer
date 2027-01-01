@@ -1,7 +1,11 @@
+import type { CompanyPartChoiceDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { DRAFTS, cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { EXISTING_PART, id } from '#test/support/effects-run-plan.ts'
-import { supplierPartAddition } from '#test/support/existing-part-changes.ts'
+import {
+  manufacturerPartAddition,
+  supplierPartAddition,
+} from '#test/support/existing-part-changes.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { orderLot, orderOf, orderPlan, PLANNED_SUPPLIER_PART } from '#test/support/order-plan.ts'
 import {
@@ -9,6 +13,7 @@ import {
   IMAGE,
   LOT_A,
   LOT_B,
+  NEW_MAKER,
   OTHER_IMAGE,
   OTHER_SHEET,
   PART_SUBJECT,
@@ -29,19 +34,18 @@ const SUPPLIER = {
 }
 const field = (lot: string, name: string) => `${lot}:${EXISTING_PART}:${name}`
 
-type Company = Choices['companies'][number]
-const chose = (lotId: string, role: Company['role'], choice: Company['choice']): Company => ({
-  lotId,
-  partPk: EXISTING_PART,
-  role,
+type Role = 'manufacturer' | 'supplier'
+type Company = [string, CompanyPartChoiceDto | null]
+const chose = (lot: string, role: Role, choice: CompanyPartChoiceDto | null): Company => [
+  field(lot, role),
   choice,
-})
+]
 
 /** Lot A chose all `everyPartStep` has. Lot B chose something else for each. */
 function choices(fields: Partial<Choices> = {}): Choices {
   const named = ['201', '202', 'manufacturer', 'supplier']
   return {
-    targets: new Map([LOT_A, LOT_B].map((lot) => [lot, EXISTING_PART])),
+    parts: new Map([LOT_A, LOT_B].map((lot) => [lot, EXISTING_PART])),
     times: new Map([LOT_A, LOT_B].flatMap((lot) => named.map((name) => [field(lot, name), AT]))),
     values: new Map([
       [field(LOT_A, '201'), '4.7 kΩ'],
@@ -49,12 +53,12 @@ function choices(fields: Partial<Choices> = {}): Choices {
       [field(LOT_B, '201'), '4.7kΩ'],
       [field(LOT_B, '202'), '3.3 V'],
     ]),
-    companies: [
+    companies: new Map([
       chose(LOT_A, 'manufacturer', { company: ACME, number: 'MPN-1' }),
       chose(LOT_A, 'supplier', { company: SUPPLIER, number: 'SKU-1' }),
       chose(LOT_B, 'manufacturer', { company: ACME, number: 'MPN-2' }),
       chose(LOT_B, 'supplier', { company: { ...SUPPLIER, pk: '73' }, number: 'SKU-1' }),
-    ],
+    ]),
     images: new Map([
       [LOT_A, IMAGE.versionId],
       [LOT_B, OTHER_IMAGE.versionId],
@@ -86,14 +90,15 @@ const partSteps = everyPartStep()
 const newRecords: Planned = {
   plan: newRecordsPlan({ version: 5, details: { notes: 'Reel' }, stockTags: ['reel'] }).plan,
   states: [],
+  made: new Map(),
 }
-const catalogue: Planned = { plan: cataloguePlan().plan, states: [] }
+const catalogue: Planned = { plan: cataloguePlan().plan, states: [], made: new Map() }
 const [NEW_PART_LOT, OTHER_LOT] = [id(101), id(102)]
 const order = orderOf({ lots: [orderLot(1, { supplierPart: PLANNED_SUPPLIER_PART }), orderLot(2)] })
 order.create = { ...order.create!, note: 'Bought for the bench' }
 order.autoComplete = true
 order.finishes = true
-const ordered: Planned = { plan: orderPlan(order).plan, states: [] }
+const ordered: Planned = { plan: orderPlan(order).plan, states: [], made: new Map() }
 
 /** Who wants each kind of step, from a plan whose lots want different things. */
 const WANTED: Record<StepKind, [Planned, string[]]> = {
@@ -141,13 +146,13 @@ describe('wanted-by.service', () => {
   test('a value, company part or file is no longer wanted once cleared or replaced', () => {
     const cleared = choices({
       values: new Map([[field(LOT_A, '201'), null]]),
-      companies: [],
+      companies: new Map([chose(LOT_A, 'manufacturer', null)]),
       images: new Map([[LOT_A, null]]),
       files: new Map([[PART_SUBJECT, null]]),
     })
     const replaced = choices({
       values: new Map([[field(LOT_A, '201'), '4.7 kΩ ']]),
-      companies: [chose(LOT_A, 'manufacturer', { company: ACME, number: 'MPN-3' })],
+      companies: new Map([chose(LOT_A, 'manufacturer', { company: ACME, number: 'MPN-3' })]),
       images: new Map([[LOT_A, OTHER_IMAGE.versionId]]),
       files: new Map([[PART_SUBJECT, OTHER_SHEET.versionId]]),
     })
@@ -168,7 +173,13 @@ describe('wanted-by.service', () => {
 
   test('nobody is known to want it while no choice is recorded', () => {
     const none = new Map()
-    const unread = choices({ times: none, values: none, companies: [], images: none, files: none })
+    const unread = choices({
+      times: none,
+      values: none,
+      companies: none,
+      images: none,
+      files: none,
+    })
     for (const kind of [
       'parameter_change',
       'add_supplier_part',
@@ -179,13 +190,73 @@ describe('wanted-by.service', () => {
     }
   })
 
-  test('a lot moved to another Part wants nothing of this one, and one with no Part still does', () => {
-    const moved = choices({ targets: new Map([[LOT_A, '145']]), companies: [] })
-    const without = choices({ targets: new Map(), companies: [] })
-    for (const kind of ['parameter_change', 'add_manufacturer_part'] as const) {
-      assert.notInclude(wanting(partSteps, kind, moved)!, LOT_A)
-      assert.include(wanting(partSteps, kind, without)!, LOT_A)
+  // Every state of a lot's Part against every state of its last choice for this one.
+  const PARTS = { this: EXISTING_PART, another: '145', 'a new': null, no: undefined }
+  const LAST = { chosen: 'wants', cleared: 'declines', replaced: 'declines' } as const
+  for (const [use, part] of Object.entries(PARTS)) {
+    for (const [last, says] of Object.entries(LAST)) {
+      test(`on ${use} Part, a lot whose last choice was ${last} is read by both`, () => {
+        const value = { chosen: '4.7 kΩ', cleared: null, replaced: '1 kΩ' }[last]!
+        const maker = (number: string) => ({ company: ACME, number })
+        const choice = { chosen: maker('MPN-1'), cleared: null, replaced: maker('MPN-3') }[last]!
+        const given = (lot: string) =>
+          choices({
+            parts: new Map(part === undefined ? [] : [[lot, part]]),
+            values: new Map([[field(lot, '201'), value]]),
+            companies: new Map([chose(lot, 'manufacturer', choice)]),
+          })
+        const isWanted = says === 'wants' && (use === 'this' || use === 'no')
+        for (const kind of ['parameter_change', 'add_manufacturer_part'] as const) {
+          assert.deepEqual(wanting(partSteps, kind, given(LOT_A)), isWanted ? [LOT_A] : [], kind)
+        }
+        // A lot split from one that wanted it says the same for itself.
+        const half = id(111)
+        const split = given(half)
+        const before = choices()
+        const both = choices({
+          parts: new Map([[LOT_A, EXISTING_PART], ...split.parts]),
+          values: new Map([...before.values, ...split.values]),
+          companies: new Map([...before.companies, ...split.companies]),
+        })
+        const successors = new Map([[LOT_A, [half]]])
+        for (const kind of ['parameter_change', 'add_manufacturer_part'] as const) {
+          assert.deepEqual(wanting(partSteps, kind, both, successors), isWanted ? [half] : [], kind)
+        }
+      })
     }
+  }
+
+  test('a drafted company and the record it became are one company', () => {
+    const made = new Map([[ACME.draft_id, '71']])
+    const observed = { ...SUPPLIER, pk: '71' }
+    const companies = new Map([
+      chose(LOT_A, 'manufacturer', { company: ACME, number: 'MPN-1' }),
+      chose(LOT_B, 'manufacturer', { company: observed, number: 'MPN-1' }),
+    ])
+    const drafted = twoLotPlan([NEW_MAKER])
+    const recorded = twoLotPlan([manufacturerPartAddition({ company: { pk: '71' } })])
+    for (const planned of [drafted, recorded]) {
+      const lots = wanting({ ...planned, made }, 'add_manufacturer_part', choices({ companies }))
+      assert.deepEqual(lots, [LOT_A, LOT_B])
+    }
+  })
+
+  test('lots split and merged over and over are each followed once', () => {
+    const successors = new Map<string, string[]>()
+    let last = LOT_A
+    for (let cycle = 0; cycle < 30; cycle += 1) {
+      const [left, right, merged] = [1, 2, 3].map((n) => `${cycle}-${n}`) as [
+        string,
+        string,
+        string,
+      ]
+      successors.set(last, [left, right])
+      successors.set(left, [merged])
+      successors.set(right, [merged])
+      last = merged
+    }
+    assert.deepEqual(wanting(partSteps, 'parameter_change', choices(), successors), [last])
+    assert.lengthOf(everyLotOf(partSteps, keyOf(partSteps, 'parameter_change'), successors), 92)
   })
 
   test('the lots one was split or merged into want what it did, unless they chose otherwise', () => {
@@ -222,15 +293,15 @@ describe('wanted-by.service', () => {
     assert.deepEqual(after({ values: replaced }), [])
     const back = new Map([...replaced, [field(last, '201'), '4.7 kΩ']])
     assert.deepEqual(after({ values: back }), [last])
-    const moved = new Map([...given.targets, [half, '145']])
-    assert.deepEqual(after({ targets: moved }), [])
+    const moved = new Map([...given.parts, [half, '145']])
+    assert.deepEqual(after({ parts: moved }), [])
   })
 
   test('a lot split from one that wanted it wants nothing of this Part on another', () => {
     const [stays, moves] = [id(111), id(112)]
     const successors = new Map([[LOT_A, [stays, moves]]])
     const given = choices()
-    const moved = choices({ targets: new Map([...given.targets, [moves, '145']]) })
+    const moved = choices({ parts: new Map([...given.parts, [moves, '145']]) })
     for (const kind of ['parameter_change', 'add_manufacturer_part'] as const) {
       assert.deepEqual(wanting(partSteps, kind, moved, successors), [stays], kind)
     }
@@ -241,8 +312,12 @@ describe('wanted-by.service', () => {
     const planned = twoLotPlan([supplierPartAddition({ supplier: { draftId: supplierDraft } })], {
       companies: newRecords.plan.companies,
     })
-    assert.deepEqual(wanting(planned, 'add_supplier_part', choices({ companies: [] })), [])
-    assert.deepEqual(wanting(planned, 'create_company', choices({ companies: [] })), [LOT_A, LOT_B])
+    const cleared = new Map([chose(LOT_A, 'supplier', null)])
+    assert.deepEqual(wanting(planned, 'add_supplier_part', choices({ companies: cleared })), [])
+    assert.deepEqual(wanting(planned, 'create_company', choices({ companies: cleared })), [
+      LOT_A,
+      LOT_B,
+    ])
   })
 
   test('only a value or company part says when it was chosen', () => {

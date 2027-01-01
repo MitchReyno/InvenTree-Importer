@@ -104,22 +104,25 @@ describe('same-change', () => {
   test('a drafted company is the one InvenTree has, once its step made it', () => {
     const planned = twoLotPlan([NEW_MAKER])
     const create = planned.plan.effects.find(({ kind }) => kind === 'create_manufacturer')!
-    const made = supportedState({
+    const step = supportedState({
       operationKey: create.operationKey,
       certainty: 'confirmed',
       remotePks: ['71'],
     })
     const later = write(twoLotPlan([manufacturerPartAddition()]), 'add_manufacturer_part')
     assert.isFalse(sameChange(write(planned, 'add_manufacturer_part'), later))
-    const known = write({ ...planned, states: [made] }, 'add_manufacturer_part')
+    const known = write({ ...planned, states: [step] }, 'add_manufacturer_part')
     assert.isTrue(sameChange(known, later))
     assert.isTrue(sameChange(known, write(planned, 'add_manufacturer_part')))
     assert.deepEqual(known.on[1], { pk: '71', draft: DRAFTS.acme.draftId })
+    // Another round may have been the one that made it.
+    const made = new Map([[DRAFTS.acme.draftId, '71']])
+    assert.isTrue(sameChange(write({ ...planned, made }, 'add_manufacturer_part'), later))
   })
 
   test('a lot’s own steps and a draft’s record are the same by their key alone', () => {
     const { plan, keys } = newRecordsPlan({ version: 5 })
-    const planned = { plan, states: [] }
+    const planned = { plan, states: [], made: new Map() }
     const byKey = (kind: StepKind, operationKey: string) =>
       plannedWrite(planned, { kind, operationKey })!
     const stock = byKey('create_stock', keys.stock)
@@ -133,7 +136,10 @@ describe('same-change', () => {
   test('a lot’s line on another order is another change', () => {
     const line = (draftId?: string) => {
       const order = orderOf({ lots: [orderLot(2)], ...(draftId ? { draftId } : {}) })
-      return write({ plan: orderPlan(order).plan, states: [] }, 'create_order_line')
+      return write(
+        { plan: orderPlan(order).plan, states: [], made: new Map() },
+        'create_order_line',
+      )
     }
     assert.isTrue(sameChange(line(), line()))
     assert.isFalse(sameChange(line(), line(testId('f', 9))))

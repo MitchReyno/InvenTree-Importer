@@ -53,9 +53,13 @@ export interface PlannedWrite {
 type States = readonly Pick<SupportedState, 'operationKey' | 'certainty' | 'remotePks'>[]
 export type StepKind = EffectKind | 'create_stock'
 
+/** The records drafts became, in any round, by draft. */
+export type MadeDrafts = ReadonlyMap<string, string>
+
 export interface Planned {
   plan: EffectsPlan
   states: States
+  made: MadeDrafts
 }
 
 export function sameRecord(left: RecordRef, right: RecordRef) {
@@ -94,15 +98,20 @@ function partRef({ plan, states }: Planned, pk: string | null, subject: string):
   }
 }
 
-/** A company the plan names, new or not. */
-export function companyRef({ plan, states }: Planned, company: CatalogueRef): RecordRef {
+/** A company the plan names, new or not, by the record its draft became in any round. */
+function companyRef({ plan, states, made }: Planned, company: CatalogueRef): RecordRef {
   if ('pk' in company) {
     return { pk: company.pk, draft: null }
   }
   const drafts = [...(plan.catalogue ?? []), ...plan.companies]
   const binding = drafts.find(({ draftId }) => draftId === company.draftId)
   const pk = binding && (binding.prior?.pk ?? madePk(states, draftCreateKey(binding)))
-  return { pk: pk ?? null, draft: company.draftId }
+  return { pk: pk ?? made.get(company.draftId) ?? null, draft: company.draftId }
+}
+
+function companyName(planned: Planned, company: CatalogueRef) {
+  const { pk, draft } = companyRef(planned, company)
+  return pk === null ? { draft } : { pk }
 }
 
 /** A manufacturer part: one InvenTree has, or what the step that adds it is to add. */
@@ -117,14 +126,18 @@ function makerRef(planned: Planned, target: CatalogueTarget): RecordRef {
     (change) => existingPartChangeKey(change) === operationKey,
   )
   if (added?.kind === 'add_manufacturer_part') {
-    const named = [added.part, added.company, added.mpn]
-    return { pk, draft: canonical(named) }
+    return { pk, draft: canonical([added.part, companyName(planned, added.company), added.mpn]) }
   }
   const part = plan.parts.find(
     ({ subjectId }) => logicalEffectKey(subjectId, 'manufacturer') === operationKey,
   )
   const maker = part?.spec.manufacturer
-  return { pk, draft: maker ? canonical([part.subjectId, maker.company, maker.mpn]) : null }
+  if (!maker) {
+    return { pk, draft: null }
+  }
+  const { company, mpn } = maker
+  const ref = 'draft_id' in company ? { draftId: company.draft_id } : { pk: company.pk }
+  return { pk, draft: canonical([part.subjectId, companyName(planned, ref), mpn]) }
 }
 
 /** The lots that chose a company part: its role, company and number. */

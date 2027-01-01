@@ -31,7 +31,7 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 | `create_order`, `order_note`, `issue_order`, `complete_order`                                                            | The order's draft                                                    | Every lot on the order                                                              |
 | `create_order_line`                                                                                                      | The order's draft and the lot                                        | That lot                                                                            |
 
-- **Records are compared by InvenTree's number once both have one**, and by draft otherwise. A manufacturer part that isn't made yet is compared by its Part, company and number.
+- **Records are compared by InvenTree's number once both have one**, and by draft otherwise. A drafted company has the number of the record any round made from it, in the plan and in a lot's choice alike. A manufacturer part that isn't made yet is compared by its Part, company and number.
 - **Values are compared character for character.** A value is sent exactly as it was approved, and what InvenTree would store for another spelling can't be known. So `1%` and `1 %` are two changes.
 - **A Part has one image and one datasheet.** Choosing another picture replaces the first, as another value does. Attachments aren't slots, so each file is a change of its own.
 - **A new Part's field leaves its value out**, because a draft has one value at a time and the field goes again only with its Part.
@@ -43,9 +43,19 @@ Rejected: matching by operation key, which is #1717. Also rejected: matching by 
 `wantedBy` (`intake-server/src/review/wanted-by.service.ts`) reads the last confirmation itself, not whether it still stands. A proposal gone stale was neither cleared nor replaced, so its value is still wanted.
 
 - A lot of the round that never chose anything for that place didn't ask for the step.
-- A lot moved to another Part wants none of the values or company parts it chose for this one. A lot with no Part for now may come back, so it still does.
+
+- What a lot wants of a value or company part on a Part InvenTree has follows from two facts, read apart: the Part it uses now, and the last it chose on this one.
+
+  | The lot now uses              | Last choice is this one | Cleared or replaced | Never chose here                      |
+  | ----------------------------- | ----------------------- | ------------------- | ------------------------------------- |
+  | This Part                     | Wants it                | Doesn't             | Takes what the lot it came from wants |
+  | No Part for now               | Wants it: may come back | Doesn't             | Takes what the lot it came from wants |
+  | Another Part, existing or new | Doesn't                 | Doesn't             | Doesn't                               |
+
 - A lot that was split or merged hands what it wanted to the lots it went into, and they to theirs. Each lot on the way can choose otherwise or move to another Part, and hands on that instead. Only the lots still in the batch are named.
+
 - The batch's own supplier is wanted by every lot, whatever else names it.
+
 - While no lot has a recorded choice, nobody is known to want the step and it asks.
 
 ### DR-3. What ends a step
@@ -83,7 +93,7 @@ All but the last ask for longer than they must:
 - A step on a stock item its round made, such as a barcode, can't be cleared. It asks until the operator can say it was done by hand ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)).
 - The batch's own supplier can't be cleared from one round, so a round that added its lots without it asks even after another supplier is chosen. It did before this change too.
 - A lot outside the round that makes the same change in its own round isn't noticed.
-- A lot moved to another Part still wants the files it was to send to this one. An image or datasheet can be cleared. Another file can't.
+- A lot moved to another Part, existing or new, still wants the files it was to send to this one. An image or datasheet can be cleared. Another file can't.
 - A company the operator retired can't be compared, so a part chosen for it counts as no longer chosen. This one ends the step, since no round can add a part for a retired company.
 
 ## Verification strategy
@@ -91,7 +101,7 @@ All but the last ask for longer than they must:
 Core flows: None. Only what a page reads of a finished round changes.
 
 - `same-change.test.ts` compares each kind with steps that write something else or somewhere else.
-- `wanted-by.service.test.ts` has a row for every kind, in which another lot chose something different, and covers cleared, replaced, moved, split and unknown choices.
+- `wanted-by.service.test.ts` has a row for every kind, in which another lot chose something different, and covers every cell of DR-2's table, for a lot of the round and for one split from it.
 - `nothing-left.service.test.ts` covers the order in DR-3.
 - `prepare-selection.service.released-kinds.integration.test.ts` checks against real batches that every kind a round can lose is wanted and taken up again.
 - `round-outcomes.service.integration.test.ts` checks #1717, and a cleared, replaced, excluded and split choice in attention, the header and the run.

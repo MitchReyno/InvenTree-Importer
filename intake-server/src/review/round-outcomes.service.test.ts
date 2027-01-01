@@ -35,7 +35,12 @@ const reader = { actorId: RUN.actorId, targetContextId: testId('b', 1) }
 const REFUSED = caseNamed('stock_create_currency_unsupported').response
 
 /** What a batch's lots chose for their Parts: nothing, here. */
-const CHOICES = [/JOIN LATERAL/, /media_image_selection/, /attachment_selection/]
+const CHOICES = [
+  /JOIN LATERAL/,
+  /SELECT DISTINCT ON \(c\.lot_id, c\.part_pk, c\.role\)/,
+  /media_image_selection/,
+  /attachment_selection/,
+]
 
 /** The batch's rounds 1 and 2, with the runs the reader may open and the lots split since. */
 function batchRoutes({

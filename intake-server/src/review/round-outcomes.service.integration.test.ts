@@ -1,4 +1,4 @@
-import { snapshotOf } from '#test/support/batch-routes.ts'
+import { observe, snapshotOf } from '#test/support/batch-routes.ts'
 import { settingsSave } from '@invimport/contracts/testing'
 import { assert, describe, test, type TestContext } from 'vitest'
 import {
@@ -321,6 +321,33 @@ describe('when a round stops asking for somebody', () => {
     await accepted(valueChange({ ...tolerance, data: '2%' }, '3%', { base: '1%' }))
     assert.isTrue((await change()).needs_nobody)
     assert.isFalse(await asks())
+  })
+
+  test('a change is unwanted on a new Part, and stands with no Part unless it was cleared', async (t) => {
+    const { a, accepted, change, clear, ...batch } = await stoppedChange(t, REFUSED_PRICE)
+    const { lots, parts } = await snapshotOf(batch.fixture, batch.batchId)
+    const id = lots.find((lot) => lot.id === a)!.part_subject_id
+    const { choice } = parts.find((part) => part.id === id)!
+    const use = (to: object) => accepted({ kind: 'part', id, choice: to })
+    const wanted = async () => (await change()).wanted_by
+    const spec = {
+      name: 'Another Part',
+      category: await observe(batch.fixture, batch.batchId, 'category', '90'),
+      parameters: [],
+      manufacturer: null,
+      supplier: null,
+      tags: [],
+    }
+
+    await use({ mode: 'unknown' })
+    assert.deepEqual(await wanted(), [a])
+    await use({ mode: 'create', spec })
+    assert.deepEqual(await wanted(), [])
+    await use(choice)
+    assert.deepEqual(await wanted(), [a])
+    await clear()
+    await use({ mode: 'unknown' })
+    assert.deepEqual(await wanted(), [])
   })
 
   test('another lot’s value for the same parameter in a later round is no answer', async (t) => {

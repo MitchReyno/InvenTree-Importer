@@ -14,7 +14,7 @@ A later round SHALL take a step up only when it was approved to write the same t
 
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
-- a parameter's value, or a manufacturer or supplier part, on a Part InvenTree has, only while it is the last the lot confirmed there, and the lot doesn't use another Part;
+- a parameter's value, or a manufacturer or supplier part, on a Part InvenTree has, only while it is the last the lot confirmed there, and the lot doesn't use another Part, a new one included. A lot with no Part for now still wants it;
 - a Part's image, only while it is the one the lot has chosen, and its datasheet, only while it is the file the Part has chosen;
 - a datasheet for a manufacturer part this round was to add, and any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
 - anything else, always: a lot's stock and what goes with it, a new Part and its fields and attachments for each lot of the Part, and an order for each lot on it.

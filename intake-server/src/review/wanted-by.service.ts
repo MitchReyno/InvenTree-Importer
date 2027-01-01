@@ -1,12 +1,20 @@
 import type { PoolClient } from 'pg'
-import { companyPartChoices, lotTargets } from '#/capture/existing-part-choices.service.ts'
+import type { CompanyPartChoiceDto } from '@invimport/contracts'
+import { lastCompanyPartChoices, partsInUse } from '#/capture/existing-part-choices.service.ts'
 import { confirmationTimes, latestFillConfirmations } from '#/capture/reads.service.ts'
 import { allAnswered } from '#/db/database.ts'
 import { isBatchSupplier, linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { everyStep } from '#/execution/effects/state-rules.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { chosenPartFiles } from '#/media/reads.service.ts'
-import { plannedWrite, sameRecord, type Planned, type RecordRef, type Want } from './same-change.ts'
+import {
+  plannedWrite,
+  sameRecord,
+  type MadeDrafts,
+  type Planned,
+  type RecordRef,
+  type Want,
+} from './same-change.ts'
 
 /**
  * What a lot says of a step: it asked for it and still does, it never said, or it chose something
@@ -16,12 +24,14 @@ export type Standing = 'wants' | 'unsaid' | 'declines'
 
 /** What the lots of a batch have chosen for their Parts, as it is now. */
 export interface Choices {
-  targets: ReadonlyMap<string, string>
+  /** The Part each lot uses, null for a new one. A lot with none for now isn't there. */
+  parts: ReadonlyMap<string, string | null>
   /** When each value and company part was last confirmed or cleared (`confirmationTimes`). */
   times: ReadonlyMap<string, Date>
   /** By `lot:part:template`; null once cleared. */
   values: ReadonlyMap<string, string | null>
-  companies: Awaited<ReturnType<typeof companyPartChoices>>
+  /** By `lot:part:role`; null once cleared. */
+  companies: ReadonlyMap<string, CompanyPartChoiceDto | null>
   /** The Part image each lot chose, null for none. A lot that chose no images isn't there. */
   images: ReadonlyMap<string, string | null>
   /** The file each Part has as its attachment, null for none. One never asked isn't there. */
@@ -33,10 +43,11 @@ export async function readChoices(
   batchId: string,
   lotIds: string[],
 ): Promise<Choices> {
-  const [targets, times, latest, images, files] = await allAnswered([
-    lotTargets(client, batchId, lotIds),
+  const [parts, times, latest, companies, images, files] = await allAnswered([
+    partsInUse(client, batchId, lotIds),
     confirmationTimes(client, batchId, lotIds),
     latestFillConfirmations(client, batchId, lotIds),
+    lastCompanyPartChoices(client, batchId, lotIds),
     currentImageSelections(client, batchId),
     chosenPartFiles(client, batchId),
   ])
@@ -49,24 +60,37 @@ export async function readChoices(
     return [lotId, image?.derivationId ?? null] as const
   })
   return {
-    targets,
+    parts,
     times,
     values,
-    companies: await companyPartChoices(client, batchId, targets),
+    companies: new Map(
+      companies.map((item) => [`${item.lotId}:${item.partPk}:${item.role}`, item.choice]),
+    ),
     images: new Map(chosen),
     files,
   }
 }
 
 /** What a lot says of the value, company part or file a step was for. */
-function standingOf(want: Want, lotId: string, choices: Choices): Standing {
+function standingOf(want: Want, lotId: string, choices: Choices, made: MadeDrafts): Standing {
   switch (want.by) {
     case 'lots':
       return 'wants'
-    case 'value':
-      return valueStanding(want, lotId, choices)
-    case 'company':
-      return companyStanding(want, lotId, choices)
+    case 'value': {
+      const chosen = choices.values.get(`${lotId}:${want.part}:${want.template}`)
+      return ofPart(want.part, lotId, choices, chosen, (value) => value === want.value)
+    }
+    case 'company': {
+      const chosen = choices.companies.get(`${lotId}:${want.part}:${want.role}`)
+      return ofPart(
+        want.part,
+        lotId,
+        choices,
+        chosen,
+        ({ company, number }) =>
+          number === want.number && sameRecord(want.company, chosenCompany(company, made)),
+      )
+    }
     case 'image':
       return fileStanding(choices.images.get(lotId), want.versionId)
     case 'datasheet':
@@ -74,56 +98,30 @@ function standingOf(want: Want, lotId: string, choices: Choices): Standing {
   }
 }
 
-function valueStanding(
-  { part, template, value }: Extract<Want, { by: 'value' }>,
+/**
+ * What a lot says of something on an existing Part, from the last it chose there. On another Part,
+ * new or not, it wants none of it. With no Part for now it may come back, so its choice stands.
+ */
+function ofPart<T>(
+  part: string,
   lotId: string,
-  { targets, values }: Choices,
+  { parts }: Choices,
+  chosen: T | null | undefined,
+  isWanted: (chosen: T) => boolean,
 ): Standing {
-  if (!usesPart(targets, lotId, part)) {
+  if (parts.has(lotId) && parts.get(lotId) !== part) {
     return 'declines'
   }
-  const chosen = values.get(`${lotId}:${part}:${template}`)
   if (chosen === undefined) {
     return 'unsaid'
   }
-  return chosen === value ? 'wants' : 'declines'
+  return chosen !== null && isWanted(chosen) ? 'wants' : 'declines'
 }
 
-function companyStanding(
-  { part, role, company, number }: Extract<Want, { by: 'company' }>,
-  lotId: string,
-  { targets, times, companies }: Choices,
-): Standing {
-  if (!usesPart(targets, lotId, part)) {
-    return 'declines'
-  }
-  if (!times.has(`${lotId}:${part}:${role}`)) {
-    return 'unsaid'
-  }
-  if (!targets.has(lotId)) {
-    // What a lot with no Part chose isn't read, so it can't be shown to have changed.
-    return 'wants'
-  }
-  const isChosen = companies.some(
-    (item) =>
-      item.lotId === lotId &&
-      item.partPk === part &&
-      item.role === role &&
-      item.choice.number === number &&
-      sameRecord(company, chosenCompany(item.choice.company)),
-  )
-  return isChosen ? 'wants' : 'declines'
-}
-
-/** A lot with no Part for now may go back to this one. */
-function usesPart(targets: Choices['targets'], lotId: string, part: string) {
-  return (targets.get(lotId) ?? part) === part
-}
-
-type ChosenCompany = Choices['companies'][number]['choice']['company']
-
-const chosenCompany = (company: ChosenCompany): RecordRef =>
-  'draft_id' in company ? { pk: null, draft: company.draft_id } : { pk: company.pk, draft: null }
+const chosenCompany = (company: CompanyPartChoiceDto['company'], made: MadeDrafts): RecordRef =>
+  'draft_id' in company
+    ? { pk: made.get(company.draft_id) ?? null, draft: company.draft_id }
+    : { pk: company.pk, draft: null }
 
 function fileStanding(chosen: string | null | undefined, versionId: string): Standing {
   if (chosen === undefined) {
@@ -183,17 +181,30 @@ type Successors = ReadonlyMap<string, readonly string[]>
 function wantingNow(
   lotId: string,
   want: Want,
-  choices: Choices,
+  standingFor: (lotId: string) => Standing,
   successors: Successors,
-  inherited: Standing = 'unsaid',
 ): Wanting[] {
-  const own = standingOf(want, lotId, choices)
-  const standing = own === 'unsaid' ? inherited : own
-  const next = successors.get(lotId)
-  if (next) {
-    return next.flatMap((id) => wantingNow(id, want, choices, successors, standing))
+  const found: Wanting[] = []
+  // Lots split and merged again meet on many paths, so each is followed once for what it inherits.
+  const seen = new Set<string>()
+
+  const follow = (id: string, inherited: Standing) => {
+    if (seen.has(`${id}:${inherited}`)) {
+      return
+    }
+    seen.add(`${id}:${inherited}`)
+    const own = standingFor(id)
+    const standing = own === 'unsaid' ? inherited : own
+    const next = successors.get(id)
+    if (next) {
+      next.forEach((lot) => follow(lot, standing))
+    } else if (standing === 'wants') {
+      found.push({ lotId: id, want, standing: own === 'wants' ? own : 'unsaid' })
+    }
   }
-  return standing === 'wants' ? [{ lotId, want, standing: own === 'wants' ? own : 'unsaid' }] : []
+
+  follow(lotId, 'unsaid')
+  return found
 }
 
 /**
@@ -206,24 +217,30 @@ export function wantedBy(
   choices: Choices,
   successors: Successors,
 ): Wanting[] | null {
-  const asked = plannedFor(planned, operationKey)
-  const wanting = asked.flatMap(({ lotId, want }) => wantingNow(lotId, want, choices, successors))
-  const isKnown = asked.some(({ lotId, want }) => standingOf(want, lotId, choices) !== 'unsaid')
-  return wanting.length || isKnown ? wanting : null
-}
+  const asked = plannedFor(planned, operationKey).map(({ lotId, want }) => {
+    const standingFor = (lot: string) => standingOf(want, lot, choices, planned.made)
 
-/** A lot and every lot it was split or merged into since, retired ones too. */
-function withSuccessors(lotId: string, successors: Successors): string[] {
-  const next = successors.get(lotId) ?? []
-  return [lotId, ...next.flatMap((id) => withSuccessors(id, successors))]
+    return {
+      isKnown: standingFor(lotId) !== 'unsaid',
+      wanting: wantingNow(lotId, want, standingFor, successors),
+    }
+  })
+  const wanting = asked.flatMap((item) => item.wanting)
+  return wanting.length || asked.some(({ isKnown }) => isKnown) ? wanting : null
 }
 
 /** The lots a round's step was planned for, and every lot they went into since. */
-export function everyLotOf({ plan }: Planned, operationKey: string, successors: Successors) {
-  const lots = linesNeeding(plan, operationKey).flatMap((line) =>
-    withSuccessors(line.operationKey, successors),
-  )
-  return [...new Set(lots)]
+export function everyLotOf(
+  { plan }: Pick<Planned, 'plan'>,
+  operationKey: string,
+  successors: Successors,
+) {
+  // A set takes in what is added while it is read, so this follows each lot once.
+  const lots = new Set(linesNeeding(plan, operationKey).map((line) => line.operationKey))
+  for (const lot of lots) {
+    successors.get(lot)?.forEach((next) => lots.add(next))
+  }
+  return [...lots]
 }
 
 /** Whether a lot said so since `approvedAt`, so a round approved then doesn't answer for it. */

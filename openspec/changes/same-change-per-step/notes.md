@@ -29,6 +29,15 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - Not blocking: an order line was matched without its order. It now names it.
   - **Pass over the fixes:** searched every reader of a step's lots (`git grep -nE "everyLotOf|linesNeeding|lotSuccessors|onlyForParts"`). The lots between are read for choices and claims, and never offered for a new round. **Tried:** a value chosen back after a replacement, a lot between moved to another Part, a merge of one lot that wants it with one that doesn't, and a lot between whose own round was refused.
 
+- **2027-01-02T00:31+11:00, round 2 (`4e16fb11f`, Codex `gpt-6.3-astra`), three blocking and one not, all Introduced and fixed:**
+  - A company part that was cleared came back once its lot had no Part, because choices were read through the Part in use.
+  - A lot moved to a new Part still counted as on the old one, because only existing Parts were read.
+  - A drafted company and the record it became counted as two companies.
+  - Not blocking: lots split and merged again and again were followed once for every path between them.
+  - **Shared rule:** the first two, like two of round 1's, are one class: a lot's Part and its last choice read through each other. DR-2 now states both as a table, one function applies it to values and company parts, and one test covers every cell.
+  - **Pass over the fixes:** searched `git grep -nE "lastCompanyPartChoices|partsInUse|lotTargets|companyPartChoices\("`. Preparation, Records and the order still read only choices for the Part in use, through the same functions as before. **Tried:** a draft made by another round than this one, a draft whose create is still unknown (that create keeps its own round asking), one lot reached both wanting and not through a merge, and a real lot taken to no Part, a new Part and back.
+  - The guidelines were again read after the first of these edits, then the edits checked against them.
+
 ## Remaining limits
 
 The design lists them under risks. #1702 owns saying that a step was done by hand.

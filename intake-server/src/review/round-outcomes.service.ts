@@ -36,6 +36,8 @@ import {
   plannedWrite,
   plannedWrites,
   sameChange,
+  type MadeDrafts,
+  type Planned,
   type PlannedWrite,
   type Want,
 } from './same-change.ts'
@@ -389,18 +391,34 @@ async function readLotsNow(
 }
 
 /** What each round's plan writes, worked out once for all the steps compared with it. */
-function writesByRound() {
+function writesByRound(made: MadeDrafts) {
   const known = new Map<string, PlannedWrite[]>()
   return (claim: Claim) => {
-    const writes = known.get(claim.runId) ?? plannedWrites(claim)
+    const writes = known.get(claim.runId) ?? plannedWrites({ ...claim, made })
     known.set(claim.runId, writes)
     return writes
   }
 }
 
+/** The records that the drafts of this round and of its lots' choices became, in any round. */
+async function madeDrafts(claims: ClaimsReader, { plan }: OwnRound, { companies }: Choices) {
+  const chosen = [...companies.values()].flatMap((choice) =>
+    choice && 'draft_id' in choice.company ? [choice.company.draft_id] : [],
+  )
+  const planned = [...(plan.catalogue ?? []), ...(plan.companies ?? [])].map((item) => item.draftId)
+  const chains = await claims.records(plan, [...new Set([...chosen, ...planned])])
+  return new Map(
+    [...chains].flatMap(([draft, { live }]) =>
+      live?.state.certainty === 'confirmed' && live.state.remotePks.length === 1
+        ? [[draft, live.state.remotePks[0]!] as const]
+        : [],
+    ),
+  )
+}
+
 /** The runs approved after this one, by any of these claims, that planned the same change. */
 function laterRuns(
-  run: OwnRound,
+  run: OwnRound & Planned,
   state: SupportedState,
   chains: readonly ClaimChain[],
   writesOf: (claim: Claim) => PlannedWrite[],
@@ -482,7 +500,9 @@ export async function preparedAgain(
   }
   const claims = claimsReader(client)
   const lots = await readLotsNow(client, claims, run, steps)
-  const writesOf = writesByRound()
+  const made = await madeDrafts(claims, run, lots.choices)
+  const planned = { ...run, made }
+  const writesOf = writesByRound(made)
 
   const found: {
     state: SupportedState
@@ -492,7 +512,7 @@ export async function preparedAgain(
   }[] = []
   for (const state of steps) {
     const key = neededKey(plan, state)
-    const wanting = wantedBy(run, key, lots.choices, lots.successors)
+    const wanting = wantedBy(planned, key, lots.choices, lots.successors)
     if (isAnswered(state)) {
       found.push({ state, wanting, later: [], isFree: false })
       continue
@@ -502,7 +522,7 @@ export async function preparedAgain(
     found.push({
       state,
       wanting,
-      later: laterRuns(run, state, own ? [own, ...ofLots] : ofLots, writesOf),
+      later: laterRuns(planned, state, own ? [own, ...ofLots] : ofLots, writesOf),
       isFree:
         !own?.live &&
         !besideMadePages(plan, states, state) &&

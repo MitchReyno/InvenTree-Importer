@@ -1,18 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 
-/**
- * The existing Part each lot's own Part choice names now; a lot with another choice is left out.
- */
+/** The existing Part each lot uses now, or null for a new one. A lot with no Part is left out. */
 export function selectLotTargets(client: PoolClient, batchId: string, lotIds: readonly string[]) {
-  return client.query<{ lot_id: string; part_pk: string }>(
+  return client.query<{ lot_id: string; part_pk: string | null }>(
     `SELECT l.id AS lot_id, choice.value->'value'->>'pk' AS part_pk
      FROM public.capture_lot l
      JOIN LATERAL (
        SELECT s.value FROM public.capture_selection s
        WHERE s.batch_id = l.batch_id AND s.subject_id = l.part_subject_id AND s.field = 'choice'
        ORDER BY s.version DESC LIMIT 1
-     ) choice ON choice.value->>'mode' = 'set'
+     ) choice ON choice.value->>'mode' IN ('set', 'create')
      WHERE l.batch_id = $1 AND l.id = ANY($2::uuid[])
      ORDER BY l.id`,
     [batchId, lotIds],

@@ -75,7 +75,11 @@ export function twoLotPlan(
     evidence: [IMAGE, OTHER_IMAGE, SHEET, OTHER_SHEET, BOOK, PAGES],
     ...fields,
   })
-  return { plan: buildRealServerPlan(input, 'owned-fake-effects/5').plan, states: [] }
+  return {
+    plan: buildRealServerPlan(input, 'owned-fake-effects/5').plan,
+    states: [],
+    made: new Map(),
+  }
 }
 
 export const NEW_MAKER = manufacturerPartAddition({ company: { draftId: DRAFTS.acme.draftId } })
