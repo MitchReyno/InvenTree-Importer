@@ -86,7 +86,7 @@ Each runs its whole tier and refuses arguments. To run named files, use `pnpm db
 - It copies tracked files as they are now, and new code files. Stage any other new file a test needs, such as a fixture. Docker must be local. A file a test writes stays in the copy.
 - One run at a time, whatever the checkout. A second is refused; run it without the option.
 - The `bench-intake-test-beside` volume holds the copies and their Linux packages. A copy unused for a week is dropped. Remove the volume at any time with `docker volume rm bench-intake-test-beside`.
-- It passes on `CI`, `TEST_PROFILE` and the settings that seed, limit, trace or replay cases, so a file runs the cases it would on the host.
+- It passes on `CI`, `TEST_PROFILE` and the settings the tests read to seed, limit, trace or replay cases, so a file runs the cases it would on the host.
 - Its databases carry a marker in their names (`INTAKE_TEST_PROCESS_SPACE`). Cleanup drops a sealed batch database when its process is gone, and the container and the host cannot see each other's processes.
 
 The PostgreSQL tier runs four test files at a time and the functional tier two. Each file uses its own random databases, roles, ports and temporary directories.

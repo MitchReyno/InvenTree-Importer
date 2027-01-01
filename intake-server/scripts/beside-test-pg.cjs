@@ -2,8 +2,8 @@
 // port forwarding adds about half a millisecond to every statement sent from the host.
 const { spawn, spawnSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
-const { lstatSync, readFileSync } = require('node:fs')
-const { resolve } = require('node:path')
+const { lstatSync, readFileSync, realpathSync } = require('node:fs')
+const { dirname, resolve } = require('node:path')
 const { TEST_PG } = require('./test-pg.cjs')
 
 /**
@@ -17,6 +17,9 @@ const PROCESS_SPACE = 'b000000000001'
 const TEST_SETTING = /^CI$|(^|_)(CASES|FIRST|PROFILE|REPLAY|SEEDS?|STEPS|TRACE)$/
 /** The new files that are copied: code. Any other may hold a credential, so it has to be staged. */
 const NEW_CODE = /^[^.].*\.(cjs|mjs|js|ts|tsx|sql)$/
+/** Where the integration files and their helpers read those settings. */
+const TEST_CODE =
+  /^(intake-server\/src\/.*\.integration\.test|intake-server\/tests\/support\/.*|test-kit\/src\/.*)\.ts$/
 /** `docker run` could not start the container, as when its name is in use. */
 const NOT_STARTED = 125
 /** A checkout's copy is dropped once no run has used it for this long. */
@@ -54,7 +57,7 @@ function copyName(checkout) {
 }
 
 /** The `docker run` arguments. The admin URL holds a secret, so it is passed by name alone. */
-function besideArguments(checkout, files, nodeVersion, env) {
+function besideArguments(checkout, files, nodeVersion, settings) {
   const copy = copyName(checkout)
   return [
     'run',
@@ -73,9 +76,7 @@ function besideArguments(checkout, files, nodeVersion, env) {
     'COREPACK_HOME=/cache/corepack',
     '--env',
     `INTAKE_TEST_PROCESS_SPACE=${PROCESS_SPACE}`,
-    ...Object.keys(env)
-      .filter((name) => TEST_SETTING.test(name))
-      .flatMap((name) => ['--env', name]),
+    ...settings.flatMap((name) => ['--env', name]),
     '--env',
     'INTAKE_TEST_ADMIN_URL',
     '--env',
@@ -114,8 +115,12 @@ function checkoutFiles(checkout) {
     return result.stdout.split('\0')
   }
   const added = listed('--others', '--exclude-standard').filter((file) => NEW_CODE.test(file))
+  // A directory replaced by a link would bring in files from outside the checkout.
+  const root = realpathSync(checkout)
   const present = (file) =>
-    file && lstatSync(resolve(checkout, file), { throwIfNoEntry: false })?.isDirectory() === false
+    file &&
+    lstatSync(resolve(root, file), { throwIfNoEntry: false })?.isDirectory() === false &&
+    realpathSync(dirname(resolve(root, file))) === dirname(resolve(root, file))
   return [...new Set([...listed('--cached'), ...added])].filter(present).join('\0')
 }
 
@@ -124,6 +129,29 @@ const exited = (child) =>
     child.once('error', failed)
     child.once('exit', (code) => done(code ?? 1))
   })
+
+/** The set host settings that the tests themselves read, so no other variable reaches the container. */
+function testSettings(checkout, files, env) {
+  const read = files
+    .split('\0')
+    .filter((file) => TEST_CODE.test(file))
+    .map((file) => readFileSync(resolve(checkout, file), 'utf8'))
+    .join('\n')
+  return Object.keys(env).filter(
+    (name) => TEST_SETTING.test(name) && new RegExp(`\\b${name}\\b`).test(read),
+  )
+}
+
+/** Creates the volume, or refuses one of that name that this script did not make. */
+function ownVolume(docker, env) {
+  const volume = (...args) => spawnSync(docker, ['volume', ...args], { encoding: 'utf8', env })
+  volume('create', '--label', `${TEST_PG.ownerLabel}=${TEST_PG.owner}`, BESIDE)
+  const found = volume('inspect', '--format', '{{json .}}', BESIDE)
+  const { Labels, Options } = found.status === 0 ? JSON.parse(found.stdout) : {}
+  if (Labels?.[TEST_PG.ownerLabel] !== TEST_PG.owner || Object.keys(Options ?? {}).length) {
+    throw new Error('beside_pg_volume_not_owned')
+  }
+}
 
 /**
  * The copy must stay on this machine, so Docker has to be reached through a local socket. Docker
@@ -144,13 +172,15 @@ function requireLocalDocker(docker, env) {
 async function runBeside(docker, files, env, checkout = resolve(__dirname, '../..')) {
   const nodeVersion = readFileSync(resolve(checkout, '.node-version'), 'utf8').trim()
   const list = checkoutFiles(checkout)
+  const settings = testSettings(checkout, list, env)
+  ownVolume(docker, env)
   // Without this, macOS tar adds a `._` file beside each one that has extended attributes.
   const tar = spawn('tar', ['--null', '-T', '-', '-cf', '-'], {
     cwd: checkout,
     env: { ...process.env, COPYFILE_DISABLE: '1' },
     stdio: ['pipe', 'pipe', 'inherit'],
   })
-  const container = spawn(docker, besideArguments(checkout, files, nodeVersion, env), {
+  const container = spawn(docker, besideArguments(checkout, files, nodeVersion, settings), {
     env: { ...env, INTAKE_TEST_ADMIN_URL: insideUrl(env.INTAKE_TEST_ADMIN_URL) },
     stdio: [tar.stdout, 'inherit', 'inherit'],
   })
@@ -172,7 +202,9 @@ module.exports = {
   besideFiles,
   checkoutFiles,
   insideUrl,
+  ownVolume,
   requireLocalDocker,
   runBeside,
   TEST_SETTING,
+  testSettings,
 }
