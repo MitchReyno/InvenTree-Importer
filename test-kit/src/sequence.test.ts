@@ -1,4 +1,4 @@
-import { assert, expect, test } from 'vitest'
+import { assert, expect, onTestFinished, test } from 'vitest'
 
 import { check, fc, NEW_SEEDS_VARIABLE, REPLAY_VARIABLE } from './sequence.ts'
 
@@ -60,17 +60,27 @@ test('a search runs the same cases every time, and a longer one starts with them
   assert.notDeepEqual(await searched('another', { TEST_PROFILE: 'quick' }), quick)
 })
 
-test('a run asked for new seeds searches other cases, and a failure still replays', async () => {
+test('a run asked for new seeds leaves the choice to fast-check, and a failure still replays', async () => {
+  const original = fc.readConfigureGlobal()
+  // Stands in for fast-check's own choice, so this test runs the same cases every time.
+  const drawn = (seed: number) => fc.configureGlobal({ ...original, seed })
+  onTestFinished(() => fc.configureGlobal(original))
   const fresh = { TEST_PROFILE: 'quick', [NEW_SEEDS_VARIABLE]: '1' }
+  drawn(1)
   const first = await searched('fresh', fresh)
+  const fixed = await searched('fresh', { TEST_PROFILE: 'quick' })
+  drawn(2)
   assert.notDeepEqual(await searched('fresh', fresh), first)
+  assert.deepEqual(await searched('fresh', { TEST_PROFILE: 'quick' }), fixed)
 
   const fails = (env: Record<string, string>) =>
     failure(check('intake/turn-error', 'fresh', INTEGER, (value) => value < 500, env))
-  const failed = await fails({ TEST_PROFILE: 'ci', [NEW_SEEDS_VARIABLE]: '1' })
-  const replayed = await fails({ [NEW_SEEDS_VARIABLE]: '1', [REPLAY_VARIABLE]: replayOf(failed) })
+  const replay = replayOf(await fails({ TEST_PROFILE: 'ci', [NEW_SEEDS_VARIABLE]: '1' }))
+  assert.strictEqual(JSON.parse(replay).seed, 2)
+  drawn(3)
+  const replayed = await fails({ [NEW_SEEDS_VARIABLE]: '1', [REPLAY_VARIABLE]: replay })
   assert.match(replayed, /after 1 runs[^]*\ncounterexample: \[500\]\n/)
-  assert.strictEqual(JSON.parse(replayOf(replayed)).seed, JSON.parse(replayOf(failed)).seed)
+  assert.strictEqual(JSON.parse(replayOf(replayed)).seed, 2)
 })
 
 test('an unknown request for new seeds fails instead of running the fixed ones', async () => {

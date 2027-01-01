@@ -335,6 +335,7 @@ jobs:
           "test-kit test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/test-kit-unit.json TEST_JUNIT=$RUNNER_TEMP/test-reports/test-kit.xml TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/test-kit/unit/tests} pnpm --filter @invimport/test-kit test:unit"
           2>&1 | tee "$RUNNER_TEMP/tests.log"
       # Contracts' harnesses only: the test kit's own tests print lines for harnesses they imitate.
+      # TODO(#1833): this also leaves out the test kit's own harness, test-kit/cleanup-scope.
       - name: Executed tuples
         if: ${{ !cancelled() && inputs.deep }}
         continue-on-error: true
