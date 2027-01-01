@@ -121,7 +121,10 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
     draw(server)
   }
 
-  let showRecord: (record: BatchRecordDto | undefined) => void = () => {}
+  /** Records' answer: the record, and the batch revision it was read at. */
+  type Answer = { record: BatchRecordDto | undefined; revision: string }
+
+  let showRecord: (answer: Answer) => void = () => {}
 
   const reads: { pk: string; end: (found: boolean) => void }[] = []
   /** The Parts the operator has agreed to change. */
@@ -199,12 +202,16 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
 
   function Page() {
     const [batch, setBatch] = useState(server)
-    const [record, setRecord] = useState<BatchRecordDto | undefined>(first)
+    const [{ record, revision }, setAnswer] = useState<Answer>({
+      record: first,
+      revision: server.revision,
+    })
     const [unsaved, setUnsaved] = useState(false)
     draw = setBatch
-    showRecord = setRecord
+    showRecord = setAnswer
     report = setUnsaved
-    // `RecordsStage` keeps a record its answer no longer has only while unsaved, and closed to edits.
+    // As `RecordsStage`: a record its answer no longer has is kept only while unsaved, and nothing is
+    // edited for one, or while the answer is for another revision of the batch.
     const last = useRef(first)
     last.current = record ?? last.current
     const dropped = record === undefined
@@ -216,7 +223,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
             record={last.current}
             dropped={dropped}
             save={save}
-            disabled={dropped}
+            disabled={dropped || revision !== batch.revision}
             reportFor={reportFor}
           />
         )}
@@ -269,7 +276,8 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
     server = toggled(server, pickFrom([partA, partB]))
   }
 
-  const showRecords = () => showRecord(recordIn(server, form.target))
+  const showRecords = () =>
+    showRecord({ record: recordIn(server, form.target), revision: server.revision })
 
   const steps: Record<string, { when: () => boolean; do: () => Promise<void> | void }> = {
     pick: {

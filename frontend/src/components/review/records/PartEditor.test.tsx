@@ -163,7 +163,7 @@ test('a move offers the other categories, and maps or drops each parameter', asy
 
   await moveToCapacitors()
   expect(reports.category).toBe(true)
-  await pickOption(userEvent.setup(), mapping('Composition'), 'Capacitors · Composition')
+  await pickOption(userEvent.setup(), mapping('Composition'), 'Category 82 / template 201')
   await userEvent.click(screen.getByRole('checkbox', { name: 'Drop Resistor type' }))
   expect(picker(mapping('Resistor type'))).toBeDisabled()
   await press('Save category')
@@ -198,7 +198,7 @@ test('a parameter neither mapped nor dropped is never guessed', async () => {
 test('a dropped parameter can be picked up again', async () => {
   const { save } = show()
   await moveToCapacitors()
-  await pickOption(userEvent.setup(), mapping('Composition'), 'Capacitors · Composition')
+  await pickOption(userEvent.setup(), mapping('Composition'), 'Category 82 / template 201')
   const drop = screen.getByRole('checkbox', { name: 'Drop Composition' })
   await userEvent.click(drop)
   await userEvent.click(drop)
@@ -396,4 +396,31 @@ test('a move given up by a failed read asks nothing about the category saved els
   await act(async () => slow.resolve(null))
   expect(moved()).toBeNull()
   expect(pickerText(MOVE)).toBe('Keep Capacitors')
+})
+
+test('a move refused before it was sent is asked about once someone else makes it', async () => {
+  const save = vi.fn<Save>(async () => true)
+  const fuses = category('77', 'Fuses')
+  const { user, change: saved } = renderGaining(
+    (shown) => (
+      <PartEditor
+        batch={shown}
+        partId={partA}
+        spec={specOf(shown, partA)!}
+        save={save}
+        disabled={false}
+        reportFor={() => noReport}
+      />
+    ),
+    { batch: readBatch, inventree: [fuses], read: async () => observationOf(fuses, readBatch) },
+  )
+  await pickOption(user, MOVE, /Capacitors/)
+  await user.click(button('Save category'))
+  expect(screen.getByRole('alert')).toBeVisible()
+  expect(save).not.toHaveBeenCalled()
+  await pickOption(user, MOVE, /Fuses/)
+  await waitFor(() => expect(pickerText(MOVE)).toContain('Fuses'))
+  saved(movedElsewhere)
+  expect(moved()).toHaveTextContent('now Capacitors')
+  expect(button('Save category')).toBeDisabled()
 })

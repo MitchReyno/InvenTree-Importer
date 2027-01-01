@@ -145,7 +145,7 @@ test('a parameter is added with its template and mapping, or taken away', async 
   expect(screen.getByText('Choose an observed mapping.')).toBeVisible()
 
   await pick('Parameter template', /^Composition/)
-  await pick('Category parameter mapping', /^Resistors · Composition/)
+  await pick('Category parameter mapping', /^Category 81 \/ template 201/)
   await userEvent.type(screen.getByRole('textbox', { name: 'Parameter value' }), 'Carbon')
   await press('Save')
   expect(submit.mock.lastCall![0].parameters).toEqual([

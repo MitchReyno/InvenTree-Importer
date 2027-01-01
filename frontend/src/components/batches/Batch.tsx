@@ -1105,6 +1105,7 @@ export function Batch({
           value={{
             edit,
             answerField,
+            unconfirmed: () => editIntent.current !== null,
             observe,
             problem: error,
             reviewUnread: operatorReviewFailed

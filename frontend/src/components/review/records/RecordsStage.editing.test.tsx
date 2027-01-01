@@ -269,9 +269,9 @@ describe('RecordsStage', () => {
     await open(user, /^Parts/, 'Carbon film resistor')
     const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
     await pickOption(user, 'Move to category', 'Capacitors', detail)
-    await pickOption(user, 'Composition in Capacitors', 'Capacitors · Composition', detail)
+    await pickOption(user, 'Composition in Capacitors', 'Category 82 / template 201', detail)
     await pickOption(user, 'Move to category', 'Capacitors', detail)
-    expect(pickerText('Composition in Capacitors', detail)).toBe('Capacitors · Composition')
+    expect(pickerText('Composition in Capacitors', detail)).toBe('Category 82 / template 201')
   })
 
   it('keeps the draft when a save is refused, for an explicit retry', async () => {
@@ -294,7 +294,7 @@ describe('RecordsStage', () => {
     await open(user, /^Parameter templates/, 'Composition')
     const detail = screen.getByRole('region', { name: 'Composition' })
     await pickOption(user, 'Use another template', 'Resistor type', detail)
-    await pickOption(user, 'Mapping in Resistors', 'Resistors · Resistor type', detail)
+    await pickOption(user, 'Mapping in Resistors', 'Category 81 / template 202', detail)
     await user.click(within(detail).getByRole('button', { name: 'Save' }))
 
     expect(detail).toHaveTextContent('No category mapping fits “Ceramic capacitor”.')
@@ -544,7 +544,7 @@ describe('RecordsStage', () => {
     expect(detail).toHaveTextContent('Map or drop every parameter of “Carbon film resistor”')
     expect(edit).not.toHaveBeenCalled()
 
-    await pickOption(user, 'Composition in Capacitors', 'Capacitors · Composition', detail)
+    await pickOption(user, 'Composition in Capacitors', 'Category 82 / template 201', detail)
     await user.click(within(detail).getByRole('button', { name: 'Save category' }))
     expect(edit).toHaveBeenCalledWith({
       kind: 'record',
@@ -609,7 +609,7 @@ describe('RecordsStage', () => {
     })
 
     await pickOption(user, 'Add a parameter', 'Resistor type', detail)
-    await pickOption(user, 'Mapping in this category', 'Resistors · Resistor type', detail)
+    await pickOption(user, 'Mapping in this category', 'Category 81 / template 202', detail)
     await user.type(within(detail).getByLabelText('Value'), 'Axial')
     await user.click(within(detail).getByRole('button', { name: 'Add parameter' }))
     expect(edit).toHaveBeenLastCalledWith({

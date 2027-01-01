@@ -11,6 +11,7 @@ import {
   editFieldDraft,
   keepFieldDraft,
   savedUnseen,
+  sentAfter,
   settleDraft,
   type FieldDraft,
 } from '#/records/field-draft'
@@ -24,7 +25,7 @@ import { useUnsaved } from './useUnsaved'
  * Sends a record edit; `basis` is what it stands on besides the batch's revision. It gives the
  * saved batch when the server returned one, whose revision a follow-up names as `after`.
  * `replan` plans the edit again when the batch moved on, and `given` is the whole answer it is
- * part of.
+ * part of. It gives false when nothing was saved, and null when its answer was lost.
  */
 export type Save = (
   change: CaptureEditDto['change'],
@@ -32,7 +33,7 @@ export type Save = (
   after?: string,
   replan?: Replan,
   given?: string,
-) => Promise<CaptureSnapshotDto | boolean>
+) => Promise<CaptureSnapshotDto | boolean | null>
 
 /**
  * A local draft that reports itself dirty until it matches the saved value again. While clean it
@@ -45,10 +46,12 @@ export function useDraft<T>(
   report: (dirty: boolean) => void,
   landed?: (value: T) => boolean,
 ) {
-  const { value, setValue, dirty, reset, reading, setReading } = useFieldDraft(saved, report, {
-    landed,
-  })
-  return [value, setValue, dirty, reset, { reading, setReading }] as const
+  const { value, setValue, dirty, reset, reading, setReading, amend } = useFieldDraft(
+    saved,
+    report,
+    { landed },
+  )
+  return [value, setValue, dirty, reset, { reading, setReading, amend }] as const
 }
 
 /**
@@ -117,13 +120,20 @@ export function useFieldDraft<T>(
 
   const keep = () => setDraft(keepFieldDraft(draft, saved))
 
+  /** Changes what a draft notes beside the operator's input; nothing once the draft is gone. */
+  const amend = (change: (value: T) => T) =>
+    setDraft((now) => now && { ...now, value: change(now.value) })
+
   async function save<R>(send: (value: T, base: T) => Promise<R>): Promise<R> {
     const sent = normalize ? normalize(value) : value
+    const before = draft?.sent
     setDraft((now) => now && { ...now, sent })
     const accepted = await send(sent, saved)
     if (accepted) {
       // Keep what the server stored until it is read back, so the accepted value reads as saved.
       setDraft((now) => now && { ...now, value: sent, acceptedOver: { saved } })
+    } else {
+      setDraft((now) => now && { ...now, sent: sentAfter(accepted, sent, before) })
     }
     return accepted
   }
@@ -135,6 +145,7 @@ export function useFieldDraft<T>(
     changed: savedUnseen(draft, saved),
     reset,
     keep,
+    amend,
     save,
     reading,
     setReading,
@@ -154,6 +165,18 @@ export function useShownAtPick<T>(shown: T, setReading: (reading: boolean) => vo
   }
 
   return [atPick ? atPick.shown : shown, onReading] as const
+}
+
+/** Sends `sent` for a draft that notes it itself, which keeps it only while it may have landed. */
+export async function sendNoted<T, D extends { sent?: T }, R>(
+  amend: (change: (draft: D) => D) => void,
+  sent: T,
+  before: T | undefined,
+  send: () => Promise<R>,
+) {
+  amend((draft) => ({ ...draft, sent }))
+  const result = await send()
+  amend((draft) => ({ ...draft, sent: sentAfter(result, sent, before) }))
 }
 
 /**

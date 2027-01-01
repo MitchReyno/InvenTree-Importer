@@ -50,22 +50,22 @@ export const observations = [
     model_type: 'part.part',
     enabled: true,
   }),
-  observation(905, 'category_parameter', '301', 'Resistors · Composition', {
+  observation(905, 'category_parameter', '301', 'Category 81 / template 201', {
     kind: 'category_parameter',
     category_id: '81',
     template_id: '201',
   }),
-  observation(906, 'category_parameter', '311', 'Resistors · Resistor type', {
+  observation(906, 'category_parameter', '311', 'Category 81 / template 202', {
     kind: 'category_parameter',
     category_id: '81',
     template_id: '202',
   }),
-  observation(907, 'category_parameter', '312', 'Capacitors · Composition', {
+  observation(907, 'category_parameter', '312', 'Category 82 / template 201', {
     kind: 'category_parameter',
     category_id: '82',
     template_id: '201',
   }),
-  observation(908, 'category_parameter', '313', 'Capacitors · Resistor type', {
+  observation(908, 'category_parameter', '313', 'Category 82 / template 202', {
     kind: 'category_parameter',
     category_id: '82',
     template_id: '202',

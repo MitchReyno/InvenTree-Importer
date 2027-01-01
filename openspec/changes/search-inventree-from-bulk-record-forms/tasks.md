@@ -72,7 +72,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.3 GREEN: search InvenTree from both bulk forms.
 
-- [ ] 2.4 Remove both `TODO(#1863)`, update the hints, check by keyboard in a headless browser, record the demo and run the checks above.
+- [x] 2.4 Remove both `TODO(#1863)`, update the hints, check by keyboard in a headless browser, record the demo and run the checks above.
 
 ## 3. Sync specs and archive
 

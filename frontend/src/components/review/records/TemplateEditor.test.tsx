@@ -66,8 +66,8 @@ test('a template is mapped to another in every category its Parts use', async ()
   await userEvent.keyboard('{Escape}')
   await pickOption(user(), 'Use another template', 'Resistor type')
   expect(report).toHaveBeenLastCalledWith(true)
-  await pickOption(user(), 'Mapping in Resistors', 'Resistors · Resistor type')
-  await pickOption(user(), 'Mapping in Capacitors', 'Capacitors · Resistor type')
+  await pickOption(user(), 'Mapping in Resistors', 'Category 81 / template 202')
+  await pickOption(user(), 'Mapping in Capacitors', 'Category 82 / template 202')
   await userEvent.click(saveButton())
 
   expect(save.mock.calls).toEqual([
@@ -85,7 +85,7 @@ test('a template is mapped to another in every category its Parts use', async ()
 test('a Part left out keeps its template, and so needs no mapping', async () => {
   const { save } = show()
   await pickOption(user(), 'Use another template', 'Resistor type')
-  await pickOption(user(), 'Mapping in Resistors', 'Resistors · Resistor type')
+  await pickOption(user(), 'Mapping in Resistors', 'Category 81 / template 202')
   await userEvent.click(leaveOut('Ceramic capacitor'))
   await userEvent.click(saveButton())
   expect(save.mock.calls).toEqual([
@@ -110,8 +110,8 @@ test('ticking a Part and unticking it leaves nothing unsaved', async () => {
 test('a Part that starts using it meanwhile is not changed unseen', async () => {
   const { save, update } = show()
   await pickOption(user(), 'Use another template', 'Resistor type')
-  await pickOption(user(), 'Mapping in Resistors', 'Resistors · Resistor type')
-  await pickOption(user(), 'Mapping in Capacitors', 'Capacitors · Resistor type')
+  await pickOption(user(), 'Mapping in Resistors', 'Category 81 / template 202')
+  await pickOption(user(), 'Mapping in Capacitors', 'Category 82 / template 202')
   update(withPartC())
   expect(saveButton()).toBeDisabled()
   const joined = screen.getByRole('group', { name: /Parts using this template/ })

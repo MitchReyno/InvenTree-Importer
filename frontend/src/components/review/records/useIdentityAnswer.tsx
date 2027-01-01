@@ -183,14 +183,14 @@ export function useIdentityAnswer({
     }
 
     // A retry can be answered for an edit planned earlier, so the saved batch says what was done.
-    const done = (saved: CaptureSnapshotDto | boolean) =>
-      typeof saved === 'object' ? identityAnswered(saved, lotId, draft) : saved && last
+    const done = (saved: CaptureSnapshotDto | boolean | null) =>
+      saved && typeof saved === 'object' ? identityAnswered(saved, lotId, draft) : saved && last
 
     const saved = await step(batch)
-    if (typeof saved !== 'object' || done(saved)) {
-      return done(saved)
+    if (!saved || typeof saved !== 'object' || done(saved)) {
+      return done(saved) ?? false
     }
-    return done(await step(saved, saved.revision))
+    return done(await step(saved, saved.revision)) ?? false
   }
 
   const confirm = async () => {

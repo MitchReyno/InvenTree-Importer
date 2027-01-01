@@ -51,6 +51,12 @@ The end of a read is told after the render that has its choice, so an edit it le
 
 `useFieldDraft`, the catalogue draft form and the identity answer use the hook, so the pickers for one Part get it with no other change. Capture's Part form isn't closed by a refresh and keeps its own draft.
 
+### D6. A draft remembers what it sent only while that may have been saved
+
+A draft notes the value it last sent, so the operator's own save whose answer was lost isn't taken for someone else's change. That note also stayed after a save that was certainly not applied. Someone else saving the same value then looked like the operator's own save, and the next pick replaced it unasked.
+
+`sentAfter` now decides the note from how the save ended: kept when the answer was lost, otherwise only what an earlier lost save may have left. It serves every field draft, the category move and the new parameter. Records asks the batch's new `unconfirmed` command which kind of failure it was. Changing what `edit` returns was rejected, because about ten other callers treat anything but `false` as saved.
+
 ## State, authority and failure behavior
 
 Nothing is stored. The server still refuses a save whose Parts or category differ from what it names, so a change the page hasn't read yet is refused, not overwritten.

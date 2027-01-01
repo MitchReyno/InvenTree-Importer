@@ -13,6 +13,8 @@ export interface BatchCommands {
   edit: CaptureEdit
   /** Answers a quantity or stock-field question; resolves false when it was not saved. */
   answerField: FieldAnswerCommand
+  /** Whether a save was sent whose answer was lost, so it may have been applied. */
+  unconfirmed: () => boolean
   observe: CaptureObserve
   /** Why the latest command was not saved, for a dialog that covers the page's own message. */
   problem: string

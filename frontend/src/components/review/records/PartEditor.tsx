@@ -3,6 +3,7 @@ import {
   specReferenceLabel,
   type BatchRecordDto,
   type CaptureSnapshotDto,
+  type RecordChangeDto,
   type CapturePartSpecDto,
 } from '@invimport/contracts'
 import { Banner, Button, Link, Small } from '#/components/ui'
@@ -12,7 +13,15 @@ import { batchHref } from '#/navigation/batch-route'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
 import { categoryChoices, linkChoices } from '#/records/catalogue-drafts'
 import { FieldChanged } from '#/components/capture/FieldChanged'
-import { SaveRow, useDraft, useFieldDraft, useRecordSave, useShownAtPick, type Save } from './draft'
+import {
+  SaveRow,
+  sendNoted,
+  useDraft,
+  useFieldDraft,
+  useRecordSave,
+  useShownAtPick,
+  type Save,
+} from './draft'
 import { ParameterEditor, NewParameter } from './ParameterEditor'
 import { PartDescriptionField } from './PartDescriptionField'
 import { SourcingEditor } from './SourcingEditor'
@@ -324,7 +333,7 @@ function CategoryField({
       (item) => item.value === choice && referenceKey(item.reference) === current,
     )
 
-  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<CategoryDraft>(
+  const [draft, setDraft, , reset, { reading, setReading, amend }] = useDraft<CategoryDraft>(
     NO_MOVE,
     report,
     (value) => isCurrent(value.category),
@@ -379,8 +388,7 @@ function CategoryField({
     )
     const dropped = drops.map((parameter) => referenceKey(parameter.template))
     const droppedDrafts = droppedKeys(dropped, 'draft:')
-    setDraft({ ...draft, sent: category.reference })
-    void send({
+    const change: RecordChangeDto = {
       kind: 'record',
       target: { kind: 'part', part_subject_id: partId },
       operation: {
@@ -392,7 +400,8 @@ function CategoryField({
         base: spec.category,
         base_dropped: drops,
       },
-    })
+    }
+    void sendNoted(amend, category.reference, draft.sent, () => send(change))
   }
 
   return (

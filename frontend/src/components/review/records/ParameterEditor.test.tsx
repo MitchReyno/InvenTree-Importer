@@ -139,7 +139,7 @@ function add(shown = holding([composition])) {
 async function fill(value: string) {
   const user = userEvent.setup()
   await pickOption(user, 'Add a parameter', 'Resistor type')
-  await pickOption(user, 'Mapping in this category', /Resistor type/)
+  await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
   await user.type(screen.getByRole('textbox', { name: 'Value' }), value)
 }
 
@@ -162,7 +162,7 @@ test('one needs a mapping and a value', async () => {
   await pickOption(userEvent.setup(), 'Add a parameter', 'Resistor type')
   await userEvent.type(screen.getByRole('textbox', { name: 'Value' }), 'Film')
   expect(button('Add parameter')).toBeDisabled()
-  await pickOption(userEvent.setup(), 'Mapping in this category', /Resistor type/)
+  await pickOption(userEvent.setup(), 'Mapping in this category', 'Category 81 / template 202')
   expect(button('Add parameter')).toBeEnabled()
   await userEvent.clear(screen.getByRole('textbox', { name: 'Value' }))
   expect(button('Add parameter')).toBeDisabled()
@@ -241,7 +241,7 @@ test('the mapping and the newer value wait while another template is being read'
     },
   )
   await pickOption(user, 'Add a parameter', 'Resistor type')
-  await pickOption(user, 'Mapping in this category', /Resistor type/)
+  await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
   await user.type(screen.getByRole('textbox', { name: 'Value' }), 'Film')
   update(() => holding([composition, { ...kind, value: 'Wirewound' }]))
   expect(button('Take the new value')).toBeEnabled()

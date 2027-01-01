@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { editFieldDraft, keepFieldDraft, savedUnseen, settleDraft } from './field-draft'
+import { editFieldDraft, keepFieldDraft, savedUnseen, sentAfter, settleDraft } from './field-draft'
 
 const trim = (value: string) => value.trim()
 
@@ -47,5 +47,17 @@ describe('a draft and a value saved since', () => {
   it('forgets what was sent once kept, so that value saved again later is asked about', () => {
     const kept = keepFieldDraft({ value: 'D', base: 'A', sent: 'B' }, 'C')
     expect(savedUnseen(settleDraft(kept, 'B'), 'B')).toBe(true)
+  })
+})
+
+describe('what a save may have left saved', () => {
+  it.each([
+    { name: 'its answer was lost', result: null, before: 'A', left: 'B' },
+    { name: 'it was not applied', result: false, before: undefined, left: undefined },
+    { name: 'an earlier one is still unknown', result: false, before: 'A', left: 'A' },
+    { name: 'the same save was lost, then refused', result: false, before: 'B', left: undefined },
+    { name: 'it was saved', result: true, before: 'A', left: undefined },
+  ])('is known when $name', ({ result, before, left }) => {
+    expect(sentAfter(result, 'B', before)).toBe(left)
   })
 })
