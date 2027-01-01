@@ -2,7 +2,7 @@
 
 ## Context and grounding
 
-`captureInTransaction` (`capture/capture.service.ts`) is the seam other modules read a batch through. It selects or locks the batch row in the caller's scope, checks its native source, then calls `snapshot()`, which reads the batch again and every capture table in turn. About 50 call sites use it. Repositories own each statement, and a service keeps its steps in a visible order ([guidelines](../../../intake-server/CODE_GUIDELINES.md#services-and-repositories)).
+`captureInTransaction` (`capture/capture.service.ts`) is the seam other modules read a batch through. It selects or locks the batch row in the caller's scope, checks its native source, then calls `snapshot()`, which reads the batch again and every capture table in turn. About 50 call sites use it. Repositories own each statement, and a service keeps its steps in a visible order ([guidelines](../../../../intake-server/CODE_GUIDELINES.md#services-and-repositories)).
 
 The change is moderate: it touches many callers, but adds no state, schema or contract.
 

@@ -189,11 +189,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change reduce-batch-snapshot-queries`, strict validation, no unchecked box, then post-merge checkout cleanup.
 
-- [ ] 7.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 7.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 7.2 Run the overlap check. There are no delta specs to sync.
+- [x] 7.2 Run the overlap check. There are no delta specs to sync.
 
-- [ ] 7.3 Record final open items in `notes.md`, archive the change and repair active links.
+- [x] 7.3 Record final open items in `notes.md`, archive the change and repair active links.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
