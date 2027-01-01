@@ -46,7 +46,7 @@ const UNREACHABLE = 'InvenTree didn’t answer. Check the address and that it is
 
 const ADDRESS_PROBLEMS = {
   certificate_untrusted:
-    'This computer doesn’t trust that InvenTree’s certificate. If it comes from a private certificate authority, set NODE_EXTRA_CA_CERTS to the authority’s certificate file in your shell, for this command and for `pnpm dev`.',
+    'This computer doesn’t trust that InvenTree’s certificate. If it comes from a private certificate authority, set NODE_EXTRA_CA_CERTS to the full path of the authority’s certificate in your shell, not in `.env`, for this command and for `pnpm dev`.',
   certificate_invalid:
     'That InvenTree’s certificate has expired or is for another address. Fix the certificate, or use the address it is for.',
   unreachable: UNREACHABLE,

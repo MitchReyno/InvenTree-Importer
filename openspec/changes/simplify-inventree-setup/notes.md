@@ -56,4 +56,10 @@ Also fixed: a server moved to another address was told to discard the app, a ski
 
 Left as is: Ctrl-\_ and Ctrl-Y can bring back text the operator typed or cut in their own terminal.
 
-- **Impact of the fixes:** `hostEnvironment` replaces the one list in `dev.cjs`, so every child, Docker included, gets the variable. Agent sessions build their own environment and never contact InvenTree.
+- **Impact of the fixes:** `hostEnvironment` replaces the one list in `dev.cjs`, so every direct child, Docker included, gets the variable. Agent sessions build their own environment and never contact InvenTree.
+
+### PR-B, round 3 (`c905423cb`, Claude Opus 5.6)
+
+One blocking finding: the process that writes to InvenTree is started by the runner with its own short environment, so it still lacked `NODE_EXTRA_CA_CERTS`. It gets it now. Also fixed: a relative certificate path, which the app's processes read from another folder.
+
+- **Impact of the fix:** searched `intake-server/src` for `fork(`, `spawn(` and `env:`. The apply child is the only process below the launcher's own that contacts InvenTree.

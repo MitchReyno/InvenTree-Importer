@@ -292,4 +292,6 @@ test('every process can be told to trust a private certificate authority', () =>
     INTAKE_DEV_STATE: '/state',
     INTAKE_ENV_FILE: '',
   })
+  const relative = hostEnvironment({ NODE_EXTRA_CA_CERTS: 'ca.pem' })
+  assert.equal(relative.NODE_EXTRA_CA_CERTS, join(process.cwd(), 'ca.pem'))
 })
