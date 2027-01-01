@@ -217,6 +217,15 @@ describe('processing.service', () => {
     assert.strictEqual(job(THIRD.job)!.state, 'unclaimed')
   })
 
+  test('a lot whose wait ended without a session counts as failed in its step', async () => {
+    const { job, work } = await world()
+    Object.assign(job(FIRST.job)!, { state: 'failed', current_attempt_id: null })
+
+    const [{ steps }] = (await work()).batchSteps
+
+    assert.deepInclude(steps.research, { failed: 1, running: 1, queued: 1 })
+  })
+
   test('a batch with only a field question is counted, and one whose question was answered is not', async () => {
     const { job, seen, work } = await world()
     for (const { job: id } of [FIRST, SECOND]) {

@@ -15,10 +15,12 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { photoNote } from '#test/support/photo-note.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { jobRevision } from '#test/support/continuation.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { amendment } from '#test/support/identify-lots.ts'
+import { shownJobs } from '#test/support/shown-outputs.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
 import { publishIdentity } from '#test/support/value-notices.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
@@ -26,6 +28,8 @@ import { materializeWithMedia } from '#/review/media/media-material.service.ts'
 import { transaction } from '#/db/database.ts'
 import { recordPhotoRelease } from './photo-release.service.ts'
 import { recordsReader } from '#/records/reader.service.ts'
+import { finishedIn } from '#/processing/lot-work.service.ts'
+import { selectOutputsToDecide } from '#/processing/identity-notices.repository.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
@@ -316,6 +320,42 @@ describe('keeping an earlier output', () => {
     assert.notStrictEqual(again.id, whole.id)
     assert.deepInclude(await keep(), { id: again.id, unchanged: true })
     assert.strictEqual((await outputs()).size, 4)
+  })
+
+  test('one replaced by an output now stale is decided on again, and counts once kept', async (t) => {
+    const { batch, id, note, value, propose, keep, outputs, research } = await published(t)
+    const { api } = batch.fixture
+    const photo = await photoNote(batch)
+    const newer = await propose({
+      ...value,
+      summary: 'Read from the photo too.',
+      sources: [note, photo.source],
+    })
+    assert.strictEqual(newer.ok, true, JSON.stringify(newer))
+    // Only the newer one cites the photo's note.
+    await photo.rewrite('LED 0603 red, 20 mA')
+    const current = async () =>
+      (await shownJobs(batch))
+        .get(research.jobId)!
+        .outputs.flatMap(([output, standing]) => (standing === 'current' ? [output] : []))
+    const finished = () =>
+      transaction(api.pool, (client) => finishedIn(client, research.attemptId, research.lot.id))
+    const listed = await transaction(api.pool, (client) =>
+      selectOutputsToDecide(client, research.jobId, research.lot.id),
+    )
+
+    assert.deepEqual(
+      listed.rows.map((row) => row.id),
+      [String(newer.id)],
+    )
+    assert.deepEqual(await current(), [])
+    assert.isFalse(await finished())
+
+    const kept = await keep()
+    assert.strictEqual(kept.kept_from, id, JSON.stringify(kept))
+    assert.deepEqual(await current(), [String(kept.id)])
+    assert.isTrue(await finished())
+    assert.strictEqual((await outputs()).size, 3)
   })
 
   test('a restated reliance is stored once', async (t) => {

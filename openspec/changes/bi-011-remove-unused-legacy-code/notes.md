@@ -1042,6 +1042,12 @@ BI-042 and BI-043 are archived, so the specs they held are free for this change 
 
 - **Round 3** (`26da460e3`): no findings. CI on it found one: `run-media-pg.cjs` still named the deleted `media-executor` suite. Searched for the name of every file this change deletes outside plans and timing data: nothing else names one.
 
+- **Round 4** (`02bfc8463`): nothing blocking. It expected the copied-helper list to conflict with #1758. Merging `main` after that kept both removals, and adds only #1758's fix of a preview test's timing (#1749).
+
+- **CI on `8f00687cf`** found one more case of the runner's file work moving a round's revision, in `manual-runner.functional`: a refused recovery named the older revision. It now goes through the helper that reads the revision again. Searched every functional test's `expected_run_revision`: each other one is sent to a round not yet started, or with no runner process.
+
+- **Round 5** (`143229df0`): nothing blocking. One more count in the same file could include a file the runner sends after a round settles. It now counts only the chosen attachment.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.

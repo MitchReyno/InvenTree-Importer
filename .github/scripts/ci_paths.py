@@ -278,7 +278,7 @@ def path_checks(path: str) -> set[str]:
         or configures_prettier(path)
         or path in WORKSPACE_INPUTS
         or path == ".pre-commit-config.yaml"
-        # The hook tests install Ruff and pre-commit from the backend project.
+        # The hook tests run Ruff from the backend project.
         or path
         in ("backend/pyproject.toml", "backend/uv.lock", "backend/.python-version")
     ):

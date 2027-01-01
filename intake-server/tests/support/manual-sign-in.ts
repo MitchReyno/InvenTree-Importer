@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import { accessChecks } from '#/access/checks.service.ts'
-import { ownerBinding, type AccessContext } from '#/access/context.ts'
+import { serverBinding, type AccessContext } from '#/access/context.ts'
 import { signInGate } from '#/access/gate.ts'
 import { sessionKeys } from '#/access/keys.ts'
 import { neededRoles } from '#/access/manifest.ts'
@@ -20,7 +20,6 @@ export async function manualSignIn(config: DevConfig, pool: Pool) {
   const settings = {
     issuer: issuer.issuer,
     clientId: TEST_CLIENT.id,
-    ownerUserId: '7',
     publicOrigins,
   }
   const keys = sessionKeys(randomBytes(32))
@@ -32,7 +31,7 @@ export async function manualSignIn(config: DevConfig, pool: Pool) {
       provider: identityProvider({ ...settings, clientSecret: TEST_CLIENT.secret }),
       keys,
       publicOrigins,
-      owner: ownerBinding(settings, config),
+      binding: serverBinding(settings, config),
     }
     const checks = accessChecks(context, neededRoles(true))
     const gate = signInGate(context, checks)

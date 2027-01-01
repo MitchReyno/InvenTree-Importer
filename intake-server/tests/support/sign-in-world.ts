@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { accessChecks } from '#/access/checks.service.ts'
-import { ownerBinding, type AccessContext } from '#/access/context.ts'
+import { serverBinding, type AccessContext } from '#/access/context.ts'
 import { signInGate } from '#/access/gate.ts'
 import { grantAccess } from '#/access/grants.ts'
 import { sessionKeys } from '#/access/keys.ts'
@@ -42,7 +42,6 @@ export async function signInWorld() {
   const settings: SignInSettings = {
     issuer: issuer.issuer,
     clientId: TEST_CLIENT.id,
-    ownerUserId: String(OWNER_ID),
     publicOrigins: [OWN_ORIGIN, TAILNET_ORIGIN],
   }
   const keySecret = randomBytes(32)
@@ -55,7 +54,7 @@ export async function signInWorld() {
       provider: identityProvider({ ...used, clientSecret: TEST_CLIENT.secret }),
       keys: sessionKeys(secret),
       publicOrigins: used.publicOrigins,
-      owner: ownerBinding(used, config),
+      binding: serverBinding(used, config),
     }
   }
 
@@ -145,9 +144,14 @@ export function browser(app: App, publicOrigin = OWN_ORIGIN) {
   }
 }
 
-/** A browser that has signed in as the owner. */
-export async function signedIn(world: SignInWorld, app: App, publicOrigin = OWN_ORIGIN) {
+/** A browser that has signed in, as the owner unless another user is named. */
+export async function signedIn(
+  world: SignInWorld,
+  app: App,
+  publicOrigin = OWN_ORIGIN,
+  userId = OWNER_ID,
+) {
   const tab = browser(app, publicOrigin)
-  await tab.follow(world.issuer.approve(await tab.begin(), OWNER_ID))
+  await tab.follow(world.issuer.approve(await tab.begin(), userId))
   return tab
 }

@@ -18,6 +18,7 @@ import { readSubscription } from './subscription.ts'
 import { log } from '#/events/log.ts'
 import { clock, every } from '#/time/clock.ts'
 
+// TODO(#1754): shared by everyone signed in, so a few people can use them up.
 const MAX_CONNECTIONS = 8
 const READ_INTERVAL_MS = 1000
 const HEARTBEAT_MS = 10000

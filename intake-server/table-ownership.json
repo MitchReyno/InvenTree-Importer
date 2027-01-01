@@ -1088,9 +1088,9 @@
       "constants": [],
       "consumers": [
         {
-          "file": "src/processing/match/match.repository.ts",
-          "function": "STALE_AMENDMENT",
-          "fingerprint": "11f6b724af0f7749",
+          "file": "src/processing/inputs.repository.ts",
+          "function": "readsStaleSql",
+          "fingerprint": "dc3f380e19bc9633",
           "count": 1
         }
       ]
@@ -1117,7 +1117,7 @@
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
         "name": "failingSql",
-        "fingerprint": "14fdf12887a5b3b5"
+        "fingerprint": "257db605af9fe332"
       },
       "constants": [],
       "consumers": [
@@ -1134,7 +1134,7 @@
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
         "name": "identityFailuresSql",
-        "fingerprint": "b7043dd205c3ebf9"
+        "fingerprint": "737f71e9c6acd807"
       },
       "constants": [],
       "consumers": [
@@ -1170,7 +1170,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "identityFailuresSql",
-          "fingerprint": "a47d843f84a20e37",
+          "fingerprint": "9786974829053f11",
           "count": 1
         }
       ]
@@ -1187,13 +1187,36 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "caa7404b19eeaf21",
+          "fingerprint": "78c4227d85dd63d9",
           "count": 1
         },
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "insertIdentityBasis",
           "fingerprint": "f23729c03bcdc02e",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
+        "name": "movedOutcomeSql",
+        "fingerprint": "0c5666b485c39c65"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "readsStaleSql",
+          "fingerprint": "dc3f380e19bc9633",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "selectReliesOnMovedOutcome",
+          "fingerprint": "705675bb607f70d5",
           "count": 1
         }
       ]
@@ -1209,14 +1232,61 @@
       "consumers": [
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "selectProposalsOnPastSets",
-          "fingerprint": "9a430ea30296dcf2",
+          "function": "failingSql",
+          "fingerprint": "78c4227d85dd63d9",
           "count": 1
         },
         {
           "file": "src/processing/inputs.repository.ts",
-          "function": "failingSql",
-          "fingerprint": "caa7404b19eeaf21",
+          "function": "selectProposalsOnPastSets",
+          "fingerprint": "9a430ea30296dcf2",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
+        "name": "readsStaleSql",
+        "fingerprint": "dcc1aaf945ddde30"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/identity-notices.repository.ts",
+          "function": "selectOutputsToDecide",
+          "fingerprint": "808703672f43a638",
+          "count": 1
+        },
+        {
+          "file": "src/processing/kept-outputs.repository.ts",
+          "function": "selectHeldCopy",
+          "fingerprint": "a96a2ef58945c808",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "STALE_AMENDMENT",
+          "fingerprint": "ded1aa388f4eab62",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectLotProposals",
+          "fingerprint": "2b68e7b4cbf4ee46",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectInForceLotProposal",
+          "fingerprint": "2f995a40066cd61a",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposals.repository.ts",
+          "function": "selectCurrentLotProposals",
+          "fingerprint": "5ac59cf84bb72790",
           "count": 1
         }
       ]
@@ -1268,7 +1338,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "caa7404b19eeaf21",
+          "fingerprint": "78c4227d85dd63d9",
           "count": 1
         }
       ]
@@ -1307,20 +1377,20 @@
         "owner": "processing",
         "file": "src/processing/kept-outputs.repository.ts",
         "name": "lotOutputsSql",
-        "fingerprint": "b8c24ad6f812b842"
+        "fingerprint": "225f7038e4796231"
       },
       "constants": [],
       "consumers": [
         {
           "file": "src/processing/identity-notices.repository.ts",
           "function": "selectOutputsToDecide",
-          "fingerprint": "f97ceac24af4425f",
+          "fingerprint": "808703672f43a638",
           "count": 1
         },
         {
           "file": "src/processing/kept-outputs.repository.ts",
           "function": "selectHeldCopy",
-          "fingerprint": "200b39b745f8794f",
+          "fingerprint": "a96a2ef58945c808",
           "count": 1
         }
       ]
@@ -1485,31 +1555,8 @@
       "producer": {
         "owner": "processing/match",
         "file": "src/processing/match/match.repository.ts",
-        "name": "movedOutcomeSql",
-        "fingerprint": "0c5666b485c39c65"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/processing/match/match.repository.ts",
-          "function": "STALE_AMENDMENT",
-          "fingerprint": "11f6b724af0f7749",
-          "count": 1
-        },
-        {
-          "file": "src/processing/match/match.repository.ts",
-          "function": "selectReliesOnMovedOutcome",
-          "fingerprint": "705675bb607f70d5",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "processing/match",
-        "file": "src/processing/match/match.repository.ts",
         "name": "STALE_AMENDMENT",
-        "fingerprint": "a36d3636868c8337"
+        "fingerprint": "d4e99fa27c7cd14a"
       },
       "constants": [],
       "consumers": [
@@ -1656,11 +1703,11 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "caa7404b19eeaf21",
+          "fingerprint": "78c4227d85dd63d9",
           "count": 1
         },
         {
-          "file": "src/processing/match/match.repository.ts",
+          "file": "src/processing/inputs.repository.ts",
           "function": "movedOutcomeSql",
           "fingerprint": "b8fbeaac3a1dd26c",
           "count": 1
@@ -3138,31 +3185,20 @@
     },
     {
       "file": "src/processing/proposals.repository.ts",
-      "fingerprint": "f56a107365bcb923",
+      "fingerprint": "5ac59cf84bb72790",
       "count": 1,
       "access": "read",
       "tables": {
         "processing_attempt": "processing",
+        "processing_attempt_lot": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing",
         "processing_match": "processing/match",
         "processing_message": "processing",
         "processing_proposal": "processing",
-        "processing_proposal_match": "processing",
-        "processing_proposal_stale": "processing"
+        "processing_proposal_match": "processing"
       },
-      "reason": "Reads the lot's unstale proposals under the lot's current Match outcome and identity revision, newest first, so Fetch PDF fetches only the address Research has on the lot now."
-    },
-    {
-      "file": "src/processing/proposals.repository.ts",
-      "fingerprint": "084f846891b0d011",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "processing_match": "processing/match",
-        "processing_proposal": "processing",
-        "processing_proposal_match": "processing",
-        "processing_proposal_stale": "processing"
-      },
-      "reason": "Reads whether an attempt published an unstale Research or Images proposal for the lot under the lot's current Match outcome and identity revision."
+      "reason": "Reads the lot's proposals under the lot's current Match outcome and identity revision, newest first, so Fetch PDF fetches only the address Research has on the lot now."
     },
     {
       "file": "src/processing/proposals.repository.ts",
@@ -3193,11 +3229,12 @@
     },
     {
       "file": "src/processing/proposals.repository.ts",
-      "fingerprint": "e3f6f0939ba7c754",
+      "fingerprint": "c0ac78aa0b19010b",
       "count": 1,
       "access": "read",
       "tables": {
         "capture_batch": "capture",
+        "processing_attempt": "processing",
         "processing_job": "processing",
         "processing_proposal": "processing",
         "processing_proposal_stale": "processing",

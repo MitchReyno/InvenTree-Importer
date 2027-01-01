@@ -22,11 +22,13 @@ import { barcodeLinks, stockCreates } from '#test/support/stock-requests.ts'
 
 useSystemClock()
 
+type RecoveryKeys = { effect_keys: string[] } | { assessment_keys: string[] }
+
 /** Selects a recovery as the operator does, again while the runner's own news moves the revision. */
-async function recover(
+async function sendRecovery(
   fixture: Awaited<ReturnType<typeof manualFixture>>,
   runId: string,
-  keys: { effect_keys: string[] } | { assessment_keys: string[] },
+  keys: RecoveryKeys,
 ) {
   for (let tries = 0; ; tries += 1) {
     const { revision } = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
@@ -34,11 +36,15 @@ async function recover(
       expected_run_revision: revision,
       ...keys,
     })
-    if (sent.status === 200) {
-      return
+    if (sent.status !== 412 || tries === 10) {
+      return sent
     }
-    assert.ok(sent.status === 412 && tries < 10, JSON.stringify(sent.value))
   }
+}
+
+async function recover(...selection: Parameters<typeof sendRecovery>) {
+  const sent = await sendRecovery(...selection)
+  assert.strictEqual(sent.status, 200, JSON.stringify(sent.value))
 }
 
 describe('manual-runner', () => {
@@ -175,14 +181,18 @@ describe('manual-runner', () => {
         )
         const posts = (await fixture.fake.records()).filter((row) => row.method === 'POST')
         assert.strictEqual(posts.filter((row) => row.path === '/api/part/?tags=true').length, 1)
-        assert.strictEqual(posts.filter((row) => row.path === '/api/attachment/').length, 1)
+        // The runner may also have sent the settled round's own files by now.
+        const uploads = posts.filter(
+          (row) => row.path === '/api/attachment/' && row.body.includes(PART_ATTACHMENT_PNG),
+        )
+        assert.strictEqual(uploads.length, 1)
         assert.strictEqual(posts.filter((row) => row.path === '/api/stock/').length, 2)
-        const attachment = await fixture.db.pool.query<{ bytes: Buffer; part: string }>(
-          'SELECT bytes,part FROM fake_part_attachment',
+        const attachment = await fixture.db.pool.query<{ part: string }>(
+          'SELECT part FROM fake_part_attachment WHERE bytes=$1',
+          [PART_ATTACHMENT_PNG],
         )
         assert.strictEqual(attachment.rows.length, 1)
         assert.strictEqual(attachment.rows[0].part, '8101')
-        assert.ok(attachment.rows[0].bytes.equals(PART_ATTACHMENT_PNG))
       } finally {
         await fixture.dispose()
       }
@@ -258,10 +268,7 @@ describe('manual-runner', () => {
               effect.recovery_action === null || effect.recovery_action === 'verify_effect',
           ),
         )
-        const refused = await fixture.http(`/runs/${runId}/recover`, {
-          expected_run_revision: settled.revision,
-          effect_keys: [stock.operation_key],
-        })
+        const refused = await sendRecovery(fixture, runId, { effect_keys: [stock.operation_key] })
         assert.strictEqual(refused.status, 409, JSON.stringify(refused.value))
         assert.strictEqual(await writes(), sent, 'no write follows the deletion')
 

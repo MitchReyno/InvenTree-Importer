@@ -262,7 +262,7 @@
     },
     {
       "id": "access-sign-in",
-      "name": "The owner signs in with InvenTree and reaches the workspace; anyone else, a missing permission or an ended session is refused, and an open page keeps its unsaved edits",
+      "name": "An InvenTree user with the permissions signs in and reaches the workspace; a missing permission or an ended session is refused, and an open page keeps its unsaved edits",
       "specs": ["access-identity"],
       "process": true,
       "server": [

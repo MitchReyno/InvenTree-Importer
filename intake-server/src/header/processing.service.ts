@@ -11,7 +11,7 @@ import {
   fieldQuestionMemory,
   type FieldQuestionMemory,
 } from '#/processing/field-question-memory.ts'
-import { unclaimedJobs } from '#/processing/jobs/job-state.service.ts'
+import { endedJobs, unclaimedJobs } from '#/processing/jobs/job-state.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'
@@ -23,11 +23,20 @@ import { fieldQuestionBatches } from './field-questions.service.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
 
-/** A batch's jobs waiting for a group claim, with the open questions their earlier sessions left. */
-async function unclaimedSummary(client: PoolClient, batchId: string) {
+/**
+ * A batch's jobs with no attempt: those waiting for a group claim, with the open questions their
+ * earlier sessions left, and those whose wait ended without one, which have none open.
+ */
+async function unattachedSummary(client: PoolClient, batchId: string) {
   const waiting = await unclaimedJobs(client, batchId)
+  const ended = (await endedJobs(client, batchId)).map((job) => ({
+    subject_id: job.subjectId,
+    stage: job.stage,
+    state: job.state,
+    open_questions: 0,
+  }))
   if (!waiting.length) {
-    return []
+    return ended
   }
   const open = await jobOpenCounts(
     client,
@@ -35,12 +44,15 @@ async function unclaimedSummary(client: PoolClient, batchId: string) {
     waiting.map((job) => job.id),
   )
   const openByJob = new Map(open.rows.map((row) => [row.job_id, row.open_count]))
-  return waiting.map((job) => ({
-    subject_id: job.subjectId,
-    stage: job.stage,
-    state: 'unclaimed',
-    open_questions: openByJob.get(job.id) ?? 0,
-  }))
+  return [
+    ...waiting.map((job) => ({
+      subject_id: job.subjectId,
+      stage: job.stage,
+      state: 'unclaimed',
+      open_questions: openByJob.get(job.id) ?? 0,
+    })),
+    ...ended,
+  ]
 }
 
 /**
@@ -111,10 +123,10 @@ export async function processingHeaderWork(
     const batch = await readBatch(id)
     const { capture, match } = batch
     const current = await processingSummary(client, config, capture)
-    // Jobs queued for a group claim have no attempt to list, but count as queued, as the attention
-    // read counts them.
+    // A job with no attempt can't be listed, but counts in its step: as queued while it waits, as the
+    // attention read counts it, and as failed when its wait ended so.
     const counted = activeSubjectJobs(
-      [...current.jobs, ...(await unclaimedSummary(client, id))],
+      [...current.jobs, ...(await unattachedSummary(client, id))],
       retiredLotIds(capture),
     )
     const live = liveLotIds(capture)

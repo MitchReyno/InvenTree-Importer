@@ -1030,6 +1030,11 @@ export const StartFreshEligibility = Type.Union([
   }),
 ])
 export type StartFreshEligibilityDto = Static<typeof StartFreshEligibility>
+/**
+ * The most outputs a job shows: one session's 100, and for each of a batch's 100 lots an Examine
+ * identity and facts record from an earlier one.
+ */
+export const JOB_OUTPUTS_MAX = 300
 export const ProcessingJob = object({
   id: Id,
   /** Null only for the batch-level Examine lead job. */
@@ -1037,7 +1042,10 @@ export const ProcessingJob = object({
   stage: ProcessingStageV2,
   revision: Revision,
   state: ProcessingState,
-  /** The attempt fields are absent only while a lot waits for a session (`unclaimed`). */
+  /**
+   * The attempt fields are absent while a lot waits for a session (`unclaimed`), and once that wait
+   * ended without one: `cancelled`, `superseded` or `failed`.
+   */
   // TODO(#449): a claimed job missing one of these still passes; split the two shapes.
   attempt_id: Type.Optional(Id),
   input_sha256: Type.Optional(Digest),
@@ -1075,6 +1083,10 @@ export const ProcessingJob = object({
   earlier_sessions: Type.Optional(Type.Integer({ minimum: 0 })),
   /** Session profiles only: whether the job's current attempt takes a chat message now. */
   chat_eligible: Type.Optional(Type.Boolean()),
+  /**
+   * What the lot's sessions published that still counts, whichever of them published it, and what
+   * the current one published that no longer does. Newest first.
+   */
   proposals: Type.Array(
     object({
       id: Id,
@@ -1100,7 +1112,7 @@ export const ProcessingJob = object({
         ]),
       ),
     }),
-    { maxItems: 100 },
+    { maxItems: JOB_OUTPUTS_MAX },
   ),
   questions: Type.Array(ProcessingQuestion, { maxItems: 100 }),
 })
