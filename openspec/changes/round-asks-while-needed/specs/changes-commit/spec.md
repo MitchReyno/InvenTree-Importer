@@ -53,7 +53,7 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 - a stock item left without its intake barcode says so, and that a lost link may still put the barcode on it;
 - a value InvenTree refused is named and, while a round can still send it, linked to where it is set: its Part record or lot in Review, or its draft in Capture;
 - a create with no retained record names the record to look for in InvenTree;
-- a step no round can send any more says to do it in InvenTree and links to the record it goes on there, when that record is known. It links to no other page, and an archived batch's says and links the same.
+- a step no round can send any more says to do it in InvenTree and links to the record it goes on there, when that record is known. When that record was since found deleted it says so instead. It links to no other page, and an archived batch's says and links the same.
 
 #### Scenario: Refused value
 

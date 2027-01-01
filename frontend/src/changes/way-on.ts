@@ -147,6 +147,9 @@ export function wayOn(
     return { text: `Prepared again in round ${number}.`, round: effect.prepared_again }
   }
   if (!effect.may_prepare_again) {
+    if (effect.destination_deleted) {
+      return { text: 'What it was to go on was deleted in InvenTree, so it can’t be added there.' }
+    }
     const target = WRITTEN_TO[effect.kind]
     const byHand =
       target &&

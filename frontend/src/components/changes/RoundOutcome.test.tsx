@@ -871,6 +871,21 @@ test.each([false, true])(
   },
 )
 
+test('a value for a Part since deleted leads nowhere, and says why', () => {
+  const value = effect({
+    kind: 'parameter',
+    label: 'Power',
+    rejected: true,
+    destination_deleted: true,
+    inputs: { template: '3', data: '1 W' },
+  })
+  show(round({ state: 'settled_incomplete', operations: [line()], supported_effects: [value] }), {
+    claimed: [LOT],
+  })
+  expect(screen.getByText(/was deleted in InvenTree, so it can’t be added there\.$/)).toBeVisible()
+  expect(screen.queryByRole('link', { name: /^See in/ })).toBeNull()
+})
+
 test('a round that left its order open stops saying so once a later one finishes it', () => {
   const orderRead = (status: 'placed' | 'complete', hour: number) => ({
     draft_id: id(30),

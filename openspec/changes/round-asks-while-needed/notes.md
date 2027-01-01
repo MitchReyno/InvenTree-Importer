@@ -89,3 +89,7 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
   - Pre-existing, fixed: queuing another check of a complete round hid what the last check had missed, because a check under way withdraws every recovery. `roundNeed` now keeps asking until a check answers.
   - Not blocking, fixed: a by-hand file for a Part an earlier round made had no link, though its file names the Part.
   - Checked for siblings: every reader of `recovery_action` in `run-outcome.ts`. An unknown result already asks while a check is queued. A round that isn't complete reads as running or queued meanwhile, so it says it is at work.
+
+- **2026-12-31, review round 7 (`0cace4175`, Codex `gpt-6.3-astra`), two blocking:**
+  - Pre-existing, fixed: the header's Inventory step said done while a stock note's recovery was queued. The earlier fix followed what the round needs, which a queued recovery clears. The step now also needs every one of the round's steps confirmed.
+  - Introduced, fixed: a by-hand step linked to a Part since found deleted. Only a step never sent was marked as having lost its record, not one refused or settled. The server now says `destination_deleted` from what any round of the source last found, for a Part, stock item, manufacturer part or order alike. It isn't `parent_deleted`, which an older tab reads as a confirmed step.

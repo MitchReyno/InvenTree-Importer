@@ -361,8 +361,8 @@ function fixPlace(
   claimed: ReadonlySet<string>,
   titleOf: (effect: SupportedEffectResultDto) => string,
 ) {
-  // No page here can do it, only its record in InvenTree.
-  if (way?.byHand) {
+  // No page here can do it, only its record in InvenTree, if that is still there.
+  if (way?.byHand || effect.destination_deleted) {
     return undefined
   }
   if (way?.round || !(effect.rejected || changeStopped(effect) || way?.place)) {

@@ -10,6 +10,8 @@ import {
   type OperatorReviewDto,
   type SupportedEffectResultDto,
 } from '@invimport/contracts'
+import { settleRun } from '#/execution/apply.service.ts'
+import { loadRun } from '#/execution/authority.service.ts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { catalogueBatch } from '#test/support/catalogue-batch.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -17,7 +19,7 @@ import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { finishRound, loseSends } from '#test/support/losing-rounds.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
-import { readRun, startRun } from '#test/support/manual-dispatch.ts'
+import { chooseEffect, readRun, startRun } from '#test/support/manual-dispatch.ts'
 import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import type { manualFixture } from '#test/support/manual.ts'
 import { importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
@@ -437,6 +439,32 @@ describe('a stock note, on every page', () => {
     assert.strictEqual((await page.run(runId)).state, 'settled_complete')
     assert.deepEqual((await page.needing()).header, [runId])
     assert.deepEqual(await page.elsewhere(), [[runId, 'recover']])
+  })
+
+  test('one never sent keeps the header’s Inventory unfinished, also once its recovery is queued', async (t) => {
+    const batch = await noted(t)
+    const { fixture, page, note } = batch
+    const { pool } = fixture.db
+    const runId = await batch.approved(await batch.prepared([batch.a]))
+    const made = async (kind: string) =>
+      (await batch.states(runId)).some((s) => s.kind === kind && s.certainty === 'confirmed')
+    // The runner stops at the first read or write after the item has its barcode.
+    const stops = async () => {
+      if (await made('link_stock_barcode')) {
+        throw new Error('stopped')
+      }
+    }
+    await batch.apply(runId, { checkpoint: stops }).catch(async (error: Error) => {
+      assert.strictEqual(error.message, 'stopped')
+      await settleRun(pool, await loadRun(pool, runId))
+    })
+    assert.isTrue(await made('create_stock'))
+    assert.deepInclude(await note(runId), { certainty: 'none', recovery_action: 'resume_effect' })
+    assert.strictEqual(await page.inventory(), 'mixed')
+
+    await chooseEffect(fixture, runId, await note(runId))
+    assert.strictEqual((await page.run(runId)).dispatch_state, 'queued')
+    assert.strictEqual(await page.inventory(), 'mixed')
   })
 
   test('one InvenTree refused isn’t prepared again, since its item was made', async (t) => {

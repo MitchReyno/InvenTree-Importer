@@ -10,7 +10,7 @@ import {
 } from '#/execution/claims.service.ts'
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
 import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { lastFoundDeleted, type SupportedState } from '#/execution/effects/effects-state.service.ts'
 import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { linesNeeding } from '#/execution/effects/needing-lines.ts'
@@ -21,6 +21,7 @@ import {
   deletedNeed,
   neverMade,
   rulingStep,
+  withDeletions,
 } from '#/execution/effects/state-rules.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
@@ -333,6 +334,7 @@ export type Again = {
   may_prepare_again?: true
   prepared_again?: RoundRefDto
   needs_nobody?: true
+  destination_deleted?: true
 }
 
 /**
@@ -356,8 +358,8 @@ function onLinesNeverMade(plan: EffectsPlan, states: readonly SupportedState[]) 
 
 /**
  * For each step a round never made: the later round approved to make it, or that a lot which needs
- * it can be prepared again, and whether nobody has anything left to do about it (`nothingLeft`). A
- * step with none of these has no other way on in the app: its Part was made, its lots are in
+ * it can be prepared again, and whether nobody has anything left to do about it (`nothingLeft`), or
+ * what it was to go on is gone. A step with none of these has no other way on in the app: its Part was made, its lots are in
  * InvenTree, or a later round left it out.
  */
 export async function preparedAgain(
@@ -411,8 +413,19 @@ export async function preparedAgain(
     reader,
     found.flatMap(({ later }) => later),
   )
+
+  const isStuck = ({ later, may, settled }: (typeof found)[number]) =>
+    !later.length && !may && !settled
+
+  const source = { targetId: plan.targetId, originalKey: plan.originalSourceKey }
+  const deleted = found.some(isStuck) ? await lastFoundDeleted(client, source) : null
+
+  const isGone = (state: SupportedState) =>
+    deleted !== null && withDeletions(plan, run.states, state, deleted).parentDeleted
+
   return new Map(
-    found.map(({ state, later, may, settled }): [string, Again] => {
+    found.map((item): [string, Again] => {
+      const { state, later, may, settled } = item
       const last = later
         .flatMap((id) => rounds.get(id) ?? [])
         .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)
@@ -424,6 +437,7 @@ export async function preparedAgain(
         {
           ...(may ? { may_prepare_again: true } : {}),
           ...(settled ? { needs_nobody: true } : {}),
+          ...(isStuck(item) && isGone(state) ? { destination_deleted: true } : {}),
         },
       ]
     }),

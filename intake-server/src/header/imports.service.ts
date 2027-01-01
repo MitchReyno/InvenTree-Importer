@@ -32,8 +32,9 @@ export async function importHeaderWork(
     if (run.state === 'settled_incomplete' && !need) {
       continue
     }
-    // The stock can be there while something else isn't, or isn't known. Inventory isn't done then.
-    const isShort = need !== null && run.effect_certainty === 'confirmed'
+    // `effect_certainty` is of stock and its files alone. Inventory is done once every step is.
+    const isWaiting = run.supported_effects?.some(({ certainty }) => certainty !== 'confirmed')
+    const isShort = run.effect_certainty === 'confirmed' && (need !== null || isWaiting)
     work.push({
       kind: 'import',
       id: run.run_id,
