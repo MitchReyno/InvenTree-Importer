@@ -11,6 +11,7 @@
 - Review round 2 (`777c6a2db`, Codex gpt-6.3-astra): no findings. After it, the one commit moved onto `main`, where #1780 had been squashed, and gained this line.
 - After #1811 merged, #1803 was fixed in its own PR, for a round's own row, Records and steps to do by hand alike. DR-4 and the open item say what is left. A row also names the Part its record had been moved to, when it went with that one. Its third review found a round’s Part line still read the round’s own marks, so everything its page shows of a deletion now comes from one look.
 - Before the archive, each sentence of the delta was read against the code. The rule for a step to do by hand was wider than what Added does: it now lists the steps and reasons that get no advice. The code didn't change.
+- Archive review round 1 (`733e8af34`, Codex gpt-6.3-astra): three places where the spec said more than the code does, all fixed in the wording. A link needs InvenTree's address. A shared value is done by hand only once no lot of its Part can go again. And a refused template names its units only when InvenTree did; that one was there before.
 
 ## Final open items
 

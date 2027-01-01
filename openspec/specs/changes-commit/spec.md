@@ -109,7 +109,7 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 - a stock item left without its intake barcode says so, and that a lost link may still put the barcode on it;
 - a value InvenTree refused is named and, while a round can still send it, linked to where it is set: its Part record or lot in Review, or its draft in Capture;
 - a create with no retained record names the record to look for in InvenTree;
-- a step no round can send any more says to do it by hand in InvenTree, and links to the record it goes on there and to nothing else. When that record was since found deleted it says so instead, and links to nothing. An archived batch says and links the same.
+- a step no round can send any more says to do it by hand in InvenTree, and links to the record it goes on there and to nothing else. When that record was since found deleted it says so instead, and links to nothing. While Added has no address for InvenTree it says the same without the link. An archived batch says and links the same.
 
 A step to do by hand SHALL get that advice only once its round is over and the record it goes on is known, and never when:
 
@@ -119,15 +119,15 @@ A step to do by hand SHALL get that advice only once its round is over and the r
 
 #### Scenario: Refused value
 
-- **GIVEN** a round whose only failure is a refused parameter template
+- **GIVEN** a round whose only failure is a parameter template InvenTree refused, naming its units
 - **WHEN** Added renders
 - **THEN** it says InvenTree refused the template's units and nothing was created, links to the draft, and counts nothing as unknown.
 
 #### Scenario: Refused update
 
-- **GIVEN** a round that added its lot, and filled an existing parameter with a value InvenTree refused
+- **GIVEN** a round that added every lot of its Part, and filled an existing parameter with a value InvenTree refused
 - **WHEN** Added renders
-- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part in InvenTree, and offers no check.
+- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part in InvenTree when its address is known, and offers no check.
 
 #### Scenario: Refused upload
 
@@ -145,7 +145,7 @@ A step to do by hand SHALL get that advice only once its round is over and the r
 
 - **GIVEN** a round that added a stock item but whose barcode link InvenTree refused
 - **WHEN** Added renders
-- **THEN** it says to set it on the stock item in InvenTree, and its one link opens that item there.
+- **THEN** it says to set it on the stock item in InvenTree, and its one link, when InvenTree's address is known, opens that item there.
 
 #### Scenario: Record of a step to do by hand deleted
 
