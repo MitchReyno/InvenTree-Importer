@@ -31,7 +31,7 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 | `create_order`, `order_note`, `issue_order`, `complete_order`                                                            | The order's draft                                                    | Every lot on the order                                                                       |
 | `create_order_line`                                                                                                      | The order's draft and the lot                                        | That lot                                                                                     |
 
-- **Records are compared by InvenTree's number once both have one**, and by draft otherwise. A later plan may name a record only by its number. So a drafted company, a new Part and a manufacturer part a round adds each have the number that any round of these lots gave them (`madeBy`). A manufacturer part that isn't made yet is compared by its Part, company and number.
+- **Records are compared by InvenTree's number once both have one**, and by draft otherwise. A later plan may name a record only by its number. So a drafted company, a new Part, the manufacturer part made with it and one added to an existing Part each have the number that a round gave them (`madeBy`). Those rounds are the ones that had these lots, or that claimed the same new Part for another lot. A manufacturer part that isn't made yet is compared by its Part, company and number.
 - **Values are compared character for character.** A value is sent exactly as it was approved, and what InvenTree would store for another spelling can't be known. So `1%` and `1 %` are two changes.
 - **A file is its bytes**, as preparation has it, so another upload of the same one is the same file. Only a Part's image is compared by version, because preparation takes two crops for two images.
 - **Two of the batch's Parts can be one Part in InvenTree.** A round sends their datasheet once when they chose the same bytes. Each lot is then asked by the Part it is of in the batch, and by the one the step was planned from while its own never chose a file. A lot on another Part in InvenTree, or on a new one, goes by the one the step was planned from, whatever its own has. A lot with no Part for now may come back to either, so either file counts.
@@ -50,6 +50,7 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
   - Whether InvenTree already has the image or datasheet, because that needs a new read of InvenTree. The step then asks until its choice is cleared.
   - The bytes of a crop that isn't made yet.
   - Whose file counts for a lot that moved to another Part, because preparation only plans for the Part a lot is on now.
+- **A placeholder supplier part is for every lot on its order.** The app makes one up when nobody knows the supplier's number, so no lot confirms it. Orders are off for now.
 - **A new Part's field leaves its value out**, because a draft has one value at a time and the field goes again only with its Part.
 
 Rejected: matching by operation key, which is #1717. Also rejected: matching by key and then comparing approved bytes, which would call a fill and a change of one value different.
@@ -88,21 +89,21 @@ A later round counts as going without a value or company part only if it was app
 
 "InvenTree had one already" isn't an end of its own. What it has may not be what the operator chose, so the choice is theirs to clear.
 
-A lot made by a split or merge can bring a step into a round when it chose the same for itself, or when the step is for every lot of its Part. It then counts as one that can be prepared again. Its stock, tags, note, barcode, files and order line are its own, and never those of the lot it came from.
+A lot made by a split or merge can bring a step into a round when it chose the same for itself, or when the step is for every lot of its Part. It then counts as one that can be prepared again. A lot that only inherits the want can't bring it until it chooses it too. Its stock, tags, note, barcode, files and order line are its own, and never those of the lot it came from.
 
 ### DR-4. The page reads the lots and guesses nothing
 
-`wanted_by` carries the lots on each step that was never made, was kept as found or was left as it is, even when it is empty. Added names and links only those. When one Part in InvenTree is two of the batch's, a change to it links to the Part record of the lot that wants it, not to the one the step was planned from. The field is optional in the contract because the other steps of a run don't have it.
+`wanted_by` carries the lots on each step that was never made, was kept as found or was left as it is, even when it is empty. Added names and links only those. Once a lot can take the step into another round, the list leaves out lots that only inherit the want, because preparing those wouldn't send it. When one Part in InvenTree is two of the batch's, a change to it links to the Part record of the lot that wants it, not to the one the step was planned from. The field is optional in the contract because the other steps of a run don't have it.
 
 ## State, authority and failure behavior
 
 Nothing new is stored. Each fact is worked out on every read:
 
-| Field                               | Meaning                                        | Worked out from                                                   | Ends when                                                               | Read by              | Invariant                                                                               |
-| ----------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
-| `wanted_by` on a step's result      | The lots that still want it                    | The plan, confirmations, selections, lineage                      | A lot clears or replaces its choice, moves to another Part, or is split | `lotsOf` in Added    | Only lots of the batch; empty while no choice is known                                  |
-| `needs_nobody` on a step's result   | No one has anything left to do                 | The above, claims, exclusions and the journal                     | A lot chooses it again, is included again, or its claim is released     | `roundNeed`, `wayOn` | Only on a step that was never made; never while a lot that wants it can go into a round |
-| `prepared_again` on a step's result | A later round was approved for the same change | The plans of the later rounds that claimed its lots or its record | Never                                                                   | `roundNeed`, `wayOn` | That round's plan has a step for which `sameChange` holds                               |
+| Field                               | Meaning                                                                                    | Worked out from                                                   | Ends when                                                               | Read by              | Invariant                                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
+| `wanted_by` on a step's result      | The lots that still want it; with `may_prepare_again`, only those that chose it themselves | The plan, confirmations, selections, lineage                      | A lot clears or replaces its choice, moves to another Part, or is split | `lotsOf` in Added    | Only lots of the batch; empty while no choice is known                                  |
+| `needs_nobody` on a step's result   | No one has anything left to do                                                             | The above, claims, exclusions and the journal                     | A lot chooses it again, is included again, or its claim is released     | `roundNeed`, `wayOn` | Only on a step that was never made; never while a lot that wants it can go into a round |
+| `prepared_again` on a step's result | A later round was approved for the same change                                             | The plans of the later rounds that claimed its lots or its record | Never                                                                   | `roundNeed`, `wayOn` | That round's plan has a step for which `sameChange` holds                               |
 
 ## Risks / Trade-offs
 
@@ -110,9 +111,9 @@ All but the last two ask for longer than they must:
 
 - A step on a stock item its round made, such as a barcode, can't be cleared. It asks until the operator can say it was done by hand ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)).
 - The batch's own supplier can't be cleared from one round, so a round that added its lots without it asks even after another supplier is chosen. It did before this change too.
-- A lot outside the round that makes the same change in its own round isn't noticed.
+- A lot outside the round that makes the same change in its own round isn't noticed. Nor is the number of a manufacturer part it added to an existing Part, so a datasheet sent there later isn't seen as this round's.
 - A lot moved to another Part, existing or new, still wants the files it was to send to this one. The file can be cleared.
-- A new Part's manufacturer part can be made by a round that had no file. Preparation never adds a datasheet to it later, so the first round asks for that one until the file is cleared.
+- A new Part's manufacturer part can be made by a round that had no file. Preparation adds no datasheet to it while the lot still has the new Part, so the first round asks until the file is cleared. Once the lot uses that Part as an existing one and confirms its manufacturer part, a round can add the datasheet, and takes the step up.
 - A company the operator retired can't be compared, so a part chosen for it counts as no longer chosen. This ends the step, since no round can add a part for a retired company.
 - A file chosen after its lot was added is never sent, and the round stops asking for the first one ([#1842](https://github.com/MitchReyno/InvenTree-Importer/issues/1842)). No round could send it before this change either. Going on asking would have no end until a step can be said to be done by hand (#1702).
 

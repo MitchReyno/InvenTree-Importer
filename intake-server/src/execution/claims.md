@@ -60,7 +60,7 @@ A page must reach the same conclusion as preparation and approval for every step
 
 `review/round-outcomes.service.ts` gives each step of a run `may_prepare_again` or `prepared_again`, each lot its last round, and each change of an existing Part what the last round to plan it did. A round has only its number when the reader may not open its run.
 
-A later round takes a step up only if it was approved to write the same thing to the same place. Operation keys don't say that: a changed parameter's key leaves out its value. `review/same-change.ts` gives the answer for each kind, and with it which lots want a step. `wanted_by` lists those that still do (`review/wanted-by.service.ts`), and Added names no others.
+A later round takes a step up only if it was approved to write the same thing to the same place. Operation keys don't say that: a changed parameter's key leaves out its value. `review/same-change.ts` gives the answer for each kind, and with it which lots want a step. `wanted_by` lists those that still do (`review/wanted-by.service.ts`) or, once any could send it again, only those. Added names no others.
 
 A step nobody has anything left to do about also gets `needs_nobody` (`review/nothing-left.service.ts`), such as one whose choice was cleared. A claim alone can't say that. A step on something its own round made asks although a later round has its lot, because no round can send it. `roundNeed` in the contracts turns the steps into what the round needs of the operator, and every page reads that.
 

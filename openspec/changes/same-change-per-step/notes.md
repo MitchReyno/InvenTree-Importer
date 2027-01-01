@@ -89,6 +89,13 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Shared rule for the second:** a record has the number any round gave it. That held for companies only, and a manufacturer part added in a round between had the same gap.
   - **Pass over the fixes:** searched `git grep -nE "wholeDocument\(|currentImageSelections\(|partRef\(|makerRef\(|companyRef\("`. Each `plannedWrite` of a round and of a later one now gets the same made records. Every reader of `currentImageSelections` ignores the added digest. A new supplier's logo goes in the request that creates it, and that step is compared by the company's draft, so nothing here works the logo out. **Tried:** a picture, pages, other pages, the whole PDF and one too large; a crop not made; a Part and a manufacturer part made in the first, a middle and the last round. Each defect put back fails its test.
 
+- **2027-01-02T04:15+11:00, round 10 (`2a9109f3c`, same reviewer), two blocking and one not, all Introduced and fixed:**
+  - Added could say to prepare a split half that only inherits the want, which can't send it, while the half that chose it was excluded.
+  - A manufacturer part made with a new Part wasn't recognised once the lot used that Part as an existing one. The design also said, wrongly, that no later round could add its datasheet.
+  - Not blocking, orders are off: no lot confirms a placeholder supplier part, so its step could never end.
+  - **Shared rule:** the second is round 9's again, a record has the number a round gave it. So every kind of record a step is compared by was listed from the code: Parts, companies and manufacturer parts, made or added. The rest are compared by draft or lot. **Found and fixed:** a new Part that another lot's round made wasn't recognised either.
+  - **Pass over the fixes:** searched `git grep -nE "wanted_by|lotsOf\(|openLots\(|madeBy\(|makerRef\(|isPlaceholderSku\("`. Added reads the lots only through `lotsOf` and `openLots`. A record kept as found can't go again, so it still names them all. **Tried:** the half that chose it excluded and included again, neither half having chosen, a manufacturer part renumbered between rounds, which still asks, and a datasheet sent after another lot's round made the Part. Putting back each of the four defects failed its test.
+
 ## Remaining limits
 
 - Introduced in part: #1842, a file chosen after its lot was added.

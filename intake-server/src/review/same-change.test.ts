@@ -3,7 +3,7 @@ import { assert, describe, test } from 'vitest'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
-import { supportedState } from '#test/support/effects-run-plan.ts'
+import { EXISTING_PART, supportedState } from '#test/support/effects-run-plan.ts'
 import {
   manufacturerPartAddition,
   parameterChange,
@@ -11,7 +11,7 @@ import {
   supplierPartAddition,
 } from '#test/support/existing-part-changes.ts'
 import { DRAFTS } from '#test/support/catalogue-plan.ts'
-import { ON } from '#test/support/manufacturer-datasheets.ts'
+import { datasheetPlan, HELD_MAKER_PART, ON } from '#test/support/manufacturer-datasheets.ts'
 import { orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
@@ -123,6 +123,26 @@ describe('same-change', () => {
     const sheet = (planned: Planned) => write({ ...planned, made: added }, 'manufacturer_datasheet')
     assert.isTrue(sameChange(sheet(adds), sheet(has)))
     assert.isFalse(sameChange(write(adds, 'manufacturer_datasheet'), sheet(has)))
+  })
+
+  test('the manufacturer part made with a new Part is the one a later round finds there', () => {
+    const states: Planned['states'] = []
+    const { plan } = datasheetPlan('new')
+    const steps = ['create_part', 'manufacturer'].map((kind) =>
+      plan.effects.find((effect) => effect.kind === kind)!,
+    )
+    const between = [confirmed(steps[0]!, EXISTING_PART), confirmed(steps[1]!, HELD_MAKER_PART)]
+    const made = madeBy([{ plan, states: between }], new Map())
+    const sheet = (from: EffectsPlan, known: Planned['made']) =>
+      write({ plan: from, states, made: known }, 'manufacturer_datasheet')
+    const later = sheet(datasheetPlan('held').plan, made)
+    assert.isTrue(sameChange(sheet(plan, made), later))
+    assert.isFalse(sameChange(sheet(plan, new Map()), later))
+
+    // Made with another number since, it isn't known to be the one this step was for.
+    const renamed = structuredClone(plan)
+    renamed.parts[0]!.spec.manufacturer!.mpn = 'MPN-2'
+    assert.isFalse(sameChange(sheet(renamed, made), later))
   })
 
   for (const [kind, [step, ...others]] of Object.entries(PLANS)) {

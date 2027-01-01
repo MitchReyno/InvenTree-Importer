@@ -10,7 +10,7 @@ What a round fell short in SHALL be accounted for when a later round took it up,
 - it needed a record the operator kept, and no lot that wants it can be prepared again;
 - every lot that wants it is excluded and in no round, or went into a later round that was approved without it, and it wasn't to go on a record this round made. Issuing or completing an order the operator left as it was SHALL NOT count as going on one, and SHALL ask only while a lot that wants it is neither excluded nor in a round.
 
-A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then.
+A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then.
 
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
@@ -105,6 +105,18 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **GIVEN** a settled round that made neither a lot nor the value it confirmed
 - **WHEN** the operator splits the lot and confirms that value for one half
 - **THEN** Added says the change can be prepared again, and doesn't say to make it by hand.
+
+#### Scenario: Only the half that chose the value is excluded
+
+- **GIVEN** a split lot whose value a round never made, and one half that confirmed that value for itself
+- **WHEN** the operator excludes that half and not the other
+- **THEN** the round still asks, and Added says to include that half again.
+
+#### Scenario: Datasheet once the lot uses the Part made since
+
+- **GIVEN** a round that made neither a new Part nor the datasheet of its manufacturer part, and a later one that made both records without the file
+- **WHEN** the lot uses that Part as an existing one, and a round attaches the file to its manufacturer part
+- **THEN** the first round stops asking for the datasheet.
 
 #### Scenario: Excluded lot
 

@@ -1,3 +1,4 @@
+import { isPlaceholderSku } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import {
@@ -72,8 +73,8 @@ type States = readonly Pick<SupportedState, 'operationKey' | 'certainty' | 'remo
 export type StepKind = EffectKind | 'create_stock'
 
 /**
- * The records that drafts, new Parts and added manufacturer parts became in any round, by draft,
- * by the batch's Part and by `makerName`. A later plan names these only by their number.
+ * The records that drafts, new Parts and manufacturer parts became in any round, by draft, by the
+ * batch's Part and by `makerName` or `newMakerName`. A later plan names these only by their number.
  */
 export type MadeDrafts = ReadonlyMap<string, string>
 
@@ -145,6 +146,16 @@ type MakerAddition = Extract<CompanyPartAddition, { kind: 'add_manufacturer_part
 const makerName = (planned: Planned, { part, company, mpn }: MakerAddition) =>
   canonical([part, companyName(planned, company), mpn])
 
+/** The same for the manufacturer part a new Part is made with, or null when it has none. */
+function newMakerName(planned: Planned, { subjectId, spec }: EffectsPlan['parts'][number]) {
+  if (!spec.manufacturer) {
+    return null
+  }
+  const { company, mpn } = spec.manufacturer
+  const ref = 'draft_id' in company ? { draftId: company.draft_id } : { pk: company.pk }
+  return canonical([subjectId, companyName(planned, ref), mpn])
+}
+
 /** The records made by these rounds, added to what drafts became. */
 export function madeBy(
   rounds: readonly Pick<Planned, 'plan' | 'states'>[],
@@ -152,16 +163,23 @@ export function madeBy(
 ): MadeDrafts {
   const made = new Map(drafts)
   for (const { plan, states } of rounds) {
-    for (const { subjectId, prior } of plan.parts) {
+    const planned = { plan, states, made: drafts }
+    for (const part of plan.parts) {
+      const { subjectId, prior } = part
       const pk = prior?.pk ?? madePk(states, logicalEffectKey(subjectId, 'create_part'))
       if (pk) {
         made.set(subjectId, pk)
+      }
+      const maker = newMakerName(planned, part)
+      const makerPk = madePk(states, logicalEffectKey(subjectId, 'manufacturer'))
+      if (maker && makerPk) {
+        made.set(maker, makerPk)
       }
     }
     for (const change of plan.existingPartChanges ?? []) {
       const pk = madePk(states, existingPartChangeKey(change))
       if (pk && change.kind === 'add_manufacturer_part') {
-        made.set(makerName({ plan, states, made: drafts }, change), pk)
+        made.set(makerName(planned, change), pk)
       }
     }
   }
@@ -186,13 +204,8 @@ function makerRef(planned: Planned, target: CatalogueTarget): RecordRef {
   const part = plan.parts.find(
     ({ subjectId }) => logicalEffectKey(subjectId, 'manufacturer') === operationKey,
   )
-  const maker = part?.spec.manufacturer
-  if (!maker) {
-    return { pk, draft: null }
-  }
-  const { company, mpn } = maker
-  const ref = 'draft_id' in company ? { draftId: company.draft_id } : { pk: company.pk }
-  return { pk, draft: canonical([part.subjectId, companyName(planned, ref), mpn]) }
+  const draft = part ? newMakerName(planned, part) : null
+  return { pk: pk ?? (draft && made.get(draft)) ?? null, draft }
 }
 
 /** The lots that chose a company part: its role, company and number. */
@@ -266,7 +279,8 @@ export function plannedWrite(
         place: 'supplier_part',
         on: [part, supplier, ...(maker ? [maker] : [])],
         value: change.sku,
-        want: companyWant(planned, change),
+        // The app makes up a placeholder for an order's lots, so no lot confirms one.
+        want: isPlaceholderSku(change.sku) ? LOTS : companyWant(planned, change),
       }
     }
     case 'parameter_fill': {

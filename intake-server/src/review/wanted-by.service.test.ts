@@ -1,4 +1,4 @@
-import type { CompanyPartChoiceDto } from '@invimport/contracts'
+import { placeholderSku, type CompanyPartChoiceDto } from '@invimport/contracts'
 import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
 import { assert, describe, test } from 'vitest'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
@@ -540,6 +540,13 @@ describe('wanted-by.service', () => {
       LOT_A,
       LOT_B,
     ])
+  })
+
+  test('a placeholder the app made up is for the lots on its order', () => {
+    const unasked = choices({ companies: new Map() })
+    const made = supplierPartAddition({ sku: placeholderSku('a'.repeat(64)) })
+    assert.deepEqual(wanting(twoLotPlan([made]), 'add_supplier_part', unasked), [LOT_A, LOT_B])
+    assert.isNull(wanting(twoLotPlan([supplierPartAddition()]), 'add_supplier_part', unasked))
   })
 
   test('only a value or company part says when it was chosen', () => {

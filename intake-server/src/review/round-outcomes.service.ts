@@ -359,7 +359,7 @@ interface LotsNow {
   excluded: ReadonlySet<string>
   choices: Choices
   chainOf: (lotId: string) => ClaimChain | undefined
-  /** Every round that had any of these lots. */
+  /** Every round that had any of these lots, or a new Part of this round's plan. */
   rounds: readonly Claim[]
 }
 
@@ -384,12 +384,16 @@ async function readLotsNow(
     plan.targetId,
     lotIds.flatMap((id) => keys.get(id) ?? []),
   )
+  const parts = await claims.parts(
+    plan,
+    plan.parts.map(({ subjectId }) => subjectId),
+  )
   return {
     successors,
     excluded: new Set(excludedRows.map((row) => row.lot_id)),
     choices: await readChoices(client, batchId, lotIds),
     chainOf: (lotId) => chains.get(keys.get(lotId) ?? ''),
-    rounds: [...chains.values()].flatMap((chain) => chain.claims),
+    rounds: [...chains.values(), ...parts.values()].flatMap((chain) => chain.claims as Claim[]),
   }
 }
 
@@ -470,6 +474,15 @@ function canGoAgain(
     (!ofOneLot(state.kind) &&
       Boolean(wanting?.some(({ lotId, standing }) => standing === 'wants' && isFree(lotId))))
   )
+}
+
+/**
+ * The lots to name for a step: those that want it or, once one can take it into another round, only
+ * the ones that could. A lot that only inherits it can't until it chooses it for itself.
+ */
+function lotsToName(wanting: Wanting[] | null, canGo: boolean) {
+  const named = (wanting ?? []).filter(({ standing }) => !canGo || standing === 'wants')
+  return [...new Set(named.map(({ lotId }) => lotId))]
 }
 
 /** Nothing says when a file was chosen, so a round without it may not have been asked for it. */
@@ -567,7 +580,7 @@ export async function preparedAgain(
 
   return new Map(
     found.map(({ state, later, isFree, wanting }): [string, Again] => {
-      const wanted = { wanted_by: [...new Set((wanting ?? []).map(({ lotId }) => lotId))] }
+      const wanted = { wanted_by: lotsToName(wanting, isFree) }
       const last = later
         .flatMap((id) => rounds.get(id) ?? [])
         .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)

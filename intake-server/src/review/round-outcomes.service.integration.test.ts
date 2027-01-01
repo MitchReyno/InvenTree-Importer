@@ -1,4 +1,4 @@
-import { observe, snapshotOf } from '#test/support/batch-routes.ts'
+import { edit, observe, prepared, snapshotOf } from '#test/support/batch-routes.ts'
 import { settingsSave } from '@invimport/contracts/testing'
 import { assert, describe, test, type TestContext } from 'vitest'
 import {
@@ -18,14 +18,21 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { finishRound, loseSends } from '#test/support/losing-rounds.ts'
+import { MAKER, MPN } from '#test/support/known-parts.ts'
 import { splitLot } from '#test/support/lot-flags.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { chooseEffect, readRun, startRun } from '#test/support/manual-dispatch.ts'
 import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import type { manualFixture } from '#test/support/manual.ts'
-import { importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
+import { approveOf, importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
 import { confirmImages, crops, seedOriginal } from '#test/support/stage-images.ts'
-import { selectDatasheet } from '#test/support/stage-preparation.ts'
+import {
+  answer,
+  draftLots,
+  selectDatasheet,
+  settle,
+  stageFixture,
+} from '#test/support/stage-preparation.ts'
 
 useSystemClock()
 
@@ -535,6 +542,55 @@ describe('when a round stops asking for somebody', () => {
     assert.isNull(roundNeed(await page.run(first)))
   })
 
+  test('a new Part’s datasheet is taken up once its lot uses the Part another lot’s round made', async (t) => {
+    const fixture = await stageFixture(t, { categories: [{ pk: 81, name: 'Components' }] })
+    const maker = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }
+    await fixture.fake.seedCatalogue({ companies: [maker] })
+    const { batchId, lots } = await draftLots(fixture)
+    const [a, b] = lots as [string, string]
+    await settle(fixture)
+    for (const lot of lots) {
+      const [image, photo] = await crops(fixture, batchId, lot, 2)
+      await confirmImages(fixture, batchId, lot, image!, [photo!])
+    }
+    const page = pages(fixture, batchId, a)
+    const rounds = importRounds(fixture, {
+      prepared: (selected = [a]) => prepared(fixture, batchId, selected),
+      approve: approveOf(fixture),
+    })
+    const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+    await selectDatasheet(fixture, batchId, a, pdf)
+    await settle(fixture)
+    const first = await rounds.approved(await prepared(fixture, batchId, [a]))
+    await loseSends(fixture.db.pool, rounds, first, (kind) => kind === 'create_part')
+    await selectDatasheet(fixture, batchId, a, 'declined')
+    const { states } = await rounds.round([b])
+    const made = states.find(({ kind }) => kind === 'create_part')!.remotePks[0]!
+
+    await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a] })
+    await settle(fixture)
+    await answer(fixture, batchId, a, 'add_stock_1')
+    const company = await observe(fixture, batchId, 'company', MAKER)
+    await edit(fixture, batchId, {
+      kind: 'confirm_company_part',
+      lot_id: a,
+      part_pk: made,
+      role: 'manufacturer',
+      choice: { company, number: MPN },
+      base: null,
+    })
+    await selectDatasheet(fixture, batchId, a, pdf)
+    const sheet = async () =>
+      (await page.effects(first)).find(({ kind }) => kind === 'manufacturer_datasheet')!
+    assert.deepEqual((await sheet()).wanted_by, [a])
+    assert.notProperty(await sheet(), 'prepared_again')
+    const { states: last } = await rounds.round([a])
+    const kinds = last.map(({ kind }) => kind)
+    assert.include(kinds, 'manufacturer_datasheet')
+    assert.notInclude(kinds, 'add_manufacturer_part')
+    assert.strictEqual((await sheet()).prepared_again?.round_number, '3')
+  })
+
   test('a change needs nobody once the lot that asked for it is excluded, whatever another is', async (t) => {
     const batch = await releasedBatch(t)
     const page = pages(batch.fixture, batch.batchId, batch.a)
@@ -583,6 +639,12 @@ describe('when a round stops asking for somebody', () => {
     await batch.accepted(batch.valueChange(held, '1%', { lot_id: half }))
     // The half chose it for itself, so it can bring it into a round. The stock is another lot's.
     assert.isTrue((await change()).may_prepare_again)
+    // The other half only inherits it, so leaving this one out leaves no lot to send it.
+    for (const reason of ['Counted twice', null]) {
+      await batch.accepted({ kind: 'lot_exclusion', lot_id: half, reason })
+      assert.deepEqual((await change()).wanted_by, [half])
+      assert.notProperty(await change(), 'needs_nobody')
+    }
     const stock = (await page.effects(first)).find(({ kind }) => kind === 'create_stock')!
     assert.notProperty(stock, 'may_prepare_again')
     await batch.price(REFUSED_PRICE, half)
