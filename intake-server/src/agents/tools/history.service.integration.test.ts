@@ -1332,6 +1332,8 @@ describe('session-history', () => {
         ['Written during the read'],
       )
       assert.strictEqual(next.session.attempts[0].state, 'ready')
+      // The batch stream's cursor comes with the page, for display freshness.
+      assert.strictEqual(raced.stream_cursor?.stream_id, capture.batch.cursor?.stream_id)
     })
   })
 

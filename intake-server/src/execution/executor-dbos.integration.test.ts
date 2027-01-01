@@ -7,13 +7,7 @@ import { executorFixture } from '#test/support/executor.ts'
 import { commitAckProxy } from '#test/fixtures/commit-ack-proxy.ts'
 import { database } from '#/db/database.ts'
 import { executorTransaction as transaction } from '#/execution/transaction.ts'
-import {
-  cancelRun,
-  reserveApprovedStock,
-  selectRecovery,
-  snapshot,
-} from '#/execution/authority.service.ts'
-import { contributionBarcode } from '#/execution/plan.ts'
+import { cancelRun, reserveApprovedStock, snapshot } from '#/execution/authority.service.ts'
 import { executeRun } from '#/execution/apply.service.ts'
 import { WriterConnection } from '#/execution/ownership.service.ts'
 import { deliverStockCommand } from '#/execution/delivery.service.ts'
@@ -44,7 +38,7 @@ describe('executor-dbos', () => {
         ])
         assert.strictEqual((await f.fake.records()).length, 0)
         assert.strictEqual(
-          (await f.db.pool.query('SELECT count(*) FROM executor_intent')).rows[0].count,
+          (await f.db.pool.query('SELECT count(*) FROM executor_supported_intent')).rows[0].count,
           '0',
         )
         await expect(deliverStockCommand(f.db.pool, scheduler, randomUUID())).rejects.toThrow(
@@ -54,20 +48,7 @@ describe('executor-dbos', () => {
         await transaction(f.db.pool, (client) => cancelRun(client, run.runId, f.authority.actor))
         assert.strictEqual((await f.apply(run.runId)).state, 'settled_incomplete')
         // Different retained original contribution, not a new namespace for the old operation.
-        const contributionKey = randomUUID()
-        const next = await f.reserve(
-          f.reservation({
-            ...f.plan,
-            operations: [
-              {
-                ...f.plan.operations[0],
-                operationKey: randomUUID(),
-                contributionKey,
-                barcode: contributionBarcode(f.plan.originalSourceKey, contributionKey),
-              },
-            ],
-          }),
-        )
+        const next = await f.reserve(f.reservation(f.planned([f.line()]).plan))
         const changed = (
           await f.db.pool.query('SELECT * FROM command WHERE id=$1', [next.commandId])
         ).rows[0]
@@ -134,33 +115,24 @@ describe('executor-dbos', () => {
               profile: f.profile,
               stopped: () => false,
               checkpoint: async (phase, kind) => {
-                if (phase === 'before_authorize' && kind === 'create_stock') proxy.dropNextCommit()
+                if (phase === 'before_authorize' && kind === 'create') proxy.dropNextCommit()
               },
             },
             input.runId,
           ),
         ).rejects.toThrow(/Connection terminated/)
         assert.strictEqual(proxy.losses, 2)
-        assert.strictEqual(
-          (await f.fake.records()).filter((row) => row.method === 'POST').length,
-          0,
-        )
+        assert.strictEqual((await f.creates()).length, 0)
         assert.strictEqual((await snapshot(f.db.pool, input.runId)).state, 'recovery_required')
         assert.strictEqual(
-          (await f.db.pool.query("SELECT count(*) FROM executor_intent WHERE kind='create_stock'"))
-            .rows[0].count,
+          (
+            await f.db.pool.query(
+              "SELECT count(*) FROM executor_supported_intent WHERE kind='create'",
+            )
+          ).rows[0].count,
           '1',
         )
-        await expect(
-          transaction(f.db.pool, (client) =>
-            selectRecovery(
-              client,
-              input.runId,
-              f.plan.operations[0].operationKey,
-              f.authority.actor,
-            ),
-          ),
-        ).rejects.toThrow(/create_not_recoverable/)
+        await expect(f.recover(input.runId)).rejects.toThrow(/effect_create_not_recoverable/)
       } finally {
         await writer.close()
         await claim?.releaseAfterReap()

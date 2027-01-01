@@ -1,3 +1,4 @@
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
   insertRecoveryDispatch,
   insertStartDispatch,
@@ -14,8 +15,6 @@ import {
   givenAnswerRefusal,
   selectSupportedRecovery,
 } from '#/execution/effects/effects-recovery.service.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { isStepChoice } from '#/execution/effects/step-recovery.ts'
 import { publishManualRun } from './events.service.ts'
 import { randomUUID } from 'node:crypto'
@@ -25,9 +24,8 @@ import type { EffectAnswerDto, ManualRunDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { idempotent } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
-import { selectAttachmentRecovery } from '#/execution/attachments/attachment-recovery.service.ts'
 import { stopFiles } from '#/execution/record-files/record-file-requests.service.ts'
-import { cancelRun, loadRun, lockRun, selectRecovery } from '#/execution/authority.service.ts'
+import { cancelRun, loadRun, lockRun } from '#/execution/authority.service.ts'
 import { lockedCapture, type ManualConfig } from './authority.service.ts'
 import { manualRunSnapshot, runIdentity } from './runs.service.ts'
 
@@ -38,8 +36,6 @@ export async function runCommand(
   key: string,
   input: {
     expected_run_revision: string
-    operation_keys?: string[]
-    attachment_keys?: string[]
     effect_keys?: string[]
     assessment_keys?: string[]
     effect_key?: string
@@ -53,8 +49,6 @@ export async function runCommand(
     ...input,
     ...(input.effect_keys ? { effect_keys: [...input.effect_keys].sort() } : {}),
     ...(input.assessment_keys ? { assessment_keys: [...input.assessment_keys].sort() } : {}),
-    ...(input.operation_keys ? { operation_keys: [...input.operation_keys].sort() } : {}),
-    ...(input.attachment_keys ? { attachment_keys: [...input.attachment_keys].sort() } : {}),
   }
   const needsCheck = requireFreshAccess && action !== 'cancel'
   if (needsCheck && !(action === 'start' && (await startAccepted(pool, config, runId)))) {
@@ -131,27 +125,14 @@ export async function runCommand(
         }
         const selectedEffects = payload.effect_keys ?? []
         const selectedAssessments = payload.assessment_keys ?? []
-        const selected = payload.operation_keys ?? []
-        const selectedAttachments = payload.attachment_keys ?? []
         if (
-          [recoveryIds, selected, selectedAttachments, selectedEffects, selectedAssessments].filter(
-            (keys) => keys.length,
-          ).length !== 1 ||
+          [recoveryIds, selectedEffects, selectedAssessments].filter((keys) => keys.length)
+            .length !== 1 ||
           selectedEffects.some((key) => !resumableAction(current, key)) ||
           selectedAssessments.some(
             (key) =>
               current.supported_effects?.find((effect) => effect.operation_key === key)
                 ?.recovery_action !== 'verify_effect',
-          ) ||
-          selectedAttachments.some(
-            (artifactKey) =>
-              !current.attachments?.find((attachment) => attachment.artifact_key === artifactKey)
-                ?.recovery_action,
-          ) ||
-          selected.some(
-            (operationKey) =>
-              !current.operations.find((value) => value.operation_key === operationKey)
-                ?.recovery_allowed,
           )
         ) {
           fail('create_not_recoverable', 409)
@@ -176,14 +157,6 @@ export async function runCommand(
               config.actorId,
               'verify_effect',
             ),
-          )
-        }
-        for (const operationKey of selected) {
-          recoveryIds.push(await selectRecovery(client, runId, operationKey, config.actorId))
-        }
-        for (const artifactKey of selectedAttachments) {
-          recoveryIds.push(
-            await selectAttachmentRecovery(client, runId, artifactKey, config.actorId),
           )
         }
         const dispatchId = randomUUID()
@@ -224,7 +197,7 @@ async function selectAnswer(
   client: PoolClient,
   config: ManualConfig,
   current: ManualRunDto,
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
   effectKey: string,
   input: EffectAnswerDto,
 ) {
@@ -232,7 +205,7 @@ async function selectAnswer(
   const offered = current.supported_effects?.some(
     (effect) => effect.operation_key === effectKey && effect.effect_answers,
   )
-  if (!offered || !isEffectsPlan(plan)) {
+  if (!offered) {
     fail('effect_answer_not_offered', 409)
   }
   const answer: GivenAnswer =

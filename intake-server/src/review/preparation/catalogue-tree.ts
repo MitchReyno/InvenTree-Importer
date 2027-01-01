@@ -1,3 +1,4 @@
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
   isDraftReference,
   type CatalogueDraftKind,
@@ -9,8 +10,6 @@ import {
   type CatalogueBinding,
   type CatalogueRef,
 } from '#/execution/effects/catalogue-plan.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
 
 /** Names a plan keeps only as keys. */
 export interface CatalogueNames {
@@ -49,10 +48,10 @@ function bindingKey({ kind, draftId, prior }: CatalogueBinding) {
 }
 
 /** How a preparation's tree shows the catalogue records its Parts and drafts name. */
-export function catalogueTree(plan: ExecutablePlan, names: CatalogueNames) {
-  const catalogue = (isEffectsPlan(plan) && plan.catalogue) || []
+export function catalogueTree(plan: EffectsPlan, names: CatalogueNames) {
+  const catalogue = plan.catalogue ?? []
 
-  const companies = (isEffectsPlan(plan) && plan.companies) || []
+  const companies = plan.companies
 
   /** A new supplier of the plan, under the node its company has. */
   function supplierNode(draftId: string): Part | null {

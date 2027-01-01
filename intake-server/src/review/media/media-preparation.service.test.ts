@@ -2,7 +2,7 @@ import { testId } from '@invimport/contracts/testing'
 import type { PoolClient } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
-import type { ExecutablePlan, MediaPlan } from '#/execution/media-plan.ts'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { MediaInputs } from '#/media/inputs.service.ts'
 import type { ManualMaterial } from '#/review/model.ts'
 import { stockImageKey } from '#/review/stage-plan.service.ts'
@@ -30,12 +30,15 @@ function planOf(fields: object = {}, of: ReadonlyMap<string, MediaInputs> = inpu
   const evidence = retainedEvidence(of)
   const material = { effects: [{ lot_id: LOT }], mediaInputs: of } as unknown as ManualMaterial
   return {
-    version: 'bench-media-plan/1',
+    version: 'bench-effects-plan/5',
+    companies: [],
+    partImages: [],
+    gapsFills: [],
     evidence,
     attachments: selectedAttachments(material, evidence),
     mediaInputsDigest: mediaManifestDigest(of),
     ...fields,
-  } as unknown as MediaPlan
+  } as unknown as EffectsPlan
 }
 
 type Retained = [subjectId: string, bytes: Buffer, digest: Buffer]
@@ -43,7 +46,7 @@ type Retained = [subjectId: string, bytes: Buffer, digest: Buffer]
 const retained = (of: ReadonlyMap<string, MediaInputs>): Retained[] =>
   [...of].map(([subject, item]) => [subject, item.bytes, item.digest])
 
-function check(plan: ExecutablePlan, rows = retained(inputs), reviewed = [LOT]) {
+function check(plan: EffectsPlan, rows = retained(inputs), reviewed = [LOT]) {
   const { pool } = fakePool([{ match: 'from "manual_preparation_media"', reply: () => rows }])
   const client = pool as unknown as PoolClient
   return requirePreparationMedia(client, MEDIA_BATCH, 'preparation', plan, reviewed)
@@ -76,7 +79,7 @@ describe('media-preparation.service', () => {
 
   test('a plan its retained manifests still explain is accepted', async () => {
     await check(planOf())
-    await check({ version: 'bench-stock-plan/1' } as ExecutablePlan, [])
+    await check(planOf({}, new Map()), [])
   })
 
   test('a manifest of another batch, another subject or one not reviewed is refused', async () => {
@@ -102,7 +105,7 @@ describe('media-preparation.service', () => {
       [planOf({ mediaInputsDigest: '0'.repeat(64) }), retained(inputs)],
       [planOf({ evidence: [first] }), retained(inputs)],
       [planOf({ evidence: [first, { ...second, byteSize: '1' }] }), retained(inputs)],
-    ] as [MediaPlan, Retained[]][]) {
+    ] as [EffectsPlan, Retained[]][]) {
       await expect(check(plan, rows)).rejects.toThrow('prepared_media_authority_changed')
     }
   })
@@ -140,8 +143,6 @@ describe('media-preparation.service', () => {
       destination: 'stock_attachment',
     }
     const stage = {
-      partImages: [],
-      gapsFills: [],
       companies: [{ spec: { logo: logoEvidence } }],
       attachments: [...planOf().attachments, image],
       evidence: [...planOf().evidence, ...versions, logoEvidence],

@@ -62,6 +62,8 @@ export async function testIssuer(options: { redirectUris: readonly string[] }) {
     intercept?: (path: string, res: ServerResponse) => Promise<boolean | void> | boolean | void
     /** What `/api/user/me/` reports instead of the token's own user. */
     reportedUser?: number
+    /** Users with no roles at all. */
+    withoutRoles?: readonly number[]
   } = {}
 
   const everything = ['view', 'add', 'change', 'delete']
@@ -172,9 +174,14 @@ export async function testIssuer(options: { redirectUris: readonly string[] }) {
     if (pathname === '/api/user/me/roles/') {
       // InvenTree's `RoleDetails`: 401 for a token that no longer works, else every ruleset.
       const token = req.headers.authorization?.replace(/^Bearer /, '')
-      return pairs.some((candidate) => candidate.access === token)
-        ? send(res, 200, { roles, permissions: {}, is_staff: false, is_superuser: false })
-        : send(res, 401, { detail: 'Authentication credentials were not provided.' })
+      const pair = pairs.find((candidate) => candidate.access === token)
+      if (!pair) {
+        return send(res, 401, { detail: 'Authentication credentials were not provided.' })
+      }
+      // A ruleset the user holds nothing in is null, as for a user in no group.
+      const none = Object.fromEntries(Object.keys(roles).map((ruleset) => [ruleset, null]))
+      const held = faults.withoutRoles?.includes(pair.userId) ? none : roles
+      return send(res, 200, { roles: held, permissions: {}, is_staff: false, is_superuser: false })
     }
     // DOT accepts the client's ID and secret in the form (`authenticate_client`).
     if (

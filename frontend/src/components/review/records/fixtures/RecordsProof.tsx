@@ -593,7 +593,7 @@ const manualClient = {
     batch_id: batchId,
     revision: current.revision,
     supported: true,
-    capability: 'owned-fake-stock/1',
+    capability: 'owned-fake-effects/5',
     lots: current.lots.map((item) => ({ lot_id: item.id, reviewed: false, issues: [] })),
     runs: [],
     preparations: [],

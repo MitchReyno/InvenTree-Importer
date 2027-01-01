@@ -120,8 +120,7 @@ export const catalogueBatch = {
   revision: '7',
   archived: false,
   updated_at: '2026-12-20T10:00:00.000Z',
-  defaults: { location: { mode: 'set', value: mapped(703, 'location', '43') },
-  },
+  defaults: { location: { mode: 'set', value: mapped(703, 'location', '43') } },
   parts: [
     { id: PART, label: '27C256 EPROM', revision: '1', choice: { mode: 'create', spec: SPEC } },
   ],
@@ -327,7 +326,6 @@ export const cataloguePreview: ManualPreviewDto = {
   target_revision: '1',
   capability: 'owned-fake-effects/5',
   part_attachments: [],
-  attachments: [],
   evidence: [],
   media_inputs_sha256: 'd'.repeat(64),
   supported_effects: effects,
@@ -709,7 +707,6 @@ export function catalogueRun(results: Record<string, Result>): ManualRunDto {
         quantity: '12',
         certainty: stock.certainty,
         remote_pk: stock.remote_pks[0] ?? null,
-        recovery_allowed: false,
         part_label: '27C256 EPROM',
         location_label: 'Drawer 43',
       },
@@ -728,7 +725,6 @@ export function catalogueRun(results: Record<string, Result>): ManualRunDto {
       },
     ],
     supported_effects: supported,
-    attachments: [],
     cursor: { stream_id: id(5), sequence: '9' },
   }
 }

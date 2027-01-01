@@ -1,4 +1,4 @@
-const { join } = require('node:path')
+const { join, resolve } = require('node:path')
 const { agentWorkerSettings } = require('./settings.cjs')
 
 /**
@@ -117,7 +117,6 @@ function signInEnvironment(access, inventoryOrigin, tailnet) {
     // Sign-in must use the server the app reads, so its usual address is the default.
     INTAKE_SIGN_IN_ISSUER: access.issuer ?? `${inventoryOrigin}/o`,
     ...(access.clientId ? { INTAKE_SIGN_IN_CLIENT_ID: access.clientId } : {}),
-    ...(access.ownerUserId ? { INTAKE_OWNER_USER_ID: access.ownerUserId } : {}),
     ...(tailnet ? { INTAKE_PUBLIC_ORIGINS: tailnet.origin } : {}),
   }
 }
@@ -161,6 +160,17 @@ function startsApplyRunner(state, readOnly) {
 /** The runner's private configuration: the mock's from its fixture, any other's from setup. */
 function applyRunnerConfigPath(state) {
   return state.version === 1 ? state.runnerConfigPath : state.writer.runnerConfigPath
+}
+
+/** What every child gets of the operator's shell. */
+function hostEnvironment(env) {
+  const names = ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG']
+  const host = Object.fromEntries(
+    names.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]),
+  )
+  // Lets Node trust a private certificate authority. In full, since children run in other folders.
+  const authority = env.NODE_EXTRA_CA_CERTS
+  return authority ? { ...host, NODE_EXTRA_CA_CERTS: resolve(authority) } : host
 }
 
 /** Children share the supervisor's resolved state directory and never re-read an env file. */
@@ -225,6 +235,7 @@ module.exports = {
   setupWriterEnvironment,
   startsApplyRunner,
   applyRunnerConfigPath,
+  hostEnvironment,
   serviceEnvironment,
   confirmLocalInventree,
   startSupervision,

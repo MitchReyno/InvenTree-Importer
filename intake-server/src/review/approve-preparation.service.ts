@@ -10,8 +10,7 @@ import {
 import { selectedPartTransfers } from './part-attachments.service.ts'
 import { preparationArchive } from './evidence-archive.service.ts'
 import { namingFiles, preparationBasis } from './record-basis.service.ts'
-import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
+import { type EffectsPlan, encodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { planDrafts } from '#/execution/effects/catalogue-plan.ts'
 import {
   knownCompanies,
@@ -34,10 +33,8 @@ import { idempotent, appendEvent } from '#/db/authority.ts'
 import { fail, failDamaged } from '#/capture/model.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
 import { loadRun, reserveApprovedStock } from '#/execution/authority.service.ts'
-import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { removedVersionIds } from '#/media/removal/removal.service.ts'
-import { preparedPlan } from './media/media-plan.ts'
 import {
   lockedCapture,
   deploymentBinding,
@@ -45,7 +42,6 @@ import {
   currentReviews,
   requireReviews,
   type ManualConfig,
-  isEffectsBinding,
 } from './authority.service.ts'
 import { materializeWithMedia } from './media/media-material.service.ts'
 import { retainedPreparation } from './runs.service.ts'
@@ -60,7 +56,6 @@ import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import {
   datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
-  stageEffectsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
 
 /**
@@ -71,12 +66,9 @@ import {
 export async function requirePresentPreparationEvidence(
   client: PoolClient,
   batchId: string,
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
   kept: readonly string[],
 ) {
-  if (plan.version === 'bench-stock-plan/1') {
-    return
-  }
   await lockMediaRevision(client, batchId)
   const cited = [...plan.evidence.map((version) => version.versionId), ...kept]
   if ((await removedVersionIds(client, batchId, cited)).size) {
@@ -212,9 +204,13 @@ export async function approvePreparation(
         requireReviews(material, reviews)
         const parts = await knownPartBindings(client, capture.source, material, claims)
         requireTargetsAgree(stageFacts, material, parts)
-        const catalogue = isEffectsBinding(binding)
-          ? await approvedCatalogueBindings(client, capture.source, material, parts, claims)
-          : []
+        const catalogue = await approvedCatalogueBindings(
+          client,
+          capture.source,
+          material,
+          parts,
+          claims,
+        )
         const { companies } = await knownCompanies(client, capture.source, material, parts, claims)
         const order = await askedRound(client, claims, {
           source: capture.source,
@@ -238,7 +234,6 @@ export async function approvePreparation(
           material,
           parts,
           stageFacts,
-          stageEffectsAdmitted(binding.capability),
           {
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
@@ -262,34 +257,30 @@ export async function approvePreparation(
         if (stage.issues.length) {
           fail(stage.issues[0].code, 409)
         }
-        const selected = isEffectsBinding(binding)
-          ? await selectedPartTransfers(
-              client,
-              capture.source,
-              material,
-              parts,
-              stageEffectsAdmitted(binding.capability),
-              datasheetPlacementAdmitted(binding.capability),
-              claims,
-            )
-          : { transfers: [], issue: null }
+        const selected = await selectedPartTransfers(
+          client,
+          capture.source,
+          material,
+          parts,
+          datasheetPlacementAdmitted(binding.capability),
+          claims,
+        )
         if (selected.issue) {
           fail(selected.issue.code, 409)
         }
-        const { recordFiles } = preparation.plan as Partial<EffectsPlan>
+        const { recordFiles } = preparation.plan
 
-        const planAgain = async (effectsBinding: EffectsDeployment) => {
+        const planAgain = async () => {
           const records = {
             ...(await knownRecordBindings(client, capture.source, material, parts, claims)),
             catalogue,
           }
-          const { capability } = effectsBinding
           const ordered =
             order && prepared
               ? planOrder({
                   ...prepared,
                   otherLots: order.otherLots,
-                  operations: plannedOperations(capability, material, parts, records),
+                  operations: plannedOperations(binding.capability, material, parts, records),
                   parts,
                   changes: stage.existingPartChanges,
                   companies: records.companies,
@@ -299,7 +290,7 @@ export async function approvePreparation(
             fail(ordered.issues[0]!.code, 409)
           }
           const again = supportedPlan(
-            effectsBinding,
+            binding,
             capture.sourceId,
             capture.originalSourceKey,
             material,
@@ -314,11 +305,7 @@ export async function approvePreparation(
           return recordFiles ? namingFiles(again, recordFiles) : again
         }
 
-        const currentPlan = encodeExecutablePlan(
-          isEffectsBinding(binding)
-            ? await planAgain(binding)
-            : preparedPlan(binding, capture.sourceId, capture.originalSourceKey, material),
-        )
+        const currentPlan = encodeEffectsPlan(await planAgain())
         if (!currentPlan.bytes.equals(preparation.row.plan_bytes)) {
           fail('stale_preparation', 409)
         }

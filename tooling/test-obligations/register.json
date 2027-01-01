@@ -257,7 +257,7 @@
     },
     {
       "id": "access-sign-in",
-      "name": "The owner signs in with InvenTree and reaches the workspace; anyone else, a missing permission or an ended session is refused, and an open page keeps its unsaved edits",
+      "name": "An InvenTree user with the permissions signs in and reaches the workspace; a missing permission or an ended session is refused, and an open page keeps its unsaved edits",
       "specs": ["access-identity"],
       "process": true,
       "server": [
@@ -426,7 +426,7 @@
       "process": false,
       "server": [
         "intake-server/src/capture/capture.integration.test.ts",
-        "intake-server/src/inbox/inbox.functional.test.ts"
+        "intake-server/src/inbox/inbox.integration.test.ts"
       ],
       "ui": ["frontend/src/App.capture-review.feature.test.tsx"]
     },

@@ -13,6 +13,7 @@ export const SESSION_RESULT_BUDGET_BYTES = 384 * 1024
 
 export const MAX_JOBS_PER_BATCH = 100
 
+// What one session publishes, and a job's questions and flags.
 export const MAX_JOB_RESULTS = 100
 
 export const MIN_CHANNEL_SECRET_BYTES = 32

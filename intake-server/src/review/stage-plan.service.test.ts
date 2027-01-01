@@ -86,7 +86,6 @@ interface Options {
   /** Subjects whose Part attachment is declined. */
   declined?: string[]
   confirmed?: Record<string, ConfirmedParameter[]>
-  capable?: boolean
   placesDatasheets?: boolean
   /** The Parts the plan creates or an earlier run did, which `newParts` lots go on. */
   parts?: Partial<PartBinding>[]
@@ -105,7 +104,6 @@ async function plan(
     media,
     declined,
     confirmed = {},
-    capable = true,
     changes = {},
     changesExistingParts = false,
     placesDatasheets,
@@ -144,7 +142,6 @@ async function plan(
     } as unknown as ManualMaterial,
     parts as PartBinding[],
     new Map(lots.map((lot, index) => [LOTS[index]!, lot])),
-    capable,
     {
       confirmedFills: async (_client, _batch, lotIds) =>
         new Map(Object.entries(confirmed).filter(([lot]) => lotIds.includes(lot))),
@@ -173,7 +170,6 @@ describe('stage-plan.service', () => {
         material(),
         [],
         new Map(),
-        true,
       ),
       EMPTY_STAGE_SCOPE,
     )
@@ -314,7 +310,6 @@ describe('stage-plan.service', () => {
       { ...material(pdf), effects } as unknown as ManualMaterial,
       [newPart],
       new Map(),
-      true,
       { placesDatasheets: true },
     )
     assert.lengthOf(scope.manufacturerDatasheets, 1)
@@ -464,15 +459,6 @@ describe('stage-plan.service', () => {
     })
   })
 
-  test('a deployment without the third effects version refuses fills, not empty scopes', async () => {
-    const confirmed = { [LOTS[0]!]: [{ template: '5', value: '10k' }] }
-
-    assert.deepEqual((await plan([facts(missing('5'))], { confirmed, capable: false })).codes, [
-      ['gaps_fill_unavailable', null],
-    ])
-    assert.deepEqual((await plan([facts()], { capable: false })).codes, [])
-  })
-
   describe('changes to an existing Part', () => {
     const change = {
       part_pk: '9',
@@ -529,7 +515,6 @@ describe('stage-plan.service', () => {
         { ...material(), partChanges: new Map(Object.entries(made.changes)) } as ManualMaterial,
         [],
         new Map(),
-        true,
         { changesExistingParts: true },
       )
       assert.deepEqual(

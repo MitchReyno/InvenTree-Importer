@@ -903,35 +903,6 @@ export function assertMediaInputManifest(value: unknown): asserts value is Media
   }
 }
 
-const attachmentPk = Type.String({ pattern: '^[1-9][0-9]{0,18}(?![\\s\\S])' })
-const attachmentMetadata = {
-  capability: Type.Literal('owned-fake-media/1'),
-  artifact: Id,
-  stock: attachmentPk,
-  sha256: Digest,
-  byte_size: Type.String({ pattern: '^[1-9][0-9]{0,7}$' }),
-  media_type: Type.Union([
-    Type.Literal('image/jpeg'),
-    Type.Literal('image/png'),
-    Type.Literal('application/pdf'),
-  ]),
-}
-const AttachmentReceipt = Type.Union([
-  object({ ...attachmentMetadata, pk: attachmentPk }),
-  object({
-    ...attachmentMetadata,
-    effect: Type.Literal('none'),
-    reason: Type.String({ minLength: 1, maxLength: 64 }),
-  }),
-])
-export type AttachmentReceiptDto = Static<typeof AttachmentReceipt>
-
-export function assertAttachmentReceipt(value: unknown): asserts value is AttachmentReceiptDto {
-  if (!Value.Check(AttachmentReceipt, value)) {
-    throw new Error('invalid_attachment_receipt')
-  }
-}
-
 export {
   MEDIA_MICRO_PIXELS,
   regionTrigonometry,

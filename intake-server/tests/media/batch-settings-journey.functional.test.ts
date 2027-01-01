@@ -1,5 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, afterAll, beforeAll, test, describe } from 'vitest'
+import { expect, assert, afterAll, beforeAll, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -8,6 +8,7 @@ import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
+import { FAKE_READER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
 
 useSystemClock()
 
@@ -32,7 +33,7 @@ describe('batch-settings-journey', () => {
     { timeout: 180000 },
     async () => {
       const image = hostDecoder.image
-      const fixture = await manualFixture({ records: true, media: true, processing: true })
+      const fixture = await manualFixture({ media: true, processing: true })
       try {
         const capture = await fixture.seedCapture()
         const batchId = capture.batch.id
@@ -145,7 +146,7 @@ describe('batch-settings-journey', () => {
         assert.strictEqual(preview.effects[0].quantity, '17')
         assert.deepEqual(
           preview.supported_effects?.map((effect) => effect.kind),
-          ['create_location', 'create_company'],
+          ['create_location', 'create_company', 'link_stock_barcode'],
         )
         const approved = await fixture.http(
           `/preparations/${preview.id}/approvals`,
@@ -178,40 +179,31 @@ describe('batch-settings-journey', () => {
         const run = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
         const created = (kind: string) =>
           run.supported_effects!.find((effect) => effect.kind === kind)!.remote_pks[0]
-        const location = await fetch(
-          `${fixture.fake.origin}/api/stock/location/${created('create_location')}/`,
-          {
-            headers: { authorization: 'Token owned-fake-token' },
-          },
-        )
-        assert.deepEqual(await location.json(), {
-          pk: created('create_location'),
+        const stored = async (path: string) => {
+          const response = await fetch(`${fixture.fake.origin}/api/${path}/`, {
+            headers: { authorization: `Token ${FAKE_READER_TOKEN}` },
+          })
+          return (await response.json()) as Record<string, unknown>
+        }
+        const locationPk = Number(created('create_location'))
+        expect(await stored(`stock/location/${locationPk}`)).toMatchObject({
+          pk: locationPk,
           name: 'Reel shelf',
           description: 'Opened reels',
-          parent: '43',
+          parent: 43,
         })
-        const company = await fetch(
-          `${fixture.fake.origin}/api/company/${created('create_company')}/`,
-          {
-            headers: { authorization: 'Token owned-fake-token' },
-          },
-        )
-        assert.deepEqual(await company.json(), {
-          pk: created('create_company'),
+        const companyPk = Number(created('create_company'))
+        expect(await stored(`company/${companyPk}`)).toMatchObject({
+          pk: companyPk,
           name: 'Acme Reels',
           description: '',
           is_supplier: true,
           is_manufacturer: true,
         })
-        const stock = await fetch(
-          `${fixture.fake.origin}/api/stock/${run.confirmed_stock_ids[0]}/`,
-          {
-            headers: { authorization: 'Token owned-fake-token' },
-          },
-        )
-        const stored = await stock.json()
-        assert.strictEqual(stored.location, created('create_location'))
-        assert.strictEqual(stored.quantity, '17')
+        expect(await stored(`stock/${run.confirmed_stock_ids[0]}`)).toMatchObject({
+          location: locationPk,
+          quantity: 17,
+        })
       } finally {
         await fixture.dispose()
       }

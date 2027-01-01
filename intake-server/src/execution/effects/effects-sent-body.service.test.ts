@@ -17,7 +17,7 @@ const DETAILS = { ...SENT, notes: 'R&D' }
 type Sent = { kind: string; body: Record<string, unknown>; partPk?: string }
 
 /** A settled run, and the body one of its creates was journalled with. */
-async function settled(version: 3 | 4 | 5 = 3) {
+async function settled(version: 4 | 5 = 4) {
   const { plan, keys } = newRecordsPlan({ version, details: DETAILS })
   const run = await effectsRun(plan)
   await run.apply()
@@ -47,7 +47,7 @@ async function settled(version: 3 | 4 | 5 = 3) {
 
 describe('effects-sent-body.service', () => {
   test('each create’s body is read back as it was sent', async () => {
-    for (const version of [3, 4] as const) {
+    for (const version of [4, 5] as const) {
       const { inventory, keys, sent } = await settled(version)
       const kinds = {
         create_location: keys.createLocation,
@@ -62,7 +62,10 @@ describe('effects-sent-body.service', () => {
         const [, , bytes] = inventory.calls.find(
           ([method, named]) => method === 'sendSupported' && named === kind,
         )!
-        assert.deepEqual<unknown>(await sent(key), JSON.parse(bytes as string), kind)
+        // The wire gives a condition its number; the journal keeps each value as text.
+        const { status, ...body } = JSON.parse(bytes as string)
+        const text = status === undefined ? body : { ...body, status: String(status) }
+        assert.deepEqual<unknown>(await sent(key), text, kind)
       }
       assert.deepEqual(await sent(keys.file), { model_id: '8101' })
     }

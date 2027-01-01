@@ -1,9 +1,9 @@
-import type { Pool, PoolClient } from 'pg'
+import type { EffectsPlan } from './effects/effects-plan.ts'
+import type { PoolClient } from 'pg'
 import { eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { executorApprovals, executorRuns } from './schema.ts'
-import type { ExecutablePlan } from './media-plan.ts'
-import type { Reservation, RunAuthority } from './model.ts'
+import type { Reservation } from './model.ts'
 
 export const approvalColumns = {
   id: executorApprovals.id,
@@ -35,7 +35,7 @@ export function insertApproval(
   client: PoolClient,
   input: Reservation,
   plan: Pick<
-    ExecutablePlan,
+    EffectsPlan,
     'deploymentId' | 'targetId' | 'contextId' | 'sourceId' | 'originalSourceKey'
   >,
 ) {
@@ -52,14 +52,5 @@ export function insertApproval(
       planBytes: input.bytes,
       planDigest: input.digest,
     }),
-  )
-}
-
-export function selectApprovalPlanDigest(pool: Pool, authority: Pick<RunAuthority, 'approvalId'>) {
-  return executeDatabaseQuery(
-    queryDatabase(pool)
-      .select({ planDigest: executorApprovals.planDigest })
-      .from(executorApprovals)
-      .where(eq(executorApprovals.id, authority.approvalId)),
   )
 }

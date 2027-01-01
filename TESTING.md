@@ -157,8 +157,8 @@ Run from the repository root.
 | `pnpm coverage`                | The frontend and the local intake checks with coverage on ([Coverage](#coverage))                                                                                              |
 | `pnpm test:obligations`        | Which source files owe a unit, integration or functional test and whether the gap list and the register are what the rules allow ([What a change ships](#what-a-change-ships)) |
 | `pnpm test:tooling`            | Every tooling test except those CI runs in a step of its own. A file still running after five minutes is killed and named, and the run fails                                   |
-| `pnpm lint:tests`              | The static placement check and its ESLint rule                                                                                                                                 |
-| `pnpm test:formatting`         | The formatting and pre-commit hook tests; needs the backend environment (`uv sync --project backend --locked`)                                                                 |
+| `pnpm lint:tests`              | The static placement and copied-helper checks, and the placement ESLint rule                                                                                                   |
+| `pnpm test:formatting`         | The formatting and commit hook tests; needs the backend environment (`uv sync --project backend --locked`)                                                                     |
 | `pnpm test:deployment:smoke`   | Syntax of the manual VM smoke scripts                                                                                                                                          |
 | `pnpm db:intake e2e`           | Builds the UI and runs the end-to-end journeys and their fixture's teardown test against `bench-intake-test-pg`; not part of `pnpm test` ([e2e](e2e/README.md))                |
 

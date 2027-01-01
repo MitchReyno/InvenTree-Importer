@@ -16,7 +16,7 @@ useSystemClock()
 
 describe('record-file-rounds.repository', () => {
   test('the round approved first comes first, while its files are due by its latest dispatch', async () => {
-    const fixture = await manualFixture({ fifth: true })
+    const fixture = await manualFixture()
     onTestFinished(() => fixture.dispose())
     const { pool } = fixture.runner
     const next = async (runId: string | null = null, deploymentId?: string) => {

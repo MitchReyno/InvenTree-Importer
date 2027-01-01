@@ -78,19 +78,14 @@ interface Props {
 }
 
 /** What a recovery asks for, in the command's own fields. */
-function recoveryOf(selection?: RunRecoverySelection) {
-  switch (selection?.kind) {
+function recoveryOf(selection: RunRecoverySelection) {
+  switch (selection.kind) {
     case 'answer':
       return { effect_key: selection.key, answer: selection.answer }
     case 'effect':
       return { effect_keys: selection.keys }
     case 'assessment':
       return { assessment_keys: selection.keys }
-    case 'attachment':
-      return { attachment_keys: selection.keys }
-    case 'stock':
-    case undefined:
-      return { operation_keys: selection?.keys ?? [] }
   }
 }
 
@@ -222,6 +217,7 @@ export function ManualWorkspace({
     return readReplacingCancels({
       client: queryClient,
       queryKey: workspaceKey,
+      after: freshReads(queryClient).nextOrder(),
       read: async () => {
         const result = await workspaceQuery.refetch({ throwOnError: true })
         if (!result.data) {
@@ -468,6 +464,9 @@ export function ManualWorkspace({
     void perform('Retaining original-run command…', async () => {
       const input = { expected_run_revision: run.revision }
       if (action === 'recover') {
+        if (!selection) {
+          throw new Error('recovery_without_selection')
+        }
         await client.recover(
           run.run_id,
           { ...input, ...recoveryOf(selection) },
@@ -507,6 +506,7 @@ export function ManualWorkspace({
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}
         processing={processingFresh.data}
+        agentLinesCurrent={processingFresh.displayCurrent}
         fieldQuestions={fieldQuestions}
         displayOnly={displayOnly}
         waitReason={waitReason}

@@ -51,7 +51,7 @@ describe('stage-preparation', () => {
     return read.value as PreparationTreeDto
   }
 
-  test('an entire /3 add-stock run sets the Part image, then adds the stock with both stock photos attached', async (t) => {
+  test('an entire add-stock run sets the Part image, then adds the stock with both stock photos attached', async (t) => {
     const fixture = await stageFixture(t, res0144())
     const { batchId, lots } = await decided(fixture, 'add_stock_1')
     const [a] = lots
@@ -59,7 +59,7 @@ describe('stage-preparation', () => {
     await confirmImages(fixture, batchId, a, part, [first, second])
     const preview = await prepared(fixture, batchId, [a])
     const stored = await plan(fixture, preview)
-    assert.strictEqual(stored.version, 'bench-effects-plan/3')
+    assert.strictEqual(stored.version, 'bench-effects-plan/5')
     assert.deepEqual(
       stored.partImages.map((image) => [image.part, image.version.versionId]),
       [['144', part]],
@@ -92,10 +92,17 @@ describe('stage-preparation', () => {
       .map((record) => `${record.method} ${record.path}`)
     assert.deepEqual(writes, [
       'PATCH /api/part/144/',
+      'POST /api/barcode/',
       'POST /api/stock/',
-      'POST /api/stock/attachment/',
-      'POST /api/stock/attachment/',
+      'POST /api/barcode/link/',
+      'POST /api/barcode/',
+      'POST /api/attachment/',
+      'POST /api/attachment/',
     ])
-    assert.strictEqual(run.attachments?.length, 2)
+    const photos = run.supported_effects!.filter((effect) => effect.kind === 'stock_attachment')
+    assert.deepEqual(
+      photos.map((photo) => photo.certainty),
+      ['confirmed', 'confirmed'],
+    )
   })
 })

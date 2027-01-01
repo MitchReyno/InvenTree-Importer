@@ -1139,7 +1139,7 @@ test('every script the uncollected-test rule counts as CI is one a workflow runs
   for (const script of INTAKE_CI_SCRIPTS) {
     assert.ok(
       workflows.includes('pnpm --filter @invimport/intake-server ' + script + '\n') ||
-        workflows.includes('=pnpm --filter @invimport/intake-server ' + script + '"\n') ||
+        workflows.includes('=pnpm --filter @invimport/intake-server ' + script + '" 2>&1 | tee ') ||
         workflows.includes("script: '" + script + "'"),
       script,
     )
@@ -1158,10 +1158,8 @@ function e2eCiRunsTheTestScript(workflows) {
   if (!workflows.includes('node e2e/scripts/ci.cjs')) {
     return false
   }
-  for (const name of ['test.yml', 'deep.yml']) {
-    const workflow = readFileSync(join(root, '.github/workflows', name), 'utf8')
-    assert.ok(workflow.includes('exec node e2e/scripts/ci.cjs'), name)
-  }
+  const workflow = readFileSync(join(root, '.github/workflows/test.yml'), 'utf8')
+  assert.ok(workflow.includes('exec node e2e/scripts/ci.cjs'))
   const ci = readFileSync(join(root, 'e2e/scripts/ci.cjs'), 'utf8')
   const testScript = JSON.parse(readFileSync(join(root, 'e2e/package.json'), 'utf8')).scripts.test
   for (const step of ['build:ui', 'test:journeys', 'test:fixture']) {

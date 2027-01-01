@@ -57,7 +57,7 @@ describe('inventree-1.5.0-fake', () => {
 
   beforeAll(async () => {
     db = await isolatedDatabase({ migrate: false })
-    fake = await inventoryFake(db.pool, 0, false, false, true, true, 'inventree-1.5.0')
+    fake = await inventoryFake(db.pool, 0, false, true, true, 'inventree-1.5.0')
   })
 
   afterAll(async () => {
@@ -656,9 +656,9 @@ describe('inventree-1.5.0-fake', () => {
     assert.deepEqual(readBack.tags, (read!.response.body as Json).tags)
   })
 
-  test('the earlier behaviour is unchanged: any token, API 300 and a bare stock reply', async () => {
+  test('the default behaviour takes any token and answers as API 300', async () => {
     const other = await isolatedDatabase({ migrate: false })
-    const earlier = await inventoryFake(other.pool, 0, false, false, true)
+    const earlier = await inventoryFake(other.pool, 0, false, true)
     try {
       const root = await fetch(`${earlier.origin}/api/`, {
         headers: { authorization: 'Token any' },
@@ -668,13 +668,6 @@ describe('inventree-1.5.0-fake', () => {
         version: '0.17.10',
         apiVersion: 300,
       })
-      const created = await fetch(`${earlier.origin}/api/stock/`, {
-        method: 'POST',
-        headers: { authorization: 'Token any' },
-        body: JSON.stringify({ part: '29', quantity: '17', location: '43', barcode: 'bi1:a:b' }),
-      })
-      assert.strictEqual(created.status, 201)
-      assert.strictEqual(Array.isArray(await created.json()), false)
     } finally {
       await earlier.close()
       await other.dispose()

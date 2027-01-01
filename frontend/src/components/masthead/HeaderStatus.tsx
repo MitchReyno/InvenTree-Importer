@@ -63,7 +63,7 @@ function HeaderStatusView({
   const [open, setOpen] = useState<Panel | null>(null)
   const { disconnected, target } = observations
   const connectionUnavailable = bootstrapUnavailable || observations.scopedUnavailable
-  const workUnavailable = bootstrapUnavailable || work.isError || work.fetchStatus === 'paused'
+  const workUnavailable = bootstrapUnavailable || observations.workUnavailable
   const navigation = safeTargetNavigation(target?.navigation_url)
   const inventreeLink = navigation ? (
     <Button

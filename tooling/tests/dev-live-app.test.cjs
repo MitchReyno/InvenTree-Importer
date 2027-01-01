@@ -3,6 +3,7 @@ const { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } 
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { after, test } = require('node:test')
+const { launcherArguments } = require('../dev/arguments.cjs')
 const { designationRequest, openLiveApp, refusalLines } = require('../dev/live-app.cjs')
 const { LiveSourceError } = require('../dev/live-source.cjs')
 
@@ -107,7 +108,7 @@ test('a state that is refused is not touched afterwards', async () => {
 })
 
 test('designating asks for a state that is not designated yet', async () => {
-  const designation = designationRequest(COMMAND, LIVE)
+  const designation = designationRequest(launcherArguments(COMMAND), LIVE)
   assert.deepEqual(designation, { confirmOrigin: LIVE.origin, label: 'Workshop' })
   const { calls, open } = opened({ designation })
   await (await open).claim('/state/live')
@@ -115,12 +116,11 @@ test('designating asks for a state that is not designated yet', async () => {
 })
 
 test('a designation needs live settings, the address retyped and a name', () => {
-  assert.equal(designationRequest([], LIVE), null)
+  assert.equal(designationRequest({}, LIVE), null)
   const { live: _live, ...reading } = LIVE
   const cases = [
     [['--designate'], LIVE, 'explicit_designation_arguments_required'],
     [COMMAND.slice(0, 2), LIVE, 'explicit_designation_arguments_required'],
-    [[...COMMAND, '--yes'], LIVE, 'explicit_designation_arguments_required'],
     [COMMAND, reading, 'live_settings_required'],
     [COMMAND, { kind: 'local-inventree' }, 'live_settings_required'],
     [
@@ -135,7 +135,11 @@ test('a designation needs live settings, the address retyped and a name', () => 
     ],
   ]
   for (const [argv, target, message] of cases) {
-    assert.throws(() => designationRequest(argv, target), { message }, argv.join(' '))
+    assert.throws(
+      () => designationRequest(launcherArguments(argv), target),
+      { message },
+      argv.join(' '),
+    )
   }
 })
 

@@ -6,7 +6,7 @@ import { readRun, startRun } from '#test/support/manual-dispatch.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { orderedBatch } from '#test/support/ordered-batch.ts'
 import { applyDispatched, pressFiles, sendFiles } from '#test/support/record-files-pass.ts'
-import { seedReadyVersion } from '#test/support/stage-effects.ts'
+import { seedReadyVersion } from '#test/support/ready-version.ts'
 
 useSystemClock()
 

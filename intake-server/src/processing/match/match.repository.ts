@@ -2,25 +2,12 @@ import type { MatchBindingDto } from '@invimport/contracts'
 import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { anyFailingSql } from '../inputs.repository.ts'
-import { restsOnSql } from '../proposal-links.repository.ts'
+import { movedOutcomeSql, readsStaleSql } from '../inputs.repository.ts'
 import { processingMatches, type MatchRowState } from './schema.ts'
 
 type MatchRow = typeof processingMatches.$inferSelect
 
 type Scope = { actorId: string; targetId: string; targetContextId: string }
-
-/**
- * Whether any of these proposals, a SQL array of ids, or any they rely on was published under a
- * Match outcome or identity its lot has moved on from.
- */
-const movedOutcomeSql = (ids: string) => `EXISTS (
-  WITH RECURSIVE ${restsOnSql(`SELECT unnest(${ids}) AS id`)}
-  SELECT 1 FROM rests r
-  JOIN public.processing_proposal_match pm ON pm.proposal_id=r.id
-  JOIN public.processing_match m ON m.lot_id=pm.lot_id
-  WHERE m.outcome_revision<>pm.outcome_revision OR m.identity_revision<>pm.identity_revision
-    OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)`
 
 /** The amendments in the identity of Match row `m`. */
 const AMENDMENTS = `ARRAY(SELECT jsonb_array_elements_text(
@@ -28,7 +15,7 @@ const AMENDMENTS = `ARRAY(SELECT jsonb_array_elements_text(
 
 /** The amendments of Match row `m`'s identity that no longer hold: `staleAmendments` in SQL. */
 const STALE_AMENDMENT = `(convert_from(m.identity_bytes,'UTF8')::jsonb ? 'amendments'
-  AND (${anyFailingSql(AMENDMENTS)} OR ${movedOutcomeSql(AMENDMENTS)}))`
+  AND ${readsStaleSql(AMENDMENTS)})`
 
 // TODO(#1584): an open question whose own amendment went stale isn't searched again.
 /**

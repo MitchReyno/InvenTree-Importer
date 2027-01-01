@@ -1,8 +1,9 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { fakeExecutor, RUN } from '#test/support/fake-executor.ts'
-import { cancelRun, selectRecovery } from './authority.service.ts'
+import { cancelRun } from './authority.service.ts'
 import { cancellationVersion, selectionRevoked } from './cancellation.service.ts'
+import { selectSupportedRecovery } from './effects/effects-recovery.service.ts'
 
 const LINE = testId('c', 1)
 const cancel = ({ client }: ReturnType<typeof fakeExecutor>) =>
@@ -20,7 +21,8 @@ describe('cancellation.service', () => {
   test('a start is revoked by any cancellation, a recovery only by a later one', async () => {
     const db = fakeExecutor()
     const revoked = (...ids: string[]) => selectionRevoked(db.client, RUN.runId, ids)
-    const recover = () => selectRecovery(db.client, RUN.runId, LINE, RUN.actorId)
+    const recover = () =>
+      selectSupportedRecovery(db.client, RUN.runId, LINE, RUN.actorId, 'resume_effect')
 
     assert.isFalse(await revoked())
     const early = await recover()

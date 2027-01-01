@@ -1,5 +1,5 @@
+import type { EffectsPlan } from './effects/effects-plan.ts'
 import type { Pool, PoolClient } from 'pg'
-import type { ExecutablePlan } from './media-plan.ts'
 
 export function selectClaimRoot(client: Pick<Pool, 'query'>, targetId: string) {
   return client.query<{ claim_root: string }>(
@@ -10,7 +10,7 @@ export function selectClaimRoot(client: Pick<Pool, 'query'>, targetId: string) {
 
 export function insertPlanTargetClaim(
   pool: Pick<Pool, 'query'>,
-  plan: Pick<ExecutablePlan, 'targetId'>,
+  plan: Pick<EffectsPlan, 'targetId'>,
   claimRoot: string,
 ) {
   return pool.query(

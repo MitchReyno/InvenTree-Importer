@@ -24,7 +24,7 @@ export async function matchFixture(
   records: MatchFakeRecords = {},
   wrapMatchReader?: (reader: MatchReader) => MatchReader,
 ) {
-  const fixture = await manualFixture({ effects: true, match: true, wrapMatchReader })
+  const fixture = await manualFixture({ match: true, wrapMatchReader })
   testCleanup(t).after(() => fixture.dispose())
   await fixture.fake.seedMatch(records)
   return fixture

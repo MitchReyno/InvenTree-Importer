@@ -6,7 +6,7 @@ import { caseNamed, recordingsOf, sequenceNamed } from '../support/inventree-rec
 // and the refusal of anything the recordings don't cover.
 
 /**
- * The owned fake's behaviour set. `owned-fake` is the one `/1`–`/3` runs use; `inventree-1.5.0`
+ * The owned fake's behaviour set. `owned-fake` is the one reads alone use; `inventree-1.5.0`
  * follows the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` uses, and
  * `inventree-1.5.0-fifth` adds those `/5` uses and answers as the recorded 1.7.8 server.
  */

@@ -454,6 +454,57 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - **Fix:** Corrected both in `notes.md` and PR `#1399`.
 - **Pre-round-2 impact check:** Checked every reference to `INTAKE_TEST_REAP_CHECK_MS` and `reapCheckMsFromTestEnv` (zero remaining in `intake-server/` and docs, while `HeldCapacityChecks.reapCheckMs` stays intact for integration tests), checked `register.json` for `examine-lead.media-removal.integration.test.ts`, checked zero `#993` to-do markers remain anywhere in the repo, and re-ran `held-capacity.service.integration.test.ts`, `examine-lead.media-removal.integration.test.ts`, `stop-report.functional.test.ts`, `pnpm typecheck:intake`, `pnpm lint:tests`, `pnpm lint:readability`, `pnpm test:obligations`, Prettier, and `remark`.
 
+## PR-F implementation notes (Task 6 — decode in process, 2026-12-24T15:52+11:00)
+
+### Changes and confirmations
+
+- **6.1 (`@invimport/media-decoder/decode` & in-process stand-in dispatcher):**
+  - Exported `./decode` (`./src/decode.ts`) from `media-decoder/package.json` and documented its test-only scope in `media-decoder/README.md`.
+  - Added `inProcessDecodePacket`, `IN_PROCESS_DECODER_IMAGE`, `'in-process'` mode (with optional `inProcessImage` check returning 502 on unknown images), and `installInProcessDispatcher()` to `intake-server/tests/support/stand-in-dispatcher.ts`.
+  - Added unit tests in `intake-server/tests/support/stand-in-dispatcher.test.ts` covering `media-decode/1`, `media-renditions/1`, malformed/unsupported replies, invalid headers, unknown-image refusal, and `fail` mode.
+  - Added D4 boundary agreement assertions to the kept `media-renditions.functional.test.ts` case verifying `inProcessDecodePacket` matches the real decoder container's page and rendition dimensions on the same photo.
+- **6.2 (`SessionImageOperations` fake):**
+  - Added `fakeImageOperations(calls)` in `intake-server/tests/support/fake-image-operations.ts` validating inputs with `checkedGridInput`/`checkedPreviewInput`/`checkedLogoMatchInput`, clipping grid regions and choosing `NICE_STEPS` / strictly-interior labels like `media-decoder/src/grid.ts`, returning cached valid PNGs matching declared dimensions, and returning `malformed` on an empty clipped intersection or invalid recipe/view.
+  - Added unit test `intake-server/tests/support/fake-image-operations.test.ts` validating outputs against `assertMediaGridOutputHeader`, `assertMediaPreviewOutputHeader`, and `assertMediaLogoMatchOutputHeader`.
+  - Added D5 boundary agreement test in kept `image-tools.service.functional.test.ts` comparing `childImageOperations()` and `fakeImageOperations()` on grid, preview, and logo outcomes.
+- **6.3 (Moved and split suites):**
+  - `tests/processing/lot-groups.functional.test.ts` → `lot-groups.integration.test.ts` and `lot-groups-more.functional.test.ts` → `lot-groups-more.integration.test.ts` (switching `tests/support/lot-groups.ts` from `childImageOperations()` to `fakeImageOperations()`).
+  - `src/agents/tools/image-tools.service.functional.test.ts` split: 15 expanded cases (14 declarations) → `image-tools.service.integration.test.ts` using `fakeImageOperations()`; kept `an image rendered while its photo was removed is not returned` (preserving `processing-rework` and `processing-images` functional proof) plus the D5 boundary agreement test in `image-tools.service.functional.test.ts`.
+  - `src/media/media-backfill.functional.test.ts` → `src/media/media-backfill.integration.test.ts` (all 20 cases using `installInProcessDispatcher()`, no `{ skip }`). Note on `#956`: moving `media-backfill` to the in-process dispatcher eliminates container-startup interruptions on slow runners; will update `#956` once merged.
+  - `src/media/media-renditions.functional.test.ts` split: 3 route/rollback/crop cases → `src/media/media-renditions.integration.test.ts` using `installInProcessDispatcher()`; kept the `gc-main.ts` immutability case (preserving `capture-media-pipeline`) in `media-renditions.functional.test.ts`.
+  - `src/inbox/inbox.functional.test.ts` → `src/inbox/inbox.integration.test.ts` (all 4 cases; seeded the preview photo's `media_decode_result` + `media_preview` by SQL); updated `capture-archive-resume` in `tooling/test-obligations/register.json`, `docs/test-obligations.md`, and `intake-server/tests/qualification/host-decoder-contention.ts` (`inbox` → kept `batch-settings-journey`).
+  - Updated `formerPg` and `SUITES.backfill` in `intake-server/scripts/run-media-pg.cjs`, `formerPg` in `tooling/tests/test-scripts.test.mjs`, `intake-server/tests/placement.json`, and the comment in `session-continuation.integration.test.ts`.
+  - Kept `processing-suggestions.functional.test.ts` functional (`capture-proposed-values`' only server test).
+
+### Pre-review impact check and self-pass (2026-12-24T15:52+11:00)
+
+- **Readers & siblings:** Searched all references to `@invimport/media-decoder`, `standInDispatcher`, `installPrivateDispatcher`, `withPrivateDispatcher`, `childImageOperations`, and every moved/split functional file across the repo. Existing `standInDispatcher()` callers (`media-busy-decoder`, `media-image-selection`, `worker.claim-locks`, `worker.log-context`) keep default `'busy'` / `'free'` modes untouched. Production `intake-server/src/` still imports only `@invimport/media-decoder/protocol`.
+- **Order & state:** `installInProcessDispatcher()` restores `INTAKE_MEDIA_DISPATCH_SOCKET` and closes all connections (`server.closeAllConnections()`) before removing the temp directory. `standInDispatcher.close()` now also calls `server.closeAllConnections()` so keep-alive sockets do not delay teardown.
+- **Adversarial checks:**
+  - Verified `stand-in-dispatcher.test.ts` (2/2) and `fake-image-operations.test.ts` (1/1) pass; checked unknown-image 502 refusal (`decoder_dispatch_refused`), `fail` mode, malformed dimension mismatch, unsupported bytes, and missing-newline header rejection.
+  - Verified `inbox.integration.test.ts` (4/4), `media-renditions.integration.test.ts` (3/3), `image-tools.service.functional.test.ts` (2/2), `image-tools.service.integration.test.ts` (15/15), `media-backfill.integration.test.ts` (20/20), `lot-groups.integration.test.ts` (21/21), and `lot-groups-more.integration.test.ts` (23/23) pass locally.
+  - Verified `pnpm typecheck:intake`, `pnpm --filter @invimport/media-decoder test` (150/150), `pnpm --filter @invimport/intake-server test:policy` (65/65), and 235/235 tooling tests (`intake-runners`, `test-scripts`, `test-placement`, `test-obligations`).
+  - Note: `host-decoder-contention.ts` (`batch-settings-journey` replacing `inbox`) was verified by `intake-runners.test.mjs` selector checks and not run live against a second checkout locally.
+
+### Round 1 — Claude Opus 5.6 (`claude-opus-5-6`) on `d69ecde4b` (2026-12-27T14:43+11:00)
+
+- **Verdict:** `BLOCKING: 3 | NON-BLOCKING: 2`. Confirmed no lost cases or assertions, no production imports of `@invimport/media-decoder/decode`, and valid register/placement/unused checks.
+- **Finding 1 (blocking) — `fakeImageOperations.grid` diverged from `media-decoder/src/grid.ts` on overrunning-region clipping, `NICE_STEPS` default step, and strictly-interior labels:**
+  - **Fix:** Ported `clippedRegion`, `niceStep` (`NICE_STEPS` / `LINES_ACROSS` / `OVERVIEW_SPAN_FACTOR`), and `multiples` to `fake-image-operations.ts`; updated `fake-image-operations.test.ts` to assert step `20`, strictly-interior `x_labels`, clipped width `68` (`ready`), and fully-outside `malformed`; added direct `childImageOperations().grid` vs `fakeImageOperations().grid` overrun comparison (`region`, `step`, image size) to `image-tools.service.functional.test.ts`; updated the 6.2 note above.
+- **Finding 2 (blocking) — D4 agreement check in `media-renditions.functional.test.ts` did not call `renderIsolated` through the container or check page dimensions:**
+  - **Fix:** Compared in-process page width/height against `media_preview`, added `renderIsolated(image!, ...)` vs `inProcessDecodePacket` comparison on the retained page for both ready and mismatched-width (`malformed`) inputs.
+- **Finding 3 (blocking) — `intake-server/test-infrastructure.md` and `intake-server/TESTING.md` "Which decoder a test uses" guides were out of date:**
+  - **Fix:** Updated both guides to document SQL seeding, `installInProcessDispatcher()` (`IN_PROCESS_DECODER_IMAGE`), and `fakeImageOperations()`, drop the inbox host-decoder example, and narrow the Docker decoder scope to container isolation, limits, admission, and dispatch.
+- **Finding 4 (non-blocking) — `run-media-pg.cjs`'s `renditions` suite lost the 3 moved integration cases:**
+  - **Fix:** Updated `SUITES.renditions` and `suiteFiles()` to list both `media-renditions.functional.test.ts` and `media-renditions.integration.test.ts`.
+- **Finding 5 (non-blocking) — `host-decoder-contention.ts` live run not recorded:**
+  - **Fix:** Recorded above that `host-decoder-contention.ts` was verified via `intake-runners.test.mjs` selector checks and not run live locally.
+- **Pre-round-2 impact check:** Checked all callers of `fakeImageOperations` (`lot-groups.ts`, `image-tools.service.integration.test.ts`, `image-tools.service.functional.test.ts`, `fake-image-operations.test.ts`), `suiteFiles` in `run-media-pg.cjs` (`test-scripts.test.mjs`), and `test-infrastructure.md`/`TESTING.md` word-count/doc checks. Re-ran `fake-image-operations.test.ts`, `image-tools.service.functional.test.ts`, `test-scripts.test.mjs`, `typecheck:intake`, `lint:readability`, `lint:tests`, Prettier, and `remark`.
+
+### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `b9a69b298` (2026-12-27T15:12+11:00)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 3`. All 5 Round 1 fixes verified. Clarified `test-infrastructure.md` SQL-seeding bullet (N3: `seedReadyVersion` vs direct `media_decode_result`/`media_preview` rows). Ready to mark PR `#1405` ready for CI, Deep, and `Tier baseline` verification (confirming `media-renditions.functional.test.ts` runs and passes in CI).
+
 ## PR-D implementation notes (Task 4 — apply in process where the child isn't the claim)
 
 ### Departures and confirmations
@@ -563,3 +614,56 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - Merged latest `origin/main`, porting the `match` and `question-figures` wait replacements cleanly onto `src/processing/match/sweep.service.integration.test.ts` and `src/agents/tools/handlers.service.figure-previews.integration.test.ts` (N2).
   - Kept `credential-routes.integration.test.ts` test title unchanged so the case ledger has 0 lost cases (N3).
   - Re-ran `sweep.service.integration.test.ts`, `handlers.service.figure-previews.integration.test.ts`, and `concurrent-relay-turns.functional.test.ts` locally.
+
+## PR-H implementation notes (Task 8 — size seeded tests by run profile, 2027-01-01)
+
+### Departures and confirmations
+
+- **`vm-agent-drain-sequence`:** Already deleted on `main` in `be2221dbe` ([#1063](https://github.com/MitchReyno/InvenTree-Importer/pull/1063), PR-I of `remove-retired-processing-paths`), leaving 3 env-counted harnesses (`fourth-effects-sequence`, `capture-stock-details`, `capture-catalogue-drafts`) to add to `CI_COUNTS` and `deep.yml`.
+- **Reach-check CI floors (Acceptance rule):** Tested every lowered harness locally at `TEST_PROFILE=ci`:
+  - `intake/continuation`: `30 → 10` (Deep `300`) — 16/16 passed at `ci`.
+  - `intake/continuation-groups`: `4 → 2` (Deep `40`) — 14/14 passed at `ci`.
+  - `intake/fresh-batch-start`: `16 → 5` (Deep `160`) — 4/4 passed at `ci`.
+  - `intake/fourth-effects-sequence`: `12 → 4` (Deep `120`) — 1/1 passed at `ci`, `FOURTH_SEQUENCE_SEEDS` still overrides.
+  - `intake/capture-catalogue-drafts`: `300 → 150` (Deep `3000`, 10 fresh batches of 300 steps) — at `100` steps `staleDraftUpdate > 1` failed; `150` is the lowest tried (in steps of 50) that passes all reach checks (`3@150`, 7/7 passed), `DRAFT_SEQUENCE_STEPS` still overrides.
+  - `intake/capture-stock-details`: `300 → 250` (Deep `3000`, 10 fresh batches of 300 steps) — at `100`, `150`, and `200` steps `afterOthers > 1` failed (`afterOthers` was 1 at 200); `250` is the lowest tried (in steps of 50) that passes all reach checks (`20261211@250`, 11/11 passed), `STOCK_SEQUENCE_STEPS` still overrides.
+- **`session-runner.service.send-gate`:** Runs singles (`beforeChild === 'none' || beforeSend === 'none'`) in `quick`/`ci`, and all event pairs (`16` VM + `4` lead) in `deep` (`TEST_PROFILE=deep` verified locally: 6/6 passed in 24.8 s). Added to `.github/workflows/deep.yml`.
+- **Task 8.4 (nightly Deep `report` job):** Skipped for now per maintainer decision on 2027-01-01.
+- **`test-kit/src/profile.ts`:** Added `DEEP_COUNTS` overrides (exported from `test-kit/src/index.ts`, tested in `profile.test.ts`, documented in `test-kit/README.md`) so `runs(harness)` returns the original `ci * 10` Deep floor for all 6 lowered harnesses while keeping `scaled(CI_COUNTS[harness], profile)` for `quick` and `ci`.
+
+### Pre-review impact check and self-pass (2027-01-01)
+
+- **Readers & siblings:** Checked every caller of `runs()`, `CI_COUNTS`, and `seedsFrom()` across `test-kit/` and `intake-server/`. None of the 6 lowered harnesses uses `seedsFrom()`. Env-variable overrides (`FOURTH_SEQUENCE_SEEDS`, `STOCK_SEQUENCE_STEPS`, `DRAFT_SEQUENCE_STEPS`, `CONTINUATION_CASES`, `CONTINUATION_GROUP_CASES`) remain intact, and reach checks in `capture-stock-details` and `capture-catalogue-drafts` are gated on `fullCorpus()` and absence of explicit seed/step overrides.
+- **Executed tuples:** Added `executedTuples(...)` reporting in `finally` to `apply.service.fourth-effects-sequence.integration.test.ts`, `capture-stock-details.integration.test.ts`, and `capture-catalogue-drafts.integration.test.ts`.
+- **Local verification:** `pnpm --filter @invimport/test-kit test`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, `pnpm lint:tests`, all 7 harnesses at `TEST_PROFILE=ci`, and `send-gate` at `TEST_PROFILE=deep` passed.
+
+### Round 1 — Claude Opus 5.6 (`claude-opus-5-6`) on `6c9112148` (2027-01-01)
+
+- **Verdict:** `BLOCKING: 2 | NON-BLOCKING: 2`.
+- **B1 (`capture-stock-details` and `capture-catalogue-drafts` overfilling batch capacity at 3000 steps in Deep):** Split runs over `MAX_BATCH_STEPS = 300` across fresh batches (`baseSeed + batchIndex`), totalling reach counters across batches and recording one `executed.add(seed, reached)` per batch while keeping `*_SEED`/`*_STEPS` overrides replaying a single sequence.
+- **B2 (Run-profile docs):** Updated `docs/test-runners.md`, `.github/workflows/deep.yml`, `test-kit/src/profile.ts`, and `test-kit/README.md` to document `DEEP_COUNTS` floors and why the 6 CI counts were lowered.
+- **N1 (Enforce Deep floor):** Updated `runs()` to return `Math.max(scaled(ci, 'deep'), DEEP_COUNTS[harness])` and asserted `deepCount >= ciCount * 10` in `profile.test.ts`.
+- **N2 (Wording):** Clarified "lowest tried (in steps of 50)" in `notes.md` and PR `#1742` body.
+- **Pre-round-2 impact check:** Verified `pnpm --filter @invimport/test-kit test`, `capture-stock-details` and `capture-catalogue-drafts` at `TEST_PROFILE=ci`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, and `pnpm lint:tests`.
+
+### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `b598c85ee` (2027-01-01)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 4`. Confirmed B1, B2, and N1 resolved.
+- **Addressed all 4 non-blocking findings:**
+  1. Updated PR `#1742` body to document the 10 × 300 Deep batch split, "lowest tried in steps of 50" wording, `DEEP_COUNTS` floor enforcement, and review status.
+  2. Defaulted `STOCK_SEQUENCE_SEED` / `DRAFT_SEQUENCE_SEED` single-seed replays (without `*_STEPS`) to `MAX_BATCH_STEPS` (300) and printed `seed@steps` in failure logs.
+  3. Updated `.github/workflows/deep.yml:145` comment from "at ten times the ci counts" to "at the deep counts".
+  4. Moved `stock sequence` and `draft sequence` summary `process.stdout.write` lines out of `runBatch` so totals print once after the batch loop.
+
+### Round 3 — Claude Opus 5.6 (`claude-opus-5-6`) on `c08a63eec` (2027-01-01)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 0`. Confirmed all 4 Round 2 polish fixes resolved with no regressions. Merged `origin/main` (resolving 3 doc/comment conflicts in `deep.yml`, `docs/test-runners.md`, and `notes.md`) before CI and Deep runs.
+
+### Post-merge CI and Deep fixes & Round 4 (`4aaef3ab3`, 2027-01-01)
+
+- **`capture-stock-details.integration.test.ts` (Deep seed `20261213`, step 0):** `stockDetailsFrom` always returns `{ defaults, lots }` (never `undefined`); fixed pre-existing `expectedDetails(model)` model bug that returned `undefined` when empty (only hit when step 0 sends no write). Verified `STOCK_SEQUENCE_SEED=20261213` (11/11 passed, 300/300 steps).
+- **`capture-catalogue-drafts.integration.test.ts` (Deep seed `10`, step 193):** `requireBase` in `contracts/src/records.ts` allows a no-op write setting a field to its already-saved value. Fixed the choice assertion to skip `before === spec` only when `canon(specOf(before, partId)[field]) === canon(sentChoice)` (restoring the original unguarded parameter assertion per Round 4 N1). Verified `DRAFT_SEQUENCE_SEED=10` (7/7 passed, 300/300 steps).
+- **Round 4 — Claude Opus 5.6 (`claude-opus-5-6`) on `4aaef3ab3` (`BLOCKING: 1 | NON-BLOCKING: 2`):**
+  - **B1 (`#1739` replaced `.github/workflows/deep.yml` with `intake-server/tests/deep-files.json` + `.github/workflows/intake-tests.yml`):** Merged `origin/main`, accepted the deletion of `.github/workflows/deep.yml`, registered all 4 files (`fourth-effects-sequence`, `capture-stock-details`, `capture-catalogue-drafts`, `send-gate`) in both `intake-server/tests/deep-files.json` and `.github/workflows/intake-tests.yml`'s `integration-deep` matrix, took `main`'s `tooling/tests/intake-runners.test.mjs`, and kept `DEEP_COUNTS` wording in `docs/test-runners.md`.
+  - **N1:** Narrowed the choice no-op guard in `capture-catalogue-drafts.integration.test.ts` to compare `before` against `sentChoice`, and restored the unguarded parameter assertion.
+  - **N2:** Corrected the Round 3 merge wording above and updated PR `#1742`'s description with the CI speed comparison (`Tier baseline` `53087593512` vs `5baeca85a` `52298039632`: **-290.82 s** across the 6 common files) and Round 4 status.

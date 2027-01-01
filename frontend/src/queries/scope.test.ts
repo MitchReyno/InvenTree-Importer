@@ -10,14 +10,14 @@ const SCOPE: ServerScope = {
 
 describe('scope', () => {
   it('starts every key with the server, actor and target it was read for', () => {
-    expect(serverQueryKey(SCOPE, 'batch', 'records')).toEqual([
+    expect(serverQueryKey(SCOPE, 'records', 'batch')).toEqual([
       'intake',
       'http://127.0.0.1:4310',
       'actor',
       'target',
       'context',
-      'batch',
       'records',
+      'batch',
     ])
   })
 

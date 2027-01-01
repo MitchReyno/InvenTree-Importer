@@ -1,6 +1,14 @@
 import { assert, expect, test } from 'vitest'
 
-import { CI_COUNTS, fullCorpus, runs, scaled, seedsFrom, selectedProfile } from './profile.ts'
+import {
+  CI_COUNTS,
+  DEEP_COUNTS,
+  fullCorpus,
+  runs,
+  scaled,
+  seedsFrom,
+  selectedProfile,
+} from './profile.ts'
 
 test('TEST_PROFILE names the profile, whatever CI says', () => {
   assert.strictEqual(selectedProfile({ TEST_PROFILE: 'quick', CI: 'true' }), 'quick')
@@ -40,15 +48,18 @@ test('the ci table keeps the pinned counts of every harness', () => {
   assert.deepEqual(CI_COUNTS, {
     'intake/raw-output-property': 400,
     'intake/raw-output-property-fc': 400,
-    'intake/fresh-batch-start': 16,
+    'intake/fresh-batch-start': 5,
     'intake/turn-error': 3000,
     'intake/child-lifecycle': 2000,
     'intake/child-differential': 600,
     'intake/child-differential-production': 30,
     'intake/synthetic-lead': 150,
     'intake/synthetic-lead-fc': 150,
-    'intake/continuation': 30,
-    'intake/continuation-groups': 4,
+    'intake/continuation': 10,
+    'intake/continuation-groups': 2,
+    'intake/fourth-effects-sequence': 4,
+    'intake/capture-stock-details': 250,
+    'intake/capture-catalogue-drafts': 150,
     'intake/crashed-turns': 6,
     'intake/raw-output-storage': 1,
     'intake/raw-output-connection': 3,
@@ -77,6 +88,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'intake/kept-reads': 3000,
     'intake/dropped-finished-work': 4,
     'intake/stale-lots': 4,
+    'intake/counting-outputs': 3,
     'test-kit/cleanup-scope': 300,
     'contracts/sources-summary': 300,
     'contracts/confirmed-origins': 200,
@@ -100,6 +112,40 @@ test('the ci table keeps the pinned counts of every harness', () => {
   })
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'ci' }), 150)
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'quick' }), 15)
+  assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'deep' }), 1500)
+})
+
+test('deep overrides keep lowered harnesses at their original deep floor', () => {
+  assert.deepEqual(DEEP_COUNTS, {
+    'intake/fresh-batch-start': 160,
+    'intake/continuation': 300,
+    'intake/continuation-groups': 40,
+    'intake/fourth-effects-sequence': 120,
+    'intake/capture-stock-details': 3000,
+    'intake/capture-catalogue-drafts': 3000,
+  })
+  assert.strictEqual(runs('intake/fresh-batch-start', { TEST_PROFILE: 'quick' }), 5)
+  assert.strictEqual(runs('intake/fresh-batch-start', { TEST_PROFILE: 'ci' }), 5)
+  assert.strictEqual(runs('intake/fresh-batch-start', { TEST_PROFILE: 'deep' }), 160)
+  assert.strictEqual(runs('intake/continuation', { TEST_PROFILE: 'ci' }), 10)
+  assert.strictEqual(runs('intake/continuation', { TEST_PROFILE: 'deep' }), 300)
+  assert.strictEqual(runs('intake/continuation-groups', { TEST_PROFILE: 'ci' }), 2)
+  assert.strictEqual(runs('intake/continuation-groups', { TEST_PROFILE: 'deep' }), 40)
+  assert.strictEqual(runs('intake/fourth-effects-sequence', { TEST_PROFILE: 'ci' }), 4)
+  assert.strictEqual(runs('intake/fourth-effects-sequence', { TEST_PROFILE: 'deep' }), 120)
+  assert.strictEqual(runs('intake/capture-stock-details', { TEST_PROFILE: 'quick' }), 25)
+  assert.strictEqual(runs('intake/capture-stock-details', { TEST_PROFILE: 'ci' }), 250)
+  assert.strictEqual(runs('intake/capture-stock-details', { TEST_PROFILE: 'deep' }), 3000)
+  assert.strictEqual(runs('intake/capture-catalogue-drafts', { TEST_PROFILE: 'quick' }), 15)
+  assert.strictEqual(runs('intake/capture-catalogue-drafts', { TEST_PROFILE: 'ci' }), 150)
+  assert.strictEqual(runs('intake/capture-catalogue-drafts', { TEST_PROFILE: 'deep' }), 3000)
+  for (const [harness, deepCount] of Object.entries(DEEP_COUNTS)) {
+    const ciCount = CI_COUNTS[harness as keyof typeof CI_COUNTS]
+    assert.ok(
+      deepCount >= ciCount * 10,
+      `${harness}: deep floor ${deepCount} must be at least 10x ci (${ciCount * 10})`,
+    )
+  }
 })
 
 test('a pinned seed list is cut short in quick, kept in ci and extended in deep', () => {

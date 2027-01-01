@@ -54,7 +54,7 @@ describe('closed-lookups', () => {
     const later = serverQueryKey(SCOPE, 'records-existing-lookup', id(4), '9')
     looked('a', 100, 'at 8')
     looked('a', 200, 'at 9', later)
-    looked('a', 300, 'other', serverQueryKey(SCOPE, 'something-else', id(4), '8'))
+    looked('a', 300, 'other', serverQueryKey(SCOPE, 'records', id(4), '8'))
 
     expect(kept()?.checkedAt).toBe(100)
     expect(kept(later)?.checkedAt).toBe(200)
