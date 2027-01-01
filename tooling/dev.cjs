@@ -33,7 +33,6 @@ const {
   VmSetupError,
   failureLine,
   hostToolEnv,
-  launcherVmLock,
   startManagedVm,
   staleImageWarning,
 } = require('./dev/vm-setup.cjs')
@@ -64,7 +63,6 @@ const baseEnv = Object.fromEntries(
 )
 // The same environment `pnpm vm:setup` gives Lima and Docker, so both use the same engine.
 const vmEnv = hostToolEnv()
-const lockVm = launcherVmLock()
 
 /** Every profile runs agent sessions, so this is the only processing worker. */
 const SESSION_WORKER = {
@@ -417,7 +415,6 @@ async function main(carried, turn) {
         repository,
         launch: launchSaved,
         execPath: process.execPath,
-        steps: { serialise: lockVm },
         onBoot: () => {
           vmBooted = true
           process.stdout.write(`Starting VM ${managedVm.name}.\n`)

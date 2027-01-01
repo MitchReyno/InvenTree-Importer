@@ -479,6 +479,8 @@ function launcherVmLock(claim = serialiseVm) {
   }
 }
 
+const lockForLauncher = launcherVmLock()
+
 /**
  * The launcher's VM side, in order: boot (recorded through `onBoot` before it starts, so the
  * launcher's shutdown stops a VM this run booted even after a failure), the guest directory, the
@@ -494,7 +496,7 @@ async function startManagedVm(plan, options) {
     startBuild = startLocalBuild,
     startChildren = startVmChildren,
     confirmChildren = confirmVmChildren,
-    serialise = serialiseVm,
+    serialise = lockForLauncher,
     openAdmission = openTurnAdmission,
   } = steps
   const installClaim = randomUUID()
