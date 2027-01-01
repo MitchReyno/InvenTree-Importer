@@ -19,6 +19,8 @@ const WHOLE_CORPUS = selectedProfile() === 'deep'
 const EDIT_STEP = WHOLE_CORPUS ? 1 : 101
 /** Well under what each run compares, about 1.4 million and 118,000, so a shrunken corpus fails. */
 const LEAST_COMPARED = WHOLE_CORPUS ? 1_000_000 : 80_000
+/** The same for refusals whose issue lists are compared: about 24,000 and 700. */
+const LEAST_REFUSALS_LISTED = WHOLE_CORPUS ? 15_000 : 500
 
 /**
  * Issue lists come from the inlined schema by construction, so they are compared for contracts
@@ -68,6 +70,7 @@ const fixture = JSON.parse(
 ) as Json
 
 let comparedInAll = 0
+let refusalsListedInAll = 0
 
 // A case for each contract, so none shares another's deadline.
 test.for(Object.keys(schemas) as (keyof typeof schemas)[])(
@@ -124,6 +127,7 @@ test.for(Object.keys(schemas) as (keyof typeof schemas)[])(
       compared += 1
     }
     comparedInAll += compared
+    refusalsListedInAll += refusalsListed
     // A wrong reference could otherwise hide behind rejections.
     assert.isAbove(acceptedValues, 0, 'no accepted value')
     // A shared reference in these branches is only checked by a valid payload that reaches it.
@@ -136,6 +140,7 @@ test.for(Object.keys(schemas) as (keyof typeof schemas)[])(
 
 test('the contracts together compare as many values as the profile should', () => {
   assert.isAbove(comparedInAll, LEAST_COMPARED)
+  assert.isAbove(refusalsListedInAll, LEAST_REFUSALS_LISTED)
 })
 
 test('every contract named for a closer check is registered', () => {
