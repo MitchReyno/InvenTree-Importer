@@ -11,8 +11,8 @@ x-planning:
     mergedImplementation: "#704"
     acceptance: The last feature PR, which turned retention on; the earlier ones are
       in tasks.md. Real finished and failed Claude and Codex VM turns were read in
-      the dialog on 2027-01-01. The rate-limited message was checked on a
-      controlled VM turn and in the dialog separately (notes.md, task 7.7).
+      the dialog on 2027-01-01. A controlled
+      rate-limited VM turn's record was read there too (notes.md, task 7.7).
   prerequisites: []
   intent: "Eligible turns keep the start and end of their stdout and the end of
     their stderr, with secrets and image data redacted where the CLI runs, for

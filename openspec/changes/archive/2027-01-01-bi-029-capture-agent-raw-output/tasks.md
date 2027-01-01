@@ -358,12 +358,12 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 
 For each bundle, record the reviewed commit, check results and merge state only once they exist.
 
-- [x] PR-A reviewed independently at its exact head, CI green, merged. Merged in [#362](https://github.com/MitchReyno/InvenTree-Importer/pull/362) (`13440e72`) without a clean final round; its post-merge review is in [notes](notes.md).
+- [x] PR-A reviewed independently at its exact head, CI green, merged. Merged in [#362](https://github.com/MitchReyno/InvenTree-Importer/pull/362) (`13440e72`) without a clean final round. The last round before the merge read `f450abf2`, before the final redaction fix, so the merged head had no review of its own until the post-merge one in [notes](notes.md).
 - [x] PR-B reviewed independently at its exact head, CI green, migration evidence attached, merged.
 - [x] PR-C reviewed independently at its exact head, CI green, VM and credential evidence attached, merged (#547).
 - [x] PR-D reviewed independently at its exact head, CI green, demo attached, merged (#572).
 - [x] PR-E reviewed independently at its exact head, CI green, merged with tasks 7.1–7.5 and retention still off (#629).
-- [x] PR-F reviewed independently at its exact head, CI green, merged with task 7.6, which turns retention on; task 7.7's real VM turns follow on the merged build. Merged in [#704](https://github.com/MitchReyno/InvenTree-Importer/pull/704) (`d3de0628`). Mitch stopped its review loop after round 12, whose findings were wording.
+- [x] PR-F reviewed independently at its exact head, CI green, merged with task 7.6, which turns retention on; task 7.7's real VM turns follow on the merged build. Merged in [#704](https://github.com/MitchReyno/InvenTree-Importer/pull/704) (`d3de0628`). The last round, 12, read `170e849ab`. Mitch stopped the loop there, so its wording fixes were not reviewed again.
 - [x] BI-029 moved to Done in `.openspec.yaml` once all six have merged with their acceptance evidence and task 7.7 is done.
 - [x] `pnpm openspec:overlap --change bi-029-capture-agent-raw-output` passes before the specs are synced or the change is archived.
 - [x] Once the delivered work has merged, archive the change and push that commit.

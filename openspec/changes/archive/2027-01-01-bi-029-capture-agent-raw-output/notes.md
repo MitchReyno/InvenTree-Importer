@@ -1146,11 +1146,14 @@ Run with Mitch's go-ahead through `pnpm dev` on `bench-agent-m1-local`, with the
 
 - **Capability search:** the two Claude records hold no token-shaped text. Every 64-character hex value, the capability's shape, sits in a `sha256` or `text_sha256` field. The real capability wasn't compared, because nothing outside the guest holds it. The controlled run below compares it.
 - **Failed Claude turn:** the failure panel shows `model_not_found` and HTTP 404. Claude's sentence about the model is only in the raw output.
-- **"Provider message text in raw output", checked in two parts:**
+- **"Provider message text in raw output":**
   - A controlled Claude subscription turn on the VM failed with `rate_limit` and a message holding the capability and the token. The stored record keeps "quota canary-7f3a exceeded for token" with both values replaced by named placeholders. The diagnostics hold `rate_limit` and 429, and not the message.
-  - The dialog was checked on the real failed turn above, because the controlled run has a database of its own. No single run covered both.
+  - That turn's stored record and diagnostics were then shown in the running app, in debug mode. Show details gives `rate_limit`, `error_during_execution` and HTTP 429, and not the message. Raw output shows the error frame with both placeholders.
+  - The controlled run has a database of its own, so the browser was given its record in place of the real failed turn's. The app's own reads of a stored record were exercised by the four turns above.
 - **Departure:** the controlled provider had no rate-limited mode, so this run added one, and a case for it, in a temporary checkout. Neither was merged. The shipped `raw-output` smoke mode's two cases passed in the same run.
 - **Found:** the dialog counts image placeholders as replaced credentials (#1783).
+
+**Archive review round 1** (GPT-6.2 Sol, `90e71657e`): two blocking and one Low, all introduced here and fixed. The scenario had been checked on two different turns, so the rate-limited record was then shown in the app as above. The delivery checklist overstated the reviews of PR-A and PR-F. The list below left out open issues. The fixes change plan text only.
 
 ## Open items at archive
 
@@ -1158,6 +1161,9 @@ Introduced by this change, each a known issue:
 
 - [#1783](https://github.com/MitchReyno/InvenTree-Importer/issues/1783), Medium: Raw output says credentials were replaced when only images were.
 - [#1789](https://github.com/MitchReyno/InvenTree-Importer/issues/1789), Low: the raw output table is still tagged `@planned` for reads that shipped without it.
+- [#428](https://github.com/MitchReyno/InvenTree-Importer/issues/428): the known-value search recompares a self-overlapping value.
+- [#536](https://github.com/MitchReyno/InvenTree-Importer/issues/536): the store's seeded test models the next claim as a bare `turn_count` update.
+- [#537](https://github.com/MitchReyno/InvenTree-Importer/issues/537): no process test shows a worker with retention off running no raw output work.
 - [#685](https://github.com/MitchReyno/InvenTree-Importer/issues/685): concurrent stores from several workers can pass the row cap.
 - [#599](https://github.com/MitchReyno/InvenTree-Importer/issues/599): a control sequence before an escape-like token can redact the word after it.
 - [#1264](https://github.com/MitchReyno/InvenTree-Importer/issues/1264): the startup logging check can accept an answer that arrives after its deadline.
