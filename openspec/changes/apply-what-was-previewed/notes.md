@@ -29,6 +29,8 @@ None.
 
 - **Task 1, review round 2, not taken as blocking:** a batch with more than 20 unapproved preparations can have one made stale that its preview doesn't name. The window predates this change and is the one Review lists, and approving that preparation is still refused. Measuring all of them needs a contract change of its own.
 
+- **Task 1, after CI's Test speed job failed:** the page test of previewed changes was over its budget. Moving cases down to the hook kept losing what the real forms prove, found in four reviews running, so that was dropped. The split, merge and move dialogs' cases have their own file instead, and every case is as it was.
+
 ## Open items
 
 - Introduced: [#1821](https://github.com/MitchReyno/InvenTree-Importer/issues/1821) (Low). Agent settings saved while a change is measured can refuse it once. The next preview puts it right, and a lock there needs the lock order worked out first.
