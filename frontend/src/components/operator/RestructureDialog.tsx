@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Banner, media, Paragraph, SegmentedControl, Small, Button, Dialog } from '#/components/ui'
 import { CheckboxLabel, ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
 import { Controller, useFieldArray, useForm, type FieldErrors } from 'react-hook-form'
@@ -159,6 +159,13 @@ export function RestructureDialog({
 }: Props) {
   // The dialog's baseline, compared with the form on every change the operator makes.
   const [opened] = useState(batch)
+  const closed = useRef(false)
+  useEffect(() => {
+    closed.current = false
+    return () => {
+      closed.current = true
+    }
+  }, [])
   const [initial] = useState(() => defaults(batch, lotIds))
   const {
     register,
@@ -191,6 +198,9 @@ export function RestructureDialog({
 
   // Field-array rows and the retained command change without a native change event.
   function reportDraft() {
+    if (closed.current) {
+      return
+    }
     onDirtyChange?.(JSON.stringify(getValues()) !== JSON.stringify(initial) || previewed.waits())
   }
 
@@ -259,7 +269,10 @@ export function RestructureDialog({
       </Button>
       <Form
         onChange={reportDraft}
-        onSubmit={handleSubmit((values) => previewed.show(restructureChange(kind, lotIds, values)))}
+        onSubmit={handleSubmit(async (values) => {
+          await previewed.show(restructureChange(kind, lotIds, values))
+          reportDraft()
+        })}
       >
         <Fieldset disabled={fieldsDisabled}>
           {kind === 'split' && (

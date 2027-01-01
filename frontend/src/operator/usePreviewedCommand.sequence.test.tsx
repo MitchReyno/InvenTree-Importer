@@ -19,11 +19,15 @@ const step = fc.constantFrom(
   'elsewhere' as const,
 )
 
-/** What happens to one of the page's calls: someone saves first, or its reply is lost either way. */
+/**
+ * What happens to one of the page's calls: someone saves first, its reply is lost either way, or the
+ * operator discards the draft meanwhile.
+ */
 const call = fc.oneof(
   { weight: 6, arbitrary: fc.constant('answered' as const) },
   { weight: 2, arbitrary: fc.constantFrom('theirs first' as const, 'elsewhere first' as const) },
   { weight: 1, arbitrary: fc.constantFrom('lost' as const, 'not sent' as const) },
+  { weight: 1, arbitrary: fc.constantFrom('discarded' as const, 'discarded and lost' as const) },
 )
 
 /**
@@ -31,7 +35,7 @@ const call = fc.oneof(
  * preview saves nothing (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
  * `idempotent` in `intake-server/src/db/authority.ts`).
  */
-function server(calls: readonly string[]) {
+function server(calls: readonly string[], discard: () => void) {
   let current: CaptureSnapshotDto = batch
   let count = 0
   const left = [...calls]
@@ -50,7 +54,8 @@ function server(calls: readonly string[]) {
 
   const others = { theirs: () => change(a), elsewhere: () => change(b) }
 
-  async function answer<R>(work: () => R) {
+  /** Each form holds its draft while a change is being applied, so only other calls can be left. */
+  async function answer<R>(work: () => R, held = false) {
     const fate = left.shift() ?? 'answered'
     if (fate === 'theirs first') {
       others.theirs()
@@ -60,7 +65,10 @@ function server(calls: readonly string[]) {
       throw new TypeError('connection reset')
     }
     const reply = work()
-    if (fate === 'lost') {
+    if (fate.startsWith('discarded') && !held) {
+      discard()
+    }
+    if (fate.endsWith('lost')) {
       throw new TypeError('connection reset')
     }
     return reply
@@ -89,7 +97,7 @@ function server(calls: readonly string[]) {
         const outcome = { status: 'applied' as const, revision: current.revision, impact }
         replies.set(key, outcome)
         return outcome
-      }),
+      }, !sent.preview),
   }
 }
 
@@ -99,7 +107,7 @@ test('a change is only ever applied once, as it was previewed, whatever lands ar
     'overlapping',
     [fc.array(step, { minLength: 4, maxLength: 20 }), fc.array(call, { maxLength: 40 })],
     async (steps, calls) => {
-      const live = server(calls)
+      const live = server(calls, () => discard())
       const opened = live.current()
       const { result, unmount } = renderHook(() => {
         const form = useForm({ defaultValues: { text: '0' } })
@@ -119,6 +127,14 @@ test('a change is only ever applied once, as it was previewed, whatever lands ar
       const pending = () => page().command.pending
 
       let typed = 0
+      let discards = 0
+
+      function discard() {
+        discards += 1
+        typed += 1
+        result.current.form.setValue('text', String(typed))
+        page().clear()
+      }
 
       const press = async (run: () => Promise<unknown>) => {
         let answered: unknown
@@ -126,15 +142,23 @@ test('a change is only ever applied once, as it was previewed, whatever lands ar
         return answered
       }
 
+      const expectNothingLeft = () => expect([page().preview, page().problem]).toEqual([null, ''])
+
       async function preview() {
+        const before = discards
         await press(() => page().show(String(typed)))
-        expect(page().preview || page().problem).toBeTruthy()
+        if (discards === before) {
+          expect(page().preview || page().problem).toBeTruthy()
+        } else {
+          expectNothingLeft()
+        }
       }
 
       /** Applies or retries what is shown; anything but success says why. */
       async function apply() {
         const shown = page().preview!
         const before = live.applied.length
+        const discarded = discards
         const done = await press(pending() ? page().retry : page().apply)
         for (const { input, revision } of live.applied.slice(before)) {
           expect({ input, revision }).toEqual({
@@ -145,6 +169,8 @@ test('a change is only ever applied once, as it was previewed, whatever lands ar
         if (done) {
           // As both forms do.
           act(() => page().clear())
+        } else if (discards > discarded) {
+          expectNothingLeft()
         } else {
           expect(page().command.message || page().problem || page().preview?.note).toBeTruthy()
         }

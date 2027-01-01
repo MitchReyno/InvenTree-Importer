@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { deferred } from '#/test/deferred'
 import { mountFollowed, observedBatch } from '#/test/followed-batch'
 import { a, b, installOperatorReviewTest } from '#/test/operator-review'
 
@@ -112,6 +114,53 @@ test('a move that wasn’t applied stays open to say so when the page reads the 
   await user.click(screen.getByRole('button', apply))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(BigInt(page.saved().revision)).toBe(BigInt(before) + 1n)
+})
+
+test('a move first previewed on a newer batch stays open to say what changed', async () => {
+  const page = mountFollowed(`review/lots/${a}`)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Move to Part proposal…' }))
+  page.change(
+    (read) => ({
+      ...read,
+      lots: read.lots.map((lot) =>
+        lot.id === a ? { ...lot, quantity: { mode: 'set' as const, value: '7' } } : lot,
+      ),
+    }),
+    a,
+  )
+  await user.click(screen.getByRole('button', { name: 'Preview impact' }))
+  await screen.findByText('Changed since you began: Packet A.')
+  await page.readAgain('capture')
+  await page.readAgain('operator-review')
+  expect(screen.getByText('Changed since you began: Packet A.')).toBeVisible()
+})
+
+test('a split discarded while it is previewed again leaves nothing unsaved behind', async () => {
+  const { page, user, dialog, preview, apply } = await typeSplit()
+  await preview()
+  await dialog.findByRole('button', { name: 'Apply split lot' })
+  page.addLotUnread()
+  const reread = deferred<CaptureSnapshotDto>()
+  page.client.read.mockReturnValueOnce(reread.promise)
+  await apply()
+  await user.click(dialog.getByRole('button', { name: 'Discard restructure edits' }))
+  await act(async () => reread.resolve(page.saved()))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Archive batch' })).toBeEnabled()
+})
+
+test('lots can be selected again for a bulk edit once another client has changed the batch', async () => {
+  const { page, user, preview, apply, quantities } = await typeBulk()
+  page.addLotUnread()
+  await page.readAgain('manual')
+  await page.readAgain('operator-review')
+  await user.click(screen.getByRole('button', { name: /^Clear/ }))
+  await user.click(screen.getByRole('checkbox', { name: 'Select Packet A' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Select Packet B' }))
+  await preview()
+  await apply()
+  await waitFor(() => expect(quantities()).toEqual(['12', '12']))
 })
 
 test('an observation read since a split was typed is given a new lot before it is applied', async () => {

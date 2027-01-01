@@ -141,7 +141,7 @@ export function TableWorkspace({
         media={media}
         lotIds={lotIds}
         selected={selection}
-        disabled={disabled}
+        disabled={typedDisabled}
         toggle={toggle}
         toggleAll={toggleAll}
         inspect={inspect}

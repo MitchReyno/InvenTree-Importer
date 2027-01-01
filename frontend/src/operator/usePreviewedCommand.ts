@@ -98,16 +98,23 @@ export function usePreviewedCommand<I, T extends FieldValues>({
       draft.current += 1
       present(null)
     })
-    return () => subscription.unsubscribe()
+    return () => {
+      subscription.unsubscribe()
+      draft.current += 1
+    }
   }, [watch, present])
 
   async function previewOn(input: I, first: () => Promise<CaptureSnapshotDto>, refused = '') {
+    // A draft edited, discarded or closed meanwhile is told nothing of this one.
     const asked = draft.current
+
+    const left = () => asked !== draft.current
+
     setPreviewing(true)
     setProblem('')
     try {
       let on = await first()
-      for (let reread = 0; ; reread += 1) {
+      for (let reread = 0; !left(); reread += 1) {
         setLatest(on)
         const lacking = missing?.(on)
         if (lacking) {
@@ -118,7 +125,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
         try {
           const sent = { expected_revision: on.revision, preview: true }
           const { impact } = await send(input, sent, crypto.randomUUID())
-          if (asked === draft.current) {
+          if (!left()) {
             const changed = changedSince(opened, on, names(input))
             const since = changed.length ? `Changed since you began: ${changed.join(', ')}.` : ''
             present({ input, impact, batch: on, note: `${refused}${since}`.trim() })
@@ -132,7 +139,9 @@ export function usePreviewedCommand<I, T extends FieldValues>({
         on = await read()
       }
     } catch (error) {
-      setProblem(`${refused}${unpreviewed(error)}`)
+      if (!left()) {
+        setProblem(`${refused}${unpreviewed(error)}`)
+      }
     } finally {
       setPreviewing(false)
     }
