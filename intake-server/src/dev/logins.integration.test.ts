@@ -62,7 +62,7 @@ describe('logins', () => {
             roles.rows[index]!.limit,
           ]),
         ),
-        // What each process holds open: see where each opens its pools before lowering one.
+        // Never below what the process holds open: check where it opens its pools before lowering one.
         { api: 8, processing: 5, media: 6, runner: 6, apply: 6, fake: 4, scheduler: 12 },
       )
     } finally {
