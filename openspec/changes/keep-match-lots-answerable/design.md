@@ -53,7 +53,7 @@ After a New Part decision, the identifiers of a lot the operator added stay the 
 
 - A draft's bare name isn't an identifier. It replaces another bare name, and nothing stronger. Once the draft is cleared, so is a name it gave.
 
-- Research's amendments are compared with the identifiers Match holds too, as the new draft is empty. Otherwise one that repeats the operator's MPN opens the way for a closer one to replace it with no question.
+- Research's amendments are compared with the identifiers a new Part keeps, as its draft is empty. Otherwise one that repeats the operator's MPN opens the way for a closer one to replace it with no question.
 
 - A lot ever searched under Examine's identity keeps nothing until task 4, and behaves as it does today. When its photos leave, Match takes Examine's identifiers as the operator's (#1325), and keeping those on a new Part would make that last longer. Task 4 ends that and removes this condition, so #1324 then covers those lots too.
 

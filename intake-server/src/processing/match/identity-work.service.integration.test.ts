@@ -463,17 +463,18 @@ describe('identity-work.service', () => {
             const { parts } = await snapshotOf(fixture, batchId)
             return parts.find((item) => item.id === id)!.choice.mode === 'set'
           },
-          /** The identifiers Match holds as the operator's own, a draft's bare name left out. */
+          /** The identifiers Match holds as the operator's own, but for the name its draft gives. */
           given: () =>
             transaction(fixture.db.pool, async (client) => {
               const row = (await readMatch(client, a.id))!
               const keys = await operatorKeysOf(client, a.id, decodeIdentity(row))
-              return keys.filter(namesCompany).map((key) => {
+              return keys.flatMap((key) => {
                 if (key.kind === 'sku') {
-                  return `${key.supplier} (${key.supplier_pk}) ${key.sku}`
+                  return [`${key.supplier} (${key.supplier_pk}) ${key.sku}`]
                 }
-                assert.ok(key.kind === 'mpn')
-                return `${key.manufacturer} ${key.mpn}`
+                assert.ok(key.kind === 'mpn', JSON.stringify(key))
+                const named = !namesCompany(key) && key.mpn === 'A resistor'
+                return named ? [] : [`${key.manufacturer} ${key.mpn}`]
               })
             }),
           mpns: async () =>
@@ -518,6 +519,42 @@ describe('identity-work.service', () => {
         assert.deepEqual([...new Set(await lot.mpns())], [MPN])
       })
 
+      test('Research may refine an MPN it read itself, once the operator has taken theirs back', async (t) => {
+        const lot = await movedLot(t)
+        await lot.draft('A resistor', 'NM-10K', { by: 'New Maker' })
+        await lot.sweep()
+        await lot.amend('NM-10K', 'New Maker')
+        assert.deepEqual(await lot.apply(), ['merged'])
+        await lot.settle()
+        await lot.empty()
+        await lot.sweep()
+        await lot.amend('NM-10K-T5', 'New Maker')
+        assert.deepEqual(await lot.apply(), ['merged'])
+      })
+
+      test('a part number Research notes never becomes the operator’s, and the decision stays', async (t) => {
+        const lot = await movedLot(t)
+        await lot.note({ kind: 'mpn', value: 'NOTE-10K' })
+        await lot.settle()
+        if (await lot.open()) {
+          await lot.decide('new_part')
+        }
+        await lot.decideAgain()
+        await lot.decide('new_part')
+        const stands = async () => {
+          assert.deepEqual(await lot.given(), [`Yageo ${MPN}`])
+          const { state, outcome } = await lot.now()
+          assert.strictEqual(state, 'decided')
+          assert.deepEqual(outcome?.basis, { kind: 'decision', decision: 'new_part' })
+        }
+        await stands()
+        await lot.draft('A resistor', null)
+        await lot.sweep()
+        await stands()
+        await lot.checkAgain()
+        await stands()
+      })
+
       test('a made-up SKU on its new Part, kept or cleared, leaves the operator’s identifiers', async (t) => {
         const lot = await movedLot(t)
         for (const sku of ['NO-SKU-1A2B3C4D', undefined]) {
@@ -540,8 +577,8 @@ describe('identity-work.service', () => {
             await lot.decide('new_part')
             assert.isFalse(await lot.targeted())
             const both = [...(mpn ? [`Yageo ${mpn}`] : []), 'Shop (9) SHOP-10K']
-            for (const name of ['A resistor', 'Renamed']) {
-              await lot.draft(name, null)
+            for (const clear of [() => lot.draft('A resistor', null), lot.empty]) {
+              await clear()
               await lot.sweep()
               assert.deepEqual(await lot.given(), both)
               assert.strictEqual((await lot.now()).state, 'decided')
