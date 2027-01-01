@@ -99,7 +99,7 @@ async function reset(world: RegionWorld) {
   }
   const before = await world.stored()
   const ids = before.map((item) => item.id)
-  // An edit costs far more than a read, so only marks and moves to another lot are undone.
+  // An edit costs far more than a read, so only marks and moves out of the first lot are undone.
   for (const { id: observation_id } of before.filter((item) => item.sameItemAs)) {
     await send({ kind: 'observation_same_item', observation_id, same_as: null })
   }
