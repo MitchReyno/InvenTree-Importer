@@ -1616,11 +1616,13 @@ test('the VM side starts again in one launcher, which keeps the real VM lock', a
   const env = { PATH: process.env.PATH, LIMA_HOME: home }
   const { steps } = launcherSteps(async () => true)
   delete steps.serialise
+  // Its own name: the real lock also looks for running relays, and other tests start some.
+  const plan = { ...LAUNCH_PLAN, name: 'bench-agent-restart-test' }
   for (let run = 0; run < 2; run += 1) {
-    const vm = await startManagedVm(LAUNCH_PLAN, { steps, env })
+    const vm = await startManagedVm(plan, { steps, env })
     await vm.confirmed
   }
-  await assert.rejects(claimVmLock(LAUNCH_PLAN.name, { env }), { code: 'vm_refresh_lock_held' })
+  await assert.rejects(claimVmLock(plan.name, { env }), { code: 'vm_refresh_lock_held' })
 })
 
 test('the refresh is told whether this run booted the VM', async () => {

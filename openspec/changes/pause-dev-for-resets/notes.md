@@ -31,6 +31,10 @@ Left: two wiping commands at once, which is in the design's risks.
 
 Nothing blocking. No test would have noticed the launcher's lock or the shared connection being left out of their callers. The lock is now `startManagedVm`'s default, and both have a test.
 
+## Review round 3, on `02a87c953`
+
+Nothing blocking. The new VM lock test failed while another test's relay ran under the same VM name, so it now has its own name.
+
 ## Open items
 
 - Pre-existing: [#1734](https://github.com/MitchReyno/InvenTree-Importer/issues/1734). A batch wipe alone leaves an app that has written to InvenTree unable to write. Pausing makes the wipe easier to run, and doesn't change what it leaves.
