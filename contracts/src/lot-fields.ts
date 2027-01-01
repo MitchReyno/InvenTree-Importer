@@ -1,6 +1,7 @@
 import { namesTheItem } from './examine-identity.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
-import type { CapturePartSpecDto } from './capture-catalogue.ts'
+import { isCatalogueDraftName, type CapturePartSpecDto } from './capture-catalogue.ts'
+import { manufacturersNamed } from './capture-manufacturers.ts'
 import type { FieldOutcome } from './value-outcome.ts'
 import { effectiveLotStock } from './capture-stock.ts'
 import { tagKey } from './capture-primitives.ts'
@@ -101,7 +102,10 @@ export interface LotFieldValue {
   origin?: string
   /** An identity candidate's reason. */
   reason?: string
-  /** For another candidate's MPN, the manufacturer read with it, else the item's maker. */
+  /**
+   * For another candidate's MPN, the manufacturer read with it, else the item's maker. Left out
+   * when the identity edit would refuse it.
+   */
   manufacturer?: string
   /** Whether the field's operator edit takes the value as it stands. */
   editable: boolean
@@ -438,8 +442,24 @@ const similarIdentity =
   (left: string, right: string): boolean =>
     field === 'mpn' ? partNumber(left) === partNumber(right) : companiesAgree(left, right)
 
-/** The other candidates of Examine's identity, besides the field's shown value. */
+/**
+ * Whether Capture's identity edit takes a value: a manufacturer has to be one the batch has read
+ * or a name it can draft. An MPN needs no check, as the edit takes any an agent can give.
+ */
+function identityEditTakes(context: LotContext, field: 'mpn' | 'manufacturer', value: string) {
+  return (
+    field === 'mpn' ||
+    isCatalogueDraftName(value) ||
+    manufacturersNamed(context.input.capture, value).length > 0
+  )
+}
+
+/**
+ * The other candidates of Examine's identity, besides the field's shown value. Of two that agree,
+ * the first is given, and also the first the identity edit takes.
+ */
 function identityAlternatives(
+  context: LotContext,
   examine: Examine,
   field: 'mpn' | 'manufacturer',
   shown: string | undefined,
@@ -448,14 +468,21 @@ function identityAlternatives(
 
   const out: LotFieldValue[] = []
 
-  const add = (value: string | undefined, entry: Omit<LotFieldValue, 'value' | 'text'>) => {
+  const add = (
+    value: string | undefined,
+    entry: Omit<LotFieldValue, 'value' | 'text' | 'editable'>,
+  ) => {
     const text = asKey(value)
-    const repeated =
-      !text ||
-      (shown !== undefined && similar(text, shown)) ||
-      out.some((other) => similar(other.text, text))
-    if (!repeated) {
-      out.push({ value: text, text, ...entry })
+    if (!text) {
+      return
+    }
+    const editable = identityEditTakes(context, field, text)
+
+    const repeats = (other: string) =>
+      similar(other, text) && (!editable || identityEditTakes(context, field, other))
+
+    if ((shown === undefined || !repeats(shown)) && !out.some((other) => repeats(other.text))) {
+      out.push({ value: text, text, editable, ...entry })
     }
   }
 
@@ -466,7 +493,6 @@ function identityAlternatives(
       sources: count(maker.sources),
       path: 'examine-identity/2:maker',
       origin: originOf(examine.id, '/maker'),
-      editable: true,
     })
   }
   for (const [index, candidate] of examine.value.candidates.entries()) {
@@ -477,9 +503,7 @@ function identityAlternatives(
       path: 'examine-identity/2:candidates[]',
       origin: originOf(examine.id, `/candidates/${index}`),
       ...(candidate.reason ? { reason: candidate.reason } : {}),
-      ...(own ? { manufacturer: own } : {}),
-      // TODO(#1257): Capture refuses a new manufacturer's name over 100 characters, offered here.
-      editable: true,
+      ...(own && identityEditTakes(context, 'manufacturer', own) ? { manufacturer: own } : {}),
     })
   }
   return out
@@ -689,6 +713,7 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
         : context.settled && (!pick || !counterpart)
           ? 'identity_incomplete'
           : undefined
+    const editable = !pick || identityEditTakes(context, field, pick.value)
     const notImportable: NotImportableReason[] = []
     if (pick && unsearched) {
       notImportable.push('unsearched')
@@ -696,7 +721,7 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
     if (pick?.step === 'research' && context.sharedDraft) {
       notImportable.push('shared_draft')
     }
-    if (pick && refused) {
+    if (pick && (refused || !editable)) {
       notImportable.push('edit_refuses')
     }
     const base = {
@@ -706,11 +731,13 @@ function identityFields(context: LotContext, candidates: readonly Candidate[]): 
       notImportable,
       operator,
       asks: fromExamine,
-      editable: true,
+      editable,
       alternatives: fromExamine
         ? []
         : researchChoiceAlternatives(context, field, pick?.proposal_id),
-      ...(examine ? { candidates: identityAlternatives(examine, field, pick?.value) } : {}),
+      ...(examine
+        ? { candidates: identityAlternatives(context, examine, field, pick?.value) }
+        : {}),
       ...(fromExamine && examine?.value.questions?.[field]
         ? { question: examine.value.questions[field] }
         : {}),
