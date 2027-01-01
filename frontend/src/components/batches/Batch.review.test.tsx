@@ -14,7 +14,7 @@ import { render } from '#/test/render'
 import { Batch } from '#/components/batches/Batch'
 import type { Client } from '#/capture/client'
 import type { MediaClient } from '#/media/types'
-import { ApiClientsProvider } from '#/context'
+import { ApiClientsProvider, RetainedPollIntervalContext } from '#/context'
 import {
   a,
   batch,
@@ -337,9 +337,11 @@ test('a failed delivery of saved instructions keeps its retry after the save rel
 
   function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <ServerStateProvider scope={fixtureScope} client={cache}>
-        {children}
-      </ServerStateProvider>
+      <RetainedPollIntervalContext.Provider value={false}>
+        <ServerStateProvider scope={fixtureScope} client={cache}>
+          {children}
+        </ServerStateProvider>
+      </RetainedPollIntervalContext.Provider>
     )
   }
 

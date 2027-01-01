@@ -197,6 +197,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - The header's workflow read ignored the 10 s deadline and the 15 s recovery, so Resume could stay on "Updating…". It now uses `useRecoveryInterval` and reads unavailable once the registry says so.
   - Siblings: searched every `.track(` owner for one without the shared recovery. `useBatchAttention` had the same gap and is fixed. So had the session list's later pages in Processing, which a confirming review of `a9c38cc5` caught: only the Agents page polls them. They are fixed too.
   - Its task 7 note: qualify the Raw Output dialog's turn list and selected turn, which are separate reads.
+  - First full CI run: an intake-server unit test still expected activity without `stream_cursor`, and Batch tests that count Capture reads took an extra 2 s poll on a slow runner, since Capture now follows the retained interval. Both are test fixes: polling is off there, as on a healthy socket.
   - `#526` was closed as belonging to this PR, and is delivered here: a hint ends the proof of a read nothing classifies.
   - Impact check: `unavailable` already stopped the pill, popover and Resume for a failed read, so the deadline reuses those paths. A late answer clears it, as does the recovery read.
 
