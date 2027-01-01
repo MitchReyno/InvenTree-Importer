@@ -215,3 +215,16 @@
 A PostgreSQL case covers the combination the round named.
 
 **Round 23 (Codex), on `d354242e7`:** asked for every remaining mismatch of that class at once, it found three, and two low points, all Introduced and fixed. Each text stated an outcome and left out a condition that the code checks. Every requirement, scenario, decision and risk was then reread against the code's conditions: a paused batch, Match's gate, sealing, size, the failure limit, Start fresh since, an unchanged outcome, and the output in force. That added the missing conditions to the first, the limit and the kept-lot requirements, DA-1, DA-2, the goals, two risks and the state table. Scenarios now say that the failed session was the lot's first.
+
+**Round 24 (Codex), on `cdc322cfd`, the commit that merged:** no fault in the code. Four points of wording, all Introduced and corrected in the archive PR before the specs were synced, as the manager of this work decided: a changed Capture binding lifts the limits as a new Match outcome does, a provisional output is in force too, a scenario left out that its session was the lot's first, and the sequence's outputs cite the growing note only while their session's input holds it.
+
+## Final open items
+
+None belongs to this change. Each has its own issue, and all are Pre-existing:
+
+- [#1638](https://github.com/MitchReyno/InvenTree-Importer/issues/1638): nothing shows a notice that waits beside an output in force.
+- [#1639](https://github.com/MitchReyno/InvenTree-Importer/issues/1639): a lot over the media limit reads as superseded.
+- [#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644): a queued lot that grows too large fails with no reason shown.
+- [#1652](https://github.com/MitchReyno/InvenTree-Importer/issues/1652): a lot whose photos couldn't be used when its outcome changed isn't always queued.
+- [#1637](https://github.com/MitchReyno/InvenTree-Importer/issues/1637): Match can start a lot once more past the limit.
+- [#1677](https://github.com/MitchReyno/InvenTree-Importer/issues/1677) and [#1684](https://github.com/MitchReyno/InvenTree-Importer/issues/1684): faults in tests only.
