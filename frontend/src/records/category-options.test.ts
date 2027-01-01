@@ -307,6 +307,12 @@ describe('matchingGroups', () => {
     })
   })
 
+  it('a held category is found by the path InvenTree has only when InvenTree matched it', () => {
+    // Else its kind, which only a match corrects, would be out of date too.
+    const memory = record('1', 'ICs/Memory', true)
+    expect(listed('ic', holding(read(1, '1', 'Memory')), [], [memory])).toEqual([])
+  })
+
   it('a typed name leads, whichever others the batch holds', () => {
     for (const held of all) {
       for (const wanted of all) {

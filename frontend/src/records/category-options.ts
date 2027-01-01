@@ -99,6 +99,7 @@ export function heldCategories(
     batch.catalogue_drafts.map((draft) => [`draft:${draft.draft_id}`, draft.value]),
   )
   const current = currentCategories(answered)
+  const matched = new Set(records.map((record) => record.pk))
   const options = choices.flatMap((choice) => {
     const pk = heldPk(batch, choice.reference)
     const replaced = pk !== null && changed.has(pk) && choice.value !== value
@@ -113,7 +114,7 @@ export function heldCategories(
         value: choice.value,
         known:
           observation && pk
-            ? heldNames(observation, current)
+            ? heldNames(observation, current, matched)
             : [
                 {
                   name: draftName(drafts.get(choice.value)) ?? choice.label,
@@ -177,10 +178,14 @@ function answeredName(named: Named, { atPath }: CurrentCategories): KnownName {
   return { name: named.name, path: named.path, outdated }
 }
 
-/** How a held category is known: as the batch read it, and as InvenTree last had it. */
+/**
+ * How a held category is known: as the batch read it, and as InvenTree last had it if it is among
+ * the matches, which are what correct its kind as well.
+ */
 function heldNames(
   { pk, label, path }: CaptureSnapshotDto['observations'][number],
   current: CurrentCategories,
+  matched: ReadonlySet<string>,
 ): KnownName[] {
   const read = { pk, name: label, path }
   const now = current.byPk.get(pk)
@@ -191,7 +196,7 @@ function heldNames(
   const [was, is] = [placeOf(read), placeOf(now)]
   const moved = was !== undefined && is !== undefined && was !== is
   const outdated = known.outdated || moved || now.name !== label
-  return [{ ...known, outdated }, answeredName(now, current)]
+  return [{ ...known, outdated }, ...(matched.has(pk) ? [answeredName(now, current)] : [])]
 }
 
 /** A draft's name alone; its label adds that it is new. */
