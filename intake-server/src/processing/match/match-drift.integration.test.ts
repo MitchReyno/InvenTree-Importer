@@ -26,12 +26,24 @@ useSystemClock()
 describe('match drift scan', () => {
   type Batch = Awaited<ReturnType<typeof formedBatch>>
 
+  /** One four-lot template shared by every case in this file; unused lots stay settled clear. */
+  const FOUR_LOTS = ['16 MHz crystal', 'LED 0603 red', '100nF capacitor 0402', '1N4148 diode'].join(
+    '; ',
+  )
+
   /** Examine lots Match has settled clear, one per item. */
   async function settledLots(t: Parameters<typeof formedBatch>[0], items: string[]) {
-    const batch = await formedBatch(t, { note: items.join('; ') })
+    const batch = await formedBatch(t, { note: FOUR_LOTS })
     const lots = (await batch.read()).lots.filter((lot) => !lot.label.startsWith('Packet'))
-    assert.strictEqual(lots.length, items.length)
-    return { batch, lotIds: lots.map((lot) => lot.id).sort() }
+    assert.strictEqual(lots.length, 4)
+    assert.ok(items.length <= lots.length)
+    return {
+      batch,
+      lotIds: lots
+        .map((lot) => lot.id)
+        .sort()
+        .slice(0, items.length),
+    }
   }
 
   function edit(batch: Batch, change: Record<string, unknown>) {

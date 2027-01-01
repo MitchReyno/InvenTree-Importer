@@ -3,6 +3,7 @@ import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { validate, type BatchActivityDto, type SessionHistoryDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
+import { finishedSessions } from '#test/support/agent-session-rows.ts'
 import { leadSession, lotSession, oneStepAsk, seedPhoto } from '#test/support/sessions.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { transaction } from '#/db/database.ts'
@@ -57,20 +58,6 @@ describe('batch-activity', () => {
     return transaction(fixture.runner.pool, (client) => issueSessionCapability(client, attemptId))
   }
 
-  /** Finished sessions on new lots, each queued after the last, so they fill the Agents page. */
-  async function fillerSessions(fixture: Fixture, capture: Capture, count: number) {
-    for (let index = 0; index < count; index++) {
-      await capture.edit({
-        kind: 'add_lot',
-        label: `Filler ${index}`,
-        note: 'Finished earlier.',
-        part_subject_id: null,
-      })
-      const lot = capture.batch.lots.find((candidate) => candidate.label === `Filler ${index}`)!
-      await lotSession(fixture, capture, lot)
-    }
-  }
-
   test('the batch activity read returns the newest actions across jobs, with each job’s latest status', async () => {
     await withFixture(async (fixture, capture) => {
       const batchId = capture.batch.id
@@ -80,7 +67,7 @@ describe('batch-activity', () => {
       const research = await lotSession(fixture, capture, capture.packetA)
       const researchToken = await issue(fixture, research.attempt)
       // Sessions queued after these push Packet A's off the Agents read's first page.
-      await fillerSessions(fixture, capture, MORE_THAN_AN_AGENTS_PAGE)
+      await finishedSessions(fixture, capture, MORE_THAN_AN_AGENTS_PAGE)
       const photo = await seedPhoto(fixture, batchId, { width: 768, height: 512 }, 'Bench bag')
       await submitSessionInbox(fixture.api.pool, {
         binding: fixture.config,
