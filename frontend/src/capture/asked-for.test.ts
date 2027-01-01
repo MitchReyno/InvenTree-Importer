@@ -15,10 +15,10 @@ const answer = (revision: string, option: string): FieldAnswerDto => ({
 })
 
 test('an answer is the same on a newer batch, until its choice or question is another', () => {
-  const first = askedFor(answer('9', 'opt-1'))
-  expect(askedFor(answer('12', 'opt-1'))).toBe(first)
-  expect(askedFor(answer('9', 'opt-0'))).not.toBe(first)
-  expect(askedFor({ ...answer('9', 'opt-1'), basis: 'b'.repeat(64) })).not.toBe(first)
+  const first = askedFor(answer('9', '1'))
+  expect(askedFor(answer('12', '1'))).toBe(first)
+  expect(askedFor(answer('9', '0'))).not.toBe(first)
+  expect(askedFor({ ...answer('9', '1'), basis: 'b'.repeat(64) })).not.toBe(first)
 })
 
 /** The first edit of an identity answer, with a new ID for a manufacturer InvenTree lacks. */

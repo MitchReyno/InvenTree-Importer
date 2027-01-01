@@ -978,7 +978,9 @@ test('an identity left unconfirmed is retried unchanged, though its new manufact
   await confirm()
   await waitFor(() => expect(sent).toHaveLength(2))
   expect(sent[1].body).toEqual(sent[0].body)
-  expect(sent[1].headers.get('Idempotency-Key')).toBe(sent[0].headers.get('Idempotency-Key'))
+  const key = sent[0].headers.get('Idempotency-Key')
+  expect(key).toEqual(expect.any(String))
+  expect(sent[1].headers.get('Idempotency-Key')).toBe(key)
 
   // Another answer is not a retry of that one.
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'MPN' })).toBeEnabled())
