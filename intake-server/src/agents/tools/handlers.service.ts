@@ -306,7 +306,7 @@ async function currentMatch(client: PoolClient, principal: SessionPrincipal) {
 /**
  * A Research or Images session publishes nothing for a lot Match holds (a question, a
  * pending search or amendment, or a stage the outcome skips or holds): it stops work on the lot
- * until its mode arrives. A lot Match has never seen is left to the claim gate.
+ * until it has acknowledged its mode. A lot Match has never seen is left to the claim gate.
  */
 async function refuseHeldLot(
   client: PoolClient,
@@ -339,9 +339,20 @@ async function refuseHeldLot(
     manifest.match,
     { attemptId: principal.attemptId, lineageId: principal.jobId },
   )
-  // Work under an earlier outcome goes stale when its mode changes; what stops it here is the
-  // lot being held, its identity having moved on, or Capture having rebound it.
-  if (gate.allowed || gate.reason === 'outcome_changed') {
+  // Work under an outcome that changed with no `match` item to read goes stale by itself.
+  if (!gate.allowed && gate.reason === 'outcome_changed') {
+    return
+  }
+  if (gate.allowed) {
+    // The newer outcome's item waits in the inbox, and what is stored before it is read is stale
+    // at once.
+    const works = await currentMatch(client, principal)
+    if (works?.outcome && works.outcome.revision !== row.outcomeRevision.toString()) {
+      refuse(
+        'stale',
+        'Match has a newer outcome for this lot. Call read_inbox and acknowledge its match item, which gives your mode, before publishing or keeping an output.',
+      )
+    }
     return
   }
   refuse(
