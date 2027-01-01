@@ -157,6 +157,14 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 2, round 13, own attempt to break it:** the table, with a manufacturer InvenTree has and with a drafted one. It found two faults in the first version of the rule. An identity that kept its amendments had no request that gave the operator's keys alone, so an MPN confirmed after Research read it was not recorded as the operator's. And naming the draft dropped Research's findings, since the name counted as a change. Both failed in the table before their fix. The sequence now has Research read an MPN and the operator confirm it, checks that what Research found stays, and fails if an event in a fixed order does nothing.
 
+- **2027-01-02, task 2, round 14, impact:** the rule is now in one file, `operator-identity.service.ts`, with `amendmentsStand` beside the merge it depends on. Callers are unchanged: the sweep, Check again, a Part chosen in Records, the search after an edit, and `applyAmendment`. The new condition only makes more amendments go: when the identity gets a new revision, and when one of its amendments has gone stale. A new revision then has a request of its own with the operator's keys. In the second case the revision stays, and the request that gave its keys is still there. An identity with nothing stale is left as it is, so no lot is searched again for this alone. Research and Examine's lead aren't told, as with any other change of what the lot is.
+
+- **2027-01-02, task 2, round 14, own attempt to break it:** the same random orders ran through `main`'s code and this branch's, on one store: about 130,000 orders of 3 to 12 events. They mixed known and drafted manufacturers, closer, earlier and alias MPNs, SKUs, IPNs, renames, stale readings and both decisions. Each was also checked against what the operator last gave. One fault was found that way and fixed: Research read an MPN, a closer one and the first again, and the operator confirmed the first. When the last reading went stale, the closer one overrode the operator's, which `main` doesn't do. That order is now pinned. No order is worse than `main` since. Every first difference is one of these:
+  - `main` has the wrong owner, or lets a finding override the operator's MPN. Where this branch then drops a finding or asks, `main` had merged it over the operator's.
+  - `main` drops what Research found, when an identifier is confirmed, cleared or moved. Sometimes its old decision then matches again, only because it forgot the finding. This branch asks.
+  - `main` loses a draft's bare name on New Part and the decision with it. This branch keeps both, and another name or an identifier still replaces it.
+  - The same on both: #1831, which the orders also reached on an existing Part.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -243,3 +251,6 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced, fixed: confirming the MPN Research had read dropped what else Research found, and the decision. Reproduced, and not so on `main`. Round 11's fix recorded the new owner by starting the identity over. The fourth finding about what happens when an identifier changes hands, so the cases are now one table (DA-5).
   - Introduced, fixed: a fixed order in the identifiers sequence passed over the event it was written for.
   - Introduced, moved to task 3: the unit test of `keptIdentifiers` casts a snapshot that Capture couldn't produce.
+- **Task 2, round 13 (`55b2eee6e`), Codex, one blocking, one other, both fixed:**
+  - Introduced: when the operator gave an alias Research had read, Research's amendment stayed and put its own MPN over theirs. Reproduced, also with an earlier reading, and worse than `main`. The fifth finding of this class, so the missing cases were looked for by comparing random orders with `main` (round 14 above).
+  - Introduced: the table's test took a lot whose search hadn't finished as one whose decision had gone.

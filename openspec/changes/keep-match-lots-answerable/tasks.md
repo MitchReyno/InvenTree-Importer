@@ -67,7 +67,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: the identifiers of a lot the operator added survive a New Part decision, and go when the operator takes them back.
 
-- Scope and approach: `keptIdentifiers`, `draftGives` and `operatorKeysNow` in `intake-server/src/processing/match/`, as DA-5 says.
+- Scope and approach: `operator-identity.service.ts`, `keptIdentifiers` and `draftGives` in `intake-server/src/processing/match/`, as DA-5 says.
 
 - Prerequisites: None.
 
@@ -75,7 +75,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: a failing PostgreSQL case first.
 
-- Verification: PostgreSQL cases for each scenario, and the seeded sequence `intake/operator-identifiers`.
+- Verification: PostgreSQL cases for each scenario, unit tests of every cell of DA-5's table, and the seeded sequences `intake/operator-identifiers` and `intake/operator-identity`.
 
 - Risks and decisions: None.
 
@@ -88,6 +88,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - [x] 2.4 Add the seeded sequence test and update the Match guide.
 
 - [x] 2.5 Keep what Research found when only who gives an identifier changes, and test every cell of DA-5's table.
+
+- [x] 2.6 Drop what Research found when the operator gives an alias or an earlier reading, and compare random orders with `main`.
 
 ## 3. Follow an operator's correction by one rule
 

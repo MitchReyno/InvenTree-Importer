@@ -73,6 +73,14 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 - **WHEN** the operator gives the lot's draft that MPN
 - **THEN** the MPN is the operator's, and the IPN stays as Research's finding.
 
+#### Scenario: An alias given that Research read
+
+- **GIVEN** a lot the operator added, for which Research read an MPN and another number as its alias
+
+- **WHEN** the operator gives the alias as the lot's MPN
+
+- **THEN** the lot's MPN is the one the operator gave, and Research's reading no longer applies.
+
 #### Scenario: A made-up number on the new Part
 
 - **GIVEN** that lot on its new Part

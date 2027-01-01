@@ -57,7 +57,9 @@ After a New Part decision, the identifiers of a lot the operator added stay the 
 
 - Whether the operator changed their identifiers is asked of theirs alone (`madeFromOperatorKeys`), not of every key searched. So one they take back stops being theirs at that edit, even when Research read the same one. Without this, what Match holds could be a number the operator had withdrawn, and a new Part would keep it.
 
-- When only who gives an identifier changed, Research's amendments stay (`sayTheSame`). The identity gets a new revision, which records the new owner, and the amendments still current stay in it. What the lot says is the same, so its decision stands. A draft's bare name isn't counted, nor is whether InvenTree knows the company. When what the lot says did change, the amendments go, as they do today.
+- When only who gives an identifier changed, Research's amendments stay (`amendmentsStand`). The identity gets a new revision, which records the new owner, and the amendments still current stay in it. What the lot says is the same, so its decision stands. A draft's bare name isn't counted, nor is whether InvenTree knows the company. When what the lot says did change, the amendments go, as they do today.
+
+- They also go when the operator gives another MPN than the one Research named last. That can be an alias Research gave, or its earlier reading, so the lot says the same as before. But an amendment takes over the MPN when it is merged, so keeping it would put Research's MPN over the operator's (`overridesMpn`). The same is asked when a reading goes stale, as an earlier one can then be the last to name an MPN. Another manufacturer already changes what the lot says.
 
 - A lot ever searched under Examine's identity keeps nothing until task 4, and behaves as it does today. When its photos leave, Match takes Examine's identifiers as the operator's (#1325), and keeping those on a new Part would make that last longer. Task 4 ends that and removes this condition, so #1324 then covers those lots too.
 
@@ -67,7 +69,7 @@ An operator's correction of a lot Examine identified is task 3. It is lost in th
 
 This table is for lots the operator added. Each cell gives whose the identifiers are afterwards, whether a New Part decision stands, and what stays of Research's findings. "Asks" means Match asks again. "Settles" means the decision goes and the new search finds no Part to ask about. A test asserts every cell.
 
-| Who holds it before                   | Types a SKU as well                    | Confirms it                                 | Takes it back                               | Replaces it                       | Moves the lot to another draft              | Decides again                   | Research reads a closer one                          | Research's reading goes stale |
+| Who holds it before                   | Types a SKU as well                    | Confirms it                                 | Takes it back                               | Replaces it (4)                   | Moves the lot to another draft              | Decides again                   | Research reads a closer one                          | Research's reading goes stale |
 | ------------------------------------- | -------------------------------------- | ------------------------------------------- | ------------------------------------------- | --------------------------------- | ------------------------------------------- | ------------------------------- | ---------------------------------------------------- | ----------------------------- |
 | Operator, kept from before            | SKU only, settles                      | Operator, stands                            | Operator, stands                            | The new one, settles              | Nobody, asks                                | Operator, stands                | Operator, asks about the conflict                    | No reading, so stands         |
 | Operator, on the draft                | Both, settles or asks (1)              | Operator, stands                            | Nobody, asks                                | The new one, settles              | Nobody, asks                                | Operator, stands                | Operator, asks about the conflict                    | No reading, so stands         |
@@ -79,12 +81,13 @@ This table is for lots the operator added. Each cell gives whose the identifiers
 1. It asks when InvenTree has a Part with that MPN, and settles when it has none.
 2. The decision stands for a drafted manufacturer. For one InvenTree has, its ID joins the identifiers or leaves them, so Match searches for the Part and asks. The findings stay either way.
 3. With a drafted manufacturer, the closer one is merged with no question, as on `main`. That is #1831.
+4. Also with an alias Research gave, or with the MPN it read before.
 
 Giving the draft only a name behaves as taking the identifier back does, and changing the name of a draft that gives one behaves as confirming it does. The test has both, but a name Research never read is a new search key, so the decision goes and the findings stay.
 
 Three parts of this class belong elsewhere:
 
-- **#1831:** the cell marked 3.
+- **#1831:** the cell marked 3. On an existing Part, a closer MPN is also merged with no question once Research has read the operator's own, whoever makes it. `main` does the same.
 - **#1325 (task 4):** lots ever searched under Examine's identity. They keep nothing on a new Part, as today.
 - **Task 3:** an operator's correction of a lot Examine identified. It compares every key searched, so one the operator takes back can stay theirs (#1829).
 
@@ -116,7 +119,7 @@ One field is added, to the request Match already stores for each search. It need
 
 - Unit: the rule, and which drops are told.
 - PostgreSQL: each issue's reproduction, and both loops with InvenTree away.
-- Sequence: a seeded harness, `intake/answerable-questions`, runs random orders of amendments that agree or conflict, going stale before, during and after searches, with answers, Check again, Decide again, notes and Examine's next identity. An answer is accepted exactly when nothing behind the question is stale, and once drained no lot waits with nothing to move it on. A second, `intake/operator-lot-questions`, does the same on an operator's lot, whose draft is also renamed: whenever Check again is refused, an answer is taken. A third covers task 2: `intake/operator-identifiers` runs decisions, edits, made-up numbers, notes, amendments and moves on an operator's lot, whose identifiers are always the last the operator gave. It leaves some searches pending when the next event lands. Task 3 adds one for corrections, and task 4 one for photos that leave and come back.
+- Sequence: a seeded harness, `intake/answerable-questions`, runs random orders of amendments that agree or conflict, going stale before, during and after searches, with answers, Check again, Decide again, notes and Examine's next identity. An answer is accepted exactly when nothing behind the question is stale, and once drained no lot waits with nothing to move it on. A second, `intake/operator-lot-questions`, does the same on an operator's lot, whose draft is also renamed: whenever Check again is refused, an answer is taken. A third covers task 2: `intake/operator-identifiers` runs decisions, edits, made-up numbers, notes, amendments and moves on an operator's lot, whose identifiers are always the last the operator gave. It leaves some searches pending when the next event lands. A fourth, `intake/operator-identity`, runs the same rules without PostgreSQL, so it can try many more orders, with aliases, earlier readings, SKUs, IPNs and stale readings. After each event, nothing Match keeps overrides an identifier the operator gave. DA-5's table is tested the same way, and PostgreSQL repeats the cells that turn on what InvenTree has or on stored requests. Task 3 adds one for corrections, and task 4 one for photos that leave and come back.
 
 Core flows touched: None. No flow in the register covers a stale amendment, and the paths it shares with matching keep their steps.
 

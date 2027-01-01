@@ -7,7 +7,6 @@ import {
   type CaptureSnapshotDto,
   type MatchCheckDto,
   type MatchIdentityDto,
-  type MatchKeyDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
@@ -30,8 +29,9 @@ import {
 } from './correction.service.ts'
 import { answerRefusal } from './answers.service.ts'
 import { contributionReleased } from './local-reads.service.ts'
-import { keysOfIdentity, searchKeysOf } from './identity.service.ts'
-import { namesCompany, operatorKeys, operatorLot, sayTheSame } from './keys.ts'
+import { searchKeysOf } from './identity.service.ts'
+import { operatorLot } from './keys.ts'
+import { operatorIdentity, operatorKeysNow } from './operator-identity.service.ts'
 import type { MatchResult } from './outcome.ts'
 import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memory.ts'
 import { driftedLots } from './match.repository.ts'
@@ -43,84 +43,16 @@ import {
   decodeIdentity,
   decodeRequest,
   lockMatch,
-  madeFromOperatorKeys,
-  operatorKeysOf,
   readMatch,
   requestSearch,
   sameBinding,
   searchPending,
   type MatchRow,
 } from './state.service.ts'
-import { keptIdentifiers } from './kept-identifiers.service.ts'
-import { selectRequestBytes, selectSearchResult } from './searches.repository.ts'
+import { selectSearchResult } from './searches.repository.ts'
 import { tellStaleAmendments, withoutStaleAmendments } from './stale-amendments.service.ts'
 import { selectBatchQuestion, selectOpenQuestionRequest } from './questions.repository.ts'
 import { updateMatchReopened } from './match.repository.ts'
-
-/** The keys the lot's latest request searched with. */
-async function requestedKeys(client: PoolClient, row: MatchRow) {
-  const latest = await selectRequestBytes(client, row.lotId, row.searchGeneration.toString())
-  return latest.rows[0] ? decodeRequest(latest.rows[0].request_bytes).keys : []
-}
-
-/**
- * The operator's identifiers for their lot now. A lot a decision bound to an existing Part, or
- * moved to a new one, keeps the ones it was searched with: its target changed, not what it is.
- */
-async function operatorKeysNow(
-  client: PoolClient,
-  snapshot: CaptureSnapshotDto,
-  lot: CaptureSnapshotDto['lots'][number],
-  row: MatchRow | undefined,
-) {
-  const part = snapshot.parts.find((candidate) => candidate.id === lot.part_subject_id)
-  if (row && part?.choice.mode === 'set') {
-    const identity = decodeIdentity(row)
-    return identity.kind === 'operator'
-      ? operatorKeysOf(client, row.lotId, identity)
-      : // TODO(#1325): these include its match notes' keys.
-        requestedKeys(client, row)
-  }
-  return (await keptIdentifiers(client, snapshot, lot, row)) ?? operatorKeys(snapshot, lot)
-}
-
-/**
- * The operator identity's next revision: the same while the operator's keys stay the same, without
- * Research's stale amendments. A new one keeps the others only if the lot still says the same.
- */
-async function operatorIdentity(
-  client: PoolClient,
-  row: MatchRow | undefined,
-  keys: readonly MatchKeyDto[],
-): Promise<{
-  identity: MatchIdentityDto
-  changed: boolean
-  /** Theirs alone, when a new revision keeps Research's amendments: its request records them. */
-  operatorKeys?: readonly MatchKeyDto[]
-}> {
-  if (!row) {
-    return { identity: { kind: 'operator', revision: '1' }, changed: true }
-  }
-  const identity = decodeIdentity(row)
-  if (identity.kind !== 'operator') {
-    return { identity: { kind: 'operator', revision: '1' }, changed: true }
-  }
-  const current = await withoutStaleAmendments(client, identity)
-  if (await madeFromOperatorKeys(client, row.lotId, identity, keys)) {
-    return { identity: current, changed: current !== identity }
-  }
-  const revision = (BigInt(identity.revision) + 1n).toString()
-  // With its amendments it says what it did, so only who gives an identifier changed: they stay.
-  const before = await requestedKeys(client, row)
-  const after = await keysOfIdentity(client, identity, keys)
-  const held = await operatorKeysOf(client, row.lotId, identity)
-  const names = [...held, ...keys].filter((key) => !namesCompany(key))
-  if (sayTheSame(before, after, names)) {
-    const revised = { ...current, kind: 'operator' as const, revision }
-    return { identity: revised, changed: true, operatorKeys: keys }
-  }
-  return { identity: { kind: 'operator', revision }, changed: true }
-}
 
 /** Whether what the identity's amendments are merged into is current; the operator's always is. */
 async function baseCurrent(client: PoolClient, identity: MatchIdentityDto) {

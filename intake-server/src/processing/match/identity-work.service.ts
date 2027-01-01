@@ -31,14 +31,13 @@ import {
   MAX_AMENDMENTS,
   identityProposals,
   mergeIdentity,
-  operatorFields,
   pinsOf,
   searchKeysOf,
   withAmendment,
   withNote,
 } from './identity.service.ts'
-import { addsKey, namesCompany, operatorKeys, noteKeys, searchable } from './keys.ts'
-import { keptIdentifiers } from './kept-identifiers.service.ts'
+import { addsKey, noteKeys, searchable } from './keys.ts'
+import { judgedFields } from './operator-identity.service.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.service.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
@@ -251,25 +250,6 @@ async function proposalOf(client: PoolClient, proposalId: string) {
   return strictJson(found.value_bytes.toString('utf8'))
 }
 
-/**
- * The identifiers the operator confirmed, whoever's identity the lot has: those its empty new Part
- * keeps, or its draft's MPN with the company they chose. A bare name isn't a confirmed identifier.
- */
-async function confirmedKeysOf(client: PoolClient, snapshot: CaptureSnapshotDto, row: MatchRow) {
-  const lot = snapshot.lots.find((candidate) => candidate.id === row.lotId)
-  if (!lot) {
-    return []
-  }
-  const kept = await keptIdentifiers(client, snapshot, lot, row)
-  if (kept) {
-    return kept.filter(namesCompany)
-  }
-  // TODO(#1831): an MPN whose manufacturer is a draft isn't counted.
-  return operatorKeys(snapshot, lot).filter(
-    (key) => key.kind === 'mpn' && key.manufacturer_pk !== undefined,
-  )
-}
-
 /** Whether any of these proposals is a research/1 or images/1 published for the lot. */
 async function restsOnLotOutput(client: PoolClient, proposalIds: readonly string[], lotId: string) {
   if (!proposalIds.length) {
@@ -428,10 +408,7 @@ async function applyAmendment(
   }
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
   const operator = await operatorKeysOf(client, row.lotId, identity)
-  const before = mergeIdentity(await identityProposals(client, identity), baseId, operator)
-  // The identifiers the operator confirmed are checked as confirmed, whatever the identity's origin
-  // and whatever earlier amendments merged over them.
-  const judged = [...before, ...operatorFields(await confirmedKeysOf(client, snapshot, row))]
+  const judged = await judgedFields(client, snapshot, row)
   const kind = amendmentKind(judged, amendment)
   const amended = withAmendment(identity, work.proposalId)
   const proposals = await identityProposals(client, amended)

@@ -18,7 +18,9 @@ import {
   examineKeys,
   keyText,
   mpnKey,
+  namesCompany,
   noteKeys,
+  sayTheSame,
   strongKey,
 } from './keys.ts'
 import { proposalValueBytes } from '#/processing/reads.service.ts'
@@ -152,6 +154,31 @@ export async function searchKeysOf(
     keys: identityKeys(proposals, operatorKeys),
     coreKeys: identityKeys({ ...proposals, notes: [] }, operatorKeys),
   }
+}
+
+/**
+ * Whether the MPN these amendments name last is another than the operator gives. It takes over that
+ * field, so it would override theirs, even when it is for the same part: an alias or a closer one.
+ */
+export function overridesMpn(proposals: IdentityProposals, keys: readonly MatchKeyDto[]) {
+  const last = mergedMpn(proposals)
+  return keys.some(
+    (key) => key.kind === 'mpn' && namesCompany(key) && last && mpnKey(key.mpn) !== mpnKey(last),
+  )
+}
+
+/**
+ * Whether Research's amendments still describe the lot when the operator gives `keys` after `held`:
+ * it says the same, so only who gives an identifier changed, and none overrides the operator's MPN.
+ */
+export function amendmentsStand(
+  proposals: IdentityProposals,
+  held: readonly MatchKeyDto[],
+  keys: readonly MatchKeyDto[],
+) {
+  const names = [...held, ...keys].filter((key) => !namesCompany(key))
+  const [before, after] = [identityKeys(proposals, held), identityKeys(proposals, keys)]
+  return !overridesMpn(proposals, keys) && sayTheSame(before, after, names)
 }
 
 /** The keys of an identity read from the database, with an operator lot's keys given. */
