@@ -140,7 +140,8 @@ export function recordsReader(
     },
     /**
      * Refuses an edit that confirms a proposed value the records no longer offer, or can't be read
-     * to offer, in the caller's transaction. It holds the batch's lock, which publishing a proposal takes too.
+     * to offer, in the caller's transaction. It holds the batch's lock, which publishing a proposal
+     * takes too.
      */
     checkProposed: async (
       client: PoolClient,
@@ -148,13 +149,13 @@ export function recordsReader(
       change: CaptureEditDto['change'],
     ) => {
       await prepareMediaTransaction(client)
-      const { records, processing, match } = await recordsIn(
+      const { records, processing } = await recordsIn(
         client,
         { binding, processingConfig, mediaEnabled, options },
         snapshot,
       )
       if (!stillOffered(records, change)) {
-        const unread = processingConfig && !(processing && match)
+        const unread = processingConfig && !processing
         fail(unread ? 'proposed_values_unavailable' : 'proposal_changed', 409)
       }
     },
