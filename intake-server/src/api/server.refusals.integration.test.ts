@@ -10,7 +10,8 @@ import { CommandPayloadConflict } from '#/db/authority.ts'
 import { StoredDataRefusal } from '#/errors/stored-data-fault.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { registrations } from '#test/support/all-routes.ts'
+import { registerWeb } from '#/web-routes.ts'
+import { everyRoute } from '#test/support/all-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { loggedServer } from '#test/support/web-logging.ts'
 
@@ -149,11 +150,7 @@ function failingServer(failure: Error) {
     throw failure
   }
   const { pool } = fakePool([{ match: /^/, reply: refuse }])
-  return loggedServer((app, _log, config) => {
-    for (const register of Object.values(registrations(app, { config, pool, read: refuse }))) {
-      register()
-    }
-  })
+  return loggedServer((app, _log, config) => registerWeb(app, everyRoute({ config, pool })))
 }
 
 type FailingServer = Awaited<ReturnType<typeof failingServer>>

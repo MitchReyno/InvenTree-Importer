@@ -133,6 +133,8 @@ Separate awaited query results from selection/projection when combining them obs
 
 Use `scopedBatchInTransaction` where a caller needs only a batch's scope check, lock, archived flag or event stream. `captureInTransaction` also reads every capture table.
 
+Issue reads that don't need each other's answers with `allAnswered`. The app's pools pipeline them, so they share one round trip. Await a read first when a later one depends on it, and keep locks and writes in sequence.
+
 Format SQL templates with visible clauses and parameter arrays easy to compare with placeholders. Preserve immutable migration bytes.
 
 An event API that ignores its listener's result (`createServer`, `process.on`, `request`) must not receive an async function, because a rejection the function does not catch ends the process.

@@ -35,7 +35,7 @@ describe('database.cancel-statement', () => {
 
   function runningClient(): PoolClient {
     return {
-      activeQuery: { text: 'SELECT pg_sleep(2)' },
+      _activeQuery: { text: 'SELECT pg_sleep(2)' },
       processID: 4242,
       secretKey: 99,
     } as unknown as PoolClient
@@ -93,7 +93,7 @@ describe('database.cancel-statement', () => {
     const peer = await stalledPeer()
     try {
       const pool = { options: { host: '127.0.0.1', port: peer.port } } as unknown as Pool
-      const idle = { ...runningClient(), activeQuery: undefined } as unknown as PoolClient
+      const idle = { ...runningClient(), _activeQuery: undefined } as unknown as PoolClient
       cancelRunningStatement(pool, idle, 200)
       await new Promise((resolve) => setTimeout(resolve, 200))
       assert.deepEqual(peer.received, [])

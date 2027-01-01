@@ -62,6 +62,11 @@ describe('failure-run', () => {
     // Work that ended for good is forgotten without a recovery, and warns again if it recurs.
     run.gone('b')
     run.failed('b', { error: new TestFailure('b again') })
+    // So is every key left out of those still owed.
+    run.failed('c', { error: new TestFailure('c') })
+    run.keep(['b'])
+    run.succeeded('c', { stage: 'c' })
+    run.succeeded('b', { stage: 'b' })
     assert.deepEqual(
       captured.records.map((record) => [
         record.level,
@@ -73,6 +78,8 @@ describe('failure-run', () => {
         ['warn', 'lot_claim_retrying', 'b'],
         ['info', 'lot_claim_recovered', 'a'],
         ['warn', 'lot_claim_retrying', 'b again'],
+        ['warn', 'lot_claim_retrying', 'c'],
+        ['info', 'lot_claim_recovered', 'b'],
       ],
     )
   })
