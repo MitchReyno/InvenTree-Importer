@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import { createServerQueryClient } from '#/queries/client'
+import type { QueryFamily } from '#/queries/live-relevance'
 import { serverQueryKey } from '#/queries/scope'
 import { fixtureScope } from '#/test/render'
 import { serverState } from '#/test/server-state'
@@ -10,7 +11,8 @@ const cache = createServerQueryClient()
 afterEach(() => cache.clear())
 
 it('useCachedBatchReads gives the counts of the revision the batch is at, and reads nothing', async () => {
-  const key = (...parts: string[]) => serverQueryKey(fixtureScope, ...parts)
+  const key = (family: QueryFamily, ...parts: string[]) =>
+    serverQueryKey(fixtureScope, family, ...parts)
 
   const { result } = renderHook(() => useCachedBatchReads('b'), { wrapper: serverState(cache) })
   const none = renderHook(() => useCachedBatchReads(undefined), { wrapper: serverState(cache) })

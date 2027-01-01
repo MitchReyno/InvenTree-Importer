@@ -1,10 +1,11 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useQueryClient, type Query, type QueryKey } from '@tanstack/react-query'
 import { LIVE_PROTOCOL, type LiveReadyCursorDto } from '@invimport/contracts'
 import { boundCursor, headsRegressed, parseLiveFrame, refuseRepeatedStreams } from '#/live/frames'
 import { RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
+import { refetchable, relevanceOf, type LiveSignal } from '#/queries/live-relevance'
 import {
   RetainedPollIntervalContext,
   ServerScopeContext,
@@ -65,7 +66,9 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
     let deadline: ReturnType<typeof setInterval> | undefined
     let invalidate: ReturnType<typeof setTimeout> | undefined
     // Keys being reconciled, each with whether another hint arrived since its pass began.
-    const reconciling = new Map<string, { queued: boolean }>()
+    const reconciling = new Map<string, { queued: boolean; command: boolean }>()
+    // Keys a hint made stale since the last debounced pass, with whether any was command-relevant.
+    const pending = new Map<string, { queryKey: QueryKey; command: boolean }>()
     let attempt = 0
     let lastFrame = Date.now()
     const registry = freshReads(queryClient)
@@ -96,13 +99,53 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       }
     }
 
-    // A frame says saved state changed: commands with no revision wait for a read started after it,
-    // from now, not from when reconciliation gets to run.
-    const hinted = () => {
-      if (!stopped) {
-        registry.noteHint()
+    /** The scope's reconcilable reads: its server reads and its open session briefs. */
+    const scopeReads = (): Query[] => {
+      const prefix = serverQueryKey(scope)
+      return queryClient
+        .getQueryCache()
+        .getAll()
+        .filter((query) => {
+          const key = query.queryKey
+          const head = key[0] === 'session-brief' ? ['intake', ...key.slice(1, prefix.length)] : key
+          return prefix.every((segment, index) => head[index] === segment)
+        })
+    }
+
+    /** Adds every read the signal makes stale to the debounced pass. */
+    const collect = (signal: LiveSignal) => {
+      for (const query of scopeReads()) {
+        const relevance = relevanceOf(query.queryKey, signal)
+        if (!relevance.command && !relevance.display) {
+          continue
+        }
+        const held = pending.get(query.queryHash)
+        pending.set(query.queryHash, {
+          queryKey: query.queryKey,
+          command: relevance.command || held?.command === true,
+        })
       }
+    }
+
+    // A frame says saved state changed: each relevant read is stamped now, so commands with no
+    // revision wait for a read started after it, not from when reconciliation gets to run.
+    const hinted = (signal: LiveSignal, cursor?: { stream_id: string; sequence: string }) => {
+      if (stopped) {
+        return
+      }
+      registry.noteHint(
+        (queryKey) => relevanceOf(queryKey, signal),
+        signal.kind === 'boundary',
+        cursor && { streamId: cursor.stream_id, sequence: BigInt(cursor.sequence) },
+      )
+      collect(signal)
       reconcile()
+    }
+
+    /** Coverage changed under every read: stamp them all as a boundary and reconcile them all. */
+    const boundary = () => {
+      registry.noteCoverageLost()
+      collect({ kind: 'boundary' })
     }
 
     /**
@@ -112,7 +155,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
     const lost = () => {
       clearInterval(deadline)
       socket = undefined
-      registry.noteCoverageLost()
+      boundary()
       refreshBootstrap()
       schedule()
       reconcile()
@@ -147,18 +190,25 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       }, 100)
     }
 
+    /**
+     * Reconciles every read in scope, for a foreground check or a replaced subscription. A read
+     * started before it never stands for now, as with `ready`.
+     */
+    const reconcileAll = () => hinted({ kind: 'boundary' })
+
     // Each key is reconciled on its own, so a slow read never holds back another key's refresh.
     const refreshRetainedReads = () => {
       if (gate?.blocked() === 'no_access') {
         // Reads would only queue up; the subscription made once access returns reads them again.
         return
       }
-      for (const query of queryClient
-        .getQueryCache()
-        .findAll({ queryKey: serverQueryKey(scope) })) {
+      const due = [...pending.entries()]
+      pending.clear()
+      for (const [hash, { queryKey, command }] of due) {
+        const query = queryClient.getQueryCache().get(hash)
         // A read with a server-side effect is refreshed only by its owner, or by the settings below.
-        if (query.meta?.liveReconcile === undefined) {
-          refreshRetainedRead(query.queryKey, query.queryHash)
+        if (query && query.meta?.liveReconcile === undefined && refetchable(queryKey, query.meta)) {
+          refreshRetainedRead(queryKey, hash, command)
         }
       }
     }
@@ -166,37 +216,86 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
     // The agent settings changed, or a `ready` stands in for a frame saying so: a read that follows
     // them is dropped at once if it is out, so its earlier answer is never shown, and read again.
     const refreshSettingsReads = () => {
-      for (const query of queryClient
-        .getQueryCache()
-        .findAll({ queryKey: serverQueryKey(scope) })) {
+      for (const query of scopeReads()) {
         if (query.meta?.liveReconcile === 'agent-settings') {
           void cancelVerified(
             queryClient,
             { queryKey: query.queryKey, exact: true },
             { silent: true },
           )
-          refreshRetainedRead(query.queryKey, query.queryHash)
+          refreshRetainedRead(query.queryKey, query.queryHash, true)
         }
       }
     }
 
-    const refreshRetainedRead = (queryKey: QueryKey, hash: string) => {
+    const fetching = (hash: string) =>
+      queryClient.getQueryCache().get(hash)?.state.fetchStatus === 'fetching'
+
+    /** Resolves once the key has no read in flight. */
+    const idle = (hash: string) =>
+      new Promise<void>((resolve) => {
+        if (!fetching(hash)) {
+          resolve()
+          return
+        }
+        const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+          if (event.query.queryHash === hash && !fetching(hash)) {
+            unsubscribe()
+            resolve()
+          }
+        })
+      })
+
+    /**
+     * One pass per key. A read in flight is joined, not cancelled, so a replacement started after
+     * the hint survives; if the read that settles predates the hint, one follow-up reads again.
+     * Hints during the pass queue one more pass.
+     */
+    const refreshRetainedRead = (queryKey: QueryKey, hash: string, command: boolean) => {
       const running = reconciling.get(hash)
       if (running) {
         running.queued = true
+        running.command ||= command
         return
       }
-      const pass = { queued: true }
+      const pass = { queued: true, command }
       reconciling.set(hash, pass)
       void (async () => {
         try {
           while (pass.queued && !stopped) {
             pass.queued = false
-            // Invalidation alone can adopt an initial read that predates the hint. Cancelling
-            // through the registry keeps a cancelled request from ever verifying a command.
-            await cancelVerified(queryClient, { queryKey, exact: true }, { silent: true })
-            if (!stopped) {
-              await queryClient.invalidateQueries({ queryKey, exact: true })
+            const tracked = registry.tracked(queryKey)
+
+            const current = () =>
+              registry.adoptedAfterHint(queryKey) && registry.adoptedAfterCommand(queryKey)
+
+            // A read that started after every hint so far (an owner's, or this pass's follow-up)
+            // settled the hints queued during it, whether it succeeded or failed; a failure is
+            // its owner's to retry.
+            if (tracked && !fetching(hash) && (current() || registry.failedAfterHint(queryKey))) {
+              continue
+            }
+            // `noteHint` fenced a tracked read already; an untracked one is cancelled here, so its
+            // pre-hint result is never adopted as current.
+            if (pass.command && !tracked) {
+              await cancelVerified(queryClient, { queryKey, exact: true }, { silent: true })
+            }
+            pass.command = false
+            await queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false })
+            await idle(hash)
+            // Follow up until the adopted read is current for display (cursor coverage counts) and
+            // started after the command cutoff (it doesn't). A post-hint failure is its owner's.
+            if (
+              !stopped &&
+              tracked &&
+              !pass.queued &&
+              !current() &&
+              !registry.failedAfterHint(queryKey)
+            ) {
+              await queryClient.invalidateQueries(
+                { queryKey, exact: true },
+                { cancelRefetch: false },
+              )
             }
           }
         } finally {
@@ -267,22 +366,28 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
             // A replacement can drop a stream or move one past a window no frame described,
             // so nothing read under the earlier bindings stays proven.
             if (bindings) {
-              registry.noteCoverageLost()
+              boundary()
             }
             bindings = frame.cursors
             cursors.current = frame.cursors
             setTruncated(frame.truncated)
             setHealth({ state: 'live', observedAt: Date.now() })
             attempt = 0
-            hinted()
+            hinted({ kind: 'boundary' })
             refreshSettingsReads()
           } else if (frame.type === 'changed') {
             const previous = boundCursor(bindings, frame)
             previous.sequence = frame.sequence
-            hinted()
+            // A reset can't list what changed: like `ready`, it reconciles the whole scope by start
+            // order, with no cursor coverage.
+            if (frame.reset) {
+              hinted({ kind: 'boundary' })
+            } else {
+              hinted({ kind: 'changed', batchId: frame.batch_id, topics: frame.topics }, frame)
+            }
           } else if (frame.type === 'agent_settings') {
             // No batch owns the settings, so the frame has no cursor to check.
-            hinted()
+            hinted({ kind: 'agent_settings' })
             refreshSettingsReads()
           } else if (frame.type === 'progress') {
             // Display-only, and nothing shows it yet: checked like its window's hint, then dropped.
@@ -324,7 +429,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
 
     onForeground.current = () => {
       if (!checkDeadline()) {
-        reconcile()
+        reconcileAll()
       }
     }
     const unwatch = registry.watchCoverage(checkDeadline)
@@ -332,7 +437,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
     if (replaced.current) {
       // Fallback reads start now, so a read after the replacement can verify before its ready.
       replaced.current = false
-      reconcile()
+      reconcileAll()
     }
     return () => {
       stopped = true

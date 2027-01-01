@@ -21,3 +21,16 @@ it('shows nothing for a lot no session works on', () => {
   const { container } = render(<AgentLine batchId="b" status={null} />)
   expect(container).toBeEmptyDOMElement()
 })
+
+it('marks the line updating while its read predates the last status hint', () => {
+  render(
+    <AgentLine
+      batchId="b"
+      status={{ step: 'research', text: 'Checking the datasheet', state: 'running' }}
+      current={false}
+    />,
+  )
+  const text = screen.getByText(/Checking the datasheet/)
+  expect(text).toHaveTextContent('Research · Checking the datasheet · Updating…')
+  expect(text).toHaveAttribute('aria-busy', 'true')
+})

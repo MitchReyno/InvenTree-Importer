@@ -45,6 +45,10 @@ interface Props {
   attention?: BatchAttentionDto
   unavailable: boolean
   fresh: boolean
+  /** Fresh, and read after the last session change: who works and what holds a slot are current. */
+  current?: boolean
+  /** The status lines shown were read after the last status hint (or the read's cursor covers it). */
+  statusCurrent?: boolean
   /** The reads behind the bars started after the last live hint, so working stages may move. */
   moving: boolean
   /** The open batch's counts come from its attention read, which is newer than the header's. */
@@ -64,6 +68,8 @@ export function ActivityPopover({
   attention,
   unavailable,
   fresh,
+  current = fresh,
+  statusCurrent = true,
   moving,
   countsFromAttention,
 }: Props) {
@@ -76,7 +82,7 @@ export function ActivityPopover({
     attention,
     countsFromAttention,
     unavailable,
-    fresh,
+    fresh: current,
   })
   const work = data?.work ?? []
   const sessions = data?.active_sessions ?? []
@@ -120,7 +126,7 @@ export function ActivityPopover({
   const idle = view.summary.idle
   const nothingListed =
     batchId === undefined &&
-    fresh &&
+    current &&
     !!data &&
     !work.length &&
     !sessions.length &&
@@ -152,6 +158,7 @@ export function ActivityPopover({
             sessions={sessionsOf(batch)}
             moving={moving}
             view={batch === batchId && view.counts ? view : undefined}
+            statusCurrent={statusCurrent}
             workKey={workKey}
             // Resume sends only for a batch the header read lists as paused; the button says so.
             resumeUnavailable={
@@ -213,6 +220,7 @@ function ProcessingJob({
   paused,
   sessions,
   moving,
+  statusCurrent,
   workKey,
   resumeUnavailable,
   view,
@@ -225,6 +233,7 @@ function ProcessingJob({
   paused: boolean
   sessions: Session[]
   moving: boolean
+  statusCurrent: boolean
   workKey: QueryKey
   resumeUnavailable?: string
   /** The open batch's counted display, whose rows and pill this job shows. */
@@ -316,7 +325,7 @@ function ProcessingJob({
         )}
         {!counts && <p>This batch&apos;s stages are not counted in this read.</p>}
         {sessions.map((session) => (
-          <SessionFacts key={session.attempt_id} session={session} />
+          <SessionFacts key={session.attempt_id} session={session} statusCurrent={statusCurrent} />
         ))}
         <p>Batch {batch}</p>
       </Details>
@@ -371,7 +380,7 @@ function sessionsState(sessions: Session[]): WorkState {
   return 'queued'
 }
 
-function SessionFacts({ session }: { session: Session }) {
+function SessionFacts({ session, statusCurrent }: { session: Session; statusCurrent: boolean }) {
   return (
     <p>
       {session.selection === null
@@ -393,6 +402,7 @@ function SessionFacts({ session }: { session: Session }) {
         <>
           {' · '}
           {session.latest_status.text} · <EventTime at={session.latest_status.at} />
+          {!statusCurrent && ' · Updating…'}
         </>
       )}{' '}
       · attempt {session.attempt_id}

@@ -16,7 +16,7 @@ import { ManualWorkspace } from './ManualWorkspace'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
-import { cancelVerified } from '#/queries/fresh-reads'
+import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import {
   a,
   b,
@@ -677,7 +677,9 @@ test('a replacement that doesn’t land in 10 s shows Review unavailable until a
       .mockReturnValueOnce(afterCommand.promise)
       .mockReturnValueOnce(replacement.promise)
     await user.click(screen.getByRole('button', { name: 'Mark selected reviewed' }))
+    // A live hint moves the shown workspace's command cutoff, then reconciliation cancels its read.
     await act(async () => {
+      freshReads(cache).noteHint()
       await cancelVerified(cache, { queryKey: serverQueryKey(fixtureScope) }, { silent: true })
       void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope) })
     })

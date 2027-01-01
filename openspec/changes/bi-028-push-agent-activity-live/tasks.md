@@ -255,11 +255,11 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - Risks and decisions: if BI-021 has merged, run its freshness tests in the same suite.
 
-- [ ] 5.1 RED: relevance, cutoff and reconciliation tests per scenario; classification test.
+- [x] 5.1 RED: relevance, cutoff and reconciliation tests per scenario; classification test.
 
-- [ ] 5.2 GREEN: classification, typed family argument, relevance-scoped `noteHint`, predicate reconciliation, the interval changes.
+- [x] 5.2 GREEN: classification, typed family argument, relevance-scoped `noteHint`, predicate reconciliation, the interval changes.
 
-- [ ] 5.3 Verify that cancel-before-invalidate applies to exactly the relevant reads. Run the scenarios in the shared test list below whose behaviour this task ships.
+- [x] 5.3 Verify that cancel-before-invalidate applies to exactly the relevant reads. Run the scenarios in the shared test list below whose behaviour this task ships.
 
 - [ ] 5.4 Update `frontend/ARCHITECTURE.md` (reconciliation and cutoffs); run checks, the manual two-batch check and request counts.
 
@@ -312,7 +312,7 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
   - Qualify the drawer and page attempt pills and working markers with the exact Processing read (not history), mounted outside the history-loading branch; only the transcript reflects a history-only failure.
   - Route Start fresh through one eligibility selector that checks `nonStatusCurrent` for the exact source read, before comparing settings revisions. At dispatch, require a healthy adopted read that satisfies `settledAfterHint`; cursor coverage doesn't count.
   - Qualify the Agents page's "Needs attention" summary, filter-chip counts and empty-results message with `nonStatusCurrent` of the selected first-page read. Test Start fresh on the Processing surfaces and the Agents row under sustained incomplete status traffic (eligibility shown), then a real session transition (withheld at once).
-  - Qualify Processing's step heading, focused-lot pill, job-card pill, the drawer's state pill and working markers with `nonStatusCurrent` of their exact read (the masthead headline and occupancy are task 5's); `adoptedAfterHint` is only for status text. Test sustained status-only windows with slow successful reads (indicators stay current), then a cancellation (stale at once).
+  - Qualify Processing's step heading, focused-lot pill, job-card pill, the drawer's state pill and working markers with `nonStatusCurrent` of their exact read (the masthead headline is task 5's; its stage rows and lane note are this task's, below); `adoptedAfterHint` is only for status text. Test sustained status-only windows with slow successful reads (indicators stay current), then a cancellation (stale at once).
   - Qualify each catalogue picker result and existing-record chunk against its exact key's freshness (retained values marked updating or unavailable). Loss of live coverage also advances the picker generation, and open pickers and visible existing-record lookups get bounded fallback reads while it lasts. For typed catalogue search, a relevant hint advances the search generation: overtaken results are rejected and an open search is reissued, keeping its text and selection.
   - Visible catalogue results (open pickers, existing-record lookups) get a 60 s verification read and show their last-checked time, since an edit made directly in InvenTree produces no hint. Test a target-only edit with the socket healthy and no frame or focus change; the picker's text and selection are kept.
   - Batch Defaults (classified as a scope summary in task 5): add a 45 s verification read while the form is visible, and show a clean form's last-checked time and updating state. A dirty draft stays pinned. Test two tabs: a save in B refreshes A's clean form without a stream event, and A's dirty draft is kept.
@@ -339,6 +339,9 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
   - Gate the masthead and popover attention-derived counts on the exact `attention` key's `nonStatusCurrent`, falling back to current header counts or showing them as updating. Test a masthead with no header-count fallback under sustained status-only windows (counts current), then a question change (stale at once).
   - Show current activity only when the Processing attempt is neither `cancelled` nor `superseded`, checked before session state (Capture's `leadRunning` is task 5's). Add the session list's local-day rollover: a one-shot timer at local midnight and a recompute on return to the foreground, since "Done today" changes with no write.
   - Switch `components/agents/AgentSessions.tsx:163` and `components/settings/AgentsSection.tsx:118` (keeping the visibility gate) to the retained interval, with a 15 s foreground recovery cadence on the exact key while a read is failed and visible.
+  - Moved from PR-B3 after three review rounds each found another display qualified by the wrong read: make every renderer of status text or session occupancy take its value together with its source read's freshness (one type carrying both), so a renderer can't show a value without the state of the read that supplied it. Test the rule across every surface with one read landing while its neighbour is held or fails. Known cases left by PR-B3: the masthead's stage rows (`StageRow`) show the header read's status lines unqualified, and the popover's occupancy text (the lane note, "Physical lane occupied", and the per-job and per-session occupancy lines) checks the observation's age rather than `nonStatusCurrent`; "still holds its slot" in `AgentSessionCell`, `EarlierAttempts` and `JobEarlierAttempts` isn't qualified by the page or attempts read that supplied it; the session drawer's transcript loading and refresh notices don't follow registry expiry.
+  - From PR-B3's final round: qualify the Raw Output dialog's turn list and selected turn, which are separate reads.
+  - Also from PR-B3 review round 6: bind revision-checked command inputs to the verified read as a pair, so a command sends the verified inputs while an overtaken replacement is shown (Manual Review's Mark reviewed returns without sending today), and give Capture one retry scheduler for its read and saved values.
 
 - Prerequisites: Task 5 (`adoptedAfterHint`, `settledAfterHint` and `nonStatusCurrent` per key). Task 6 is merged first.
 
@@ -459,7 +462,7 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [x] PR-A: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged. Merged as #321; the review loop stopped by agreement after round 18, with no Critical or Important findings in rounds 14–18 and its remaining items in `notes.md`.
 - [x] PR-B1: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged. Merged as #336 after three review rounds and a focused check of the last fix; every finding was fixed with a regression test.
 - [x] PR-B2: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#369](https://github.com/MitchReyno/InvenTree-Importer/pull/369).
-- [ ] PR-B2b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B2b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#376](https://github.com/MitchReyno/InvenTree-Importer/pull/376).
 - [ ] PR-B3: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-B4: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
