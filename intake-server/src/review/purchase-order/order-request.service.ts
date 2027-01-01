@@ -108,6 +108,7 @@ export async function orderRound(
   if (!ask) {
     return { request, otherLots: [], issues: [] }
   }
+  // TODO(#1896): no one is shown this message. Without a writer, preparation stops before it.
   if (!deployed) {
     const text =
       'This app isn’t set up to make purchase orders in InvenTree. Turn it off in Batch settings, or keep these lots for later.'

@@ -154,7 +154,7 @@ When the batch only links, or a lot has no line, its stock create SHALL also sen
 
 ### Requirement: Apply order issue and completion
 
-An order SHALL be issued after the round's lines and before its first receive, only when a read just before shows it Pending. It SHALL be completed only when the plan says so, after every receive of the round is confirmed, and never with lines outstanding. A refusal or lost reply of either SHALL be settled by reading the order's status: a lost one that changed nothing SHALL be offered again, and a completion MAY then be left undone instead. Any other status SHALL settle it as not done.
+An order SHALL be issued after the round's lines and before its first receive, only when a read just before shows it Pending. It SHALL be completed only when the plan says so, after every receive of the round is confirmed, and never with lines outstanding. A refusal or lost reply of either SHALL be settled by reading the order's status: a lost one that changed nothing SHALL be offered once more, and one that changed nothing twice MAY be left as it is, which settles it as not done and sends nothing. Any other status SHALL settle it as not done.
 
 #### Scenario: Issue lost, never arrived
 
@@ -162,10 +162,10 @@ An order SHALL be issued after the round's lines and before its first receive, o
 - **WHEN** the operator checks it
 - **THEN** it is offered again, the receives wait, and they go on once the order is Placed
 
-#### Scenario: Completion no longer wanted
+#### Scenario: Completion that did nothing twice
 
-- **GIVEN** a completion whose reply was lost, and an order still Placed
-- **WHEN** the operator chooses Leave it open
+- **GIVEN** a completion sent twice, both replies lost, and an order still Placed
+- **WHEN** the operator chooses Leave the order as it is
 - **THEN** it settles as not done, nothing is sent, and the batch's next round can start
 
 #### Scenario: One receive refused
@@ -419,7 +419,7 @@ A provenance file SHALL be confirmed only by its downloaded bytes. A failed or u
 
 ### Requirement: Apply resendable requests
 
-A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link, an order's issue or completion, or a receive, which InvenTree refuses once its key is on an item. It SHALL be resent only after its own read shows no effect and no other effect of the run is unknown, and SHALL be confirmed by a further read, never by the resend's reply. A link or a receive SHALL be resent at most once.
+A request MAY be marked resendable only when a late commit of the first send leaves the same state as the resend, as for a stock barcode link, an order's issue or completion, or a receive, which InvenTree refuses once its key is on an item. It SHALL be resent only after its own read shows no effect and no other effect of the run is unknown, and SHALL be confirmed by a further read, never by the resend's reply. A link, a receive, an issue and a completion SHALL each be resent at most once.
 
 #### Scenario: Create is never resendable
 
@@ -522,3 +522,83 @@ A create that was refused, answered as not made or stopped by a conflict before 
 - **GIVEN** a new manufacturer part whose reply was lost, and a new supplier part of it
 - **WHEN** the operator names the record InvenTree made, and it equals what was sent
 - **THEN** the supplier part can be resumed and is created on that record.
+
+### Requirement: Apply original-run recovery
+
+Recovery SHALL be a selected action under the original run and approval: resume an operation never sent, verify a known output or attributed effect, verify or repair a selected attachment, resend a resendable request, settle a link as unlinked or a receive as not received, leave an order as it is, answer for a lost create, or keep a changed record as it is. Recovery MUST NOT create replacement stock, replenish consumed or deleted stock, upload a removed confirmed attachment again, or overlap a later run that holds the source.
+
+#### Scenario: Resume proven-not-sent work
+
+- **GIVEN** a run interrupted after a known local refusal before dispatch
+- **WHEN** the operator selects recovery of that operation
+- **THEN** it runs under the original run and approval, creating exactly one stock record.
+
+#### Scenario: Verify consumed stock
+
+- **GIVEN** confirmed stock that was later consumed or deleted
+- **WHEN** it is verified
+- **THEN** a receipt records the finding, the original effect is unchanged, and no create is offered.
+
+#### Scenario: Overlapping repair
+
+- **GIVEN** a later round holding the source
+- **WHEN** repair of the earlier run is requested
+- **THEN** it is refused until the source is released.
+
+#### Scenario: Lost link commits late
+
+- **GIVEN** a link whose response was lost, a scan showing no owner, and the operator's `resend_link`
+- **WHEN** the first link commits before the resend arrives
+- **THEN** InvenTree refuses the resend as already linked, the confirming scan names the created item, and the link is confirmed with one key on one item.
+
+#### Scenario: Link resent once
+
+- **GIVEN** a link that was resent once and whose read-back after the resend was lost
+- **WHEN** the operator next chooses a recovery
+- **THEN** `verify_effect` is offered for the link, and a further `resend_link` is refused.
+
+#### Scenario: Resend that never reached the server
+
+- **GIVEN** a resend whose link request was proven not sent
+- **WHEN** the operator next chooses a recovery
+- **THEN** the one resend is still unused and `resend_link` is offered again.
+
+#### Scenario: Resend chosen in the app
+
+- **GIVEN** a link whose response was lost, a read-back that found no owner, and `resend_link` chosen in the app
+- **WHEN** the runner takes the queued request, the writer check passes, the item still has no key, the confirming scan names it, and every other operation and attachment in the run is confirmed
+- **THEN** the request is claimed, the link is sent once more and confirmed on the created item, the run completes, and its source is free.
+
+#### Scenario: Link choice the run no longer offers
+
+- **GIVEN** a queued `resend_link` or `settle_without_link`, not cancelled, that its run no longer offers
+- **WHEN** the runner takes it
+- **THEN** nothing is sent and the request is settled as no longer offered rather than left queued; the source is released if no result of the run is unknown, and stays held otherwise.
+
+### Requirement: Apply real stock attribution
+
+Each stock line that isn't received on an order SHALL run four separately committed steps: scan its own `bi1:` key and require it unowned, create the stock without a barcode, link the key to the confirmed item, and scan again. The link SHALL be confirmed only when a scan after it names exactly the created item. A key owned before the create SHALL stop the line and its dependants as `attribution_key_taken`. A received lot SHALL follow "Apply receive" instead.
+
+#### Scenario: Attributed stock
+
+- **GIVEN** a stock line whose key scan answers "No match found for barcode data"
+- **WHEN** it applies
+- **THEN** one stock POST and one link POST are sent, the read-back scan names the created item, and the line is confirmed with that PK.
+
+#### Scenario: Key already owned before create
+
+- **GIVEN** a key scan that names an existing stock item
+- **WHEN** the line applies
+- **THEN** no stock POST is sent, the line settles as `attribution_key_taken` naming that item, and its dependent attachments are not sent.
+
+#### Scenario: Link response lost
+
+- **GIVEN** a confirmed stock create and a link request whose response is lost
+- **WHEN** the operator selects `verify_effect`
+- **THEN** a key scan that names the created item confirms the link. A scan that finds no owner offers `resend_link` for the link alone. A scan naming another item settles as `attribution_conflict` with no further write.
+
+#### Scenario: Scan answer that proves nothing
+
+- **GIVEN** the key scan before a stock create answering anything other than a 200 from the built-in `InvenTreeBarcode` plugin naming one stock item, or a 400 "No match found for barcode data" with `plugin` "None" and no model key, such as a 5xx, a match by another plugin, or a body naming several model kinds
+- **WHEN** it is classified
+- **THEN** the read fails as `attribution_unreadable`, no create or link is sent, and the line waits for an explicit recovery.

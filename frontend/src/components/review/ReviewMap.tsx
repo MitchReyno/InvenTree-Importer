@@ -11,6 +11,7 @@ import {
   raisedOnField,
   Skeleton,
   Small,
+  StandingNote,
 } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import { ReviewMapSkeleton } from './ReviewMapSkeleton'
@@ -21,6 +22,7 @@ import { joinNames } from '#/media/removal'
 import { isSameItem } from '#/operator/region-ask'
 import { regionChanged, regionPlace, useRegionChoice } from '#/operator/useRegionChoice'
 import { useShownRegions, type ShownRegion } from '#/operator/useShownRegions'
+import type { Standing } from '#/queries/standing'
 import { color, radius, size, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
 import type { CaptureEdit } from '#/capture/types'
 
@@ -28,6 +30,8 @@ type Props = {
   batch: CaptureSnapshotDto
   /** Undefined while the media read is unavailable. */
   evidence: MediaSnapshotDto['evidence'] | undefined
+  /** How everything the map is drawn from stands: the batch, its lot history and the evidence. */
+  standing: Standing
   /** Deleted files, so names are numbered as Capture numbers them. */
   removed?: MediaSnapshotDto['removed']
   retiredLotIds: ReadonlySet<string>
@@ -70,6 +74,7 @@ const MAP_LEGEND =
 export function ReviewMap({
   batch,
   evidence,
+  standing,
   removed,
   retiredLotIds,
   predecessors,
@@ -167,7 +172,10 @@ export function ReviewMap({
       .map((file) => file.id),
   )
 
-  const unusedCount = map.files.filter((file) => file.unused).length
+  const pending = map.files.filter(
+    (file) => file.unused && lineagePending && fromRetired.has(file.id),
+  )
+  const unusedCount = map.files.filter((file) => file.unused).length - pending.length
   const singleObservation = map.lots.filter(
     (lot) => lot.singleSource && lot.observations > 0,
   ).length
@@ -186,6 +194,7 @@ export function ReviewMap({
           <TitleRow>
             <DiagramTitle>How photos became lots</DiagramTitle>
             <HelpButton label="How to read the map" explanation={MAP_LEGEND} />
+            <StandingNote standing={standing} />
             {unusedCount > 0 && (
               <Pill status="warning">
                 {unusedCount} {unusedCount === 1 ? 'file' : 'files'} in no lot
@@ -241,9 +250,7 @@ export function ReviewMap({
                   </FileToggle>
                   {file.unused && (
                     <Pill tone="warn">
-                      {lineagePending && fromRetired.has(file.id)
-                        ? 'No lot yet · checking history'
-                        : 'Used by no lot'}
+                      {pending.includes(file) ? 'No lot yet · checking history' : 'Used by no lot'}
                     </Pill>
                   )}
                 </Head>

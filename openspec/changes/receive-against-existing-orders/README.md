@@ -2,7 +2,7 @@
 
 Bench Intake adds a batch's lots to a purchase order that is already in InvenTree, made by a person or by the Python importer. Brief backlog item only.
 
-Today a batch can only make an order of its own and add to that one ([purchase orders](../bi-005-purchase-order-support/design.md)). It finds an order again by the batch's own tag. When the supplier already has an order with the same number, the app says so, and nothing can be added to it.
+Today a batch can only make an order of its own and add to that one ([purchase orders](../archive/2027-01-02-bi-005-purchase-order-support/design.md)). It finds an order again by the batch's own tag. When the supplier already has an order with the same number, the app says so, and nothing can be added to it.
 
 To decide when this is planned:
 

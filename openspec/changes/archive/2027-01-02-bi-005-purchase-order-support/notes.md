@@ -115,11 +115,22 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **A lot in a round isn't asked about,** since its line is already planned or made.
 
-- **Older effects versions, 2027-01-02.** [BI-011](../archive/2027-01-02-bi-011-remove-unused-legacy-code/), as it was archived, took the removed effects versions and the media plan out of three requirements here: "Target effect capability gating", "Target semantic read allowlist" and "Apply unknown outcomes block further creates". The purchase order wording is unchanged.
+- **Older effects versions, 2027-01-02.** [BI-011](../2027-01-02-bi-011-remove-unused-legacy-code/), as it was archived, took the removed effects versions and the media plan out of three requirements here: "Target effect capability gating", "Target semantic read allowlist" and "Apply unknown outcomes block further creates". The purchase order wording is unchanged.
 
 ## Open items
 
-None. #1378 and #1603, listed here earlier, are fixed.
+- **Introduced:** #1895, Batch settings doesn't say that a read-only app can't make an order that is already on. Left because such an app can't add anything, so preparation stops for every batch, and it takes a change of the app's setup. #1666 introduced it.
+- **Pre-existing:** #1896, the `order_unavailable` message can no longer be shown to anyone. #1854 removed the case it was for.
+
+\#1378 and #1603, listed here earlier, are fixed.
+
+Limits that stay, each by decision and none a defect:
+
+- An order made outside the app can't be added to. Owner: [receive-against-existing-orders](../../receive-against-existing-orders/README.md).
+- Extra costs aren't on the order (design, risks).
+- An order line's price, more than one currency and packs aren't covered by the qualification. Single requests with each were recorded on a real InvenTree. The [execution architecture](../../../../intake-server/src/execution/ARCHITECTURE.md) lists them as not qualified.
+- An archive that someone deletes in InvenTree isn't sent again until the evidence changes.
+- An issue that did nothing twice and was left as it is isn't marked as able to go again, though the next round plans it.
 
 ## Review rounds
 
@@ -466,3 +477,22 @@ My own pass read each page against the server's rules for the same setting, look
 - **The rest of the code follows `main`.** The sentence for an app that can't make orders keeps this PR's words.
 - **The qualification's result still stands for `/5`,** whose plan bytes #1854 left unchanged and pinned. It names the commit it ran on.
 - **Own pass.** Searched source, tests and docs for both switches, the old table names and plan `/4`. Two tests still expected orders off, one of them functional, and were corrected. A read-only app still gets no offer, and preparation refuses a kept setting there.
+
+**PR-H, review round 6 (`463874e9a`, Claude Opus 5.6).** Clean. Three wording nits are fixed in PR-Z: a seeding sentence in the development guide, introduced by PR-H, and the design's `CAPABILITY_GATES` and a test comment, both pre-existing. #1721 merged as `972512e74`. Its Test speed check named two files it doesn't touch, tracked by #1879 and #1888, both pre-existing.
+
+**PR-Z, before syncing.** Compared each modified requirement with the main spec. Three changes that archived first had already rebased these deltas, and only this change's additions differ. The settings delta didn't say what an app that can't make orders shows, so that is added from the delivered behaviour.
+
+**PR-Z, review round 1 (`caae35837`, Claude Opus 5.6).** Three blocking findings and five smaller ones, all introduced. The sync had undone nothing, and the links and metadata were right.
+
+- **The specs said a lost completion can be left open at once.** The code and the recovery table in the design offer one more send first, and then leaving it. The requirement, its scenario and a stale row of the design are corrected.
+- **The text added before syncing was wrong for an order already on.** Such an app shows the usual settings then. Corrected, and the missing notice is #1895.
+- **"Apply real stock attribution" still said that every stock line is linked.** A received lot isn't. It is now modified, as is the list of recovery actions.
+- **Smaller:** the order lines' own group, which supplier part comes first, several numbers on a Part with none, and two accepted decisions missing from the list above.
+- **Left:** the formatting hook re-aligned tables in two older archived plans. The meaning is the same, and the hook would do it again.
+- **Own pass.** Read `orderRecovery`, `chooseSupplierPart`, `stockSteps` and the panel against each new sentence. That found one more gap: the recovery list also left out settling a receive as not received. A script compared every added and modified delta with its main spec, and all are equal.
+
+**PR-Z, review round 2 (`77b927c8d`, Claude Opus 5.6).** One blocking finding, introduced by the fixes of round 1, and three smaller ones.
+
+- **Preparation never stops with `order_unavailable`.** The reviewer had proposed that sentence and I kept it without tracing its callers. An app with no writer stops earlier, with `unsupported_capability`, for any batch. Corrected in the spec, the guide, the list above and #1895. Earlier rounds in these notes describe the message as it was before #1854. The unused message is #1896.
+- **Smaller:** a chosen supplier part that is gone is asked about again, and By type names the order lines.
+- **Own pass.** Followed every caller that passes `deployed`, and searched source, docs and specs for the code.

@@ -2,7 +2,7 @@
 
 ## Context and grounding
 
-Read [proposal.md](proposal.md) first. The executor sends one journalled request at a time, never repeats a create it can't prove absent, and derives every step from an approved plan ([effect rules](../../../intake-server/src/execution/effects.md)). This change adds new steps to that plan and one new way of creating stock. It is complex: it touches eight capabilities and external writes, but no new process, store or dependency.
+Read [proposal.md](proposal.md) first. The executor sends one journalled request at a time, never repeats a create it can't prove absent, and derives every step from an approved plan ([effect rules](../../../../intake-server/src/execution/effects.md)). This change adds new steps to that plan and one new way of creating stock. It is complex: it touches eight capabilities and external writes, but no new process, store or dependency.
 
 InvenTree facts below were read from its source at tag 1.7.8, then recorded from the local server on 2026-12-29 ([notes](notes.md#what-178-does)). The notes list those read from the source only.
 
@@ -17,7 +17,7 @@ InvenTree facts below were read from its source at tag 1.7.8, then recorded from
 
 ### D1. Extend plan version 5
 
-An order goes in an optional `purchaseOrder` field of `bench-effects-plan/5`. It holds its own manifest digest, as the plan's `manifestDigest` covers what `/5` did before. `CAPABILITY_GATES`, which sits outside the sealed manifests, admits one new kind, `purchase_order`. The order's manifest also states how a received lot's stock is attributed, by the receive's reply or a scan, and that its tags and note follow the receive. For those lots it replaces the sealed manifest's `stockAttribution`, `stockTags` and `stockNotes`.
+An order goes in an optional `purchaseOrder` field of `bench-effects-plan/5`. It holds its own manifest digest, as the plan's `manifestDigest` covers what `/5` did before. Each capability admits every kind of effect, an order included. The order's manifest also states how a received lot's stock is attributed, by the receive's reply or a scan, and that its tags and note follow the receive. For those lots it replaces the sealed manifest's `stockAttribution`, `stockTags` and `stockNotes`.
 
 - **Rejected: a sixth version.** A designated server stays on the version it was designated with. Moving it means wiping its namespace and designating again, which would lose the history of real batches.
 - **Trade-off.** An older build refuses a plan with an order, since its decoder refuses an unknown field. A deployment runs one build, so this matters only after a rollback, when such a round must wait for the newer build.
@@ -116,12 +116,12 @@ A lot with no line is always linked this way, in either mode.
 
 Both are settled by reading the order's status, after a refusal or a lost reply:
 
-| The status is                 | Issue or complete                                                                                                                                                          |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The one asked for             | Confirmed                                                                                                                                                                  |
-| Unchanged, after a refusal    | Refused                                                                                                                                                                    |
-| Unchanged, after a lost reply | Offered again. InvenTree refuses a repeat, so a late first one does no harm. For a completion the operator can also choose **Leave it open**, which settles it as not done |
-| Any other                     | Settled as not done, naming the status                                                                                                                                     |
+| The status is                 | Issue or complete                                                                                                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The one asked for             | Confirmed                                                                                                                                                                                         |
+| Unchanged, after a refusal    | Refused                                                                                                                                                                                           |
+| Unchanged, after a lost reply | Offered again. InvenTree refuses a repeat, so a late first one does no harm. If the second did nothing either, the operator can choose **Leave the order as it is**, which settles it as not done |
+| Any other                     | Settled as not done, naming the status                                                                                                                                                            |
 
 An issue that isn't confirmed rules out the round's receives. While it is unknown they wait.
 
@@ -206,13 +206,13 @@ Every unknown outcome has a way to end, because one left open would block the ba
 | `resend_order_action` | A read showed the status as it was, and it wasn't sent again          | Reads once more, then sends it                                   |
 | `leave_order_as_is`   | The second send left the status as it was, for an issue or completion | Reads once more, then records `order_left_as_is`                 |
 
-What decides each offer is worked out from the journal and never stored. [The guide](../../../intake-server/src/execution/purchase-orders.md) lists each fact.
+What decides each offer is worked out from the journal and never stored. [The guide](../../../../intake-server/src/execution/purchase-orders.md) lists each fact.
 
 A refused or unmade order rules out its note, lines, issue, receives, links and completion. The round's Parts and other records are still made. Its lots aren't added, and can be prepared again. A refused line rules out only its lot.
 
 ### D12. The import archive
 
-As the brief set out, but sent as a [provenance file](../../../intake-server/src/execution/record-files.md) is: after the round has settled, by the same sender and journal, with the same **Try again**. So a failed or unknown archive never blocks a round, a lot or a later round.
+As the brief set out, but sent as a [provenance file](../../../../intake-server/src/execution/record-files.md) is: after the round has settled, by the same sender and journal, with the same **Try again**. So a failed or unknown archive never blocks a round, a lot or a later round.
 
 The sender and its tables handle one kind of file today, so they change:
 
@@ -298,6 +298,6 @@ Everything is built before the page offers it. Task 8 then turns it on wherever 
 - **Recorded on one server.** The local InvenTree has little data and no plugins. A plugin can refuse or change a request in ways the recordings don't show. The app then sees a refusal or a reply that doesn't match, as it does today.
 - **Two creates of the same order.** An order whose reply is lost and that isn't found by tag may still land. The operator's answer covers it, as for other creates.
 - **Someone edits the order in InvenTree while a round runs.** The app reads it before its lines and before completing. A change between a read and a write isn't prevented.
-- **An order the importer or a person already made** can't be added to. Owner: [receive-against-existing-orders](../receive-against-existing-orders/README.md).
+- **An order the importer or a person already made** can't be added to. Owner: [receive-against-existing-orders](../../receive-against-existing-orders/README.md).
 - **Extra costs** aren't on the order. No owner; accepted unless Mitch wants them.
-- **Writing as the signed-in user** ([BI-084](../bi-084-write-as-signed-in-user/README.md)) will need these sends too. Whichever lands second adapts.
+- **Writing as the signed-in user** ([BI-084](../../bi-084-write-as-signed-in-user/README.md)) will need these sends too. Whichever lands second adapts.

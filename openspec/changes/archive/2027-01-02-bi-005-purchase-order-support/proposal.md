@@ -9,8 +9,8 @@ The operator turns on **Create a purchase order** for a batch. The round then ma
 ## Change identity and linked items
 
 - Canonical change name: `bi-005-purchase-order-support`.
-- Builds on [BI-043](../archive/2026-12-29-bi-043-import-parity-with-cli/proposal.md), which left purchase orders and the import archive to this change (its D8).
-- Runs on InvenTree 1.7 only, from [BI-085](../archive/2026-12-29-bi-085-write-to-inventree-1-7/proposal.md), and on any server designated through [BI-086](../archive/2026-12-29-bi-086-write-to-external-inventree-from-dev/proposal.md).
+- Builds on [BI-043](../2026-12-29-bi-043-import-parity-with-cli/proposal.md), which left purchase orders and the import archive to this change (its D8).
+- Runs on InvenTree 1.7 only, from [BI-085](../2026-12-29-bi-085-write-to-inventree-1-7/proposal.md), and on any server designated through [BI-086](../2026-12-29-bi-086-write-to-external-inventree-from-dev/proposal.md).
 - [#1529](https://github.com/MitchReyno/InvenTree-Importer/issues/1529): a new supplier isn't offered for the batch's Parts. An order needs each Part's supplier part, so this change fixes it.
 - [#1378](https://github.com/MitchReyno/InvenTree-Importer/issues/1378): a new supplier that InvenTree already has isn't caught at preparation. Another session owns the fix. This change needs it before the switch-on (task 8).
 

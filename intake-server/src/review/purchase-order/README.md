@@ -10,7 +10,7 @@
 
 The settings hold a `draft_id`. Every round with it adds to one order, found through the claim on its create step (`claimsReader.orders`), never by its number. Turning the setting off keeps the ID, and an order that ended needs a new one.
 
-Batch settings offers one where the app's writer can add orders (`apply-target.service.ts`). A setting kept from elsewhere stops preparation with `order_unavailable`, and can be turned off.
+Batch settings offers one where the app's writer can add orders (`apply-target.service.ts`). A setting kept from elsewhere can be turned off. An app with no writer prepares nothing, with an order or without (`unsupported_capability`).
 
 ## Preparation
 

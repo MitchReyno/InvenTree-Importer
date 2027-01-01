@@ -29,7 +29,7 @@ describe('rounds', () => {
     const app: AppApi = {
       ...real,
       async send(path, body, method) {
-        // This fixture serves no agent routes, and starts no sessions to pause.
+        // This fixture starts no sessions to pause.
         if (path.endsWith('/agents/pause')) {
           return undefined as never
         }
