@@ -1,11 +1,9 @@
-import { canonical } from '@invimport/contracts/json'
 import { assert, describe, expect, test } from 'vitest'
-import { stockBytes } from '#/execution/plan.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { effectsRun } from '#test/support/effects-run.ts'
 import { fakeExecutor, RUN, STOCK_PLAN, stockLine } from '#test/support/fake-executor.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
-import { resolvedStockOperation, stockIndexBytes } from './effects-output.service.ts'
+import { resolvedStockOperation } from './effects-output.service.ts'
 
 useSystemClock()
 
@@ -50,8 +48,9 @@ describe('effects-output.service', () => {
   test('a plan that makes no Part resolves only lines naming one', async () => {
     const { client } = fakeExecutor()
     const line = stockLine(1)
+    const { locationOperationKey: _none, ...resolved } = line
 
-    assert.deepEqual(await resolvedStockOperation(client, RUN.runId, STOCK_PLAN, line), line)
+    assert.deepEqual(await resolvedStockOperation(client, RUN.runId, STOCK_PLAN, line), resolved)
     await expect(
       resolvedStockOperation(client, RUN.runId, STOCK_PLAN, {
         ...line,
@@ -59,13 +58,5 @@ describe('effects-output.service', () => {
         partOperationKey: line.operationKey,
       }),
     ).rejects.toThrow('part_output_unavailable')
-  })
-
-  test('an effects line is indexed whole, an earlier line as its request', async () => {
-    const { onNew } = await settled()
-    const line = stockLine(1)
-
-    assert.strictEqual(String(stockIndexBytes(onNew, stockBytes, canonical)), canonical(onNew))
-    assert.isTrue(stockIndexBytes(line, stockBytes, canonical).equals(stockBytes(line)))
   })
 })

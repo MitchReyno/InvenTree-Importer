@@ -660,7 +660,9 @@ async function writesSent(fixture: ManualFixture, run: SequenceRun) {
         [run.dispatch.runId, selectedRecoveries(run.dispatch)],
       )
     : await fixture.db.pool.query(
-        "SELECT count(*)::int AS n FROM executor_intent WHERE run_id=$1 AND kind='create_stock'",
+        `SELECT count(*)::int AS n FROM executor_supported_intent
+          WHERE run_id=$1 AND kind='create'
+            AND convert_from(request_bytes,'UTF8')::jsonb->>'kind'='create_stock'`,
         [run.dispatch.runId],
       )
   return rows.rows[0].n as number
@@ -669,11 +671,9 @@ async function writesSent(fixture: ManualFixture, run: SequenceRun) {
 /** Every link, or every stock create, that any run of the fixture journalled. */
 async function journalledWrites(fixture: ManualFixture, links: boolean) {
   const rows = await fixture.db.pool.query(
-    links
-      ? `SELECT count(*)::int AS n FROM executor_supported_intent
-          WHERE kind='create'
-            AND convert_from(request_bytes,'UTF8')::jsonb->>'kind'='link_stock_barcode'`
-      : "SELECT count(*)::int AS n FROM executor_intent WHERE kind='create_stock'",
+    `SELECT count(*)::int AS n FROM executor_supported_intent
+      WHERE kind='create' AND convert_from(request_bytes,'UTF8')::jsonb->>'kind'=$1`,
+    [links ? 'link_stock_barcode' : 'create_stock'],
   )
   return rows.rows[0].n as number
 }

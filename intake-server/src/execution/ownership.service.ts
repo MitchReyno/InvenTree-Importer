@@ -1,12 +1,12 @@
+import type { EffectsPlan } from './effects/effects-plan.ts'
 import { randomUUID } from 'node:crypto'
 import { link, lstat, open, readFile, readdir, mkdir, rmdir, unlink } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { Client, type Pool } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { id } from './plan.ts'
-import type { ExecutablePlan } from './media-plan.ts'
 import { checkDeployment } from './authority.service.ts'
-import { selectWitnessedCreates, selectWitnessFamilies } from './stock-journal.repository.ts'
+import { selectWitnessedCreates } from './witnessed-intents.repository.ts'
 import { lockStockWriter, pingWriterConnection } from './writer-lock.repository.ts'
 import { requireWriterClaimLocation } from './target-claims.service.ts'
 
@@ -96,14 +96,13 @@ export async function privateWitnesses(root: string): Promise<string[]> {
  */
 export async function reconcileWitnesses(pool: Pick<Pool, 'query'>, root: string): Promise<void> {
   const intentIds = await privateWitnesses(root)
-  const families = await selectWitnessFamilies(pool)
   // Every request asks this again and witnesses are never deleted, so they are read together.
   for (let start = 0; start < intentIds.length; start += WITNESS_BATCH) {
     const batch = intentIds.slice(start, start + WITNESS_BATCH)
     const kept = await Promise.all(
       batch.map((intentId) => readFile(join(root, 'witnesses', `${intentId}.json`), 'utf8')),
     )
-    const { rows } = await selectWitnessedCreates(pool, families, batch)
+    const { rows } = await selectWitnessedCreates(pool, batch)
     const retained = new Map(rows.map((row) => [row.id, row]))
     // As many rows as intents, each its own, so no intent has two.
     if (rows.length !== batch.length || retained.size !== batch.length) {
@@ -161,7 +160,7 @@ export class ExternalGate {
     return value
   }
 
-  async check(pool: Pick<Pool, 'query'>, plan: ExecutablePlan): Promise<void> {
+  async check(pool: Pick<Pool, 'query'>, plan: EffectsPlan): Promise<void> {
     const active = await this.activation()
     const deployment = await checkDeployment(pool, plan)
     const expected = {

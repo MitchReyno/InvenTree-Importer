@@ -9,7 +9,7 @@ import {
   type ClaimsReader,
 } from '#/execution/claims.service.ts'
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
-import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
@@ -77,13 +77,10 @@ function stepFacts(plan: EffectsPlan, states: readonly SupportedState[], state: 
 }
 
 function lotRound(claim: Claim, round: Round, look: LastLook): LotRoundDto {
-  const { plan, states, live, outcome } = claim
-  const state = claim.state && look(claim, claim.state)
-  const facts =
-    state && isEffectsPlan(plan)
-      ? { ...stepFacts(plan, states, state), outcome: recordOutcome(state) }
-      : { outcome }
-  const item = state?.remotePks.length === 1 ? { stock_item: state.remotePks[0] } : {}
+  const { plan, states, live } = claim
+  const state = look(claim, claim.state)
+  const facts = { ...stepFacts(plan, states, state), outcome: recordOutcome(state) }
+  const item = state.remotePks.length === 1 ? { stock_item: state.remotePks[0] } : {}
   return { ...round.ref, ...facts, live, ...item }
 }
 
@@ -148,9 +145,7 @@ function plannedValue(key: PlannedKey) {
 
 /** The sends that made what a plan had for existing Parts. */
 function madeIntents(plan: Claim['plan'], states: readonly SupportedState[]) {
-  const keys = new Set(
-    isEffectsPlan(plan) ? plannedKeys(plan).map(({ operationKey }) => operationKey) : [],
-  )
+  const keys = new Set(plannedKeys(plan).map(({ operationKey }) => operationKey))
   return states.flatMap(({ operationKey, certainty, createIntentId }) =>
     certainty === 'confirmed' && createIntentId && keys.has(operationKey) ? [createIntentId] : [],
   )
@@ -196,9 +191,9 @@ export async function batchLotRounds(
     const steps = new Map<string, PlannedStep>()
     for (const { plan, states, runId } of chain.claims) {
       const round = rounds.get(runId)
-      for (const { key, operationKey } of isEffectsPlan(plan) ? plannedKeys(plan) : []) {
+      for (const { key, operationKey } of plannedKeys(plan)) {
         const state = states.find((item) => item.operationKey === operationKey)
-        if (!round || !state || !isEffectsPlan(plan)) {
+        if (!round || !state) {
           continue
         }
         const at = confirmed.get(`${lotId}:${fieldOf(key)}`)
@@ -299,9 +294,6 @@ function besideMadePages(
  */
 function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan']) {
   const { operationKey } = state
-  if (!isEffectsPlan(later)) {
-    return false
-  }
   if ([...later.effects, ...later.operations].some((item) => item.operationKey === operationKey)) {
     return true
   }

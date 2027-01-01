@@ -28,9 +28,10 @@ import {
 } from '#/execution/authority.service.ts'
 import { settleRun } from '#/execution/apply.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
-import { verificationOnlySelection } from '#/execution/verification-selection.service.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { selectedChoices } from '#/execution/effects/effects-recovery.service.ts'
+import {
+  selectedChoices,
+  supportedVerificationOnly,
+} from '#/execution/effects/effects-recovery.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { resumable } from '#/execution/effects/state-rules.ts'
 import { requireDesignatedWriter } from '#/execution/designation.service.ts'
@@ -362,10 +363,9 @@ async function readDispatch(
     payload,
     await selectWorkflowDispatch(client, workflowId),
   )
-  const verificationOnly = await verificationOnlySelection(
+  const verificationOnly = await supportedVerificationOnly(
     client,
     seen.row.run_id,
-    seen.authority.plan,
     seen.recoveryIds,
   )
   // Decided once: a journal an earlier apply child still moves on after this is apply's to refuse.
@@ -401,7 +401,7 @@ async function neverRuns(
   let selection: DispatchSelection = 'other'
   if (verificationOnly) {
     selection = 'checks'
-  } else if (isEffectsPlan(authority.plan)) {
+  } else {
     selection = await selectedChoices(client, row.run_id, authority.plan, recoveryIds)
   }
   // The journal is read only when it decides: a cancellation waits for this lock.
@@ -532,7 +532,7 @@ async function retainDispatch(
  */
 async function nothingLeft(client: PoolClient, { plan, runId }: RunAuthority) {
   const { state } = await snapshot(client, runId)
-  if (state !== 'settled_incomplete' || !isEffectsPlan(plan)) {
+  if (state !== 'settled_incomplete') {
     return state === 'settled_complete'
   }
   return !(await supportedStates(client, runId, plan)).some(resumable)

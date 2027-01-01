@@ -111,9 +111,8 @@ describe('ownership.service', () => {
     const reconcile = (rows: object[]) =>
       reconcileWitnesses(
         fakePool([
-          { match: 'to_regclass', reply: () => [{ media: 'x', supported: 'x' }] },
           {
-            match: 'FROM executor_intent',
+            match: 'FROM executor_supported_intent',
             reply: ([intents]) => ((intents as string[]).includes(INTENT) ? rows : []),
           },
         ]).pool,
@@ -142,9 +141,8 @@ describe('ownership.service', () => {
     const reconcile = (changed?: string) =>
       reconcileWitnesses(
         fakePool([
-          { match: 'to_regclass', reply: () => [{ media: 'x', supported: 'x' }] },
           {
-            match: 'FROM executor_intent',
+            match: 'FROM executor_supported_intent',
             reply: ([ids]) => {
               asked.push(ids as string[])
               return (ids as string[]).toReversed().map((id) => ({
@@ -180,8 +178,7 @@ describe('ownership.service', () => {
       plan_digest: PLAN,
     }
     const { pool } = fakePool([
-      { match: 'to_regclass', reply: () => [{ media: 'x', supported: 'x' }] },
-      { match: 'FROM executor_intent', reply: () => [row, row] },
+      { match: 'FROM executor_supported_intent', reply: () => [row, row] },
     ])
 
     await expect(reconcileWitnesses(pool, root)).rejects.toThrow('restore_history_missing')

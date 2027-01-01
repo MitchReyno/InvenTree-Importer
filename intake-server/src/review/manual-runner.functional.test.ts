@@ -22,6 +22,25 @@ import { barcodeLinks, stockCreates } from '#test/support/stock-requests.ts'
 
 useSystemClock()
 
+/** Selects a recovery as the operator does, again while the runner's own news moves the revision. */
+async function recover(
+  fixture: Awaited<ReturnType<typeof manualFixture>>,
+  runId: string,
+  keys: { effect_keys: string[] } | { assessment_keys: string[] },
+) {
+  for (let tries = 0; ; tries += 1) {
+    const { revision } = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
+    const sent = await fixture.http(`/runs/${runId}/recover`, {
+      expected_run_revision: revision,
+      ...keys,
+    })
+    if (sent.status === 200) {
+      return
+    }
+    assert.ok(sent.status === 412 && tries < 10, JSON.stringify(sent.value))
+  }
+}
+
 describe('manual-runner', () => {
   let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
 
@@ -96,18 +115,10 @@ describe('manual-runner', () => {
         await fixture.restartFake()
         await fixture.startWeb()
         await fixture.fake.fault('none')
-        await fixture.startRunner()
         const restored = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
         assert.deepEqual(restored, run)
-        assert.strictEqual(
-          (
-            await fixture.http(`/runs/${runId}/recover`, {
-              expected_run_revision: restored.revision,
-              assessment_keys: [originalAttachment.operation_key],
-            })
-          ).status,
-          200,
-        )
+        await fixture.startRunner()
+        await recover(fixture, runId, { assessment_keys: [originalAttachment.operation_key] })
         run = await until(
           'attachment effect confirmed',
           async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
@@ -121,15 +132,7 @@ describe('manual-runner', () => {
         )
         const stock = run.supported_effects!.find((effect) => effect.kind === 'create_stock')!
         assert.strictEqual(stock.certainty, 'none')
-        assert.strictEqual(
-          (
-            await fixture.http(`/runs/${runId}/recover`, {
-              expected_run_revision: run.revision,
-              effect_keys: [stock.operation_key],
-            })
-          ).status,
-          200,
-        )
+        await recover(fixture, runId, { effect_keys: [stock.operation_key] })
         run = await until(
           'stock item made',
           async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
@@ -138,15 +141,7 @@ describe('manual-runner', () => {
         // Its barcode link is offered once the item is made.
         const link = run.supported_effects!.find((effect) => effect.kind === 'link_stock_barcode')!
         assert.strictEqual(link.recovery_action, 'resume_effect')
-        assert.strictEqual(
-          (
-            await fixture.http(`/runs/${runId}/recover`, {
-              expected_run_revision: run.revision,
-              effect_keys: [link.operation_key],
-            })
-          ).status,
-          200,
-        )
+        await recover(fixture, runId, { effect_keys: [link.operation_key] })
         run = await until(
           'run settled complete',
           async () => (await fixture.http(`/runs/${runId}`)).value as ManualRunDto,
@@ -238,11 +233,7 @@ describe('manual-runner', () => {
         const sent = await writes()
         await fixture.fake.deletePart('8101')
 
-        const recovered = await fixture.http(`/runs/${runId}/recover`, {
-          expected_run_revision: unknown.revision,
-          assessment_keys: [attachment.operation_key],
-        })
-        assert.strictEqual(recovered.status, 200, JSON.stringify(recovered.value))
+        await recover(fixture, runId, { assessment_keys: [attachment.operation_key] })
         const settled = await until(
           'attachment settled',
           () => runNow(runId),

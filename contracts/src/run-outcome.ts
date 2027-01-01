@@ -1,6 +1,6 @@
 import type { ManualRunDto } from './manual.ts'
 
-type Outcome = Pick<ManualRunDto, 'state' | 'operations' | 'attachments' | 'supported_effects'>
+type Outcome = Pick<ManualRunDto, 'state' | 'operations' | 'supported_effects'>
 type Effect = NonNullable<ManualRunDto['supported_effects']>[number]
 
 const BAD_CHECKS = new Set<string | null>(['missing_or_changed', 'unavailable'])
@@ -12,11 +12,6 @@ const BAD_CHECKS = new Set<string | null>(['missing_or_changed', 'unavailable'])
 export function recoverable(run: Outcome) {
   return (
     run.state === 'recovery_required' ||
-    run.operations.some((line) => line.recovery_allowed) ||
-    (run.attachments ?? []).some(
-      ({ recovery_action: action, verification }) =>
-        action === 'repair_attachment' || (action !== null && BAD_CHECKS.has(verification)),
-    ) ||
     (run.supported_effects ?? []).some(
       ({ recovery_action: action, verification }) =>
         action !== null && (action !== 'verify_effect' || BAD_CHECKS.has(verification)),
@@ -62,7 +57,7 @@ export function needsSomebody(run: Outcome & Pick<ManualRunDto, 'dispatch_state'
     // It may still answer what isn't known.
     return false
   }
-  const results = [...run.operations, ...(run.supported_effects ?? []), ...(run.attachments ?? [])]
+  const results = [...run.operations, ...(run.supported_effects ?? [])]
   return (
     neverStarted(run) ||
     recoverable(run) ||

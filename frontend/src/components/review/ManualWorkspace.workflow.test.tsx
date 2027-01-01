@@ -143,7 +143,7 @@ const preview: ManualPreviewDto = {
   plan_sha256: 'a'.repeat(64),
   review_fingerprint: 'b'.repeat(64),
   target_revision: '3',
-  capability: 'owned-fake-stock/1',
+  capability: 'owned-fake-effects/5',
   effects: [
     {
       lot_id: a,
@@ -179,7 +179,6 @@ const run: ManualRunDto = {
       quantity: '0.000001',
       certainty: 'none',
       remote_pk: null,
-      recovery_allowed: false,
     },
   ],
   cursor: { stream_id: stream, sequence: '10' },
@@ -344,7 +343,7 @@ function treeOf(previews: readonly ManualPreviewDto[], preparationId: string) {
   const known = previews.find((value) => value.id === preparationId)
   return {
     preparation_id: preparationId,
-    plan_version: 'bench-stock-plan/1',
+    plan_version: 'bench-effects-plan/5',
     nodes: known ? previewNodes(known) : null,
     complete: known !== undefined,
   }
@@ -356,7 +355,7 @@ function fakeClient(revision = batch.revision, previews: readonly ManualPreviewD
     batch_id: batchId,
     revision,
     supported: true,
-    capability: 'owned-fake-stock/1',
+    capability: 'owned-fake-effects/5',
     lots: [
       { lot_id: a, reviewed: false, issues: [] },
       { lot_id: b, reviewed: false, issues: [] },
@@ -704,7 +703,7 @@ test('Approve pins the requested preparation through poll ordering/removal and r
       batch_id: batchId,
       revision: batch.revision,
       supported: true,
-      capability: 'owned-fake-stock/1',
+      capability: 'owned-fake-effects/5',
       lots: [
         { lot_id: a, reviewed: true, issues: [] },
         { lot_id: b, reviewed: true, issues: [] },
@@ -837,7 +836,7 @@ test.each([
       batch_id: batchId,
       revision: batch.revision,
       supported: true,
-      capability: 'owned-fake-stock/1',
+      capability: 'owned-fake-effects/5',
       lots: [{ lot_id: a, reviewed: true, issues: [] }],
       runs: [],
       preparations: [...ids].reverse().map((value) => ({ ...preview, id: id(value) })),
@@ -877,7 +876,7 @@ test('bare Ready to add waits for a fresh read before trusting a cached preparat
       batch_id: batchId,
       revision: batch.revision,
       supported: true,
-      capability: 'owned-fake-stock/1',
+      capability: 'owned-fake-effects/5',
       lots: [{ lot_id: a, reviewed: true, issues: [] }],
       runs: [],
       preparations: ids.map((id) => ({ ...preview, id })),
@@ -922,7 +921,7 @@ test('a failed first read does not let a cached preparation be chosen', async ()
       batch_id: batchId,
       revision: batch.revision,
       supported: true,
-      capability: 'owned-fake-stock/1',
+      capability: 'owned-fake-effects/5',
       lots: [{ lot_id: a, reviewed: true, issues: [] }],
       runs: [],
       preparations: ids.map((id) => ({ ...preview, id })),
@@ -1156,7 +1155,6 @@ test('Added names a sent file from the batch’s files, which Ready to add doesn
       batch_id: batchId,
       revision: '1',
       evidence: [file],
-      attachments: [],
       groups: [],
       derivations: [],
     })),

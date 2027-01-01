@@ -7,7 +7,6 @@ import { manualFixture } from '#test/support/manual.ts'
 import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
 import { seedReadyVersion } from '#test/support/ready-version.ts'
 import { loadRun } from '#/execution/authority.service.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { sentCreateBody } from '#/execution/effects/effects-sent-body.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { effectStepKey } from '#/execution/effects/effects-step.ts'
@@ -667,7 +666,6 @@ describe('supported-effects', () => {
       await fixture.start()
       await fixture.fake.fault('none')
       const { plan } = await loadRun(fixture.db.pool, a)
-      assert.ok(isEffectsPlan(plan))
       const original = plan.partAttachments[0]
       let batch = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
       const edit = async (change: Record<string, unknown>) => {
@@ -727,7 +725,6 @@ describe('supported-effects', () => {
       ]
       assert.deepEqual((await verifiedReads()).slice(beforeReview), expectedReads)
       const next = (await loadRun(fixture.db.pool, b)).plan
-      assert.ok(isEffectsPlan(next))
       const prior = next.partAttachments[0].prior
       assert.ok(prior)
       assert.deepEqual(Object.keys(prior).sort(), [
@@ -863,7 +860,6 @@ describe('supported-effects', () => {
           (effect) => effect.kind === 'parameter',
         )!
         const plan = (await loadRun(fixture.db.pool, runId)).plan
-        assert.ok(isEffectsPlan(plan))
         const step = [...plan.effects, ...plan.operations].find(
           (item) => effectStepKey(item) === parameter.operation_key,
         )!

@@ -5,7 +5,7 @@ import { effectsDeployment } from '#/execution/effects/effects-source.service.ts
 
 useSystemClock()
 
-describe('reading an effects deployment', () => {
+describe('effects-source.service', () => {
   test('deployment joins retain an exact target revision above the safe integer range', async () => {
     const fixture = await manualFixture()
     try {

@@ -6,9 +6,7 @@ import { join } from 'node:path'
 import {
   OWNED_FIFTH_EFFECTS_CAPABILITY,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
-  STAGE_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
-import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
 import { loggedErrorLine } from '#test/support/logs.ts'
 import { parseDevState } from './state.ts'
@@ -43,7 +41,6 @@ describe('state', () => {
         origin: 'http://127.0.0.1:4351',
         protectedOrigins: ['https://protected.invalid'],
         credential: FAKE_WRITER_TOKEN,
-        attachmentCapability: MEDIA_CAPABILITY,
         effectsCapability: OWNED_FIFTH_EFFECTS_CAPABILITY as string,
       },
       mediaBlobRoot: join(root, 'retained/blobs'),
@@ -122,16 +119,21 @@ describe('state', () => {
     }
   })
 
-  test('a mock state on an earlier effects capability fails validation, not accepted', async () => {
+  test('a mock state on an earlier effects or media capability fails validation, not accepted', async () => {
     const root = await namespace()
     try {
-      for (const earlier of [STAGE_EFFECTS_CAPABILITY, OWNED_FOURTH_EFFECTS_CAPABILITY]) {
+      for (const earlier of ['owned-fake-effects/3', OWNED_FOURTH_EFFECTS_CAPABILITY]) {
         const state = mockState(root)
         state.runnerConfig.profile.effectsCapability = earlier
         await expect(parseDevState(root, await withRunner(state)), earlier).rejects.toThrow(
           /^invalid_dev_profile$/,
         )
       }
+      const media = mockState(root)
+      Object.assign(media.runnerConfig.profile, { attachmentCapability: 'owned-fake-media/1' })
+      await expect(parseDevState(root, await withRunner(media))).rejects.toThrow(
+        /^invalid_dev_profile$/,
+      )
     } finally {
       await rm(root, { recursive: true, force: true })
     }

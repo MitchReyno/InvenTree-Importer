@@ -14,7 +14,7 @@ const preview: ManualPreviewDto = {
   plan_sha256: 'a'.repeat(64),
   review_fingerprint: 'b'.repeat(64),
   target_revision: '9007199254740993',
-  capability: 'owned-fake-effects/1',
+  capability: 'owned-fake-effects/5',
   effects: [
     {
       lot_id: id,
@@ -39,7 +39,7 @@ test('actual serialized manual client keeps required null identity and rejects i
       batch_id: id,
       revision: '1',
       supported: true,
-      capability: 'owned-fake-effects/1',
+      capability: 'owned-fake-effects/5',
       lots: [],
       runs: [],
       preparations: [{ ...preview, effects: [effect] }],

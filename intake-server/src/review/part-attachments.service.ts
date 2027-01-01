@@ -50,7 +50,6 @@ export async function selectedPartTransfers(
   source: { targetId: string; originalSourceKey: string },
   material: ManualMaterial,
   parts: PartBinding[],
-  stageTransfers: boolean,
   placesDatasheets: boolean,
   claims: ClaimsReader = claimsReader(client),
 ) {
@@ -96,20 +95,6 @@ export async function selectedPartTransfers(
           throw error
         }
         return { transfers: selections.flat(), issue: issue(error.code, error.message) }
-      }
-      // Earlier runners verify the original subject, destination, version and digest via this key.
-      if (
-        !stageTransfers &&
-        transfer.prior &&
-        transfer.prior.operationKey !== partTransferKey(transfer)
-      ) {
-        return {
-          transfers: selections.flat(),
-          issue: issue(
-            'part_transfer_upgrade_required',
-            'This file was uploaded under a different selection. Use a stage-effects deployment to verify and reuse the existing attachment.',
-          ),
-        }
       }
       transfers.push(transfer)
     }

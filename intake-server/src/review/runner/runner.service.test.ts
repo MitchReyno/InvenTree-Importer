@@ -2,7 +2,8 @@ import { canonical } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
-import { cancelRun, selectRecovery, type StockSnapshot } from '#/execution/authority.service.ts'
+import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
+import { cancelRun, type StockSnapshot } from '#/execution/authority.service.ts'
 import { DISPATCH_QUEUE, RECOVERY_KIND, recoveryWorkflowId } from '#/review/recovery-command.ts'
 import { ownedProfile } from '#test/support/executor-run.ts'
 import { journalCreate, ORIGIN, RUN } from '#test/support/fake-executor.ts'
@@ -157,7 +158,13 @@ describe('runner.service', () => {
     const recovering = async () => {
       const { client, tables, ...rest } = runner({ state: 'finished' })
       journalCreate(tables, FIRST, { id: testId('9', 1) })
-      const recoveryId = await selectRecovery(client, RUN.runId, SECOND, RUN.actorId)
+      const recoveryId = await selectSupportedRecovery(
+        client,
+        RUN.runId,
+        SECOND,
+        RUN.actorId,
+        'resume_effect',
+      )
       const commandId = testId('7', 90)
       const row = dispatchRow({ sequence: 2, recoveryIds: [recoveryId], commandId })
       const payload = {

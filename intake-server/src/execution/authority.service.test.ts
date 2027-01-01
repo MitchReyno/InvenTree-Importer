@@ -1,13 +1,13 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
+import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/digest.ts'
+import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import {
   fakeExecutor,
   journalCreate,
-  MEDIA_PLAN,
   RUN,
   STOCK_PLAN,
-  stockLine,
   type FakeExecutor,
 } from '#test/support/fake-executor.ts'
 import {
@@ -17,15 +17,15 @@ import {
   lockRun,
   reserveApprovedStock,
   retainOriginalSource,
-  selectRecovery,
   snapshot,
 } from './authority.service.ts'
-import { encodeExecutablePlan } from './media-plan.ts'
-import { encodePlan, stockBytes } from './plan.ts'
+import { encodeEffectsPlan } from './effects/effects-plan.ts'
 
-const [FIRST, SECOND] = [testId('c', 1), testId('c', 2)]
+const FIRST = testId('c', 1)
+/** A plan with files. */
+const { plan: MEDIA_PLAN } = newRecordsPlan({ makes: 'stock' })
 const INTENT = testId('9', 1)
-const input = { ...RUN, ...encodePlan(STOCK_PLAN) }
+const input = { ...RUN, ...encodeEffectsPlan(STOCK_PLAN) }
 
 /** Approves the plan in a database where nothing is approved, unless `state` says otherwise. */
 async function approve(state: FakeExecutor = {}, changes: Partial<typeof input> = {}) {
@@ -121,16 +121,16 @@ describe('authority.service', () => {
     })
 
     await expect(
-      reserveApprovedStock(client, { ...RUN, ...encodeExecutablePlan(MEDIA_PLAN) }),
+      reserveApprovedStock(client, { ...RUN, ...encodeEffectsPlan(MEDIA_PLAN) }),
     ).rejects.toThrow('media_source_authority_missing')
     assert.lengthOf(tables.executor_run!, 0)
   })
 
-  test('an earlier plan is not approved for a designated server', async () => {
+  test('a plan is approved only for a deployment of its own capability', async () => {
     const { client, tables } = fakeExecutor({ approved: false, activeRun: null })
     tables.executor_deployment![0]!.capability = 'inventree-effects/1'
 
-    await expect(reserveApprovedStock(client, input)).rejects.toThrow('unsupported_capability')
+    await expect(reserveApprovedStock(client, input)).rejects.toThrow('deployment_binding_mismatch')
   })
 
   test('a source keeps the original key it was enrolled with', async () => {
@@ -182,7 +182,7 @@ describe('authority.service', () => {
 
   test('a line’s request must be its approved one, not only undamaged', async () => {
     const { client, tables } = fakeExecutor()
-    const other = stockBytes({ ...stockLine(1), quantity: '11' })
+    const other = Buffer.from(canonical({ ...STOCK_PLAN.operations[0]!, quantity: '11' }))
     Object.assign(tables.executor_operation![0]!, {
       request_bytes: other,
       request_digest: sha256(other),
@@ -254,19 +254,6 @@ describe('authority.service', () => {
 
       assert.deepEqual(line, { operationKey: FIRST, certainty: 'confirmed', remotePk: '7101' })
     })
-
-    test('a media run waits for its attachment too', async () => {
-      const { client, tables } = fakeExecutor({ plan: MEDIA_PLAN })
-      journalCreate(tables, FIRST, { id: INTENT })
-
-      const read = await snapshot(client, RUN.runId)
-
-      assert.strictEqual(read.state, 'settled_incomplete')
-      assert.deepEqual(
-        read.attachments.map((item) => item.certainty),
-        ['none'],
-      )
-    })
   })
 
   test('a run is cancelled by the operator who approved it', async () => {
@@ -277,41 +264,5 @@ describe('authority.service', () => {
 
     const read = await snapshot(client, RUN.runId)
     assert.deepEqual([read.cancellationRequested, read.state], [true, 'settled_incomplete'])
-  })
-
-  describe('selecting a line to resume', () => {
-    const recover = (db: ReturnType<typeof ran>, line = FIRST, actorId = RUN.actorId) =>
-      selectRecovery(db.client, RUN.runId, line, actorId)
-
-    test('takes the source back for a line never sent', async () => {
-      const untouched = ran({ id: INTENT, certainty: 'none' })
-      untouched.tables.executor_guard![0]!.active_run = null
-
-      const resumed = await recover(untouched)
-      const pending = await recover(untouched, SECOND)
-
-      assert.deepEqual(
-        untouched.tables.executor_recovery!.map((row) => [row.id, row.operation_key, row.kind]),
-        [
-          [resumed, FIRST, 'resume_no_effect'],
-          [pending, SECOND, 'resume_pending'],
-        ],
-      )
-      assert.strictEqual(untouched.tables.executor_guard![0]!.active_run, RUN.runId)
-    })
-
-    test('is refused for a line that was sent, or beside one that is unknown', async () => {
-      await expect(recover(ran({ id: INTENT }))).rejects.toThrow('create_not_recoverable')
-      await expect(recover(ran({ id: INTENT, certainty: 'unknown' }), SECOND)).rejects.toThrow(
-        'create_not_recoverable',
-      )
-    })
-
-    test('is refused for another operator’s run or a line it does not have', async () => {
-      await expect(recover(ran(), FIRST, testId('7', 3))).rejects.toThrow('recovery_scope_mismatch')
-      await expect(recover(ran(), stockLine(9).operationKey)).rejects.toThrow(
-        'recovery_scope_mismatch',
-      )
-    })
   })
 })

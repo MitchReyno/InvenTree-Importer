@@ -6,11 +6,9 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { until } from '@invimport/test-kit/io'
 import { executorFixture } from '#test/support/executor.ts'
-import { executorTransaction as transaction } from '#/execution/transaction.ts'
-import { selectRecovery, snapshot } from '#/execution/authority.service.ts'
+import { snapshot } from '#/execution/authority.service.ts'
 import { WriterConnection } from '#/execution/ownership.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
-import { verifyKnownStock } from '#/execution/verification.service.ts'
 
 useSystemClock()
 
@@ -53,7 +51,7 @@ describe('executor-dbos', () => {
             profile: f.profile,
             recoveryIds: [],
             pause: phase,
-            pauseKind: 'create_stock',
+            pauseKind: 'create',
           })
           await until(
             'writer paused',
@@ -70,10 +68,7 @@ describe('executor-dbos', () => {
             phase === 'intent_committed' ? 'recovery_required' : 'settled_complete',
           )
           assert.deepEqual(output.confirmedStockIds, phase === 'intent_committed' ? [] : ['7101'])
-          assert.strictEqual(
-            (await f.fake.records()).filter((row) => row.method === 'POST').length,
-            phase === 'intent_committed' ? 0 : 1,
-          )
+          assert.strictEqual((await f.creates()).length, phase === 'intent_committed' ? 0 : 1)
         } finally {
           if (child) {
             await reap(child)
@@ -113,7 +108,7 @@ describe('executor-dbos', () => {
           profile: f.profile,
           recoveryIds: [],
           pause: 'intent_committed',
-          pauseKind: 'create_stock',
+          pauseKind: 'create',
         })
         await until(
           'writer paused',
@@ -144,10 +139,7 @@ describe('executor-dbos', () => {
             profile: f.profile,
           }),
         ).rejects.toThrow(/EEXIST/)
-        assert.strictEqual(
-          (await f.fake.records()).filter((row) => row.method === 'POST').length,
-          0,
-        )
+        assert.strictEqual((await f.creates()).length, 0)
         const exit = once(child, 'exit')
         child.send({ kind: 'continue' })
         await exit
@@ -155,9 +147,7 @@ describe('executor-dbos', () => {
         await claim.releaseAfterReap()
         // No send happened: positive original-process pre-dispatch refusal is retained.
         assert.strictEqual((await snapshot(f.db.pool, run.runId)).operations[0].certainty, 'none')
-        const recovery = await transaction(f.db.pool, (client) =>
-          selectRecovery(client, run.runId, f.plan.operations[0].operationKey, f.authority.actor),
-        )
+        const recovery = await f.recover(run.runId)
         const restarted = await startApply({
           databaseUrl: f.db.url,
           gateRoot: f.root,
@@ -166,58 +156,24 @@ describe('executor-dbos', () => {
           recoveryIds: [recovery],
         })
         assert.deepEqual((await restarted.completed).confirmedStockIds, ['7101'])
-        const input = {
-          runId: run.runId,
-          operationKey: f.plan.operations[0].operationKey,
-          actorId: f.authority.actor,
-        }
         const attempts = (
           await f.db.pool.query(
-            `SELECT i.attempt,r.outcome,e.certainty,e.remote_pk FROM executor_intent i JOIN executor_result r ON r.intent_id=i.id JOIN executor_effect e ON e.intent_id=i.id WHERE i.kind='create_stock' ORDER BY i.attempt`,
+            `SELECT i.attempt,r.outcome,e.certainty,e.remote_pks FROM executor_supported_intent i
+             JOIN executor_supported_result r ON r.intent_id=i.id
+             JOIN executor_supported_effect e ON e.intent_id=i.id
+             WHERE i.kind='create' AND i.operation_key=$1 ORDER BY i.attempt`,
+            [f.plan.operations[0].operationKey],
           )
         ).rows
         assert.deepEqual(attempts, [
-          { attempt: 1, outcome: 'proven_not_sent', certainty: 'none', remote_pk: null },
-          { attempt: 2, outcome: 'response', certainty: 'confirmed', remote_pk: '7101' },
+          { attempt: 1, outcome: 'proven_not_sent', certainty: 'none', remote_pks: [] },
+          { attempt: 2, outcome: 'response', certainty: 'confirmed', remote_pks: ['7101'] },
         ])
-        const matching = await verifyKnownStock(f.db.pool, f.profile, input)
-        assert.strictEqual(matching.remotePk, '7101')
-        assert.strictEqual(matching.outcome, 'matches')
-        await f.db.pool.query("UPDATE fake_stock SET quantity='0' WHERE pk=7101")
-        assert.strictEqual(
-          (await verifyKnownStock(f.db.pool, f.profile, input)).outcome,
-          'missing_or_changed',
-        )
-        await f.db.pool.query('DELETE FROM fake_stock WHERE pk=7101')
-        assert.strictEqual(
-          (await verifyKnownStock(f.db.pool, f.profile, input)).outcome,
-          'missing_or_changed',
-        )
         assert.deepEqual((await f.apply(run.runId)).confirmedStockIds, ['7101'])
         await expect(f.reserve(f.reservation())).rejects.toThrow(
           /original_contribution_already_approved/,
         )
-        assert.deepEqual(
-          (
-            await f.db.pool.query(
-              `SELECT v.effect_intent_id,e.remote_pk,v.outcome FROM executor_verification v JOIN executor_effect e ON e.intent_id=v.effect_intent_id JOIN executor_intent i ON i.id=v.intent_id ORDER BY i.attempt`,
-            )
-          ).rows.map((row) => [row.remote_pk, row.outcome]),
-          [
-            ['7101', 'matches'],
-            ['7101', 'missing_or_changed'],
-            ['7101', 'missing_or_changed'],
-          ],
-        )
-        assert.strictEqual(
-          (await f.fake.records()).filter((row) => row.path === '/api/stock/7101/').length,
-          3,
-        )
-        assert.deepEqual(await f.fake.stocks(), [])
-        assert.strictEqual(
-          (await f.fake.records()).filter((row) => row.method === 'POST').length,
-          1,
-        )
+        assert.strictEqual((await f.creates()).length, 1)
       } finally {
         if (child) {
           await reap(child)
@@ -269,7 +225,7 @@ describe('executor-dbos', () => {
         })
         await until(
           'one fake stock',
-          () => f.fake.stocks(),
+          () => f.fake.items(),
           (value) => value.length === 1,
           { timeoutMs: 10_000 },
         )
@@ -292,12 +248,9 @@ describe('executor-dbos', () => {
           (value) => value === '' || value.startsWith('Z'),
           { timeoutMs: 10_000 },
         )
-        assert.strictEqual(
-          (await f.fake.records()).filter((row) => row.method === 'POST').length,
-          1,
-        )
+        assert.strictEqual((await f.creates()).length, 1)
         assert.deepEqual(
-          (await f.fake.stocks()).map((row) => row.pk),
+          (await f.fake.items()).map((row) => row.pk),
           ['7101'],
         )
         // Even AFTER orphan exit, no timeout/PID check steals the parent's retained claim.

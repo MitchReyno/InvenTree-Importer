@@ -452,7 +452,7 @@ describe('manual', () => {
       const inspected = (await fixture.http(`/runs/${run.run_id}`)).value as ManualRunDto
       assert.strictEqual(inspected.state, 'recovery_required')
       assert.strictEqual(inspected.dispatch_state, 'interrupted')
-      assert.strictEqual(inspected.operations[0].recovery_allowed, false)
+      assert.isNull(inspected.supported_effects![0].recovery_action)
       assert.strictEqual(
         (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
         0,

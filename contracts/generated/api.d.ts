@@ -10452,7 +10452,7 @@ export interface components {
             review_fingerprint: string;
             /** Format: int64 */
             target_revision: string;
-            capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
+            capability: "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
             attachments?: components["schemas"]["ManualAttachment"][];
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
             evidence?: components["schemas"]["ManualMediaEvidence"][];
@@ -10595,14 +10595,6 @@ export interface components {
         ManualRecoveryCommand: {
             /** Format: int64 */
             expected_run_revision: string;
-            operation_keys: string[];
-        } | {
-            /** Format: int64 */
-            expected_run_revision: string;
-            attachment_keys: string[];
-        } | {
-            /** Format: int64 */
-            expected_run_revision: string;
             effect_keys: string[];
         } | {
             /** Format: int64 */
@@ -10624,7 +10616,7 @@ export interface components {
             /** Format: int64 */
             round_number: string;
             approved_at?: string;
-            capability?: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
+            capability?: "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
             state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
             effect_certainty: "none" | "confirmed" | "unknown" | "mixed";
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
@@ -10668,19 +10660,6 @@ export interface components {
             cancellation_requested: boolean;
             dispatch_state: "not_requested" | "queued" | "running" | "finished" | "interrupted";
             dispatch_waiting?: "server_version_unsupported" | "server_version_unreadable" | "writer_identity_changed" | "writer_identity_unreadable";
-            attachments?: {
-                artifact_key: string;
-                lot_id: string;
-                lot_label: string;
-                version_id: string;
-                blob_sha256: string;
-                byte_size: string;
-                kind: "original" | "derived";
-                certainty: "none" | "unknown" | "confirmed";
-                remote_pk: string | null;
-                verification: "matches" | "missing_or_changed" | "unavailable" | null;
-                recovery_action: "repair_attachment" | "verify_attachment" | null;
-            }[];
             operations: {
                 operation_key: string;
                 lot_id: string;
@@ -10688,7 +10667,6 @@ export interface components {
                 quantity: string;
                 certainty: "none" | "confirmed" | "unknown";
                 remote_pk: string | null;
-                recovery_allowed: boolean;
                 part_label?: string;
                 location_label?: string;
                 unplaced?: {
@@ -10702,7 +10680,7 @@ export interface components {
             /** Format: int64 */
             revision: string;
             supported: boolean;
-            capability: ("owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3" | "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2") | null;
+            capability: ("owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2") | null;
             lots: {
                 lot_id: string;
                 reviewed: boolean;

@@ -136,7 +136,7 @@ function preview(n: number, selected: number[]): ManualPreviewDto {
     plan_sha256: 'a'.repeat(64),
     review_fingerprint: 'b'.repeat(64),
     target_revision: '3',
-    capability: 'owned-fake-effects/2',
+    capability: 'owned-fake-effects/5',
     effects: selected.map((lot) => {
       const info = lots[lot]
       const part = parts[info.part]
@@ -284,7 +284,6 @@ const operation = (
   quantity: lots[lot].quantity,
   certainty,
   remote_pk: pk,
-  recovery_allowed: false,
 })
 
 const runBase = (n: number) => ({
@@ -295,8 +294,7 @@ const runBase = (n: number) => ({
   revision: '4',
   round_number: String(n),
   approved_at: new Date(Date.UTC(2026, 10, 8, 9, 30 + n * 12)).toISOString(),
-  // The proof's preparations are `bench-effects-plan/2`, so its runs name that plan's capability.
-  capability: 'owned-fake-effects/2' as const,
+  capability: 'owned-fake-effects/5' as const,
   cancellation_requested: false,
   attributed_stock_ids: [] as string[],
   cursor: { stream_id: '70000000-0000-4000-8000-000000000007', sequence: String(n) },
@@ -350,7 +348,7 @@ const manualClient = {
     batch_id: batchId,
     revision: capture.revision,
     supported: true,
-    capability: 'owned-fake-effects/2',
+    capability: 'owned-fake-effects/5',
     lots: Object.keys(lots).map((key) => {
       const n = Number(key)
       return {
@@ -400,7 +398,7 @@ const manualClient = {
     const shown = preparations.find((value) => value.id === preparationId) ?? preview(1, [1, 2, 3])
     return {
       preparation_id: preparationId,
-      plan_version: 'bench-effects-plan/2',
+      plan_version: 'bench-effects-plan/5',
       nodes: treeFor(shown),
       complete: true,
     }

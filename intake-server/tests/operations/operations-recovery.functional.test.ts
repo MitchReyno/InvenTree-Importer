@@ -110,7 +110,10 @@ describe('operations-recovery', () => {
           async () => frames,
           (value) =>
             value.some(
-              (frame) => frame.type === 'changed' && frame.sequence === completed.cursor.sequence,
+              // Changes close together share a frame, which names the latest.
+              (frame) =>
+                frame.type === 'changed' &&
+                BigInt(frame.sequence) >= BigInt(completed.cursor.sequence),
             ),
         )
         assert.strictEqual(completed.confirmed_stock_ids.length, 1)

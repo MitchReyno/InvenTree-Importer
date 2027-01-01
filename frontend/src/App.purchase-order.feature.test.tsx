@@ -184,7 +184,6 @@ const round: ManualRunDto = {
       remote_pk: '9101',
       part_label: 'Shared resistor',
       location_label: 'Location 43',
-      recovery_allowed: false,
     },
   ],
   supported_effects: [
@@ -234,7 +233,6 @@ const round: ManualRunDto = {
   ],
   part_attachments: [],
   part_outputs: [],
-  attachments: [],
   round_order: {
     draft_id: DRAFT,
     pk: '12',

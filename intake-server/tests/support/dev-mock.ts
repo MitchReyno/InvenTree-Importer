@@ -43,7 +43,7 @@ export async function devMock(t: TestHooks) {
   await startAgain()
   const { port } = fixture.fake
   await fixture.fake.close()
-  const mock = await inventoryFake(own.pool, port, true, true, true, false, 'inventree-1.5.0-fifth')
+  const mock = await inventoryFake(own.pool, port, true, true, false, 'inventree-1.5.0-fifth')
   undo.unshift(() => mock.close())
   const binding = { targetId: fixture.identity.target, contextId: fixture.identity.context }
   const reads = inventoryTransport({

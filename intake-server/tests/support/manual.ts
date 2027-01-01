@@ -32,7 +32,6 @@ import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import type { DatasheetSources } from '#/media/fetch/datasheet-fetch.service.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
-import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -158,7 +157,7 @@ export async function manualFixture(
     await db.pool.query(`DROP ROLE ${name}`)
   }
   const fakeBehaviour: FakeBehaviour = options.fourth ? 'inventree-1.5.0' : 'inventree-1.5.0-fifth'
-  let fake = await inventoryFake(db.pool, 0, true, options.media, true, true, fakeBehaviour)
+  let fake = await inventoryFake(db.pool, 0, true, true, true, fakeBehaviour)
   own?.(() => fake.close())
   // The app reads through the fake's own origin, so nothing contacts the designated one.
   const origin = options.designated ? 'https://inventory.example' : fake.origin
@@ -268,7 +267,6 @@ export async function manualFixture(
     protectedOrigins: ['https://protected.invalid'],
     // The runner holds the writer token and the web the reader's, as the fake checks.
     credential: FAKE_WRITER_TOKEN,
-    ...(options.media ? { attachmentCapability: MEDIA_CAPABILITY } : {}),
     effectsCapability: capability,
   }
   const runnerConfig: ManualRunnerConfig = {
@@ -461,7 +459,7 @@ export async function manualFixture(
     async restartFake() {
       const port = fake.port
       await fake.close()
-      fake = await inventoryFake(db.pool, port, true, options.media, true, true, fakeBehaviour)
+      fake = await inventoryFake(db.pool, port, true, true, true, fakeBehaviour)
     },
     async seedCapture() {
       const created = await http('/batches', {

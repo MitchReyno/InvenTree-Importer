@@ -4,8 +4,7 @@ import {
   partTransferEffects,
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
-import { capabilityAdmits, stageEffectsAdmitted } from '#/execution/effects/effects-capability.ts'
-import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
+import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
 import { plannedStockDetails } from './stock-details.ts'
 import { stockSteps } from '#/execution/effects/stock-steps.ts'
 import type { PoolClient } from 'pg'
@@ -15,7 +14,6 @@ import { fail } from '#/capture/model.ts'
 import {
   EFFECTS_VERSIONS,
   FIFTH_EFFECTS_VERSION,
-  effectsPlanManifestDigest,
   effectsVersionFor,
   companyCreateKey,
   namedSuppliers,
@@ -236,7 +234,6 @@ export function plannedOperations(
   parts: PartBinding[],
   { locations }: Drafted,
 ): EffectsStockOperation[] {
-  const recordPlan = capabilityAdmits(capability, 'create_location')
   const fifth = effectsVersionFor(capability) === FIFTH_EFFECTS_VERSION
   return effects.map((effect) => {
     const target = resolvedTarget(effect, parts)
@@ -250,9 +247,7 @@ export function plannedOperations(
       partOperationKey:
         target.kind === 'new' && 'part_operation_key' in effect ? effect.part_operation_key : null,
       location: effect.location_id ?? draft?.prior?.pk ?? null,
-      ...(recordPlan
-        ? { locationOperationKey: draft && !draft.prior ? effect.location_operation_key! : null }
-        : {}),
+      locationOperationKey: draft && !draft.prior ? effect.location_operation_key! : null,
       quantity: effect.quantity,
       barcode: effect.barcode,
       ...(fifth ? plannedStockDetails(effect.stock_details) : {}),
@@ -271,15 +266,12 @@ export function supportedPlan(
   parts: PartBinding[],
   transfers: PartTransfer[],
   records: RecordBindings = { locations: [], companies: [] },
-  /** A `/3` plan's Part images, gaps fills and stock images, built from its lots. */
+  /** The Part images, gaps fills and stock images, built from its lots. */
   stage: StageScope = EMPTY_STAGE_SCOPE,
   /** Only a deployment that can make an order has one. */
   { order, additions }: PlannedOrder = { order: null, additions: [] },
 ): EffectsPlan {
-  // A `/3` deployment prepares `/3` bytes; Part images and gaps fills come from lots only.
   const partAttachments = plannedPartTransfers(transfers, stage.gapsFills)
-  const stagePlan = stageEffectsAdmitted(binding.capability)
-  const recordPlan = capabilityAdmits(binding.capability, 'create_location')
   const version = effectsVersionFor(binding.capability)
   const fifth = version === FIFTH_EFFECTS_VERSION
   const changes = fifth ? [...stage.existingPartChanges, ...additions] : []
@@ -291,30 +283,27 @@ export function supportedPlan(
     companies.some((company) => company.draftId === draftId),
   )
   const evidence = retainedEvidence(material.mediaInputs ?? new Map(), [
-    ...(recordPlan ? logos : []).flatMap((company) => company.logoVersions ?? []),
-    ...(stagePlan ? stage.versions : []),
+    ...logos.flatMap((company) => company.logoVersions ?? []),
+    ...stage.versions,
   ])
   const datasheets = fifth ? stage.manufacturerDatasheets : []
   // A draft only a change InvenTree already holds named has no use in the plan.
   const catalogue = fifth ? catalogueFor(records.catalogue ?? [], parts, changes) : []
   const operations = plannedOperations(binding.capability, material, parts, records)
-  const attachments = [
-    ...selectedAttachments(material, evidence),
-    ...(stagePlan ? stage.attachments : []),
-  ].sort((left, right) => left.artifactKey.localeCompare(right.artifactKey))
+  const attachments = [...selectedAttachments(material, evidence), ...stage.attachments].sort(
+    (left, right) => left.artifactKey.localeCompare(right.artifactKey),
+  )
   const effects = [
-    ...(recordPlan ? recordEffects(records.locations, companies) : []),
+    ...recordEffects(records.locations, companies),
     ...catalogueCreates(catalogue),
     ...parts.flatMap((part) => partEffects(part, catalogue, companies)),
     ...(order ? placeholderEffects(order, { parts, companies }) : []),
     ...partTransferEffects(partAttachments),
-    ...(stagePlan ? stageEffects(stage.partImages, stage.gapsFills) : []),
+    ...stageEffects(stage.partImages, stage.gapsFills),
     ...existingPartEffects(changes, catalogue, companies),
     ...manufacturerDatasheetEffects(datasheets),
     ...(order ? orderEffects(order, { originalSourceKey, operations, parts, companies }) : []),
-    ...(isRealServerVersion(version)
-      ? stockSteps(operations, attachments, receivedLots(order ?? undefined))
-      : []),
+    ...stockSteps(operations, attachments, receivedLots(order ?? undefined)),
   ]
   return {
     version,
@@ -328,18 +317,20 @@ export function supportedPlan(
     sourceId,
     originalSourceKey,
     mediaConfigured: material.mediaConfigured === true,
-    manifestDigest: effectsPlanManifestDigest(version, binding.capability),
+    manifestDigest: effectsManifestDigestFor(binding.capability),
     parts,
     partAttachments,
     effects,
     operations,
-    ...(recordPlan ? { locations: records.locations, companies } : {}),
+    locations: records.locations,
+    companies,
     ...(fifth
       ? { catalogue, existingPartChanges: changes, manufacturerDatasheets: datasheets }
       : {}),
     // Left out rather than null: a plan without an order says nothing of one.
     ...(order ? { purchaseOrder: order } : {}),
-    ...(stagePlan ? { partImages: stage.partImages, gapsFills: stage.gapsFills } : {}),
+    partImages: stage.partImages,
+    gapsFills: stage.gapsFills,
     evidence,
     attachments,
     mediaInputsDigest: mediaManifestDigest(material.mediaInputs ?? new Map()),

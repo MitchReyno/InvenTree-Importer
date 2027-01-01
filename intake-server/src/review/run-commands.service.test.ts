@@ -2,7 +2,6 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { mediaManifestDigest } from './media/media-plan.ts'
 import { requestFiles } from '#/execution/record-files/record-file-requests.service.ts'
-import { retainSupportedIndex } from '#/execution/effects/effects-index.service.ts'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { recordFilesRound } from '#test/support/record-files-round.ts'
@@ -80,7 +79,8 @@ describe('run-commands.service', () => {
       assert.lengthOf(events(), 1)
     })
 
-    test('is refused once something may have been sent', async () => {
+    test('is refused once something may have been sent', async (t) => {
+      useClock(t, manualClock().clock)
       const { command, dispatches, tables } = start()
       journalCreate(tables, FIRST, { id: testId('9', 1), certainty: 'unknown' })
 
@@ -152,9 +152,9 @@ describe('run-commands.service', () => {
     test('queues a command of its own for exactly the chosen lines', async () => {
       const { command, dispatches, tables } = stopped()
 
-      assert.deepEqual(await command('recover', { operation_keys: [SECOND] }), ACCEPTED)
+      assert.deepEqual(await command('recover', { effect_keys: [SECOND] }), ACCEPTED)
 
-      const [recovery] = tables.executor_recovery!
+      const [recovery] = tables.executor_supported_recovery!
       assert.deepInclude(recovery, { run_id: RUN.runId, operation_key: SECOND })
       const queued = dispatches().at(-1)!
       assert.deepEqual(JSON.parse(String(queued.recovery_bytes)), [recovery!.id])
@@ -176,13 +176,11 @@ describe('run-commands.service', () => {
     test('is refused unless every chosen line is offered', async () => {
       for (const [input, name] of [
         [{}, 'nothing chosen'],
-        [{ operation_keys: [FIRST] }, 'a line already made'],
-        [{ operation_keys: [FIRST, SECOND] }, 'one of two not offered'],
-        [{ operation_keys: [testId('c', 9)] }, 'a line of another run'],
-        [{ operation_keys: [SECOND], effect_keys: [SECOND] }, 'two kinds at once'],
-        [{ effect_keys: [SECOND] }, 'a stock line as an effect'],
+        [{ effect_keys: [FIRST] }, 'a line already made'],
+        [{ effect_keys: [FIRST, SECOND] }, 'one of two not offered'],
+        [{ effect_keys: [testId('c', 9)] }, 'a line of another run'],
+        [{ effect_keys: [SECOND], assessment_keys: [SECOND] }, 'two kinds at once'],
         [{ assessment_keys: [SECOND] }, 'a stock line as a check'],
-        [{ attachment_keys: [testId('e', 1)] }, 'an attachment it has not'],
       ] as const) {
         const { command, dispatches, tables } = stopped()
 
@@ -190,7 +188,7 @@ describe('run-commands.service', () => {
           code: 'create_not_recoverable',
         })
         assert.lengthOf(dispatches(), 1, name)
-        assert.lengthOf(tables.executor_recovery!, 0, name)
+        assert.lengthOf(tables.executor_supported_recovery!, 0, name)
       }
     })
 
@@ -198,7 +196,7 @@ describe('run-commands.service', () => {
       const { command, tables } = start({ dispatches: [dispatchRow({ state: 'running' })] })
       journalCreate(tables, FIRST, { id: testId('9', 1) })
 
-      await expect(command('recover', { operation_keys: [SECOND] })).rejects.toMatchObject({
+      await expect(command('recover', { effect_keys: [SECOND] })).rejects.toMatchObject({
         code: 'create_not_recoverable',
       })
     })
@@ -215,7 +213,7 @@ describe('run-commands.service', () => {
   })
 
   describe('an answer for a stock item whose create was lost', () => {
-    const { plan: planned, keys } = newRecordsPlan({ makes: 'stock' })
+    const { plan: planned, keys } = newRecordsPlan({ makes: 'stock', photographed: false })
     // As `fakeManualRun` retains it: the batch has no photos, and its source's key is its ID.
     const plan = {
       ...planned,
@@ -231,7 +229,6 @@ describe('run-commands.service', () => {
       const time = manualClock(undefined, new Date(SENT_AT).getTime() + minutes * 60_000)
       useClock(t, time.clock)
       const run = start({ plan, dispatches: [dispatchRow({ state })] })
-      await retainSupportedIndex(run.client, RUN.runId, plan)
       const operation = run.tables.executor_supported_operation!.find(
         (row) => row.operation_key === LOST,
       )!
@@ -359,9 +356,7 @@ describe('run-commands.service', () => {
       const unavailable = { code: 'run_writes_unavailable' }
 
       await expect(command('start')).rejects.toMatchObject(unavailable)
-      await expect(command('recover', { operation_keys: [SECOND] })).rejects.toMatchObject(
-        unavailable,
-      )
+      await expect(command('recover', { effect_keys: [SECOND] })).rejects.toMatchObject(unavailable)
       assert.lengthOf(dispatches(), 0)
       assert.deepEqual(await command('cancel'), ACCEPTED)
       assert.strictEqual(checks(), 0)

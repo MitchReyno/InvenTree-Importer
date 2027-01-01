@@ -3,16 +3,12 @@ import type { Route } from '@invimport/test-kit/fake-pool'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { sha256 } from '#/digest.ts'
-import { attachmentOperations, encodeExecutablePlan } from '#/execution/media-plan.ts'
-import { stockIndexBytes } from '#/execution/effects/effects-output.service.ts'
-import type { ExecutablePlan, MediaPlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
-import {
-  CAPABILITY,
-  contributionBarcode,
-  EXECUTOR_BUILD,
-  stockBytes,
-  type StockPlan,
-} from '#/execution/plan.ts'
+import { indexedSupportedOperations } from '#/execution/effects/effects-index.service.ts'
+import { encodeEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { buildRealServerPlan } from '#/execution/effects/stage-effects-plan.ts'
+import { linkEffectKey } from '#/execution/effects/stock-steps.ts'
+import { contributionBarcode } from '#/execution/plan.ts'
+import { mediaManifestDigest } from '#/review/media/media-plan.ts'
 import { MANUAL_WALL_START } from './clocks.ts'
 import { fakeTables, type Row, type Tables } from './fake-tables.ts'
 
@@ -33,74 +29,42 @@ export function stockLine(n: number) {
     operationKey: testId('c', n),
     contributionKey,
     part: '29',
+    partOperationKey: null,
     location: '43',
+    locationOperationKey: null,
     quantity: '10',
     barcode: contributionBarcode(SOURCE, contributionKey),
   }
 }
 
-export const STOCK_PLAN: StockPlan = {
-  version: 'bench-stock-plan/1',
-  deploymentId: testId('b', 2),
-  targetId: testId('b', 3),
-  contextId: testId('b', 4),
-  epoch: testId('b', 5),
-  build: EXECUTOR_BUILD,
-  continuity: 'owned-fake-instance',
-  capability: CAPABILITY,
-  sourceId: SOURCE,
-  originalSourceKey: SOURCE,
-  operations: [stockLine(1), stockLine(2)],
-}
-
-const PHOTO: MediaPlanEvidence = {
-  versionId: testId('d', 1),
-  evidenceId: testId('d', 2),
-  blobDigest: sha256('photo').toString('hex'),
-  byteSize: '5',
-  mediaType: 'image/png',
-  kind: 'original',
-  originalVersionId: testId('d', 1),
-  originalDigest: sha256('photo').toString('hex'),
-  recipeDigest: null,
-}
-
-/** One stock line with a photo to attach to its item. */
-export const MEDIA_PLAN = {
-  ...STOCK_PLAN,
-  version: 'bench-media-plan/1',
-  build: 'bench-media/1',
-  capability: 'owned-fake-media/1',
-  operations: [stockLine(1)],
-  attachments: [
-    {
-      ...PHOTO,
-      artifactKey: testId('e', 1),
-      stockOperationKey: testId('c', 1),
-      destination: 'stock_attachment',
-    },
-  ],
-  mediaInputsDigest: sha256('inputs').toString('hex'),
-  evidence: [PHOTO],
-} as MediaPlan
-
-/** Two stock lines, each with the photo to attach to its item. */
-export const TWO_FILE_PLAN: MediaPlan = {
-  ...MEDIA_PLAN,
-  operations: [stockLine(1), stockLine(2)],
-  attachments: [
-    MEDIA_PLAN.attachments[0]!,
-    {
-      ...MEDIA_PLAN.attachments[0]!,
-      artifactKey: testId('e', 2),
-      stockOperationKey: testId('c', 2),
-    },
-  ],
-}
+/** Two lines of stock on an existing Part, with nothing else to make. */
+export const { plan: STOCK_PLAN } = buildRealServerPlan(
+  {
+    deploymentId: testId('b', 2),
+    targetId: testId('b', 3),
+    contextId: testId('b', 4),
+    epoch: testId('b', 5),
+    continuity: 'owned-fake-instance',
+    sourceId: SOURCE,
+    originalSourceKey: SOURCE,
+    mediaConfigured: false,
+    mediaInputsDigest: mediaManifestDigest(new Map()),
+    parts: [],
+    partAttachments: [],
+    locations: [],
+    companies: [],
+    operations: [stockLine(1), stockLine(2)],
+    evidence: [],
+    attachments: [],
+    partImages: [],
+    gapsFills: [],
+  },
+  'owned-fake-effects/5',
+)
 
 /** The rows approving `plan` as a run leaves (`reserveApprovedStock`). */
-export function approvedRows(plan: ExecutablePlan, ids = RUN): Tables {
-  const { bytes, digest } = encodeExecutablePlan(plan)
+export function approvedRows(plan: EffectsPlan, ids = RUN): Tables {
+  const { bytes, digest } = encodeEffectsPlan(plan)
   const payload = Buffer.from(
     canonical({ runId: ids.runId, approvalId: ids.approvalId, planDigest: digest.toString('hex') }),
   )
@@ -148,7 +112,7 @@ export function approvedRows(plan: ExecutablePlan, ids = RUN): Tables {
       },
     ],
     // The versions pinned for the plan's evidence, each with its own version's columns.
-    media_approval_pin: ('evidence' in plan ? plan.evidence : []).map((version) => ({
+    media_approval_pin: plan.evidence.map((version) => ({
       approval_id: ids.approvalId,
       id: version.versionId,
       evidence_id: version.evidenceId,
@@ -160,7 +124,7 @@ export function approvedRows(plan: ExecutablePlan, ids = RUN): Tables {
       recipe_digest: version.recipeDigest && Buffer.from(version.recipeDigest, 'hex'),
     })),
     executor_operation: plan.operations.map((operation) => {
-      const request = stockIndexBytes(operation, stockBytes, canonical)
+      const request = Buffer.from(canonical(operation))
       return {
         run_id: ids.runId,
         operation_key: operation.operationKey,
@@ -171,17 +135,38 @@ export function approvedRows(plan: ExecutablePlan, ids = RUN): Tables {
         replaces_run_id: null,
       }
     }),
-    executor_attachment: attachmentOperations(plan).map((attachment) => {
-      const request = Buffer.from(canonical(attachment))
-      return {
-        run_id: ids.runId,
-        artifact_key: attachment.artifactKey,
-        stock_operation_key: attachment.stockOperationKey,
-        request_bytes: request,
-        request_digest: sha256(request),
-      }
-    }),
   }
+}
+
+/**
+ * A run's steps, as approval indexes them. One that makes Parts, files or other records is indexed
+ * by `retainSupportedIndex`, which keeps their identities too.
+ */
+function indexedSteps(plan: EffectsPlan): Row[] {
+  if (
+    [
+      plan.parts,
+      plan.partAttachments,
+      plan.gapsFills,
+      plan.locations,
+      plan.companies,
+      plan.catalogue ?? [],
+      plan.purchaseOrder ? [plan.purchaseOrder] : [],
+    ].some((made) => made.length)
+  ) {
+    return []
+  }
+  return indexedSupportedOperations(plan).map(({ key, subject, kind, spec }) => {
+    const bytes = Buffer.from(canonical(spec))
+    return {
+      run_id: RUN.runId,
+      operation_key: key,
+      part_subject_id: subject,
+      kind,
+      spec_bytes: bytes,
+      spec_digest: sha256(bytes),
+    }
+  })
 }
 
 /** The primary keys that are not `id` (`schema.ts`). */
@@ -189,12 +174,6 @@ const PRIMARY_KEYS = {
   executor_guard: ['target_id', 'original_key'],
   executor_source: ['target_id', 'source_id'],
   executor_operation: ['run_id', 'operation_key'],
-  executor_attachment: ['run_id', 'artifact_key'],
-  executor_result: ['intent_id'],
-  executor_effect: ['intent_id'],
-  executor_verification: ['intent_id'],
-  executor_attachment_result: ['intent_id'],
-  executor_attachment_effect: ['intent_id'],
   outbox: ['command_id'],
   executor_supported_operation: ['run_id', 'operation_key'],
   executor_supported_result: ['intent_id'],
@@ -262,7 +241,7 @@ export function journalRead(
 /** Approves the first run's plan again, as another run of its source. */
 function approveAgain(tables: Tables, runId: string) {
   const n = tables.executor_run!.length
-  const plan = JSON.parse(String(tables.executor_approval![0]!.plan_bytes)) as ExecutablePlan
+  const plan = JSON.parse(String(tables.executor_approval![0]!.plan_bytes)) as EffectsPlan
   const rows = approvedRows(plan, {
     ...RUN,
     runId,
@@ -379,15 +358,13 @@ function creates(tables: Tables, deploymentId: unknown) {
         : []
     })
   return [
-    ...family('executor_intent', 'create_stock'),
-    ...family('executor_attachment_intent', 'create_attachment'),
     ...family('executor_supported_intent', 'create'),
     ...family('executor_record_file_intent', 'upload'),
   ]
 }
 
 export interface FakeExecutor {
-  plan?: ExecutablePlan
+  plan?: EffectsPlan
   /** False for a plan that is not approved yet. */
   approved?: boolean
   /** The run holding the source's guard; the plan's own by default. */
@@ -484,18 +461,7 @@ export function fakeExecutor({
       'outbox',
       'media_approval_pin',
       'executor_operation',
-      'executor_attachment',
-      'executor_intent',
-      'executor_result',
-      'executor_effect',
-      'executor_verification',
-      'executor_recovery',
       'executor_cancel',
-      'executor_attachment_recovery',
-      'executor_attachment_intent',
-      'executor_attachment_result',
-      'executor_attachment_effect',
-      'executor_attachment_verification',
       'executor_supported_recovery',
       'executor_supported_operation',
       'executor_supported_intent',
@@ -531,7 +497,9 @@ export function fakeExecutor({
       { target_id: plan.targetId, original_key: plan.originalSourceKey, active_run: activeRun },
     ],
     executor_target_claim: claimRoot ? [{ target_id: plan.targetId, claim_root: claimRoot }] : [],
-    ...(approved ? approvedRows(plan) : {}),
+    ...(approved
+      ? { ...approvedRows(plan), executor_supported_operation: indexedSteps(plan) }
+      : {}),
     ...added,
   }
   const find = (table: string, column: string, wanted: unknown) =>
@@ -551,10 +519,6 @@ export function fakeExecutor({
         ),
     },
     {
-      match: 'SELECT capability FROM executor_deployment',
-      reply: ([id]) => find('executor_deployment', 'id', id),
-    },
-    {
       match: 'SELECT claim_root FROM executor_target_claim WHERE target_id=$1',
       reply: ([targetId]) => find('executor_target_claim', 'target_id', targetId),
     },
@@ -566,12 +530,6 @@ export function fakeExecutor({
         }
         return []
       },
-    },
-    {
-      match: 'to_regclass',
-      reply: () => [
-        { media: 'executor_attachment_intent', supported: 'executor_supported_intent' },
-      ],
     },
     // `selectSentCreateIntent`
     {
@@ -645,7 +603,10 @@ export function fakeExecutor({
   }
 }
 
-/** A create the run's journal holds: its intent, and unless still in flight its result and effect. */
+/**
+ * A stock create the run's journal holds: its intent, and unless still in flight its result and
+ * effect. A confirmed one's barcode is linked too, unless it is not `linked`.
+ */
 export function journalCreate(
   tables: Tables,
   operationKey: string,
@@ -657,6 +618,7 @@ export function journalCreate(
     outcome = certainty === 'none' ? 'proven_not_sent' : remotePk ? 'response' : 'transport_loss',
     status = outcome === 'response' ? 201 : null,
     inFlight = false,
+    linked = certainty === 'confirmed' && !inFlight,
   }: {
     id: string
     attempt?: number
@@ -665,152 +627,61 @@ export function journalCreate(
     outcome?: 'response' | 'transport_loss' | 'proven_not_sent'
     status?: number | null
     inFlight?: boolean
+    linked?: boolean
   },
 ) {
-  const request = tables.executor_operation!.find((row) => row.operation_key === operationKey)!
-  tables.executor_intent!.push({
-    id,
-    run_id: RUN.runId,
-    operation_key: operationKey,
-    attempt,
-    recovery_id: null,
-    kind: 'create_stock',
-    request_bytes: request.request_bytes,
-    request_digest: request.request_digest,
-  })
+  const line = tables.executor_supported_operation!.find(
+    (row) => row.operation_key === operationKey,
+  )!
+  const { part, location, quantity, barcode } = JSON.parse(String(line.spec_bytes)) as Record<
+    'part' | 'location' | 'quantity' | 'barcode',
+    string
+  >
+  const send = (key: string, intentId: string, request: { kind: string; body: object }) => {
+    const row = { run_id: line.run_id, operation_key: key, recovery_id: null, kind: 'create' }
+    tables.executor_supported_intent!.push({
+      ...nextIntent(tables, request),
+      ...row,
+      id: intentId,
+      attempt,
+    })
+  }
+  const settle = (key: string, intentId: string, result: Row, effect: Row) => {
+    tables.executor_supported_result!.push({ ...result, intent_id: intentId })
+    tables.executor_supported_effect!.push({
+      ...effect,
+      intent_id: intentId,
+      run_id: line.run_id,
+      operation_key: key,
+    })
+  }
+  const sent = { location, part, quantity }
+  send(operationKey, id, { kind: 'create_stock', body: sent })
   if (inFlight) {
     return
   }
-  tables.executor_result!.push({
-    intent_id: id,
-    outcome,
-    status,
-    response_bytes:
-      outcome === 'response'
-        ? Buffer.from(
-            canonical({
-              ...JSON.parse(String(request.request_bytes)),
-              ...(remotePk ? { pk: remotePk } : {}),
-              // An answer that differs from the approval leaves the create unknown.
-              ...(certainty === 'unknown' ? { quantity: '9' } : {}),
-            }),
-          )
-        : null,
-  })
-  tables.executor_effect!.push({
-    intent_id: id,
-    run_id: RUN.runId,
-    operation_key: operationKey,
-    certainty,
-    remote_pk: remotePk,
-  })
-}
-
-/** The owned server's receipt for the media plan's photo, as an upload or a download gives it. */
-export function photoReceipt(pk = '8101', stock = '7101') {
-  const { artifactKey, blobDigest, byteSize, mediaType } = MEDIA_PLAN.attachments[0]!
-  return {
-    capability: 'owned-fake-media/1',
-    pk,
-    artifact: artifactKey,
-    stock,
-    sha256: blobDigest,
-    byte_size: byteSize,
-    media_type: mediaType,
+  // An answer that differs from the approval leaves the create unknown.
+  const body = {
+    ...(remotePk ? { pk: Number(remotePk) } : {}),
+    ...sent,
+    ...(certainty === 'unknown' ? { quantity: '9' } : {}),
   }
-}
-
-/** One upload of the media plan's photo, as the journal keeps it (`attachment-journal.service.ts`). */
-export function journalUpload(
-  tables: Tables,
-  id: string,
-  {
-    attempt = 1,
-    certainty = 'unknown' as 'unknown' | 'none',
-    remotePk = null as string | null,
-    recoveryId = null as string | null,
-  } = {},
-) {
-  const { artifact_key, request_bytes, request_digest } = tables.executor_attachment![0]!
-  const outcome = certainty === 'none' ? 'proven_not_sent' : 'transport_loss'
-  tables.executor_attachment_intent!.push({
-    id,
-    run_id: RUN.runId,
-    artifact_key,
-    attempt,
-    recovery_id: recoveryId,
-    kind: 'create_attachment',
-    request_bytes,
-    request_digest,
-    created_at: `2026-01-01T00:00:0${attempt}.000Z`,
-  })
-  // A receipt names the attachment; only downloading it proves the file (`verifyAttachment`).
-  const reply = remotePk ? Buffer.from(canonical(photoReceipt(remotePk))) : null
-  tables.executor_attachment_result!.push({
-    intent_id: id,
-    outcome: reply ? 'response' : outcome,
-    status: reply ? 201 : null,
-    response_bytes: reply,
-    response_digest: reply && sha256(reply),
-    response_size: reply && BigInt(reply.length),
-    remote_pk: remotePk,
-  })
-  tables.executor_attachment_effect!.push({
-    intent_id: id,
-    run_id: RUN.runId,
-    artifact_key,
+  const reply = response(id, { status: status ?? 0, body: [body] })
+  const nothing = { status: null, response_bytes: null, response_digest: null, response_size: null }
+  settle(operationKey, id, outcome === 'response' ? reply : { ...nothing, outcome }, {
     certainty,
-    remote_pk: remotePk,
+    remote_pks: remotePk ? [remotePk] : [],
   })
-}
-
-/**
- * The `attempt`th download of the photo, as a check of the upload `createId` journals it: found as
- * `bytes` on the item `stock`, or `missing`.
- */
-export function journalCheck(
-  tables: Tables,
-  createId: string,
-  attempt: number,
-  { bytes = 'photo', stock = '7101', missing = false } = {},
-) {
-  const { artifact_key } = tables.executor_attachment![0]!
-  const intent_id = testId('5', attempt)
-  const created_at = `2026-01-01T00:01:0${attempt}.000Z`
-  const request = Buffer.from(canonical({ kind: 'download_attachment', pk: '8101' }))
-  const frame = `${JSON.stringify(photoReceipt('8101', stock))}\n${bytes}`
-  const reply = Buffer.from(missing ? '{}' : frame)
-  tables.executor_attachment_intent!.push({
-    id: intent_id,
-    run_id: RUN.runId,
-    artifact_key,
-    attempt,
-    recovery_id: null,
-    kind: 'download_attachment',
-    request_bytes: request,
-    request_digest: sha256(request),
-    created_at,
-  })
-  tables.executor_attachment_result!.push({
-    intent_id,
-    outcome: 'response',
-    status: missing ? 404 : 200,
-    response_bytes: reply,
-    response_digest: sha256(reply),
-    response_size: BigInt(reply.length),
-    remote_pk: null,
-  })
-  tables.executor_attachment_verification!.push({
-    id: testId('4', attempt),
-    intent_id,
-    create_intent_id: createId,
-    run_id: RUN.runId,
-    artifact_key,
-    outcome: missing ? 'missing_or_changed' : 'matches',
-    remote_pk: '8101',
-    verified_digest: missing ? null : sha256(bytes),
-    observed_stock_pk: missing ? null : stock,
-    observed_artifact_key: missing ? null : artifact_key,
-    created_at,
-  })
+  if (linked) {
+    const [key, linkId] = [
+      linkEffectKey(operationKey),
+      testId('4', tables.executor_supported_intent!.length),
+    ]
+    const link = { barcode, stockitem: remotePk }
+    send(key, linkId, { kind: 'link_stock_barcode', body: link })
+    settle(key, linkId, response(linkId, { status: 200, body: { success: 'Assigned barcode' } }), {
+      certainty: 'confirmed',
+      remote_pks: [remotePk],
+    })
+  }
 }
