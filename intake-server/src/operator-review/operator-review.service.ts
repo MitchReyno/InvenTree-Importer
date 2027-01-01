@@ -82,6 +82,7 @@ async function preparationCurrency(
 }
 
 /** Facts needed to measure exactly what a command changes. */
+// TODO(#1821): agent settings are read unlocked, so a save between two measures counts as a change.
 async function dependencyState(
   client: PoolClient,
   config: ManualConfig,

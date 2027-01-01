@@ -45,7 +45,7 @@ const call = fc.oneof(
 )
 
 /**
- * The server's commands: a key answers as it first did, before the revision is checked, and refuses
+ * The server's commands: an apply's key answers as it first did, before the revision is checked, and refuses
  * another payload. A preview
  * saves nothing, and an apply is refused when it would do anything else than its preview said (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
  * `idempotent` in `intake-server/src/db/authority.ts`).
@@ -110,7 +110,7 @@ function server(calls: readonly string[], discard: () => void) {
     send: (input: string, sent: Sent, key: string) =>
       answer((): OperatorOutcomeDto => {
         const request = canonicalRecord({ input, sent })
-        const known = replies.get(key)
+        const known = sent.preview ? undefined : replies.get(key)
         if (known) {
           if (known.request !== request) {
             throw new IntakeRequestError(409, 'payload_conflict')

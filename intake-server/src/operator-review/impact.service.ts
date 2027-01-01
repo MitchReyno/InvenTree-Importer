@@ -6,6 +6,7 @@ import type { BatchDependencies } from './review-state.service.ts'
 import { subjectReviewState } from './review-state.service.ts'
 
 /** The workspace lists at most this many unapproved preparations; impact uses the same window. */
+// TODO(#1820): an older preparation that the change makes stale isn't named.
 const MAX_LISTED_PREPARATIONS = 20
 
 export interface PendingPreparation {

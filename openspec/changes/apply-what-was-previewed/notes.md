@@ -27,6 +27,9 @@ None.
   - **Callers** of `lockCaptureForOperatorCommand` that make lots or Parts: these commands and Match's answers. Each commits a revision or rolls back, so an ID is never made twice.
   - **Simulated servers:** both now refuse a key sent again with another payload, and the page's refuses a review the server would.
 
+- **Task 1, review round 2, not taken as blocking:** a batch with more than 20 unapproved preparations can have one made stale that its preview doesn't name. The window predates this change and is the one Review lists, and approving that preparation is still refused. Measuring all of them needs a contract change of its own.
+
 ## Open items
 
-None.
+- Introduced: [#1821](https://github.com/MitchReyno/InvenTree-Importer/issues/1821) (Low). Agent settings saved while a change is measured can refuse it once. The next preview puts it right, and a lock there needs the lock order worked out first.
+- Pre-existing: [#1820](https://github.com/MitchReyno/InvenTree-Importer/issues/1820) (Low). A preview can miss a stale preparation when a batch has more than 20.

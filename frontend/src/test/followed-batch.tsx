@@ -329,7 +329,7 @@ export function mountFollowed(
     made: Partial<OperatorImpactDto> = {},
   ): Promise<OperatorOutcomeDto> {
     const request = canonicalRecord(input)
-    const known = outcomes.get(key)
+    const known = input.preview ? undefined : outcomes.get(key)
     if (known) {
       if (known.request !== request) {
         throw new IntakeRequestError(409, 'payload_conflict')
