@@ -59,7 +59,7 @@ The API role's limit of eight is fully allocated (`src/main.ts`). Raising it cha
 Each is compared on the same files, in alternating runs, on a server of its own. Keep it only if the median run is faster by more than the spread between runs.
 
 - **Clones.** `CREATE DATABASE … STRATEGY FILE_COPY` took 22 ms against 80 ms alone, but it forces a checkpoint, which can slow the files running beside it.
-- **Running beside PostgreSQL.** A container sharing the test server's network avoids Docker Desktop's port forwarding. It needs Linux builds of the native packages, and suits only integration files, which start no processes.
+- **Running beside PostgreSQL.** A container sharing the test server's network avoids Docker Desktop's port forwarding. It needs Linux builds of the native packages, and suits only integration files, which start no processes. Its databases carry a marker, because the tests' cleanup judges some databases by whether their process is alive, and neither side can see the other's.
 
 ## State, authority and failure behavior
 

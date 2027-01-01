@@ -137,7 +137,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## 5. Cheaper test database clones
 
-- PR delivery: PR-E.
+- PR delivery: a note in PR-F, since the gain was not there.
 
 - Outcome: clones use the faster strategy, if runs are shorter.
 
@@ -153,9 +153,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: forced checkpoints under load.
 
-- [ ] 5.1 Compare both strategies with files running side by side.
+- [x] 5.1 Compare both strategies with files running side by side.
 
-- [ ] 5.2 Adopt the faster one, or record the result.
+- [x] 5.2 Adopt the faster one, or record the result.
 
 ## 6. Run named files beside PostgreSQL
 
@@ -175,9 +175,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: pipelining may already have removed most of the gain.
 
-- [ ] 6.1 Time the same files from the Mac and beside the server.
+- [x] 6.1 Time the same files from the Mac and beside the server.
 
-- [ ] 6.2 Add the option, or record the result.
+- [x] 6.2 Add the option, or record the result.
 
 ## 7. Archive
 
