@@ -504,3 +504,8 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - After a lookup that misses, editing the text and sending it can still queue both. The page no longer says "never queued", only that the server has no record of it. The rest is open as #1799 (Medium, introduced here), with its TODO in `agent-requests.ts`.
 
   - Impact check before round 6: searched `useRetainedCommand(` for messages to agents and found none left; its other users are edits and commands. A request from before a restore or update can't be retried from any form, which the shared hook now checks.
+
+  - Round 6 (`02c0ccd4c`): one blocking and three minor, one PR-B4b's.
+    - A redo refused after its page had mounted again showed a fresh form in place of its words. The refused text now stays until it is dismissed or a new draft starts.
+    - The key a missed message keeps was worked out at each send, so another form's success could change it. `keyFor` now chooses it once, before the request is kept.
+    - The API message and the design said a missed message was never queued. Both now say only that there is no record of it.

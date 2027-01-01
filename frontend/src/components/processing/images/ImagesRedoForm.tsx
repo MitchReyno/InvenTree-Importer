@@ -26,8 +26,6 @@ type Props = {
   /** A request awaiting its outcome: the form is locked to it until the section's Retry or Discard. */
   pending: boolean
   busy: boolean
-  /** Why the last request wasn't sent, or empty. */
-  problem: string
   /** Why sending waits, quietly, such as a read still landing. */
   waitReason?: string
   /** Why sending is closed, such as an archived batch. */
@@ -48,7 +46,6 @@ export function ImagesRedoForm({
   onDraftChange,
   pending,
   busy,
-  problem,
   waitReason,
   closedReason,
   onSend,
@@ -103,7 +100,6 @@ export function ImagesRedoForm({
           onChange={(event) => onDraftChange({ ...draft, change: event.target.value })}
         />
       </Pair>
-      {problem && <Failure role="alert">{problem}</Failure>}
       <Actions>
         <Button
           type="submit"
@@ -152,9 +148,4 @@ const Actions = styled.div`
   flex-wrap: wrap;
   align-items: center;
   gap: ${space[4]};
-`
-
-const Failure = styled.p`
-  margin: 0;
-  color: ${color.bad};
 `

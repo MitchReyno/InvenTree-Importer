@@ -1,4 +1,4 @@
-import { attemptSend, type SendResult } from '#/processing/agent-requests'
+import { attemptSend, keyFor, type SendResult } from '#/processing/agent-requests'
 import { useState } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
@@ -215,7 +215,7 @@ export function SessionChatPanel({
     setRefused(null)
     void deliver(
       session,
-      { text, key: crypto.randomUUID(), jobId, after: newestInboxSeq },
+      { text, key: keyFor({ jobId, attemptId, text }), jobId, after: newestInboxSeq },
       (item) => send(item.text, item.key, item.jobId, false),
       refresh,
       { sentBefore: false, gate },

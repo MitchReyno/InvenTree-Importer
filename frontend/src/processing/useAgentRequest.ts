@@ -2,6 +2,7 @@ import { useWriteGate } from '#/context'
 import { isBoundaryBlock } from '#/lifecycle/write-gate'
 import {
   attemptSend,
+  keyFor,
   type AgentRecipient,
   type AgentRequest,
   type AskSource,
@@ -61,8 +62,8 @@ export function useAgentRequest(
       if (pendingMessage(storeKey).request) {
         return false
       }
-      const key = crypto.randomUUID()
-      return deliver({ ...recipient, text, key, ...(source ? { source } : {}) }, false, false)
+      const message = { ...recipient, text, ...(source ? { source } : {}) }
+      return deliver({ ...message, key: keyFor(message) }, false, false)
     },
 
     /** Repeats the unconfirmed request exactly; true once it is known to be queued. */

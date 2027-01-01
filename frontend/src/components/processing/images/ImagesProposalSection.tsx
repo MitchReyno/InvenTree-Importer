@@ -587,7 +587,7 @@ export function ImagesProposalSection({
           onDiscard={handleRedoDiscard}
         />
       )}
-      {!redo.held && redo.problem && !redoOpen && (
+      {!redo.held && redo.problem && (
         <RefusedRequest text={redoText} problem={redo.problem} onDismiss={redo.discard} />
       )}
       <Small role="status" aria-label="Redo request">
@@ -604,7 +604,6 @@ export function ImagesProposalSection({
           onDraftChange={handleRedoDraft}
           pending={redoPending}
           busy={redo.busy}
-          problem={redoPending ? '' : redo.problem}
           waitReason={chat.waitReason}
           closedReason={redoClosedReason(redoDraft.target)}
           onSend={() => void handleRedoSend(redoDraft)}

@@ -92,7 +92,7 @@ function processingRefusalMessage(code: string) {
     return UPDATE_REQUIRED_MESSAGE
   }
   if (code === 'message_not_committed') {
-    return 'This message was not queued.'
+    return 'The server has no record of this message.'
   }
   return 'Processing request could not be accepted.'
 }

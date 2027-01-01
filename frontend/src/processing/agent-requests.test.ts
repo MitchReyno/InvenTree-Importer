@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { HistoryChanged, WritesBlocked, type WriteGate } from '#/lifecycle/write-gate'
-import { attemptSend, recipientOf, sendRequest } from './agent-requests'
+import { attemptSend, keyFor, recipientOf, sendRequest } from './agent-requests'
 
 const request = { jobId: 'job', attemptId: 'attempt', text: 'Count them', key: 'key' }
 
@@ -42,13 +42,17 @@ describe('sendRequest', () => {
       .mockRejectedValueOnce(new IntakeRequestError(409, 'message_not_committed'))
       .mockResolvedValue({ item_id: 'item', seq: '1' })
 
-    const again = (key: string) => ({ ...request, text: 'Overtaken', key })
-
-    await expect(sendRequest(chat, 'batch', again('first'), true)).rejects.toThrow()
-    await sendRequest(chat, 'batch', { ...again('other'), attemptId: 'later' }, false)
-    await sendRequest(chat, 'batch', again('second'), false)
-    await sendRequest(chat, 'batch', again('third'), false)
-    expect(chat.mock.calls.map((call) => call[3])).toEqual(['first', 'other', 'first', 'third'])
+    const message = { jobId: 'job', attemptId: 'attempt', text: 'Overtaken' }
+    const first = { ...message, key: keyFor(message) }
+    await expect(sendRequest(chat, 'batch', first, true)).rejects.toThrow()
+    expect(keyFor({ ...message, attemptId: 'later' })).not.toBe(first.key)
+    const again = { ...message, key: keyFor(message) }
+    expect(again.key).toBe(first.key)
+    // Another form sends the same words first; this request still repeats its own key.
+    await sendRequest(chat, 'batch', again, false)
+    await sendRequest(chat, 'batch', again, false)
+    expect(new Set(chat.mock.calls.map((call) => call[3]))).toEqual(new Set([first.key]))
+    expect(keyFor(message)).not.toBe(first.key)
   })
 })
 

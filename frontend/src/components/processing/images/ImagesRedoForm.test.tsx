@@ -21,9 +21,7 @@ function show(props: Partial<Props> = {}) {
     onDiscardDraft: vi.fn(),
     onClose: vi.fn(),
   }
-  render(
-    <ImagesRedoForm draft={draft} pending={false} busy={false} problem="" {...calls} {...props} />,
-  )
+  render(<ImagesRedoForm draft={draft} pending={false} busy={false} {...calls} {...props} />)
 
   return calls
 }
@@ -96,11 +94,4 @@ test('a sent request locks the form until it is resolved', () => {
   expect(change()).toBeDisabled()
   expect(button('Send to Images')).toBeDisabled()
   expect(button('Discard draft')).toBeNull()
-})
-
-test('a refusal says why, and the draft can be sent again', async () => {
-  const { onSend } = show({ problem: 'It wasn’t sent: this batch is archived.' })
-  expect(screen.getByRole('alert')).toHaveTextContent('this batch is archived')
-  await userEvent.click(button('Send to Images')!)
-  expect(onSend).toHaveBeenCalledOnce()
 })

@@ -71,6 +71,14 @@ export function recipientOf(
  */
 const notFound = new Map<string, string>()
 
+const sameMessage = ({ jobId, attemptId, text, source }: Omit<AgentRequest, 'key'>) =>
+  JSON.stringify([jobId, attemptId, text, source])
+
+/** The key to keep a new message under, chosen once: its retries repeat it. */
+export function keyFor(message: Omit<AgentRequest, 'key'>) {
+  return notFound.get(sameMessage(message)) ?? crypto.randomUUID()
+}
+
 /**
  * Sends a request. `receiptOnly` asks only whether it arrived: the page can't say its session still
  * takes messages, so nothing may be queued by asking.
@@ -78,11 +86,10 @@ const notFound = new Map<string, string>()
 export async function sendRequest(
   chat: NonNullable<ProcessingClient['chat']>,
   batchId: string,
-  { jobId, attemptId, text, key: ownKey, source }: AgentRequest,
+  { jobId, attemptId, text, key, source }: AgentRequest,
   receiptOnly: boolean,
 ) {
-  const message = JSON.stringify([jobId, attemptId, text, source])
-  const key = notFound.get(message) ?? ownKey
+  const message = sameMessage({ jobId, attemptId, text, source })
   const input = { idempotency_key: key, text, attempt_id: attemptId }
   try {
     const receipt = await chat(batchId, jobId, input, key, {

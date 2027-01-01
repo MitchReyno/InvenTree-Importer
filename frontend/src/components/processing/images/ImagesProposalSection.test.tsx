@@ -492,7 +492,7 @@ test('a redo request that fails says so and keeps what was written', async () =>
   await vi.waitFor(() => expect(send).not.toHaveAttribute('aria-disabled', 'true'))
   await user.click(send)
 
-  expect(await within(form).findByRole('alert')).toHaveTextContent('did not accept')
+  expect(await screen.findByRole('alert')).toHaveTextContent('did not accept')
   expect(text).toHaveValue('less glare')
 })
 
@@ -713,6 +713,24 @@ test('an unresolved redo survives the page mounting again, and so does its answe
   )
 })
 
+test('a redo refused while the page mounted again keeps its words beside a fresh form', async () => {
+  const user = userEvent.setup()
+  const reply = deferred<never>()
+  const chat: ChatMock = vi.fn(() => reply.promise)
+  mountReview(proposalReview(), { chat })
+  await user.click(await screen.findByRole('button', { name: 'Ask Images to redo one' }))
+  await user.type(screen.getByRole('textbox', { name: 'What to change (optional)' }), 'less glare')
+  const send = screen.getByRole('button', { name: 'Send to Images' })
+  await vi.waitFor(() => expect(send).not.toHaveAttribute('aria-disabled', 'true'))
+  await user.click(send)
+  cleanup()
+  await act(async () => reply.reject(new IntakeRequestError(409, 'session_not_reading')))
+  mountReview(proposalReview(), { chat })
+  await user.click(await screen.findByRole('button', { name: 'Ask Images to redo one' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('less glare')
+  expect(screen.getByRole('alert')).toHaveTextContent('It wasn’t sent')
+})
+
 test('a redo waits for the session that made the crop, and one already sent asks only for its receipt', async () => {
   const user = userEvent.setup()
   const chat: ChatMock = vi.fn()
@@ -733,7 +751,7 @@ test('a redo waits for the session that made the crop, and one already sent asks
   await reread(proposalReview())
   chat.mockRejectedValueOnce(new IntakeRequestError(409, 'message_not_committed'))
   await user.click(screen.getByRole('button', { name: 'Retry this message' }))
-  expect(await within(form).findByText(/The server has no record of it/)).toBeVisible()
+  expect(await screen.findByText(/The server has no record of it/)).toBeVisible()
   const [first, second] = chat.mock.calls
   expect(second).toEqual([...first.slice(0, 4), { receipt_only: 'true' }])
 
