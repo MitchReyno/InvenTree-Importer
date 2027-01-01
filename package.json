@@ -17,6 +17,7 @@
     "demo": "uv run --project backend invimport demo",
     "dev": "node tooling/dev.cjs",
     "dev:clean": "node tooling/dev/clean.cjs",
+    "dev:connect": "node tooling/dev/connect.cjs",
     "dev:credentials": "node tooling/inventree-dev/cli.cjs credentials",
     "dev:designate": "node tooling/dev.cjs --designate",
     "dev:intake": "pnpm --filter @invimport/intake-server dev",

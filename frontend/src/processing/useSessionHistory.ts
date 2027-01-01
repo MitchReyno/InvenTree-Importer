@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { freshReads } from '#/queries/fresh-reads'
+import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/context'
 import { appendOlderPage, mergeNewestPage, type HeldHistory } from './session-history'
@@ -54,10 +56,16 @@ export function useNewestHistory(
 ) {
   const scope = useServerScope()
   const pollInterval = useRetainedPollInterval()
+  const queryClient = useQueryClient()
+  const queryKey = newestHistoryKey(scope, batchId, jobId, attemptId)
+  const refetchInterval = useRecoveryInterval(queryKey, true, pollInterval)
   const query = useQuery({
-    queryKey: newestHistoryKey(scope, batchId, jobId, attemptId),
-    queryFn: () => readNewestHistory(read, batchId, jobId, attemptId),
-    refetchInterval: pollInterval,
+    queryKey,
+    queryFn: freshReads(queryClient).track(queryKey, () =>
+      readNewestHistory(read, batchId, jobId, attemptId),
+    ),
+    // Reconciliation leaves a failed read to this owner, so it retries while failed.
+    refetchInterval,
   })
   useReportRefreshing(query.data !== undefined && query.isFetching)
   return query
@@ -86,17 +94,22 @@ export function useSessionPageHistory(
     attemptId ?? 'all',
   )
   const [older, setOlder] = useState<'idle' | 'loading' | 'failed'>('idle')
+  const registry = freshReads(queryClient)
+  const refetchInterval = useRecoveryInterval(queryKey, true, pollInterval)
   const query = useQuery({
     queryKey,
-    queryFn: async () => {
+    queryFn: freshReads(queryClient).track(queryKey, async () => {
       const page = await readNewestHistory(read, batchId, jobId, attemptId)
       // Merged with what is held when the page lands, so an older page loaded meanwhile stays.
       const merged = mergeNewestPage(queryClient.getQueryData<HeldHistory>(queryKey), page)
       return { ...merged, readOrder: page.readOrder }
-    },
-    refetchInterval: pollInterval,
+    }),
+    // Reconciliation leaves a failed read to this owner, so it retries while failed.
+    refetchInterval,
   })
   useReportRefreshing(query.data !== undefined && query.isFetching)
+  // Load older writes the cache, which clears the query's error; the registry keeps the failure.
+  const unavailable = registry.unavailableSinceRead(queryKey)
 
   async function loadOlder() {
     const cursor = queryClient.getQueryData<HeldHistory>(queryKey)?.before
@@ -108,7 +121,8 @@ export function useSessionPageHistory(
       const page = await (attemptId
         ? read(batchId, jobId, cursor, attemptId)
         : read(batchId, jobId, cursor))
-      queryClient.setQueryData<HeldHistory>(queryKey, (held) =>
+      // An older page only extends the newest read, so its freshness stays.
+      freshReads(queryClient).merge<HeldHistory>(queryKey, (held) =>
         held ? appendOlderPage(held, page, cursor) : held,
       )
       setOlder('idle')
@@ -117,5 +131,11 @@ export function useSessionPageHistory(
     }
   }
 
-  return { query, loadOlder, older }
+  return {
+    query,
+    loadOlder,
+    older,
+    /** The newest page's last re-read failed or paused; what is shown is the last copy. */
+    refreshFailed: query.isRefetchError || query.fetchStatus === 'paused' || unavailable,
+  }
 }

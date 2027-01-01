@@ -75,6 +75,8 @@ A missing default `.env` is fine; an explicitly selected missing, symlinked, ove
 Inside the checkout, selected files must be root-level `.env` or `.env.*` names, which Vite already denies. Other filenames belong outside the checkout so source/static serving cannot expose their contents.
 No other checkout’s environment file is discovered.
 
+A server saved with [`pnpm dev:connect`](sign-in.md#set-up-bench-intake) supplies the inventory and access settings instead. `pnpm dev`, `dev:wipe-batches`, `dev:clean` and `codex:login` use it, and say so.
+
 Start by copying `.env.example` to `.env`. It sets nothing: every behavioural setting is commented out with its default, and only credentials are left to fill in, so an existing `.env` needs no merge.
 It keeps working unless it sets a [retired name](#choosing-what-the-app-runs), which stops the launcher until the line is removed.
 An empty value counts as unset. `.env` and `.env.*` variants are gitignored; only `.env.example` is excepted. Values are parsed as dotenv data using Node24's built-in parser, never sourced as shell code.

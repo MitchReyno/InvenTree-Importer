@@ -247,7 +247,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   await events.answer()
   await events.discard()
-  for (const read of ['capture', 'operator-review', 'processing']) {
+  for (const read of ['capture', 'operator-review', 'processing'] as const) {
     await page.readAgain(read)
   }
   await settle()

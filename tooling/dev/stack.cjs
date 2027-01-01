@@ -1,4 +1,4 @@
-const { join } = require('node:path')
+const { join, resolve } = require('node:path')
 const { agentWorkerSettings } = require('./settings.cjs')
 
 /**
@@ -162,6 +162,17 @@ function applyRunnerConfigPath(state) {
   return state.version === 1 ? state.runnerConfigPath : state.writer.runnerConfigPath
 }
 
+/** What every child gets of the operator's shell. */
+function hostEnvironment(env) {
+  const names = ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG']
+  const host = Object.fromEntries(
+    names.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]),
+  )
+  // Lets Node trust a private certificate authority. In full, since children run in other folders.
+  const authority = env.NODE_EXTRA_CA_CERTS
+  return authority ? { ...host, NODE_EXTRA_CA_CERTS: resolve(authority) } : host
+}
+
 /** Children share the supervisor's resolved state directory and never re-read an env file. */
 function serviceEnvironment(baseEnv, settings, stateDirectory) {
   return {
@@ -224,6 +235,7 @@ module.exports = {
   setupWriterEnvironment,
   startsApplyRunner,
   applyRunnerConfigPath,
+  hostEnvironment,
   serviceEnvironment,
   confirmLocalInventree,
   startSupervision,
