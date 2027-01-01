@@ -5,14 +5,18 @@ import { confirmationTimes, latestFillConfirmations, lotParts } from '#/capture/
 import { allAnswered } from '#/db/database.ts'
 import { isBatchSupplier, linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { everyStep } from '#/execution/effects/state-rules.ts'
-import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
-import { chosenFiles } from '#/media/reads.service.ts'
+import {
+  chosenImages,
+  type ChosenImages,
+} from '#/media/image-selections/image-selections.service.ts'
+import { chosenFiles, type ChosenFile } from '#/media/reads.service.ts'
 import {
   plannedWrite,
   sameRecord,
   type MadeDrafts,
   type Planned,
   type RecordRef,
+  type OneWant,
   type Want,
 } from './same-change.ts'
 
@@ -32,14 +36,12 @@ export interface Choices {
   values: ReadonlyMap<string, string | null>
   /** By `lot:part:role`; null once cleared. */
   companies: ReadonlyMap<string, CompanyPartChoiceDto | null>
-  /** The Part image each lot chose, null for none. A lot that chose no images isn't there. */
-  images: ReadonlyMap<string, string | null>
-  /** The stock images each lot chose. A lot that chose no images isn't there. */
-  stockImages: ReadonlyMap<string, readonly string[]>
+  /** The images each lot chose. A lot that never chose any isn't there. */
+  images: ReadonlyMap<string, ChosenImages>
   /** The batch's Part each lot is of. Several can be of one Part in InvenTree. */
   subjects: ReadonlyMap<string, string | null>
-  /** The digest of the file each of those and each lot has, null for none. One never asked isn't there. */
-  files: ReadonlyMap<string, string | null>
+  /** The file each of those and each lot has, null for none. One never asked isn't there. */
+  files: ReadonlyMap<string, ChosenFile | null>
 }
 
 export async function readChoices(
@@ -52,7 +54,7 @@ export async function readChoices(
     confirmationTimes(client, batchId, lotIds),
     latestFillConfirmations(client, batchId, lotIds),
     lastCompanyPartChoices(client, batchId, lotIds),
-    currentImageSelections(client, batchId),
+    chosenImages(client, batchId),
     lotParts(client, batchId, lotIds),
     chosenFiles(client, batchId),
   ])
@@ -60,10 +62,6 @@ export async function readChoices(
   const values = new Map(
     latest.rows.map((row) => [`${row.lot_id}:${row.part_pk}:${row.template_pk}`, row.value]),
   )
-  const chosen = images.map(({ lotId, images: all }) => {
-    const image = all.find(({ role }) => role === 'part_image')
-    return [lotId, image?.derivationId ?? null] as const
-  })
   return {
     parts,
     times,
@@ -71,20 +69,14 @@ export async function readChoices(
     companies: new Map(
       companies.map((item) => [`${item.lotId}:${item.partPk}:${item.role}`, item.choice]),
     ),
-    images: new Map(chosen),
-    stockImages: new Map(
-      images.map(({ lotId, images: all }) => [
-        lotId,
-        all.filter(({ role }) => role === 'stock_image').map(({ derivationId }) => derivationId),
-      ]),
-    ),
+    images,
     subjects: new Map(subjects.rows.map((row) => [row.id, row.part_subject_id])),
     files,
   }
 }
 
 /** What a lot says of the value, company part or file a step was for. */
-function standingOf(want: Want, lotId: string, choices: Choices, made: MadeDrafts): Standing {
+function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDrafts): Standing {
   switch (want.by) {
     case 'lots':
       return 'wants'
@@ -103,24 +95,42 @@ function standingOf(want: Want, lotId: string, choices: Choices, made: MadeDraft
           number === want.number && sameRecord(want.company, chosenCompany(company, made)),
       )
     }
-    case 'image':
-      return fileStanding(choices.images.get(lotId), want.versionId)
-    case 'stock_image': {
-      const chosen = choices.stockImages.get(lotId)
-      return chosen
-        ? fileStanding(chosen.find((id) => id === want.versionId) ?? null, want.versionId)
-        : 'unsaid'
+    case 'image': {
+      const chosen = choices.images.get(lotId)
+      return chosenStanding(chosen && chosen.part === want.versionId)
     }
-    case 'file':
-      return fileStanding(chosenFile(want.partSubjectId, lotId, choices), want.digest)
-    case 'all': {
-      const all = want.wants.map((one) => standingOf(one, lotId, choices, made))
-      if (all.includes('declines')) {
-        return 'declines'
-      }
-      return all.includes('wants') ? 'wants' : 'unsaid'
+    case 'photo': {
+      const chosen = choices.images.get(lotId)
+      // A crop that isn't made yet may be this one.
+      return chosenStanding(
+        chosen?.stock.some((digest) => digest === null || digest === want.digest),
+      )
+    }
+    case 'file': {
+      const chosen = chosenFile(want.partSubjectId, lotId, choices)
+      const isSource = want.withSource && chosen?.source === want.digest
+      return chosenStanding(
+        chosen === undefined ? chosen : chosen?.digest === want.digest || isSource,
+      )
     }
   }
+}
+
+// TODO(#1842): a file chosen once its lot is added is never sent, and nothing asks for it.
+function chosenStanding(isChosen: boolean | undefined): Standing {
+  if (isChosen === undefined) {
+    return 'unsaid'
+  }
+  return isChosen ? 'wants' : 'declines'
+}
+
+const eachOf = (want: Want): OneWant[] => ('wants' in want ? want.wants : [want])
+
+/** What a lot says of a step, from what it says of each thing the step was for. */
+function together(want: Want, standings: readonly Standing[]): Standing {
+  const [decides, otherwise]: Standing[] =
+    want.by === 'any' ? ['wants', 'declines'] : ['declines', 'unsaid']
+  return [decides!, otherwise!].find((standing) => standings.includes(standing)) ?? standings[0]!
 }
 
 /**
@@ -155,14 +165,6 @@ function chosenFile(partSubjectId: string | null, lotId: string, { files, subjec
   }
   const own = files.get(subjects.get(lotId) ?? partSubjectId)
   return own === undefined ? files.get(partSubjectId) : own
-}
-
-// TODO(#1842): a file chosen once its lot is added is never sent, and nothing asks for it.
-function fileStanding(chosen: string | null | undefined, file: string): Standing {
-  if (chosen === undefined) {
-    return 'unsaid'
-  }
-  return chosen === file ? 'wants' : 'declines'
 }
 
 /** Steps that only make a record others need, so a lot wants one for what it is needed by. */
@@ -211,34 +213,39 @@ type Successors = ReadonlyMap<string, readonly string[]>
 
 /**
  * The lots that a lot is now, itself or the last ones it was split or merged into, which want this.
- * Each takes what the lot it came from wanted, unless it chose for itself before or since.
+ * Each takes what the lot it came from said of each thing, unless it chose for itself before or since.
  */
 function wantingNow(
   lotId: string,
   want: Want,
-  standingFor: (lotId: string) => Standing,
+  standingsFor: (lotId: string) => Standing[],
   successors: Successors,
 ): Wanting[] {
   const found: Wanting[] = []
   // Lots split and merged again meet on many paths, so each is followed once for what it inherits.
   const seen = new Set<string>()
 
-  const follow = (id: string, inherited: Standing) => {
-    if (seen.has(`${id}:${inherited}`)) {
+  const follow = (id: string, inherited: Standing[]) => {
+    const path = `${id}:${inherited.join()}`
+    if (seen.has(path)) {
       return
     }
-    seen.add(`${id}:${inherited}`)
-    const own = standingFor(id)
-    const standing = own === 'unsaid' ? inherited : own
+    seen.add(path)
+    const own = standingsFor(id)
+    const standings = own.map((said, index) => (said === 'unsaid' ? inherited[index]! : said))
     const next = successors.get(id)
     if (next) {
-      next.forEach((lot) => follow(lot, standing))
-    } else if (standing === 'wants') {
-      found.push({ lotId: id, want, standing: own === 'wants' ? own : 'unsaid' })
+      next.forEach((lot) => follow(lot, standings))
+    } else if (together(want, standings) === 'wants') {
+      const standing = together(want, own) === 'wants' ? 'wants' : 'unsaid'
+      found.push({ lotId: id, want, standing })
     }
   }
 
-  follow(lotId, 'unsaid')
+  follow(
+    lotId,
+    eachOf(want).map(() => 'unsaid'),
+  )
   return found
 }
 
@@ -253,11 +260,12 @@ export function wantedBy(
   successors: Successors,
 ): Wanting[] | null {
   const asked = plannedFor(planned, operationKey).map(({ lotId, want }) => {
-    const standingFor = (lot: string) => standingOf(want, lot, choices, planned.made)
+    const standingsFor = (lot: string) =>
+      eachOf(want).map((one) => standingOf(one, lot, choices, planned.made))
 
     return {
-      isKnown: standingFor(lotId) !== 'unsaid',
-      wanting: wantingNow(lotId, want, standingFor, successors),
+      isKnown: together(want, standingsFor(lotId)) !== 'unsaid',
+      wanting: wantingNow(lotId, want, standingsFor, successors),
     }
   })
   const wanting = asked.flatMap((item) => item.wanting)
@@ -284,7 +292,7 @@ export function saidSince(
   choices: Choices,
   approvedAt: Date,
 ): boolean {
-  if (want.by === 'all') {
+  if ('wants' in want) {
     return want.wants.some((one) => saidSince({ lotId, want: one }, choices, approvedAt))
   }
   if (want.by !== 'value' && want.by !== 'company') {

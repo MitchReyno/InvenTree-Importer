@@ -1,10 +1,5 @@
 import { canonical } from '@invimport/contracts/json'
-import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
-import {
-  fullDocumentArtifactKey,
-  partTransferKey,
-  type PartTransfer,
-} from '#/execution/attachments/part-attachment-plan.ts'
+import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import {
   draftCreateKey,
   type CatalogueRef,
@@ -24,8 +19,6 @@ import {
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import { datasheetStep } from '#/execution/effects/state-rules.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
-import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { stockImageKey } from './stage-plan.service.ts'
 
 /** A record by its InvenTree number, once it has one, and by the draft or step that makes it. */
 export interface RecordRef {
@@ -34,7 +27,7 @@ export interface RecordRef {
 }
 
 /** Which lots asked for a step: every one it was planned for, or only those that chose this. */
-export type Want =
+export type OneWant =
   | { by: 'lots' }
   | { by: 'value'; part: string; template: string; value: string }
   | {
@@ -44,12 +37,18 @@ export type Want =
       company: RecordRef
       number: string
     }
-  /** An image each lot chooses, for its Part or for its stock. */
-  | { by: 'image' | 'stock_image'; versionId: string }
-  /** The one file chosen for a Part of the batch, or for the lot itself when that is null. */
-  | { by: 'file'; partSubjectId: string | null; digest: string }
-  /** A file for a manufacturer part the round adds: it takes both. */
-  | { by: 'all'; wants: Want[] }
+  /** The image each lot chooses for its Part. */
+  | { by: 'image'; versionId: string }
+  /** A photo among those the lot chose for its stock. */
+  | { by: 'photo'; digest: string }
+  /**
+   * The one file chosen for a Part of the batch, or for the lot itself when that is null.
+   * `withSource` when the document it was cut from is sent beside it.
+   */
+  | { by: 'file'; partSubjectId: string | null; digest: string; withSource: boolean }
+
+/** What a lot has to have chosen to want a step: one thing, every one of some, or any of them. */
+export type Want = OneWant | { by: 'all' | 'any'; wants: OneWant[] }
 
 /** What a step writes, the records it writes it on or names, and which lots want it. */
 export interface PlannedWrite {
@@ -151,7 +150,7 @@ function makerRef(planned: Planned, target: CatalogueTarget): RecordRef {
 }
 
 /** The lots that chose a company part: its role, company and number. */
-function companyWant(planned: Planned, change: CompanyPartAddition): Want {
+function companyWant(planned: Planned, change: CompanyPartAddition): OneWant {
   const isMaker = change.kind === 'add_manufacturer_part'
   return {
     by: 'company',
@@ -163,23 +162,6 @@ function companyWant(planned: Planned, change: CompanyPartAddition): Want {
 }
 
 const LOTS: Want = { by: 'lots' }
-
-const fileWant = (
-  partSubjectId: string | null,
-  { blobDigest: digest }: Pick<MediaPlanEvidence, 'blobDigest'>,
-): Want => ({ by: 'file', partSubjectId, digest })
-
-/** A Part's file, or the whole document sent beside the pages chosen from it. */
-function attachmentWant(plan: EffectsPlan, file: PartTransfer): Want {
-  if (file.comment !== FULL_DATASHEET_COMMENT) {
-    return fileWant(file.partSubjectId, file.version)
-  }
-  const pages = plan.partAttachments.find(
-    ({ artifactKey }) => fullDocumentArtifactKey(artifactKey) === file.artifactKey,
-  )
-  // Pages that another Part's file already has aren't planned twice, so nothing names them.
-  return pages ? fileWant(file.partSubjectId, pages.version) : LOTS
-}
 
 /** Steps whose key names all they write: a draft's record, a new Part's field or a lot's own. */
 const byKey = (operationKey: string): PlannedWrite => ({
@@ -256,7 +238,8 @@ export function plannedWrite(
       }
       const part = partRef(planned, fill.part, fill.partSubjectId)
       const { blobDigest: digest } = fill.version
-      const want = { by: 'file' as const, partSubjectId: fill.partSubjectId, digest }
+      const { partSubjectId } = fill
+      const want = { by: 'file' as const, partSubjectId, digest, withSource: false }
       return { place: 'datasheet', on: [part], value: digest, want }
     }
     case 'part_image': {
@@ -275,8 +258,12 @@ export function plannedWrite(
       }
       const part = partRef(planned, file.part, file.partSubjectId)
       // A Part holds any number of files, so each is a place of its own.
-      const place = `attachment:${file.version.blobDigest}`
-      return { place, on: [part], value: '', want: attachmentWant(plan, file) }
+      const { blobDigest: digest } = file.version
+      const { partSubjectId } = file
+      // Only a new Part's PDF has a comment, and only that one takes its whole document along.
+      const withSource = Boolean(file.comment)
+      const want = { by: 'file' as const, partSubjectId, digest, withSource }
+      return { place: `attachment:${digest}`, on: [part], value: '', want }
     }
     case 'manufacturer_datasheet': {
       const sheet = datasheetStep(plan, { kind, operationKey })
@@ -293,10 +280,10 @@ export function plannedWrite(
           'operationKey' in sheet.manufacturerPart &&
           existingPartChangeKey(item) === sheet.manufacturerPart.operationKey,
       )
-      // The whole document comes straight after the pages that were chosen from it.
-      const sheets = plan.manufacturerDatasheets!
-      const chosen = sheet.document === 'datasheet' ? sheet : sheets[sheets.indexOf(sheet) - 1]!
-      const file = fileWant(sheet.partSubjectId, chosen.version)
+      const { blobDigest: digest } = sheet.version
+      const { partSubjectId } = sheet
+      const withSource = sheet.document === 'full_document'
+      const file = { by: 'file' as const, partSubjectId, digest, withSource }
       const want: Want = maker
         ? { by: 'all', wants: [companyWant(planned, maker as CompanyPartAddition), file] }
         : file
@@ -309,12 +296,13 @@ export function plannedWrite(
       if (!file) {
         return null
       }
-      const { stockOperationKey: lotId, versionId } = file
-      const isImage = file.artifactKey === stockImageKey(lotId, versionId)
-      return {
-        ...byKey(canonical(['stock', lotId, file.blobDigest])),
-        want: isImage ? { by: 'stock_image', versionId } : fileWant(null, file),
-      }
+      const { stockOperationKey: lotId, blobDigest: digest } = file
+      // A file chosen both ways is attached once, so either keeps it wanted.
+      const wants: OneWant[] = [
+        { by: 'file', partSubjectId: null, digest, withSource: false },
+        { by: 'photo', digest },
+      ]
+      return { ...byKey(canonical(['stock', lotId, digest])), want: { by: 'any', wants } }
     }
     case 'create_order_line':
       // Its key names only the lot, which another order can have a line for.

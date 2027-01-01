@@ -15,8 +15,8 @@ A later round SHALL take a step up only when it was approved to write the same t
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
 - a parameter's value, or a manufacturer or supplier part, on a Part InvenTree has, only while it is the last the lot confirmed there, and the lot doesn't use another Part, a new one included. A lot with no Part for now still wants it;
-- a file, only while it is chosen: a Part's image by the lot, its datasheet or other file for the Part as the batch has it, and a lot's own file or photo by that lot. A whole document sent beside its pages is wanted while the pages are chosen. Two of the batch's Parts that are one in InvenTree each choose;
-- a datasheet for a manufacturer part this round was to add, only while it also wants that part;
+- a file, only while it is chosen: a Part's image by the lot, its datasheet or other file for the Part as the batch has it, and a lot's own file or photo by that lot. A lot's file that is also one of its photos is wanted while either is chosen, and a photo that isn't ready yet counts as chosen. A whole document sent beside its pages is wanted while it or any pages of it are chosen. Two of the batch's Parts that are one in InvenTree each choose;
+- a datasheet for a manufacturer part this round was to add, only while the lot has chosen that part too;
 - any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
 - anything else, always: a lot's stock and what goes with it, a new Part and its fields for each lot of the Part, and an order for each lot on it.
 
@@ -57,6 +57,18 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **GIVEN** a round that added neither a lot nor its photo, and a later round that added the lot with another photo
 - **WHEN** the operator chooses the first photo for the lot again
 - **THEN** the first round asks for it again.
+
+#### Scenario: One file chosen twice for a lot
+
+- **GIVEN** a round that added neither a lot nor the photo chosen both as its file and for its stock
+- **WHEN** the operator clears only the file
+- **THEN** the round still asks for the photo.
+
+#### Scenario: Datasheet for another lot's manufacturer part
+
+- **GIVEN** two lots of one Part with a datasheet, of which only one chose a manufacturer part, and a round that added neither that part nor its datasheet
+- **WHEN** the operator clears that lot's manufacturer part
+- **THEN** the round asks for neither, whatever the other lot has.
 
 #### Scenario: Order left as it was
 

@@ -11,11 +11,11 @@ describe('reads.service', () => {
     const { pool } = fakePool([
       {
         match: /from "media_attachment_selection"/,
-        // As the driver gives Drizzle its rows: subject, mode, destination, digest.
+        // As the driver gives Drizzle its rows: subject, mode, destination, digest, source digest.
         reply: () => [
-          [chosen, 'selected', 'part_attachment', digest],
-          [cleared, 'declined', 'part_attachment', null],
-          [lot, 'selected', 'lot_attachment', digest],
+          [chosen, 'selected', 'part_attachment', digest, Buffer.alloc(32, 8)],
+          [cleared, 'declined', 'part_attachment', null, null],
+          [lot, 'selected', 'lot_attachment', digest, null],
         ],
       },
     ])
@@ -25,9 +25,9 @@ describe('reads.service', () => {
     assert.deepEqual(
       [...files],
       [
-        [chosen, '07'.repeat(32)],
+        [chosen, { digest: '07'.repeat(32), source: '08'.repeat(32) }],
         [cleared, null],
-        [lot, '07'.repeat(32)],
+        [lot, { digest: '07'.repeat(32), source: null }],
       ],
     )
   })

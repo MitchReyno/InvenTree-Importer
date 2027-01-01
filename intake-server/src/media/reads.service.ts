@@ -55,13 +55,21 @@ export function mediaBatch(client: PoolClient, batchId: string) {
   return selectMediaBatch(client, batchId)
 }
 
-/** The digest of the file each Part and lot has as its attachment, by its ID; null for none. */
+export interface ChosenFile {
+  digest: string
+  /** The digest of the document it was cut from, null for a file that wasn't. */
+  source: string | null
+}
+
+/** The file each Part and lot has as its attachment, by its ID; null for none. */
 export async function chosenFiles(client: PoolClient, batchId: string) {
   const latest = await selectChosenFileDigests(client, batchId)
-  return new Map(
-    latest.map(({ mode, subjectId, digest }) => [
+  return new Map<string, ChosenFile | null>(
+    latest.map(({ mode, subjectId, digest, sourceDigest }) => [
       subjectId,
-      mode === 'selected' && digest ? digest.toString('hex') : null,
+      mode === 'selected' && digest
+        ? { digest: digest.toString('hex'), source: sourceDigest?.toString('hex') ?? null }
+        : null,
     ]),
   )
 }

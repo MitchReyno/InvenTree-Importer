@@ -6,7 +6,11 @@ import { sha256 } from '#/digest.ts'
 import { canonicalMedia } from '#/media/canonical.ts'
 import { croppedFrom, MEDIA_BATCH, originalVersion } from '#test/support/media-inputs.ts'
 import type { CurrentImageRow } from './image-selections.repository.ts'
-import { currentImageSelections, imageSelections } from './image-selections.service.ts'
+import {
+  chosenImages,
+  currentImageSelections,
+  imageSelections,
+} from './image-selections.service.ts'
 
 const [LOT, CLEARED] = [testId('a', 1), testId('a', 2)]
 const crop = croppedFrom(originalVersion(1), 2)
@@ -42,6 +46,37 @@ const database = (...rows: CurrentImageRow[]) =>
   fakePool([{ match: 'media_image_selection', reply: () => rows }]).pool as unknown as PoolClient
 
 describe('image-selections.service', () => {
+  test('each lot’s chosen images are found, with a photo’s bytes once its crop is made', async () => {
+    const image = (role: string, version_id: string, digest: Buffer | null) => ({
+      lot_id: LOT,
+      role,
+      version_id,
+      digest,
+    })
+    const [part, photo, waiting] = [testId('c', 2), testId('c', 3), testId('c', 4)]
+    const { pool } = fakePool([
+      {
+        match: /FROM public.media_image_selection s/,
+        reply: () => [
+          image('part_image', part, Buffer.alloc(32, 1)),
+          image('stock_image', photo, Buffer.alloc(32, 2)),
+          image('stock_image', waiting, null),
+          { lot_id: CLEARED, role: null, version_id: null, digest: null },
+        ],
+      },
+    ])
+
+    const chosen = await chosenImages((await pool.connect()) as PoolClient, MEDIA_BATCH)
+
+    assert.deepEqual(
+      [...chosen],
+      [
+        [LOT, { part, stock: ['02'.repeat(32), null] }],
+        [CLEARED, { part: null, stock: [] }],
+      ],
+    )
+  })
+
   test("a lot's images are grouped in order, and a cleared lot has none", async () => {
     const [first, second] = await currentImageSelections(
       database(row(0), row(1), cleared),

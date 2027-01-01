@@ -36,7 +36,13 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 - **A file is its bytes**, as preparation has it, so another upload of the same one is the same file. Only a Part's image is compared by version, because preparation takes two crops for two images.
 - **Two of the batch's Parts can be one Part in InvenTree.** A round sends their datasheet once when they chose the same bytes. Each lot is then asked by the Part it is of in the batch, and by the one the step was planned from while its own never chose a file.
 - **A Part has one image and one datasheet.** Choosing another picture replaces the first, as another value does. Attachments aren't slots in InvenTree, so each file is a change of its own there. The app still keeps one chosen file for a Part and one for a lot, beside the lot's photos.
-- **Every file is wanted only while it is chosen**, and asks while the choice can't be read. This replaces the first agreed row, where a Part's or lot's file was always wanted. That gave it no way to end, which is #1505 again. A whole document sent beside its pages follows the pages, because those are what was chosen.
+- **Every file is wanted only while it is chosen**, and asks while the choice can't be read. This replaces the first agreed row, where a Part's or lot's file was always wanted. That gave it no way to end, which is #1505 again.
+- **What a choice asks for is what preparation would send for it.** That is the one rule for files:
+
+  - A lot's file and its photos are attached once when they are the same bytes, so either one keeps it wanted. A photo whose crop isn't made yet may be that file, so it counts as wanted.
+  - Pages bring the whole document they were cut from to a new Part, or beside a manufacturer part's datasheet. So that document is wanted while it, or any pages of it, are chosen.
+  - A manufacturer part's datasheet needs two choices, the file and, if the round adds it, the part. A lot of the round that never chose the part didn't ask for its datasheet.
+  - A lot made by a split or merge takes over each of these choices by itself.
 - **A new Part's field leaves its value out**, because a draft has one value at a time and the field goes again only with its Part.
 
 Rejected: matching by operation key, which is #1717. Also rejected: matching by key and then comparing approved bytes, which would call a fill and a change of one value different.
@@ -99,7 +105,6 @@ All but the last two ask for longer than they must:
 - The batch's own supplier can't be cleared from one round, so a round that added its lots without it asks even after another supplier is chosen. It did before this change too.
 - A lot outside the round that makes the same change in its own round isn't noticed.
 - A lot moved to another Part, existing or new, still wants the files it was to send to this one. The file can be cleared.
-- A whole document whose pages another Part's file already put there is always wanted, because the plan doesn't name the pages.
 - A company the operator retired can't be compared, so a part chosen for it counts as no longer chosen. This ends the step, since no round can add a part for a retired company.
 - A file chosen after its lot was added is never sent, and the round stops asking for the first one ([#1842](https://github.com/MitchReyno/InvenTree-Importer/issues/1842)). No round could send it before this change either. Going on asking would have no end until a step can be said to be done by hand (#1702).
 
@@ -108,7 +113,7 @@ All but the last two ask for longer than they must:
 Core flows: None. Only what a page reads of a finished round changes.
 
 - `same-change.test.ts` compares each kind with steps that write something else or somewhere else.
-- `wanted-by.service.test.ts` has a row for every kind, in which another lot chose something different, and covers every cell of DR-2's table, for a lot of the round and for one split from it. A second table has every kind of file against chosen, cleared, replaced and unread.
+- `wanted-by.service.test.ts` has a row for every kind, in which another lot chose something different, and covers every cell of DR-2's table, for a lot of the round and for one split from it. A second table has every kind of file against chosen, cleared, replaced and unread. Each of the combinations in DR-1 has its own test.
 - `nothing-left.service.test.ts` covers the order in DR-3.
 - `prepare-selection.service.released-kinds.integration.test.ts` checks against real batches that every kind a round can lose is wanted and taken up again.
 - `round-outcomes.service.integration.test.ts` checks #1717, and a cleared, replaced, excluded and split choice, files included, in attention, the header and the run.

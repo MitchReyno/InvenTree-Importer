@@ -60,6 +60,12 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Found, Introduced in part:** in that last case no round can send the new file, as before, but now nothing asks either. Filed as #1842.
   - The guidelines were once more read after the first of these edits, then the edits checked against them.
 
+- **2027-01-02T02:25+11:00, round 6 (`0d8470e09`, same reviewer), two blocking, both Introduced and fixed:**
+  - A photo chosen both as a lot's file and for its stock is one attachment, and clearing one choice ended the step while the other stood. Photos were also compared by version.
+  - A datasheet for an added manufacturer part named a lot that had only the file and never chose the part.
+  - **Shared rule:** like rounds 3 to 5, this is a file's choice read otherwise than preparation reads it. Checking one case at a time didn't converge, so DR-1 now states how preparation turns choices into files. A step says which choices it needs, all or any, and each is followed through splits by itself.
+  - **Pass over the fixes:** read every place a plan gets a file from (`selectedAttachments`, `stage-plan.service.ts` for images and fills, `placedFiles`, `plannedPartTransfers`, `manufacturerDatasheets`) against the rule. **Found and fixed:** choosing the whole PDF after its pages, or the pages after the PDF, dropped a new Part's document although it would still be sent. **Tried:** each choice cleared by itself, a crop not made yet, a split half of a lot with both choices, and other pages of one book.
+
 ## Remaining limits
 
 - Introduced in part: #1842, a file chosen after its lot was added.

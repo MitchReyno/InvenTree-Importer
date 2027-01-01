@@ -16,7 +16,7 @@ import {
 import { journalRead, RUN } from '#test/support/fake-executor.ts'
 import { deletedReply } from '#test/support/fake-inventory.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
-import { ON, PAGES } from '#test/support/manufacturer-datasheets.ts'
+import { BOOK, ON, PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { orderRun } from '#test/support/order-run.ts'
 import {
@@ -48,7 +48,7 @@ function batchRoutes({
   split = [] as [from: string, to: string][],
   excluded = [] as string[],
   confirmed = {} as Record<string, Date>,
-  files = [] as [subject: string, digest: string][],
+  files = [] as [subject: string, digest: string, source: string][],
 } = {}): Route[] {
   return [
     {
@@ -73,11 +73,12 @@ function batchRoutes({
     {
       match: /attachment_selection/,
       reply: () =>
-        files.map(([id, digest]) => [
+        files.map(([id, digest, source]) => [
           id,
           'selected',
           'part_attachment',
           Buffer.from(digest, 'hex'),
+          Buffer.from(source, 'hex'),
         ]),
     },
     ...CHOICES.map((match) => ({ match, reply: () => [] })),
@@ -214,7 +215,7 @@ describe('round-outcomes.service', () => {
 
   test('a book whose pages were attached can’t go again, since no round adds one alone', async () => {
     const { partSubjectId } = ON.held
-    const files: [string, string][] = [[partSubjectId, PAGES.blobDigest]]
+    const files: [string, string, string][] = [[partSubjectId, PAGES.blobDigest, BOOK.blobDigest]]
     const run = await startDatasheets('held', PAGES, { routes: batchRoutes({ files }) })
     const line = run.plan.operations[0]!.operationKey
     run.answer(([method, kind]) => {
