@@ -223,9 +223,16 @@ async function ensureState(ctx) {
   if (await ownedVolume(ctx, DATA_VOLUME)) {
     throw refuse('inventree_dev_state_missing_for_existing_volume')
   }
-  const state = {
+  const state = newInstance(randomBytes(16).toString('hex'))
+  await saveState(ctx, state)
+  return state
+}
+
+/** An instance that has not been set up yet: new secrets, and no tokens until init issues them. */
+function newInstance(instanceId) {
+  return {
     version: 1,
-    instance_id: randomBytes(16).toString('hex'),
+    instance_id: instanceId,
     image: IMAGE,
     db_password: randomBytes(24).toString('hex'),
     secret_key: randomBytes(32).toString('hex'),
@@ -234,8 +241,6 @@ async function ensureState(ctx) {
     tokens: null,
     sign_in: newSignIn(),
   }
-  await saveState(ctx, state)
-  return state
 }
 
 function secretsOf(ctx, state) {
@@ -656,6 +661,11 @@ async function supervisorLocks(ctx, prefix = '') {
   return held
 }
 
+/**
+ * Wipes InvenTree and starts it again. A new ID makes the next app start in a fresh namespace.
+ * `keepApp` keeps the ID, and so the app with its settings. Its batches must be gone first, since
+ * they name records the reset removes.
+ */
 async function reset(ctx, options = {}) {
   if (!options.yes) throw refuse('reset_requires_yes')
   return withLock(ctx, async () => {
@@ -670,6 +680,8 @@ async function reset(ctx, options = {}) {
       )
       throw refuse('reset_refused_supervisor_running')
     }
+    const kept = options.keepApp ? await readState(ctx) : undefined
+    if (options.keepApp && !kept) throw refuse('inventree_dev_not_ready_run_up')
     const hasData = await ownedVolume(ctx, DATA_VOLUME)
     const hasDatabase = await ownedVolume(ctx, DB_VOLUME)
     await docker(ctx, composeArgs(ctx, 'rm', '-fsv', ...INVENTREE_SERVICES))
@@ -685,7 +697,9 @@ async function reset(ctx, options = {}) {
       await ctx.query('DROP ROLE IF EXISTS inventree')
     }
     if (hasData) await docker(ctx, ['volume', 'rm', DATA_VOLUME])
-    for (const file of [FILES.state, FILES.env, FILES.initEnv]) {
+    // Replaced rather than removed, so a start that fails after this keeps the ID.
+    if (kept) await saveState(ctx, newInstance(kept.instance_id))
+    for (const file of [...(kept ? [] : [FILES.state]), FILES.env, FILES.initEnv]) {
       await rm(join(ctx.stateDir, file), { force: true })
     }
     ctx.log(

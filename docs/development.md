@@ -255,9 +255,11 @@ Configuration and anything the change can still read stay ([Database contents](.
 `pnpm dev:wipe-batches --write` removes the batches and the rows linked to them: photos, sessions, review, apply history and the stored media files.
 Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay.
 
-Use it when a migration's refusal names it. Stop `pnpm dev` first. The write takes the supervisor lock and holds it until the batches and the media files are gone, so the app cannot start during the removal. If the tables are no longer the ones the plan printed, the write stops and leaves the database as it is.
+Use it when a migration's refusal names it. Stop `pnpm dev` first; it cannot start during the removal. If the tables are no longer the ones the plan printed, the write stops and changes nothing.
 
-A run without `--write` leaves the database as it is. Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches. `pnpm dev:inventree:reset` is the separate command that wipes the InvenTree instance.
+Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches.
+
+`pnpm dev:clean --write` does this and then resets the local InvenTree, keeping the app and its settings. Without `--write` it only prints the plan. Check a saved default location afterwards: its number may now be another location's.
 
 Private state defaults to `$HOME/.local/state/bench-intake/app-<server id>`, a namespace scoped to the database server; set `INTAKE_APP_STATE` to another private directory **outside the repository** to select a separate retained app.
 Setup creates an `intake_dev_…` database and dedicated runtime roles. Its synthetic credentials and fixed fake-server port remain in private configuration; the shared PostgreSQL administrator credential is used only during setup/migrations.

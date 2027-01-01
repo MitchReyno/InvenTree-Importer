@@ -30,8 +30,9 @@ const USAGE = `pnpm dev:inventree <command>
 
 pnpm dev:credentials
   print its passwords, API tokens and sign-in client
-pnpm dev:inventree:reset --yes [--database-server]
-  wipe InvenTree (and with --database-server, every intake dev database)
+pnpm dev:inventree:reset --yes [--database-server | --keep-app]
+  wipe InvenTree (and with --database-server, every intake dev database); --keep-app keeps the
+  app's settings with it, for an app whose batches are already wiped, as pnpm dev:clean does
 `
 
 function spawnCapture(command, args, options) {
@@ -147,7 +148,11 @@ async function main() {
     else if (command === 'env') await lib.envCommand(ctx)
     else if (command === 'check-sign-in') await signInCheck(ctx)
     else if (command === 'reset')
-      await lib.reset(ctx, { yes: has('--yes'), databaseServer: has('--database-server') })
+      await lib.reset(ctx, {
+        yes: has('--yes'),
+        databaseServer: has('--database-server'),
+        keepApp: has('--keep-app'),
+      })
     else throw new lib.InventreeDevError('unsupported_inventree_dev_command')
   } finally {
     await ctx.close()

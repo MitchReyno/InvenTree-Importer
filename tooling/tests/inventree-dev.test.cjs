@@ -359,6 +359,37 @@ test('reset needs --yes and by default resets InvenTree only, in order', async (
   }
 })
 
+test('reset --keep-app keeps the instance ID with new secrets, and needs an instance', async () => {
+  const h = await harness({
+    volumes: [
+      { Name: 'bench-inventree-dev-db', Labels: 'bench-intake.owner=inventree-dev' },
+      { Name: 'bench-inventree-dev-data', Labels: 'bench-intake.owner=inventree-dev' },
+    ],
+  })
+  try {
+    const keep = { yes: true, keepApp: true, restart: false }
+    await assert.rejects(lib.reset(h.ctx, keep), /inventree_dev_not_ready_run_up/)
+    assert(!h.calls.some((call) => call.includes('rm')), 'nothing is removed')
+    const before = { ...validState, tokens }
+    await writeFile(join(h.stateDir, 'inventree-dev.json'), JSON.stringify(before), { mode: 0o600 })
+    await lib.reset(h.ctx, keep)
+    const after = await lib.readState(h.ctx)
+    assert.equal(after.instance_id, before.instance_id)
+    assert.equal(after.initialized, false)
+    assert.equal(after.tokens, null)
+    for (const secret of ['db_password', 'secret_key', 'admin_password']) {
+      assert.notEqual(after[secret], before[secret], secret)
+    }
+    // The next start sets this instance up instead of making another.
+    await lib.up(h.ctx)
+    const started = await lib.readState(h.ctx)
+    assert.equal(started.instance_id, before.instance_id)
+    assert.deepEqual(started.tokens, tokens)
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
 test('reset --database-server refuses while an app may use it, otherwise removes the server too', async () => {
   const h = await harness({
     volumes: [
