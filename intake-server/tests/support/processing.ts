@@ -1,37 +1,27 @@
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
+import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output/storage.service.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from './claim-pacing.ts'
 import { systemClock } from '#/time/clock.ts'
-import { registerLive } from '#/live/routes.ts'
-import fastifyStatic from '@fastify/static'
 import { access } from 'node:fs/promises'
 import { join } from 'node:path'
-import { HISTORY_HEADER, schemas } from '@invimport/contracts'
-import { registerMediaRoutes } from '#/media/routes.ts'
-import { grantMedia } from '#/media/grants.ts'
+import { HISTORY_HEADER } from '@invimport/contracts'
 import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
-import { manualService } from '#/review/manual.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
-import { registerCapture } from '#/capture/routes.ts'
-import { matchCaptureHooks } from '#/processing/match/match.service.ts'
-import { fieldQuestionHooks } from '#/processing/field-questions.service.ts'
-import { registerMatchSweep } from '#/processing/match/sweep.service.ts'
-import type { MatchReader } from '#/inventory/match-reads.ts'
-import { lockCaptureForEdit } from '#/capture/capture.service.ts'
-import { registerAgents } from '#/agents/routes.ts'
-import { registerProcessing } from '#/processing/routes.ts'
-import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
-import { grantFoundation } from '#/operations/grants.ts'
-import { grantCapture } from '#/capture/grants.ts'
+import type { PartReader } from '#/inventory/match-reads.ts'
+import { grantAgentWriter } from '#/processing/grants.ts'
 import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
-import { PROCESSING_CONNECTION_LIMIT } from '../../src/agents/raw-output/storage.service.ts'
 import { cloneFormedTemplate, isolatedDatabase, seedAuthority } from './database.ts'
 import { requestProcessingFixtureJson } from './processing-http.ts'
 import { clientLevel } from './client-level.ts'
 import type { SessionProfileId } from '#/processing/sessions/session-policy.ts'
+import { registerFrontendAssets } from '#/api/frontend-assets.ts'
+import { createLogin, grantLogin } from '#/dev/logins.ts'
+import { registerWeb } from '#/web-routes.ts'
 
 export interface ProcessingFixtureAllocation {
   readonly databaseName: string
@@ -64,13 +54,22 @@ export interface ProcessingFixtureOptions {
 }
 
 export interface ProcessingWebOptions {
-  live?: boolean
-  /** Runs Match's sweep as `main.ts` does, with this InvenTree reader (none: unavailable). */
-  matchSweep?: { reader: MatchReader | undefined }
+  /** Runs Match's sweep, and the web's other background work, over this reader (none: unavailable). */
+  matchSweep?: { reader: PartReader | undefined }
   port?: number
   assets?: string
   mediaStore?: BlobStore
-  readOnlyInventoryActivity?: boolean
+}
+
+/** Each role carries this fixture's own pool, and what the process a test starts holds with it. */
+const CONNECTION_LIMITS = {
+  // The app's Match sweep, or a `main.ts` child.
+  api: DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT,
+  // As dev setup makes it, with the worker's raw output connection.
+  runner: PROCESSING_CONNECTION_LIMIT,
+  scheduler: DEFAULT_POOL_CONNECTIONS,
+  // A session worker's writer pool.
+  agent_writer: 2 * DEFAULT_POOL_CONNECTIONS,
 }
 
 /** Owned synthetic roles and manual evidence only; no target/provider transport is constructed. */
@@ -162,39 +161,17 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     const identity = options.source ? { ...options.source.identity } : await seedAuthority(db.pool)
 
     async function createRole(purpose: 'api' | 'runner' | 'scheduler' | 'agent_writer') {
-      const name = `intake_${randomUUID().replaceAll('-', '')}`
-      const password = randomUUID()
-      // The runner role, as dev setup makes it, also has the worker's raw output connection. The
-      // api role carries this fixture's pool and either its app's Match sweep or a `main.ts` child.
-      const limit =
-        purpose === 'runner'
-          ? PROCESSING_CONNECTION_LIMIT
-          : purpose === 'api'
-            ? DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT
-            : DEFAULT_POOL_CONNECTIONS
-      await db.pool.query(
-        `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}`,
-      )
+      const { name, url } = await createLogin(db.pool, db.url, CONNECTION_LIMITS[purpose])
       runtimeRoles.push(name)
       notifyAllocation()
-      if (purpose === 'api') {
-        await grantFoundation(db.pool, name)
-        await grantCapture(db.pool, name)
-        await grantProcessing(db.pool, name, 'api')
-      } else if (purpose === 'runner') {
-        await grantProcessing(db.pool, name, 'runner')
-      } else if (purpose === 'agent_writer') {
+      if (purpose === 'agent_writer') {
         await grantAgentWriter(db.pool, name)
       } else {
-        await db.pool.query(`GRANT CREATE ON DATABASE ${db.name} TO ${name}`)
+        await grantLogin(db.pool, name, purpose === 'runner' ? 'processing' : purpose)
       }
-
-      const url = new URL(db.url)
-      url.username = name
-      url.password = password
-      const connection = database(url.toString())
+      const connection = database(url)
       connections.push(connection)
-      return { name, url: url.toString(), ...connection }
+      return { name, url, ...connection }
     }
 
     const api = await createRole('api')
@@ -233,9 +210,6 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       if (web.assets) {
         await access(join(web.assets, 'index.html'))
       }
-      if (web.mediaStore) {
-        await grantMedia(db.pool, api.name, 'api')
-      }
       // Read as the web role, as `main.ts` does.
       historyId = await readHistoryId(api.pool)
       app = createServer(config, {
@@ -250,33 +224,22 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
           return payload
         })
       }
-      registerCapture(app, api.pool, config, undefined, undefined, {
-        ...matchCaptureHooks(config),
-        ...fieldQuestionHooks(config),
+      await registerWeb(app, {
+        config,
+        processing: config,
+        database: { pool: api.pool, projection: api.pool, health: api.pool, historyId },
+        signIn: undefined,
+        deploymentId: undefined,
+        readOrigin: undefined,
+        media: web.mediaStore && { store: web.mediaStore },
+        reads: { match: web.matchSweep?.reader },
+        readToken: undefined,
+        credentials: undefined,
+        background: web.matchSweep && { databaseUrl: api.url, clock: systemClock },
+        orders: false,
       })
-      registerProcessing(app, api.pool, config, lockCaptureForEdit)
-      if (web.matchSweep) {
-        registerMatchSweep(app, api.url, config, web.matchSweep.reader, systemClock)
-      }
-      registerAgents(app, api.pool, config)
-      if (web.live) {
-        registerLive(app, api.pool, config, historyId)
-      }
-      if (web.mediaStore) {
-        registerMediaRoutes(app, api.pool, config, web.mediaStore)
-      }
-      if (web.readOnlyInventoryActivity) {
-        const inventory = manualService(db.pool, config, undefined, undefined, undefined)
-        app.get('/api/v1/activity', { schema: { response: { 200: schemas.ManualActivity } } }, () =>
-          inventory.activity(),
-        )
-      }
       if (web.assets) {
-        await app.register(fastifyStatic, {
-          root: web.assets,
-          index: 'index.html',
-          dotfiles: 'deny',
-        })
+        await registerFrontendAssets(app, web.assets, undefined)
       }
       config.origin = await app.listen({ host: '127.0.0.1', port: web.port ?? 0 })
       origin = config.origin
@@ -412,4 +375,11 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     }
     throw cause
   }
+}
+
+/** A processing fixture the test releases when it ends. */
+export async function ownedProcessingFixture(t: TestHooks) {
+  const fixture = await processingFixture()
+  testCleanup(t).after(() => fixture.dispose())
+  return fixture
 }

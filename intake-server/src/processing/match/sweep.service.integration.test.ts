@@ -2,7 +2,7 @@ import { ownedResources, type Own } from '@invimport/test-kit/owned'
 import { deferred } from '@invimport/test-kit'
 import { captureLogs, failOnWarnings } from '#test/support/logs.ts'
 import { assert, test, describe } from 'vitest'
-import type { MatchReader } from '#/inventory/match-reads.ts'
+import type { PartReader } from '#/inventory/match-reads.ts'
 import { matchSearch } from './search.service.ts'
 import type { MatchSearch } from './settle.service.ts'
 import {
@@ -39,7 +39,7 @@ describe('the Match sweep', () => {
   function ownSweep(
     own: Own,
     fixture: Fixture,
-    reader: MatchReader,
+    reader: PartReader,
     options: SweepOptions = { clock: systemClock },
     wrap: (search: MatchSearch) => MatchSearch = (search) => search,
   ) {
@@ -179,7 +179,7 @@ describe('the Match sweep', () => {
     await operatorLots(fixture, '1N4148W-7-F')
     // The sweep's searches wait for the gate, so none settles before the HTTP pool is held.
     const gate = deferred<void>()
-    const gated: MatchReader = {
+    const gated: PartReader = {
       ...reader,
       list: async (operation, timeoutMs) => {
         await gate.promise
