@@ -53,6 +53,10 @@ describe('released-sequence', () => {
     /** Confirms the change of the existing Part again, or null when the batch has none. */
     confirmChange: (() => Promise<void>) | null
     undoChange: (() => Promise<void>) | null
+    /** Clears that change or chooses it again, over what InvenTree has now; null without one. */
+    chooseChange: ((value: string | null) => Promise<void>) | null
+    /** Whether the lot it was chosen for has it cleared. */
+    cleared: boolean
     edit: (change: CaptureEditDto['change']) => Promise<void>
     /** Lots the operator has left out. */
     excluded: Set<string>
@@ -104,6 +108,17 @@ describe('released-sequence', () => {
       undoChange: async () => {
         await batch.setValue(PART_144.tolerance, '5%')
       },
+      chooseChange: changed
+        ? async (value: string | null) => {
+            const { pk } = PART_144.tolerance
+            const { rows: held } = await fixture.db.pool.query(
+              'SELECT data FROM fake_match_parameter WHERE pk = $1',
+              [pk],
+            )
+            const now = { ...PART_144.tolerance, data: held[0].data as string }
+            await accepted(valueChange(now, value, { base: value === null ? '1%' : null }))
+          }
+        : null,
       rename: null,
       edit: accepted,
     }
@@ -116,6 +131,7 @@ describe('released-sequence', () => {
       lots: [batch.capture.a.id, batch.capture.b.id],
       confirmChange: null,
       undoChange: null,
+      chooseChange: null,
       // The fixture sends the revision it last saved, so every edit has to go through it.
       edit: (change: CaptureEditDto['change']) => batch.edit(change),
       rename: async (away: boolean) => {
@@ -321,6 +337,10 @@ describe('released-sequence', () => {
       if (effects.some(({ certainty }) => certainty === 'unknown')) {
         assert.isNotNull(need, `${says}, with an unknown result`)
       }
+      assertChangeWanted(world, run, (key) => {
+        const chain = lots.find((lot) => lot.key === key)?.chain
+        return Boolean(chain?.live && chain.live.runId !== runId)
+      })
       const free = lots.filter(
         ({ key, chain }) => chain.last.runId === runId && !chain.live && !world.excluded.has(key),
       )
@@ -339,6 +359,32 @@ describe('released-sequence', () => {
         assert.isNull(need, `${says}, with nothing left to do`)
         world.reached.add('needs_nobody')
       }
+    }
+  }
+
+  /**
+   * A change its round never made needs nobody once the lot that chose it clears it. While that lot
+   * still wants it, only leaving the lot out or adding it in a later round settles it.
+   */
+  function assertChangeWanted(
+    world: World,
+    run: ManualRunDto,
+    isInLaterRound: (lot: string) => boolean,
+  ) {
+    const lot = world.lots[0]!
+    const change = run.supported_effects!.find(({ kind }) => kind === 'parameter_change')
+    if (!change?.wanted_by) {
+      return
+    }
+    assert.deepEqual(change.wanted_by, world.cleared ? [] : [lot], 'who wants the change')
+    const isSettled = Boolean(change.needs_nobody || change.prepared_again)
+    if (world.cleared) {
+      assert.isTrue(isSettled, 'a cleared change needs nobody')
+      world.reached.add('change_cleared')
+    } else if (change.needs_nobody) {
+      assert.ok(world.excluded.has(lot) || isInLaterRound(lot), 'a wanted change is settled')
+    } else {
+      world.reached.add('change_wanted')
     }
   }
 
@@ -682,14 +728,29 @@ describe('released-sequence', () => {
     return false
   }
 
+  /** Clears the change, or chooses it again, which is a new confirmation. */
+  async function chooseOrClear(world: World) {
+    if (!world.chooseChange) {
+      return
+    }
+    await world.chooseChange(world.cleared ? '1%' : null)
+    world.confirmations += world.cleared ? 1 : 0
+    world.cleared = !world.cleared
+    world.log.push(`    the change is ${world.cleared ? 'cleared' : 'chosen again'}`)
+  }
+
   async function idle(world: World, random: Random) {
     const isLate = world.pending.size > 0 && random.chance(0.4)
-    const event = isLate ? 'land' : random.pick(['change', 'change', 'exclude', 'none'] as const)!
+    const event = isLate
+      ? 'land'
+      : random.pick(['change', 'change', 'exclude', 'choose', 'none'] as const)!
     world.log.push(`  idle: ${event}`)
     if (event === 'land') {
       await land(world)
     } else if (event === 'exclude') {
       await toggleExcluded(world, random)
+    } else if (event === 'choose') {
+      await chooseOrClear(world)
     } else if (event === 'change' && world.rename) {
       await world.rename(!world.renamed)
       world.renamed = !world.renamed
@@ -714,6 +775,8 @@ describe('released-sequence', () => {
     taken?: boolean
     /** What a second window does with its own preparation of the lot. */
     rival?: 'none' | 'races' | 'waits'
+    /** What someone does in InvenTree before it is applied. */
+    beforehand?: () => Promise<unknown>
   }
 
   /** A round of a lot in which nothing goes wrong. */
@@ -760,6 +823,7 @@ describe('released-sequence', () => {
       assert.isNull(await approve(world, world.rival, 'rival'))
       world.reached.add('rival_refused_while_held')
     }
+    await plan.beforehand?.()
     await world.batch.fake.fault(fault)
     await apply(world, random, runId, {
       settling: !world.opening && random.chance(0.4),
@@ -863,6 +927,21 @@ describe('released-sequence', () => {
         world.excluded.delete(lot)
         await invariants(world)
         await round(world, random, calm(lot))
+      },
+    },
+    {
+      name: 'a change InvenTree no longer matched needs nobody once it is cleared',
+      parts: 'existing',
+      reaches: ['change_wanted', 'change_cleared'],
+      run: async (world, random) => {
+        const { batch } = world
+        assert('setValue' in batch)
+        const beforehand = () => batch.setValue(PART_144.tolerance, '2%')
+        await round(world, random, { ...calm(world.lots[0]!), beforehand })
+        for (let times = 0; times < 2; times += 1) {
+          await chooseOrClear(world)
+          await invariants(world)
+        }
       },
     },
     {
@@ -1016,6 +1095,7 @@ describe('released-sequence', () => {
     const world: World = {
       ...start,
       renamed: false,
+      cleared: false,
       excluded: new Set(),
       confirmations: 0,
       rounds: [],

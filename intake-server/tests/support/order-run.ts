@@ -39,6 +39,7 @@ const PHOTO = {
 export async function orderRun(
   { details, photographed, ...order }: OrderRunPlan = {},
   instead?: Instead,
+  options?: Parameters<typeof effectsRun>[2],
 ) {
   const { plan } = orderPlan(
     orderOf({ lots: [orderLot(2)], ...order }),
@@ -49,7 +50,7 @@ export async function orderRun(
       ...(photographed ? { evidence: [IMAGE], attachments: [PHOTO] } : {}),
     },
   )
-  const run = await effectsRun(plan, instead)
+  const run = await effectsRun(plan, instead, options)
   return {
     ...run,
     keys: {

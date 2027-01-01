@@ -166,26 +166,14 @@ function byHand(effect: Effect): WayOn | null {
 
 type Lots = Pick<CaptureSnapshotDto, 'archived' | 'lots'>
 
-/** The round's lots a step is for: its own, its Part's, or for a shared record any of them. */
-export function lotsOf(
-  effect: Effect,
-  { operations }: Pick<ManualRunDto, 'operations'>,
-  batch: Lots,
-) {
-  const inRound = batch.lots.filter((lot) => operations.some((line) => line.lot_id === lot.id))
-  const { part_subject_id: subject } = effect
-  const own = inRound.filter((lot) => lot.id === subject || lot.part_subject_id === subject)
-  return own.length ? own : inRound
+/** The lots that still want what a step was for, as the server says. None while it doesn't. */
+export function lotsOf({ wanted_by: wanted = [] }: Pick<Effect, 'wanted_by'>, batch: Lots) {
+  return batch.lots.filter((lot) => wanted.includes(lot.id))
 }
 
 /** The step's lots that no round added or still has, those the operator left out last. */
-export function openLots(
-  effect: Effect,
-  run: Pick<ManualRunDto, 'operations'>,
-  batch: Lots,
-  claimed: ReadonlySet<string>,
-) {
-  return lotsOf(effect, run, batch)
+export function openLots(effect: Effect, batch: Lots, claimed: ReadonlySet<string>) {
+  return lotsOf(effect, batch)
     .filter((lot) => !lot.retired && !claimed.has(lot.id))
     .sort((first, second) => Number(Boolean(first.excluded)) - Number(Boolean(second.excluded)))
 }
@@ -196,7 +184,7 @@ export function openLots(
  */
 export function wayOnNow(
   effect: Effect,
-  run: Pick<ManualRunDto, 'operations' | 'supported_effects'>,
+  run: Pick<ManualRunDto, 'supported_effects'>,
   batch: Lots,
   claimed: ReadonlySet<string>,
   roundOver: boolean,
@@ -209,14 +197,14 @@ export function wayOnNow(
   if (batch.archived) {
     return null
   }
-  const open = openLots(effect, run, batch, claimed)
+  const open = openLots(effect, batch, claimed)
   if (keptAsFound(effect)) {
     return open.some((lot) => !lot.excluded) ? afterKeeping(effect) : null
   }
   if (!effect.may_prepare_again) {
     return way
   }
-  const lots = lotsOf(effect, run, batch)
+  const lots = lotsOf(effect, batch)
   if (!open.length || open.some((lot) => !lot.excluded)) {
     return way
   }

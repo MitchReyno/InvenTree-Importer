@@ -1,0 +1,76 @@
+## MODIFIED Requirements
+
+### Requirement: When a round needs the operator
+
+A round SHALL ask for the operator only while they have something left to do about it, and attention, Added and its count, the header and the Batches page SHALL agree on what that is for the same round. The Batches page speaks only of a batch's latest round. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask. An unfinished round that the runner is working on SHALL NOT ask, since what isn't known yet may still be answered. What a round didn't make SHALL still be said and counted as not made once nobody is needed for it, unless a later round took it up. A record the operator kept as it was found SHALL be said as kept and not counted, while what it ruled out is counted. Added's filter SHALL cover every round, so a page open on one round of several SHALL link to all of them in its place, and say how many need attention when any do.
+
+What a round fell short in SHALL be accounted for when a later round took it up, when it is a record the operator kept as it was found, or when one of these holds:
+
+- no lot wants it any more;
+- it needed a record the operator kept, and no lot that wants it can be prepared again;
+- every lot that wants it is excluded and in no round, or went into a later round that was approved without it, and it wasn't to go on a record this round made. Issuing or completing an order the operator left as it was SHALL NOT count as going on one.
+
+A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values, company numbers and file versions SHALL be compared exactly as approved, and the supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then.
+
+A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
+
+- a parameter's value, or a manufacturer or supplier part, on a Part InvenTree has, only while it is the last the lot confirmed there, and the lot doesn't use another Part;
+- a Part's image, only while it is the one the lot has chosen, and its datasheet, only while it is the file the Part has chosen;
+- a datasheet for a manufacturer part this round was to add, and any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
+- anything else, always: a lot's stock and what goes with it, a new Part and its fields and attachments for each lot of the Part, and an order for each lot on it.
+
+The lots a lot was split or merged into SHALL want what it wanted, unless they chose otherwise. A later round SHALL count as approved without a value or company part only when the lot hadn't confirmed it again since, and never as approved without a file, which the operator clears or replaces instead. A lot that was split or merged into and has chosen nothing there SHALL count as having gone in without it.
+
+#### Scenario: Kept as found
+
+- **GIVEN** a settled round that fell short only in a record the operator kept as it was found
+- **WHEN** the batch's attention is read
+- **THEN** the round isn't listed and doesn't count as failed.
+
+#### Scenario: Cleared change
+
+- **GIVEN** a settled round that added its lot but not a value change
+- **WHEN** the operator clears that change in Records, or confirms another value
+- **THEN** the round stops asking.
+
+#### Scenario: Another lot's value
+
+- **GIVEN** a round that added one lot but couldn't make the 1% that lot confirmed
+- **WHEN** a later round adds another lot of the same Part, which confirmed 3% for the same parameter
+- **THEN** the first round still asks for the 1%, and names the lot that wants it.
+
+#### Scenario: Another file while the first is still chosen
+
+- **GIVEN** a round that couldn't add the image a lot chose for its Part
+- **WHEN** a later round adds another lot with a different image for that Part
+- **THEN** the first round still asks, until its lot's image is cleared or replaced.
+
+#### Scenario: Order left as it was
+
+- **GIVEN** a round that stopped because InvenTree didn't issue its order, and the operator left the order as it was
+- **WHEN** the operator excludes every lot on it
+- **THEN** the round stops asking.
+
+#### Scenario: Split lot
+
+- **GIVEN** a settled round that made neither a lot nor the value it confirmed
+- **WHEN** the operator splits the lot and excludes one of the halves, then the other
+- **THEN** the round asks until both are excluded.
+
+#### Scenario: Excluded lot
+
+- **GIVEN** a settled round whose only unmade lot was refused
+- **WHEN** the operator excludes the lot, then includes it again
+- **THEN** the round stops asking, then asks again.
+
+#### Scenario: File missing from a new Part
+
+- **GIVEN** a round that made a new Part but neither its file nor its lot
+- **WHEN** the operator excludes the lot
+- **THEN** the round still asks, because the Part is there without its file.
+
+#### Scenario: Only by hand
+
+- **GIVEN** a round that made a new Part but not one of its parameters, nor its lot
+- **WHEN** a later round adds the lot
+- **THEN** the first round still asks, because no round can add the parameter.

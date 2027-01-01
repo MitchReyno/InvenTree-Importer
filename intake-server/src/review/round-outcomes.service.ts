@@ -1,6 +1,11 @@
 import type { PoolClient } from 'pg'
 import type { LotRoundDto, PlannedRoundDto, RoundRefDto } from '@invimport/contracts'
-import { confirmationTimes, excludedLots, retiredLots } from '#/capture/reads.service.ts'
+import {
+  confirmationTimes,
+  contributionKeys,
+  excludedLots,
+  lotSuccessors,
+} from '#/capture/reads.service.ts'
 import { allAnswered } from '#/db/database.ts'
 import {
   claimsReader,
@@ -10,11 +15,9 @@ import {
   type ClaimsReader,
 } from '#/execution/claims.service.ts'
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
-import { type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { type EffectKind, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
-import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
-import { linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { isOrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
 import { orderCreateKey } from '#/execution/effects/order-steps.ts'
 import {
@@ -26,9 +29,24 @@ import {
 import type { ManualConfig } from './authority.service.ts'
 import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { lastLook, recordOutcome, type LastLook } from './last-look.service.ts'
-import { goesOnMade, nothingLeft } from './nothing-left.service.ts'
+import { goesOnMade, nothingLeft, type StepLot } from './nothing-left.service.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
+import {
+  plannedWrite,
+  plannedWrites,
+  sameChange,
+  type PlannedWrite,
+  type Want,
+} from './same-change.ts'
+import {
+  everyLotOf,
+  readChoices,
+  saidSince,
+  wantedBy,
+  type Choices,
+  type Wanting,
+} from './wanted-by.service.ts'
 
 export type Reader = Pick<ManualConfig, 'actorId' | 'targetContextId'>
 type StepKind = NonNullable<LotRoundDto['ruled_out_by']>['kind']
@@ -290,42 +308,11 @@ function besideMadePages(
   )
 }
 
-/**
- * Whether a later plan has the same step. An upload's key also names the Part's spec, which may
- * change, and a datasheet's names its manufacturer part, which InvenTree may have by then.
- */
-function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan']) {
-  const { operationKey } = state
-  if ([...later.effects, ...later.operations].some((item) => item.operationKey === operationKey)) {
-    return true
-  }
-  const datasheet = datasheetStep(plan, state)
-  if (datasheet) {
-    const sameFile = (item: ManufacturerDatasheet) =>
-      item.partSubjectId === datasheet.partSubjectId &&
-      item.document === datasheet.document &&
-      item.version.versionId === datasheet.version.versionId
-
-    return later.manufacturerDatasheets?.some(sameFile) ?? false
-  }
-  const upload = plan.effects.find(
-    (item) => item.kind === 'part_attachment' && item.operationKey === operationKey,
-  )
-  return Boolean(
-    upload &&
-    later.effects.some(
-      (item) =>
-        item.kind === 'part_attachment' &&
-        item.partSubjectId === upload.partSubjectId &&
-        item.input.version_id === upload.input.version_id,
-    ),
-  )
-}
-
 export type Again = {
   may_prepare_again?: true
   prepared_again?: RoundRefDto
   needs_nobody?: true
+  wanted_by?: string[]
 }
 
 /**
@@ -347,81 +334,221 @@ function onLinesNeverMade(plan: EffectsPlan, states: readonly SupportedState[]) 
     waiting.has(operationKey) && certainty === 'none' && !conflict && !createIntentId
 }
 
+/** Settled by the operator's own answer, so no round makes it again, though lots may be left. */
+const isAnswered = ({ conflict }: SupportedState) =>
+  conflict === 'order_left_as_is' || conflict === 'record_kept_as_found'
+
+/** A round whose steps are being accounted for. */
+interface OwnRound {
+  runId: string
+  batchId: string
+  plan: EffectsPlan
+  states: readonly SupportedState[]
+}
+
+/** The key a step's lots are found by. An order's note is needed by none, so it has the order's. */
+const neededKey = (plan: EffectsPlan, { kind, operationKey }: SupportedState) =>
+  (kind === 'order_note' ? orderCreateKey(plan) : null) ?? operationKey
+
+/** The lots a round's steps were for and went into, as the batch has them now. */
+interface LotsNow {
+  /** The lots each split or merged lot went into. */
+  successors: ReadonlyMap<string, readonly string[]>
+  excluded: ReadonlySet<string>
+  choices: Choices
+  chainOf: (lotId: string) => ClaimChain | undefined
+}
+
+async function readLotsNow(
+  client: PoolClient,
+  claims: ClaimsReader,
+  run: OwnRound,
+  steps: readonly SupportedState[],
+): Promise<LotsNow> {
+  const { batchId, plan } = run
+  const [successors, excludedRows] = await allAnswered([
+    lotSuccessors(client, batchId),
+    excludedLots(client, batchId),
+  ])
+  const ids = steps.flatMap((state) => everyLotOf(run, neededKey(plan, state), successors))
+  const lotIds = [...new Set(ids)]
+  const keys = new Map([
+    ...(successors.size ? await contributionKeys(client, batchId) : []),
+    ...plan.operations.map((line) => [line.operationKey, line.contributionKey] as const),
+  ])
+  const chains = await claims.lots(
+    plan.targetId,
+    lotIds.flatMap((id) => keys.get(id) ?? []),
+  )
+  return {
+    successors,
+    excluded: new Set(excludedRows.map((row) => row.lot_id)),
+    choices: await readChoices(client, batchId, lotIds),
+    chainOf: (lotId) => chains.get(keys.get(lotId) ?? ''),
+  }
+}
+
+/** What each round's plan writes, worked out once for all the steps compared with it. */
+function writesByRound() {
+  const known = new Map<string, PlannedWrite[]>()
+  return (claim: Claim) => {
+    const writes = known.get(claim.runId) ?? plannedWrites(claim)
+    known.set(claim.runId, writes)
+    return writes
+  }
+}
+
+/** The runs approved after this one, by any of these claims, that planned the same change. */
+function laterRuns(
+  run: OwnRound,
+  state: SupportedState,
+  chains: readonly ClaimChain[],
+  writesOf: (claim: Claim) => PlannedWrite[],
+) {
+  const step = { kind: state.kind as EffectKind, operationKey: state.operationKey }
+  const change = plannedWrite(run, step)
+  if (!change) {
+    return []
+  }
+  const later = new Map(
+    chains.flatMap(({ claims }) => {
+      const own = claims.findIndex((claim) => claim.runId === run.runId)
+      return claims.slice(own + 1).map((claim) => [claim.runId, claim] as const)
+    }),
+  )
+  return [...later.values()]
+    .filter((claim) => writesOf(claim).some((write) => sameChange(change, write)))
+    .map((claim) => claim.runId)
+}
+
+/** Whether one of the round's own lots that wants a step is free to take it into another round. */
+function canGoAgain(
+  run: OwnRound,
+  state: SupportedState,
+  lots: LotsNow,
+  wanting: Wanting[] | null,
+) {
+  const { plan } = run
+  // While nothing says who asked for it, any of its lots can take it along.
+  const askers =
+    wanting?.map(({ lotId }) => lotId) ?? everyLotOf(run, neededKey(plan, state), lots.successors)
+  return plan.operations.some(
+    ({ operationKey: lotId }) =>
+      askers.includes(lotId) && !lots.successors.has(lotId) && !lots.chainOf(lotId)?.live,
+  )
+}
+
+/** Nothing says when a file was chosen, so a round without it may not have been asked for it. */
+const isFile = (kind: string, want: Want) =>
+  want.by === 'image' ||
+  want.by === 'datasheet' ||
+  kind === 'part_attachment' ||
+  kind === 'manufacturer_datasheet'
+
+/** Where a lot that wants a step stands, with the later round that has it, if one does. */
+function stepLot(kind: string, item: Wanting, lots: LotsNow, later: Round | undefined): StepLot {
+  const isHeld = Boolean(lots.chainOf(item.lotId)?.live)
+  if (!isHeld) {
+    return lots.excluded.has(item.lotId) ? 'settled' : 'open'
+  }
+  if (!later) {
+    return 'held'
+  }
+  // A lot made by a split or merge that never chose this went in without it.
+  const isLeftOut =
+    item.standing === 'unsaid' ||
+    (!isFile(kind, item.want) && !saidSince(item, lots.choices, later.approvedAt))
+  return isLeftOut ? 'settled' : 'held'
+}
+
 /**
- * For each step a round never made: the later round approved to make it, or that a lot which needs
- * it can be prepared again, and whether nobody has anything left to do about it (`nothingLeft`). A
- * step with none of these has no other way on in the app: its Part was made, its lots are in
- * InvenTree, or a later round left it out.
+ * For each step a round never made, or whose record the operator kept or left as it was: which lots
+ * still want it (`wantedBy`), and the later round approved to make the same change. Without one,
+ * also whether a lot that wants it can be prepared again, and whether nobody has anything left to do
+ * about it (`nothingLeft`). A step with neither has no way on in the app but to clear the choice.
  */
 export async function preparedAgain(
   client: PoolClient,
   reader: Reader,
-  run: { runId: string; batchId: string; plan: EffectsPlan; states: readonly SupportedState[] },
+  run: OwnRound,
 ): Promise<Map<string, Again>> {
-  const { runId, batchId, plan } = run
-  const onLineNeverMade = onLinesNeverMade(plan, run.states)
-  const over = run.states.filter((state) => neverMade(state) || onLineNeverMade(state))
-  if (!over.length) {
+  const { runId, plan, states } = run
+  const onLineNeverMade = onLinesNeverMade(plan, states)
+  const steps = states.filter(
+    (state) => neverMade(state) || onLineNeverMade(state) || isAnswered(state),
+  )
+  if (!steps.length) {
     return new Map()
   }
   const claims = claimsReader(client)
-  const lots = await claims.lots(
-    plan.targetId,
-    plan.operations.map((line) => line.contributionKey),
-  )
-  const [retiredRows, excludedRows] = await allAnswered([
-    retiredLots(client, batchId),
-    excludedLots(client, batchId),
-  ])
-  const retired = new Set(retiredRows.map((row) => row.lot_id))
-  const excluded = new Set(excludedRows.map((row) => row.lot_id))
+  const lots = await readLotsNow(client, claims, run, steps)
+  const writesOf = writesByRound()
 
-  const after = ({ claims: all }: ClaimChain) =>
-    all.slice(all.findIndex((claim) => claim.runId === runId) + 1)
-
-  const found: { state: SupportedState; later: string[]; may: boolean; settled: boolean }[] = []
-  for (const state of over) {
+  const found: {
+    state: SupportedState
+    wanting: Wanting[] | null
+    later: string[]
+    isFree: boolean
+  }[] = []
+  for (const state of steps) {
+    const key = neededKey(plan, state)
+    const wanting = wantedBy(run, key, lots.choices, lots.successors)
+    if (isAnswered(state)) {
+      found.push({ state, wanting, later: [], isFree: false })
+      continue
+    }
     const own = await ownClaims(claims, plan, state)
-    // No lot needs an order's note, but a round that makes the order again is one of its lots'.
-    const needed = state.kind === 'order_note' ? orderCreateKey(plan) : state.operationKey
-    const needing = linesNeeding(plan, needed ?? state.operationKey).flatMap((line) => {
-      const chain = lots.get(line.contributionKey)
-      const { operationKey: id } = line
-      return chain ? [{ chain, retired: retired.has(id), excluded: excluded.has(id) }] : []
+    const ofLots = everyLotOf(run, key, lots.successors).flatMap((id) => lots.chainOf(id) ?? [])
+    found.push({
+      state,
+      wanting,
+      later: laterRuns(run, state, own ? [own, ...ofLots] : ofLots, writesOf),
+      isFree:
+        !own?.live &&
+        !besideMadePages(plan, states, state) &&
+        canGoAgain(run, state, lots, wanting),
     })
-    const later = [...(own ? [own] : []), ...needing.map(({ chain }) => chain)]
-      .flatMap(after)
-      .filter((claim) => plansAgain(plan, state, claim.plan))
-      .map((claim) => claim.runId)
-    const beside = besideMadePages(plan, run.states, state)
-    const may = !own?.live && !beside && needing.some((lot) => !lot.retired && !lot.chain.live)
-    const settled = nothingLeft({
-      ruledOutBy: state.ruledOutBy,
-      lots: needing.map(({ chain, ...lot }) => ({ ...lot, held: chain.live !== null })),
-      onMade: goesOnMade(plan, run.states, state.operationKey),
-    })
-    found.push({ state, later, may, settled })
   }
+
+  const holderOf = (lotId: string) => lots.chainOf(lotId)?.live?.runId
 
   const rounds = await roundsOf(
     client,
     reader,
-    found.flatMap(({ later }) => later),
+    found.flatMap(({ later, wanting }) => [
+      ...later,
+      ...(wanting ?? []).flatMap(({ lotId }) => holderOf(lotId) ?? []),
+    ]),
   )
 
+  const laterRound = (lotId: string) => {
+    const holder = holderOf(lotId)
+    return holder && holder !== runId ? rounds.get(holder) : undefined
+  }
+
   return new Map(
-    found.map(({ state, later, may, settled }): [string, Again] => {
+    found.map(({ state, later, isFree, wanting }): [string, Again] => {
+      const wanted = { wanted_by: [...new Set((wanting ?? []).map(({ lotId }) => lotId))] }
       const last = later
         .flatMap((id) => rounds.get(id) ?? [])
         .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)
       if (last) {
-        return [state.operationKey, { prepared_again: last.ref }]
+        return [state.operationKey, { ...wanted, prepared_again: last.ref }]
       }
+      const isOver =
+        state.conflict !== 'record_kept_as_found' &&
+        nothingLeft({
+          ruledOutBy: state.ruledOutBy,
+          lots:
+            wanting?.map((item) => stepLot(state.kind, item, lots, laterRound(item.lotId))) ?? null,
+          onMade: goesOnMade(plan, states, state.operationKey),
+        })
       return [
         state.operationKey,
         {
-          ...(may ? { may_prepare_again: true } : {}),
-          ...(settled ? { needs_nobody: true } : {}),
+          ...wanted,
+          ...(isFree ? { may_prepare_again: true } : {}),
+          ...(isOver ? { needs_nobody: true } : {}),
         },
       ]
     }),

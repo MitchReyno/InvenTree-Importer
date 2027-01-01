@@ -1,0 +1,140 @@
+import { assert, describe, test } from 'vitest'
+import { supportedState } from '#test/support/effects-run-plan.ts'
+import {
+  manufacturerPartAddition,
+  parameterChange,
+  suppliedBy,
+  supplierPartAddition,
+} from '#test/support/existing-part-changes.ts'
+import { DRAFTS } from '#test/support/catalogue-plan.ts'
+import { ON } from '#test/support/manufacturer-datasheets.ts'
+import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import {
+  imageOf,
+  NEW_MAKER,
+  OTHER_IMAGE,
+  OTHER_SHEET,
+  SHEET,
+  sheetFill,
+  twoLotPlan,
+  valueFill,
+} from '#test/support/two-lot-plans.ts'
+import {
+  plannedWrite,
+  plannedWrites,
+  sameChange,
+  type Planned,
+  type StepKind,
+} from './same-change.ts'
+
+/** What a plan's first step of `kind` writes. */
+function write(planned: Planned, kind: StepKind) {
+  const step = planned.plan.effects.find((effect) => effect.kind === kind)!
+  const written = plannedWrite(planned, step)
+  assert.isNotNull(written, kind)
+  return written!
+}
+
+const held = { ...ON.held, document: 'datasheet' as const }
+
+/** A step, then others of the same Part that write something else or somewhere else. */
+const PLANS: Partial<Record<StepKind, [Planned, ...Planned[]]>> = {
+  parameter_change: [
+    twoLotPlan([parameterChange({ value: '1%' })]),
+    twoLotPlan([parameterChange({ value: '1 %' })]),
+    twoLotPlan([parameterChange({ value: '1%', template: '203' })]),
+    twoLotPlan([parameterChange({ value: '1%', part: '145' })], {
+      operations: twoLotPlan().plan.operations.map((line) => ({ ...line, part: '145' })),
+    }),
+  ],
+  parameter_fill: [
+    twoLotPlan([], { gapsFills: [valueFill('5 V')] }),
+    twoLotPlan([], { gapsFills: [valueFill('5V')] }),
+  ],
+  datasheet_fill: [
+    twoLotPlan([], { gapsFills: [sheetFill()] }),
+    twoLotPlan([], { gapsFills: [sheetFill(OTHER_SHEET)] }),
+  ],
+  part_image: [
+    twoLotPlan([], { partImages: [imageOf()] }),
+    twoLotPlan([], { partImages: [imageOf(OTHER_IMAGE)] }),
+  ],
+  add_manufacturer_part: [
+    twoLotPlan([manufacturerPartAddition()]),
+    twoLotPlan([manufacturerPartAddition({ mpn: 'MPN-2' })]),
+    twoLotPlan([manufacturerPartAddition({ company: { pk: '73' } })]),
+    twoLotPlan([NEW_MAKER]),
+  ],
+  add_supplier_part: [
+    twoLotPlan([supplierPartAddition()]),
+    twoLotPlan([supplierPartAddition({ sku: 'SKU-2' })]),
+    twoLotPlan([supplierPartAddition({ supplier: '73' })]),
+    twoLotPlan([supplierPartAddition({ manufacturerPart: { pk: '88' } })]),
+    twoLotPlan([NEW_MAKER, suppliedBy(NEW_MAKER)]),
+  ],
+  manufacturer_datasheet: [
+    twoLotPlan([], { manufacturerDatasheets: [{ ...held, version: SHEET }] }),
+    twoLotPlan([], { manufacturerDatasheets: [{ ...held, version: OTHER_SHEET }] }),
+    twoLotPlan([], {
+      manufacturerDatasheets: [{ ...held, version: SHEET, manufacturerPart: { pk: '89' } }],
+    }),
+  ],
+}
+
+describe('same-change', () => {
+  for (const [kind, [step, ...others]] of Object.entries(PLANS)) {
+    test(`a ${kind} is the same change only when it writes the same thing to the same place`, () => {
+      const one = write(step, kind as StepKind)
+      assert.isTrue(sameChange(one, write(structuredClone(step), kind as StepKind)))
+      for (const other of others) {
+        assert.isFalse(sameChange(one, write(other, kind as StepKind)))
+      }
+    })
+  }
+
+  test('filling a value and changing it to that are the same change', () => {
+    const value = '4.7 kΩ'
+    const fill = twoLotPlan([], { gapsFills: [{ ...valueFill(value), template: '201' } as never] })
+    const change = twoLotPlan([parameterChange({ value })])
+    assert.isTrue(sameChange(write(fill, 'parameter_fill'), write(change, 'parameter_change')))
+  })
+
+  test('a drafted company is the one InvenTree has, once its step made it', () => {
+    const planned = twoLotPlan([NEW_MAKER])
+    const create = planned.plan.effects.find(({ kind }) => kind === 'create_manufacturer')!
+    const made = supportedState({
+      operationKey: create.operationKey,
+      certainty: 'confirmed',
+      remotePks: ['71'],
+    })
+    const later = write(twoLotPlan([manufacturerPartAddition()]), 'add_manufacturer_part')
+    assert.isFalse(sameChange(write(planned, 'add_manufacturer_part'), later))
+    const known = write({ ...planned, states: [made] }, 'add_manufacturer_part')
+    assert.isTrue(sameChange(known, later))
+    assert.isTrue(sameChange(known, write(planned, 'add_manufacturer_part')))
+    assert.deepEqual(known.on[1], { pk: '71', draft: DRAFTS.acme.draftId })
+  })
+
+  test('a lot’s own steps and a draft’s record are the same by their key alone', () => {
+    const { plan, keys } = newRecordsPlan({ version: 5 })
+    const planned = { plan, states: [] }
+    const byKey = (kind: StepKind, operationKey: string) =>
+      plannedWrite(planned, { kind, operationKey })!
+    const stock = byKey('create_stock', keys.stock)
+    assert.isTrue(sameChange(stock, byKey('create_stock', keys.stock)))
+    assert.isFalse(sameChange(stock, byKey('create_stock', keys.newStock)))
+    const file = byKey('part_attachment', keys.file)
+    assert.isTrue(plannedWrites(planned).some((item) => sameChange(file, item)))
+    assert.strictEqual(plannedWrites(planned).length, plan.effects.length + plan.operations.length)
+  })
+
+  test('a step its plan doesn’t hold is no change', () => {
+    const planned = twoLotPlan()
+    for (const kind of Object.keys(PLANS) as StepKind[]) {
+      assert.isNull(plannedWrite(planned, { kind, operationKey: 'unknown' }))
+    }
+    for (const kind of ['part_attachment', 'stock_attachment'] as const) {
+      assert.isNull(plannedWrite(planned, { kind, operationKey: 'unknown' }))
+    }
+  })
+})

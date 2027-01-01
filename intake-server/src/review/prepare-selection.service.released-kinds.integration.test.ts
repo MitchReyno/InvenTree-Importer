@@ -107,6 +107,9 @@ describe('what each kind of step does after its round is over', () => {
               all.map((item) => [`${item.kind} ${item.operation_key}`, Boolean(item[fact])]),
             )
           assert.deepEqual(facts('may_prepare_again'), never)
+          for (const { kind, operation_key: key, wanted_by: lots = [] } of said) {
+            assert.strictEqual(lots.length > 0, never[`${kind} ${key}`], `${kind} is still wanted`)
+          }
           const outcomes = await planned()
           const result = await next()
           assert(result.status === 'prepared', JSON.stringify(result))

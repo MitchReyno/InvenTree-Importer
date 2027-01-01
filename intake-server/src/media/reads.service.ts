@@ -7,6 +7,7 @@ import {
   selectEvidenceLabels,
   selectEvidenceVersion,
 } from './evidence.repository.ts'
+import { selectLatestAttachmentSelections } from './groups.repository.ts'
 import { selectEvidencePreviews } from './previews.repository.ts'
 
 import {
@@ -52,6 +53,18 @@ export function batchVersions(client: PoolClient, batchId: string) {
 
 export function mediaBatch(client: PoolClient, batchId: string) {
   return selectMediaBatch(client, batchId)
+}
+
+/** The file each Part has chosen as its attachment, by its subject; null once it has none. */
+export async function chosenPartFiles(client: PoolClient, batchId: string) {
+  const latest = await selectLatestAttachmentSelections(client, batchId)
+  return new Map(
+    latest.flatMap(({ destination, mode, subject_id: subject, version_id: version }) =>
+      destination === 'part_attachment'
+        ? [[subject, mode === 'selected' ? version : null] as const]
+        : [],
+    ),
+  )
 }
 
 /** One page of retained blobs after `after`, in digest order. */

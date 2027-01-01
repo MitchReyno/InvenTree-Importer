@@ -418,7 +418,13 @@ test.each<[string, Partial<Operation>, RegExp]>([
 })
 
 const stockStep = (extra: Partial<SupportedEffectResultDto>) =>
-  effect({ kind: 'create_stock', operation_key: LOT, part_subject_id: LOT, ...extra })
+  effect({
+    kind: 'create_stock',
+    operation_key: LOT,
+    part_subject_id: LOT,
+    wanted_by: [LOT],
+    ...extra,
+  })
 
 test.each<[string, SupportedEffectResultDto[], Partial<Operation>, string]>([
   ['not sent yet', [], {}, 'Not added yet.'],
@@ -597,6 +603,7 @@ test('a step of a Part leads to a lot of it that can still be prepared', () => {
     certainty: 'none',
     rejected: true,
     may_prepare_again: true,
+    wanted_by: [added, left],
   })
   const lots = [added, left].map((lot) => ({ id: lot, label: lot, part_subject_id: PART }))
   const run = round({
@@ -818,6 +825,7 @@ test('a filled value kept as it is leads to Records, only while a lot of its rou
     label: 'Power',
     conflict: 'record_kept_as_found',
     remote_pks: ['9101'],
+    wanted_by: [LOT],
   })
   const run = round({
     state: 'settled_incomplete',

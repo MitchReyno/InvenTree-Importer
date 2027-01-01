@@ -39,14 +39,24 @@ const GOES_ON: Record<EffectKind, readonly EffectKind[]> = {
   create_order: [],
 }
 
-/** Whether a step goes on a record its own round made, which is there whatever happens to its lots. */
+/** The steps that the operator answers for by leaving the order as it is. */
+const OF_ORDER_LEFT: ReadonlySet<EffectKind> = new Set(['issue_order', 'complete_order'])
+
+/**
+ * Whether a step is still to go on a record its own round made, which is there whatever happens to
+ * its lots. An order the operator left as it was is to have no more done to it.
+ */
 export function goesOnMade(
   plan: EffectsPlan,
-  states: readonly Pick<SupportedState, 'operationKey' | 'kind' | 'certainty'>[],
+  states: readonly Pick<SupportedState, 'operationKey' | 'kind' | 'certainty' | 'conflict'>[],
   operationKey: string,
 ) {
   const step = plan.effects.find((effect) => effect.operationKey === operationKey)
   if (!step) {
+    return false
+  }
+  const isLeft = states.some(({ conflict }) => conflict === 'order_left_as_is')
+  if (isLeft && OF_ORDER_LEFT.has(step.kind)) {
     return false
   }
   const makers: readonly string[] = GOES_ON[step.kind]
@@ -59,38 +69,34 @@ export function goesOnMade(
   )
 }
 
-/** A lot of the round that a step could be for, as the batch has it now. */
-export interface StepLot {
-  /** It was split or merged, so others may still want what it was for. */
-  retired: boolean
-  excluded: boolean
-  /** A round has it, this one or a later one. */
-  held: boolean
-}
+/**
+ * Where a lot that still wants a step stands. `open`: it can go into a round. `settled`: it is
+ * excluded, or went into a later round that was approved without this. `held`: any other lot a
+ * round has.
+ */
+export type StepLot = 'open' | 'held' | 'settled'
 
 /** A step its round never made. */
 export interface UnmadeStep {
   ruledOutBy: SupportedState['ruledOutBy']
-  /** Every lot that could be who it was for. */
-  lots: readonly StepLot[]
+  /** The lots that still want it (`wantedBy`), or null when nothing says which do. */
+  lots: readonly StepLot[] | null
   /** It goes on a record this round made (`goesOnMade`). */
   onMade: boolean
 }
 
 /**
- * Whether nobody has anything left to do about a step no later round took up: it needed a record the
- * operator kept, or every lot it could be for is left out. Anything else still asks, since this
- * doesn't know which lot asked for a step or whether the change is still wanted.
+ * Whether nobody has anything left to do about a step no later round took up: no lot wants it any
+ * more, it needed a record the operator kept, or every lot that wants it is settled. Anything else
+ * still asks.
  */
-// TODO(#1505): a change that was cleared, or that a later round left out, still asks, and so does a
-// step for a lot split or merged since, whatever became of the lots it went into.
 export function nothingLeft({ ruledOutBy, lots, onMade }: UnmadeStep) {
-  if (lots.some((lot) => lot.retired)) {
+  if (!lots || lots.includes('open')) {
     return false
   }
   // Keeping a record says at once that nothing which needs it is sent.
-  if (ruledOutBy === 'kept_as_found') {
-    return lots.every((lot) => lot.excluded || lot.held)
+  if (!lots.length || ruledOutBy === 'kept_as_found') {
+    return true
   }
-  return !onMade && lots.length > 0 && lots.every((lot) => lot.excluded && !lot.held)
+  return !onMade && lots.every((lot) => lot === 'settled')
 }

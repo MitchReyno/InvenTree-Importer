@@ -24,6 +24,7 @@ import { chooseEffect, readRun, startRun } from '#test/support/manual-dispatch.t
 import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import type { manualFixture } from '#test/support/manual.ts'
 import { importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
+import { confirmImages, crops } from '#test/support/stage-images.ts'
 
 useSystemClock()
 
@@ -297,14 +298,57 @@ describe('when a round stops asking for somebody', () => {
     return { ...batch, change, asks, clear }
   }
 
-  test('a change no round made still asks once it is cleared, or its lot is added', async (t) => {
-    const { price, change, asks, clear, round } = await stoppedChange(t, REFUSED_PRICE)
-    assert.isTrue(await asks())
-    await clear()
+  test('a change no round made asks until it is cleared, also once its lot is added', async (t) => {
+    for (const price of [REFUSED_PRICE, TAKEN_PRICE]) {
+      const { a, change, asks, clear, round, ...batch } = await stoppedChange(t, price)
+      assert.deepEqual((await change()).wanted_by, [a])
+      assert.isTrue(await asks())
+      await clear()
+      assert.deepEqual((await change()).wanted_by, [])
+      assert.isTrue((await change()).needs_nobody)
+      // The refused lot is still to be added.
+      assert.strictEqual(await asks(), price === REFUSED_PRICE)
+      if (price === REFUSED_PRICE) {
+        await batch.price(TAKEN_PRICE)
+        await round()
+        assert.isFalse(await asks())
+      }
+    }
+  })
+
+  test('a change replaced by another value needs nobody', async (t) => {
+    const { accepted, asks, change, valueChange } = await stoppedChange(t, TAKEN_PRICE)
+    await accepted(valueChange({ ...tolerance, data: '2%' }, '3%', { base: '1%' }))
+    assert.isTrue((await change()).needs_nobody)
+    assert.isFalse(await asks())
+  })
+
+  test('another lot’s value for the same parameter in a later round is no answer', async (t) => {
+    const batch = await releasedBatch(t)
+    const { a, b, accepted, price, valueChange } = batch
+    const page = pages(batch.fixture, batch.batchId, a)
+    await accepted(valueChange(tolerance, '1%'))
     await price(TAKEN_PRICE)
-    await round()
-    assert.notProperty(await change(), 'needs_nobody')
-    assert.isTrue(await asks())
+    await price(REFUSED_PRICE, b)
+    const runId = await batch.approved(await batch.prepared([a, b]))
+    await batch.setValue(tolerance, '2%')
+    await batch.apply(runId)
+    await finishRound(batch.fixture.db.pool, batch, runId)
+
+    const changed = { ...tolerance, data: '2%' }
+    await accepted(valueChange(changed, '3%', { lot_id: b }))
+    await price(TAKEN_PRICE, b)
+    await batch.round([b])
+    const change = async () =>
+      (await page.effects(runId)).find(({ kind }) => kind === 'parameter_change')!
+    const unmade = await change()
+    assert.strictEqual(unmade.certainty, 'none')
+    assert.notProperty(unmade, 'prepared_again')
+    assert.deepEqual(unmade.wanted_by, [a])
+    assert.strictEqual(roundNeed(await page.run(runId)), 'not_made')
+
+    await accepted(valueChange(changed, null, { base: '1%' }))
+    assert.isNull(roundNeed(await page.run(runId)))
   })
 
   test('a value of a Part its round made asks after a later round adds the lot, since it goes in by hand', async (t) => {
@@ -344,7 +388,43 @@ describe('when a round stops asking for somebody', () => {
     }
   })
 
-  test('a change asks until every lot of its Part is excluded, whichever asked for it', async (t) => {
+  test('an image asks while it is the one its lot chose, whatever a later round sends', async (t) => {
+    const batch = await releasedBatch(t)
+    const { fixture, batchId, a, b, price } = batch
+    const { pool } = fixture.db
+    const page = pages(fixture, batchId, a)
+    const partImage = (image: string | null) =>
+      pool.query('UPDATE fake_match_part SET image = $1 WHERE pk = 144', [image])
+    await partImage(null)
+    const [first, second, photo] = await crops(fixture, batchId, a, 3)
+    await confirmImages(fixture, batchId, a, first!, [photo!])
+    await price(TAKEN_PRICE)
+    const runId = await batch.approved(await batch.prepared([a]))
+    // Somebody gives the Part an image before the round does, and takes it away again.
+    await partImage('/media/part_images/r.png')
+    await batch.apply(runId)
+    await finishRound(pool, batch, runId)
+    await partImage(null)
+    const image = async () => (await page.effects(runId)).find(({ kind }) => kind === 'part_image')!
+    assert.deepEqual((await image()).wanted_by, [a])
+
+    const [other, otherPhoto] = await crops(fixture, batchId, b, 2)
+    await confirmImages(fixture, batchId, b, other!, [otherPhoto!])
+    await price(TAKEN_PRICE, b)
+    const later = await batch.round([b])
+    assert.include(
+      (await page.effects(later.runId)).map(({ kind }) => kind),
+      'part_image',
+    )
+    assert.notProperty(await image(), 'prepared_again')
+    assert.strictEqual(roundNeed(await page.run(runId)), 'not_made')
+
+    await confirmImages(fixture, batchId, a, second!, [photo!])
+    assert.deepEqual((await image()).wanted_by, [])
+    assert.isNull(roundNeed(await page.run(runId)))
+  })
+
+  test('a change needs nobody once the lot that asked for it is excluded, whatever another is', async (t) => {
     const batch = await releasedBatch(t)
     const page = pages(batch.fixture, batch.batchId, batch.a)
     await batch.accepted(batch.valueChange(tolerance, '1%'))
@@ -355,12 +435,29 @@ describe('when a round stops asking for somebody', () => {
     await batch.apply(runId)
     await finishRound(batch.fixture.db.pool, batch, runId)
 
-    const need = async (excluded: string) => {
-      await batch.accepted({ kind: 'lot_exclusion', lot_id: excluded, reason: 'Counted twice' })
-      return roundNeed(await page.run(runId))
+    const exclude = async (lot: string) => {
+      await batch.accepted({ kind: 'lot_exclusion', lot_id: lot, reason: 'Counted twice' })
+      const run = await page.run(runId)
+      const change = run.supported_effects!.find(({ kind }) => kind === 'parameter_change')!
+      return [change.needs_nobody, roundNeed(run)]
     }
-    assert.strictEqual(await need(batch.a), 'not_made')
-    assert.isNull(await need(batch.b))
+    assert.deepEqual(await exclude(batch.b), [undefined, 'not_made'])
+    assert.deepEqual(await exclude(batch.a), [true, null])
+  })
+
+  test('what a split lot wanted is wanted by what it went into, until a round has those', async (t) => {
+    const { a, change, asks, ...batch } = await stoppedChange(t, REFUSED_PRICE)
+    await splitLot(batch, a)
+    const { lots } = await snapshotOf(batch.fixture, batch.batchId)
+    const halves = lots.filter(({ label }) => label.startsWith('Half')).map(({ id }) => id)
+    const split = await change()
+    assert.sameMembers(split.wanted_by!, halves)
+    assert.notProperty(split, 'may_prepare_again')
+    assert.isTrue(await asks())
+    for (const [index, lot] of halves.entries()) {
+      await batch.accepted({ kind: 'lot_exclusion', lot_id: lot, reason: 'Counted twice' })
+      assert.strictEqual(await asks(), index === 0)
+    }
   })
 
   test('a refused lot stops asking while it is excluded', async (t) => {

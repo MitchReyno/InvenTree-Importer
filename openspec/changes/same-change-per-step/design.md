@@ -1,0 +1,96 @@
+# Design assessment
+
+## Context and grounding
+
+A small change to existing owners. No new architecture, and nothing new is stored.
+
+## Goals and constraints
+
+See the [proposal](proposal.md). Hiding a round that needs someone is worse than showing one that doesn't, so what the server can't work out counts as different, or as still wanted.
+
+## Decisions and alternatives
+
+### DR-1. One function says what a step writes, where and for whom
+
+`plannedWrite` (`intake-server/src/review/same-change.ts`) gives each kind of step its place, its value and who it is for. Two steps are the same change only when they would write the same thing to the same place. Both readers use it: whether a later round took a step up, and which lots still want it. Its `switch` and its tests' tables name every kind, so a new kind doesn't compile without an answer.
+
+| Kind of step                                                                                                             | The same change when these match                                     | Wanted by                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `create_stock`, `link_stock_barcode`, `stock_tags`, `stock_note`                                                         | The lot                                                              | That lot                                                                            |
+| `stock_attachment`                                                                                                       | The lot and the file version                                         | That lot                                                                            |
+| `create_part`                                                                                                            | The new Part's draft                                                 | Every lot of the Part                                                               |
+| `parameter`, `manufacturer`, `supplier`                                                                                  | The new Part's draft and the field, whatever its value               | Every lot of the Part                                                               |
+| `parameter_change`, `parameter_fill`                                                                                     | The Part, the parameter and the value; a fill and a change can match | The lots whose last confirmation is that value                                      |
+| `add_manufacturer_part`                                                                                                  | The Part, the company and the number                                 | The lots whose last confirmation is that company and number                         |
+| `add_supplier_part`                                                                                                      | The Part, the supplier, the SKU and the manufacturer part it is for  | The lots whose last confirmation is that supplier and SKU                           |
+| `part_image`                                                                                                             | The Part and the file version                                        | The lots whose chosen Part image is that version                                    |
+| `datasheet_fill`                                                                                                         | The Part and the file version                                        | Every lot of the Part, while that version is the Part's chosen file                 |
+| `manufacturer_datasheet`                                                                                                 | The Part, the manufacturer part, whole or pages, and the version     | The lots that want the manufacturer part the round adds, else every lot of the Part |
+| `part_attachment`                                                                                                        | The Part and the file version                                        | Every lot of the Part                                                               |
+| `create_location`, `create_company`, `create_manufacturer`, `create_category`, `create_template`, `create_category_link` | The draft                                                            | The lots that want a step that needs it; for the batch's supplier, every lot        |
+| `create_order`, `order_note`, `issue_order`, `complete_order`                                                            | The order's draft                                                    | Every lot on the order                                                              |
+| `create_order_line`                                                                                                      | The order's draft and the lot                                        | That lot                                                                            |
+
+- **Records are compared by InvenTree's number once both have one**, and by draft otherwise. A manufacturer part that isn't made yet is compared by its Part, company and number.
+- **Values are compared character for character.** A value is sent exactly as it was approved, and what InvenTree would store for another spelling can't be known. So `1%` and `1 %` are two changes.
+- **A Part has one image and one datasheet.** Choosing another picture replaces the first, as another value does. Attachments aren't slots, so each file is a change of its own.
+- **A new Part's field leaves its value out**, because a draft has one value at a time and the field goes again only with its Part.
+
+Rejected: matching by operation key, which is #1717. Also rejected: matching by key and then comparing approved bytes, which would call a fill and a change of one value different.
+
+### DR-2. A lot wants what it last chose
+
+`wantedBy` (`intake-server/src/review/wanted-by.service.ts`) reads the last confirmation itself, not whether it still stands. A proposal gone stale was neither cleared nor replaced, so its value is still wanted.
+
+- A lot of the round that never chose anything for that place didn't ask for the step.
+- A lot moved to another Part wants none of the values or company parts it chose for this one. A lot with no Part for now may come back, so it still does.
+- A lot that was split or merged hands what it wanted to the lots it is now. Each still wants it unless it chose otherwise.
+- While no lot has a recorded choice, nobody is known to want the step and it asks.
+
+### DR-3. What ends a step
+
+`nothingLeft` ends a step that no later round took up in this order:
+
+1. A lot that wants it can go into a round: it asks.
+2. No lot wants it: it ends.
+3. It needed a record the operator kept: it ends.
+4. It was to go on something its round made: it asks, since no round can send it. Issuing and completing an order the operator left as it was don't count, because leaving it was their answer.
+5. Otherwise it ends once every lot that wants it is excluded, or went into a later round without it.
+
+A later round counts as going without a value or company part only if it was approved after that choice was last confirmed. Nothing records when a file was chosen, so a later round without the file ends nothing. Clearing or replacing the file does. A lot made by a split or merge that chose nothing there went in without it, since it has no choice to clear.
+
+"InvenTree had one already" isn't an end of its own. What it has may not be what the operator chose, so the choice is theirs to clear.
+
+### DR-4. The page reads the lots and guesses nothing
+
+`wanted_by` carries the lots on each step that was never made, was kept as found or was left as it is, even when it is empty. Added names and links only those. The field is optional in the contract because the other steps of a run don't have it.
+
+## State, authority and failure behavior
+
+Nothing new is stored. Each fact is worked out on every read:
+
+| Field                               | Meaning                                        | Worked out from                                                   | Ends when                                                               | Read by              | Invariant                                                                               |
+| ----------------------------------- | ---------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------- |
+| `wanted_by` on a step's result      | The lots that still want it                    | The plan, confirmations, selections, lineage                      | A lot clears or replaces its choice, moves to another Part, or is split | `lotsOf` in Added    | Only lots of the batch; empty while no choice is known                                  |
+| `needs_nobody` on a step's result   | No one has anything left to do                 | The above, claims, exclusions and the journal                     | A lot chooses it again, is included again, or its claim is released     | `roundNeed`, `wayOn` | Only on a step that was never made; never while a lot that wants it can go into a round |
+| `prepared_again` on a step's result | A later round was approved for the same change | The plans of the later rounds that claimed its lots or its record | Never                                                                   | `roundNeed`, `wayOn` | That round's plan has a step for which `sameChange` holds                               |
+
+## Risks / Trade-offs
+
+The first three ask for longer than they must:
+
+- A step on a stock item its round made, such as a barcode, can't be cleared. It asks until the operator can say it was done by hand ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)).
+- A lot outside the round that makes the same change in its own round isn't noticed.
+- A lot moved to another Part still wants the files it was to send to this one. An image or datasheet can be cleared. Another file can't.
+- A company the operator retired can't be compared, so a part chosen for it counts as no longer chosen. This one ends the step, since no round can add a part for a retired company.
+
+## Verification strategy
+
+Core flows: None. Only what a page reads of a finished round changes.
+
+- `same-change.test.ts` compares each kind with steps that write something else or somewhere else.
+- `wanted-by.service.test.ts` has a row for every kind, in which another lot chose something different, and covers cleared, replaced, moved, split and unknown choices.
+- `nothing-left.service.test.ts` covers the order in DR-3.
+- `prepare-selection.service.released-kinds.integration.test.ts` checks against real batches that every kind a round can lose is wanted and taken up again.
+- `round-outcomes.service.integration.test.ts` checks #1717, and a cleared, replaced, excluded and split choice in attention, the header and the run.
+- `prepare-selection.service.released-sequence.integration.test.ts` clears a change and chooses it again between random rounds, and checks who wants it after every step.

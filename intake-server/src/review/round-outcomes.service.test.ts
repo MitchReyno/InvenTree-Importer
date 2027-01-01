@@ -18,6 +18,7 @@ import { deletedReply } from '#test/support/fake-inventory.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { orderRun } from '#test/support/order-run.ts'
 import {
   batchLotRounds,
   lotRounds,
@@ -33,10 +34,13 @@ const after = new Date(APPROVED.getTime() + 60_000)
 const reader = { actorId: RUN.actorId, targetContextId: testId('b', 1) }
 const REFUSED = caseNamed('stock_create_currency_unsupported').response
 
-/** The batch's rounds 1 and 2, with the runs the reader may open and the lots retired since. */
+/** What a batch's lots chose for their Parts: nothing, here. */
+const CHOICES = [/JOIN LATERAL/, /media_image_selection/, /attachment_selection/]
+
+/** The batch's rounds 1 and 2, with the runs the reader may open and the lots split since. */
 function batchRoutes({
   readable = [RUN.runId, LATER_RUN.runId],
-  retired = [] as string[],
+  split = [] as [from: string, to: string][],
   excluded = [] as string[],
   confirmed = {} as Record<string, Date>,
 } = {}): Route[] {
@@ -52,7 +56,15 @@ function batchRoutes({
       match: /select "executor_run"."id" from "executor_run"/,
       reply: () => readable.map((id) => [id]),
     },
-    { match: /from "capture_lot_retirement"/, reply: () => retired.map((id) => [id]) },
+    {
+      match: /from "capture_lot_lineage"/,
+      reply: () => split.map(([from, to]) => [from, to, 'split']),
+    },
+    {
+      match: /from "capture_lot" where "capture_lot"\."batch_id" = \$1 order by/,
+      reply: () => split.flat().map((id) => [id, id, ...Array(10).fill(null), '1']),
+    },
+    ...CHOICES.map((match) => ({ match, reply: () => [] })),
     {
       match: /from "capture_lot" where .*"excluded_at" is not null/,
       reply: () => excluded.map((id) => [id]),
@@ -142,7 +154,7 @@ describe('round-outcomes.service', () => {
   })
 
   test('a refused lot gives its round and reason, and can go again until a round takes it', async () => {
-    const { again, claimAgain, lot } = await refusedRound()
+    const { again, claimAgain, line, lot } = await refusedRound()
     const one = { round_number: '1', run_id: RUN.runId }
     assert.deepEqual(await lot(), {
       ...one,
@@ -151,34 +163,37 @@ describe('round-outcomes.service', () => {
       refused_fields: ['purchase_price_currency'],
       live: false,
     })
-    assert.deepEqual(await again(), { may_prepare_again: true })
+    const wanted = { wanted_by: [line.operationKey] }
+    assert.deepEqual(await again(), { ...wanted, may_prepare_again: true })
 
     await claimAgain()
     const two = { round_number: '2', run_id: LATER_RUN.runId }
-    assert.deepEqual(await again(), { prepared_again: two })
+    assert.deepEqual(await again(), { ...wanted, prepared_again: two })
     assert.deepInclude(await lot(), { ...two, live: true, outcome: 'waiting' })
   })
 
   test('a run the reader may not open keeps its number, and is not named', async () => {
     const { again, claimAgain, lot } = await refusedRound({ readable: [RUN.runId] })
     await claimAgain()
-    assert.deepEqual(await again(), { prepared_again: { round_number: '2', run_id: null } })
+    assert.deepInclude(await again(), { prepared_again: { round_number: '2', run_id: null } })
     assert.deepInclude(await lot(), { round_number: '2', run_id: null })
   })
 
-  test('a lot split or merged since can’t go again under its old key', async () => {
-    const retired: string[] = []
-    const { again, line } = await refusedRound({ retired })
-    retired.push(line.operationKey)
-    assert.deepEqual(await again(), {})
+  test('a lot split since can’t go again under its old key, and what it went into still wants it', async () => {
+    const split: [string, string][] = []
+    const { again, line } = await refusedRound({ split })
+    const child = testId('a', 7)
+    split.push([line.operationKey, child])
+    assert.deepEqual(await again(), { wanted_by: [child] })
   })
 
   test('a refused lot needs nobody while it is excluded, and can still go again', async () => {
     const excluded: string[] = []
     const { again, line } = await refusedRound({ excluded })
-    assert.deepEqual(await again(), { may_prepare_again: true })
+    const open = { wanted_by: [line.operationKey], may_prepare_again: true as const }
+    assert.deepEqual(await again(), open)
     excluded.push(line.operationKey)
-    assert.deepEqual(await again(), { may_prepare_again: true, needs_nobody: true })
+    assert.deepEqual(await again(), { ...open, needs_nobody: true })
   })
 
   test('a book whose pages were attached can’t go again, since no round adds one alone', async () => {
@@ -201,8 +216,42 @@ describe('round-outcomes.service', () => {
     const states = await run.states()
     const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
     const again = await preparedAgain(run.client as unknown as PoolClient, reader, scope)
-    assert.deepEqual(again.get(line), { may_prepare_again: true })
-    assert.deepEqual(again.get(book), {})
+    const wanted = { wanted_by: [line] }
+    assert.deepEqual(again.get(line), { ...wanted, may_prepare_again: true })
+    assert.deepEqual(again.get(book), wanted)
+  })
+
+  test('an order left as it is needs nobody once its lots are excluded', async () => {
+    const excluded: string[] = []
+    const order = { autoComplete: true, finishes: true }
+    const run = await orderRun(order, undefined, { routes: batchRoutes({ excluded }) })
+    const { issue, stock } = run.keys
+    run.inventory.refuse('sendOrderAction', 'drop')
+    await run.apply()
+    run.inventory.refuse('sendOrderAction', 'drop')
+    await run.recovered(issue, 'resend_order_action')
+    await run.recovered(issue, 'leave_order_as_is')
+    assert.deepEqual(await run.ends(issue, stock), ['order_left_as_is', 'none'])
+    run.tables.executor_guard![0]!.active_run = null
+
+    const client = run.client as unknown as PoolClient
+    const left = async () => {
+      const states = await run.states()
+      const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
+      const again = await preparedAgain(client, reader, scope)
+      const short = states.filter(({ certainty }) => certainty === 'none')
+      return short.map(({ kind, operationKey: key }) => [kind, again.get(key)?.needs_nobody])
+    }
+    const unmade = ['issue_order', 'create_stock', 'complete_order']
+    assert.sameDeepMembers(
+      await left(),
+      unmade.map((kind) => [kind, undefined]),
+    )
+    excluded.push(stock)
+    assert.sameDeepMembers(
+      await left(),
+      unmade.map((kind) => [kind, true]),
+    )
   })
 
   test('each change says what its last round did, and whether it was confirmed since', async () => {
