@@ -331,7 +331,7 @@ test('a cancelled session still offers to retry its unconfirmed message', async 
   view.rerender(panel('cancelled'))
   fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
   // It asks only for the receipt, learns there is none, and no longer holds the message.
-  expect(await screen.findByText(/It was never queued/)).toBeVisible()
+  expect(await screen.findByText(/The server has no record of it/)).toBeVisible()
   expect(send.mock.calls[1]).toEqual([...send.mock.calls[0].slice(0, 3), true])
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })

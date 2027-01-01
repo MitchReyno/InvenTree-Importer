@@ -11,7 +11,13 @@ import { useFreshRead } from '#/queries/useFreshRead'
 import { space } from '#/theme/generated/tokens'
 import { useRetainedPollInterval, useServerScope } from '#/context'
 import { sendRequest, type AgentRecipient } from '#/processing/agent-requests'
-import { ImagesProposalSection, type ImagesChat, type ImagesMedia } from './ImagesProposalSection'
+import { HiddenRequests } from '../HiddenRequests'
+import {
+  redoPrefix,
+  ImagesProposalSection,
+  type ImagesChat,
+  type ImagesMedia,
+} from './ImagesProposalSection'
 
 /** The Processing client's Images review read and the session chat redo requests go through. */
 export type ImagesReviewClient = {
@@ -102,6 +108,9 @@ export function ImagesReview({
   return (
     <Review aria-label="Proposed crops">
       <Heading>Proposed crops</Heading>
+      {chat && (review || unavailable) && (
+        <HiddenRequests prefix={redoPrefix(batchId)} send={chat.send} />
+      )}
       <ReadState
         phase={fresh.phase}
         hasData={review !== undefined}

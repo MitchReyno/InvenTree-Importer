@@ -154,7 +154,7 @@ test('a sent message stays in sight until its outcome has been told, and is neve
             await act(async () => settle(lost === 'no' ? refusal : new TypeError('reset')))
             if (lost === 'no') {
               // The answer is told, and truly.
-              expect(words()).toMatch(refusal ? /wasn’t sent|never queued/ : /queued|Asked/)
+              expect(words()).toMatch(refusal ? /wasn’t sent|no record of it/ : /queued|Asked/)
               if (refusal) {
                 expect(words()).toContain(request.text)
                 expect(server.committed.has(request.key)).toBe(false)

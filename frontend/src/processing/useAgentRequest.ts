@@ -1,4 +1,5 @@
 import { useWriteGate } from '#/context'
+import { isBoundaryBlock } from '#/lifecycle/write-gate'
 import {
   attemptSend,
   type AgentRecipient,
@@ -67,7 +68,8 @@ export function useAgentRequest(
     /** Repeats the unconfirmed request exactly; true once it is known to be queued. */
     async retry(receiptOnly: boolean) {
       const current = pendingMessage(storeKey).request
-      if (current?.state !== 'unconfirmed') {
+      // One from before a restore or update can't be repeated; it can only be copied or let go.
+      if (current?.state !== 'unconfirmed' || (gate && isBoundaryBlock(gate.blocked()))) {
         return false
       }
       const { state: _state, ...request } = current

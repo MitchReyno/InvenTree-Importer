@@ -1,6 +1,6 @@
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi, type Mock } from 'vitest'
+import { afterEach, expect, test, vi, type Mock } from 'vitest'
 import { fixtureScope, render } from '#/test/render'
 import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
@@ -9,6 +9,7 @@ import type { SessionGate } from './ImagesReview'
 import { ProcessingImages } from './ProcessingImages'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { WriteGateContext } from '#/context'
+import { clearPending } from '#/processing/pending-messages'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import type {
   MediaLitViewRecipeDto,
@@ -18,6 +19,8 @@ import type {
 } from '@invimport/contracts'
 import type { MediaClient } from '#/media/types'
 import type { ProcessingClient } from '#/processing/types'
+
+afterEach(() => act(() => clearPending('')))
 
 type EditMock = Mock<MediaClient['edit']>
 type ChatMock = Mock<NonNullable<ProcessingClient['chat']>>
@@ -489,7 +492,7 @@ test('a redo request that fails says so and keeps what was written', async () =>
   await vi.waitFor(() => expect(send).not.toHaveAttribute('aria-disabled', 'true'))
   await user.click(send)
 
-  expect(await within(form).findByRole('alert')).toHaveTextContent('Couldn’t send')
+  expect(await within(form).findByRole('alert')).toHaveTextContent('did not accept')
   expect(text).toHaveValue('less glare')
 })
 
@@ -666,22 +669,47 @@ test('an unconfirmed redo request survives closing its form and a newer proposal
   const send = within(form).getByRole('button', { name: 'Send to Images' })
   await vi.waitFor(() => expect(send).not.toHaveAttribute('aria-disabled', 'true'))
   await user.click(send)
-  expect(await within(form).findByRole('alert')).toHaveTextContent('Couldn’t send for certain')
+  await screen.findByText(/was not confirmed/)
 
   await user.click(within(form).getByRole('button', { name: 'Close' }))
-  expect(screen.getByText(/A redo request isn’t confirmed yet/)).toBeVisible()
+  expect(screen.getByText(/was not confirmed/)).toBeVisible()
   await reread(newerReview())
-  await user.click(screen.getByRole('button', { name: 'Ask Images to redo one' }))
-  const reopened = screen.getByRole('form', { name: 'Ask Images to redo a crop' })
-  const retry = within(reopened).getByRole('button', { name: 'Retry' })
-  await vi.waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled', 'true'))
-  await user.click(retry)
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
 
   await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(2))
   expect(chat.mock.calls[1]).toEqual(chat.mock.calls[0])
   expect(chat.mock.calls[1][1]).toBe('images-job')
   expect(await screen.findByRole('status', { name: 'Redo request' })).toHaveTextContent(
     'Sent to Images',
+  )
+})
+
+test('an unresolved redo survives the page mounting again, and so does its answer', async () => {
+  const user = userEvent.setup()
+  const chat: ChatMock = vi.fn()
+  const lost = deferred<never>()
+  chat.mockReturnValueOnce(lost.promise)
+  mountReview(proposalReview(), { chat })
+  await user.click(await screen.findByRole('button', { name: 'Ask Images to redo one' }))
+  const send = screen.getByRole('button', { name: 'Send to Images' })
+  await vi.waitFor(() => expect(send).not.toHaveAttribute('aria-disabled', 'true'))
+  await user.click(send)
+  // An answer saved from the session drawer mounts Processing again.
+  cleanup()
+  await act(async () => lost.reject(new TypeError('connection reset')))
+  mountReview(proposalReview(), { chat })
+  await screen.findByText(/was not confirmed/)
+  const reply = deferred<{ item_id: string; seq: string }>()
+  chat.mockReturnValueOnce(reply.promise)
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  expect(chat.mock.calls[1].slice(0, 4)).toEqual(chat.mock.calls[0].slice(0, 4))
+  cleanup()
+  await act(async () => reply.resolve({ item_id: 'item', seq: '5' }))
+  mountReview(proposalReview(), { chat })
+  await vi.waitFor(() =>
+    expect(screen.getByRole('status', { name: 'Redo request' })).toHaveTextContent(
+      'Sent to Images',
+    ),
   )
 })
 
@@ -699,13 +727,13 @@ test('a redo waits for the session that made the crop, and one already sent asks
   const send = within(form).getByRole('button', { name: 'Send to Images' })
   await vi.waitFor(() => expect(send).not.toHaveAttribute('aria-disabled', 'true'))
   await user.click(send)
-  await within(form).findByText(/Couldn’t send for certain/)
+  await screen.findByText(/was not confirmed/)
 
   open.now = false
   await reread(proposalReview())
   chat.mockRejectedValueOnce(new IntakeRequestError(409, 'message_not_committed'))
-  await user.click(within(form).getByRole('button', { name: 'Retry' }))
-  expect(await within(form).findByText(/It was never queued/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  expect(await within(form).findByText(/The server has no record of it/)).toBeVisible()
   const [first, second] = chat.mock.calls
   expect(second).toEqual([...first.slice(0, 4), { receipt_only: 'true' }])
 
@@ -1177,12 +1205,11 @@ test('retains an unedited default redo request across a restore boundary until e
   })
 
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
-  expect(await within(form).findByRole('alert')).toHaveTextContent(/database was restored/i)
-  const retry = within(form).getByRole('button', { name: 'Retry' })
+  const retry = await screen.findByRole('button', { name: 'Retry this message' })
   expect(retry).toBeDisabled()
   fireEvent.submit(form)
   expect(chat).toHaveBeenCalledTimes(1)
 
-  await user.click(within(form).getByRole('button', { name: 'Discard request' }))
+  await user.click(screen.getByRole('button', { name: 'Discard' }))
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })

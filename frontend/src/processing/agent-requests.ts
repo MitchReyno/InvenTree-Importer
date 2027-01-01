@@ -103,12 +103,13 @@ export async function sendRequest(
 const NOT_SENT: Record<string, string> = {
   session_not_reading: 'It wasn’t sent: that session isn’t reading these messages now.',
   batch_archived: 'It wasn’t sent: this batch is archived.',
-  message_not_committed: 'It was never queued. Send it again if you still want it.',
+  // TODO(#1799): a first request still on its way can be queued beside an edited one.
+  message_not_committed: 'The server has no record of it. Send it again if you still want it.',
   ask_source_changed: 'It wasn’t sent: this record has changed since. Check it, then send again.',
 }
 
 /** What an access refusal means for a request already sent: nothing is known of the first send. */
-export const ACCESS_RETRY =
+const ACCESS_RETRY =
   'The last try didn’t get through, because Bench Intake couldn’t confirm your access. Retry once you’re signed in.'
 
 /**

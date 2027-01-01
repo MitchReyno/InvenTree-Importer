@@ -1,4 +1,5 @@
 import styled from 'styled-components'
+import { useWritesBlocked } from '#/context'
 import { Button, Small } from '#/components/ui'
 import { space } from '#/theme/generated/tokens'
 
@@ -20,6 +21,7 @@ export function UnconfirmedRequest({
   onRetry: () => void
   onDiscard: () => void
 }) {
+  const blocked = useWritesBlocked() !== null
   return (
     <Notice role="alert">
       <Small>
@@ -27,7 +29,7 @@ export function UnconfirmedRequest({
         {problem && ` ${problem}`}
       </Small>
       <Row>
-        <Button size="sm" busy={busy} onClick={onRetry}>
+        <Button size="sm" busy={busy} disabled={blocked} onClick={onRetry}>
           Retry this message
         </Button>
         <Button size="sm" variant="ghost" disabled={busy} onClick={onDiscard}>

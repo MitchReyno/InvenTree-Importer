@@ -269,7 +269,7 @@ it.each([
   expect(second).toEqual([...first.slice(0, 4), { receipt_only: 'true' }])
   await waitFor(() => expect(screen.queryByText(/was not confirmed/)).toBeNull())
   // The words and the reason stay, whether or not a new message has a session to go to.
-  expect(screen.getByRole('alert')).toHaveTextContent('It was never queued')
+  expect(screen.getByRole('alert')).toHaveTextContent('The server has no record of it')
   expect(screen.getByLabelText('Instruction for Examine')).toHaveValue('Merge them')
 })
 

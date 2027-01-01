@@ -498,3 +498,9 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A receipt lookup can overtake the first request, say it was never queued, and be followed by both. `sendRequest` now keeps the key of a message a lookup didn't find, so the same message sent again is taken once. #1799 was filed for this and closed, since it is fixed before merge.
 
   - Impact check before round 5: where each sender keeps its request. Chat uses `pending-sends.ts`; Tell Examine, Ask and sharper photo use `pending-messages.ts`, both outside any component. Images redo keeps its own in the form, which the navigation guard holds open. All six go through `sendRequest`.
+
+  - Round 5 (`ab81d31ef`): one blocking and two minor, one PR-B4b's.
+    - Images redo still held its request in its form. An answer saved from the session drawer mounts Processing again, and the navigation guard doesn't see that, so the request and its key were lost. The check before round 5 was wrong to rely on the guard. Redo now uses the shared store, by lot, so no sender keeps a request in a component.
+    - After a lookup that misses, editing the text and sending it can still queue both. The page no longer says "never queued", only that the server has no record of it. The rest is open as #1799 (Medium, introduced here), with its TODO in `agent-requests.ts`.
+
+  - Impact check before round 6: searched `useRetainedCommand(` for messages to agents and found none left; its other users are edits and commands. A request from before a restore or update can't be retried from any form, which the shared hook now checks.
