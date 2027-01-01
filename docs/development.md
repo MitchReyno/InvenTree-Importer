@@ -252,15 +252,18 @@ Configuration and anything the change can still read stay ([Database contents](.
 
 ### Clearing batches
 
-`pnpm dev:wipe-batches` prints the batches it would remove from the `pnpm dev` database, and the configuration it would keep.
-`pnpm dev:wipe-batches --write` removes the batches and the rows linked to them: photos, sessions, review, apply history and the stored media files.
-Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay.
+`pnpm dev:wipe-batches` prints what it would remove from the `pnpm dev` database and what it would keep.
+`pnpm dev:wipe-batches --write` removes the batches and everything linked to them: photos, sessions, review and apply history.
+Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay. So does stock already written to InvenTree.
 
-Use it when batches make a migration refuse. If the tables are no longer the ones the plan printed, the write stops and changes nothing.
+Use it when batches make a migration refuse.
 
-Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches.
+The app keeps a file for each write, so a restored older database can't add the same stock twice:
 
-`pnpm dev:clean --write` does this and then resets the local InvenTree, keeping the app and its settings. Without `--write` it only prints the plan. Afterwards, check a saved default location or supplier, whose number may now be another record's, and set up InvenTree sign-in again. Don't use it if an app at an explicit `INTAKE_APP_STATE` reads the same InvenTree.
+- **Local InvenTree or mock:** the wipe moves these files to `retained/set-aside-witnesses/` in the app's state directory. If writes then fail with `restore_history_missing`, run it again. Before restoring an older database, move them back to `retained/gate/witnesses/`.
+- **Any other InvenTree:** if it has written there, the wipe refuses and says what to do.
+
+`pnpm dev:clean --write` does this and then resets the local InvenTree, keeping the app and its settings. Afterwards, check a saved default location or supplier, whose number may now be another record's, and set up InvenTree sign-in again. Don't use it if an app at an explicit `INTAKE_APP_STATE` reads the same InvenTree.
 
 ### Wiping data while the app runs
 
