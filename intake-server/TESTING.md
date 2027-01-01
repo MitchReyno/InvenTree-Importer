@@ -149,7 +149,7 @@ Run selected files only. Check [database selection and sweep exclusions](test-in
 
 ### Which decoder a test uses
 
-For setup use the host child. For isolation or limits exercise the container. Read [decoder prerequisites](test-infrastructure.md#which-decoder-a-test-uses) first.
+In integration tests use SQL seeding, `installInProcessDispatcher()` or `fakeImageOperations()`. For functional setup use the host child; for isolation, limits or dispatch exercise the container. Read [decoder prerequisites](test-infrastructure.md#which-decoder-a-test-uses) first.
 
 ### The fake's InvenTree 1.5.0 behaviour
 
