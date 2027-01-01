@@ -24,7 +24,7 @@
     "test:integration": "pnpm run test:pg",
     "test:pg": "node scripts/run-duration-shard.cjs integration",
     "test:policy": "vitest run --project policy",
-    "test:unit": "vitest run --project unit ${TEST_SHARD:+--shard=$TEST_SHARD}",
+    "test:unit": "vitest run --project unit",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -97,7 +97,7 @@ test('budgets are judged in the Test speed job alone, which waits for every test
         assert.equal(step.if, '${{ !cancelled() }}', id)
         assert.equal(step['continue-on-error'] ?? false, !step.run.includes('--collection'), id)
         // The report knows a job by the artifact its timings name.
-        const [, artifact] = step.run.match(/--artifact (\S+)/)
+        const [, artifact] = step.run.match(/--artifact ((?:\$\{\{.*?\}\}|\S)+)/)
         assert.ok(
           job.steps.some((other) => other.with?.name === artifact),
           `${id}: ${artifact}`,

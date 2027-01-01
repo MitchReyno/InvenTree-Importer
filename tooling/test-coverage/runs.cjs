@@ -86,14 +86,14 @@ const MEASURED = {
       job: 'intake-integration',
       ciOnly: true,
       projects: ['integration'],
-      runs: shards('test:pg', 4),
+      runs: shards('test:pg', 5),
     },
     functional: {
       job: 'intake-functional',
       ciOnly: true,
       projects: ['functional', 'functional-serial'],
       runs: [
-        ...shards('test:functional:parallel', 4),
+        ...shards('test:functional:parallel', 3),
         { part: 'serial', script: 'test:functional:serial' },
       ],
     },

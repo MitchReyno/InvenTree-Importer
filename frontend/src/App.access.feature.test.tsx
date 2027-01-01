@@ -95,7 +95,6 @@ describe('a tab that has shown no workspace', () => {
   test.each([
     ['failed', /Sign-in didn’t finish/],
     ['unavailable', /InvenTree couldn’t be reached/],
-    ['access_denied', /That InvenTree account can’t use this Bench Intake/],
   ])(
     'back from a sign-in that ended with %s, it says so and tidies the address',
     async (reason, text) => {

@@ -23,8 +23,8 @@ Run only affected files locally. Leave complete integration and functional tiers
 - With `--name-pattern` the placement guard still refuses what the file's kind may not do, but a functional file is not required to start a process, because one selected case may rightly start nothing. The run fails when the pattern ran no case.
 - `--checkout` names another checkout to run the files in. One with its own launcher is handed the selection. One without is run with the built-in runner directly, one file at a time, with no placement guard.
 
-CI reports every kind under **Intake Tests**. **Policy** is one job. **Unit**, **Integration** and **Functional** run in shards named for the kind, such as **Unit (1/2)**, **Integration (2/4)** and **Functional (serial)**.
-`TEST_SHARD=<index>/<count>` makes `test:unit` run that part of its files. The **Unit** rollup adds up its shards' elapsed times, so the unit gate still covers the whole run.
+CI reports every kind under **Intake Tests**. **Policy** is one job. **Unit**, **Integration** and **Functional** run in shards named for the kind, such as **Unit (1/2)**, **Integration (2/5)** and **Functional (serial)**.
+Unit's shards are `test:unit --shard=<index>/2`. Each leaves its own timings for **Test speed**, as `test-speed-intake-unit-1` and `-2`, and Policy leaves `test-speed-intake-policy`.
 Use the failed job to rerun just that kind or shard. The checks named **Unit**, **Integration** and **Functional** alone are the rollups, and they are the required ones.
 
 The files the VM smoke tests mount over an app image (`tests/support/processing.ts`, `tests/support/vm-smoke-world.ts` and the `vm-mounted` tests) call the server with its current signatures, so the image must be built from the same checkout as the tests.
@@ -48,7 +48,7 @@ An enclosing test or suite can still cancel its descendants when its own deadlin
 The real-VM smoke functional tests (`tests/agents/shared-vm-capacity.functional.test.ts`, `-admission`, `-gate-cancel`, `-ask-resume`, `-raw-output-vm` and `-greeting-cancel`) skip unless `INTAKE_TEST_VM_LIFECYCLE` selects their mode, so the functional tier reports them as skipped; a skip is not VM qualification.
 `tooling/deployment/tests/dispatch/smoke.sh` runs them against a real paired VM, one mode at a time, as the [deployment README](../tooling/deployment/qualification.md#turn-lifecycle-scenarios) describes.
 
-CI runs both tiers whenever a change selects the intake checks, as parallel jobs that each start a fresh disposable PostgreSQL container (`tooling/intake-test-pg/start-ci.sh`): the PG files in four shards, the parallel functional files (`test:functional:parallel`) in four and the serial files with the `vm-mounted` ones (`test:functional:serial`) in one.
+CI runs both tiers whenever a change selects the intake checks, as parallel jobs that each start a fresh disposable PostgreSQL container (`tooling/intake-test-pg/start-ci.sh`): the PG files in five shards, the parallel functional files (`test:functional:parallel`) in three and the serial files with the `vm-mounted` ones (`test:functional:serial`) in one.
 `INTAKE_TEST_SHARD=<index>/<total>` selects one duration shard of `test:pg` and `test:functional:parallel`; unset, they run every file.
 The assignment uses the seconds in `tests/shard-durations.json`. A file with no recorded time takes the median of the files that have one.
 When it does not run, it reports as skipped; a skipped CI job is not PG or functional qualification. Explicit service allocations use `pnpm --filter @invimport/intake-server test:pg` / `test:functional` with `INTAKE_TEST_ADMIN_URL` naming a loopback `/postgres` database, `INTAKE_TEST_ALLOW_CREATE_DATABASE=owned-sandbox` and, for any server but the shared development one, `INTAKE_TEST_PG_CONTAINER` naming the container whose `pg_dump` and `pg_restore` the backup tests run.
@@ -61,7 +61,7 @@ Each shard writes a JUnit report and its case list, which CI asks for under both
 It also uploads the commit's list of test files (`node tooling/test-placement/node-collection.cjs --list`). After the integration shards finish, the Integration job publishes their combined report on the workflow summary and fails unless every one of those shards succeeded.
 It also fails unless the files in the shards' case lists are the tier's files in that list, each in one shard, so a shard run twice or left out fails the check.
 A tier baseline may measure a commit from before that list existed: its shards say so, and its rollup then says the files are not checked.
-The Functional job does the same for the four parallel functional shards and the serial one. Each of those jobs is skipped only when the change does not select the intake checks or the pull request is a draft.
+The Functional job does the same for the three parallel functional shards and the serial one. Each of those jobs is skipped only when the change does not select the intake checks or the pull request is a draft.
 Otherwise it runs whatever happened to its shards, a cancelled run included, and fails unless every shard passed and uploaded its report.
 In the Actions list, every intake job is nested under Intake Tests, beside Test.
 

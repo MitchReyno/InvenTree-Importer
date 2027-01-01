@@ -47,7 +47,7 @@ class ShardRollupTests(unittest.TestCase):
         self.assertEqual(workflow.count("fail-fast: false"), 5)
         self.assertIn("python3 .github/scripts/shard_report.py", workflow)
         self.assertIn("actions/upload-artifact@v6", workflow)
-        self.assertEqual(workflow.count("actions/download-artifact@v7"), 3)
+        self.assertEqual(workflow.count("actions/download-artifact@v7"), 2)
         # Each shard report is named for both runners, at one path.
         for built_in, vitest in (
             ("INTAKE_TEST_JUNIT", "TEST_VITEST_JUNIT"),
@@ -275,11 +275,10 @@ class ShardRollupTests(unittest.TestCase):
             r", level: '\w+', part: '[\w-]+' \}",
             INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8"),
         )
-        quarters = [f"{n}/4" for n in range(1, 5)]
         self.assertEqual(
             labels,
-            [(shard, shard, "pg") for shard in quarters]
-            + [(shard, shard, "functional") for shard in quarters]
+            [(f"{n}/5", f"{n}/5", "pg") for n in range(1, 6)]
+            + [(f"{n}/3", f"{n}/3", "functional") for n in range(1, 4)]
             + [("serial", "", "functional")],
         )
         ci = CI_WORKFLOW.read_text(encoding="utf-8")

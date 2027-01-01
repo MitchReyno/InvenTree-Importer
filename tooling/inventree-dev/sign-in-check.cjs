@@ -108,9 +108,11 @@ async function signInChecks({ check, heading, note }, state, setup) {
   heading('Starting signed out of InvenTree')
   const browser = new Browser()
   const signedOut = await authorize(browser, client)
-  check('an ordinary request ends at', 'web app', signedOut.end)
-  // When this fails, InvenTree returns the user and the app's second press can go.
-  check('the way back is dropped', '', signedOut.wayBack)
+  // The proxy's page, which goes on to the request once the user is logged in.
+  check('an ordinary request ends at', 'return page', signedOut.end)
+  const otherLogin = await browser.request('/accounts/login/?next=/part/1/')
+  // When this fails, InvenTree keeps the way back. See whether the proxy's page can go.
+  check('another login drops its way back', '/web', otherLogin.headers.get('location'))
   check('prompt=none', 'status 500', (await authorize(browser, client, { prompt: 'none' })).end)
   check('signing in on InvenTree', 200, await browser.signIn(OWNER, client.owner_password))
 
@@ -221,7 +223,7 @@ async function accountChecks({ check, heading, note }, state, setup, browser) {
 
   heading('Using another account')
   note('signing out of InvenTree', await browser.signOut())
-  check('the next request ends at', 'web app', (await authorize(browser, client)).end)
+  check('the next request ends at', 'return page', (await authorize(browser, client)).end)
   await browser.signIn(LIMITED, client.limited_password)
   const other = await tokensFor(browser, client)
   const me = await api(other.access_token, '/api/user/me/')
@@ -244,7 +246,7 @@ async function mfaChecks({ check, heading }, state) {
 
   const halfway = new Browser()
   check('the password alone', 401, await halfway.signIn(OWNER, client.owner_password))
-  check('it ends at', 'web app', (await authorize(halfway, client)).end)
+  check('it ends at', 'return page', (await authorize(halfway, client)).end)
   const complete = new Browser()
   check(
     'password and second factor',

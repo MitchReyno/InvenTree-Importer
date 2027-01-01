@@ -614,3 +614,56 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - Merged latest `origin/main`, porting the `match` and `question-figures` wait replacements cleanly onto `src/processing/match/sweep.service.integration.test.ts` and `src/agents/tools/handlers.service.figure-previews.integration.test.ts` (N2).
   - Kept `credential-routes.integration.test.ts` test title unchanged so the case ledger has 0 lost cases (N3).
   - Re-ran `sweep.service.integration.test.ts`, `handlers.service.figure-previews.integration.test.ts`, and `concurrent-relay-turns.functional.test.ts` locally.
+
+## PR-H implementation notes (Task 8 — size seeded tests by run profile, 2027-01-01)
+
+### Departures and confirmations
+
+- **`vm-agent-drain-sequence`:** Already deleted on `main` in `be2221dbe` ([#1063](https://github.com/MitchReyno/InvenTree-Importer/pull/1063), PR-I of `remove-retired-processing-paths`), leaving 3 env-counted harnesses (`fourth-effects-sequence`, `capture-stock-details`, `capture-catalogue-drafts`) to add to `CI_COUNTS` and `deep.yml`.
+- **Reach-check CI floors (Acceptance rule):** Tested every lowered harness locally at `TEST_PROFILE=ci`:
+  - `intake/continuation`: `30 → 10` (Deep `300`) — 16/16 passed at `ci`.
+  - `intake/continuation-groups`: `4 → 2` (Deep `40`) — 14/14 passed at `ci`.
+  - `intake/fresh-batch-start`: `16 → 5` (Deep `160`) — 4/4 passed at `ci`.
+  - `intake/fourth-effects-sequence`: `12 → 4` (Deep `120`) — 1/1 passed at `ci`, `FOURTH_SEQUENCE_SEEDS` still overrides.
+  - `intake/capture-catalogue-drafts`: `300 → 150` (Deep `3000`, 10 fresh batches of 300 steps) — at `100` steps `staleDraftUpdate > 1` failed; `150` is the lowest tried (in steps of 50) that passes all reach checks (`3@150`, 7/7 passed), `DRAFT_SEQUENCE_STEPS` still overrides.
+  - `intake/capture-stock-details`: `300 → 250` (Deep `3000`, 10 fresh batches of 300 steps) — at `100`, `150`, and `200` steps `afterOthers > 1` failed (`afterOthers` was 1 at 200); `250` is the lowest tried (in steps of 50) that passes all reach checks (`20261211@250`, 11/11 passed), `STOCK_SEQUENCE_STEPS` still overrides.
+- **`session-runner.service.send-gate`:** Runs singles (`beforeChild === 'none' || beforeSend === 'none'`) in `quick`/`ci`, and all event pairs (`16` VM + `4` lead) in `deep` (`TEST_PROFILE=deep` verified locally: 6/6 passed in 24.8 s). Added to `.github/workflows/deep.yml`.
+- **Task 8.4 (nightly Deep `report` job):** Skipped for now per maintainer decision on 2027-01-01.
+- **`test-kit/src/profile.ts`:** Added `DEEP_COUNTS` overrides (exported from `test-kit/src/index.ts`, tested in `profile.test.ts`, documented in `test-kit/README.md`) so `runs(harness)` returns the original `ci * 10` Deep floor for all 6 lowered harnesses while keeping `scaled(CI_COUNTS[harness], profile)` for `quick` and `ci`.
+
+### Pre-review impact check and self-pass (2027-01-01)
+
+- **Readers & siblings:** Checked every caller of `runs()`, `CI_COUNTS`, and `seedsFrom()` across `test-kit/` and `intake-server/`. None of the 6 lowered harnesses uses `seedsFrom()`. Env-variable overrides (`FOURTH_SEQUENCE_SEEDS`, `STOCK_SEQUENCE_STEPS`, `DRAFT_SEQUENCE_STEPS`, `CONTINUATION_CASES`, `CONTINUATION_GROUP_CASES`) remain intact, and reach checks in `capture-stock-details` and `capture-catalogue-drafts` are gated on `fullCorpus()` and absence of explicit seed/step overrides.
+- **Executed tuples:** Added `executedTuples(...)` reporting in `finally` to `apply.service.fourth-effects-sequence.integration.test.ts`, `capture-stock-details.integration.test.ts`, and `capture-catalogue-drafts.integration.test.ts`.
+- **Local verification:** `pnpm --filter @invimport/test-kit test`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, `pnpm lint:tests`, all 7 harnesses at `TEST_PROFILE=ci`, and `send-gate` at `TEST_PROFILE=deep` passed.
+
+### Round 1 — Claude Opus 5.6 (`claude-opus-5-6`) on `6c9112148` (2027-01-01)
+
+- **Verdict:** `BLOCKING: 2 | NON-BLOCKING: 2`.
+- **B1 (`capture-stock-details` and `capture-catalogue-drafts` overfilling batch capacity at 3000 steps in Deep):** Split runs over `MAX_BATCH_STEPS = 300` across fresh batches (`baseSeed + batchIndex`), totalling reach counters across batches and recording one `executed.add(seed, reached)` per batch while keeping `*_SEED`/`*_STEPS` overrides replaying a single sequence.
+- **B2 (Run-profile docs):** Updated `docs/test-runners.md`, `.github/workflows/deep.yml`, `test-kit/src/profile.ts`, and `test-kit/README.md` to document `DEEP_COUNTS` floors and why the 6 CI counts were lowered.
+- **N1 (Enforce Deep floor):** Updated `runs()` to return `Math.max(scaled(ci, 'deep'), DEEP_COUNTS[harness])` and asserted `deepCount >= ciCount * 10` in `profile.test.ts`.
+- **N2 (Wording):** Clarified "lowest tried (in steps of 50)" in `notes.md` and PR `#1742` body.
+- **Pre-round-2 impact check:** Verified `pnpm --filter @invimport/test-kit test`, `capture-stock-details` and `capture-catalogue-drafts` at `TEST_PROFILE=ci`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, and `pnpm lint:tests`.
+
+### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `b598c85ee` (2027-01-01)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 4`. Confirmed B1, B2, and N1 resolved.
+- **Addressed all 4 non-blocking findings:**
+  1. Updated PR `#1742` body to document the 10 × 300 Deep batch split, "lowest tried in steps of 50" wording, `DEEP_COUNTS` floor enforcement, and review status.
+  2. Defaulted `STOCK_SEQUENCE_SEED` / `DRAFT_SEQUENCE_SEED` single-seed replays (without `*_STEPS`) to `MAX_BATCH_STEPS` (300) and printed `seed@steps` in failure logs.
+  3. Updated `.github/workflows/deep.yml:145` comment from "at ten times the ci counts" to "at the deep counts".
+  4. Moved `stock sequence` and `draft sequence` summary `process.stdout.write` lines out of `runBatch` so totals print once after the batch loop.
+
+### Round 3 — Claude Opus 5.6 (`claude-opus-5-6`) on `c08a63eec` (2027-01-01)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 0`. Confirmed all 4 Round 2 polish fixes resolved with no regressions. Merged `origin/main` (resolving 3 doc/comment conflicts in `deep.yml`, `docs/test-runners.md`, and `notes.md`) before CI and Deep runs.
+
+### Post-merge CI and Deep fixes & Round 4 (`4aaef3ab3`, 2027-01-01)
+
+- **`capture-stock-details.integration.test.ts` (Deep seed `20261213`, step 0):** `stockDetailsFrom` always returns `{ defaults, lots }` (never `undefined`); fixed pre-existing `expectedDetails(model)` model bug that returned `undefined` when empty (only hit when step 0 sends no write). Verified `STOCK_SEQUENCE_SEED=20261213` (11/11 passed, 300/300 steps).
+- **`capture-catalogue-drafts.integration.test.ts` (Deep seed `10`, step 193):** `requireBase` in `contracts/src/records.ts` allows a no-op write setting a field to its already-saved value. Fixed the choice assertion to skip `before === spec` only when `canon(specOf(before, partId)[field]) === canon(sentChoice)` (restoring the original unguarded parameter assertion per Round 4 N1). Verified `DRAFT_SEQUENCE_SEED=10` (7/7 passed, 300/300 steps).
+- **Round 4 — Claude Opus 5.6 (`claude-opus-5-6`) on `4aaef3ab3` (`BLOCKING: 1 | NON-BLOCKING: 2`):**
+  - **B1 (`#1739` replaced `.github/workflows/deep.yml` with `intake-server/tests/deep-files.json` + `.github/workflows/intake-tests.yml`):** Merged `origin/main`, accepted the deletion of `.github/workflows/deep.yml`, registered all 4 files (`fourth-effects-sequence`, `capture-stock-details`, `capture-catalogue-drafts`, `send-gate`) in both `intake-server/tests/deep-files.json` and `.github/workflows/intake-tests.yml`'s `integration-deep` matrix, took `main`'s `tooling/tests/intake-runners.test.mjs`, and kept `DEEP_COUNTS` wording in `docs/test-runners.md`.
+  - **N1:** Narrowed the choice no-op guard in `capture-catalogue-drafts.integration.test.ts` to compare `before` against `sentChoice`, and restored the unguarded parameter assertion.
+  - **N2:** Corrected the Round 3 merge wording above and updated PR `#1742`'s description with the CI speed comparison (`Tier baseline` `53087593512` vs `5baeca85a` `52298039632`: **-290.82 s** across the 6 common files) and Round 4 status.

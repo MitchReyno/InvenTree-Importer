@@ -12,7 +12,7 @@ const { developmentEnvironment } = require('./environment.cjs')
 const { settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
 const { appStateRoot } = require('./app-state.cjs')
 const { pauseApps, pauseSocket } = require('./pause.cjs')
-const { claimSupervisorLock, inspectProcess } = require('./supervisor-lock.cjs')
+const { claimSupervisorLock, supervisorRunning } = require('./supervisor-lock.cjs')
 
 const repository = resolve(__dirname, '../..')
 const intake = join(repository, 'intake-server')
@@ -497,38 +497,9 @@ async function transact(client, work) {
   }
 }
 
-function lockPid(text) {
-  try {
-    const parsed = JSON.parse(text)
-    if (parsed && Number.isInteger(parsed.pid) && parsed.pid > 0) {
-      return parsed.pid
-    }
-  } catch {
-    return undefined
-  }
-  return undefined
-}
-
-async function appIsRunning(root) {
-  let text
-  try {
-    text = await readFile(join(root, 'supervisor.lock'), 'utf8')
-  } catch (error) {
-    if (error && error.code === 'ENOENT') {
-      return false
-    }
-    throw error
-  }
-  const pid = lockPid(text)
-  if (pid === undefined) {
-    return true
-  }
-  return inspectProcess(pid) !== null
-}
-
 /** Pauses the app running at `root`, if one is, and returns what starts it again. */
 async function pauseRunningApp(root) {
-  const roots = (await appIsRunning(root)) ? [root] : []
+  const roots = (await supervisorRunning(root)) ? [root] : []
   return pauseApps(roots, { log: (text) => process.stdout.write(text) })
 }
 
@@ -637,7 +608,7 @@ async function main() {
   const settings = await developmentEnvironment(repository)
   const root = await appStateRoot(settings)
   const state = await readAppRecord(root)
-  const running = await appIsRunning(root)
+  const running = await supervisorRunning(root)
   const client = await connectAdmin(settings, state.databaseName)
   try {
     const catalog = await loadCatalog(client)

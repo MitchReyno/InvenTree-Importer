@@ -221,13 +221,22 @@ jobs:
           if-no-files-found: warn
           overwrite: true
           retention-days: 14
-      # Best effort: the rollup joins both shards' reports into the timings the Test speed job reads.
-      - name: Keep the shard's reports
+      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
+      # when a shard left none. Each shard has a runner of its own, so it is judged by itself.
+      - name: Test timings
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: >-
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-frontend-component-${{ matrix.shard }}
+          --vitest "frontend=$RUNNER_TEMP/test-reports/vitest.json"
+          --vitest-projects "frontend=$RUNNER_TEMP/test-reports/vitest-projects.json"
+          --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
+      - name: Keep the test speed data
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
-          name: frontend-component-shard-${{ matrix.shard }}
+          name: test-speed-frontend-component-${{ matrix.shard }}
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
           overwrite: true
@@ -263,41 +272,6 @@ jobs:
           if [ "$other" != success ] || [ "$component" != success ]; then
             exit 1
           fi
-      - uses: actions/checkout@v5
-        if: ${{ !cancelled() }}
-      - uses: actions/setup-node@v6
-        if: ${{ !cancelled() }}
-        with:
-          node-version-file: .node-version
-      # TODO(#1445): a lone shard's reports download without their directory and read as missing.
-      - uses: actions/download-artifact@v7
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        with:
-          pattern: frontend-component-shard-*
-          path: .temp/component-shards
-      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
-      # when a shard left none. The run's elapsed time is the two shards' together.
-      - name: Component test timings
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: >-
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" --artifact test-speed-frontend-component
-          --vitest "frontend=.temp/component-shards/frontend-component-shard-1/vitest.json"
-          --vitest "frontend=.temp/component-shards/frontend-component-shard-2/vitest.json"
-          --vitest-projects "frontend=.temp/component-shards/frontend-component-shard-1/vitest-projects.json"
-          --elapsed-file ".temp/component-shards/frontend-component-shard-1/elapsed.json"
-          --elapsed-file ".temp/component-shards/frontend-component-shard-2/elapsed.json"
-      - name: Keep the component test speed data
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: test-speed-frontend-component
-          path: ${{ runner.temp }}/speed.json
-          if-no-files-found: warn
-          overwrite: true
-          retention-days: 14
 
   intake-packages:
     name: Packages and tooling tests

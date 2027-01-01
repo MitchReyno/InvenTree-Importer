@@ -86,10 +86,10 @@ jobs:
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/intake-unit.json
           TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'unit') && format('{0}/coverage/intake-server/unit/shard-{1}', github.workspace, matrix.shard) || '' }}
-          TEST_SHARD: ${{ matrix.shard }}/2
+          SHARD: ${{ matrix.shard }}/2
         # Named, so that a failure before the pipe fails the step.
         shell: bash
-        run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+        run: node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" "intake-server test:unit=pnpm --filter @invimport/intake-server test:unit --shard=$SHARD" 2>&1 | tee "$RUNNER_TEMP/tests.log"
       # The seeds and steps each harness ran, so a deep run's corpus can be compared with another's.
       - name: Executed tuples
         if: ${{ !cancelled() && inputs.deep }}
@@ -105,13 +105,21 @@ jobs:
           if-no-files-found: warn
           overwrite: true
           retention-days: 14
-      # Best effort: the rollup joins both shards' reports into the timings the Test speed job reads.
-      - name: Keep the shard's reports
+      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
+      # when a shard left none. Each shard has a runner of its own, so it is judged by itself.
+      - name: Test timings
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: >-
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-unit-${{ matrix.shard }}
+          --vitest "intake-server=$RUNNER_TEMP/test-reports/intake-unit.json"
+          --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
+      - name: Keep the test speed data
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
-          name: intake-unit-shard-${{ matrix.shard }}
+          name: test-speed-intake-unit-${{ matrix.shard }}
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
           overwrite: true
@@ -148,40 +156,6 @@ jobs:
           if [ "$shards" != success ]; then
             exit 1
           fi
-      - uses: actions/checkout@v5
-        if: ${{ !cancelled() }}
-      - uses: actions/setup-node@v6
-        if: ${{ !cancelled() }}
-        with:
-          node-version-file: .node-version
-      # TODO(#1445): a lone shard's reports download without their directory and read as missing.
-      - uses: actions/download-artifact@v7
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        with:
-          pattern: intake-unit-shard-*
-          path: .temp/unit-shards
-      # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
-      # when a shard left none. The run's elapsed time is the two shards' together.
-      - name: Test timings
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: >-
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/speed.json" --artifact test-speed-intake-unit
-          --vitest "intake-server=.temp/unit-shards/intake-unit-shard-1/intake-unit.json"
-          --vitest "intake-server=.temp/unit-shards/intake-unit-shard-2/intake-unit.json"
-          --elapsed-file ".temp/unit-shards/intake-unit-shard-1/elapsed.json"
-          --elapsed-file ".temp/unit-shards/intake-unit-shard-2/elapsed.json"
-      - name: Keep the test speed data
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@v6
-        with:
-          name: test-speed-intake-unit
-          path: ${{ runner.temp }}/speed.json
-          if-no-files-found: warn
-          overwrite: true
-          retention-days: 14
 
   policy:
     name: Policy
@@ -242,7 +216,7 @@ jobs:
           overwrite: true
           retention-days: 14
 
-  # Integration files, four shards. Integration is the stable check for the group.
+  # Integration files, five shards. Integration is the stable check for the group.
   # A draft pull request skips every shard. Marking it ready runs them.
   integration:
     # A skipped matrix job shows this unexpanded, so the kind is spelled out.
@@ -255,10 +229,11 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { label: '1/4', script: 'test:pg', shard: '1/4', group: 'pg', level: 'integration', part: 'shard-1' }
-          - { label: '2/4', script: 'test:pg', shard: '2/4', group: 'pg', level: 'integration', part: 'shard-2' }
-          - { label: '3/4', script: 'test:pg', shard: '3/4', group: 'pg', level: 'integration', part: 'shard-3' }
-          - { label: '4/4', script: 'test:pg', shard: '4/4', group: 'pg', level: 'integration', part: 'shard-4' }
+          - { label: '1/5', script: 'test:pg', shard: '1/5', group: 'pg', level: 'integration', part: 'shard-1' }
+          - { label: '2/5', script: 'test:pg', shard: '2/5', group: 'pg', level: 'integration', part: 'shard-2' }
+          - { label: '3/5', script: 'test:pg', shard: '3/5', group: 'pg', level: 'integration', part: 'shard-3' }
+          - { label: '4/5', script: 'test:pg', shard: '4/5', group: 'pg', level: 'integration', part: 'shard-4' }
+          - { label: '5/5', script: 'test:pg', shard: '5/5', group: 'pg', level: 'integration', part: 'shard-5' }
     env: &intake-shard-env
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
@@ -383,7 +358,7 @@ jobs:
           overwrite: true
           retention-days: 14
 
-  # Parallel functional files in four shards, plus the serial job: the serial functional files
+  # Parallel functional files in three shards, plus the serial job: the serial functional files
   # and then the files kept on the built-in runner.
   functional:
     name: Functional (${{ matrix.tier.label }})
@@ -394,17 +369,16 @@ jobs:
       fail-fast: false
       matrix:
         tier:
-          - { label: '1/4', script: 'test:functional:parallel', shard: '1/4', group: 'functional', level: 'functional', part: 'shard-1' }
-          - { label: '2/4', script: 'test:functional:parallel', shard: '2/4', group: 'functional', level: 'functional', part: 'shard-2' }
-          - { label: '3/4', script: 'test:functional:parallel', shard: '3/4', group: 'functional', level: 'functional', part: 'shard-3' }
-          - { label: '4/4', script: 'test:functional:parallel', shard: '4/4', group: 'functional', level: 'functional', part: 'shard-4' }
+          - { label: '1/3', script: 'test:functional:parallel', shard: '1/3', group: 'functional', level: 'functional', part: 'shard-1' }
+          - { label: '2/3', script: 'test:functional:parallel', shard: '2/3', group: 'functional', level: 'functional', part: 'shard-2' }
+          - { label: '3/3', script: 'test:functional:parallel', shard: '3/3', group: 'functional', level: 'functional', part: 'shard-3' }
           - { label: 'serial', script: 'test:functional:serial', shard: '', group: 'functional', level: 'functional', part: 'serial' }
     env: *intake-shard-env
     steps: *intake-shard-steps
 
-  # The tiers' seeded files at ten times their ci counts. A group holds files of one kind, and the
-  # quick ones share a job. intake-server/tests/deep-files.json lists the same files, to take them
-  # out of the shards.
+  # The tiers' seeded files at their deep counts (ten times their ci counts, or their DEEP_COUNTS
+  # floor where lowered). A group holds files of one kind, and the quick ones share a job.
+  # intake-server/tests/deep-files.json lists the same files, to take them out of the shards.
   # Each tier's rollup requires its deep jobs too, so a test that moved here still blocks a merge.
   integration-deep:
     name: Integration deep (${{ matrix.group.name }})
@@ -419,9 +393,10 @@ jobs:
           - { name: 'session continuation', files: 'src/agents/session/session-continuation.integration.test.ts' }
           - { name: 'session groups', files: 'src/agents/session-continuation-groups.integration.test.ts' }
           - { name: 'stale lots', files: 'src/processing/stale-lots-sequence.integration.test.ts' }
-          - { name: 'effect answers', files: 'src/execution/apply.service.answers-sequence.integration.test.ts' }
           - { name: 'match start, facts', files: 'src/processing/match/start.service.integration.test.ts src/processing/facts-identity-sequence.integration.test.ts' }
           - { name: 'catalogue lookup, raw output', files: 'src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts src/agents/raw-output/storage.service.connection.integration.test.ts src/agents/raw-output/storage.service.integration.test.ts' }
+          - { name: 'effect answers, fourth effects', files: 'src/execution/apply.service.answers-sequence.integration.test.ts src/execution/apply.service.fourth-effects-sequence.integration.test.ts' }
+          - { name: 'capture, send gate', files: 'src/capture/capture-stock-details.integration.test.ts src/capture/capture-catalogue-drafts.integration.test.ts src/agents/session/session-runner.service.send-gate.integration.test.ts' }
     env: &intake-deep-env
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
@@ -501,7 +476,7 @@ jobs:
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
           SHARD_RESULT: ${{ needs.integration.result }}
           REPORT_TITLE: Intake integration
-          EXPECTED_SHARDS: 4
+          EXPECTED_SHARDS: 5
           TIER_KINDS: integration
           BASELINE: ${{ inputs.baseline }}
           FILES_RUN_ELSEWHERE: ${{ inputs.deep && 'intake-server/tests/deep-files.json' || '' }}
@@ -569,7 +544,7 @@ jobs:
           REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
           SHARD_RESULT: ${{ needs.functional.result }}
           REPORT_TITLE: Intake functional
-          EXPECTED_SHARDS: 5
+          EXPECTED_SHARDS: 4
           TIER_KINDS: functional serial
           BASELINE: ${{ inputs.baseline }}
           FILES_RUN_ELSEWHERE: ${{ inputs.deep && 'intake-server/tests/deep-files.json' || '' }}

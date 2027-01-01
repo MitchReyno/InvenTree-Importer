@@ -41,6 +41,7 @@ import type {
 import type { Client } from '#/capture/client'
 import type { Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
+import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import styled from 'styled-components'
@@ -244,7 +245,7 @@ export function Batch({
   const editIntent = useRef<{
     command: 'edit' | 'answer'
     /** What the operator's press asked for, which a retry asks again. */
-    asked: CaptureEditDto | FieldAnswerDto
+    asked: string
     /** What was last sent for it: the same, or as planned again on a newer batch. */
     request: CaptureEditDto | FieldAnswerDto
     key: string
@@ -382,6 +383,7 @@ export function Batch({
     expectedRevision?: string,
     fieldBasis?: CaptureEditDto['field_basis'],
     replan?: Replan,
+    given?: string,
   ): Promise<CaptureSnapshotDto | false> {
     if (!batch) {
       return false
@@ -401,6 +403,7 @@ export function Batch({
           const planned = replan(latest)
           return 'problem' in planned ? planned : { expected_revision: latest.revision, ...planned }
         }),
+      given,
     )
   }
 
@@ -433,6 +436,7 @@ export function Batch({
     first: T,
     send: (request: T, key: string) => Promise<CaptureSnapshotDto>,
     rebase?: (latest: CaptureSnapshotDto) => T | { problem: string },
+    given?: string,
   ): Promise<CaptureSnapshotDto | false> {
     let request = first
     try {
@@ -446,11 +450,10 @@ export function Batch({
     if (editPending.current) {
       return false
     }
-    // TODO(#1317): an unchanged answer can differ here, by its draft's new ID or a newer revision.
+    const asked = askedFor(request, given)
     if (
       editIntent.current &&
-      JSON.stringify([editIntent.current.command, editIntent.current.asked]) !==
-        JSON.stringify([command, request])
+      (editIntent.current.command !== command || editIntent.current.asked !== asked)
     ) {
       setError(
         'An earlier save is unconfirmed. Retry its unchanged input or reload saved values deliberately before submitting different changes.',
@@ -461,7 +464,7 @@ export function Batch({
     const accessHeld = gate?.watchAccess()
     // An earlier send of this intent got no answer, so it may have applied.
     let unanswered = editIntent.current !== null
-    editIntent.current ??= { command, asked: first, request, key: crypto.randomUUID() }
+    editIntent.current ??= { command, asked, request, key: crypto.randomUUID() }
     request = editIntent.current.request as T
     editPending.current = true
     setBusy(true)
@@ -500,7 +503,7 @@ export function Batch({
             return false
           }
           request = next
-          editIntent.current = { command, asked: first, request, key: crypto.randomUUID() }
+          editIntent.current = { command, asked, request, key: crypto.randomUUID() }
         }
       }
     } catch (error) {

@@ -1,21 +1,19 @@
 import { assert, describe, test } from 'vitest'
 import { COOKIE_VALUE } from './cookies.ts'
-import { ownerBinding, randomValue, stored } from './context.ts'
+import { serverBinding, randomValue, stored } from './context.ts'
 
 describe('access context', () => {
-  test('the owner is bound to the server and context, not only to a user ID', () => {
+  test('a session is bound to the operator, server, client and target', () => {
     const settings = {
       issuer: 'https://a.example/o',
       clientId: 'c',
-      ownerUserId: '7',
       publicOrigins: [],
     }
     const config = { actorId: 'operator', targetId: 'target', targetContextId: 'context' }
-    assert.deepStrictEqual(ownerBinding(settings, config), {
+    assert.deepStrictEqual(serverBinding(settings, config), {
       operatorId: 'operator',
       issuer: 'https://a.example/o',
       clientId: 'c',
-      subject: '7',
       targetId: 'target',
       targetContextId: 'context',
     })

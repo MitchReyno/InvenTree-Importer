@@ -9,6 +9,7 @@ const APP_SCOPE = 'openid g:read'
 const REQUEST_TIMEOUT_MS = 20_000
 const TOTP_STEP_SECONDS = 30
 const CONSENT_FIELD = /name="allow"/
+const RETURN_PAGE = /<meta name="bench-intake" content="sign-in-return"/
 const MAX_REDIRECTS = 5
 
 const base64url = (bytes) => Buffer.from(bytes).toString('base64url')
@@ -145,7 +146,10 @@ async function authorize(browser, client, { prompt, allow = true } = {}) {
   let consented = false
   for (let hop = 0; hop < MAX_REDIRECTS; hop++) {
     if (response.status === 200) {
-      const fields = consentFields(await response.text())
+      const html = await response.text()
+      // The stack's proxy answered, to bring the user back after a login.
+      if (RETURN_PAGE.test(html)) return { ...attempt, end: 'return page', consented }
+      const fields = consentFields(html)
       if (!fields || consented) return { ...attempt, end: 'page', consented }
       if (!allow) return { ...attempt, end: 'consent', consented }
       consented = true
@@ -169,7 +173,7 @@ async function authorize(browser, client, { prompt, allow = true } = {}) {
       }
     }
     if (target.pathname === '/web' || target.pathname.startsWith('/web/')) {
-      return { ...attempt, end: 'web app', wayBack: target.search, consented }
+      return { ...attempt, end: 'web app', consented }
     }
     response = await browser.request(location)
   }
