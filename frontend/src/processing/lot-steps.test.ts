@@ -24,6 +24,7 @@ function job(n: number, subject: string | null, stage: string, state: string): J
     input_sha256: digest,
     attempt_number: '1',
     qualification: 'fixture_only',
+    can_cancel: !['ready', 'failed', 'cancelled', 'superseded'].includes(state),
     proposals: [],
     questions: [],
   } as Job

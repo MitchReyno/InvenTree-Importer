@@ -100,8 +100,8 @@ describe('answeredLine', () => {
       { action: 'history', needs: [] },
       'Examine reads it in the lot’s next session',
     ],
-    // An older server sends no continuation, so the line says only what is known.
-    ['from an older server', undefined, 'Examine hasn’t read it yet'],
+    // A job no session holds has no continuation, so the line says only what is known.
+    ['with no session', undefined, 'Examine hasn’t read it yet'],
   ]
 
   it.each(UNREAD_STATUS)(

@@ -1,14 +1,19 @@
 <!doctype html>
 <html lang="en">
-  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Header disclosure qualification</title></head>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Header disclosure qualification</title>
+  </head>
   <body>
     <div id="root"></div>
     <script type="module">
       import { createElement } from 'react'
       import { createRoot } from 'react-dom/client'
       import { HeaderDisclosureProof } from '/src/components/masthead/fixtures/HeaderDisclosureProof.tsx'
-      themeController();
-createRoot(document.getElementById('root')).render(createElement(HeaderDisclosureProof))
+      import { themeController } from '/src/theme/theme.ts'
+      themeController()
+      createRoot(document.getElementById('root')).render(createElement(HeaderDisclosureProof))
     </script>
   </body>
 </html>

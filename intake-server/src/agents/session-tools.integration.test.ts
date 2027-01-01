@@ -1265,7 +1265,7 @@ describe('session-tools', () => {
       assert.deepEqual(all.batch_ids.sort(), [batchId, other.batch.id].sort())
       assert.strictEqual(all.paused, true)
       assert.deepEqual(
-        (await listAgentSessions(fixture.api.pool, fixture.config)).paused_batch_ids?.sort(),
+        (await listAgentSessions(fixture.api.pool, fixture.config)).paused_batch_ids.sort(),
         [batchId, other.batch.id].sort(),
       )
       await setAllPause(fixture.api.pool, fixture.config, false)

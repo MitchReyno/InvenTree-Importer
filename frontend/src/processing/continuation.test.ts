@@ -71,7 +71,7 @@ describe('deliveryNote', () => {
     deliveryNote(continuation, 'Examine')
 
   it.each([
-    ['an older server', undefined, 'Examine hasn’t read it yet'],
+    ['no session', undefined, 'Examine hasn’t read it yet'],
     ['a running session', to('running'), 'waiting for Examine to read it'],
     ['an idle one', to('message'), 'Examine will read it when it resumes'],
     [

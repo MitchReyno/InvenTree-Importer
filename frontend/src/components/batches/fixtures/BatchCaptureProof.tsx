@@ -240,7 +240,7 @@ const attention: BatchAttentionDto = {
   revision: '7',
   processing: { questions: 3, failed: 0, running: 0, lots: 0, paused: false, steps: noSteps },
   review: { to_check: 4, changed_after_review: 1, needs_answer: 1, to_decide: 2, records: 0 },
-  changes: { ready: 1, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 1, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [
     {
       key: 'question:q1',
@@ -538,6 +538,7 @@ const captureClient = {
           open_questions: 0,
           active_jobs: 0,
           evidence: { photos: 3, documents: 1, other: 0 },
+          possible_duplicates: 0,
           latest_round: {
             run_id: '40000000-0000-4000-8000-000000000004',
             round_number: '1',
@@ -646,6 +647,7 @@ const sessionJob = (
   input_sha256: 'a'.repeat(64),
   attempt_number: '1',
   qualification: 'native_unverified',
+  can_cancel: true,
   session_state: 'running',
   latest_status: { text, at },
   proposals: [],

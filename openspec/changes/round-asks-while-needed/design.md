@@ -49,7 +49,7 @@ Nothing new is stored. Each fact is worked out on every read:
 | `round_need` on the header's and inbox's round | What the round needs of the operator    | `roundNeed` over the run's result            | The need is met                                   | The header's segments and summary, Batches | Absent exactly when `needsSomebody` is false                                     |
 | `to_queue` in the attention's counts           | Rounds approved but never queued        | `neverStarted` over the batch's runs         | The round is queued                               | Added's count                              | `failed`, `uncertain` and `to_queue` add up to the rounds `needsSomebody` finds  |
 
-An older tab gets none of these fields and still reads every response. Its attention list and header follow the server, while its own pages keep the old rule, so they can disagree until it is refreshed.
+The server always sends `to_queue`. The other two are left out when there is nothing to say, so their absence means nobody is needed for the round, or that somebody may still be for the step.
 
 ## Verification strategy
 
@@ -65,7 +65,7 @@ Core flows touched:
 
 ## Migration, rollout and recovery
 
-No migration. Read level 30.
+No migration, and the client level stays: nothing a write sends or means changes.
 
 ## Risks and open decisions
 

@@ -36,6 +36,7 @@ describe('header-routes', () => {
             freshness: 'unobserved',
             observed_at: null,
             navigation_url: null,
+            kind: 'configured',
             label: null,
             failure_code: null,
           },
@@ -52,6 +53,7 @@ describe('header-routes', () => {
         paused_truncated: false,
         work_truncated: false,
         sessions_truncated: false,
+        batch_steps: [],
       }),
     )
     try {
@@ -116,6 +118,7 @@ describe('header-routes', () => {
         paused_truncated: false,
         work_truncated: false,
         sessions_truncated: false,
+        batch_steps: [],
       }),
     )
     try {
@@ -126,89 +129,6 @@ describe('header-routes', () => {
       })
       assert.strictEqual(result.statusCode, 200, result.body)
       assert.deepEqual(result.json().active_sessions[0].latest_status, latest)
-    } finally {
-      await app.close()
-    }
-  })
-
-  test('header work leaves Match work and parked jobs out for a build that reads level 1', async () => {
-    const app = createServer(config)
-    const batch = '00000000-0000-4000-8000-000000000012'
-    const step = {
-      jobs: 0,
-      ready: 0,
-      running: 0,
-      waiting: 0,
-      queued: 0,
-      questions: 0,
-      failed: 0,
-      ready_lots: 0,
-    }
-    const stage = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
-    registerHeader(
-      app,
-      config,
-      reader(async () => {
-        throw new Error('not read')
-      }),
-      async () => ({
-        actor_id: config.actorId,
-        target_id: config.targetId,
-        target_context_id: config.targetContextId,
-        observed_at: '2026-11-03T00:00:00Z',
-        work: [
-          {
-            kind: 'processing',
-            id: '00000000-0000-4000-8000-000000000013',
-            batch_id: batch,
-            attempt_id: '00000000-0000-4000-8000-000000000011',
-            stage: 'research',
-            state: 'waiting_for_user',
-            input_current: true,
-            blocked_code: null,
-            parked: true,
-            steps: [{ stage: 'research', state: 'waiting_for_user' }],
-            steps_complete: false,
-          },
-        ],
-        active_sessions: [],
-        paused_batches: [],
-        paused_truncated: false,
-        work_truncated: false,
-        sessions_truncated: false,
-        batch_steps: [
-          {
-            batch_id: batch,
-            paused: false,
-            lots: 1,
-            steps: { examine: step, research: step, images: step },
-            match_work: {
-              examine: stage,
-              research: stage,
-              open_questions: 0,
-              held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
-            },
-          },
-        ],
-      }),
-    )
-    try {
-      const read = async (level?: string) =>
-        (
-          await app.inject({
-            method: 'GET',
-            url: '/api/v1/header-work',
-            headers: { host: '127.0.0.1:4333', ...(level ? { 'x-intake-read-level': level } : {}) },
-          })
-        ).json()
-      const current = await read('2')
-      assert.strictEqual(current.work[0].parked, true)
-      assert.ok(current.batch_steps[0].match_work)
-      for (const level of ['1', undefined]) {
-        const old = await read(level)
-        assert.strictEqual('parked' in old.work[0], false, String(level))
-        assert.strictEqual('match_work' in old.batch_steps[0], false, String(level))
-      }
     } finally {
       await app.close()
     }
@@ -236,6 +156,7 @@ describe('header-routes', () => {
               freshness: 'fresh',
               observed_at: new Date().toISOString(),
               navigation_url: 'https://inventory.example.invalid/',
+              kind: 'configured',
               label: 'Synthetic target',
               failure_code: null,
             },
@@ -279,6 +200,7 @@ describe('header-routes', () => {
         freshness: 'fresh',
         observed_at: '2026-11-03T00:00:00Z',
         navigation_url: 'https://inventory.example.invalid/',
+        kind: 'configured',
         label: 'inventory.example.invalid',
         failure_code: 'unauthorized',
       },
@@ -325,7 +247,7 @@ describe('header-routes', () => {
     }
   })
 
-  test('root reachability is negotiated for clients with closed schemas', async () => {
+  test('a failed inventory read still says whether the API root answered', async () => {
     const app = createServer(config)
     const target: ConnectionStatusDto['target'] = {
       state: 'unavailable',
@@ -334,6 +256,7 @@ describe('header-routes', () => {
       observed_at: new Date().toISOString(),
       root_responded: true,
       navigation_url: null,
+      kind: 'configured',
       label: null,
     }
     const read = reader(async () => ({
@@ -346,19 +269,14 @@ describe('header-routes', () => {
       throw new Error('unused')
     })
     try {
-      for (const format of [undefined, '2']) {
-        const response = await app.inject({
-          method: 'GET',
-          url: '/api/v1/connection-status',
-          headers: {
-            host: '127.0.0.1:4333',
-            ...(format ? { 'x-intake-health-format': format } : {}),
-          },
-        })
-        const observed = response.json().target
-        assert.strictEqual(observed.root_responded, format === '2' ? true : undefined)
-        assert.strictEqual(observed.failure_code, 'timeout')
-      }
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/v1/connection-status',
+        headers: { host: '127.0.0.1:4333' },
+      })
+      const observed = response.json().target
+      assert.strictEqual(observed.root_responded, true)
+      assert.strictEqual(observed.failure_code, 'timeout')
     } finally {
       await app.close()
     }

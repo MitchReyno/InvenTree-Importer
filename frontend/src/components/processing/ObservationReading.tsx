@@ -12,9 +12,6 @@ type CurrentObservation = NonNullable<
   Extract<SessionHistoryDetailsDto, { kind: 'observation' }>['current']
 >
 
-/** A server from before read level 4 names no author, and its entries read as Examine's. */
-const BEFORE_AUTHORSHIP = { origin: 'agent' as const, operator_edited: false }
-
 /** An observation's crop, its reading with the source chip, and how many were visible. */
 export function ObservationReading({
   observation,
@@ -23,7 +20,7 @@ export function ObservationReading({
   observation: CurrentObservation
   batchId: string
 }) {
-  const authored = { ...(observation.authorship ?? BEFORE_AUTHORSHIP), ...observation }
+  const authored = { ...observation.authorship, ...observation }
   const { source, certainty, tone, why } = readingSource(authored)
   const reading = readingWords(observation.readings)
   return (

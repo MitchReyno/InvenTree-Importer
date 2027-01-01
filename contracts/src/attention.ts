@@ -116,7 +116,7 @@ export const BatchAttention = object({
     failed: count,
     uncertain: count,
     /** Approved, but never queued. */
-    to_queue: Type.Optional(count),
+    to_queue: count,
     runs: count,
   }),
   items: Type.Array(AttentionItem, { maxItems: MAX_ATTENTION_ITEMS }),

@@ -176,10 +176,10 @@ const OWN_WORDS: Partial<Record<string, string>> = {
 export function attemptPill(attempt: {
   state: ProcessingJobDto['state']
   session_state: SessionStateDto | null
-  continuation?: SessionContinuationDto
+  continuation: SessionContinuationDto
 }): WorkPill {
   // A session kept as history reads so; a superseded attempt already says Replaced.
-  const action = attempt.continuation?.action
+  const { action } = attempt.continuation
   if (action === 'replaced' || (action === 'history' && attempt.state !== 'superseded')) {
     return CONTINUATION_WORDS[action]
   }
@@ -300,7 +300,7 @@ export function batchStepCounts(
     return countsOf(attention.processing)
   }
 
-  const entry = data?.batch_steps?.find((candidate) => candidate.batch_id === batch)
+  const entry = data?.batch_steps.find((candidate) => candidate.batch_id === batch)
   if (!entry) {
     return undefined
   }

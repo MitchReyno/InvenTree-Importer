@@ -317,7 +317,7 @@ function leadingSummary(data: HeaderWorkDto): WorkSummary {
   const batches = new Set([
     ...data.work.map((item) => item.batch_id),
     ...data.active_sessions.map((session) => session.batch_id),
-    ...(data.batch_steps ?? []).map((entry) => entry.batch_id),
+    ...data.batch_steps.map((entry) => entry.batch_id),
   ])
   const summaries = [...batches].map((scope) => {
     const counts = batchStepCounts(data, scope, undefined)

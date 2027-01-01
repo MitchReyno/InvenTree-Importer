@@ -107,6 +107,7 @@ const refused = {
   summary: 'The native session configuration was not accepted.',
   recovery: 'Check the supported CLI version.',
   details_available: false,
+  failed_at: '2026-11-06T01:10:00.000Z',
   cause: { code: 'agent_admission_unavailable' as const, provider: 'claude' as const },
 }
 

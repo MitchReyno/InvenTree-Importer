@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { SessionFailureSummaryDto } from '@invimport/contracts'
 import { render } from '#/test/render'
 import { S, sessionRow } from '#/test/agent-sessions'
-import { H, attemptHeader, history } from '#/test/session-history'
+import { H, attemptHeader, history, sentAttempt } from '#/test/session-history'
 import { debugModeController } from '#/debug/debug-mode'
 import { SessionRowItem } from '#/components/processing/session/SessionRowItem'
 import { SessionPageHeader } from '#/components/processing/session/SessionPageHeader'
@@ -19,6 +19,7 @@ const FAILURE: SessionFailureSummaryDto = {
   summary: 'An operation was refused.',
   recovery: 'Start a fresh session.',
   details_available: true,
+  failed_at: '2026-11-06T01:10:00.000Z',
 }
 
 function reader() {
@@ -105,11 +106,12 @@ function header(
   read: RawOutputReader,
   failure?: SessionFailureSummaryDto,
 ) {
-  const attempt = attemptHeader({
+  const given = attemptHeader({
     state: { failed: 'failed', finished: 'ready', running: 'running' }[state] as 'failed',
     session_state: state,
     ...(failure ? { failure } : {}),
   })
+  const attempt = sentAttempt(given)
   return (
     <SessionPageHeader
       title="Research · Lot one"
@@ -157,7 +159,10 @@ test("an earlier failed attempt's divider opens that attempt's turns", async () 
   const user = userEvent.setup()
   render(
     <AttemptDivider
-      attempt={attemptHeader({ id: H.attempt, state: 'failed', session_state: 'failed' })}
+      attempt={sentAttempt(
+        attemptHeader({ id: H.attempt, state: 'failed', session_state: 'failed' }),
+        false,
+      )}
       rawOutput={read}
     />,
   )

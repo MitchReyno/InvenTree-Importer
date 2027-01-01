@@ -209,8 +209,8 @@ const failureFields = {
 export const SessionFailureSummary = Type.Object(
   {
     ...failureFields,
-    /** When the failure was recorded. Absent from summaries read before it was carried. */
-    failed_at: Type.Optional(text(40)),
+    /** When the failure was recorded. */
+    failed_at: text(40),
     cause: Type.Optional(SessionFailureCause),
     /** The failed attempt's last status line, which may be older than any loaded history. */
     last_status: Type.Optional(

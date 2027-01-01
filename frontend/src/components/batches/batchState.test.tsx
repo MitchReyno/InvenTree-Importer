@@ -13,6 +13,7 @@ const approved: InboxWorkflowDto = {
   active_jobs: 0,
   latest_round: null,
   thumbnail: null,
+  possible_duplicates: 0,
 }
 
 function round(state: string, need?: RoundNeedDto) {

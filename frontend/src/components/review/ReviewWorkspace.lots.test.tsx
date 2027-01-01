@@ -560,6 +560,7 @@ test.each([
           input_sha256: question.input_sha256,
           attempt_number: '1',
           qualification: 'native_unverified',
+          can_cancel: true,
           proposals: [],
           questions: [question],
         },

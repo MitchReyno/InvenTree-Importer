@@ -1,11 +1,5 @@
 import styled from 'styled-components'
-import {
-  AGENT_INSTRUCTION_STAGES,
-  AGENT_SETTINGS_STAGES,
-  type AgentInstructionStage,
-  type AgentProviderId,
-  type AgentSettingsStage,
-} from '@invimport/contracts'
+import { AGENT_SETTINGS_STAGES, type AgentProviderId } from '@invimport/contracts'
 import { useAgentsPageDraft } from '#/context'
 import { effortLabel, modelName, type CatalogViews } from '#/agents/model-catalog'
 import { color, space, typeVar } from '#/theme/generated/tokens'
@@ -14,14 +8,10 @@ import { FieldMark, FieldProblem, problemAnchorId } from './FieldMark'
 import { PROVIDER_LABEL, PROVIDERS, STAGE_LABEL } from './provider-form'
 import { StepInstructions } from './StepInstructions'
 
-function takesInstructions(stage: AgentSettingsStage): stage is AgentInstructionStage {
-  return (AGENT_INSTRUCTION_STAGES as readonly string[]).includes(stage)
-}
-
 /**
  * Each step's provider, model and effort, or Default, in one searchable picker with Effort beside
  * it. A provider that is off stays listed, greyed, and a step set to it keeps its choice with a
- * warning. Examine, Research and Images also take their own instructions.
+ * warning. Each step also takes its own instructions.
  */
 export function StepModels({
   catalogs,
@@ -88,7 +78,7 @@ export function StepModels({
                 </>
               }
             />
-            {takesInstructions(stage) && <StepInstructions stage={stage} />}
+            <StepInstructions stage={stage} />
           </Step>
         )
       })}

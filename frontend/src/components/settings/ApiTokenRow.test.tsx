@@ -29,6 +29,7 @@ const reachable: Target = {
   observed_at: '2026-11-06T09:00:00.000Z',
   failure_code: null,
   navigation_url: null,
+  kind: 'configured',
   label: 'Bench target',
 }
 

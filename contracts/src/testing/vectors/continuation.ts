@@ -41,6 +41,10 @@ export const CONTINUATION_VECTORS: readonly ContinuationVector[] = [
     continuation: { action: 'queued', needs: ['resume_agents', 'unarchive'] },
   },
   { view: view('running', 'running', true), continuation: { action: 'running', needs: [] } },
+  {
+    view: view('cancelling', 'cancelled', true),
+    continuation: { action: 'running', needs: [] },
+  },
   { view: view('running', 'failed', false), continuation: { action: 'replaced', needs: [] } },
   {
     view: view('waiting_input', 'waiting_for_user', true),

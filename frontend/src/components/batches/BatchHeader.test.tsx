@@ -52,7 +52,7 @@ const attention: BatchAttentionDto = {
   revision: '3',
   processing: { questions: 3, failed: 0, running: 0, lots: 0, paused: false, steps: noSteps },
   review: { to_check: 8, changed_after_review: 2, needs_answer: 0, to_decide: 3, records: 46 },
-  changes: { ready: 6, failed: 1, uncertain: 1, runs: 1 },
+  changes: { ready: 6, failed: 1, uncertain: 1, to_queue: 0, runs: 1 },
   items: [],
   items_truncated: false,
 }

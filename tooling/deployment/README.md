@@ -10,6 +10,7 @@ Use private images and secrets. Sessions sharing a guest share a trust domain. U
 
 - Before installing or upgrading, check [matched bundles and rollback](release.md). Review [media decoding](release.md#packaged-media-decoding) before processing uploads.
 - For provider turns, configure [dispatch and the turn keeper](dispatch.md), then [credentials](credentials.md). Review [guest sizing](#sizing-the-agent-vm) before raising concurrency.
+- Give the API role room for its ten connections. It has no limit as provisioned. If you set one, [raise it](credentials.md) to at least 10 before starting the build.
 - Before enabling writes, follow [manual Apply](release.md#optional-manual-apply-service) and check [target designation](release.md#designating-a-writable-inventree). Packaging alone grants no authority to write.
 
 ## Apple silicon

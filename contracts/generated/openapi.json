@@ -12740,7 +12740,8 @@
           "open_questions",
           "active_jobs",
           "latest_round",
-          "thumbnail"
+          "thumbnail",
+          "possible_duplicates"
         ],
         "properties": {
           "lots": {
@@ -22131,7 +22132,8 @@
               "observed_at",
               "failure_code",
               "navigation_url",
-              "label"
+              "label",
+              "kind"
             ],
             "properties": {
               "state": {
@@ -22366,6 +22368,7 @@
           "observed_at",
           "work",
           "active_sessions",
+          "batch_steps",
           "paused_batches",
           "paused_truncated",
           "work_truncated",
@@ -22758,7 +22761,8 @@
                 "batch_id",
                 "paused",
                 "lots",
-                "steps"
+                "steps",
+                "match_work"
               ],
               "properties": {
                 "batch_id": {
@@ -23493,6 +23497,7 @@
               "ready",
               "failed",
               "uncertain",
+              "to_queue",
               "runs"
             ],
             "properties": {
@@ -26211,6 +26216,8 @@
           "batch_id",
           "revision",
           "round_number",
+          "approved_at",
+          "capability",
           "state",
           "effect_certainty",
           "confirmed_stock_ids",
@@ -26803,7 +26810,9 @@
                 "lot_label",
                 "quantity",
                 "certainty",
-                "remote_pk"
+                "remote_pk",
+                "part_label",
+                "location_label"
               ],
               "properties": {
                 "operation_key": {
@@ -39815,6 +39824,7 @@
           "stage",
           "revision",
           "state",
+          "can_cancel",
           "proposals",
           "questions"
         ],
@@ -42879,7 +42889,8 @@
                 "preview_id",
                 "removed_revision",
                 "removed_at",
-                "position"
+                "position",
+                "removed_versions"
               ],
               "properties": {
                 "id": {
@@ -44808,9 +44819,6 @@
               },
               "images": {
                 "$ref": "#/components/schemas/AgentStageSelection"
-              },
-              "inventory": {
-                "$ref": "#/components/schemas/AgentStageSelection"
               }
             }
           },
@@ -45145,9 +45153,6 @@
               },
               "images": {
                 "$ref": "#/components/schemas/AgentStageSelection"
-              },
-              "inventory": {
-                "$ref": "#/components/schemas/AgentStageSelection"
               }
             }
           },
@@ -45366,6 +45371,7 @@
           "counts",
           "totals",
           "batches",
+          "paused_batch_ids",
           "next_before"
         ],
         "properties": {
@@ -45395,6 +45401,7 @@
                 "progress",
                 "occupies_lane",
                 "session_state",
+                "continuation",
                 "latest_status",
                 "archived",
                 "runs_on",
@@ -46035,7 +46042,8 @@
                       "lot_id",
                       "state",
                       "membership",
-                      "held"
+                      "held",
+                      "continuation"
                     ],
                     "properties": {
                       "job_id": {
@@ -47956,6 +47964,7 @@
         "type": "object",
         "required": [
           "state",
+          "read_underway",
           "authentication",
           "source",
           "read_in",
@@ -48357,7 +48366,8 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "entries"
+          "entries",
+          "stream_cursor"
         ],
         "properties": {
           "entries": {
@@ -48747,7 +48757,8 @@
                                         "readings",
                                         "visible_count",
                                         "status",
-                                        "lot_id"
+                                        "lot_id",
+                                        "authorship"
                                       ],
                                       "properties": {
                                         "id": {
@@ -48904,7 +48915,8 @@
                                               "readings",
                                               "visible_count",
                                               "status",
-                                              "lot_id"
+                                              "lot_id",
+                                              "authorship"
                                             ],
                                             "properties": {
                                               "id": {
@@ -49114,7 +49126,8 @@
                                 "kind",
                                 "proposal_id",
                                 "proposal",
-                                "currentness"
+                                "currentness",
+                                "cited_observations"
                               ],
                               "properties": {
                                 "kind": {
@@ -49682,7 +49695,9 @@
                               "required": [
                                 "kind",
                                 "fields",
-                                "reason"
+                                "reason",
+                                "revision_source",
+                                "change_kinds"
                               ],
                               "properties": {
                                 "kind": {
@@ -50256,7 +50271,8 @@
                                         "readings",
                                         "visible_count",
                                         "status",
-                                        "lot_id"
+                                        "lot_id",
+                                        "authorship"
                                       ],
                                       "properties": {
                                         "id": {
@@ -50413,7 +50429,8 @@
                                               "readings",
                                               "visible_count",
                                               "status",
-                                              "lot_id"
+                                              "lot_id",
+                                              "authorship"
                                             ],
                                             "properties": {
                                               "id": {
@@ -50623,7 +50640,8 @@
                                 "kind",
                                 "proposal_id",
                                 "proposal",
-                                "currentness"
+                                "currentness",
+                                "cited_observations"
                               ],
                               "properties": {
                                 "kind": {
@@ -51191,7 +51209,9 @@
                               "required": [
                                 "kind",
                                 "fields",
-                                "reason"
+                                "reason",
+                                "revision_source",
+                                "change_kinds"
                               ],
                               "properties": {
                                 "kind": {
@@ -51470,7 +51490,8 @@
         "type": "object",
         "required": [
           "session",
-          "entries"
+          "entries",
+          "stream_cursor"
         ],
         "properties": {
           "session": {
@@ -51530,7 +51551,8 @@
                     "runs_on",
                     "selection",
                     "actual_model",
-                    "web"
+                    "web",
+                    "continuation"
                   ],
                   "properties": {
                     "id": {
@@ -51900,7 +51922,8 @@
                           "lot_id",
                           "state",
                           "membership",
-                          "held"
+                          "held",
+                          "continuation"
                         ],
                         "properties": {
                           "job_id": {
@@ -52659,7 +52682,8 @@
                                     "readings",
                                     "visible_count",
                                     "status",
-                                    "lot_id"
+                                    "lot_id",
+                                    "authorship"
                                   ],
                                   "properties": {
                                     "id": {
@@ -52816,7 +52840,8 @@
                                           "readings",
                                           "visible_count",
                                           "status",
-                                          "lot_id"
+                                          "lot_id",
+                                          "authorship"
                                         ],
                                         "properties": {
                                           "id": {
@@ -53026,7 +53051,8 @@
                             "kind",
                             "proposal_id",
                             "proposal",
-                            "currentness"
+                            "currentness",
+                            "cited_observations"
                           ],
                           "properties": {
                             "kind": {
@@ -53594,7 +53620,9 @@
                           "required": [
                             "kind",
                             "fields",
-                            "reason"
+                            "reason",
+                            "revision_source",
+                            "change_kinds"
                           ],
                           "properties": {
                             "kind": {
@@ -54168,7 +54196,8 @@
                                     "readings",
                                     "visible_count",
                                     "status",
-                                    "lot_id"
+                                    "lot_id",
+                                    "authorship"
                                   ],
                                   "properties": {
                                     "id": {
@@ -54325,7 +54354,8 @@
                                           "readings",
                                           "visible_count",
                                           "status",
-                                          "lot_id"
+                                          "lot_id",
+                                          "authorship"
                                         ],
                                         "properties": {
                                           "id": {
@@ -54535,7 +54565,8 @@
                             "kind",
                             "proposal_id",
                             "proposal",
-                            "currentness"
+                            "currentness",
+                            "cited_observations"
                           ],
                           "properties": {
                             "kind": {
@@ -55103,7 +55134,9 @@
                           "required": [
                             "kind",
                             "fields",
-                            "reason"
+                            "reason",
+                            "revision_source",
+                            "change_kinds"
                           ],
                           "properties": {
                             "kind": {
@@ -63596,7 +63629,8 @@
           "category",
           "summary",
           "recovery",
-          "details_available"
+          "details_available",
+          "failed_at"
         ],
         "properties": {
           "id": {

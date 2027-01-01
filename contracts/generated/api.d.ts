@@ -8298,7 +8298,7 @@ export interface components {
                 documents: number;
                 other: number;
             };
-            possible_duplicates?: number;
+            possible_duplicates: number;
         };
         InboxList: {
             batches: {
@@ -9990,7 +9990,7 @@ export interface components {
                 navigation_url: string | null;
                 label: string | null;
                 version?: string | null;
-                kind?: "owned_test" | "configured";
+                kind: "owned_test" | "configured";
                 writes?: "owned_test" | "local_inventree" | "designated_server" | "none";
                 stock_details?: boolean;
                 purchase_orders?: boolean;
@@ -10056,7 +10056,7 @@ export interface components {
                 latest_status: components["schemas"]["SessionLatestStatus"] | null;
                 current: boolean;
             }[];
-            batch_steps?: {
+            batch_steps: {
                 batch_id: string;
                 paused: boolean;
                 /** @constant */
@@ -10094,7 +10094,7 @@ export interface components {
                         ready_lots: number;
                     };
                 };
-                match_work?: components["schemas"]["MatchWork"];
+                match_work: components["schemas"]["MatchWork"];
             }[];
             paused_batches: {
                 batch_id: string;
@@ -10189,7 +10189,7 @@ export interface components {
                 ready: number;
                 failed: number;
                 uncertain: number;
-                to_queue?: number;
+                to_queue: number;
                 runs: number;
             };
             items: components["schemas"]["AttentionItem"][];
@@ -10620,8 +10620,8 @@ export interface components {
             revision: string;
             /** Format: int64 */
             round_number: string;
-            approved_at?: string;
-            capability?: "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
+            approved_at: string;
+            capability: "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
             state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
             effect_certainty: "none" | "confirmed" | "unknown" | "mixed";
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
@@ -10672,8 +10672,8 @@ export interface components {
                 quantity: string;
                 certainty: "none" | "confirmed" | "unknown";
                 remote_pk: string | null;
-                part_label?: string;
-                location_label?: string;
+                part_label: string;
+                location_label: string;
                 unplaced?: {
                     location_pk: string | null;
                 };
@@ -12842,7 +12842,7 @@ export interface components {
             /** Format: int64 */
             attempt_number?: string;
             qualification?: "fixture_only" | "native_unverified";
-            can_cancel?: boolean;
+            can_cancel: boolean;
             blocked_code?: components["schemas"]["ProcessingBlocker"];
             /** @constant */
             parked?: true;
@@ -13337,7 +13337,7 @@ export interface components {
                 removed_revision: string;
                 removed_at: string;
                 position: number;
-                removed_versions?: {
+                removed_versions: {
                     id: string;
                     kind: "original" | "derived";
                     media_type: "image/jpeg" | "image/png" | "application/pdf" | "application/octet-stream";
@@ -13668,7 +13668,6 @@ export interface components {
                 examine?: components["schemas"]["AgentStageSelection"];
                 research?: components["schemas"]["AgentStageSelection"];
                 images?: components["schemas"]["AgentStageSelection"];
-                inventory?: components["schemas"]["AgentStageSelection"];
             };
             session_concurrency: number;
             lots_per_session: {
@@ -13735,7 +13734,6 @@ export interface components {
                 examine?: components["schemas"]["AgentStageSelection"];
                 research?: components["schemas"]["AgentStageSelection"];
                 images?: components["schemas"]["AgentStageSelection"];
-                inventory?: components["schemas"]["AgentStageSelection"];
             };
             session_concurrency: number;
             lots_per_session: {
@@ -13798,7 +13796,7 @@ export interface components {
                 occupies_lane: boolean;
                 session_state: components["schemas"]["SessionState"] | null;
                 failure?: components["schemas"]["SessionFailureSummary"];
-                continuation?: {
+                continuation: {
                     action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                     needs: ("resume_agents" | "unarchive" | "sign_in")[];
                     waits_for?: ("match" | "identity" | "notices_settling")[];
@@ -13853,7 +13851,7 @@ export interface components {
                     membership: "active" | "released" | "finished" | "cancelled" | "failed";
                     held: boolean;
                     label?: string | null;
-                    continuation?: {
+                    continuation: {
                         action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                         needs: ("resume_agents" | "unarchive" | "sign_in")[];
                         waits_for?: ("match" | "identity" | "notices_settling")[];
@@ -13894,7 +13892,7 @@ export interface components {
             }[];
             /** @constant */
             batches_truncated?: true;
-            paused_batch_ids?: string[];
+            paused_batch_ids: string[];
             /** @constant */
             paused_truncated?: true;
             next_before: components["schemas"]["AgentSessionCursor"] | null;
@@ -14134,7 +14132,7 @@ export interface components {
         };
         AgentProviderCatalog: {
             state: "current" | "reading" | "failed" | "stale_sign_in" | "not_listed" | "never_read";
-            read_underway?: boolean;
+            read_underway: boolean;
             authentication: "api_key" | "subscription";
             source: "cli" | "api" | null;
             read_in: "vm" | "host" | null;
@@ -14258,7 +14256,7 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
-                            authorship?: {
+                            authorship: {
                                 origin: "agent" | "operator";
                                 operator_edited: boolean;
                             };
@@ -14281,7 +14279,7 @@ export interface components {
                                 visible_count: number | null;
                                 status: "active" | "suggested";
                                 lot_id: string | null;
-                                authorship?: {
+                                authorship: {
                                     origin: "agent" | "operator";
                                     operator_edited: boolean;
                                 };
@@ -14326,7 +14324,7 @@ export interface components {
                             state: "stale";
                             reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                         };
-                        cited_observations?: {
+                        cited_observations: {
                             id: string;
                             /** Format: int64 */
                             revision: string;
@@ -14405,7 +14403,7 @@ export interface components {
                         kind: "revision";
                         fields: components["schemas"]["ProcessingField"][];
                         reason: string;
-                        revision_source?: {
+                        revision_source: {
                             /** @constant */
                             kind: "operator";
                             actor_id: string;
@@ -14421,7 +14419,7 @@ export interface components {
                             /** @constant */
                             kind: "app";
                         };
-                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
+                        change_kinds: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 } | {
                     id: string;
@@ -14499,7 +14497,7 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
-                            authorship?: {
+                            authorship: {
                                 origin: "agent" | "operator";
                                 operator_edited: boolean;
                             };
@@ -14522,7 +14520,7 @@ export interface components {
                                 visible_count: number | null;
                                 status: "active" | "suggested";
                                 lot_id: string | null;
-                                authorship?: {
+                                authorship: {
                                     origin: "agent" | "operator";
                                     operator_edited: boolean;
                                 };
@@ -14567,7 +14565,7 @@ export interface components {
                             state: "stale";
                             reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                         };
-                        cited_observations?: {
+                        cited_observations: {
                             id: string;
                             /** Format: int64 */
                             revision: string;
@@ -14646,7 +14644,7 @@ export interface components {
                         kind: "revision";
                         fields: components["schemas"]["ProcessingField"][];
                         reason: string;
-                        revision_source?: {
+                        revision_source: {
                             /** @constant */
                             kind: "operator";
                             actor_id: string;
@@ -14662,12 +14660,12 @@ export interface components {
                             /** @constant */
                             kind: "app";
                         };
-                        change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
+                        change_kinds: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                     };
                 };
                 agent_note: components["schemas"]["SessionLatestStatus"] | null;
             }[];
-            stream_cursor?: components["schemas"]["LiveCursor"];
+            stream_cursor: components["schemas"]["LiveCursor"];
         };
         BatchActivityQuery: {
             limit?: string;
@@ -14713,7 +14711,7 @@ export interface components {
                         prefer_datasheets: boolean;
                     } | null;
                     failure?: components["schemas"]["SessionFailureSummary"];
-                    continuation?: {
+                    continuation: {
                         action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                         needs: ("resume_agents" | "unarchive" | "sign_in")[];
                         waits_for?: ("match" | "identity" | "notices_settling")[];
@@ -14734,7 +14732,7 @@ export interface components {
                         membership: "active" | "released" | "finished" | "cancelled" | "failed";
                         held: boolean;
                         label?: string | null;
-                        continuation?: {
+                        continuation: {
                             action: "message" | "queued" | "running" | "fresh" | "replaced" | "history" | "none";
                             needs: ("resume_agents" | "unarchive" | "sign_in")[];
                             waits_for?: ("match" | "identity" | "notices_settling")[];
@@ -14837,7 +14835,7 @@ export interface components {
                         visible_count: number | null;
                         status: "active" | "suggested";
                         lot_id: string | null;
-                        authorship?: {
+                        authorship: {
                             origin: "agent" | "operator";
                             operator_edited: boolean;
                         };
@@ -14860,7 +14858,7 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
-                            authorship?: {
+                            authorship: {
                                 origin: "agent" | "operator";
                                 operator_edited: boolean;
                             };
@@ -14905,7 +14903,7 @@ export interface components {
                         state: "stale";
                         reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                     };
-                    cited_observations?: {
+                    cited_observations: {
                         id: string;
                         /** Format: int64 */
                         revision: string;
@@ -14984,7 +14982,7 @@ export interface components {
                     kind: "revision";
                     fields: components["schemas"]["ProcessingField"][];
                     reason: string;
-                    revision_source?: {
+                    revision_source: {
                         /** @constant */
                         kind: "operator";
                         actor_id: string;
@@ -15000,7 +14998,7 @@ export interface components {
                         /** @constant */
                         kind: "app";
                     };
-                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
+                    change_kinds: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                 };
             } | {
                 id: string;
@@ -15078,7 +15076,7 @@ export interface components {
                         visible_count: number | null;
                         status: "active" | "suggested";
                         lot_id: string | null;
-                        authorship?: {
+                        authorship: {
                             origin: "agent" | "operator";
                             operator_edited: boolean;
                         };
@@ -15101,7 +15099,7 @@ export interface components {
                             visible_count: number | null;
                             status: "active" | "suggested";
                             lot_id: string | null;
-                            authorship?: {
+                            authorship: {
                                 origin: "agent" | "operator";
                                 operator_edited: boolean;
                             };
@@ -15146,7 +15144,7 @@ export interface components {
                         state: "stale";
                         reason: "source_superseded" | "evidence_removed" | "answer_received" | "operator_correction" | "lot_regrouped" | "subject_retired";
                     };
-                    cited_observations?: {
+                    cited_observations: {
                         id: string;
                         /** Format: int64 */
                         revision: string;
@@ -15225,7 +15223,7 @@ export interface components {
                     kind: "revision";
                     fields: components["schemas"]["ProcessingField"][];
                     reason: string;
-                    revision_source?: {
+                    revision_source: {
                         /** @constant */
                         kind: "operator";
                         actor_id: string;
@@ -15241,14 +15239,14 @@ export interface components {
                         /** @constant */
                         kind: "app";
                     };
-                    change_kinds?: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
+                    change_kinds: ("field" | "reading" | "reading_in_brief" | "answer" | "answer_in_brief" | "region" | "count" | "same_item" | "observation" | "evidence" | "proposal" | "match" | "match_hold" | "identity_hold" | "open_question" | "open_flag" | "lot_left" | "identity" | "override" | "value")[];
                 };
             })[];
             briefs?: components["schemas"]["SessionHistoryBriefRef"][];
             before?: components["schemas"]["SessionHistoryCursor"];
             bottom_cursor?: components["schemas"]["SessionHistoryCursor"];
             page_full?: boolean;
-            stream_cursor?: components["schemas"]["LiveCursor"];
+            stream_cursor: components["schemas"]["LiveCursor"];
         };
         SessionHistoryBrief: {
             attempt_id: string;
@@ -16619,7 +16617,7 @@ export interface components {
             summary: string;
             recovery: string;
             details_available: boolean;
-            failed_at?: string;
+            failed_at: string;
             cause?: components["schemas"]["SessionFailureCause"];
             last_status?: {
                 text: string;

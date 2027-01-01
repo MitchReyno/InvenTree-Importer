@@ -43,7 +43,7 @@ None.
 
 ## Impact and dependencies
 
-Contracts, intake server and frontend. No migration and no change to a write. Three new optional response fields, `round_need`, `needs_nobody` and `to_queue`, take read level 30. The client level stays.
+Contracts, intake server and frontend. No migration and no change to a write. Three new response fields: `to_queue`, which is always sent, and `round_need` and `needs_nobody`, which are sent when they apply. The client level stays.
 
 ## Open decisions and assumptions
 

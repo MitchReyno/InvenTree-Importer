@@ -192,7 +192,7 @@ function providerView(
     builtin: read.builtin,
     warns: current && readFromProvider && read.state !== 'stale_sign_in',
     readFailed: read.failure !== null && !notListed,
-    reading: readUnderway(read),
+    reading: read.read_underway,
     asked: false,
     overdue: false,
     refused: null,
@@ -202,11 +202,6 @@ function providerView(
     source: read.source,
     draft: null,
   }
-}
-
-/** Whether a read of the provider's list is requested or running; an older server says it only by state. */
-export function readUnderway(read: AgentProviderCatalogDto) {
-  return read.read_underway ?? read.state === 'reading'
 }
 
 /** Whether the list is still settling: a read runs, or it is from an earlier sign-in. */

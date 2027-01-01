@@ -119,6 +119,7 @@ const processing: ProcessingSnapshotDto = {
       input_sha256: 'a'.repeat(64),
       attempt_number: '1',
       qualification: 'fixture_only',
+      can_cancel: true,
       proposals: [],
       questions: [
         question(questionId, 'How many are in Packet A?'),
@@ -598,7 +599,7 @@ test('an untracked older batch keeps the Map badge fresh across Map -> Records o
         },
       },
       review: { to_check: 1, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
-      changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+      changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
       items: [],
       items_truncated: false,
     }

@@ -103,7 +103,7 @@ Host workers send only two key-presence booleans. No key value crosses that chan
 
 A provider status read with `credentials=true` includes the subscription version and the selected API key's status and check time.
 The key's status is one worker command; while the worker answers busy, because another command for that provider is running, the API asks again every 250 ms within the 2 s status deadline, stopping once the worker would have no time to answer (`credentials/key-status-ask.ts`), so a read that overlaps another does not lose a refusal.
-Readiness reads key status the same way. The API discards results for a displaced key. Older clients omit this query and keep their existing response.
+Readiness reads key status the same way. The API discards results for a displaced key. A read without this query leaves both out.
 An explicit Claude subscription check records its version and result in `agent_token_check`. Request order prevents a late reply replacing a newer result.
 
 `GET /api/v1/agents/readiness` combines saved settings with known credential states and sign-in failures for the same route and version.

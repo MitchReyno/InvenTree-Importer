@@ -644,7 +644,7 @@ const attention: BatchAttentionDto = {
       lotGroups: null,
     }).records.length,
   },
-  changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [],
   items_truncated: false,
 }

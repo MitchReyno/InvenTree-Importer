@@ -77,7 +77,7 @@ describe('resolve-selection', () => {
   })
 
   test('a step without its own choice uses the default', () => {
-    const resolved = resolveSelection(settings({ default_provider: 'codex' }), 'inventory')
+    const resolved = resolveSelection(settings({ default_provider: 'codex' }), 'images')
     assert.deepEqual(resolved, {
       provider: 'codex',
       authentication: 'api_key',

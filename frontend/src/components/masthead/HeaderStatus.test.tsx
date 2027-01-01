@@ -7,7 +7,7 @@ import type { BatchAttentionDto, ConnectionStatusDto, HeaderWorkDto } from '@inv
 import { testId } from '@invimport/contracts/testing'
 import { render, fixtureScope } from '#/test/render'
 import { stubPhoneViewport } from '#/test/viewport'
-import { headerRead, importRun, type ImportRun } from '#/test/header-work'
+import { headerRead, importRun, settledMatchWork, type ImportRun } from '#/test/header-work'
 import { freshReads } from '#/queries/fresh-reads'
 import { deferred } from '#/test/deferred'
 import { serverQueryKey } from '#/queries/scope'
@@ -46,6 +46,7 @@ function connection(): ConnectionStatusDto {
       observed_at: new Date().toISOString(),
       failure_code: 'timeout',
       navigation_url: 'https://inventory.example.test/',
+      kind: 'configured',
       label: 'Bench target',
     },
   }
@@ -90,6 +91,7 @@ function work(): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
+    batch_steps: [],
   }
 }
 
@@ -776,7 +778,7 @@ const attention: BatchAttentionDto = {
     },
   },
   review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
-  changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [],
   items_truncated: false,
 }
@@ -852,6 +854,7 @@ test('counts from a newer header read win over older attention counts, so a fini
         research: { ...stepCounts, jobs: 10, ready: 10, ready_lots: 10 },
         images: stepCounts,
       },
+      match_work: settledMatchWork,
     },
   ]
   vi.mocked(api.work).mockResolvedValue(finished)
@@ -967,6 +970,7 @@ test('away from the batch the header step counts give the partial fill and "Rese
           research: { ...step, jobs: 5, ready: 3, running: 1, ready_lots: 3 },
           images: step,
         },
+        match_work: settledMatchWork,
       },
     ],
   })
@@ -1444,6 +1448,7 @@ test('a parked lot beside a real wait counts once in the headline and reads queu
           research: { ...quietStep, jobs: 2, waiting: 1, queued: 1, questions: 1 },
           images: quietStep,
         },
+        match_work: settledMatchWork,
       },
     ],
   })
@@ -2014,6 +2019,7 @@ function countedSteps(research: Partial<typeof noJobs>) {
       research: { ...noJobs, ...research },
       images: noJobs,
     },
+    match_work: settledMatchWork,
   }
 }
 
@@ -2060,21 +2066,15 @@ function pausedEmpty(batch: string) {
   return { ...countedSteps({}), batch_id: batch, paused: true }
 }
 
-const settledMatch = {
-  examine: { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 },
-  research: { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 },
-  open_questions: 0,
-  held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
-}
 /** One lot answered "Something else" before its Research, and one rebound after it. */
 const heldForChoice = {
-  ...settledMatch,
-  examine: { ...settledMatch.examine, unsettled: 1 },
+  ...settledMatchWork,
+  examine: { ...settledMatchWork.examine, unsettled: 1 },
   held: { research: { choice: 1, other: 0 }, images: { choice: 1, other: 0 } },
 }
 const sentBack = {
-  ...settledMatch,
-  research: { ...settledMatch.research, unsettled: 1 },
+  ...settledMatchWork,
+  research: { ...settledMatchWork.research, unsettled: 1 },
   held: { research: { choice: 0, other: 1 }, images: { choice: 0, other: 1 } },
 }
 

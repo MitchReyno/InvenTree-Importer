@@ -301,7 +301,13 @@ test('an input the session has not read says so, and an app notice is marked as 
     input(
       2,
       2,
-      { kind: 'revision', fields: ['identity'], reason: 'Top marking reads ATMEGA328PB' },
+      {
+        kind: 'revision',
+        fields: ['identity'],
+        reason: 'Top marking reads ATMEGA328PB',
+        revision_source: { kind: 'app' },
+        change_kinds: ['field'],
+      },
       { who: 'app', read: false, summary: 'Revision: Top marking reads ATMEGA328PB' },
     ),
   ])

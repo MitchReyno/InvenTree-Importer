@@ -63,7 +63,7 @@ describe('logins', () => {
           ]),
         ),
         // Never below what the process holds open: check where it opens its pools before lowering one.
-        { api: 8, processing: 5, media: 6, runner: 6, apply: 6, fake: 4, scheduler: 12 },
+        { api: 10, processing: 5, media: 6, runner: 6, apply: 6, fake: 4, scheduler: 12 },
       )
     } finally {
       for (const name of made) {

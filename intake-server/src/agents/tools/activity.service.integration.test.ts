@@ -332,7 +332,7 @@ describe('batch-activity', () => {
       const owned = await readBatchActivity(fixture.api.pool, fixture.config, capture.batch.id)
       assert.strictEqual(owned.entries.length, 1)
       // The batch stream's cursor from the same snapshot, which the published actions advanced.
-      assert.strictEqual(owned.stream_cursor?.stream_id, capture.batch.cursor?.stream_id)
+      assert.strictEqual(owned.stream_cursor.stream_id, capture.batch.cursor?.stream_id)
       assert.ok(BigInt(owned.stream_cursor!.sequence) > BigInt(before.stream_cursor!.sequence))
       for (const field of ['actorId', 'targetId', 'targetContextId'] as const) {
         await expect(

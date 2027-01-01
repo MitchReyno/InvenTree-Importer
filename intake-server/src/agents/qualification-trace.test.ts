@@ -24,6 +24,7 @@ describe('qualification-trace', () => {
       selection: null,
       actual_model: null,
       web: null,
+      continuation: { action: 'running' as const, needs: [] },
     }
   }
 
@@ -57,6 +58,7 @@ describe('qualification-trace', () => {
         start_fresh: { allowed: false, reason: 'session_not_replaceable' },
       },
       entries,
+      stream_cursor: { stream_id: '90000000-0000-4000-8000-000000000001', sequence: '1' },
       ...(before ? { before } : {}),
     }
     validate('SessionHistory', value)

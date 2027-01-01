@@ -142,3 +142,5 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
 - **2027-01-01, review round 20 (`085550079`, Codex `gpt-6.3-astra`), none blocking and one not, introduced and left:** a later round never counts as taking up an order that was left as it is, since that one was sent. So its round keeps asking. It is recorded on #1505, which owns what a later round left out.
 
 - **2027-01-01, review round 21 (`138b2b845`, `main` taken in, Codex `gpt-6.3-astra`), none blocking and one not, introduced and fixed:** the lots that were retired and those left out were read one after the other. `main` now pipelines reads that don't need each other (`allAnswered`), so they are sent together.
+
+- **2027-01-01, `main` no longer has read levels:** the fields' read level 30 is gone with them. `to_queue` is always sent, so the contract now requires it. `round_need` and `needs_nobody` stay optional, since each is sent only when it applies.

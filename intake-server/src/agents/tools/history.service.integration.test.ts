@@ -3,14 +3,11 @@ import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
-  READ_LEVEL_HEADER,
   validate,
   type CaptureSnapshotDto,
   type SessionHistoryDto,
   type SessionHistoryEntryDto,
 } from '@invimport/contracts'
-import { clientLevel } from '#test/support/client-level.ts'
-import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import {
   leadSession,
@@ -530,7 +527,7 @@ describe('session-history', () => {
     })
   })
 
-  test('an observation says who made its reading, a proposal carries the observations it relies on, and an older build gets neither', async () => {
+  test('an observation says who made its reading, and a proposal carries the observations it relies on', async () => {
     await withFixture(async (fixture, capture) => {
       const batchId = capture.batch.id
       const lead = await leadSession(fixture, capture)
@@ -623,29 +620,6 @@ describe('session-history', () => {
         details(entriesOf(history, 'proposal')[0], 'proposal').cited_observations,
         held.map(({ id, revision, region, readings }) => ({ id, revision, region, readings })),
       )
-
-      const added = ['authorship', 'cited_observations', 'revision_source', 'change_kinds']
-      const reads = [
-        ['SessionHistory', `/batches/${batchId}/processing/${lead.job}/history`],
-        ['BatchActivity', `/batches/${batchId}/processing/activity`],
-      ] as const
-      for (const [name, path] of reads) {
-        const current = (await fixture.http(path)).value
-        const old = await fixture.http(path, undefined, undefined, {
-          ...clientLevel,
-          [READ_LEVEL_HEADER]: '3',
-        })
-        assert.strictEqual(old.status, 200, name)
-        assert.deepEqual(olderBuildIssues(name, old.value, 3), [], `${name}: level 3 takes it`)
-        assert.notDeepEqual(olderBuildIssues(name, current, 3), [], `${name}: needs level 4`)
-        assert.deepEqual(
-          old.value,
-          JSON.parse(
-            JSON.stringify(current, (field, value) => (added.includes(field) ? undefined : value)),
-          ),
-          `${name}: nothing else differs`,
-        )
-      }
     })
   })
 
@@ -1333,7 +1307,7 @@ describe('session-history', () => {
       )
       assert.strictEqual(next.session.attempts[0].state, 'ready')
       // The batch stream's cursor comes with the page, for display freshness.
-      assert.strictEqual(raced.stream_cursor?.stream_id, capture.batch.cursor?.stream_id)
+      assert.strictEqual(raced.stream_cursor.stream_id, capture.batch.cursor?.stream_id)
     })
   })
 

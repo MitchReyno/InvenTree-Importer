@@ -1,5 +1,5 @@
 import { checked } from '@invimport/contracts/testing'
-import type { HeaderWorkDto } from '@invimport/contracts'
+import type { HeaderWorkDto, MatchWorkDto } from '@invimport/contracts'
 
 export type ImportRun = Extract<HeaderWorkDto['work'][number], { kind: 'import' }>
 type RunSegments = {
@@ -48,6 +48,14 @@ export function importRun(
     ],
     steps_complete: false,
   }
+}
+
+/** A settled batch's Match work: no lot asks, searches or is held. */
+export const settledMatchWork: MatchWorkDto = {
+  examine: { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 },
+  research: { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 },
+  open_questions: 0,
+  held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
 }
 
 /** A header work read, once the contract the client validates it against accepts it. */
