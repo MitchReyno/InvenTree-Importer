@@ -221,7 +221,7 @@ describe('access checks in any order', () => {
       switch (event) {
         case 'ask':
           asksAlone = true
-          await checks.access(id)
+          hold(await checks.access(id))
           break
         case 'ask_together':
           await Promise.all([checks.access(id), checks.access(id)])
