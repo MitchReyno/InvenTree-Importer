@@ -10,7 +10,13 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 - a stock item left without its intake barcode says so, and that a lost link may still put the barcode on it;
 - a value InvenTree refused is named and, while a round can still send it, linked to where it is set: its Part record or lot in Review, or its draft in Capture;
 - a create with no retained record names the record to look for in InvenTree;
-- a step no round can send any more, which InvenTree didn't already have and somebody still needs, says to do it by hand in InvenTree, and links to the record it goes on there and to nothing else. When that record was since found deleted it says so instead, and links to nothing. An archived batch says and links the same. When the record isn't known it says neither.
+- a step no round can send any more says to do it by hand in InvenTree, and links to the record it goes on there and to nothing else. When that record was since found deleted it says so instead, and links to nothing. An archived batch says and links the same.
+
+A step to do by hand SHALL get that advice only once its round is over and the record it goes on is known, and never when:
+
+- it was to create a Part, stock item, location, company, category, parameter template, a template's link to a category, an order or an order line, or to issue an order;
+- InvenTree already had what it was to add, or nobody needs it any more;
+- what stopped it was a deleted record, other than the value it was to change, a barcode already on an item or left off on purpose, or an order or order setting that wasn't as planned. The step's reason says that already.
 
 #### Scenario: Refused value
 

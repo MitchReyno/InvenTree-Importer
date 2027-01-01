@@ -10,3 +10,15 @@
 - The Changes proof's count of rounds to queue was always 0, though approving there leaves one to queue. The last review of #1780 found it, and it is fixed here. It is introduced by that PR and only affects the proof.
 - Review round 2 (`777c6a2db`, Codex gpt-6.3-astra): no findings. After it, the one commit moved onto `main`, where #1780 had been squashed, and gained this line.
 - After #1811 merged, #1803 was fixed in its own PR, for a round's own row, Records and steps to do by hand alike. DR-4 and the open item say what is left. A row also names the Part its record had been moved to, when it went with that one. Its third review found a round’s Part line still read the round’s own marks, so everything its page shows of a deletion now comes from one look.
+- Before the archive, each sentence of the delta was read against the code. The rule for a step to do by hand was wider than what Added does: it now lists the steps and reasons that get no advice. The code didn't change.
+
+## Final open items
+
+All pre-existing:
+
+- \#1459: the company of a manufacturer part InvenTree already had isn't followed, as the plan doesn't name it.
+- \#1505: a change that was cleared or that a later round left out still asks, as does a step for a lot split or merged since, and an order left as it is. Owner: the follow-up `same-change-per-step`.
+- \#1717: a later round with another value for the same parameter silences a change nobody made. Same owner.
+- \#1702: nothing records that a step was done by hand in InvenTree, or settles one whose record was deleted there, so its round keeps asking.
+
+A record moved to another Part, and not read since, still reads as deleted once the Part it was last seen on is. Checking the record's own step again reads it. The design keeps this as a limit, since the advice errs towards not sending anyone to a record that is gone.
