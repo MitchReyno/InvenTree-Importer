@@ -369,8 +369,7 @@ export function Batch({
   // doesn't. Receipts take their own acceptance path.
   const verifiedCapture = captureFresh.verifiedData
   useEffect(() => {
-    const latest =
-      !verifiedCapture || isNewer(landed, verifiedCapture) ? landed : verifiedCapture
+    const latest = !verifiedCapture || isNewer(landed, verifiedCapture) ? landed : verifiedCapture
     // A save awaiting its answer, or unconfirmed, can only be retried on the batch it was sent for.
     const unanswered = busy || editIntent.current !== null
     const clean = processingSelected

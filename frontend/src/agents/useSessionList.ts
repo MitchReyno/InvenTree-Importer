@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import type { AgentSessionFilter, AgentSessionListDto } from '@invimport/contracts'
 import { freshReads } from '#/queries/fresh-reads'
-import { useFreshRead } from '#/queries/useFreshRead'
+import { recoveryInterval, useFreshRead } from '#/queries/useFreshRead'
 import { useServerScope } from '#/context'
 import { useReadsAfterHint } from '#/queries/useReadAfterHint'
 import {
@@ -68,7 +68,13 @@ export function useSessionList(read: SessionListRead, options: Options) {
       queryKey: laterKeys[page],
       queryFn: freshReads(queryClient).track(laterKeys[page], () => read({ ...base, before })),
       enabled,
-      refetchInterval: options.refetchInterval,
+      // `fresh` re-renders on registry changes, so a page that fails starts retrying here.
+      refetchInterval: recoveryInterval(
+        queryClient,
+        laterKeys[page],
+        enabled,
+        options.refetchInterval,
+      ),
     })),
   })
   const laterCurrent = useReadsAfterHint(laterKeys, 'shown')

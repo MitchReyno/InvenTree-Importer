@@ -195,7 +195,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
 - PR-B3 final round (`gpt-6.2-sol` on `01b460a9b`, covering the merge and round 7's fixes): one Important finding, fixed.
   - The header's workflow read ignored the 10 s deadline and the 15 s recovery, so Resume could stay on "Updating…". It now uses `useRecoveryInterval` and reads unavailable once the registry says so.
-  - Siblings: searched every `.track(` owner for one without the shared recovery. `useBatchAttention` had the same gap and is fixed. The session list's later pages poll every 10 s today, so PR-B5 (task 7) must give them the recovery when it stops that poll.
+  - Siblings: searched every `.track(` owner for one without the shared recovery. `useBatchAttention` had the same gap and is fixed. So had the session list's later pages in Processing, which a confirming review of `a9c38cc5` caught: only the Agents page polls them. They are fixed too.
   - Its task 7 note: qualify the Raw Output dialog's turn list and selected turn, which are separate reads.
   - `#526` was closed as belonging to this PR, and is delivered here: a hint ends the proof of a read nothing classifies.
   - Impact check: `unavailable` already stopped the pill, popover and Resume for a failed read, so the deadline reuses those paths. A late answer clears it, as does the recovery read.
@@ -409,7 +409,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   1. Minor: the Map and Map -> Records polling fixtures listed present evidence with `versions: []`, which an upload never produces. Both now carry the queued `original` version the upload transaction inserts, with pinned IDs, and still pass `validate('MediaSnapshot', …)`.
   2. Minor: the 100-stream cap has no real-socket test. Recorded as `#468` (Low).
   3. Nitpick: the `Refused subscription` scenarios now name `subscription_required` for the five-second timeout and `invalid_subscription` for a binary or second frame (`routes.ts`).
-  4. Out of scope: an older batch's Inbox summary can stay stale on a truncated channel. Recorded as `#469` (Medium) with `TODO(#469)` in `Batches.tsx`, both closed in PR-B3.
+  4. Out of scope: an older batch's Inbox summary can stay stale on a truncated channel. Recorded as `#469` (Medium) with a TODO in `Batches.tsx`, both closed in PR-B3.
 
 - Rebased onto `origin/interactive-app` (`52248464`) after Round 8. `EarlierAttempts.tsx` and `JobEarlierAttempts.tsx` conflicted with #338's lot-group change. The resolution keeps #338's `group` prop, `newestHistoryKey` and attempt filter, and this branch's `onToggle` and open-only polling. It also takes #338's `count={attempts?.length ?? count}` over this branch's `Math.max(count, …)`: since #338 a lot-group job's `earlier_sessions` can count attempts on other lots' pages, and `Math.max` would then show the single-page "older attempts on the session page" note. The open, poll, close and reopen regression passes either way.
 

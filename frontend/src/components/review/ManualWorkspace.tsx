@@ -500,8 +500,8 @@ export function ManualWorkspace({
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}
         processing={processingFresh.data}
-                agentLinesCurrent={processingFresh.displayCurrent}
-                fieldQuestions={fieldQuestions}
+        agentLinesCurrent={processingFresh.displayCurrent}
+        fieldQuestions={fieldQuestions}
         displayOnly={displayOnly}
         waitReason={waitReason}
         selected={validSelected}
