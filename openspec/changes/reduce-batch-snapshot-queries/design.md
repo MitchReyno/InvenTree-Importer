@@ -63,7 +63,13 @@ Each is compared on the same files, in alternating runs, on a server of its own.
 
 ## State, authority and failure behavior
 
-No persisted state is added or changed. Authority is unchanged: the scope check is the same statement with the same parameters. No lock is added, removed or reordered.
+The app adds or changes no persisted state. `--beside-pg` keeps one Docker volume on the developer's machine:
+
+| State                             | Meaning                                                            | Set by                                 | Cleared by                                                                      | Read by                                  | Invariant                                                                      |
+| --------------------------------- | ------------------------------------------------------------------ | -------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
+| `bench-intake-test-beside` volume | A copy of each checkout, with Linux packages and the package store | Each run replaces its checkout's files | A later run drops a copy unused for a week; the developer may remove the volume | The container of the one run in progress | Carries the test server's owner label; holds nothing that a run cannot rebuild |
+
+Authority is unchanged: the scope check is the same statement with the same parameters. No lock is added, removed or reordered.
 
 ## Verification strategy
 

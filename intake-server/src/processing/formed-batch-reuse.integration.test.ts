@@ -98,9 +98,14 @@ describe('formed-batch reuse', () => {
       for (const name of names) {
         await session.query(`CREATE DATABASE ${escapeIdentifier(name)}`)
       }
-      // Another run's pass holds the lock only briefly, and a pass that finds it taken does nothing.
-      for (let pass = 0; pass < 50 && (await formedNames(session, [own])).length; pass += 1) {
+      // A pass that finds the lock taken by another run does nothing, so try until one gets it.
+      const deadline = Date.now() + SWEEP_LOCK_WAIT_MS
+      for (;;) {
         await dropAbandonedFormedTemplates(process.pid, new Set())
+        if (!(await formedNames(session, [own])).length || Date.now() >= deadline) {
+          break
+        }
+        await sleep(100)
       }
       assert.deepEqual(await formedNames(session, names), [elsewhere])
     } finally {
