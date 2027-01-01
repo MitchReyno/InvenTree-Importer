@@ -154,9 +154,16 @@ describe('identity-work.service', () => {
       const publish = async (output: (manifest: Manifest) => object) => {
         const job = (await stageJobs(fixture, a.id)).find((item) => item.stage === 'research')!
         const { manifest } = await inputOf(fixture, job.attemptId)
-        const published = await session.propose(await running(fixture, job.attemptId), {
-          proposal: output(manifest),
-        })
+        const token = await running(fixture, job.attemptId)
+        // A session that outlived its lot's identity reads the new one before it publishes.
+        const inbox = (await session.read_inbox(token, { after_seq: '0' })) as {
+          result: { read_token?: string }
+        }
+        if (inbox.result.read_token) {
+          const { read_token } = inbox.result
+          await session.read_inbox(token, { after_seq: '0', read_token })
+        }
+        const published = await session.propose(token, { proposal: output(manifest) })
         assert.ok(published.result.ok, JSON.stringify(published.result))
         return String(published.result.id)
       }
@@ -764,6 +771,7 @@ describe('identity-work.service', () => {
             [['give', 'giveDrafted', 'clear', 'give', 'empty', 'edit'], false],
             [['supply', 'addStock', 'newPart', 'clear', 'madeUp', 'supply', 'empty'], true],
             [['giveBoth', 'addStock', 'newPart', 'empty', 'edit', 'giveBoth', 'clear'], true],
+            [['supply', 'empty', 'newPart', 'note'], true],
           ] as [Event[], boolean][]) {
             await testStep(t, order.join(', '), () => run(order.map((name) => [name, settles])))
           }
