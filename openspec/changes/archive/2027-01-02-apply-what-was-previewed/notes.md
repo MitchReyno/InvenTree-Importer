@@ -35,3 +35,8 @@ None.
 
 - Introduced: [#1821](https://github.com/MitchReyno/InvenTree-Importer/issues/1821) (Low). Agent settings saved while a change is measured can refuse it once. The next preview puts it right, and a lock there needs the lock order worked out first.
 - Pre-existing: [#1820](https://github.com/MitchReyno/InvenTree-Importer/issues/1820) (Low). A preview can miss a stale preparation when a batch has more than 20.
+
+## Archive review
+
+- **2027-01-02T03:18+11:00, archive round 1 (`5f8c01077`, Codex `gpt-6.3-astra`), one blocking, Introduced and fixed:** the requirement promised 409 `impact_changed` for any changed impact, but a stale batch revision is refused first with 412 `revision_conflict`. The spec and the delta now say so. **Impact check:** read `measuredCommand` and `lockCaptureForOperatorCommand` for the order of refusals. **Tried:** a changed impact at the same revision and at another one, and an exact retry after a later edit.
+- **2027-01-02T03:18+11:00, archive round 2 (`6319b8374`, same reviewer):** nothing blocking. It asked for this record.
