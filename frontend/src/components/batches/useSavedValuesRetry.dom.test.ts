@@ -47,7 +47,9 @@ it('waits for an attempt to finish before timing the next', async () => {
   expect(retry).toHaveBeenCalledTimes(1)
 
   attempt.resolve(undefined)
-  await wait(5000)
+  await wait(4999)
+  expect(retry).toHaveBeenCalledTimes(1)
+  await wait(1)
   expect(retry).toHaveBeenCalledTimes(2)
 })
 

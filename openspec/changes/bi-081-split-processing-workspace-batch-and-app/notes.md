@@ -37,8 +37,8 @@ Implementation started on 2027-01-01.
   - Reaching tests: the six `ProcessingWorkspace.*` suites, `ProcessingStage`, `AnsweredQuestions`, `OperatorSurfaces`, `ProcessingSessionRows`, `ProcessingShell.feature`, and through `Batch` the `Batch.*` and `App.*.feature` suites.
 
 - **2027-01-01T19:35+11:00, PR-B, derivation on top of PR-A:**
-  - `useBatchStores` takes `id` and returns the four stores. They were four adjacent memos, and the hook is called in their place. It imports the sharper-request store from `ExamineView`, as `Batch.tsx` did.
-  - `useSavedValuesRetry` and its interval moved unchanged. Its call stays where it was.
+  - `useBatchStores` takes `id` and returns the four stores. They were four adjacent memos, and the hook is called in their place. It imports the sharper-request store from `ExamineView` and the other three from `processing/`, as `Batch.tsx` did.
+  - `useSavedValuesRetry` and its interval moved unchanged. It takes `savedValuesUnavailable` and `retrySavedValues`, returns nothing and imports only React. Its call stays where it was.
   - `manualStage` and `stageRoute` read only their arguments.
   - Dependency lists are as before: `[id]` on the four memos and `[unavailable]` on the retry Effect.
   - Reaching tests: the `Batch.*` component suites, the thirteen `App.*.feature` suites and `ProcessingShell.feature`.
@@ -110,4 +110,11 @@ Implementation started on 2027-01-01.
   - Fixed: what a contiguous run is (the App span has derived values between its hooks); the App suite count; the screenshot exclusion; a second lasting refusal in the `lastingRefusal` test.
   - Rejected: that `client.replaceSession`, `batch.archived` and the question list are now read earlier. Each is a plain value fixed for the render, so no caller can see a different one.
 - **2027-01-01T19:40+11:00, PR-A round 2, Codex gpt-6.2-sol, on `82f3fb0a`:** 0 blocking, 1 non-blocking, fixed: the failure message had no case for a retry refused after the lookup. It also agreed that the earlier reads declined in round 1 change nothing.
+  <<<<<<< HEAD
 - **2027-01-01T19:42+11:00, PR-B round 1, Codex gpt-6.2-sol, on `394577d4`:** 0 blocking, 3 non-blocking. Fixed: routes without an ID are compared exactly, and the notes record the dependency lists. The third asked whether the request-target check had run: it had, and the PR lists it.
+  \=======
+- **2027-01-01T20:10+11:00, PR-A round 3, Codex gpt-6.2-sol, on `da38441c`:** 0 blocking, 3 non-blocking, all plan wording and all fixed: a partial list of the bootstrap hook's outputs, a check list that read as if CI's part had run, and a missing suite in the proposal.
+
+> > > > > > > refactor/bi-081-split-processing-workspace-batch-and-app-processing
+
+- **2027-01-01T20:12+11:00, PR-B round 2, Codex gpt-6.2-sol, on `9adc3f8e`:** 0 blocking, 2 non-blocking, both fixed: the retry test now checks the full five seconds after an attempt ends, and the notes list every import and input.

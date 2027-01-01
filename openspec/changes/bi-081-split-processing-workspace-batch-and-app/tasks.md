@@ -51,7 +51,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.2 Write `workspace-rules.test.ts`; move the functions.
 
-- [x] 1.3 Run every check in the verification list and put the results on the PR.
+- [x] 1.3 Run the verification list's local checks and put the results on the PR, where CI runs the rest.
 
 ## 2. Batch
 
@@ -75,7 +75,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.2 Write the tests; move the code.
 
-- [x] 2.3 Run every check in the verification list and put the results on the PR.
+- [x] 2.3 Run the verification list's local checks and put the results on the PR, where CI runs the rest.
 
 ## 3. App
 

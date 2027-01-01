@@ -51,17 +51,20 @@ test('a shard name that is not index/total is refused', () => {
   assert.deepEqual(parseShard('2/4'), { index: 2, total: 4 })
 })
 
-test('the four shards of each project list every file once', () => {
-  for (const project of ['integration', 'functional']) {
+const SHARDS = { integration: 5, functional: 3 }
+const numbered = (total) => Array.from({ length: total }, (_, index) => index + 1)
+
+test('the shards of each project list every file once', () => {
+  for (const [project, total] of Object.entries(SHARDS)) {
     const listed = []
-    for (const index of [1, 2, 3, 4]) {
+    for (const index of numbered(total)) {
       const output = execFileSync(process.execPath, [runner, project, '--list'], {
         cwd: join(root, 'intake-server'),
         encoding: 'utf8',
-        env: { ...process.env, INTAKE_TEST_SHARD: `${index}/4` },
+        env: { ...process.env, INTAKE_TEST_SHARD: `${index}/${total}` },
       })
       const files = output.trim().split('\n')
-      assert.ok(files.length > 0, `${project} ${index}/4`)
+      assert.ok(files.length > 0, `${project} ${index}/${total}`)
       listed.push(...files)
     }
     // TODO(#1072): the expected files come from the runner helper.
@@ -75,12 +78,12 @@ test('a deep run’s shards leave out exactly the files the Deep jobs run', () =
   const packageRoot = join(root, 'intake-server')
   const deep = JSON.parse(readFileSync(join(packageRoot, 'tests/deep-files.json'), 'utf8'))
   const left = []
-  for (const project of ['integration', 'functional']) {
+  for (const [project, total] of Object.entries(SHARDS)) {
     const all = projectFiles(project, packageRoot)
-    const shards = [1, 2, 3, 4].flatMap((index) =>
+    const shards = numbered(total).flatMap((index) =>
       selectedFiles(
         project,
-        { INTAKE_TEST_SHARD: `${index}/4`, INTAKE_TEST_DEEP_ELSEWHERE: '1' },
+        { INTAKE_TEST_SHARD: `${index}/${total}`, INTAKE_TEST_DEEP_ELSEWHERE: '1' },
         packageRoot,
       ),
     )

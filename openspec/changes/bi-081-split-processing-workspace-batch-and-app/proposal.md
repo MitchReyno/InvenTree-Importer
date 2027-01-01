@@ -10,7 +10,7 @@ Three frontend files are each one large component that most frontend changes edi
 | `frontend/src/components/batches/Batch.tsx`                  | 1,116 | One component of about 940 lines: 9 `useState`, 6 `useEffect`, the saved-values lifecycle (`edit`, `answerField`, `commit`, `observe`, reload, retry, discard), per-batch stores and the old-link redirect                                  |
 | `frontend/src/App.tsx`                                       | 794   | One component of about 660 lines: the write gate and its `update_required` rule (15 sites: 4 latch calls, 11 comparisons), the page's sign-in access, the bootstrap read, the restored-history handoff, the health read and 12 client memos |
 
-The [frontend guidelines](../../../frontend/CODE_GUIDELINES.md#components-and-state) ask for components cohesive around visible responsibilities, extracting "for clearer UI/state ownership or independent behavior". `App.tsx` is on the unit-test gap list. App's logic is reached only through the `App.*.feature` suites; Batch's through its `Batch.*` component tests and those suites.
+The [frontend guidelines](../../../frontend/CODE_GUIDELINES.md#components-and-state) ask for components cohesive around visible responsibilities, extracting "for clearer UI/state ownership or independent behavior". `App.tsx` is on the unit-test gap list. App's logic is reached only through the `App.*.feature` suites and `ProcessingShell.feature`; Batch's through its `Batch.*` component tests and those suites.
 
 The outcome is narrower than first planned. Review round 1 showed that hooks called where their first state sits would move Effects across other hooks, so only parts that can move without changing hook order are extracted:
 

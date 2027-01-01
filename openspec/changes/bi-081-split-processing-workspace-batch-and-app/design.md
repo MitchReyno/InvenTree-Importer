@@ -36,7 +36,7 @@ The plan first left the write gate, its external-store reads and `refetchBootstr
 - Started at `bootstrapSeq`, the run would take 15 values from App, among them three refs and a state setter. Passed as arguments, those are no longer known to be stable, so `exhaustive-deps` would make the moved dependency lists name them.
 - Started at the first ref, the run is still contiguous. It takes two values, `hasUnsavedInput` and `onDirtyChange`, and every dependency list stays as it is.
 
-So the hook owns the gate, the page's access and the bootstrap as one lifetime. App reads `writeGate`, `writesBlocked`, `history`, `historyEpoch`, `access` and `accessControl` from its result.
+So the hook owns the gate, the page's access and the bootstrap as one lifetime.
 
 ### The update-required rule in one place
 

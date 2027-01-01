@@ -128,8 +128,8 @@ class TierBaselineTests(unittest.TestCase):
             self.assertEqual(
                 problems(Path(directory), SHA),
                 [
-                    "test:pg 2/4: 2 reports, expected 1",
-                    "test:pg 3/4: 0 reports, expected 1",
+                    "test:pg 2/5: 2 reports, expected 1",
+                    "test:pg 3/5: 0 reports, expected 1",
                 ],
             )
 

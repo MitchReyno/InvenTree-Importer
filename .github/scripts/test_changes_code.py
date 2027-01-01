@@ -180,8 +180,8 @@ class WorkflowStepTests(unittest.TestCase):
         # tooling's tests and rollup, contracts deep, and end-to-end.
         self.assertEqual(suites.count("!inputs.draft"), 8)
         intake = workflows.joinpath("intake-tests.yml").read_text(encoding="utf-8")
-        # Unit, policy, each tier's shards and deep jobs, and the tiers' rollups.
-        self.assertEqual(intake.count("!inputs.draft"), 8)
+        # Unit, policy, each tier's shards and deep jobs, and the three rollups.
+        self.assertEqual(intake.count("!inputs.draft"), 9)
         for name in ("lint.yml", "closing-references.yml"):
             text = workflows.joinpath(name).read_text(encoding="utf-8")
             self.assertNotIn("draft", text, name)

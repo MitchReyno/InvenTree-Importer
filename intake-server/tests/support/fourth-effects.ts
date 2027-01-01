@@ -14,6 +14,7 @@ import {
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
 import { applyInProcess, type InProcessApply } from './in-process-apply.ts'
+import { takeFormedTemplate } from './formed-batch-template.ts'
 import { manualFixture } from './manual.ts'
 import { seedReadyVersion } from './ready-version.ts'
 
@@ -23,14 +24,40 @@ export function keyHash(data: string) {
 }
 
 /**
+ * This process's sealed database for the version: the seeded batch, before any run. Seeding it takes
+ * about half of a short case, so each fixture clones it instead.
+ */
+async function sealedBatch(version: 4 | 5) {
+  const { source } = await takeFormedTemplate(`effects/${version}`, async (databaseName) => {
+    const fixture = await manualFixture(optionsFor(version))
+    try {
+      return { source: await fixture.seal(databaseName, await fixture.seedCapture()) }
+    } catch (error) {
+      await fixture.dispose().catch((cleanup: unknown) => {
+        throw new AggregateError([error, cleanup], 'effects_batch_seal_failed')
+      })
+      throw error
+    }
+  })
+  return source
+}
+
+function optionsFor(version: 4 | 5) {
+  return { media: true, fourth: version === 4 }
+}
+
+/**
  * Builds and reserves plans of one real-server version directly against the owned fake answering
  * as InvenTree 1.5.0, and applies them in process as the runner's child does. Each fixture is a
- * fresh target, since the `0065` indexes bind one owned listener to one target.
+ * database of its own with its own fake, cloned from one seeded batch, so IDs repeat between them.
  */
 async function realServerFixture(version: 4 | 5) {
-  const fixture = await manualFixture({ media: true, fourth: version === 4 })
+  const fixture = await manualFixture({
+    ...optionsFor(version),
+    source: await sealedBatch(version),
+  })
   try {
-    const capture = await fixture.seedCapture()
+    const capture = fixture.clonedCapture()
     const batch = capture.batch
     const source = (
       await fixture.db.pool.query<{ source_id: string; original_key: string }>(

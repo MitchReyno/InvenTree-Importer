@@ -209,8 +209,10 @@ async function snapshot(
   client: PoolClient,
   config: Binding,
   id: string,
+  /** The batch's row, when this transaction has just read it. */
+  known?: Batch,
 ): Promise<CaptureSnapshotDto> {
-  const b = await batch(client, config, id)
+  const b = known ?? (await batch(client, config, id))
   const subjects = await selectSubjects(client, id)
   const selections = await selectLatestSelections(client, id)
 
@@ -354,6 +356,15 @@ export async function scopedBatchInTransaction(
   batchId: string,
   lock = false,
 ): Promise<ScopedBatch> {
+  return scopeOf(await batchWithSource(client, config, batchId, lock))
+}
+
+async function batchWithSource(
+  client: PoolClient,
+  config: CaptureBinding,
+  batchId: string,
+  lock: boolean,
+): Promise<Batch> {
   const retained = await batch(client, config, batchId, lock)
   const sourceResult = await selectSource(client, retained.source_id)
   const source = sourceResult[0]
@@ -364,13 +375,15 @@ export async function scopedBatchInTransaction(
   ) {
     failDamaged('native_source_binding_invalid')
   }
-  return {
-    archived: retained.archived,
-    sourceId: retained.source_id,
-    originalSourceKey: retained.source_id,
-    streamId: retained.stream_id,
-  }
+  return retained
 }
+
+const scopeOf = (retained: Batch): ScopedBatch => ({
+  archived: retained.archived,
+  sourceId: retained.source_id,
+  originalSourceKey: retained.source_id,
+  streamId: retained.stream_id,
+})
 
 /** Transaction-bound public capture seam. Callers acquire target/source locks first. */
 export async function captureInTransaction(
@@ -379,12 +392,13 @@ export async function captureInTransaction(
   batchId: string,
   lock = false,
 ) {
-  const scoped = await scopedBatchInTransaction(client, config, batchId, lock)
+  const retained = await batchWithSource(client, config, batchId, lock)
+  const { sourceId, originalSourceKey, streamId } = scopeOf(retained)
   return {
-    snapshot: await snapshot(client, config, batchId),
-    sourceId: scoped.sourceId,
-    originalSourceKey: scoped.originalSourceKey,
-    streamId: scoped.streamId,
+    snapshot: await snapshot(client, config, batchId, retained),
+    sourceId,
+    originalSourceKey,
+    streamId,
   }
 }
 
@@ -443,13 +457,11 @@ async function insertSelection(
     }
     const observations =
       known ??
-      (
-        await snapshot(
-          c,
-          { actorId: b.actor_id, targetId: b.target_id, targetContextId: b.target_context_id },
-          b.id,
-        )
-      ).observations
+      (await observationsInTransaction(
+        c,
+        { actorId: b.actor_id, targetId: b.target_id, targetContextId: b.target_context_id },
+        b.id,
+      ))
     try {
       validatePartSpec(
         value.spec,
@@ -1185,7 +1197,7 @@ export async function lockCaptureForEdit(
   }
   const subjects = await lockCaptureSubjectHeads(client, batchId)
   // TODO(#1663): a batch whose Capture can't be read can't be archived either.
-  const initialSnapshot = await snapshot(client, config, batchId)
+  const initialSnapshot = await snapshot(client, config, batchId, retained)
   let phase: 'locked' | 'applied' | 'published' = 'locked'
   const publicationId = randomUUID()
   const later: LaterNotice[] = []
@@ -1376,7 +1388,7 @@ export async function lockCaptureForOperatorCommand(
   const retiredResult = await selectRetiredLotIds(client, batchId)
   const nextRevision = (BigInt(retained.revision) + 1n).toString()
   let subjectCount = subjects.length
-  const initial = await snapshot(client, config, batchId)
+  const initial = await snapshot(client, config, batchId, retained)
 
   async function addSubject(kind: 'lot' | 'part', label: string) {
     if (subjectCount >= MAX_CAPTURE_SUBJECTS) {
