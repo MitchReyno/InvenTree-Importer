@@ -95,7 +95,7 @@ function Stage({
     <BatchCommandsProvider
       value={batchCommands({
         edit,
-        unconfirmed: () => lost && !loaded,
+        editOrUnknown: async (change) => (await edit(change)) || (lost && !loaded ? null : false),
         observe: vi.fn(async () => null),
       })}
     >

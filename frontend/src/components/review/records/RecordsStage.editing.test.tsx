@@ -1,7 +1,13 @@
+import { useState } from 'react'
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
-import type { BatchRecordsDto, CaptureObservationDto } from '@invimport/contracts'
+import type {
+  BatchRecordsDto,
+  CaptureObservationDto,
+  CaptureSnapshotDto,
+} from '@invimport/contracts'
+import { batchRecords } from '@invimport/contracts/testing'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { deferred } from '#/test/deferred'
 import { supplier } from '#/test/inventree-picks'
@@ -18,12 +24,14 @@ import { forgetSent, keepSent, sentKey, useSentAnswer } from '#/records/sent-ans
 import { batchCommands } from '#/test/batch-commands'
 import {
   batch,
+  chooses,
   entry,
   id,
   open,
   partA,
   partB,
   partC,
+  readBatch,
   records,
   ref,
   research,
@@ -1432,25 +1440,48 @@ describe('RecordsStage', () => {
     const user = userEvent.setup()
     const slow = deferred<CaptureObservationDto | null>()
     const cache = new QueryClient()
-    render(
-      <BatchCommandsProvider value={batchCommands({ observe: () => slow.promise })}>
+    // Another operator leaves both Parts to be chosen again, so nothing uses Yageo.
+    const unused = [partA, partB].reduce(
+      (now, part) => chooses(now, part, { mode: 'unset' }),
+      readBatch,
+    )
+    const answers = [readBatch, unused].map((read) => batchRecords(read))
+    answers.forEach((answer) =>
+      cache.setQueryData(
+        serverQueryKey(fixtureScope, 'records', answer.batch_id, answer.revision),
+        answer,
+      ),
+    )
+
+    let refresh: (batch: CaptureSnapshotDto) => void = () => {}
+
+    function Page() {
+      const [shown, setShown] = useState(readBatch)
+      refresh = setShown
+      return (
         <RecordsStage
-          batch={batch}
-          client={{ read: vi.fn(async () => records) }}
+          batch={shown}
+          initialType="company"
+          initialRecord="supplier:12"
+          client={{
+            read: async () => answers.find((answer) => answer.revision === shown.revision)!,
+          }}
           onDirtyChange={vi.fn()}
         />
-      </BatchCommandsProvider>,
-      { cache, clients: { catalogue: recordCatalogue([supplier('700', 'Mouser')], batch) } },
-    )
-    await open(user, /^Companies/, 'Yageo')
+      )
+    }
+
+    render(<Page />, {
+      cache,
+      commands: { observe: () => slow.promise },
+      clients: { catalogue: recordCatalogue([supplier('700', 'Mouser')], readBatch) },
+    })
+    await screen.findByRole('region', { name: 'Yageo' })
     await user.click(picker('Use another supplier'))
     const mouser = await screen.findByRole('option', { name: 'Mouser (#700)' })
     act(() => {
       fireEvent.click(mouser)
-      cache.setQueryData(serverQueryKey(fixtureScope, 'records', batch.id, batch.revision), {
-        ...records,
-        records: records.records.filter((record) => record.label !== 'Yageo'),
-      })
+      refresh(unused)
     })
     expect(await screen.findByText(/^Reading “Mouser”/)).toBeVisible()
     await act(async () => slow.resolve(null))

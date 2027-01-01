@@ -55,7 +55,7 @@ The end of a read is told after the render that has its choice, so an edit it le
 
 A draft notes the value it last sent, so the operator's own save whose answer was lost isn't taken for someone else's change. That note also stayed after a save that was certainly not applied. Someone else saving the same value then looked like the operator's own save, and the next pick replaced it unasked.
 
-`sentAfter` now decides the note from how the save ended: kept when the answer was lost, otherwise only what an earlier lost save may have left. It serves every field draft, the category move and the new parameter. Records asks the batch's new `unconfirmed` command which kind of failure it was. Changing what `edit` returns was rejected, because about ten other callers treat anything but `false` as saved.
+`sentAfter` now decides the note from how the save ended: kept when the answer was lost, otherwise only what an earlier lost save may have left. It serves every field draft, the category move and the new parameter. Each save resolves its own result through the batch's `editOrUnknown` command: the saved batch, `false` when it applied nothing, or `null` when that isn't known. Only a definite refusal gives `false`; anything else is unknown. Asking the batch afterwards whether anything is unconfirmed was tried and rejected, because an earlier save could answer for a later one. `edit` still gives `false` for both, because about ten other callers treat anything else as saved.
 
 ## State, authority and failure behavior
 

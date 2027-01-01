@@ -403,13 +403,17 @@ export function Batch({
     busy,
   ])
 
-  async function edit(
+  /** As `editOrUnknown`, for callers that need only know it isn't confirmed. */
+  const edit = async (...args: Parameters<typeof editOrUnknown>) =>
+    (await editOrUnknown(...args)) ?? false
+
+  async function editOrUnknown(
     change: CaptureEditDto['change'],
     expectedRevision?: string,
     basis?: EditBasis,
     replan?: Replan,
     given?: string,
-  ): Promise<CaptureSnapshotDto | false> {
+  ): Promise<CaptureSnapshotDto | false | null> {
     if (!batch) {
       return false
     }
@@ -443,18 +447,20 @@ export function Batch({
       return false
     }
     const request = { ...answer, expected_capture_revision: batch.revision }
-    return commit(
+    const saved = await commit(
       'answer',
       request,
       (sent, key) => client.answerField(id, sent, key),
       (latest) => ({ ...request, expected_capture_revision: latest.revision }),
     )
+    return saved ?? false
   }
 
   /**
    * Sends one capture command, keeping its exact input and key until it is confirmed or definitely
-   * refused, so an unconfirmed send can only be retried as it was. `rebase` gives the command for a
-   * batch that moved on, which is sent in its place.
+   * refused, so an unconfirmed send can only be retried as it was. Gives false when this command
+   * applied nothing, and null when that isn't known. `rebase` gives the command for a batch that
+   * moved on, which is sent in its place.
    */
   async function commit<T extends CaptureEditDto | FieldAnswerDto>(
     command: 'edit' | 'answer',
@@ -462,7 +468,7 @@ export function Batch({
     send: (request: T, key: string) => Promise<CaptureSnapshotDto>,
     rebase?: (latest: CaptureSnapshotDto) => T | { problem: string },
     given?: string,
-  ): Promise<CaptureSnapshotDto | false> {
+  ): Promise<CaptureSnapshotDto | false | null> {
     let request = first
     try {
       validate(command === 'edit' ? 'CaptureEdit' : 'FieldAnswer', request)
@@ -489,6 +495,7 @@ export function Batch({
     const accessHeld = gate?.watchAccess()
     // An earlier send of this intent got no answer, so it may have applied.
     let unanswered = editIntent.current !== null
+    let outcome: false | null
     editIntent.current ??= { command, asked, request, key: crypto.randomUUID() }
     request = editIntent.current.request as T
     editPending.current = true
@@ -533,6 +540,9 @@ export function Batch({
       }
     } catch (error) {
       const refusal = captureCommandRefusal(error)
+      const held = refusal.kind === 'refused' && unanswered && leavesEarlierSendUnknown(error)
+      // Kept here, because a reload can clear the intent while this is in flight.
+      outcome = refusal.kind === 'unknown' || held ? null : false
       if (refusal.kind === 'conflict') {
         // It applied nothing, so changed input is a new save.
         editIntent.current = null
@@ -570,7 +580,6 @@ export function Batch({
       } else if (refusal.kind === 'refused') {
         // A definite refusal applied nothing, so a corrected edit may be sent with a new key,
         // unless an earlier send of this one may still have been saved.
-        const held = unanswered && leavesEarlierSendUnknown(error)
         if (!held) {
           editIntent.current = null
         }
@@ -589,7 +598,7 @@ export function Batch({
       // The answer stays: a full reload would remount Processing and drop it.
       await retrySavedValues()
     }
-    return false
+    return outcome
   }
 
   /** Takes the records the batch has read since, so a kept answer can choose from them. */
@@ -1105,7 +1114,7 @@ export function Batch({
           value={{
             edit,
             answerField,
-            unconfirmed: () => editIntent.current !== null,
+            editOrUnknown,
             observe,
             problem: error,
             reviewUnread: operatorReviewFailed

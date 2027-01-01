@@ -175,6 +175,8 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
         }),
       )
       leftOut.clear()
+      // The page takes what its save stored; Records answers for it in its own time.
+      show()
       return true
     } catch {
       return false

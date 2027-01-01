@@ -70,11 +70,6 @@ export const observations = [
     category_id: '82',
     template_id: '202',
   }),
-  observation(915, 'parameter_template', '209', 'Legacy note', {
-    kind: 'parameter_template',
-    model_type: 'part.part',
-    enabled: false,
-  }),
   observation(909, 'company', '12', 'Yageo', {
     kind: 'company',
     manufacturer: true,
@@ -89,6 +84,11 @@ export const observations = [
     kind: 'company',
     manufacturer: false,
     supplier: true,
+  }),
+  observation(915, 'parameter_template', '209', 'Legacy note', {
+    kind: 'parameter_template',
+    model_type: 'part.part',
+    enabled: false,
   }),
 ]
 
