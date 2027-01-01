@@ -44,3 +44,5 @@ Round 16, on `36a9d5014`, found no fault in the code. The spec said a fill confi
 Round 17, on `b79f02f41`, found nothing blocking. The design now says that Images still lets the operator confirm a stale crop.
 
 Round 18, on `fb730cb6e`, found nothing blocking. An output that breaks its contract is now refused as damaged data before its kind is read, so the batch is skipped as unreadable and doesn't fail the whole read.
+
+Round 19, on `1a0b31076`, found nothing blocking. The read parsed what changed in every kept output, replaced ones too, so a damaged patch in an old one could fail it. It now parses only the outputs it shows, as before this change.

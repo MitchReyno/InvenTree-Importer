@@ -73,6 +73,12 @@ def main() -> int:
         print("TIER_KINDS must name the tier's kinds of test file", file=sys.stderr)
         return 2
 
+    try:
+        elsewhere = files_run_elsewhere(os.environ.get("FILES_RUN_ELSEWHERE", ""))
+    except (OSError, ValueError) as error:
+        print(f"FILES_RUN_ELSEWHERE could not be read: {error}", file=sys.stderr)
+        return 2
+
     markdown, code = publish(
         report_dir,
         shard_result,
@@ -80,6 +86,7 @@ def main() -> int:
         int(raw_expected),
         kinds,
         baseline=os.environ.get("BASELINE") == "true",
+        elsewhere=elsewhere,
     )
     sys.stdout.write(markdown)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -89,6 +96,16 @@ def main() -> int:
     return code
 
 
+def files_run_elsewhere(path: str) -> frozenset[str]:
+    """The tier's files that another job runs in this run, from a JSON list; no path means none."""
+    if not path:
+        return frozenset()
+    files = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(files, list) or not all(isinstance(file, str) for file in files):
+        raise ValueError(f"{path} is not a list of files")
+    return frozenset(files)
+
+
 def publish(
     report_dir: Path,
     shard_result: str,
@@ -96,11 +113,12 @@ def publish(
     expected: int | None = None,
     kinds: tuple[str, ...] | None = None,
     baseline: bool = False,
+    elsewhere: frozenset[str] = frozenset(),
 ) -> tuple[str, int]:
     """`expected` is the number of shards that must each have uploaded a report.
 
     `kinds` names the tier's kinds of test file, which the shards' case lists
-    are held to.
+    are held to. `elsewhere` names files of those kinds that no shard may run.
     """
     shards = load_reports(report_dir)
     file_problems: list[str] = []
@@ -111,7 +129,7 @@ def publish(
             "so the files its shards ran are not checked."
         )
     elif kinds is not None:
-        file_problems = tier_file_problems(report_dir, kinds)
+        file_problems = tier_file_problems(report_dir, kinds, elsewhere)
     return render(title, shard_result, shards, expected, file_problems, file_note)
 
 
@@ -145,12 +163,16 @@ def file_kind(file: str) -> str | None:
     return None
 
 
-def tier_file_problems(report_dir: Path, kinds: tuple[str, ...]) -> list[str]:
+def tier_file_problems(
+    report_dir: Path,
+    kinds: tuple[str, ...],
+    elsewhere: frozenset[str] = frozenset(),
+) -> list[str]:
     """What stops the shards' case lists from proving the tier ran its files.
 
     Each shard uploads the measured commit's collection list beside its case
-    list. The tier's files are that list's files of the tier's kinds. Every one
-    must be in exactly one shard's case list, and no other file in any.
+    list. The tier's files are that list's files of the tier's kinds, less those
+    another job runs. Every one must be in exactly one shard's case list, and no other file in any.
     """
     problems: list[str] = []
     expected: set[str] | None = None
@@ -175,6 +197,7 @@ def tier_file_problems(report_dir: Path, kinds: tuple[str, ...]) -> list[str]:
             "No shard uploaded a collection list, so the files are unchecked"
         )
         return problems
+    expected -= elsewhere
 
     twice = [
         f"{file} ({', '.join(sorted(names))})"

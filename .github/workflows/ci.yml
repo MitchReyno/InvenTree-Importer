@@ -8,9 +8,15 @@ on:
   # jobs a draft skipped then run.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # The nightly run of every deep test, on the latest main. A failure opens nothing; read the run's
+  # summary. A manual run does the same for a chosen branch.
+  schedule:
+    - cron: '17 15 * * *'
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Named for the event too, so a push to main does not cancel the nightly run.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -36,6 +42,10 @@ jobs:
       frontend-static: ${{ steps.paths.outputs.frontend_static }}
       intake-static: ${{ steps.paths.outputs.intake_static }}
       e2e: ${{ steps.paths.outputs.e2e }}
+      # Whether the seeded tests run at ten times their usual counts, and the contracts'
+      # validators are compared over their whole corpus.
+      deep: ${{ steps.paths.outputs.deep }}
+      deep-contracts: ${{ steps.paths.outputs.deep_contracts }}
       coverage-kinds: ${{ steps.kinds.outputs.coverage-kinds }}
       coverage-kinds-unknown: ${{ steps.kinds.outputs.coverage-kinds-unknown }}
       draft: ${{ steps.draft.outputs.draft }}
@@ -68,6 +78,7 @@ jobs:
         id: kinds
         env:
           TEST_COVERAGE_KINDS: ${{ vars.TEST_COVERAGE_KINDS }}
+          DEEP: ${{ steps.paths.outputs.deep }}
         run: node tooling/test-coverage/kinds.cjs --github-output "$GITHUB_OUTPUT"
       # The event's draft state can be out of date by now, so a draft event is checked against
       # the pull request itself. Kept last, so the answer is as recent as it can be.
@@ -87,6 +98,8 @@ jobs:
       workflow-sync: ${{ needs.changes.outputs.workflow-sync == 'true' }}
       intake: ${{ needs.changes.outputs.intake == 'true' }}
       e2e: ${{ needs.changes.outputs.e2e == 'true' }}
+      deep: ${{ needs.changes.outputs.deep == 'true' }}
+      deep-contracts: ${{ needs.changes.outputs.deep-contracts == 'true' }}
       draft: ${{ needs.changes.outputs.draft == 'true' }}
       coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}
 
@@ -102,6 +115,7 @@ jobs:
     uses: ./.github/workflows/intake-tests.yml
     with:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
+      deep: ${{ needs.changes.outputs.deep == 'true' }}
       draft: ${{ needs.changes.outputs.draft == 'true' }}
       coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}
 
@@ -114,12 +128,14 @@ jobs:
   # is uploaded only when its tests passed and its report is whole; any other keeps its Coveralls
   # figures from an earlier build. A Coveralls step that fails does not fail the job. A kind of
   # test that the TEST_COVERAGE_KINDS variable switches off is not measured and is named; a word
-  # there that names no kind fails the job. See TESTING.md, "Coverage".
+  # there that names no kind fails the job. A nightly or manual run is of a commit whose push sent
+  # its coverage, so it has none of its own. See TESTING.md, "Coverage".
   coverage:
     name: Coverage
     needs: [changes, test, intake-tests]
     if: >-
       ${{ !cancelled() && needs.changes.outputs.draft != 'true'
+      && (github.event_name == 'pull_request' || github.event_name == 'push')
       && (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.intake == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -343,12 +359,14 @@ jobs:
 
   # Holds every test job's timings to the budgets, in one report, once those jobs have finished
   # and whatever their results were. It runs no tests. It is not a required check, so a slow run
-  # does not block a merge. See docs/test-runners.md, "Speed budgets".
+  # does not block a merge. A deep run does ten times the work, so its times are not judged.
+  # See docs/test-runners.md, "Speed budgets".
   test-speed:
     name: Test speed
     needs: [changes, test, intake-tests]
     if: >-
       ${{ !cancelled() && needs.changes.outputs.draft != 'true'
+      && needs.changes.outputs.deep != 'true'
       && (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.intake == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -373,6 +391,8 @@ jobs:
   lint:
     name: Lint
     needs: changes
+    # A nightly or manual run is of a commit whose push was already linted.
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
     uses: ./.github/workflows/lint.yml
     with:
       backend: ${{ needs.changes.outputs.backend-lint == 'true' }}

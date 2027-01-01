@@ -13,7 +13,7 @@ const IDENTITY = testId('7', 99)
 /** The states of a job under way that this batch's are given. */
 const ACTIVE = ['queued', 'running', 'waiting_for_user', 'interrupted']
 
-interface FakePublished {
+export interface FakePublished {
   id: string
   /** The lot whose session published it. */
   lot: string
@@ -24,6 +24,8 @@ interface FakePublished {
   damaged?: boolean
   /** Which earlier session published it, rather than the one asked last. */
   session?: number
+  /** The earlier output it was kept from, and the stored patch (`processing_proposal_kept`). */
+  kept?: { from: string; patch: string }
 }
 
 /**
@@ -138,6 +140,8 @@ export async function fakeProcessingRead({
     sources: [{ kind: 'web_page', url: 'https://example.com/sheet', title: 'Datasheet' }],
     relies_on: { fields, sources: [{ kind: 'proposal', proposal_id: IDENTITY }] },
   })
+  /** Each lot's identity revision when its output was published (`recordPublishedUnder`). */
+  const publishedUnder = new Map<unknown, unknown>()
   /** Each job's work when the session spoke, by job: a lot may have moved on since. */
   const asked = new Map<string, NonNullable<ReturnType<typeof workOf>>>()
   const questionState = new Map(questions.map(({ id, state: kept = 'open' }) => [id, kept]))
@@ -236,6 +240,13 @@ export async function fakeProcessingRead({
                 id: proposal.id,
                 value_bytes: value.bytes,
                 value_digest: value.digest,
+                ...(proposal.kept
+                  ? {
+                      kept_from: proposal.kept.from,
+                      kept_under: publishedUnder.get(proposal.lot),
+                      patch_bytes: Buffer.from(proposal.kept.patch),
+                    }
+                  : {}),
               }
             }),
       },
@@ -386,5 +397,8 @@ export async function fakeProcessingRead({
   }
   const client = await fake.pool.connect()
   const { snapshot } = await captureInTransaction(client, fake.config, BATCH)
+  for (const { lot_id, identity_revision } of fake.tables.processing_match!) {
+    publishedUnder.set(lot_id, identity_revision)
+  }
   return { ...fake, attempt, client, facts: state, questionState, snapshot }
 }

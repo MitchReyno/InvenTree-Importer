@@ -22,6 +22,14 @@ on:
       draft:
         type: boolean
         required: true
+      # Runs the seeded tests at ten times their usual counts, in the jobs that always run them.
+      deep:
+        type: boolean
+        required: true
+      # Compares the contracts' validators over their whole corpus, in place of the sample.
+      deep-contracts:
+        type: boolean
+        required: true
       # The kinds of test whose runs measure coverage, as a JSON list. A caller that omits it
       # measures nothing.
       coverage-kinds:
@@ -84,9 +92,9 @@ jobs:
     if: ${{ inputs.frontend && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Sequence and property tests run the pinned ci counts.
+    # Sequence and property tests run the pinned ci counts, or ten times them in a deep run.
     env:
-      TEST_PROFILE: ci
+      TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -106,9 +114,26 @@ jobs:
       # gathers. Component tests run in Frontend component.
       - name: Test
         timeout-minutes: 20
+        # Named, so that a failure before the pipe fails the step.
+        shell: bash
         env:
           COVERAGE_KINDS: ${{ inputs.coverage-kinds }}
-        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS" --except component
+        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS" --except component 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # The seeds and steps each harness ran, so a deep run's corpus can be compared with another's.
+      - name: Executed tuples
+        if: ${{ !cancelled() && inputs.deep }}
+        continue-on-error: true
+        run: node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the executed tuples
+        if: ${{ !cancelled() && inputs.deep }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: executed-frontend
+          path: ${{ runner.temp }}/executed.jsonl
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
       # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
       # when a job left none.
       - name: Test timings
@@ -154,7 +179,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      TEST_PROFILE: ci
+      TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
@@ -169,9 +194,26 @@ jobs:
           node tooling/test-placement/vitest-collection.cjs --write "$RUNNER_TEMP/test-reports/vitest-projects.json"
       - name: Test
         timeout-minutes: 20
+        # Named, so that a failure before the pipe fails the step.
+        shell: bash
         env:
           COVERAGE_KINDS: ${{ inputs.coverage-kinds }}
-        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS" --only component
+        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS" --only component 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # The seeds and steps each harness ran, so a deep run's corpus can be compared with another's.
+      - name: Executed tuples
+        if: ${{ !cancelled() && inputs.deep }}
+        continue-on-error: true
+        run: node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/tests.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the executed tuples
+        if: ${{ !cancelled() && inputs.deep }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: executed-frontend-component
+          path: ${{ runner.temp }}/executed.jsonl
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
       # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
       # when a job left none.
       - name: Test timings
@@ -225,7 +267,7 @@ jobs:
           fi
 
   intake-packages:
-    name: Packages and tooling
+    name: Packages and tooling tests
     # A draft skips this suite, including its deep contract run. Marking ready runs it.
     if: ${{ inputs.intake && !inputs.draft }}
     runs-on: ubuntu-latest
@@ -266,13 +308,34 @@ jobs:
       # TEST_JUNIT.
       - name: Test each package's unit level
         timeout-minutes: 20
+        # Named, so that a failure before the pipe fails the step.
+        shell: bash
         env:
+          TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
           UNIT_COVERAGE: ${{ contains(fromJSON(inputs.coverage-kinds), 'unit') && format('{0}/coverage', github.workspace) || '' }}
         run: >-
           node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json"
           "contracts test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/contracts-unit.json TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/contracts/unit/tests} pnpm --filter @invimport/contracts test:unit"
           "media-decoder test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/media-decoder-unit.json TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/media-decoder/unit/tests} pnpm --filter @invimport/media-decoder test:unit"
           "test-kit test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/test-kit-unit.json TEST_JUNIT=$RUNNER_TEMP/test-reports/test-kit.xml TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/test-kit/unit/tests} pnpm --filter @invimport/test-kit test:unit"
+          2>&1 | tee "$RUNNER_TEMP/tests.log"
+      # Contracts' harnesses only: the test kit's own tests print lines for harnesses they imitate.
+      - name: Executed tuples
+        if: ${{ !cancelled() && inputs.deep }}
+        continue-on-error: true
+        run: |
+          grep -F '"harness":"contracts/' "$RUNNER_TEMP/tests.log" > "$RUNNER_TEMP/contracts.log"
+          node test-kit/scripts/executed-summary.cjs --jsonl "$RUNNER_TEMP/executed.jsonl" "$RUNNER_TEMP/contracts.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the executed tuples
+        if: ${{ !cancelled() && inputs.deep }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: executed-packages
+          path: ${{ runner.temp }}/executed.jsonl
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
       - name: Test contracts' other level
         timeout-minutes: 20
         run: pnpm --filter @invimport/contracts test:other
@@ -291,7 +354,9 @@ jobs:
         env:
           TEST_VITEST_JSON: ${{ runner.temp }}/test-reports/media-decoder-other.json
           TEST_COVERAGE_DIR: ${{ contains(fromJSON(inputs.coverage-kinds), 'other') && format('{0}/coverage/media-decoder/other/tests', github.workspace) || '' }}
+      # A sample of the corpus. The Contracts deep job compares all of it instead when it runs.
       - name: Test contracts at depth
+        if: ${{ !inputs.deep-contracts }}
         timeout-minutes: 20
         run: pnpm --filter @invimport/contracts test:deep
         env:
@@ -317,7 +382,7 @@ jobs:
           node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-intake-packages
           --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-unit.json"
           --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-other.json"
-          --vitest "contracts=$RUNNER_TEMP/test-reports/contracts-deep.json"
+          ${{ inputs.deep-contracts && '--elsewhere contracts=deep' || '--vitest "contracts=$RUNNER_TEMP/test-reports/contracts-deep.json"' }}
           --vitest "media-decoder=$RUNNER_TEMP/test-reports/media-decoder-unit.json"
           --vitest "media-decoder=$RUNNER_TEMP/test-reports/media-decoder-other.json"
           --vitest "test-kit=$RUNNER_TEMP/test-reports/test-kit-unit.json"
@@ -350,6 +415,48 @@ jobs:
           if-no-files-found: warn
           overwrite: true
           retention-days: 14
+
+  # The whole comparison that Packages and tooling otherwise samples. A job of its own, because it
+  # takes about as long as one of that job's steps may.
+  contracts-deep:
+    name: Contracts deep
+    if: ${{ inputs.intake && inputs.deep-contracts && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      TEST_PROFILE: deep
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Test contracts at depth
+        timeout-minutes: 40
+        run: pnpm --filter @invimport/contracts test:deep
+
+  # Require "Test / Packages and tooling". It skips only when the package tests skip. Otherwise it
+  # fails unless they passed, and the whole contracts comparison too when that replaced the sample.
+  packages:
+    name: Packages and tooling
+    needs: [intake-packages, contracts-deep]
+    if: ${{ always() && inputs.intake && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require the package tests and any deep comparison
+        if: ${{ always() }}
+        run: |
+          packages='${{ needs.intake-packages.result }}'
+          comparison='${{ needs.contracts-deep.result }}'
+          wanted='${{ inputs.deep-contracts && 'success' || 'skipped' }}'
+          echo "Packages and tooling tests: $packages"
+          echo "Contracts deep: $comparison"
+          if [ "$packages" != success ] || [ "$comparison" != "$wanted" ]; then
+            exit 1
+          fi
 
   # Not a required check yet; see e2e/README.md.
   e2e:

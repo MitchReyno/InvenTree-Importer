@@ -13,8 +13,9 @@ import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { sha256 } from '#/db/authority.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
-import { edit, snapshotOf } from '#test/support/batch-routes.ts'
+import { edit, observedOf, snapshotOf } from '#test/support/batch-routes.ts'
 import { jobRevision, replace } from '#test/support/continuation.ts'
+import { amendment, propose } from '#test/support/identify-lots.ts'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { seedNotedPhotos, seedUndecodedPhoto } from '#test/support/queued-research.ts'
@@ -193,19 +194,7 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
     )
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
   }
-  const observed = async () => {
-    const snapshot = await snapshotOf(fixture, batchId)
-    const lot = snapshot.lots.find((item) => item.id === lotId)!
-    const observation = snapshot.evidence_observations.find(
-      (item) => item.id === lot.evidence_observation_ids[0],
-    )!
-    const cited = {
-      kind: 'evidence_observation',
-      evidence_observation_id: observation.id,
-      revision: observation.revision,
-    }
-    return { lot, observation, cited }
-  }
+  const observed = () => observedOf(fixture, batchId, lotId)
   /** The session reads its inbox: the keys of the items it is given, and what acknowledges them. */
   const deliver = async () => {
     const token = await running(fixture, (await now()).attempt!)
@@ -442,23 +431,11 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
     amend: async () => {
       const { attempt } = await now()
       const { manifest } = await lotInputOf(fixture, attempt!)
-      const { note, reliesOn } = citations(manifest)
-      const evidence = { confidence: 'medium', sources: [note] }
-      const published = await result(
-        session.propose(await running(fixture, attempt!), {
-          proposal: {
-            schema_version: 'research-identity/1',
-            subject_id: lotId,
-            summary: 'A likely part number.',
-            sources: [note],
-            relies_on: reliesOn,
-            resolution: 'resolved',
-            mpn: 'LTST-C190KRKT',
-            mpn_evidence: evidence,
-            manufacturer: 'Lite-On',
-            manufacturer_evidence: evidence,
-          },
-        }),
+      const named = { resolution: 'resolved', mpn: 'LTST-C190KRKT', manufacturer: 'Lite-On' }
+      const published = await propose(
+        fixture,
+        await running(fixture, attempt!),
+        amendment(manifest, named),
       )
       assert.strictEqual(published.ok, true, JSON.stringify(published))
       await applyPendingIdentityWork(fixture.writer.pool, fixture.config)

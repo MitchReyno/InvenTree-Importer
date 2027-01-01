@@ -8,7 +8,7 @@ Existing patterns this builds on:
 
 - **Tiers and placement.** A test's kind is its file suffix. The placement guard fails a unit or integration file that starts a process, and a functional file that starts none (`tooling/test-placement/intake-guard.mjs`). The obligations check reads `tooling/test-obligations/register.json` and `gaps.txt`.
 - **Duration shards.** `intake-server/scripts/run-duration-shard.cjs` balances files by `tests/shard-durations.json`, recorded from a CI speed report. A file with no recorded time takes the median.
-- **Run profiles.** `test-kit/src/profile.ts` pins each harness's `ci` count; `deep` is ten times that, and `quick` about a tenth. `.github/workflows/deep.yml` runs named PG files at `TEST_PROFILE=deep` nightly.
+- **Run profiles.** `test-kit/src/profile.ts` pins each harness's `ci` count; `deep` is ten times that, and `quick` about a tenth. `ci.yml` runs the files named in `intake-server/tests/deep-files.json` at `TEST_PROFILE=deep` nightly.
 - **Test clocks.** `useSystemClock`, `manualClock` and `withClock` (`intake-server/tests/support/clocks.ts`). The fast-clock preload starts a child on a sped-up clock (`tests/support/workers/fast-clock-preload.ts`).
 - **Formed batches.** `formedBatch` seals one template per option key per process and clones it for later cases (`intake-server/tests/support/lot-pipeline.ts:152-215`).
 - **In-process apply.** `executeRun` with an explicit gate claim and writer (`tests/support/fourth-effects.ts:127-157`, `tests/support/executor.ts:106`).
@@ -74,7 +74,7 @@ Rejected: a global fast clock for integration processes. It would change every t
 
 ### D7. Seed counts follow the run profile, and Deep runs the large corpus
 
-The four env-counted harnesses (`fourth-effects-sequence`, `vm-agent-drain-sequence`, `capture-stock-details`, `capture-catalogue-drafts`) get `CI_COUNTS` entries and read `runs()`. Each env variable still overrides, for replay. Each joins the `intake-pg` matrix in `deep.yml` before its CI count drops.
+The four env-counted harnesses (`fourth-effects-sequence`, `vm-agent-drain-sequence`, `capture-stock-details`, `capture-catalogue-drafts`) get `CI_COUNTS` entries and read `runs()`. Each env variable still overrides, for replay. Each joins `deep-files.json` and its tier's deep matrix in `intake-tests.yml` before its CI count drops.
 
 The proposed CI counts, which each PR confirms against its harness's run history:
 
@@ -92,7 +92,7 @@ The profile's `deep` is ten times the `ci` count, which after the cut would shri
 
 `session-runner.service.send-gate`'s event pairs leave CI too, so it joins the Deep matrix as well, running every pair nightly.
 
-A nightly Deep failure opens nothing today (`.github/workflows/deep.yml:5`), and the workflow has only `contents: read`. With more coverage moving there, task 8 adds a final `report` job:
+A nightly deep failure opens nothing today, and `ci.yml` can only read issues. With more coverage moving there, task 8 adds a final `report` job:
 
 - It `needs` every other Deep job and runs `if: always()` on `schedule` and `workflow_dispatch` events only, so a failed, timed-out or cancelled matrix entry still reaches it (a step inside a timed-out job cannot report reliably).
 - When any needed job's result is `failure` or `cancelled`, it lists the run's jobs through the workflow run jobs API (`gh run view <run> --json jobs`), because a matrix job's `needs` result does not say which entry failed. It then comments on the open issue labelled `deep-nightly`, naming the run and each failed or cancelled job by its matrix name. If no such issue is open, it opens one with that label.

@@ -11,7 +11,7 @@ Run only affected files locally. Leave complete integration and functional tiers
 ## Named files
 
 **Named files run through the launcher.** `scripts/run-test-files.cjs` takes test files and runs each under the runner that owns it, serial files last and one at a time.
-`test:files`, `scripts/run-media-pg.cjs`, the deep workflow and the host-decoder contention check all call it, and `tooling/tests/direct-runner-calls.test.mjs` fails a new script or workflow that starts a runner on named files itself.
+`test:files`, `scripts/run-media-pg.cjs`, CI's Deep jobs and the host-decoder contention check all call it, and `tooling/tests/direct-runner-calls.test.mjs` fails a new script or workflow that starts a runner on named files itself.
 
 - Usage, from `intake-server`: `node scripts/run-test-files.cjs [--name-pattern=<regex>] [--concurrency=<n>] [--timeout=<ms>|none] [--no-sweep] [--checkout=<dir>] [--] <file>...`.
   Cases get the two-minute deadline unless `--timeout` names another, and files run two at a time unless `--concurrency` says otherwise.
