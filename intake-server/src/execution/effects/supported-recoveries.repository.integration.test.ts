@@ -3,7 +3,7 @@ import { assert, describe, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { transaction } from '#/db/database.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import {
   selectNamedRecords,
   selectSupportedRecoveries,
@@ -14,7 +14,7 @@ useSystemClock()
 
 describe('supported-recoveries.repository', () => {
   test('a run’s selections are read by ID, and its named records are its own', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { pool } = f.fixture.apply
     const { runId } = await f.reserve()

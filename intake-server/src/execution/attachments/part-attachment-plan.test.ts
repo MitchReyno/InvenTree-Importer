@@ -24,6 +24,7 @@ const transfer: PartTransfer = {
   part: '9',
   partOperationKey: null,
   version,
+  comment: null,
   prior: null,
 }
 
@@ -72,11 +73,11 @@ describe('part-attachment-plan', () => {
   })
 
   test('a comment is sent only where the plan gives one, and never changes which upload it is', () => {
-    const comments = [undefined, null, DATASHEET_COMMENT].map((comment) => {
+    const comments = [null, DATASHEET_COMMENT].map((comment) => {
       const [effect] = partTransferEffects([{ ...transfer, comment }])
       return effect!.input.comment
     })
-    assert.deepEqual(comments, [undefined, undefined, DATASHEET_COMMENT])
+    assert.deepEqual(comments, [undefined, DATASHEET_COMMENT])
     // It never names the upload, so the same file under another comment is still the same one.
     const commented = { ...transfer, comment: DATASHEET_COMMENT }
     assert.strictEqual(partTransferKey(commented), partTransferKey(transfer))

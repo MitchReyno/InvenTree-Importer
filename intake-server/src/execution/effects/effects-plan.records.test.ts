@@ -5,11 +5,9 @@ import { sha256 } from '#/db/authority.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
 import {
-  DESIGNATED_FOURTH_EFFECTS_CAPABILITY,
-  FIFTH_EFFECTS_BUILD,
-  FOURTH_EFFECTS_BUILD,
-  OWNED_FIFTH_EFFECTS_CAPABILITY,
-  OWNED_FOURTH_EFFECTS_CAPABILITY,
+  DESIGNATED_EFFECTS_CAPABILITY,
+  EFFECTS_BUILD,
+  OWNED_EFFECTS_CAPABILITY,
   companyCreateKey,
   decodeEffectsPlan,
   locationCreateKey,
@@ -55,11 +53,13 @@ describe('record-effects-plan', () => {
       locationOperationKey: locationCreateKey(locationDraft),
       quantity: '4',
       barcode: contributionBarcode(source, contribution),
+      details: {},
+      tags: [],
     }
     const plan: EffectsPlan = {
-      version: 'bench-effects-plan/4',
-      build: FOURTH_EFFECTS_BUILD,
-      capability: OWNED_FOURTH_EFFECTS_CAPABILITY,
+      version: 'bench-effects-plan/5',
+      build: EFFECTS_BUILD,
+      capability: OWNED_EFFECTS_CAPABILITY,
       deploymentId: randomUUID(),
       targetId: randomUUID(),
       contextId: randomUUID(),
@@ -68,7 +68,7 @@ describe('record-effects-plan', () => {
       sourceId: source,
       originalSourceKey: source,
       mediaConfigured: false,
-      manifestDigest: effectsManifestDigestFor(OWNED_FOURTH_EFFECTS_CAPABILITY),
+      manifestDigest: effectsManifestDigestFor(OWNED_EFFECTS_CAPABILITY),
       parts: [],
       partAttachments: [],
       locations: [location],
@@ -80,6 +80,10 @@ describe('record-effects-plan', () => {
       evidence: [],
       attachments: [],
       mediaInputsDigest: 'a'.repeat(64),
+      catalogue: [],
+      existingPartChanges: [],
+      manufacturerDatasheets: [],
+      recordFiles: { basisDigest: 'b'.repeat(64) },
     }
     return { plan, location, company }
   }
@@ -114,10 +118,10 @@ describe('record-effects-plan', () => {
     const { plan, location, company } = fixture()
     const operation = plan.operations[0]
     const cases: [unknown, RegExp][] = [
-      [{ ...plan, build: FIFTH_EFFECTS_BUILD }, /unsupported_effects_plan/],
-      [{ ...plan, capability: OWNED_FIFTH_EFFECTS_CAPABILITY }, /unsupported_effects_plan/],
+      [{ ...plan, build: 'bench-effects/4' }, /unsupported_effects_plan/],
+      [{ ...plan, capability: 'owned-fake-effects/4' }, /unsupported_effects_plan/],
       [
-        { ...plan, manifestDigest: effectsManifestDigestFor(DESIGNATED_FOURTH_EFFECTS_CAPABILITY) },
+        { ...plan, manifestDigest: effectsManifestDigestFor(DESIGNATED_EFFECTS_CAPABILITY) },
         /capability_manifest_mismatch/,
       ],
       [{ ...plan, operations: [{ ...operation, location: '12' }] }, /ambiguous_location_identity/],

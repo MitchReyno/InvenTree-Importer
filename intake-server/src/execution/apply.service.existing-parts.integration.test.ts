@@ -20,13 +20,13 @@ import {
   runChanges,
   writesSent,
 } from '#test/support/existing-part-run.ts'
-import type { FourthEffects } from '#test/support/fourth-effects.ts'
+import type { Effects } from '#test/support/effects-fixture.ts'
 import { assertRefusalsSettled, laterRun } from '#test/support/part-effects.ts'
 
 useSystemClock()
 
 describe('existing-part-changes', () => {
-  async function withFixture(body: (f: FourthEffects) => Promise<void>) {
+  async function withFixture(body: (f: Effects) => Promise<void>) {
     const f = await existingPartFixture()
     try {
       await body(f)
@@ -36,7 +36,7 @@ describe('existing-part-changes', () => {
   }
 
   /** What a page is told of each change once the run has stopped. */
-  async function results(f: FourthEffects, runId: string, changes: ExistingPartChange[]) {
+  async function results(f: Effects, runId: string, changes: ExistingPartChange[]) {
     const states = await f.states(runId)
     return changes.map((change) => {
       const state = states.find((item) => item.operationKey === existingPartChangeKey(change))!
@@ -278,7 +278,7 @@ describe('existing-part-changes', () => {
 
   describe('a list over the 64 KiB the journal keeps', () => {
     /** InvenTree keeps 500 characters a value (`Parameter.data`, common/models.py). */
-    async function seedLargeList(f: FourthEffects) {
+    async function seedLargeList(f: Effects) {
       const templates = Array.from({ length: 95 }, (_, index) => 6000 + index)
       await f.fixture.fake.seedCatalogue({
         templates: [
@@ -376,7 +376,7 @@ describe('existing-part-changes', () => {
   describe('a change InvenTree refuses', () => {
     /** Applies the run, with `event` after `change`'s last read and before its write. */
     async function applyWith(
-      f: FourthEffects,
+      f: Effects,
       runId: string,
       change: ExistingPartChange,
       event: () => Promise<unknown>,
@@ -473,7 +473,7 @@ describe('existing-part-changes', () => {
 
   describe('a manufacturer part whose reply was lost', () => {
     async function withLost(
-      body: (f: FourthEffects, runId: string, changes: ExistingPartChange[]) => Promise<void>,
+      body: (f: Effects, runId: string, changes: ExistingPartChange[]) => Promise<void>,
     ) {
       await withFixture(async (f) => {
         const maker = manufacturerPartAddition()
@@ -578,7 +578,7 @@ describe('existing-part-changes', () => {
   })
 
   /** Selects every resume the run offers, as the operator would one by one. */
-  async function resumeAll(f: FourthEffects, runId: string) {
+  async function resumeAll(f: Effects, runId: string) {
     const states = await f.states(runId)
     const run = { inactive: true, recoveryRequired: false }
     const ids: string[] = []

@@ -43,7 +43,6 @@ export function processing(fixture: ManualFixture) {
 export async function stageFixture(
   t: TestHooks,
   records: MatchFakeRecords = {},
-  version: 'fourth' | 'fifth' = 'fifth',
   wrapMatchReader?: (reader: MatchReader) => MatchReader,
 ) {
   const fixture = await manualFixture({
@@ -51,7 +50,6 @@ export async function stageFixture(
     match: true,
     orders: true,
     wrapMatchReader,
-    fourth: version === 'fourth',
   })
   testCleanup(t).after(() => fixture.dispose())
   await fixture.fake.seedMatch(records)

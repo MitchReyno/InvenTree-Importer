@@ -10,7 +10,7 @@ What a round fell short in SHALL be accounted for when a later round took it up,
 - it needed a record the operator kept, and no lot that wants it can be prepared again;
 - every lot that wants it is excluded and in no round, or went into a later round that was approved without it, and it wasn't to go on a record this round made. Issuing or completing an order the operator left as it was SHALL NOT count as going on one, and SHALL ask only while a lot that wants it is neither excluded nor in a round.
 
-A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then.
+A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then. Once the Part is made, the same value, company number or file set on it as an existing Part SHALL also count as the same change. Added SHALL then say the step can be prepared again only while a lot uses that Part as an existing one and has chosen there what the step would write.
 
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
@@ -18,7 +18,7 @@ A lot SHALL want a step as follows, and as unknown choices can't show that nobod
 - a file, only while it is chosen: a Part's image by the lot, its datasheet or other file for the Part as the batch has it, and a lot's own file or photo by that lot. A lot's file that is also one of its photos is wanted while either is chosen, and a photo that isn't ready yet counts as chosen. A whole document sent beside its pages is wanted while any pages of it are chosen, unless InvenTree would refuse its size, and on a new Part also while it is chosen itself. Two of the batch's Parts that are one in InvenTree each choose. A lot moved to another Part still wants the file while the Part it was for has it;
 - a datasheet for a manufacturer part on a Part InvenTree has, only while the lot has chosen a manufacturer part there too, and that same one if this round was to add it;
 - any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
-- anything else, always: a lot's stock and what goes with it, a new Part and its fields for each lot of the Part, and an order for each lot on it.
+- anything else, always: a lot's stock and what goes with it, a new Part and its fields for each lot of the Part, until a lot uses the made Part as an existing one and clears or replaces the field there, and an order for each lot on it.
 
 The lots a lot was split or merged into SHALL want what it wanted, unless they chose otherwise, and hand on the same way what they want when they are split or merged themselves. A later round SHALL count as approved without a value or company part only when the lot hadn't confirmed it again since, and never as approved without a file, which the operator clears or replaces instead. A lot that was split or merged into and has chosen nothing there SHALL count as having gone in without it.
 
@@ -118,6 +118,12 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **WHEN** the lot uses that Part as an existing one, and a round attaches the file to its manufacturer part
 - **THEN** the first round stops asking for the datasheet.
 
+#### Scenario: New Part's file fills the datasheet
+
+- **GIVEN** a round that made neither a new Part nor its PDF, and a later one that made the Part without it
+- **WHEN** the lot uses that Part as an existing one and fills what is missing with the same PDF
+- **THEN** Added says before that round that the file can be prepared again, and the first round stops asking for it after.
+
 #### Scenario: Excluded lot
 
 - **GIVEN** a settled round whose only unmade lot was refused
@@ -133,5 +139,5 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 #### Scenario: Only by hand
 
 - **GIVEN** a round that made a new Part but not one of its parameters, nor its lot
-- **WHEN** a later round adds the lot
-- **THEN** the first round still asks, because no round can add the parameter.
+- **WHEN** a later round adds the lot to the Part without confirming that value
+- **THEN** the first round still asks, because no round is left to add the parameter.

@@ -10,12 +10,12 @@ import type { EffectsStockOperation } from '#/execution/effects/effects-plan.ts'
 import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts'
 import type { RecoverySelection } from '#/execution/effects/effects-recovery.service.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { PART_ATTACHMENT_PNG } from '#test/support/part-attachment.ts'
 
 useSystemClock()
 
-describe('applying /5 stock details and tags', () => {
+describe('applying stock details and tags', () => {
   const TAGS = ['NOS', 'shelf 3']
 
   const DETAILS: StockLineDetails = {
@@ -30,7 +30,7 @@ describe('applying /5 stock details and tags', () => {
 
   /** One reserved run of lot A's line, and what its tags step does. */
   async function tagged(t: TestContext, line: Partial<EffectsStockOperation> = DETAILED) {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { runId } = await f.reserve({
       operations: [f.stock('a', line)],
@@ -106,7 +106,7 @@ describe('applying /5 stock details and tags', () => {
     )
   })
 
-  test('a line without details or tags is applied as /4 applies it', async (t) => {
+  test('a line without details or tags sends only its Part, location and quantity, and no tags', async (t) => {
     const { f, runId, patches } = await tagged(t, {})
     assert.strictEqual((await f.apply(runId)).state, 'settled_complete')
 
@@ -181,7 +181,7 @@ describe('applying /5 stock details and tags', () => {
 
   test('tags someone set before the update are kept, and settle the step alone', async (t) => {
     for (const tags of [['theirs'], TAGS]) {
-      const f = await fifthEffectsFixture()
+      const f = await effectsFixture()
       testCleanup(t).after(() => f.dispose())
       const photo = await f.seedVersion('image/png', PART_ATTACHMENT_PNG)
       const { runId } = await f.reserve({
@@ -277,7 +277,7 @@ describe('applying /5 stock details and tags', () => {
   })
 
   test('a create whose details were not read back settles once its item is deleted, with its line', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const photo = await f.seedVersion('image/png', PART_ATTACHMENT_PNG)
     const upload = f.attachment('a', photo)
@@ -331,7 +331,7 @@ describe('applying /5 stock details and tags', () => {
   })
 
   test('nothing follows an unknown tags step, not even its own photo or the next line', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const photo = await f.seedVersion('image/png', PART_ATTACHMENT_PNG)
     const upload = f.attachment('a', photo)
@@ -367,7 +367,7 @@ describe('applying /5 stock details and tags', () => {
   })
 
   test('a price in a currency InvenTree doesn’t offer is a refused create, with nothing after it', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const details = { purchase_price: '1', purchase_price_currency: 'XAU' }
     const { runId } = await f.reserve({

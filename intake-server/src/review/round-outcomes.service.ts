@@ -38,11 +38,12 @@ import {
   plannedWrite,
   plannedWrites,
   sameChange,
+  sameRecord,
   type MadeDrafts,
-  type Planned,
   type PlannedWrite,
 } from './same-change.ts'
 import {
+  choseOnPart,
   everyLotOf,
   readChoices,
   saidSince,
@@ -248,7 +249,7 @@ export async function batchLotRounds(
   })
 }
 
-/** Steps that make a new Part or part of one, so they can go again only if it was never made. */
+/** Steps that make a new Part or part of one, which go again with it while it was never made. */
 const OF_NEW_PART: ReadonlySet<string> = new Set([
   'create_part',
   'parameter',
@@ -429,21 +430,32 @@ async function madeDrafts(
   )
 }
 
+/** Whether one of these rounds gave a Part its image. Preparation sends no Part a second one. */
+function gaveImage(rounds: readonly Claim[], { on: [part] }: PlannedWrite, made: MadeDrafts) {
+  return rounds.some((round) =>
+    round.states.some((state) => {
+      const isMade = state.kind === 'part_image' && state.certainty === 'confirmed'
+      const image = isMade && plannedWrite({ ...round, made }, stepOf(state))
+      return image && part && sameRecord(image.on[0]!, part)
+    }),
+  )
+}
+
+const stepOf = ({ kind, operationKey }: SupportedState) => ({
+  kind: kind as EffectKind,
+  operationKey,
+})
+
 /** The runs approved after this one, by any of these claims, that planned the same change. */
 function laterRuns(
-  run: OwnRound & Planned,
-  state: SupportedState,
+  runId: string,
+  change: PlannedWrite,
   chains: readonly ClaimChain[],
   writesOf: (claim: Claim) => PlannedWrite[],
 ) {
-  const step = { kind: state.kind as EffectKind, operationKey: state.operationKey }
-  const change = plannedWrite(run, step)
-  if (!change) {
-    return []
-  }
   const later = new Map(
     chains.flatMap(({ claims }) => {
-      const own = claims.findIndex((claim) => claim.runId === run.runId)
+      const own = claims.findIndex((claim) => claim.runId === runId)
       return claims.slice(own + 1).map((claim) => [claim.runId, claim] as const)
     }),
   )
@@ -550,14 +562,19 @@ export async function preparedAgain(
     }
     const own = await ownClaims(claims, plan, state)
     const ofLots = everyLotOf(run, key, lots.successors).flatMap((id) => lots.chainOf(id) ?? [])
+    const write = plannedWrite(planned, stepOf(state))
+    const isTaken =
+      besideMadePages(plan, states, state) ||
+      (own?.live && state.kind === 'part_image' && write && gaveImage(lots.rounds, write, made))
+    const lotsLeft = isTaken ? [] : lotsToSend(run, state, lots, wanting)
     found.push({
       state,
       wanting,
-      later: laterRuns(planned, state, own ? [own, ...ofLots] : ofLots, writesOf),
-      sendable:
-        own?.live || besideMadePages(plan, states, state)
-          ? []
-          : lotsToSend(run, state, lots, wanting),
+      later: write ? laterRuns(runId, write, own ? [own, ...ofLots] : ofLots, writesOf) : [],
+      // Once a round has what this makes, only a lot that uses it from InvenTree can add to it.
+      sendable: own?.live
+        ? lotsLeft.filter((lotId) => write && choseOnPart(write, lotId, lots.choices, made))
+        : lotsLeft,
     })
   }
 

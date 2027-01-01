@@ -13,10 +13,9 @@ import {
   type ManufacturerDatasheet,
 } from './manufacturer-datasheets.ts'
 import {
-  EFFECTS_VERSIONS,
-  FIFTH_EFFECTS_VERSION,
+  EFFECTS_BUILD,
+  EFFECTS_VERSION,
   decodeEffectsPlan,
-  effectsVersionFor,
   partEffects,
   recordEffects,
   type CompanyBinding,
@@ -45,6 +44,10 @@ export {
   type PartImageBinding,
 } from './stage-effects-scope.ts'
 
+/** A stock line, whose details and tags may be left out for none. */
+type PlannedLine = Omit<EffectsStockOperation, 'details' | 'tags'> &
+  Partial<Pick<EffectsStockOperation, 'details' | 'tags'>>
+
 /**
  * Everything a plan holds apart from what the version derives (version, build, capability,
  * manifest digest and the effect index). Preparation fills it from Review material:
@@ -67,34 +70,31 @@ export interface StageEffectsPlanInput {
   locations: LocationBinding[]
   companies: CompanyBinding[]
   /** Stock lines; `locationOperationKey` names a new location created earlier in the run. */
-  operations: EffectsStockOperation[]
+  operations: PlannedLine[]
   evidence: MediaPlanEvidence[]
   /** Up to eight stock attachments per stock line, each a distinct version. */
   attachments: AttachmentOperation[]
   partImages: PartImageBinding[]
   gapsFills: GapsFill[]
   /**
-   * `/5` only: the drafts its Parts and their changes use, in creation order (`orderedCatalogue`).
+   * The drafts its Parts and their changes use, in creation order (`orderedCatalogue`).
    */
   catalogue?: CatalogueBinding[]
-  /** `/5` only: what changes on the existing Parts its stock lines use. */
+  /** What changes on the existing Parts its stock lines use. */
   existingPartChanges?: ExistingPartChange[]
-  /** `/5` only: the datasheets its Parts' manufacturer parts get. */
+  /** The datasheets its Parts' manufacturer parts get. */
   manufacturerDatasheets?: ManufacturerDatasheet[]
-  /** `/5` only: the basis of its provenance files. None was kept for a plan that leaves it out. */
+  /** The basis of its provenance files; a plan that leaves it out names an empty one. */
   recordFiles?: EffectsPlan['recordFiles']
-  /** `/5` only, and only for a batch that asks for one. */
+  /** Only for a batch that asks for one. */
   purchaseOrder?: PurchaseOrderPlan
 }
 
 /**
- * Builds the server-encoded plan bytes, as the capability's version, and checks them with the same
- * decoder approval and apply use, so a builder mistake fails here rather than at reservation. A
- * `/5` line also holds its details and tags, and a `/5` plan its purchase order.
+ * Builds the server-encoded plan bytes and checks them with the same decoder approval and apply
+ * use, so a builder mistake fails here rather than at reservation.
  */
 export function buildRealServerPlan(input: StageEffectsPlanInput, capability: EffectsCapability) {
-  const version = effectsVersionFor(capability)
-  const fifth = version === FIFTH_EFFECTS_VERSION
   const {
     catalogue = [],
     existingPartChanges = [],
@@ -102,23 +102,25 @@ export function buildRealServerPlan(input: StageEffectsPlanInput, capability: Ef
     recordFiles = { basisDigest: sha256('').toString('hex') },
     // Left out rather than null: a plan without an order says nothing of one.
     purchaseOrder,
+    partAttachments,
     ...fields
   } = input
-  const partAttachments = input.partAttachments.map((transfer) =>
-    fifth ? { ...transfer, comment: transfer.comment ?? null } : transfer,
-  )
-  const operations = input.operations.map(({ details, tags, ...operation }) => ({
+  const operations = input.operations.map(({ details = {}, tags = [], ...operation }) => ({
     ...operation,
     locationOperationKey: operation.locationOperationKey ?? null,
-    ...(fifth ? { details: details ?? {}, tags: tags ?? [] } : {}),
+    details,
+    tags,
   }))
   const plan: EffectsPlan = {
     ...fields,
-    ...(fifth ? { catalogue, existingPartChanges, manufacturerDatasheets, recordFiles } : {}),
+    catalogue,
+    existingPartChanges,
+    manufacturerDatasheets,
+    recordFiles,
     ...(purchaseOrder ? { purchaseOrder } : {}),
     partAttachments,
-    version,
-    build: EFFECTS_VERSIONS[version].build,
+    version: EFFECTS_VERSION,
+    build: EFFECTS_BUILD,
     capability,
     manifestDigest: effectsManifestDigestFor(capability),
     operations,

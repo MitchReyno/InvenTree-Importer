@@ -542,15 +542,17 @@ describe('when a round stops asking for somebody', () => {
     assert.isNull(roundNeed(await page.run(first)))
   })
 
-  test('a new Part’s datasheet is taken up once its lot uses the Part another lot’s round made', async (t) => {
+  test('a new Part’s files are taken up once its lot uses the Part another lot’s round made', async (t) => {
     const fixture = await stageFixture(t, { categories: [{ pk: 81, name: 'Components' }] })
     const maker = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }
     await fixture.fake.seedCatalogue({ companies: [maker] })
     const { batchId, lots } = await draftLots(fixture)
     const [a, b] = lots as [string, string]
     await settle(fixture)
+    const photos = new Map<string, Awaited<ReturnType<typeof crops>>[number]>()
     for (const lot of lots) {
       const [image, photo] = await crops(fixture, batchId, lot, 2)
+      photos.set(lot, photo!)
       await confirmImages(fixture, batchId, lot, image!, [photo!])
     }
     const page = pages(fixture, batchId, a)
@@ -569,7 +571,14 @@ describe('when a round stops asking for somebody', () => {
 
     await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a] })
     await settle(fixture)
-    await answer(fixture, batchId, a, 'add_stock_1')
+    await answer(fixture, batchId, a, 'fill_gaps_1')
+    await selectDatasheet(fixture, batchId, a, pdf)
+    const step = async (kind: string) =>
+      (await page.effects(first)).find((item) => item.kind === kind)!
+    const sheet = () => step('manufacturer_datasheet')
+    // Nothing is sent to a manufacturer part the lot hasn't chosen.
+    assert.deepEqual((await sheet()).wanted_by, [a])
+    assert.notProperty(await sheet(), 'may_prepare_again')
     const company = await observe(fixture, batchId, 'company', MAKER)
     await edit(fixture, batchId, {
       kind: 'confirm_company_part',
@@ -579,16 +588,24 @@ describe('when a round stops asking for somebody', () => {
       choice: { company, number: MPN },
       base: null,
     })
-    await selectDatasheet(fixture, batchId, a, pdf)
-    const sheet = async () =>
-      (await page.effects(first)).find(({ kind }) => kind === 'manufacturer_datasheet')!
-    assert.deepEqual((await sheet()).wanted_by, [a])
-    assert.notProperty(await sheet(), 'prepared_again')
+    for (const kind of ['manufacturer_datasheet', 'part_attachment']) {
+      const { wanted_by: lots, may_prepare_again: again, goes_on: on } = await step(kind)
+      assert.deepEqual([kind, lots, again, on], [kind, [a], true, undefined])
+      assert.notProperty(await step(kind), 'prepared_again')
+    }
+    assert.notProperty(await step('part_image'), 'may_prepare_again')
     const { states: last } = await rounds.round([a])
     const kinds = last.map(({ kind }) => kind)
-    assert.include(kinds, 'manufacturer_datasheet')
+    assert.includeMembers(kinds, ['manufacturer_datasheet', 'datasheet_fill'])
     assert.notInclude(kinds, 'add_manufacturer_part')
+    assert.notInclude(kinds, 'part_attachment')
     assert.strictEqual((await sheet()).prepared_again?.round_number, '3')
+    assert.strictEqual((await step('part_attachment')).prepared_again?.round_number, '3')
+
+    // The other lot's round gave the Part its image, so this lot's asks until it is cleared.
+    assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
+    await confirmImages(fixture, batchId, a, null, [photos.get(a)!])
+    assert.isNull(roundNeed(await page.run(first)))
   })
 
   test('a change needs nobody once the lot that asked for it is excluded, whatever another is', async (t) => {

@@ -24,7 +24,7 @@ function partOf(plan: EffectsPlan, effect: EffectOperation) {
 
 /** Whether a step makes the batch's own supplier, which goes with every line, needed or not. */
 export function isBatchSupplier(
-  plan: EffectsPlan,
+  plan: Pick<EffectsPlan, 'companies'>,
   { kind, partSubjectId }: { kind: string; partSubjectId: string },
 ) {
   const supplier = plan.companies?.find((item) => item.draftId === partSubjectId)

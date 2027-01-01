@@ -1,7 +1,7 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { strictJson } from '@invimport/contracts/json'
-import { effectsBuildFor, effectsCapable } from '#/execution/effects/effects-plan.ts'
+import { EFFECTS_BUILD, effectsCapable } from '#/execution/effects/effects-plan.ts'
 import { isDesignatedOrigin } from '#/inventory/transport.ts'
 import { registerConfigSecrets } from '#/redaction/secrets.ts'
 import { capabilityHeldBy } from '#/execution/effects/effects-capability.ts'
@@ -13,13 +13,12 @@ export function runnerReadyLine(profile: Pick<ManualRunnerConfig['profile'], 'ki
   return `Bench Intake manual runner ready (${profile.kind}).`
 }
 
-/** A runner serves its capability's build. */
+/** The build a runner serves, if its capability is one this code has. */
 export function runnerBuild({ profile }: Pick<ManualRunnerConfig, 'profile'>) {
-  const build = effectsBuildFor(profile.effectsCapability)
-  if (!build) {
+  if (!effectsCapable(profile.effectsCapability)) {
     throw new Error('unsupported_effects_capability')
   }
-  return build
+  return EFFECTS_BUILD
 }
 
 /** Reads a manual runner's private config. Only a separately provisioned config contains an

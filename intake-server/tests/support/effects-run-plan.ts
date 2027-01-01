@@ -90,7 +90,7 @@ export function part(subjectId: string, name: string, prior: PartBinding['prior'
 }
 
 /**
- * One real `/4` plan holding every effect kind, on each sort of Part a plan can name: one the run
+ * One real plan holding every effect kind, on each sort of Part a plan can name: one the run
  * creates, one an earlier run created, and one already in InvenTree. `keys` names each effect.
  */
 export function everyEffectPlan() {
@@ -122,6 +122,7 @@ export function everyEffectPlan() {
     part: binding.prior?.pk ?? null,
     partOperationKey: binding.prior ? null : createPart,
     version: image,
+    comment: null,
     prior: null,
   })
 
@@ -180,7 +181,7 @@ export function everyEffectPlan() {
       partImages: [createdImage, existingImage],
       gapsFills: [datasheetFill, parameterFill],
     },
-    'owned-fake-effects/4',
+    'owned-fake-effects/5',
   )
   return {
     plan,
@@ -227,7 +228,7 @@ export async function createdPartWrite({
 /** The PK of the empty parameter row `existingPartPlan` updates. */
 export const EMPTY_PARAMETER = '5501'
 
-/** A `/4` plan that only fills gaps on a Part already in InvenTree, so it reuses no earlier run. */
+/** A plan that only fills gaps on a Part already in InvenTree, so it reuses no earlier run. */
 export function existingPartPlan() {
   const datasheet = evidence(502, 'application/pdf')
   const target = { partSubjectId: id(405), part: EXISTING_PART }
@@ -279,7 +280,7 @@ export function existingPartPlan() {
       partImages: [],
       gapsFills: Object.values(fills),
     },
-    'owned-fake-effects/4',
+    'owned-fake-effects/5',
   )
 
   const step = (fill: GapsFill) =>

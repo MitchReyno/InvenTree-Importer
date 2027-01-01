@@ -62,7 +62,6 @@ const catalogue = everyEffectPlan().plan
 const changes = changesPlan().plan
 const datasheets = datasheetPlan('new').plan
 const { plan: stock } = newRecordsPlan({
-  version: 5,
   details: { notes: 'From the blue drawer' },
   stockTags: ['reel'],
 })
@@ -240,7 +239,7 @@ describe('step-record.service', () => {
   })
 
   test('only a step no round can send has one, and any round may have found it deleted', async () => {
-    const run = await newRecordsRun({ version: 5, makes: 'stock' })
+    const run = await newRecordsRun({ makes: 'stock' })
     await run.apply()
     const client = run.client as unknown as PoolClient
     const applied = await run.states()

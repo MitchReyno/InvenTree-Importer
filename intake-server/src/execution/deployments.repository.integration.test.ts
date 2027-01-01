@@ -11,7 +11,7 @@ import {
   selectDesignation,
   selectTargetDeployment,
 } from './deployments.repository.ts'
-import { DESIGNATED_FIFTH_EFFECTS_CAPABILITY, FIFTH_EFFECTS_BUILD } from './effects/effects-plan.ts'
+import { DESIGNATED_EFFECTS_CAPABILITY, EFFECTS_BUILD } from './effects/effects-plan.ts'
 
 useSystemClock()
 
@@ -27,8 +27,8 @@ describe('deployments.repository', () => {
         contextId: identity.context,
         origin: 'https://inventory.example',
         continuity: 'designated-inventree-1',
-        build: FIFTH_EFFECTS_BUILD,
-        capability: DESIGNATED_FIFTH_EFFECTS_CAPABILITY,
+        build: EFFECTS_BUILD,
+        capability: DESIGNATED_EFFECTS_CAPABILITY,
       }
       const { epoch: _epoch, continuity: _continuity, build: _build, ...binding } = deployment
       const designation = {

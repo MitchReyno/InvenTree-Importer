@@ -33,12 +33,7 @@ import { existingValuesReader } from '#/records/existing.ts'
 import { partHoldingsReader } from '#/records/holdings.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { registerRecords } from '#/records/routes.ts'
-import {
-  catalogueDraftsDeployed,
-  existingPartChangesDeployed,
-  stageEffectsDeployed,
-  stockDetailsDeployed,
-} from '#/review/authority.service.ts'
+import { effectsDeployed } from '#/review/authority.service.ts'
 import { orderSettings } from '#/review/purchase-order/order-settings.service.ts'
 import { registerManual } from '#/review/routes.ts'
 import type { Clock } from '#/time/clock.ts'
@@ -116,10 +111,7 @@ export async function registerWeb(app: FastifyInstance, parts: WebParts) {
     ...(parts.orders ? { orderSettings: orderSettings(pool, config, reads.orders) } : {}),
   })
   const readRecords = recordsReader(pool, config, processing, mediaEnabled, {
-    stageEffects: stageEffectsDeployed(manualConfig),
-    stockDetails: stockDetailsDeployed(manualConfig),
-    catalogueCreation: catalogueDraftsDeployed(manualConfig),
-    existingPartChanges: existingPartChangesDeployed(manualConfig),
+    deployed: effectsDeployed(manualConfig),
   })
   registerProcessing(app, pool, processing, lockCaptureForEdit, readRecords.subjectsOf)
   registerAgents(app, pool, processing, undefined, parts.credentials)

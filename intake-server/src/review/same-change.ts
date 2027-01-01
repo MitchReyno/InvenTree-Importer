@@ -57,17 +57,24 @@ export type OneWant =
     }
   /** Any manufacturer part on a Part. Which one a record already in InvenTree is isn't planned. */
   | { by: 'maker'; part: string }
+  /** A field of a new Part. A lot that uses the Part once InvenTree has it chooses anew there. */
+  | { by: 'field'; part: string | null; there: OneWant }
 
 /** What a lot has to have chosen to want a step: one thing, every one of some, or any of them. */
 export type Want = OneWant | { by: 'all' | 'any'; wants: OneWant[] }
 
-/** What a step writes, the records it writes it on or names, and which lots want it. */
-export interface PlannedWrite {
+interface Write {
   /** The place on those records, which holds one value at a time: a parameter, a role, a file. */
   place: string
   on: RecordRef[]
   value: string
+}
+
+/** What a step writes, the records it writes it on or names, and which lots want it. */
+export interface PlannedWrite extends Write {
   want: Want
+  /** What a later round writes for the same field once it uses a new Part as one InvenTree has. */
+  onceMade?: Write[]
 }
 
 type States = readonly Pick<SupportedState, 'operationKey' | 'certainty' | 'remotePks'>[]
@@ -91,17 +98,18 @@ export function sameRecord(left: RecordRef, right: RecordRef) {
     : left.draft !== null && left.draft === right.draft
 }
 
+const sameWrite = (left: Write, right: Write) =>
+  left.place === right.place &&
+  left.value === right.value &&
+  left.on.length === right.on.length &&
+  left.on.every((record, index) => sameRecord(record, right.on[index]!))
+
 /**
- * Whether two steps are the same change: they would write the same thing to the same place. Nothing
+ * Whether a later step is the same change: it would write the same thing to the same place. Nothing
  * is normalised. A value is sent only as it was approved, so `1%` and `1 %` are two changes.
  */
-export function sameChange(left: PlannedWrite, right: PlannedWrite) {
-  return (
-    left.place === right.place &&
-    left.value === right.value &&
-    left.on.length === right.on.length &&
-    left.on.every((record, index) => sameRecord(record, right.on[index]!))
-  )
+export function sameChange(earlier: PlannedWrite, later: PlannedWrite) {
+  return [earlier, ...(earlier.onceMade ?? [])].some((write) => sameWrite(write, later))
 }
 
 function madePk(states: States, operationKey: string) {
@@ -227,7 +235,7 @@ function companyWant(planned: Planned, change: CompanyPartAddition): OneWant {
 
 const LOTS: Want = { by: 'lots' }
 
-/** Steps whose key names all they write: a draft's record, a new Part's field or a lot's own. */
+/** Steps whose key names all they write: a draft's record or a lot's own. */
 const byKey = (operationKey: string): PlannedWrite => ({
   place: operationKey,
   on: [],
@@ -244,6 +252,61 @@ function parameterWrite(
   return { place: `parameter:${template}`, on: [on], value, want }
 }
 
+/** A file is a place of its own, since a Part holds any number of them. */
+const fileOn = (part: RecordRef, digest: string): Write => ({
+  place: `attachment:${digest}`,
+  on: [part],
+  value: '',
+})
+
+/** A new Part's field, by the Part alone, and what each lot asks of it once the Part is made. */
+function newPartField(field: string, on: RecordRef[], there: OneWant, onceMade: Write[]) {
+  const want = { by: 'field' as const, part: on[0]!.pk, there }
+  return { place: `new_part:${field}`, on, value: '', want, onceMade }
+}
+
+/** The lots that, using a Part once it is made, chose a company part it was to have. */
+function companyThere(
+  part: RecordRef,
+  role: 'manufacturer' | 'supplier',
+  company: RecordRef,
+  number: string,
+): OneWant {
+  return part.pk === null ? { by: 'lots' } : { by: 'company', part: part.pk, role, company, number }
+}
+
+/** A manufacturer or supplier part a new Part is to have. */
+function newCompanyPart(
+  planned: Planned,
+  role: 'manufacturer' | 'supplier',
+  operationKey: string,
+): PlannedWrite | null {
+  const binding = planned.plan.parts.find(
+    ({ subjectId }) => logicalEffectKey(subjectId, role) === operationKey,
+  )
+  const spec = binding?.spec[role]
+  const reference = spec && plannedReference(spec.company)
+  if (!reference) {
+    return null
+  }
+  const part = partRef(planned, null, binding.subjectId)
+  const company = catalogueRef(planned, reference)
+  if ('mpn' in spec) {
+    const write = { place: 'manufacturer_part', on: [part, company], value: spec.mpn }
+    return newPartField(role, [part], companyThere(part, role, company, spec.mpn), [write])
+  }
+  const write = { place: 'supplier_part', on: [part, company], value: spec.sku }
+  // It names no manufacturer part when it is made with the Part, and may when it is added later.
+  const maker =
+    binding.spec.manufacturer &&
+    makerRef(planned, { operationKey: logicalEffectKey(binding.subjectId, 'manufacturer') })
+  const withMaker = maker ? [{ ...write, on: [...write.on, maker] }] : []
+  const there: OneWant = isPlaceholderSku(spec.sku)
+    ? { by: 'lots' }
+    : companyThere(part, role, company, spec.sku)
+  return newPartField(role, [part], there, [write, ...withMaker])
+}
+
 /**
  * What a step writes and where. It is the one answer to whether two rounds' steps are the same
  * change, and to which lots want one (`wantedBy`). Null when the plan doesn't say.
@@ -252,7 +315,7 @@ function parameterWrite(
  * a Part's image is its version, since preparation takes two crops for two images.
  *
  * A new Part has one draft, so its fields are named without their values: an edited one replaces
- * what was there, and all of them go again only with the Part.
+ * what was there. They go again with the Part, or as `onceMade` by a lot that uses it once made.
  */
 export function plannedWrite(
   planned: Planned,
@@ -288,14 +351,23 @@ export function plannedWrite(
         want: isPlaceholderSku(change.sku) ? LOTS : companyWant(planned, change),
       }
     }
+    case 'manufacturer':
+    case 'supplier':
+      return newCompanyPart(planned, kind, operationKey)
     case 'parameter': {
       for (const { subjectId, spec } of plan.parts) {
-        for (const { template } of spec.parameters) {
+        for (const { template, value } of spec.parameters) {
           const reference = plannedReference(template)!
           const named = 'pk' in reference ? reference.pk : reference.draftId
           if (logicalEffectKey(subjectId, 'parameter', named) === operationKey) {
-            const on = [partRef(planned, null, subjectId), catalogueRef(planned, reference)]
-            return { place: 'new_part_parameter', on, value: '', want: LOTS }
+            const part = partRef(planned, null, subjectId)
+            const held = catalogueRef(planned, reference)
+            if (part.pk === null || held.pk === null) {
+              return newPartField(kind, [part, held], { by: 'lots' }, [])
+            }
+            const field = { part: part.pk, template: held.pk, value }
+            const write = parameterWrite(part, field)
+            return newPartField(kind, [part, held], { by: 'value', ...field }, [write])
           }
         }
       }
@@ -324,7 +396,8 @@ export function plannedWrite(
         digest,
         sentAs: 'chosen' as const,
       }
-      return { place: 'datasheet', on: [part], value: digest, want }
+      // Preparation sends one copy of a file to a Part, whether as its datasheet or as a file.
+      return { ...fileOn(part, digest), want }
     }
     case 'part_image': {
       const image = plan.partImages.find((item) => partImageKey(item) === operationKey)
@@ -341,13 +414,12 @@ export function plannedWrite(
         return null
       }
       const part = partRef(planned, file.part, file.partSubjectId)
-      // A Part holds any number of files, so each is a place of its own.
       const { blobDigest: digest } = file.version
       const { partSubjectId } = file
       // Only a new Part's PDF has a comment, and only that one takes its whole document along.
       const sentAs = file.comment ? 'either' : 'chosen'
       const want = { by: 'file', partSubjectId, part: part.pk, digest, sentAs } as const
-      return { place: `attachment:${digest}`, on: [part], value: '', want }
+      return { ...fileOn(part, digest), want }
     }
     case 'manufacturer_datasheet': {
       const sheet = datasheetStep(plan, { kind, operationKey })
@@ -371,6 +443,13 @@ export function plannedWrite(
         wants.push(companyWant(planned, maker as CompanyPartAddition))
       } else if (sheet.part !== null) {
         wants.push({ by: 'maker', part: sheet.part })
+      } else {
+        const ofPart = newCompanyPart(
+          planned,
+          'manufacturer',
+          logicalEffectKey(partSubjectId, 'manufacturer'),
+        )
+        wants.push(...(ofPart ? [ofPart.want as OneWant] : []))
       }
       const want = { by: 'all' as const, wants }
       return { place: sheet.document, on, value: sheet.version.blobDigest, want }
@@ -398,8 +477,6 @@ export function plannedWrite(
     case 'stock_tags':
     case 'stock_note':
     case 'create_part':
-    case 'manufacturer':
-    case 'supplier':
     case 'create_location':
     case 'create_company':
     case 'create_manufacturer':

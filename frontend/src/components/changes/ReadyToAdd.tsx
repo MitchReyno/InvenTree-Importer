@@ -157,7 +157,7 @@ export function ReadyToAdd({
   const blocked = new Set(toSettle.map((issue) => issue.lot_id))
   // The rest wait only for a review, or were left out by the operator.
   const leftOut = leftOutLots(workspace).filter((lot) => !blocked.has(lot.lotId))
-  const treeShown = view === 'tree' && Boolean(tree?.nodes)
+  const treeShown = view === 'tree' && Boolean(tree)
 
   const lotLabel = (id: string) => batch.lots.find((lot) => lot.id === id)?.label ?? 'Another lot'
 
@@ -344,12 +344,12 @@ export function ReadyToAdd({
                 label="View"
                 options={[
                   { id: 'type', label: 'By type' },
-                  ...(tree?.nodes ? [{ id: 'tree', label: 'Tree' }] : []),
+                  ...(tree ? [{ id: 'tree', label: 'Tree' }] : []),
                 ]}
-                value={view === 'tree' && tree?.nodes ? 'tree' : 'type'}
+                value={view === 'tree' && tree ? 'tree' : 'type'}
                 onChange={(id) => setView(id as 'type' | 'tree')}
               />
-              {view === 'tree' && tree?.nodes && (
+              {view === 'tree' && tree && (
                 <SegmentedControl
                   label="Group by"
                   options={[
@@ -371,13 +371,13 @@ export function ReadyToAdd({
           <Paragraph>Nothing is prepared yet.</Paragraph>
         ) : (
           <>
-            {(treeQuery.isError || tree?.nodes === null) && (
+            {treeQuery.isError && (
               <Small role="status">
                 The full list isn’t available, so only stock, Parts and locations show. Approval
                 waits until every change can be shown.
               </Small>
             )}
-            {tree?.nodes && !tree.complete && (
+            {tree && !tree.complete && (
               <Small role="status">
                 This preparation makes changes this page can’t show, so it can’t be approved here.
               </Small>

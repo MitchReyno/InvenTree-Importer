@@ -298,7 +298,7 @@ describe('state-rules', () => {
   })
 
   test('tags wait for their line’s link, and are written to the item the line made', () => {
-    const fifth = newRecordsPlan({ version: 5, makes: 'stock', stockTags: ['NOS'] })
+    const fifth = newRecordsPlan({ makes: 'stock', stockTags: ['NOS'] })
     const line = supportedState({
       operationKey: fifth.keys.newStock,
       kind: 'create_stock',

@@ -6,7 +6,7 @@ import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
 import { listIntent } from '#/review/read-journal.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fourthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { startedDispatch } from '#test/support/manual-dispatch.ts'
 import { selectPreparationReads, selectTakenRecords } from './lost-creates.repository.ts'
@@ -62,7 +62,7 @@ describe('lost-creates.repository', () => {
 
   describe('a run on the owned fake', () => {
     async function stockRun(t: TestContext) {
-      const f = await fourthEffectsFixture()
+      const f = await effectsFixture()
       testCleanup(t).after(() => f.dispose())
       const { runId, plan } = await f.reserve({ operations: [f.stock('a'), f.stock('b')] })
       return { f, runId, plan, own: f.capture.a.id, other: f.capture.b.id }

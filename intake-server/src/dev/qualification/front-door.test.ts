@@ -1,6 +1,6 @@
 import { assert, describe, expect, test } from 'vitest'
 import { inventreeSupported } from '@invimport/contracts'
-import { DESIGNATED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { behindStandIn, standIn } from './front-door.ts'
 
@@ -12,9 +12,7 @@ describe('front-door', () => {
     try {
       const at = `http://127.0.0.1:${server.port}`
       const { version, apiVersion } = await (await fetch(`${at}/api/`)).json()
-      assert.isFalse(
-        inventreeSupported(DESIGNATED_FIFTH_EFFECTS_CAPABILITY, { version, apiVersion }),
-      )
+      assert.isFalse(inventreeSupported(DESIGNATED_EFFECTS_CAPABILITY, { version, apiVersion }))
       assert.strictEqual((await fetch(`${at}/api/user/me/`)).status, 503)
       assert.deepEqual(server.writes, [])
       await fetch(`${at}/api/stock/`, { method: 'POST', body: '{}' })

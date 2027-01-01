@@ -4,7 +4,7 @@ import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts
 
 useSystemClock()
 
-describe('transport-fourth', () => {
+describe('transport-own-key', () => {
   const SOURCE = '00000000-0000-4000-8000-000000000021'
   const CONTRIBUTION = '00000000-0000-4000-8000-000000000022'
   const KEY = `bi1:${SOURCE}:${CONTRIBUTION}`
@@ -42,7 +42,7 @@ describe('transport-fourth', () => {
 
   test('the own-key scan posts only the run’s own bi1 key to /api/barcode/', async () => {
     const { calls, send } = recordingSend()
-    const transport = inventoryTransport(owned('owned-fake-effects/4'), send)
+    const transport = inventoryTransport(owned('owned-fake-effects/5'), send)
     await transport.scanOwnKey(binding, { barcode: KEY })
     assert.deepEqual(calls, [
       { method: 'POST', path: '/api/barcode/', body: JSON.stringify({ barcode: KEY }) },
@@ -51,7 +51,7 @@ describe('transport-fourth', () => {
 
   test('a barcode scan of a foreign value or with another field is refused before transport', async () => {
     const { calls, send } = recordingSend()
-    const transport = inventoryTransport(owned('owned-fake-effects/4'), send)
+    const transport = inventoryTransport(owned('owned-fake-effects/5'), send)
     for (const body of [
       { barcode: 'ABC-123' },
       { barcode: `bi1:${SOURCE}` },
@@ -91,7 +91,7 @@ describe('transport-fourth', () => {
 
   test('a link names the run’s key and the item as a number, and nothing else', async () => {
     const { calls, send } = recordingSend()
-    const transport = inventoryTransport(owned('owned-fake-effects/4'), send)
+    const transport = inventoryTransport(owned('owned-fake-effects/5'), send)
     await transport.sendStockLink(binding, KEY, '812')
     assert.deepEqual(calls, [
       {

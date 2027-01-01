@@ -25346,15 +25346,7 @@
           "capability": {
             "anyOf": [
               {
-                "const": "owned-fake-effects/4",
-                "type": "string"
-              },
-              {
                 "const": "owned-fake-effects/5",
-                "type": "string"
-              },
-              {
-                "const": "inventree-effects/1",
                 "type": "string"
               },
               {
@@ -26346,15 +26338,7 @@
           "capability": {
             "anyOf": [
               {
-                "const": "owned-fake-effects/4",
-                "type": "string"
-              },
-              {
                 "const": "owned-fake-effects/5",
-                "type": "string"
-              },
-              {
-                "const": "inventree-effects/1",
                 "type": "string"
               },
               {
@@ -27012,15 +26996,7 @@
               {
                 "anyOf": [
                   {
-                    "const": "owned-fake-effects/4",
-                    "type": "string"
-                  },
-                  {
                     "const": "owned-fake-effects/5",
-                    "type": "string"
-                  },
-                  {
-                    "const": "inventree-effects/1",
                     "type": "string"
                   },
                   {
@@ -27782,18 +27758,11 @@
             "type": "string"
           },
           "nodes": {
-            "anyOf": [
-              {
-                "maxItems": 2000,
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/PreparationNode"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "maxItems": 2000,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreparationNode"
+            }
           },
           "complete": {
             "type": "boolean"

@@ -25,8 +25,9 @@ import {
   SHEET,
   twoLotPlan,
 } from '#test/support/two-lot-plans.ts'
-import type { Planned, StepKind } from './same-change.ts'
+import { plannedWrite, type Planned, type StepKind } from './same-change.ts'
 import {
+  choseOnPart,
   everyLotOf,
   saidSince,
   sentFile,
@@ -118,7 +119,7 @@ function wanting(planned: Planned, kind: StepKind, given = choices(), successors
 
 const partSteps = everyPartStep()
 const newRecords: Planned = {
-  plan: newRecordsPlan({ version: 5, details: { notes: 'Reel' }, stockTags: ['reel'] }).plan,
+  plan: newRecordsPlan({ details: { notes: 'Reel' }, stockTags: ['reel'] }).plan,
   states: [],
   made: new Map(),
 }
@@ -310,6 +311,57 @@ describe('wanted-by.service', () => {
       }
     })
   }
+
+  test('a new Part’s step goes by what its lot chose there once it uses the made Part', () => {
+    const made = new Map([[NEW_PART, EXISTING_PART]])
+    const planned = { ...newRecords, made }
+    const { parameters, manufacturer, supplier } = planned.plan.parts[0]!.spec
+    const { template, value } = parameters[0]!
+    const pkOf = (of: object) => ('pk' in of ? String(of.pk) : '')
+    const company = (of: object) => ({ ...SUPPLIER, pk: pkOf(of) })
+    const lot = NEW_PART_LOT
+    const chosen = {
+      parameter: { values: new Map([[field(lot, pkOf(template)), value]]) },
+      manufacturer: {
+        companies: new Map([
+          chose(lot, 'manufacturer', {
+            company: company(manufacturer!.company),
+            number: manufacturer!.mpn,
+          }),
+        ]),
+      },
+      supplier: {
+        companies: new Map([
+          chose(lot, 'supplier', { company: company(supplier!.company), number: supplier!.sku }),
+        ]),
+      },
+    }
+    const none = { values: new Map(), companies: new Map() }
+    for (const kind of ['parameter', 'manufacturer', 'supplier'] as const) {
+      const write = plannedWrite(planned, { kind, operationKey: keyOf(planned, kind) })!
+      const cleared = {
+        values: new Map([[field(lot, pkOf(template)), null]]),
+        companies: new Map([chose(lot, 'manufacturer', null), chose(lot, 'supplier', null)]),
+      }
+      const read = (fields: Partial<Choices>, part: string | null = EXISTING_PART) => {
+        const given = choices({ ...none, ...fields, parts: new Map([[lot, part]]) })
+        return [wanting(planned, kind, given)!.length, choseOnPart(write, lot, given, made)]
+      }
+      assert.deepEqual(read(chosen[kind]), [1, true], kind)
+      // Having said nothing there, it still has the one the new Part was to get.
+      assert.deepEqual(read({}), [1, false], kind)
+      assert.deepEqual(read(cleared), [0, false], kind)
+      for (const part of [null, '999']) {
+        assert.deepEqual(read(cleared, part), [1, false], kind)
+      }
+    }
+    const create = plannedWrite(planned, {
+      kind: 'create_part',
+      operationKey: keyOf(planned, 'create_part'),
+    })!
+    const using = choices({ parts: new Map([[lot, EXISTING_PART]]) })
+    assert.isFalse(choseOnPart(create, lot, using, made))
+  })
 
   test('a file for an added manufacturer part is wanted only with that part', () => {
     const noFile = choices({ files: new Map([[PART_SUBJECT, null]]) })

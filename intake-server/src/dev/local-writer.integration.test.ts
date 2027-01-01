@@ -33,7 +33,6 @@ import { setupRefusal } from '#/dev/setup-refusal.ts'
 import type { LocalDevState, ReadOnlyDevState } from '#/dev/state.ts'
 import { applyTarget } from '#/operations/apply-target.service.ts'
 import { readRunnerConfig } from '#/review/runner/runner-config.ts'
-import { transaction } from '#/db/database.ts'
 import {
   IDENTITY_READER as READER,
   IDENTITY_REISSUED as ROTATED,
@@ -186,33 +185,6 @@ describe('local-writer', () => {
       // A read-only start leaves no writer token on disk.
       await removeLocalRunnerConfig(root)
       assert.strictEqual(await exists(configPath), false)
-    })
-  })
-
-  test('a namespace designated on the fourth effects version is refused, and left as it is', async () => {
-    await withLocalState(async ({ db, root, state, roles }) => {
-      const input = { ...INPUT, send: inventreeIdentity().send }
-      const writable = await ensureLocalWriter(db.pool, root, state, input)
-      roles.push(...writerRoles(writable))
-      await removeLocalRunnerConfig(root)
-      // As a build before the fifth version recorded it; the row is otherwise immutable.
-      await transaction(db.pool, async (client) => {
-        await client.query('SET LOCAL session_replication_role = replica')
-        await client.query(
-          "UPDATE executor_deployment SET build = 'bench-effects/4', capability = 'inventree-effects/1'",
-        )
-      })
-      for (const activated of [true, false]) {
-        if (!activated) {
-          await rm(join(root, 'retained/gate/activation.json'))
-        }
-        const again = inventreeIdentity()
-        await expect(
-          ensureLocalWriter(db.pool, root, writable, { ...INPUT, send: again.send }),
-        ).rejects.toThrow(/^designation_exists$/)
-        assert.deepEqual(again.calls, [])
-        assert.strictEqual(await exists(writable.writer!.runnerConfigPath), false)
-      }
     })
   })
 

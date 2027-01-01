@@ -69,18 +69,18 @@ export interface SupportedState {
   conflict: SupportedConflictReason | null
   /** When that conflict was recorded. */
   conflictAt: Date | null
-  /** The item a `/4` conflict names, read from the conflict's own retained reply. */
+  /** The item a conflict names, read from the conflict's own retained reply. */
   keyOwner: string | null
   /**
    * What a refused change to an existing Part found there, or the item that may be an earlier run's,
    * read from the conflict's own reply.
    */
   existingRecord: ExistingRecord | null
-  /** A `/4` stock line with no create whose latest key scan answered nothing provable. */
+  /** A stock line with no create whose latest key scan answered nothing provable. */
   attributionUnreadable: boolean
-  /** A `/4` link's recovery facts; null for every other kind. */
+  /** A link's recovery facts; null for every other kind. */
   linkFacts: LinkFacts | null
-  /** A `/5` tags step's recovery facts; null for every other kind. */
+  /** A tags step's recovery facts; null for every other kind. */
   tagsFacts: TagsFacts | null
   /** The recovery facts of an order's line, issue, completion or receive; null for every other step. */
   orderFacts: OrderFacts | null
@@ -392,7 +392,7 @@ function verifyReplies(replies: readonly JournalledReply[]) {
   }
 }
 
-/** Each `/4` stock line's latest pre-create key scan reply, or null when none was received. */
+/** Each stock line's latest pre-create key scan reply, or null when none was received. */
 async function latestScans(client: Pool | PoolClient, runId: string) {
   const rows = await selectScanReplies(client, runId)
   const scans = new Map<string, ScanOutcome>()

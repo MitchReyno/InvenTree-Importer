@@ -13,6 +13,7 @@ import {
   sameRecord,
   type MadeDrafts,
   type Planned,
+  type PlannedWrite,
   type RecordRef,
   type OneWant,
   type Want,
@@ -144,7 +145,32 @@ function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDr
 
       return chosenStanding(answers.length ? answers.some(sends) : undefined)
     }
+    case 'field': {
+      const isOnPart = want.part !== null && choices.parts.get(lotId) === want.part
+      const said = isOnPart ? standingOf(want.there, lotId, choices, made) : 'unsaid'
+      return said === 'declines' ? said : 'wants'
+    }
   }
+}
+
+/**
+ * Whether a lot uses the Part a step was for, once InvenTree has it, and chose there all the step
+ * would write. Only such a lot can send a new Part's step after the Part is made.
+ */
+export function choseOnPart(
+  { on: [part], want }: PlannedWrite,
+  lotId: string,
+  choices: Choices,
+  made: MadeDrafts,
+) {
+  return (
+    Boolean(part?.pk) &&
+    choices.parts.get(lotId) === part!.pk &&
+    eachOf(want).every((one) => {
+      const there = one.by === 'field' ? one.there : one
+      return standingOf(there, lotId, choices, made) === 'wants'
+    })
+  )
 }
 
 // TODO(#1842): a file chosen once its lot is added is never sent, and nothing asks for it.
@@ -338,6 +364,9 @@ export function saidSince(
 ): boolean {
   if ('wants' in want) {
     return want.wants.some((one) => saidSince({ lotId, want: one }, choices, approvedAt))
+  }
+  if (want.by === 'field') {
+    return saidSince({ lotId, want: want.there }, choices, approvedAt)
   }
   if (want.by !== 'value' && want.by !== 'company') {
     return false

@@ -6,7 +6,7 @@ import {
   encodeEvidenceArchive,
   evidenceArchive,
 } from '#/execution/record-files/evidence-archive.ts'
-import type { FourthEffects } from './fourth-effects.ts'
+import type { Effects } from './effects-fixture.ts'
 
 type Evidence = MediaSnapshotDto['evidence'][number]
 type MediaType = Evidence['versions'][number]['media_type']
@@ -43,7 +43,7 @@ export function evidenceFile(
 }
 
 /** Stores these files, by name, as a batch's evidence is stored, and lists them for its archive. */
-export async function storedArchive({ fixture }: FourthEffects, files: Record<string, Buffer>) {
+export async function storedArchive({ fixture }: Effects, files: Record<string, Buffer>) {
   const evidence = Object.entries(files).map(([label, bytes], index) =>
     evidenceFile(index + 1, label, bytes),
   )

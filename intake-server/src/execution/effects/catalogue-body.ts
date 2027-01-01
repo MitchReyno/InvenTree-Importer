@@ -55,7 +55,7 @@ export function plannedCategoryPk(
 }
 
 export function catalogueBinding(plan: EffectsPlan, draftId: string): CatalogueBinding {
-  const binding = plan.catalogue?.find((item) => item.draftId === draftId)
+  const binding = plan.catalogue.find((item) => item.draftId === draftId)
   if (!binding) {
     throw new Error('catalogue_draft_missing')
   }

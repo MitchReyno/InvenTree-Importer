@@ -3,14 +3,15 @@ import { randomUUID } from 'node:crypto'
 import { assert, expect, test, describe } from 'vitest'
 import { partTransferKey, type PartTransfer } from '#/execution/attachments/part-attachment-plan.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
-import { fourthEffectsFixture, type FourthEffects } from '#test/support/fourth-effects.ts'
-import { image, stateOf, offer } from '#test/support/fourth-effects-runs.ts'
+import { effectsFixture, type Effects } from '#test/support/effects-fixture.ts'
+import { image, stateOf, offer } from '#test/support/effects-runs.ts'
+import { partEffectsFixture, pngOf } from '#test/support/part-effects.ts'
 
 useSystemClock()
 
-describe('applying /4 fills, images and attachments', () => {
+describe('applying fills, images and attachments', () => {
   test('a stock photo is uploaded to /api/attachment/ and confirmed by its downloaded bytes', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const version = await f.seedVersion('image/png', image('attached'))
       const attachment = f.attachment('a', version)
@@ -31,7 +32,7 @@ describe('applying /4 fills, images and attachments', () => {
   })
 
   test('a lost stock attachment upload stays unknown for inspection and is never uploaded again', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const version = await f.seedVersion('image/png', image('lost'))
       const attachment = f.attachment('a', version)
@@ -59,7 +60,7 @@ describe('applying /4 fills, images and attachments', () => {
 
   for (const fault of ['attachment_wrong_bytes', 'attachment_redirect'] as const) {
     test(`a stock attachment download under ${fault} is never confirmed until verified`, async () => {
-      const f = await fourthEffectsFixture()
+      const f = await effectsFixture()
       try {
         const version = await f.seedVersion('image/png', image(fault))
         const attachment = f.attachment('a', version)
@@ -86,12 +87,9 @@ describe('applying /4 fills, images and attachments', () => {
     })
   }
 
-  test('/4 parameter fills send model_type "part" and confirm against the dotted reply', async () => {
-    const f = await fourthEffectsFixture()
+  test('parameter fills send model_type "part" and confirm against the dotted reply', async () => {
+    const f = await partEffectsFixture()
     try {
-      await f.fixture.fake.seedMatch({
-        parameters: [{ pk: 5501, model_type: 'part', model_id: 144, template: 202, data: '' }],
-      })
       const fill = (template: string, value: string, expected: { row: string | null }) => ({
         kind: 'parameter' as const,
         partSubjectId: f.capture.partId,
@@ -117,10 +115,10 @@ describe('applying /4 fills, images and attachments', () => {
     }
   })
 
-  test('/4 sets an existing Part image and adds its datasheet against the 1.5.0 fake', async () => {
-    const f = await fourthEffectsFixture()
+  test('sets an existing Part image and adds its datasheet', async () => {
+    const f = await partEffectsFixture()
     try {
-      const picture = await f.seedVersion('image/png', image('part'))
+      const picture = await f.seedVersion('image/png', pngOf('part'))
       const datasheet = await f.seedVersion(
         'application/pdf',
         Buffer.from('%PDF-1.7\n% RES-0144\n%%EOF\n'),
@@ -166,9 +164,8 @@ describe('applying /4 fills, images and attachments', () => {
     }
   })
 
-  /** A stock attachment left unknown with its PK: the upload's download served other bytes. */
   /** A stock photo uploaded and left unknown; with `another`, a second one waiting behind it. */
-  async function unknownStockAttachment(f: FourthEffects, another = false) {
+  async function unknownStockAttachment(f: Effects, another = false) {
     const names = another ? ['parent', 'sibling'] : ['parent']
     const versions = await Promise.all(names.map((name) => f.seedVersion('image/png', image(name))))
     const attachments = versions.map((version) => f.attachment('a', version))
@@ -186,7 +183,7 @@ describe('applying /4 fills, images and attachments', () => {
   }
 
   test('an unknown stock attachment whose item was deleted settles as never attached', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await unknownStockAttachment(f)
       const [item] = await f.fixture.fake.items()
@@ -211,7 +208,7 @@ describe('applying /4 fills, images and attachments', () => {
   })
 
   test('a second photo of a stock item proven deleted is never sent or offered', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key, second } = await unknownStockAttachment(f, true)
       const [item] = await f.fixture.fake.items()
@@ -236,7 +233,7 @@ describe('applying /4 fills, images and attachments', () => {
   })
 
   test('an unknown stock attachment whose item can’t be read stays unknown and verifiable', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await unknownStockAttachment(f)
       const [item] = await f.fixture.fake.items()
@@ -262,7 +259,7 @@ describe('applying /4 fills, images and attachments', () => {
   })
 
   test('a stock photo left by its deleted item confirms when it reads back as sent', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await unknownStockAttachment(f)
       // Deleting the Part takes its stock item, but not that item's attachments.
@@ -279,7 +276,7 @@ describe('applying /4 fills, images and attachments', () => {
   })
 
   test('a stock photo left by its deleted item stays unknown until it is deleted too', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await unknownStockAttachment(f)
       const [pk] = (await stateOf(f, runId, key)).remotePks
@@ -305,8 +302,8 @@ describe('applying /4 fills, images and attachments', () => {
     }
   })
 
-  test('an unknown /4 Part attachment whose Part was deleted settles as never attached', async () => {
-    const f = await fourthEffectsFixture()
+  test('an unknown Part attachment whose Part was deleted settles as never attached', async () => {
+    const f = await effectsFixture()
     try {
       const version = await f.seedVersion(
         'application/pdf',
@@ -319,6 +316,7 @@ describe('applying /4 fills, images and attachments', () => {
         part: '144',
         partOperationKey: null,
         version,
+        comment: null,
         prior: null,
       }
       const { runId } = await f.reserve({ evidence: [version], partAttachments: [transfer] })
@@ -341,7 +339,7 @@ describe('applying /4 fills, images and attachments', () => {
   })
 
   test('a 404 for a route InvenTree doesn’t know proves neither the attachment nor its item gone', async () => {
-    const f = await fourthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { runId, key } = await unknownStockAttachment(f)
       const [item] = await f.fixture.fake.items()

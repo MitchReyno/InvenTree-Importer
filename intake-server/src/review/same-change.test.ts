@@ -49,6 +49,9 @@ function write(planned: Planned, kind: StepKind) {
   return written!
 }
 
+/** The number of a record a plan's new Part names, which these plans all have. */
+const pkOf = (reference: object) => ('pk' in reference ? String(reference.pk) : '')
+
 const held = { ...ON.held, document: 'datasheet' as const }
 
 /** A step, then others of the same Part that write something else or somewhere else. */
@@ -100,7 +103,7 @@ describe('same-change', () => {
     supportedState({ operationKey, certainty: 'confirmed', remotePks: [pk] })
 
   test('a record made in a round between is the same one before and after it', () => {
-    const { plan } = newRecordsPlan({ version: 5 })
+    const { plan } = newRecordsPlan()
     const { subjectId } = plan.parts[0]!
     const create = plan.effects.find(({ kind }) => kind === 'create_part')!
     const between = { plan, states: [confirmed(create, '900')] }
@@ -167,7 +170,7 @@ describe('same-change', () => {
     const between = { plan, states: [confirmed(create, EXISTING_PART)] }
     const adding = later.plan.effects.find(({ kind }) => kind === 'add_manufacturer_part')!
 
-    const isSame = (rounds: Parameters<typeof madeBy>[0]) => {
+    const isSame = (rounds: Pick<Planned, 'plan' | 'states'>[]) => {
       const made = madeBy(rounds, new Map())
       const [first, last] = [plan, later.plan].map((from) =>
         write({ plan: from, states: [], made }, 'manufacturer_datasheet'),
@@ -203,6 +206,61 @@ describe('same-change', () => {
     assert.isFalse(sameChange(value(plan, draftId, made), other))
   })
 
+  test('a new Part’s step is the one a later round has for that Part once it is made', () => {
+    const { plan } = newRecordsPlan()
+    const made = new Map([[plan.parts[0]!.subjectId, EXISTING_PART]])
+    const { template, value } = plan.parts[0]!.spec.parameters[0]!
+    const first = (kind: StepKind) => write({ plan, states: [], made }, kind)
+    const change = (text: string) =>
+      write(
+        twoLotPlan([parameterChange({ template: pkOf(template), value: text })]),
+        'parameter_change',
+      )
+    assert.isTrue(sameChange(first('parameter'), change(value)))
+    assert.isFalse(sameChange(first('parameter'), change('10 k')))
+    const unmade = write({ plan, states: [], made: new Map() }, 'parameter')
+    assert.isFalse(sameChange(unmade, change(value)))
+
+    const { manufacturer, supplier } = plan.parts[0]!.spec
+    const makerPk = pkOf(manufacturer!.company)
+    const add = (mpn: string) => manufacturerPartAddition({ company: { pk: makerPk }, mpn })
+    const maker = (mpn: string) => write(twoLotPlan([add(mpn)]), 'add_manufacturer_part')
+    assert.isTrue(sameChange(first('manufacturer'), maker(manufacturer!.mpn)))
+    assert.isFalse(sameChange(first('manufacturer'), maker('MPN-X')))
+
+    // With no manufacturer part named, with the one the Part was to have, and with another.
+    const supplierPk = pkOf(supplier!.company)
+    const supplied = (fields: object, before: ReturnType<typeof add>[] = []) =>
+      write(
+        twoLotPlan([
+          ...before,
+          supplierPartAddition({ supplier: supplierPk, sku: supplier!.sku, ...fields }),
+        ]),
+        'add_supplier_part',
+      )
+    const own = add(manufacturer!.mpn)
+    const toOwn = { manufacturerPart: { operationKey: existingPartChangeKey(own) } }
+    assert.isTrue(sameChange(first('supplier'), supplied({ manufacturerPart: null })))
+    assert.isTrue(sameChange(first('supplier'), supplied(toOwn, [own])))
+    assert.isFalse(sameChange(first('supplier'), supplied({ manufacturerPart: { pk: '999' } })))
+    assert.isFalse(
+      sameChange(first('supplier'), supplied({ manufacturerPart: null, sku: 'SKU-X' })),
+    )
+
+    // The same file fills the datasheet.
+    const sent = newRecordsPlan().plan
+    sent.partAttachments[0]!.version = SHEET
+    const file = plannedWrite(
+      { plan: sent, states: [], made },
+      { kind: 'part_attachment', operationKey: partTransferKey(sent.partAttachments[0]!) },
+    )!
+    const filled = (version = SHEET) =>
+      write(twoLotPlan([], { gapsFills: [sheetFill(version)] }), 'datasheet_fill')
+    assert.isTrue(sameChange(file, filled()))
+    assert.isTrue(sameChange(filled(), file))
+    assert.isFalse(sameChange(file, filled(OTHER_SHEET)))
+  })
+
   for (const [kind, [step, ...others]] of Object.entries(PLANS)) {
     test(`a ${kind} is the same change only when it writes the same thing to the same place`, () => {
       const one = write(step, kind as StepKind)
@@ -228,7 +286,7 @@ describe('same-change', () => {
     assert.isFalse(same('part_image', images))
 
     // A new Part's attachment, and a lot's, in a plan that has both.
-    const { plan } = newRecordsPlan({ version: 5 })
+    const { plan } = newRecordsPlan()
     const again = structuredClone(plan)
     again.partAttachments[0]!.version.versionId = testId('f', 8)
     again.attachments[0]!.versionId = testId('f', 8)
@@ -278,7 +336,7 @@ describe('same-change', () => {
   })
 
   test('a lot’s own steps and a draft’s record are the same by their key alone', () => {
-    const { plan, keys } = newRecordsPlan({ version: 5 })
+    const { plan, keys } = newRecordsPlan()
     const planned = { plan, states: [], made: new Map() }
     const byKey = (kind: StepKind, operationKey: string) =>
       plannedWrite(planned, { kind, operationKey })!

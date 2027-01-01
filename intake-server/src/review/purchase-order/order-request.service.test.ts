@@ -133,7 +133,7 @@ describe('order-request.service', () => {
   test('a deployment that can’t make one, or a batch with no supplier, says so', async () => {
     const codes = async ({ found }: ReturnType<typeof round>) =>
       (await found)!.issues.map(({ code }) => code)
-    const older = round(undefined, {}, { capability: 'owned-fake-effects/4' })
+    const older = round(undefined, {}, { deployed: false })
     assert.deepEqual(await codes(older), ['order_unavailable'])
     const supplier = { absent: true, selection: { mode: 'unset' } } as const
     assert.deepEqual(await codes(round(orderBatch({ supplier }, { lots: ORDERED_LOTS }))), [

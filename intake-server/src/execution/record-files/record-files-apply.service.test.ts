@@ -217,7 +217,7 @@ describe('record-files-apply.service', () => {
 
   test('a profile whose capability isn’t the plan’s sends nothing', async () => {
     const run = await appliedFilesRun()
-    const profile = { ...run.deps.profile, effectsCapability: 'owned-fake-effects/4' as const }
+    const profile = { ...run.deps.profile, effectsCapability: 'inventree-effects/2' as const }
 
     assert.deepEqual(await run.send({ profile }), { ended: 'unavailable' })
     assert.deepEqual(await run.files(), [])

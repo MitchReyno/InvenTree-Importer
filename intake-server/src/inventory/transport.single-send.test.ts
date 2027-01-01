@@ -33,7 +33,7 @@ describe('transport.single-send', () => {
         origin: `http://127.0.0.1:${address.port}`,
         protectedOrigins: ['https://protected.invalid'],
         credential: 'fake-only',
-        effectsCapability: 'owned-fake-effects/4',
+        effectsCapability: 'owned-fake-effects/5',
       })
       const response = await transport.sendSupported(
         binding,

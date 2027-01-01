@@ -84,7 +84,7 @@ export function plannedKeys(plan: EffectsPlan): { key: PlannedKey; operationKey:
             value: fill.value,
           } as const),
   }))
-  const changes = (plan.existingPartChanges ?? []).map((change) => {
+  const changes = plan.existingPartChanges.map((change) => {
     const operationKey = existingPartChangeKey(change)
     const { part } = change
     switch (change.kind) {
@@ -118,7 +118,7 @@ export function plannedKeys(plan: EffectsPlan): { key: PlannedKey; operationKey:
 }
 
 function makerDatasheets(plan: EffectsPlan, states: readonly SupportedState[]) {
-  return (plan.manufacturerDatasheets ?? []).flatMap((item) => {
+  return plan.manufacturerDatasheets.flatMap((item) => {
     const { manufacturerPart: target, document, version } = item
     const manufacturerPart =
       'pk' in target

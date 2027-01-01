@@ -105,6 +105,15 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Changed words:** Added says "The only lot that could still send it is excluded" where it said "Its lot is excluded". The old words were false when another lot had been added or only inherits the want.
   - **Pass over the fixes:** searched `git grep -nE "catalogueRef\(|plannedMakers\(|makerName\(|lotsToSend\(|lot_included"`, and read each record a case of `plannedWrite` names. **Tried:** a manufacturer part added in a later round than its Part, rounds read in either order, a template unmade and made, and two lots that chose one change of which a round has one. Putting back three of the defects failed its test. A fourth try, naming manufacturer parts before every round's Parts were known, failed nothing and can't matter, so that pass was removed.
 
+- **2027-01-02T05:19+11:00, round 12 (`e3d6f648e`, same reviewer), two blocking and one not, all fixed:**
+  - Pre-existing: Added said a new Part's datasheet would never be sent, although a round could send it once the lot used the made Part as an existing one.
+  - Pre-existing: a new Part's PDF and the datasheet fill that later sent the same bytes weren't the same change.
+  - Introduced, not blocking: a test took a type from another function's parameters.
+  - **Shared rule, the cause of rounds 9 to 12:** once a new Part is made, its steps are also those of a Part InvenTree has. Each new Part's kind was listed against the kind preparation uses then, and now matches it. So a new Part's parameter, manufacturer part and supplier part match as well, and what the lot chose on the made Part decides whether it still wants them.
+  - **Departure:** the agreed table said a new Part's fields go again only with the Part. That still holds while the lot has the new Part.
+  - **Pass over the fixes:** searched `git grep -nE "onceMade|fileOn\(|choseOnPart|ofNewMaker|OF_NEW_PART"` and read each kind in `OF_NEW_PART`. **Found and fixed:** with the first fix alone, a lot's image was said to go again although the other lot's round had given the Part one. **Tried:** a value with another spelling, another supplier number or manufacturer part, a lot that chose nothing, cleared it, or has another or a new Part, and the Part's own step. Putting back each of five defects failed its test.
+  - **Merge of main:** #1854 left one plan version. Its key matching in `round-outcomes.service.ts` was dropped again, since `sameChange` replaces it.
+
 ## Remaining limits
 
 - Introduced in part: #1842, a file chosen after its lot was added.

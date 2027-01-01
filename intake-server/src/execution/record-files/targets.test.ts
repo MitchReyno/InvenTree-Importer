@@ -57,7 +57,6 @@ describe('targets', () => {
 
   test('a line’s tags and notes are told with its stock item', () => {
     const { plan } = newRecordsPlan({
-      version: 5,
       makes: 'stock',
       stockTags: ['NOS'],
       details: { notes: 'Bent' },

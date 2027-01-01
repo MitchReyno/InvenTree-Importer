@@ -98,20 +98,20 @@ export const SupportedEffectKind = Type.Union(
   ).map((value) => Type.Literal(value)),
 )
 /**
- * A `/5` plan's catalogue effects (300), plus the create, link, tags, note and up to eight stock
+ * A plan's catalogue effects (300), plus the create, link, tags, note and up to eight stock
  * attachments of each of its ten stock lines, and its purchase order's four steps and ten lines.
  */
 export const MAX_SUPPORTED_EFFECTS = 434
-/** Files a `/5` plan puts on one Part: cut pages, and the document they were cut from. */
+/** Files a plan puts on one Part: cut pages, and the document they were cut from. */
 export const MAX_PART_FILES = 2
 /**
  * Why an effect was refused or stopped: a Part image or gaps fill whose re-read found the field
- * no longer empty, a `/4` stock line whose key or item another barcode already holds, a `/4`
- * link the operator settled without the intake barcode, a `/4` link never sent whose item was
- * deleted, a `/5` stock item that held other tags than the ones planned, an attachment left unknown
+ * no longer empty, a stock line whose key or item another barcode already holds, a
+ * link the operator settled without the intake barcode, a link never sent whose item was
+ * deleted, a stock item that held other tags than the ones planned, an attachment left unknown
  * that InvenTree has since deleted with its stock item or Part, a Part image or parameter fill left
  * unknown that it has since deleted with its Part, or a create, upload or tags update left unknown
- * whose own record it has since deleted. A `/5` change to an existing Part stops when the parameter
+ * whose own record it has since deleted. A change to an existing Part stops when the parameter
  * no longer holds the reviewed value, the Part is locked, its template no longer takes the approved
  * value, the Part already has a manufacturer or supplier part of that company, the company is no
  * longer a manufacturer or supplier, or the Part is no longer purchaseable. Or the operator's
@@ -162,7 +162,7 @@ export const SupportedEffectConflict = Type.Union(
 )
 /** InvenTree's limit for a parameter's value, which a change's preview and conflict both show. */
 export const PARAMETER_VALUE_MAX_CHARACTERS = 500
-/** A `/5` Part waits for its new category and manufacturer, and 32 new templates and their links. */
+/** A Part waits for its new category and manufacturer, and 32 new templates and their links. */
 const MAX_EFFECT_DEPENDENCIES = 66
 export const SupportedEffectPreview = object({
   operation_key: Id,
@@ -176,7 +176,7 @@ export const SupportedEffectPreview = object({
     Type.String({ maxLength: PARAMETER_VALUE_MAX_CHARACTERS }),
     { maxProperties: 16 },
   ),
-  /** The choices a `/5` template is created with, whose `inputs` hold only their count and digest. */
+  /** The choices a template is created with, whose `inputs` hold only their count and digest. */
   choices: Type.Optional(
     Type.Array(Type.String({ minLength: 1, maxLength: 100 }), { minItems: 1, maxItems: 48 }),
   ),
@@ -293,7 +293,7 @@ export const SupportedEffectResult = object({
   effect_answered_at: Type.Optional(IsoTime),
   /** What the operator can answer for an unknown effect nothing else can settle. */
   effect_answers: Type.Optional(EffectAnswers),
-  /** The item a `/4` conflict names: the key's owner, or the created item another barcode keys. */
+  /** The item a conflict names: the key's owner, or the created item another barcode keys. */
   key_owner: Type.Optional(PositivePk),
   /**
    * What a refused change to an existing Part found there: the parameter's value now, or the MPN or
@@ -305,7 +305,7 @@ export const SupportedEffectResult = object({
       value: Type.Union([Type.String({ maxLength: PARAMETER_VALUE_MAX_CHARACTERS }), Type.Null()]),
     }),
   ),
-  /** The `/4` stock line's latest key scan answered nothing provable; it may be resumed. */
+  /** The stock line's latest key scan answered nothing provable; it may be resumed. */
   attribution_unreadable: Type.Optional(Type.Literal(true)),
   /** Never sent, and a record it was for or names is deleted, so it never will be. */
   target_deleted: Type.Optional(Type.Literal(true)),
