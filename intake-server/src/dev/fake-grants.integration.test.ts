@@ -1,22 +1,17 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, test } from 'vitest'
 import { database } from '#/db/database.ts'
-import { grantFake } from '#/dev/fake-grants.ts'
-import { isolatedDatabase, logTestRole } from '#test/support/database.ts'
+import { grantFake } from './fake-grants.ts'
+import { createLogin } from './logins.ts'
+import { isolatedDatabase } from '#test/support/database.ts'
 
 useSystemClock()
 
 describe('fake-grants', () => {
   test('the mock’s role uses the fake’s tables, views and sequences, and no other table', async () => {
     const db = await isolatedDatabase()
-    const name = `intake_${randomUUID().replaceAll('-', '')}`
-    const url = new URL(db.url)
-    url.username = name
-    url.password = randomUUID()
-    logTestRole(name)
-    await db.pool.query(`CREATE ROLE ${name} LOGIN PASSWORD '${url.password}'`)
-    const own = database(url.toString())
+    const { name, url } = await createLogin(db.pool, db.url, 4)
+    const own = database(url)
     try {
       await db.pool.query(
         `CREATE TABLE fake_grant_probe(id serial PRIMARY KEY, name text);

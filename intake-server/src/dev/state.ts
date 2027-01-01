@@ -4,10 +4,7 @@ import { canonical } from '@invimport/contracts/json'
 import { Id } from '@invimport/contracts'
 import { OWNED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
-import {
-  FAKE_READER_TOKEN,
-  FAKE_WRITER_TOKEN,
-} from '../../tests/fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './fake-tokens.ts'
 import { developmentRuntimeUrl } from './postgres-url.ts'
 import { registerConfigSecrets } from '#/redaction/secrets.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'

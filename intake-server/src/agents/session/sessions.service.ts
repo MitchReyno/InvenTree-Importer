@@ -16,7 +16,7 @@ import { transaction } from '#/db/database.ts'
 import { readTransaction } from '#/db/read-transaction.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -506,13 +506,13 @@ export async function recordSessionProgress(
       binding.targetContextId,
     )
     const attempt = attempts[0] ?? fail('attempt_not_found', 404)
-    const capture = await captureInTransaction(client, binding, attempt.batchId)
+    const batch = await scopedBatchInTransaction(client, binding, attempt.batchId)
     const changes = {
       ...progress,
       ...(progress.progress === 'starting' ? { startedAt: clock.wallNow() } : {}),
       ...(progress.progress === 'settled' ? { finishedAt: clock.wallNow() } : {}),
     }
     await updateSessionProgress(client, changes, attemptId)
-    await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: attempt.batchId })
+    await appendEvent(client, batch.streamId, 'processing_changed', { batch_id: attempt.batchId })
   })
 }

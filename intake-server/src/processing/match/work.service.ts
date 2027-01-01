@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import { answerRefusal } from './answers.service.ts'
 import type { MatchLotDto, MatchQuestionDto, MatchWorkDto } from '@invimport/contracts'
+import type { ContributionScope } from './local-reads.service.ts'
 import { selectBatchQuestion } from './questions.repository.ts'
 import { selectMatch, selectWaitingBatches } from './match.repository.ts'
 import { selectResearchOwnedLots } from './stage-work.repository.ts'
@@ -195,6 +196,7 @@ export function matchWork(sources: {
  */
 export async function readMatchWork(
   client: PoolClient,
+  scope: ContributionScope,
   batchId: string,
   sources: Omit<Parameters<typeof matchWork>[0], 'researchOwned' | 'answerable'>,
   /** Whether the batch is archived, from the caller's snapshot: the answer command refuses then. */
@@ -203,7 +205,7 @@ export async function readMatchWork(
   const work = matchWork({
     ...sources,
     researchOwned: await researchOwnedLots(client, batchId),
-    answerable: await answerableLots(client, batchId, sources.lots),
+    answerable: await answerableLots(client, scope, batchId, sources.lots),
   })
   return archived ? { ...work, archived_batch: true as const } : work
 }
@@ -211,6 +213,7 @@ export async function readMatchWork(
 /** The asking lots whose open question the answer command would take an answer for now. */
 async function answerableLots(
   client: PoolClient,
+  scope: ContributionScope,
   batchId: string,
   lots: readonly Pick<MatchLotDto, 'lot_id' | 'state' | 'question_id'>[],
 ) {
@@ -223,7 +226,7 @@ async function answerableLots(
     const [row] = await selectMatch(client, lot.lot_id)
     if (
       question &&
-      !(await answerRefusal(client, row, question, question.generation.toString(), false))
+      !(await answerRefusal(client, scope, row, question, question.generation.toString(), false))
     ) {
       answerable.add(lot.lot_id)
     }

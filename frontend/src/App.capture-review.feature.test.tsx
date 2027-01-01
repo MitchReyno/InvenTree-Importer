@@ -1,5 +1,4 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
-import { useState } from 'react'
 import { captureClient, manualClient } from '@invimport/contracts/client'
 import { Batch } from './components/batches/Batch'
 import { render } from './test/render'
@@ -98,15 +97,13 @@ test('no-photo capture shows human provenance; the Review subject editor emits e
   expect(screen.queryByRole('button', { name: 'Edit lot Packet A' })).not.toBeInTheDocument()
 
   function Editor() {
-    const [dirty, setDirty] = useState(false)
     return (
       <BatchCommandsProvider value={batchCommands({ observe: vi.fn(async () => null) })}>
         <CaptureEditor
           batch={fixture}
           selected={lotId}
           frozen={false}
-          dirty={dirty}
-          onDirty={setDirty}
+          onDirty={vi.fn()}
           edit={edit}
         />
       </BatchCommandsProvider>
@@ -119,14 +116,12 @@ test('no-photo capture shows human provenance; the Review subject editor emits e
   await user.clear(quantity)
   await user.type(quantity, '9999999999999.999999')
   await user.click(screen.getByRole('button', { name: 'Save human changes' }))
-  expect(edit).toHaveBeenCalledWith({
-    kind: 'lot',
-    id: lotId,
-    label: 'Packet A',
-    part_subject_id: partId,
-    quantity: { mode: 'set', value: '9999999999999.999999' },
-    location: { mode: 'inherit' },
-  })
+  expect(edit).toHaveBeenCalledWith(
+    { kind: 'lot', id: lotId, quantity: { mode: 'set', value: '9999999999999.999999' } },
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
 })
 
 test('refresh URL resumes server batch and a 412 preserves local inputs while showing current saved values', async () => {

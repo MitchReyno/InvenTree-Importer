@@ -7,7 +7,7 @@ import {
   OWNED_FIFTH_EFFECTS_CAPABILITY,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
-import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './fake-tokens.ts'
 import { loggedErrorLine } from '#test/support/logs.ts'
 import { parseDevState } from './state.ts'
 

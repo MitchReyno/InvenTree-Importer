@@ -1,11 +1,14 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { appendFileSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseError, escapeIdentifier, escapeLiteral, Pool, type PoolClient } from 'pg'
 import { database, transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
+import { logDatabase } from '#/dev/allocation-log.ts'
 import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'
+
+export { seedAuthority } from '#/dev/seed-authority.ts'
 
 export const TEMPLATE_PREFIX = 'intake_template_'
 /** Held to build, repair or drop a template, so those steps never interleave across processes. */
@@ -361,8 +364,6 @@ async function regenerateMediaStoreIdentity(url: URL) {
   }
 }
 
-type Provisioning = 'empty' | 'migrated' | 'cloned'
-
 function formedTemplateName(name: string) {
   if (!FORMED_TEMPLATE_NAME.test(name)) {
     throw new Error('invalid_formed_template_name')
@@ -595,54 +596,20 @@ export async function dropAbandonedFormedTemplates(pid: number, keep: ReadonlySe
   }
 }
 
-function provisioningFor(options: { migrate?: boolean; retainedDev?: true }): Provisioning {
-  if (options.migrate === false) {
-    return 'empty'
-  }
-  // Retained dev databases outlive the run, so they keep a full migration history of their own.
-  if (options.retainedDev) {
-    return 'migrated'
-  }
-  return 'cloned'
-}
-
-/** Test-only: names each database a run creates, so a teardown test can check it is gone. */
-function logDatabase(name: string) {
-  const log = process.env.INTAKE_TEST_DATABASE_LOG
-  if (log) {
-    appendFileSync(log, `${name}\n`)
-  }
-}
-
-/** Test-only: names a role before it is created, so a killed fixture can still drop it. */
-export function logTestRole(name: string) {
-  const log = process.env.INTAKE_TEST_DATABASE_LOG
-  if (log) {
-    appendFileSync(log, `role ${name}\n`)
-  }
-}
-
 /**
  * Clones migrated databases from one template per migrations digest instead of replaying every
  * migration per database. Historical-upgrade fixtures pass `migrate: false` for an empty database.
  */
-export async function isolatedDatabase(
-  options: { migrate?: boolean; restore?: true; retainedDev?: true } = {},
-) {
+export async function isolatedDatabase(options: { migrate?: boolean; restore?: true } = {}) {
   const parsed = testAdminUrl()
-  let prefix = 'intake_test'
-  if (options.restore) {
-    prefix = 'intake_restore'
-  } else if (options.retainedDev) {
-    prefix = 'intake_dev'
-  }
+  const prefix = options.restore ? 'intake_restore' : 'intake_test'
   const name = `${prefix}_${randomUUID().replaceAll('-', '')}`
-  const provisioning = provisioningFor(options)
+  const cloned = options.migrate !== false
 
   const admin = adminPool(parsed)
   logDatabase(name)
   try {
-    if (provisioning === 'cloned') {
+    if (cloned) {
       await cloneMigratedTemplate(admin, parsed, name)
     } else {
       await admin.query(`CREATE DATABASE ${name}`)
@@ -688,50 +655,13 @@ export async function isolatedDatabase(
   }
 
   try {
-    if (provisioning === 'migrated') {
-      await migrate(db.pool)
-    } else if (provisioning === 'cloned') {
+    if (cloned) {
       await regenerateMediaStoreIdentity(url)
     }
   } catch (error) {
     await rethrowAfter(error, dispose)
   }
   return { ...db, url: url.toString(), name, dispose, retainAsTemplate }
-}
-
-export async function seedAuthority(
-  pool: Pool,
-  options: {
-    profile?: 'protected-read-only' | 'owned-disposable' | 'designated-inventree'
-    contextHash?: Buffer
-  } = {},
-) {
-  const actor = randomUUID(),
-    target = randomUUID(),
-    context = randomUUID()
-  const client = await pool.connect()
-  try {
-    await client.query('BEGIN')
-    await client.query('INSERT INTO operator VALUES ($1,$2,$3)', [
-      actor,
-      'development',
-      `fixture-${actor}`,
-    ])
-    await client.query('INSERT INTO target(id,current_context_id,profile) VALUES ($1,$2,$3)', [
-      target,
-      context,
-      options.profile ?? 'owned-disposable',
-    ])
-    await client.query('INSERT INTO target_context VALUES ($1,$2,1,$3)', [
-      context,
-      target,
-      options.contextHash ?? Buffer.alloc(32),
-    ])
-    await client.query('COMMIT')
-  } finally {
-    client.release()
-  }
-  return { actor, target, context }
 }
 
 /**

@@ -3,10 +3,9 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import { valueRef, type BatchMatchDto } from '@invimport/contracts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
-import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { randomUUID } from 'node:crypto'
 import { catalogue, observeMaker } from '#test/support/field-figures.ts'
-import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { applyIdentifyResults, formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { running, inputOf } from '#test/support/stage-sessions.ts'
@@ -71,7 +70,7 @@ async function identifying(t: TestContext, seed?: ReturnType<typeof part>) {
   }
 
   const settle = () => settleMatch(fixture, reader)
-  const applied = () => applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  const applied = () => applyIdentifyResults(fixture)
 
   return {
     batch,
@@ -416,7 +415,7 @@ describe('value notices for Research’s identity', () => {
         manufacturer_evidence: evidence,
       }))
     }
-    await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    await applyIdentifyResults(fixture)
     await settleMatch(fixture, reader)
     const refs = await catalogue(batch)
     await edit(fixture, batchId, {

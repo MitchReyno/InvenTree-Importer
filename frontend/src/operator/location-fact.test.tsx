@@ -95,10 +95,13 @@ test('without a media read, group-level lots are unconfirmed rather than default
 
 test('a Part edit retains a location only when the assignment changed', () => {
   const values = captureEditorDefaults(batch, partId)
-  expect(captureEditorChange(batch, partId, values)).not.toHaveProperty('location')
-  expect(
-    captureEditorChange(batch, partId, { ...values, partLocation: { mode: 'clear' } }),
-  ).toMatchObject({ kind: 'part', id: partId, location: { mode: 'clear' } })
+  const cleared: typeof values = { ...values, partLocation: { mode: 'clear' } }
+  expect(captureEditorChange(batch, partId, cleared, ['label'])).not.toHaveProperty('location')
+  expect(captureEditorChange(batch, partId, cleared, ['location'])).toMatchObject({
+    kind: 'part',
+    id: partId,
+    location: { mode: 'clear' },
+  })
 })
 
 test('the Review table names the location source next to the value', async () => {

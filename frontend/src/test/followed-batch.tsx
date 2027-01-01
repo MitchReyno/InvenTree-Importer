@@ -4,6 +4,7 @@ import {
   validate,
   type CaptureEditDto,
   type CaptureSnapshotDto,
+  type ManualIssueDto,
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
@@ -27,6 +28,7 @@ import {
   operatorClient,
   operatorLot,
   operatorReview,
+  workspace,
 } from '#/test/operator-review'
 import { waitingHistory } from '#/test/processing-workspace'
 import { fixtureScope, render } from '#/test/render'
@@ -74,7 +76,7 @@ export const observedBatch: CaptureSnapshotDto = {
       visible_count: null,
       lot_id: a,
       suggested_lot_ids: [],
-      agent_session_id: null,
+      agent_session_id: ATTEMPT,
       supersedes_observation_id: null,
     },
   ],
@@ -103,38 +105,42 @@ export function mountFollowed(
       { events: 1, batch: 1, ...(lot ? { lots: { [lot]: 1 } } : {}) },
       next,
     )
-    review = { ...review, revision: current.revision, cursor: current.cursor }
+    review = {
+      ...review,
+      revision: current.revision,
+      cursor: current.cursor,
+      lots: listed(current, review.lots, lot),
+    }
     return current
   }
 
   let added = 0
 
-  function newLot() {
+  function newLot(given: Parameters<typeof captureLot>[0] = {}) {
     added += 1
     const id = uuid('3', 0x100 + added)
     return captureLot({
       id,
       label: `LED reel ${added}`,
       contribution_key: uuid('7', 0x100 + added),
+      ...given,
     })
   }
-
-  const listed = (lots: CaptureSnapshotDto['lots']) =>
-    lots.map((lot) => operatorLot(lot.id, lot.label, {}))
 
   function addLotUnread() {
     const lot = newLot()
     change((read) => ({ ...read, lots: [...read.lots, lot] }))
-    review = { ...review, lots: [...review.lots, ...listed([lot])] }
   }
 
   /**
    * A split makes its lots and retires the first for good, in one revision that both reads show
-   * (`intake-server/src/operator-review/operator-review.service.ts`).
+   * (`intake-server/src/operator-review/operator-review.service.ts`). They keep its Part and location,
+   * and each has its own quantity (`splitLot` in `capture/operator-commands.service.ts`).
    */
   function splits(lotId: string) {
-    const { label } = current.lots.find((lot) => lot.id === lotId)!
-    const made = [newLot(), newLot()]
+    const { label, location, part_subject_id } = current.lots.find((lot) => lot.id === lotId)!
+    const kept = { location, part_subject_id, quantity: { mode: 'set' as const, value: '1' } }
+    const made = [newLot(kept), newLot(kept)]
     change((read) => ({
       ...read,
       lots: [
@@ -144,7 +150,9 @@ export function mountFollowed(
     }))
     review = {
       ...review,
-      lots: [...review.lots.filter((lot) => lot.lot_id !== lotId), ...listed(made)],
+      lots: review.lots.map((lot) =>
+        made.some(({ id }) => id === lot.lot_id) ? { ...lot, predecessor_lot_ids: [lotId] } : lot,
+      ),
       retired_lots: [
         ...review.retired_lots,
         {
@@ -194,7 +202,10 @@ export function mountFollowed(
     if (input.expected_revision !== current.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
     }
-    const reply = change((read) => applied(read, input.change))
+    const reply = change(
+      (read) => applied(read, input.change),
+      input.change.kind === 'lot' ? input.change.id : undefined,
+    )
     replies.set(key, { request: canonicalRecord(input), reply })
     return reply
   }
@@ -217,6 +228,18 @@ export function mountFollowed(
   }
 
   const manual = manualClient()
+  // Every lot of the batch, at its revision, reviewed only with nothing in the way
+  // (`manualWorkspace` in `intake-server/src/review/manual.service.ts`).
+  vi.mocked(manual.workspace).mockImplementation(async () => ({
+    ...workspace,
+    revision: current.revision,
+    cursor: current.cursor,
+    lots: current.lots.map((lot) => {
+      const issues = issuesOf(current, lot)
+      const state = review.lots.find((item) => item.lot_id === lot.id)?.review_state
+      return { lot_id: lot.id, reviewed: state === 'reviewed' && !issues.length, issues }
+    }),
+  }))
 
   const page = (route: string) => (
     // A connected live channel: reads follow hints, so a slow run adds none.
@@ -275,11 +298,32 @@ export function mountFollowed(
   }
 }
 
-/** A corrected reading as `intake-server/src/capture/evidence-observations.service.ts` saves it. */
+/**
+ * A lot's values as `applyEdit` in `intake-server/src/capture/capture.service.ts` saves them, and a
+ * corrected reading as `evidence-observations.service.ts` beside it does.
+ */
 export function applied(
   read: CaptureSnapshotDto,
   change: CaptureEditDto['change'],
 ): CaptureSnapshotDto {
+  if (change.kind === 'lot' && !change.context && !change.stock) {
+    const { label, quantity, location, part_subject_id: part } = change
+    return {
+      ...read,
+      lots: read.lots.map((lot) =>
+        lot.id === change.id
+          ? {
+              ...lot,
+              operator_edited: lot.origin === 'agent',
+              label: label ?? lot.label,
+              quantity: quantity ?? lot.quantity,
+              location: location ?? lot.location,
+              part_subject_id: part === undefined ? lot.part_subject_id : part,
+            }
+          : lot,
+      ),
+    }
+  }
   if (change.kind === 'observation') {
     return {
       ...read,
@@ -304,6 +348,73 @@ export function applied(
     }
   }
   throw new Error(`no simulated edit of ${change.kind}`)
+}
+
+/**
+ * The review's lots: the batch's active ones as they now are, with what was known of each
+ * (`intake-server/src/operator-review/projection.service.ts`). An edited one was reviewed as it was
+ * before (`review-state.service.ts` beside it).
+ */
+function listed(
+  { lots }: CaptureSnapshotDto,
+  known: OperatorReviewDto['lots'],
+  edited?: string,
+): OperatorReviewDto['lots'] {
+  const active = lots.filter((lot) => !lot.retired)
+  return active.map(({ id, label, part_subject_id: part }) => {
+    const before = known.find((lot) => lot.lot_id === id) ?? operatorLot(id, label, {})
+    const changed = id === edited && before.review_state === 'reviewed'
+    return {
+      ...before,
+      label,
+      part_subject_id: part,
+      shared_lot_ids: active
+        .filter((lot) => lot.id !== id && part !== null && lot.part_subject_id === part)
+        .map((lot) => lot.id),
+      review_state: changed ? 'changed_after_review' : before.review_state,
+    }
+  })
+}
+
+/**
+ * What stops a lot, as `intake-server/src/review/model.ts` finds it. The batch has a default location
+ * and no group ones, so a location is never missing.
+ */
+function issuesOf(
+  { archived, parts }: CaptureSnapshotDto,
+  lot: CaptureSnapshotDto['lots'][number],
+): ManualIssueDto[] {
+  const issue = (code: string, message: string, lotId: string | null = lot.id) => ({
+    code,
+    message,
+    lot_id: lotId,
+    run_id: null,
+  })
+
+  const paused = archived
+    ? [issue('batch_archived', 'Resume this batch before reviewing or approving.', null)]
+    : []
+  if (lot.retired) {
+    return [
+      ...paused,
+      issue('lot_retired', 'This lot was split or merged; review its successor lots.'),
+    ]
+  }
+  const choice = parts.find((part) => part.id === lot.part_subject_id)?.choice.mode
+  return [
+    ...paused,
+    ...(choice === 'set' || choice === 'create'
+      ? []
+      : [
+          issue(
+            'part_choice_required',
+            'Explicitly choose a new Part or an observed existing Part for this lot.',
+          ),
+        ]),
+    ...(lot.quantity.mode === 'set'
+      ? []
+      : [issue('quantity_required', 'Choose an exact positive quantity for this lot.')]),
+  ]
 }
 
 /** One live session: Research for the drawer, or Examine's lead for its own step. */

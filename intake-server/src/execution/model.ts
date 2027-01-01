@@ -26,6 +26,18 @@ export interface OriginalSource {
   originalSourceKey: string
 }
 
+/** What a deployment's row and its gate's activation both bind. */
+export interface Deployment {
+  deploymentId: string
+  epoch: string
+  targetId: string
+  contextId: string
+  origin: string
+  continuity: string
+  build: string
+  capability: string
+}
+
 export interface Designation {
   deploymentId: string
   targetId: string

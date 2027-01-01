@@ -97,9 +97,17 @@ export function selectIdentityWorkPending(client: PoolClient, lotId: string) {
   )
 }
 
+/**
+ * The amendments whose own search asked this question. Decide again asks it from that search under
+ * a new id, so they are found by the search, not the id their settlement names.
+ */
 export function selectQuestionProposals(client: PoolClient, questionId: string) {
   return client.query<{ proposal_id: string }>(
-    'SELECT proposal_id FROM public.processing_identity_work_settlement WHERE question_id=$1',
+    `SELECT s.proposal_id FROM public.processing_match_question q
+     JOIN public.processing_match_question asked
+       ON asked.lot_id=q.lot_id AND asked.generation=q.generation
+     JOIN public.processing_identity_work_settlement s ON s.question_id=asked.id
+     WHERE q.id=$1`,
     [questionId],
   )
 }
@@ -119,16 +127,19 @@ export function selectLabelSuggestion(client: PoolClient, lotId: string, applied
 
 /**
  * The batch's amendments that Match has not turned down: those in their lot's identity now, those
- * still to be applied, and those whose question is open.
+ * still to be applied, and those whose question is open, asked again by Decide again or not.
  */
 export function selectHeldAmendments(client: PoolClient, batchId: string) {
   return client.query<{ proposal_id: string }>(
     `SELECT w.proposal_id FROM public.processing_identity_work w
      JOIN public.processing_match m ON m.lot_id=w.lot_id
      LEFT JOIN public.processing_identity_work_settlement s ON s.proposal_id=w.proposal_id
-     LEFT JOIN public.processing_match_question q ON q.id=s.question_id
+     LEFT JOIN public.processing_match_question asked ON asked.id=s.question_id
      WHERE w.batch_id=$1 AND w.kind='amendment'
-       AND (s.proposal_id IS NULL OR q.state='open'
+       AND (s.proposal_id IS NULL
+         OR EXISTS (SELECT 1 FROM public.processing_match_question q
+                    WHERE q.lot_id=asked.lot_id AND q.generation=asked.generation
+                      AND q.state='open')
          OR convert_from(m.identity_bytes,'UTF8')::jsonb->'amendments' ? w.proposal_id::text)`,
     [batchId],
   )
