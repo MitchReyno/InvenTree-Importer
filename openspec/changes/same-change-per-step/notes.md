@@ -156,6 +156,12 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Also fixed:** two tests read the mock's old tables, which main had replaced.
   - **Pass over the fixes:** searched `git grep -nE "lotsToSend|wouldSend\(|hasChoice|ownClaims\(|may_prepare_again" -- intake-server/src frontend/src` and read every match. **Tried:** each finding's events against the new rule, a half that chose the change and then sent it, a lot on a Part made since with its own file unsent, and round 15's comparison with the old rule again: no offer was false where the old rule made none, and it offered every step that was sent and that the old rule offered.
 
+- **2027-01-02T09:56+11:00, round 18 (`ad6ecdf37`, same reviewer), three blocking, all Introduced, all fixed:**
+  - A Part's image was offered again after another lot's round gave the Part a different one. Before this change that round wrongly counted as having sent the first image, which also kept it from being offered.
+  - A scenario still said to include an excluded half again.
+  - The design left out the size limit on whole documents. Round 8 had found that, and a later rewrite dropped it.
+  - **Pass over the fixes:** read each kind's key with `git grep -nE "function (partImageKey|gapsFillKey|existingPartChangeKey|partTransferKey)"` against what preparation does once the place is filled. **Found and fixed:** the first finding also holds for a datasheet, a fill and a company's part, so the rule is on the key (`isFilledSince`) and not on images. **Tried:** a round that failed at the same place, which leaves the step offered, and one whose result isn't known, which doesn't. Putting the defect back failed the new test.
+
 ## Remaining limits
 
 - Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.

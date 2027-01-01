@@ -10,7 +10,7 @@ What a round fell short in SHALL be accounted for when a later round took it up,
 - it needed a record the operator kept, and no lot that wants it can be prepared again;
 - every lot that wants it is excluded and in no round, or went into a later round that was approved without it, and it wasn't to go on a record this round made. Issuing or completing an order the operator left as it was SHALL NOT count as going on one, and SHALL ask only while a lot that wants it is neither excluded nor in a round.
 
-A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then. Once the Part is made, the same value, company number or file set on it as an existing Part SHALL also count as the same change. Added SHALL say a step on a Part InvenTree has can be prepared again only while a lot uses that Part and has chosen all the step would write: the file is the one of the lot's own Part in the batch, and a supplier part has the manufacturer part it was planned with, or none when it had none. Where the plan has only the number of a manufacturer part InvenTree already had, any the lot chose on that Part SHALL count. Added SHALL say so only for a lot the round had, never for one split or merged from it, and not while another round has the new Part, record or file the step is for. What a new Part is made with SHALL NOT be said to go again for any other lot.
+A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then. Once the Part is made, the same value, company number or file set on it as an existing Part SHALL also count as the same change. Added SHALL say a step on a Part InvenTree has can be prepared again only while a lot uses that Part and has chosen all the step would write: the file is the one of the lot's own Part in the batch, and a supplier part has the manufacturer part it was planned with, or none when it had none. Where the plan has only the number of a manufacturer part InvenTree already had, any the lot chose on that Part SHALL count. Added SHALL say so only for a lot the round had, never for one split or merged from it, and not while another round has the new Part, record or file the step is for, or has written to the same place on the Part, such as its image. What a new Part is made with SHALL NOT be said to go again for any other lot.
 
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
@@ -45,6 +45,12 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **GIVEN** a round that couldn't add the image a lot chose for its Part
 - **WHEN** a later round adds another lot with a different image for that Part
 - **THEN** the first round still asks, until its lot's image is cleared or replaced.
+
+#### Scenario: Part given another image
+
+- **GIVEN** a round that added neither a lot nor the image it chose for its Part
+- **WHEN** another lot's round gives that Part a different image
+- **THEN** the first round still asks for its image, and Added doesn't say it can be prepared again.
 
 #### Scenario: File cleared once its lot is added
 
@@ -146,7 +152,7 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 
 - **GIVEN** a split lot whose value a round never made, and one half that confirmed that value for itself
 - **WHEN** the operator excludes that half and not the other
-- **THEN** the round still asks, and Added says to include that half again.
+- **THEN** the round still asks, until the other half is excluded too.
 
 #### Scenario: Datasheet once the lot uses the Part made since
 

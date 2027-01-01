@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg'
 import { assert, describe, test } from 'vitest'
 import { claimsReader } from '#/execution/claims.service.ts'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
+import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { startDatasheets } from '#test/support/datasheet-run.ts'
@@ -21,6 +22,7 @@ import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { orderRun } from '#test/support/order-run.ts'
 import {
   batchLotRounds,
+  isFilledSince,
   lotRounds,
   preparedAgain,
   type LotRounds,
@@ -148,6 +150,17 @@ async function refusedRound(options?: Parameters<typeof batchRoutes>[0]) {
 }
 
 describe('round-outcomes.service', () => {
+  test('a place on a Part is filled once another round wrote there, or may have', () => {
+    const step = { operationKey: 'image' }
+    const filled = (runId: string, operationKey: string, certainty: SupportedState['certainty']) =>
+      isFilledSince([{ runId, states: [{ operationKey, certainty }] }], RUN.runId, step)
+    assert.isTrue(filled(LATER_RUN.runId, 'image', 'confirmed'))
+    assert.isTrue(filled(LATER_RUN.runId, 'image', 'unknown'))
+    assert.isFalse(filled(LATER_RUN.runId, 'image', 'none'))
+    assert.isFalse(filled(LATER_RUN.runId, 'datasheet', 'confirmed'))
+    assert.isFalse(filled(RUN.runId, 'image', 'unknown'))
+  })
+
   test('stock goes once any round finds its Part deleted, and its lot stays claimed', async () => {
     const run = await newRecordsRun({ makes: 'stock' }, undefined, {
       routes: batchRoutes(),

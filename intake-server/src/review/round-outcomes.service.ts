@@ -439,6 +439,30 @@ async function madeDrafts(
   )
 }
 
+interface RoundStates {
+  runId: string
+  states: readonly Pick<SupportedState, 'operationKey' | 'certainty'>[]
+}
+
+/**
+ * Whether another of these rounds wrote, or may have written, to the place a step was for. Its key
+ * names that place without the value, such as a Part's image or a company's part of it. Preparation
+ * then leaves the step out, or stops until the lot chooses again.
+ */
+export function isFilledSince(
+  rounds: readonly RoundStates[],
+  runId: string,
+  { operationKey }: Pick<SupportedState, 'operationKey'>,
+) {
+  return rounds.some(
+    (round) =>
+      round.runId !== runId &&
+      round.states.some(
+        (state) => state.operationKey === operationKey && state.certainty !== 'none',
+      ),
+  )
+}
+
 const stepOf = ({ kind, operationKey }: SupportedState) => ({
   kind: kind as EffectKind,
   operationKey,
@@ -549,7 +573,10 @@ export async function preparedAgain(
     const own = await ownClaims(claims, plan, state)
     const ofLots = everyLotOf(run, key, lots.successors).flatMap((id) => lots.chainOf(id) ?? [])
     const write = plannedWrite(planned, stepOf(state))
-    const isTaken = besideMadePages(plan, states, state) || Boolean(own?.live)
+    const isTaken =
+      Boolean(own?.live) ||
+      besideMadePages(plan, states, state) ||
+      isFilledSince(lots.rounds, runId, state)
     const lotsLeft = isTaken ? [] : lotsToSend(run, state, lots, wanting)
     found.push({
       state,
