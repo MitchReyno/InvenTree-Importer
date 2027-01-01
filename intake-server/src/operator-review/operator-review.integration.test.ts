@@ -240,6 +240,17 @@ describe('operator-review', () => {
       const before = await selectionCount(fixture, batchId)
       const revision = (await snapshotOf(fixture, batchId)).revision
 
+      const unset = {
+        expected_revision: revision,
+        lot_ids: [a.id],
+        change: { quantity: { mode: 'unset' } },
+      }
+      const early = await fixture.http(`/batches/${batchId}/bulk-edits`, {
+        ...unset,
+        preview: true,
+      })
+      const late = { ...unset, preview: false, previewed: early.value.impact }
+
       const partial = await bulk(
         fixture,
         batchId,
@@ -275,12 +286,7 @@ describe('operator-review', () => {
         value: '9999999999999.999999',
       })
 
-      const stale = await fixture.http(`/batches/${batchId}/bulk-edits`, {
-        expected_revision: revision,
-        preview: true,
-        lot_ids: [a.id],
-        change: { quantity: { mode: 'unset' } },
-      })
+      const stale = await fixture.http(`/batches/${batchId}/bulk-edits`, late)
       assert.strictEqual(stale.status, 412)
       assert.strictEqual(stale.value.recovery, 'refresh')
     } finally {
@@ -521,6 +527,15 @@ describe('operator-review', () => {
         selected_lot_ids: [seeded.a.id],
       })
       const preview = prepared.value.preparation as ManualPreviewDto
+      const split = {
+        kind: 'split_lot',
+        lot_id: seeded.a.id,
+        children: [
+          { label: 'A1', quantity: '7' },
+          { label: 'A2', quantity: '10' },
+        ],
+      }
+      const before = await restructure(fixture, batchId, split, true)
       const approved = await fixture.http(`/preparations/${preview.id}/approvals`, {
         preparation_id: preview.id,
         expected_plan_sha256: preview.plan_sha256,
@@ -530,13 +545,11 @@ describe('operator-review', () => {
       })
       assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
 
-      const refused = await restructure(fixture, batchId, {
-        kind: 'split_lot',
-        lot_id: seeded.a.id,
-        children: [
-          { label: 'A1', quantity: '7' },
-          { label: 'A2', quantity: '10' },
-        ],
+      const refused = await fixture.http(`/batches/${batchId}/restructures`, {
+        expected_revision: before.value.revision,
+        preview: false,
+        previewed: before.value.impact,
+        change: split,
       })
       assert.strictEqual(refused.status, 409)
       assert.strictEqual(refused.value.code, 'lot_already_approved')

@@ -8,7 +8,7 @@ None.
 
 ## Unexpected challenges
 
-None.
+- Review round 1 found that a preview and its apply could differ with nothing changed between them, because new lots had random IDs and lot order matters. DR-2 says how that was settled.
 
 ## Decisions made during implementation
 
@@ -21,6 +21,11 @@ None.
   - **What can change an impact and leave the revision:** a review, a preparation and an approval. Each takes the batch's lock (`lockedCapture`), as the apply does. Each one that changes what the operator was told is refused, and one that doesn't is not.
   - **Order:** the seeded test marks a lot reviewed between steps and before any call, and checks that what was applied is what was shown.
   - **Retries:** a retry that reached the server the first time answers from its record. One that didn't is measured, and refused if a review came first.
+
+- **Task 1, after review round 1:**
+  - **Other random values** (search: `randomUUID()` in `intake-server/src/capture/`, and each `ORDER BY` there): the rest belong to rows read by version, time or subject, so none changes what a Part or lot is made of.
+  - **Callers** of `lockCaptureForOperatorCommand` that make lots or Parts: these commands and Match's answers. Each commits a revision or rolls back, so an ID is never made twice.
+  - **Simulated servers:** both now refuse a key sent again with another payload, and the page's refuses a review the server would.
 
 ## Open items
 

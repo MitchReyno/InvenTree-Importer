@@ -180,9 +180,21 @@ export function mountFollowed(
 
   /**
    * Another client marks a lot reviewed, which adds an event and leaves the revision
-   * (`markReviewed` in `intake-server/src/review/mark-reviewed.service.ts`).
+   * (`markReviewed` in `intake-server/src/review/mark-reviewed.service.ts`, which refuses one with a
+   * problem or an open warning).
    */
   function marksReviewed(id: string) {
+    const { issues } = review.lots.find((lot) => lot.lot_id === id)!
+    const inTheWay = [
+      ...issuesOf(
+        current,
+        current.lots.find((lot) => lot.id === id)!,
+      ),
+      ...issues,
+    ]
+    if (inTheWay.length) {
+      throw new Error(`${id} can't be reviewed: ${inTheWay[0].code}`)
+    }
     current = nextCapture(current, { events: 1 })
     review = {
       ...review,
@@ -302,7 +314,7 @@ export function mountFollowed(
     return reply
   }
 
-  const outcomes = new Map<string, OperatorOutcomeDto>()
+  const outcomes = new Map<string, { request: string; outcome: OperatorOutcomeDto }>()
 
   /**
    * An operator command: refused off the batch's revision, for a retired lot, or when it would undo a
@@ -316,9 +328,13 @@ export function mountFollowed(
     apply: () => void,
     made: Partial<OperatorImpactDto> = {},
   ): Promise<OperatorOutcomeDto> {
+    const request = canonicalRecord(input)
     const known = outcomes.get(key)
     if (known) {
-      return known
+      if (known.request !== request) {
+        throw new IntakeRequestError(409, 'payload_conflict')
+      }
+      return known.outcome
     }
     if (input.expected_revision !== current.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
@@ -346,7 +362,7 @@ export function mountFollowed(
       revision: current.revision,
       impact: effects,
     }
-    outcomes.set(key, outcome)
+    outcomes.set(key, { request, outcome })
     return outcome
   }
 

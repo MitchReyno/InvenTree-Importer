@@ -12,6 +12,8 @@ Raising the batch's revision when a lot is marked reviewed was rejected. Every o
 
 Everything in the impact. IDs of lots and Parts the change makes are left out, since a preview has none. Lists are sorted, so order never counts.
 
+The same change on the same data must always have the same impact, or it could be refused for ever. Capture reads lots in ID order, and a Part takes values from its first lot, so random IDs for the lots a split or merge makes could change it. Those IDs are now worked out from the batch, the revision being made and the lot's place in the command, so a preview and its apply make the same ones. What InvenTree keeps is the contribution key, which stays random.
+
 Both are measured under the batch's lock, which marking reviewed and preparing also take, so nothing can land between the check and the write.
 
 ## DR-3: Retries

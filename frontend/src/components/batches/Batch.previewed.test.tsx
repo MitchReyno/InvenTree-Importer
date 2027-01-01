@@ -207,17 +207,19 @@ test.each([
 
 test('a lot reviewed after a preview is named before the change that undoes it is applied', async () => {
   const { page, preview, apply, quantities } = await typeBulk()
+  // Its earlier review no longer holds.
+  page.change((read) => read, a)
   const before = quantities()
   await preview()
   await screen.findByRole('button', { name: 'Apply to 2 lots' })
 
   const undone = () => screen.getByText('Reviews invalidated').parentElement
 
-  expect(undone()).not.toHaveTextContent('Packet B')
-  page.marksReviewed(b)
+  expect(undone()).not.toHaveTextContent('Packet A')
+  page.marksReviewed(a)
   await apply()
   expect(await screen.findByText(NOT_APPLIED)).toBeVisible()
-  expect(undone()).toHaveTextContent('Packet B')
+  expect(undone()).toHaveTextContent('Packet A')
   expect(quantities()).toEqual(before)
 
   await apply()

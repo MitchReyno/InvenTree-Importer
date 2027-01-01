@@ -8,6 +8,7 @@ import type {
   OperatorOutcomeDto,
 } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { canonicalRecord } from '@invimport/contracts/json'
 import { nextCapture } from '@invimport/contracts/testing'
 import { same } from '#/capture/replan'
 import { a, b, batch, impact } from '#/test/operator-review'
@@ -44,7 +45,8 @@ const call = fc.oneof(
 )
 
 /**
- * The server's commands: a key answers as it first did, before the revision is checked. A preview
+ * The server's commands: a key answers as it first did, before the revision is checked, and refuses
+ * another payload. A preview
  * saves nothing, and an apply is refused when it would do anything else than its preview said (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
  * `idempotent` in `intake-server/src/db/authority.ts`).
  */
@@ -54,7 +56,7 @@ function server(calls: readonly string[], discard: () => void) {
   const left = [...calls]
   const applied: { input: string; revision: string; key: string; impact: OperatorImpactDto }[] = []
   let reviewed = false
-  const replies = new Map<string, OperatorOutcomeDto>()
+  const replies = new Map<string, { request: string; outcome: OperatorOutcomeDto }>()
 
   const change = (id: string) => {
     count += 1
@@ -107,9 +109,13 @@ function server(calls: readonly string[], discard: () => void) {
     read: () => answer(() => current),
     send: (input: string, sent: Sent, key: string) =>
       answer((): OperatorOutcomeDto => {
+        const request = canonicalRecord({ input, sent })
         const known = replies.get(key)
         if (known) {
-          return known
+          if (known.request !== request) {
+            throw new IntakeRequestError(409, 'payload_conflict')
+          }
+          return known.outcome
         }
         if (sent.expected_revision !== current.revision) {
           throw new IntakeRequestError(412, 'revision_conflict')
@@ -124,7 +130,7 @@ function server(calls: readonly string[], discard: () => void) {
         applied.push({ input, revision: sent.expected_revision, key, impact: does })
         change(a)
         const outcome = { status: 'applied' as const, revision: current.revision, impact: does }
-        replies.set(key, outcome)
+        replies.set(key, { request, outcome })
         return outcome
       }, !sent.preview),
   }
