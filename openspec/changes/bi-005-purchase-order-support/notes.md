@@ -455,3 +455,5 @@ My own pass read each page against the server's rules for the same setting, look
 - **The list of what isn't qualified left out parts of purchase orders:** a line's price, more than one currency, packs, and the other answers to a lost reply.
 - **Nits:** provenance files are one from each round, and the order's note and zip are named among what was qualified.
 - **Own pass on the fixes.** The note is the only command sent again, and only on `revision_conflict`. Sent twice it still names the same record. Resume isn't sent again, because it follows files that have ended, after which the runner leaves the run alone.
+
+**PR-H, review round 5 (`e9e3e1d71`, Claude Opus 5.6).** Clean. Two wording nits in the execution architecture, introduced by shortening it, are fixed.

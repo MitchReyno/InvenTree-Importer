@@ -197,7 +197,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a lost reply to each of an order's writes, with nothing made twice;
 - one provenance file from each round on each company, Part, manufacturer part, supplier part, stock item and order it wrote to;
 - the apply child killed while sending those files: **Try again** completed them, one on each record, writing nothing else;
-- a run that waited while the server's version was unsupported, then started by itself;
+- a run that waited, sending nothing, while the server's version was unsupported, then started by itself;
 - a drafted template blocked before approval, since the writer isn't staff;
 - what `/5` relies on in InvenTree: newest files first, the suffix a taken file name gets, an empty list for a record the writer may not view, whose own read is a 403, and a deleted company part's 404.
 
@@ -208,7 +208,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 - creating a parameter template, which needs a staff writer;
 - a stock item's condition, which sets its status;
 - an order line's price, an order in more than one currency, and supplier parts sold in packs;
-- a lost reply to any other write, every answer to one but naming the record, and `verify_effect`, `resend_link` or `settle_without_link`, which rest on the mock;
+- a lost reply to a write that isn't an order's, every answer but naming the record, and `verify_effect`, `resend_link` or `settle_without_link`, which rest on the mock;
 - a permission missing from the writer's role, and any server other than the local stack.
 
 Run it again, as [its guide](../dev/qualification/README.md) says, when a write kind or the local InvenTree's version changes, and replace this result.
