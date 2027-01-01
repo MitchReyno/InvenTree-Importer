@@ -1018,6 +1018,19 @@ BI-042 and BI-043 are archived, so the specs they held are free for this change 
 
 - **Found and fixed.** Two messages told the operator a "separately configured owned fake" was needed to add stock, which a designated server disproves. They now say the target has no deployment.
 
+- **Round 1** (Opus 5.6, `4c69727ff`): nothing blocking, seven non-blocking. Six fixed:
+  - Records' reason for a confirmed image or fill no deployment can apply named "the third effects version". It now says the target has no deployment that can apply it.
+  - A stray comment in `transport.ts`, two guides naming the removed `fifth` option, and `media.md` describing the media plan.
+  - `docs/development.md` and the PR body say what to do if `0130` refuses.
+  - Four entries of main's new copied-helper list have fewer copies here.
+  - Declined: requiring `mediaBlobRoot` in every runner config. An owned `/4` or `/5` config without it was accepted on `main` too, and a plan with files is refused before any request.
+
+- **CI on `1a7b54c6f`** found four failures, all in tests moved to `/5` or naming removed code:
+  - The create body names its location and Part as text.
+  - A recovery that chose the stock alone settles the run with its barcode link still to resume.
+  - The runner still works on a round's files after its dispatch has finished, so a read to compare with is taken once it has stopped. Both tests that do this now wait.
+  - `refusals.policy.test.ts` listed `create_not_recoverable`, which only Review raises now.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.

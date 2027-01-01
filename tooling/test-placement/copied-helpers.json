@@ -81,7 +81,6 @@
   { "name": "signedIn", "files": 3, "body": "5972ed2587247b45" },
   { "name": "single", "files": 2, "body": "4bbb7ea723e641aa" },
   { "name": "spare", "files": 2, "body": "699a2b252b1f5f9b" },
-  { "name": "stageJob", "files": 2, "body": "52838d80c9360dd4" },
   { "name": "subject", "files": 2, "body": "2baf70c384ac94f4" },
   { "name": "teardown", "files": 2, "body": "32089071d27df9fb" },
   { "name": "thrownBy", "files": 2, "body": "5f29ef890bd0963a" },

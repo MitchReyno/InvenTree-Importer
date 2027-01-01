@@ -1,15 +1,14 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import { randomUUID } from 'node:crypto'
 import type { MediaLitViewRecipeDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running, type StageToolResult } from '#test/support/stage-sessions.ts'
 import { childImageOperations } from '#test/support/decoder-child.ts'
+import { photo, removePhoto } from '#test/support/batch-photo.ts'
+import { stageJob } from '#test/support/stage-outputs.ts'
 import { fakeImageOperations } from '#test/support/fake-image-operations.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import type { SessionImageOperations } from '#/agents/tools/image-tools.service.ts'
-import { editMedia } from '#/media/edit.service.ts'
-import { grantMedia } from '#/media/grants.ts'
 
 useSystemClock()
 
@@ -28,30 +27,6 @@ describe('image-tools', () => {
       figurePreviewWaitMs: 0,
       imageOperations: operations,
     })
-  }
-
-  /** The lot's stage job and its current attempt. */
-  async function stageJob(batch: Batch, label: string, stage: 'research' | 'images') {
-    const lot = await batch.lot(label)
-    const row = (await batch.successors(lot.id)).find((item) => item.stage === stage)!
-    return { lot, jobId: row.job_id, attemptId: row.attempt_id }
-  }
-
-  /** The batch's one photo, as a recipe names it. */
-  async function photo(batch: Batch) {
-    const rows = await batch.fixture.db.pool.query<{
-      evidence_id: string
-      id: string
-      digest: string
-      width: number
-      height: number
-    }>(
-      `SELECT v.evidence_id, v.id, encode(v.blob_digest,'hex') AS digest, p.width, p.height
-       FROM media_version v JOIN media_preview p ON p.version_id=v.id AND p.page=1
-      WHERE v.batch_id=$1 AND v.kind='original'`,
-      [batch.batchId],
-    )
-    return rows.rows[0]
   }
 
   function recipe(
@@ -73,19 +48,6 @@ describe('image-tools', () => {
         sharpen: false,
       },
     }
-  }
-
-  async function removePhoto(batch: Batch) {
-    const { fixture, batchId } = batch
-    await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-    const media = await fixture.db.pool.query<{ revision: string }>(
-      'SELECT revision::text FROM media_batch WHERE batch_id=$1',
-      [batchId],
-    )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
-      expected_revision: media.rows[0].revision,
-      change: { kind: 'remove', evidence_ids: [(await photo(batch)).evidence_id] },
-    })
   }
 
   test('an image rendered while its photo was removed is not returned', async (t) => {

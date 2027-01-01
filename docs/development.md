@@ -255,7 +255,7 @@ Configuration and anything the change can still read stay ([Database contents](.
 `pnpm dev:wipe-batches --write` removes the batches and the rows linked to them: photos, sessions, review, apply history and the stored media files.
 Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay.
 
-Use it when a migration's refusal names it. If the tables are no longer the ones the plan printed, the write stops and changes nothing.
+Use it when batches make a migration refuse. If the tables are no longer the ones the plan printed, the write stops and changes nothing.
 
 Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches.
 

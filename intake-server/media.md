@@ -56,11 +56,10 @@ Workers reserve a decoder slot before claiming a command. A full dispatcher leav
 The claim takes the oldest command that is unclaimed or deferred; taking a deferred one deletes its deferral under the command's row lock, and a worker that finds the deferral already gone takes nothing.
 Any other failure still ends `interrupted`, which is never replayed. A one-shot worker run that defers says so, and the next run takes the command.
 
-Additive media plans seal supporting provenance and selected file destinations under the
-original approval/run. All supporting bytes are checked before stock dispatch. Attachment
-confirmation requires byte/hash and stock/artifact verification. Unknown ACKs authorize
-explicit reads only; positive no-effect repair never creates extra stock. Removed confirmed
-attachments remain historical effects and cannot be replaced. Check [deployment capabilities](src/execution/ARCHITECTURE.md#designated-targets) before enabling any effects.
+An effects plan seals its evidence and the file destinations chosen for it, under one approval and
+run. Every file is read from the store before the first request. An upload is confirmed by reading
+the attachment and its bytes back. One whose outcome is unknown can only be checked. One proven not
+sent can be resumed, and no recovery of a file creates stock. Check [deployment capabilities](src/execution/ARCHITECTURE.md#designated-targets) before enabling any effects.
 
 ### Question figures
 

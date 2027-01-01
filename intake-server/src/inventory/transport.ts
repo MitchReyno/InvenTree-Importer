@@ -854,7 +854,6 @@ export function inventoryTransport(
     }
   }
 
-  /** The stock and media plans predate capability gating and write only to the owned fake. */
   /** A stock create names only fields the capability admits; its tags are never among them. */
   function requireAdmittedStock(bytes: string) {
     const body = JSON.parse(bytes) as Record<string, unknown>

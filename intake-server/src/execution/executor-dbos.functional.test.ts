@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { until } from '@invimport/test-kit/io'
 import { executorFixture } from '#test/support/executor.ts'
 import { snapshot } from '#/execution/authority.service.ts'
+import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { WriterConnection } from '#/execution/ownership.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
 
@@ -169,7 +170,13 @@ describe('executor-dbos', () => {
           { attempt: 1, outcome: 'proven_not_sent', certainty: 'none', remote_pks: [] },
           { attempt: 2, outcome: 'response', certainty: 'confirmed', remote_pks: ['7101'] },
         ])
-        assert.deepEqual((await f.apply(run.runId)).confirmedStockIds, ['7101'])
+        // The recovery chose the stock alone, so its barcode link is still to be resumed.
+        const states = await supportedStates(f.db.pool, run.runId, f.plan)
+        const link = states.find((state) => state.kind === 'link_stock_barcode')!
+        const resume = await f.recover(run.runId, link.operationKey)
+        const settled = await f.apply(run.runId, undefined, [resume])
+        assert.strictEqual(settled.state, 'settled_complete')
+        assert.deepEqual(settled.confirmedStockIds, ['7101'])
         await expect(f.reserve(f.reservation())).rejects.toThrow(
           /original_contribution_already_approved/,
         )

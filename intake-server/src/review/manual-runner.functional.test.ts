@@ -111,6 +111,8 @@ describe('manual-runner', () => {
         assert.strictEqual(originalAttachment.recovery_action, 'verify_effect')
         assert.deepEqual(originalAttachment.remote_pks, ['13001'])
         await fixture.stopRunner()
+        // The runner still works on the round's files after its dispatch has finished.
+        run = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
         await fixture.stopWeb()
         await fixture.restartFake()
         await fixture.startWeb()
@@ -397,6 +399,7 @@ describe('manual-runner', () => {
         )
         // Result delivery is deliberately ignored; restart reads authoritative journal/cursor.
         await fixture.stopRunner()
+        run = (await fixture.http(`/runs/${run.run_id}`)).value as ManualRunDto
         await fixture.stopWeb()
         await fixture.restartFake()
         await fixture.startWeb()

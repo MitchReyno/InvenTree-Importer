@@ -1259,8 +1259,7 @@ export function existingTarget(lots: readonly MatchLotDto[]) {
   return existingTargets(lots)[0]
 }
 
-const UNAVAILABLE =
-  'Confirmed; this deployment can’t apply it yet: it needs the third effects version.'
+const UNAVAILABLE = 'Confirmed; this target has no deployment that can apply it.'
 
 /** Research's current research/1 for a lot: about the lot itself, else about its Part. */
 type ResearchOf = (lotId: string) => { id: string; value: ResearchV1Dto } | undefined

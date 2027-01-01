@@ -178,7 +178,7 @@ Migration `0097` admits the four catalogue creates, and the identities that carr
 Migration `0098` admits the three changes to an existing Part and their conflicts.
 Migration `0117` admits how a purchase order's steps settle, and a provenance file on the order.
 The `record_files` migration adds the tables for a round's provenance files, their requests and what the preparation knew, and `evidence_archive` those for an order's archive.
-Designation makes the designated one. `pnpm dev`'s mock and `manualFixture({ fifth: true })` make the owned one, each in a new namespace. A mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
+Designation makes the designated one. `pnpm dev`'s mock and `manualFixture()` make the owned one, each in a new namespace. A mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
 Execution effects describes what the version adds: [stock details, tags and notes](effects.md#effects-plan-5-stock-details-tags-and-notes) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
 
 ## Qualification on a real server

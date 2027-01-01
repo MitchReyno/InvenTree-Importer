@@ -26,7 +26,7 @@ describe('executor', () => {
         const sent = await f.creates()
         assert.deepEqual(
           sent.map(({ body }) => JSON.parse(body.toString())),
-          [{ location: 43, part: 29, quantity: '1.00001' }],
+          [{ location: '43', part: '29', quantity: '1.00001' }],
         )
         const requests = (await f.fake.records()).length
         await f.restartFake()
