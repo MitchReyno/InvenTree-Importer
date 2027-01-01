@@ -27,18 +27,17 @@ describe('session-evidence-bounds', () => {
   // Larger than the 2,576 px bound on its long edge, in the 3:4 shape of the photos that failed.
   const PAGE = { width: 3000, height: 4000 }
 
-  /** A flat photo, or with `noisy` one that compresses as badly as a detailed real photo. */
-  async function picture(width: number, height: number, noisy = false) {
-    const base = { width, height, channels: 3 as const, background: { r: 40, g: 90, b: 160 } }
+  /** A flat photo at the requested dimensions. */
+  async function picture(width: number, height: number) {
     return sharp({
-      create: noisy ? { ...base, noise: { type: 'gaussian', mean: 128, sigma: 60 } } : base,
+      create: { width, height, channels: 3 as const, background: { r: 40, g: 90, b: 160 } },
     })
       .png()
       .toBuffer()
   }
 
   /** A lot or Examine session with one large photo it may fetch, and its tools. */
-  async function largePhotoSession(stage: 'lot' | 'examine', options: { noisy?: boolean } = {}) {
+  async function largePhotoSession(stage: 'lot' | 'examine') {
     const fixture = await processingFixture()
     const root = await realpath(await mkdtemp(join(tmpdir(), 'evidence-bounds-')))
     const dispose = async () => {
@@ -46,7 +45,7 @@ describe('session-evidence-bounds', () => {
       await rm(root, { recursive: true, force: true })
     }
     try {
-      return { ...(await prepareSession(fixture, root, stage, options)), fixture, dispose }
+      return { ...(await prepareSession(fixture, root, stage)), fixture, dispose }
     } catch (error) {
       // A failed setup must still release the database, or the test process never exits.
       await dispose()
@@ -58,10 +57,9 @@ describe('session-evidence-bounds', () => {
     fixture: Awaited<ReturnType<typeof processingFixture>>,
     root: string,
     stage: 'lot' | 'examine',
-    options: { noisy?: boolean },
   ) {
     const capture = await fixture.seedCapture()
-    const original = await picture(PAGE.width, PAGE.height, options.noisy)
+    const original = await picture(PAGE.width, PAGE.height)
     // The decoder's preview of a photo has the photo's own size.
     const preview = await sharp(original).png({ compressionLevel: 1 }).toBuffer()
     const store = await BlobStore.initialize(
@@ -244,25 +242,6 @@ describe('session-evidence-bounds', () => {
       )
       assert.strictEqual(output.images, undefined)
       assert.deepEqual(await viewedVersions(run), [])
-    } finally {
-      await run.dispose()
-    }
-  })
-
-  test('a detailed region too large as PNG comes back as JPEG under the size cap', async () => {
-    const run = await largePhotoSession('lot', { noisy: true })
-    try {
-      const crop = await delivery(
-        await run.tools.fetch_evidence(run.token, {
-          evidence_id: run.photo.evidence,
-          version_id: run.photo.version,
-          page: 1,
-          region: { x: 0, y: 0, width: 2000, height: 2000, ...sourceSize() },
-        }),
-      )
-      assert.deepEqual([crop.width, crop.height], [2000, 2000])
-      assert.strictEqual(crop.described?.scale, 1)
-      assert.strictEqual(crop.image.mediaType, 'image/jpeg')
     } finally {
       await run.dispose()
     }

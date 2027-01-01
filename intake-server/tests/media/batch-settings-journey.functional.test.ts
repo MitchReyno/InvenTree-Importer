@@ -8,7 +8,7 @@ import { mediaService } from '#/media/media.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { installHostDecoder } from '#test/support/host-decoder.ts'
-import { FAKE_READER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN } from '#/dev/fake-tokens.ts'
 
 useSystemClock()
 

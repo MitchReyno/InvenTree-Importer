@@ -335,15 +335,25 @@ async function note(c: PoolClient, b: Batch, subject: string | null, text: strin
   await insertNote(c, { batchId: b.id, subjectId: subject, text, actorId: b.actor_id })
 }
 
-/** Transaction-bound public capture seam. Callers acquire target/source locks first.
+/** A batch the caller may use, without its contents. */
+export interface ScopedBatch {
+  archived: boolean
+  sourceId: string
+  originalSourceKey: string
+  streamId: string
+}
+
+/**
+ * Checks that the batch is in the caller's scope with its native source intact, and locks it when
+ * asked. For a caller that needs only that: `captureInTransaction` also reads every capture table.
  * The original key is derived only from retained native lineage, never caller aliases.
  */
-export async function captureInTransaction(
+export async function scopedBatchInTransaction(
   client: PoolClient,
   config: CaptureBinding,
   batchId: string,
   lock = false,
-) {
+): Promise<ScopedBatch> {
   const retained = await batch(client, config, batchId, lock)
   const sourceResult = await selectSource(client, retained.source_id)
   const source = sourceResult[0]
@@ -355,10 +365,26 @@ export async function captureInTransaction(
     failDamaged('native_source_binding_invalid')
   }
   return {
-    snapshot: await snapshot(client, config, batchId),
+    archived: retained.archived,
     sourceId: retained.source_id,
     originalSourceKey: retained.source_id,
     streamId: retained.stream_id,
+  }
+}
+
+/** Transaction-bound public capture seam. Callers acquire target/source locks first. */
+export async function captureInTransaction(
+  client: PoolClient,
+  config: CaptureBinding,
+  batchId: string,
+  lock = false,
+) {
+  const scoped = await scopedBatchInTransaction(client, config, batchId, lock)
+  return {
+    snapshot: await snapshot(client, config, batchId),
+    sourceId: scoped.sourceId,
+    originalSourceKey: scoped.originalSourceKey,
+    streamId: scoped.streamId,
   }
 }
 

@@ -1,6 +1,6 @@
 # Implementation notes
 
-PR-A delivers sign-in by permission, local sign-in from one setting and the way back after an InvenTree login. PR-B delivers the connect command and saved servers. PR-Z archives the change.
+PR-A delivered sign-in by permission, local sign-in from one setting and the way back after an InvenTree login. PR-B delivered the connect command and saved servers. Both have merged, as #1753 and #1760.
 
 ## Changes to the plan
 
@@ -19,6 +19,8 @@ PR-A delivers sign-in by permission, local sign-in from one setting and the way 
 ## Open items
 
 - **Introduced:** [#1754](https://github.com/MitchReyno/InvenTree-Importer/issues/1754), everyone signed in shares eight live connections.
+- **Limit:** connect doesn't remember the writer after the address changes or the saved server is damaged, so it can't warn about another one. The run is still refused.
+- **Not tried:** designating a real HTTPS server from the command, and an approved write to one with a private certificate. None was available.
 
 ## Review rounds
 
@@ -63,3 +65,7 @@ Left as is: Ctrl-\_ and Ctrl-Y can bring back text the operator typed or cut in 
 One blocking finding: the process that writes to InvenTree is started by the runner with its own short environment, so it still lacked `NODE_EXTRA_CA_CERTS`. It gets it now. Also fixed: a relative certificate path, which the app's processes read from another folder.
 
 - **Impact of the fix:** searched `intake-server/src` for `fork(`, `spawn(` and `env:`. The apply child is the only process below the launcher's own that contacts InvenTree.
+
+### PR-B, round 4 (`0542081d0`, Claude Opus 5.6)
+
+Clean.

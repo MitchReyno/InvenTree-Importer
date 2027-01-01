@@ -1,9 +1,17 @@
 import { useState } from 'react'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import type { AgentSessionFilter, AgentSessionListDto } from '@invimport/contracts'
-import { useFreshRead } from '#/queries/useFreshRead'
+import { freshReads } from '#/queries/fresh-reads'
+import { recoveryInterval, useFreshRead } from '#/queries/useFreshRead'
 import { useServerScope } from '#/context'
-import { localDayBounds, mergedRows, sessionListKey, type SessionListRead } from './session-list'
+import { useReadsAfterHint } from '#/queries/useReadAfterHint'
+import {
+  localDayBounds,
+  mergedRows,
+  rowsFromStalePages,
+  sessionListKey,
+  type SessionListRead,
+} from './session-list'
 
 type Options = {
   filter: AgentSessionFilter
@@ -54,14 +62,22 @@ export function useSessionList(read: SessionListRead, options: Options) {
     )
     cursor = held ? held.next_before : null
   }
+  const laterKeys = cursors.map((before) => sessionListKey(scope, { ...base, before }))
   const later = useQueries({
-    queries: cursors.map((before) => ({
-      queryKey: sessionListKey(scope, { ...base, before }),
-      queryFn: () => read({ ...base, before }),
+    queries: cursors.map((before, page) => ({
+      queryKey: laterKeys[page],
+      queryFn: freshReads(queryClient).track(laterKeys[page], () => read({ ...base, before })),
       enabled,
-      refetchInterval: options.refetchInterval,
+      // `fresh` re-renders on registry changes, so a page that fails starts retrying here.
+      refetchInterval: recoveryInterval(
+        queryClient,
+        laterKeys[page],
+        enabled,
+        options.refetchInterval,
+      ),
     })),
   })
+  const laterCurrent = useReadsAfterHint(laterKeys, 'shown')
   const current = !fresh.query.isPlaceholderData
   const pages = current ? [fresh.query.data, ...later.map((page) => page.data)] : []
   const last = later.at(-1)
@@ -82,6 +98,8 @@ export function useSessionList(read: SessionListRead, options: Options) {
     /** Shown until the selected filter's first read lands, so the chips stay in place. */
     previous: fresh.query.data,
     rows: mergedRows(pages),
+    /** Rows a page read before the last status hint supplied: their status lines may be old. */
+    statusStale: rowsFromStalePages(pages, [fresh.displayCurrent, ...laterCurrent]),
     canLoadMore: next !== null,
     loadingMore: last?.isPending === true && !last.isError,
     // A failed re-read of any added page counts: its rows stay but may be out of date.

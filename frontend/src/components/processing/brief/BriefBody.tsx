@@ -21,6 +21,7 @@ export function BriefBody({
   retry: () => void
   retryButton: RefObject<HTMLButtonElement | null>
 }) {
+  // TODO(#521): a failed refresh keeps showing the retained brief with no notice.
   if (brief) {
     return <BriefContent item={brief} />
   }

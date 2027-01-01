@@ -6,7 +6,7 @@
 | ---- | ------------------------------- | ------------- | ----------------------------------------- | -------------------------------------- |
 | PR-A | The flags, jobs, tests and docs | Tasks 1.1–1.5 | `ci/run-deep-tests-in-ci`                 | After #1737; clean review and green CI |
 | PR-B | Frontend limits in a deep run   | Task 1.6      | `ci/run-deep-tests-in-ci-frontend-limits` | After PR-A                             |
-| PR-Z | Archive                         | Task 2        | `docs/run-deep-tests-in-ci-archive`       | After PR-A and a passing manual run    |
+| PR-Z | Archive                         | Task 2        | `docs/run-deep-tests-in-ci-archive`       | After PR-B and a passing manual run    |
 
 ## 1. Run the deep tests from ci.yml
 
@@ -31,5 +31,5 @@
 ## 2. Check the nightly path and archive
 
 - PR delivery: PR-Z.
-- [ ] 2.1 Start a manual run on `main` and confirm that it passes.
-- [ ] 2.2 Archive the change, following `openspec/schemas/bench-intake/guides/archive.md`.
+- [x] 2.1 Start a manual run on `main` and confirm that it passes.
+- [x] 2.2 Archive the change, following `openspec/schemas/bench-intake/guides/archive.md`.

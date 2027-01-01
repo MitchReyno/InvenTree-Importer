@@ -1,36 +1,38 @@
 import '#/time/install.ts'
-import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
-import { manualFixture } from '../../tests/support/manual.ts'
-import { logTestRole } from '../../tests/support/database.ts'
 import { database } from '#/db/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output/storage.service.ts'
 import { raiseConnectionLimit, WEB_CONNECTION_LIMIT } from './connection-limit.ts'
 import { migrate } from '#/operations/migrate.service.ts'
-import { grantProcessing, reportProcessingGrant } from '#/processing/grants.ts'
 import { runEntrypoint } from '#/events/entrypoint.ts'
-import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/secrets.ts'
-import { grantMedia } from '#/media/grants.ts'
-import { grantCaptureRead } from '#/capture/grants.ts'
-import { grantProjection } from '#/operations/grants.ts'
-import { assertStateServer, readDevState, type DevState, type FakeDevState } from './state.ts'
+import { assertStateServer, readDevState, type DevState } from './state.ts'
 import { developmentAdmin, serverIdentity } from './pg-identity.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
+import { fakeState } from './fake-setup.ts'
 import { readonlyState } from './readonly-setup.ts'
 import { readLocalInventree } from './local-inventree.ts'
 import { requireWriterState, writerSetup } from './writer-setup.ts'
 import { setupRefusal } from './setup-refusal.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
 import { grantRetainedRunner } from './retained-grants.ts'
-import { grantFake } from './fake-grants.ts'
-import { grantAccess } from '#/access/grants.ts'
-import { grantFoundation } from '#/operations/grants.ts'
-import { grantCapture } from '#/capture/grants.ts'
-import { grantManual } from '#/review/grants.ts'
+import { logRole } from './allocation-log.ts'
+import { grantLogin } from './logins.ts'
 
 function adminUrl() {
   return developmentAdmin(process.env)
+}
+
+async function provisionState(root: string, target: DevelopmentTarget): Promise<DevState> {
+  const admin = await adminUrl()
+  if (target.kind === 'fake') {
+    return fakeState(root, admin)
+  }
+  const instanceId =
+    target.kind === 'local-inventree'
+      ? (await readLocalInventree(process.env)).instanceId
+      : undefined
+  return readonlyState(root, admin, target, instanceId)
 }
 
 async function newState(
@@ -43,81 +45,11 @@ async function newState(
     'Retained first-setup marker. app.json records completed setup; inspect interrupted setup before retrying.\n',
     { flag: 'wx', mode: 0o600 },
   )
-  const retained = join(root, 'retained')
-  await mkdir(retained, { mode: 0o700 })
-  const admin = await adminUrl()
-  process.env.INTAKE_TEST_ADMIN_URL = admin.toString()
-  process.env.INTAKE_TEST_ALLOW_CREATE_DATABASE = 'owned-sandbox'
-  if (target.kind !== 'fake') {
-    const instanceId =
-      target.kind === 'local-inventree'
-        ? (await readLocalInventree(process.env)).instanceId
-        : undefined
-    const state = { ...(await readonlyState(root, target, instanceId)), serverId }
-    await writeFile(join(root, 'app.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 })
-    return state
-  }
-  // The mock starts on `/5`, with the fake answering as InvenTree 1.7.8. A namespace on an earlier
-  // version is refused when read, not migrated (`state.ts`).
-  const fixture = await manualFixture({ media: true, retainedRoot: retained })
-  try {
-    await fixture.stop()
-    await grantProcessing(fixture.db.pool, fixture.api.name)
-    await fixture.db.pool.query(`ALTER ROLE ${fixture.scheduler.name} CONNECTION LIMIT 12`)
-
-    async function role(purpose: 'processing' | 'media' | 'fake') {
-      const name = `intake_${randomUUID().replaceAll('-', '')}`
-      const password = generatePassword()
-      logTestRole(name)
-      const limit = purpose === 'processing' ? PROCESSING_CONNECTION_LIMIT : 4
-      await fixture.db.pool.query(
-        `CREATE ROLE ${name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${limit}; ${rolePasswordSql(name, password)}`,
-      )
-      if (purpose === 'processing') {
-        reportProcessingGrant(name, await grantProcessing(fixture.db.pool, name, 'runner'))
-      }
-      if (purpose === 'media') {
-        await grantMedia(fixture.db.pool, name, 'decoder')
-        await grantProjection(fixture.db.pool, name)
-        await grantCaptureRead(fixture.db.pool, name)
-        await fixture.db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${name}`)
-      }
-      if (purpose === 'fake') {
-        await grantFake(fixture.db.pool, name)
-      }
-      const url = new URL(fixture.api.url)
-      url.username = name
-      url.password = password
-      return url.toString()
-    }
-
-    const state: FakeDevState = {
-      version: 1,
-      serverId,
-      databaseName: fixture.db.name,
-      identity: fixture.identity,
-      apiUrl: fixture.api.url,
-      processingUrl: await role('processing'),
-      mediaUrl: await role('media'),
-      fakeUrl: await role('fake'),
-      runnerConfig: fixture.runnerConfig,
-      runnerConfigPath: fixture.runnerConfigPath,
-      readKey: fixture.config.apiKey,
-      blobRoot: join(retained, 'blobs'),
-      channelSecret: registerSecret(randomBytes(32).toString('hex'), 'channel secret'),
-    }
-    await writeFile(join(root, 'app.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 })
-    return state
-  } finally {
-    await fixture.fake.close()
-    await Promise.all([
-      fixture.api.close(),
-      fixture.runner.close(),
-      fixture.apply.close(),
-      fixture.scheduler.close(),
-      fixture.db.close(),
-    ])
-  }
+  await mkdir(join(root, 'retained'), { mode: 0o700 })
+  const provisioned = await provisionState(root, target)
+  const state = { ...provisioned, serverId }
+  await writeFile(join(root, 'app.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 })
+  return state
 }
 
 async function main() {
@@ -161,22 +93,14 @@ async function main() {
     const apiRole = new URL(state.apiUrl).username
     const processingRole = new URL(state.processingUrl).username
     const mediaRole = new URL(state.mediaUrl).username
-    await grantFoundation(db.pool, apiRole)
-    await grantAccess(db.pool, apiRole)
-    await grantCapture(db.pool, apiRole)
-    await grantManual(db.pool, apiRole, 'api')
+    await grantLogin(db.pool, apiRole, 'api')
     await grantRetainedRunner(db.pool, state)
-    await grantMedia(db.pool, apiRole, 'api')
-    await grantProcessing(db.pool, apiRole)
     await raiseConnectionLimit(db.pool, apiRole, WEB_CONNECTION_LIMIT)
-    reportProcessingGrant(processingRole, await grantProcessing(db.pool, processingRole, 'runner'))
+    await grantLogin(db.pool, processingRole, 'processing')
     // A namespace made before the worker kept a raw output connection gets room for it here.
     await raiseConnectionLimit(db.pool, processingRole, PROCESSING_CONNECTION_LIMIT)
-    await grantMedia(db.pool, mediaRole, 'decoder')
-    await grantProjection(db.pool, mediaRole)
-    await grantCaptureRead(db.pool, mediaRole)
-    await db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${mediaRole}`)
-    await ensureAgentWriter(db.pool, root, url.toString(), logTestRole)
+    await grantLogin(db.pool, mediaRole, 'media')
+    await ensureAgentWriter(db.pool, root, url.toString(), logRole)
     await writerSetup(db.pool, root, state, process.env)
   } finally {
     await db.close()

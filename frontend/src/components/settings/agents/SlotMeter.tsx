@@ -8,10 +8,12 @@ type SlotMeterProps = {
   failed: boolean
   /** The saved limit, which the server applies; an unsaved stepper value isn't in force yet. */
   limit: number
+  /** False while a session change is newer than the list read; status traffic leaves it true. */
+  current?: boolean
 }
 
 /** "3 of 3 in use · 1 queued", from the agent sessions list, with a link to it. */
-export function SlotMeter({ list, failed, limit }: SlotMeterProps) {
+export function SlotMeter({ list, failed, limit, current = true }: SlotMeterProps) {
   if (failed) {
     return <Small>Slot use unavailable.</Small>
   }
@@ -21,11 +23,12 @@ export function SlotMeter({ list, failed, limit }: SlotMeterProps) {
   // Counted by the server across every session, whatever page or filter a list shows.
   const inUse = list.totals.slots_in_use
   const queued = list.totals.queued
-  const use =
+  const counted =
     queued > 0 ? `${inUse} of ${limit} in use · ${queued} queued` : `${inUse} of ${limit} in use`
+  const use = current ? counted : `${counted} · Updating…`
 
   return (
-    <Meter>
+    <Meter aria-busy={!current}>
       <span>{use}</span>
       <Link href="#agents">See sessions</Link>
     </Meter>

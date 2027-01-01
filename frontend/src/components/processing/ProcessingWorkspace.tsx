@@ -441,6 +441,8 @@ export function ProcessingWorkspace({
     await readReplacingCancels({
       client: queryClient,
       queryKey,
+      // Only a read started after the command counts.
+      after: freshReads(queryClient).nextOrder(),
       read: async () => {
         const result = await snapshotQuery.refetch({ throwOnError: true })
         if (!result.data) {
@@ -792,6 +794,10 @@ export function ProcessingWorkspace({
         more: batchSessions,
       }
     : undefined
+  // Rows come from the session list once read, otherwise from the snapshot; each from its own read.
+  const sessionStatusStale: ReadonlySet<string> = sessionList
+    ? batchSessions.statusStale
+    : new Set(fresh.displayCurrent ? [] : (source?.sessions ?? []).map((row) => row.jobId))
 
   /**
    * A refusal that holds whatever attempt the job is on, such as an archived batch or a retired
@@ -1173,13 +1179,17 @@ export function ProcessingWorkspace({
     </div>
   )
 
-  const activityRead = useBatchActivity(client.batchActivity, batch.id)
+  const { query: activityRead, current: activityCurrent } = useBatchActivity(
+    client.batchActivity,
+    batch.id,
+  )
   // Without a session read the batch has no session activity to show.
   const activity = (
     <RecentActivity
       batchId={batch.id}
       entries={client.batchActivity ? activityRead.data?.entries : []}
       failed={activityRead.isError || activityRead.fetchStatus === 'paused'}
+      updating={client.batchActivity !== undefined && !activityCurrent}
       onRetry={client.batchActivity ? () => void activityRead.refetch() : undefined}
     />
   )
@@ -1431,6 +1441,7 @@ export function ProcessingWorkspace({
                     onOpenSession={openSession}
                     sessionList={sessionList}
                     sessionRecovery={sessionRecovery}
+                    sessionStatusStale={sessionStatusStale}
                     instructions={
                       <InstructionField
                         text={instructions ? instructions.text : ''}
@@ -1498,6 +1509,7 @@ export function ProcessingWorkspace({
                     onOpenSession={openSession}
                     sessionList={sessionList}
                     sessionRecovery={sessionRecovery}
+                    sessionStatusStale={sessionStatusStale}
                     help={STEP_HELP[view]}
                     modelWarning={modelGone && <NotOfferedPill name={modelGone} />}
                     answered={answeredGroup(jobs)}

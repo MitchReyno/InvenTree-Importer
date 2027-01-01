@@ -6,7 +6,7 @@ import { canonical } from '@invimport/contracts/json'
 import { isolatedDatabase, seedAuthority } from './database.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import { transaction } from '#/db/database.ts'
-import { FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import {
   reserveApprovedStock,

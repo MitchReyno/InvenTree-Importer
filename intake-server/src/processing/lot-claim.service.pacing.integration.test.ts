@@ -28,13 +28,23 @@ describe('lot claim pacing', () => {
 
   const SLOT_TO_SPARE = () => Promise.resolve(1)
 
+  /** One template key shared by every case; each case sets its own `lots_per_session` after cloning. */
+  const TEMPLATE_LOTS_PER_SESSION = { research: 1, images: 8 }
+
   /** A batch of three lots, each already claimed once for Research and Images. */
   async function threeLots(t: TestContext, lotsPerSession: { research: number; images: number }) {
-    return formedBatch(t, {
+    const batch = await formedBatch(t, {
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
-      lotsPerSession,
+      lotsPerSession: TEMPLATE_LOTS_PER_SESSION,
     })
+    if (
+      lotsPerSession.research !== TEMPLATE_LOTS_PER_SESSION.research ||
+      lotsPerSession.images !== TEMPLATE_LOTS_PER_SESSION.images
+    ) {
+      await saveConcurrency(batch.fixture, 8, lotsPerSession)
+    }
+    return batch
   }
 
   async function jobNow(fixture: Fixture, batchId: string, job: ResearchJob) {
