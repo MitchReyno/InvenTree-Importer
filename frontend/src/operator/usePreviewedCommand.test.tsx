@@ -54,13 +54,28 @@ function mountTyped({ opened = observedBatch, gate }: Partial<Mounted> = {}) {
 
   const typed = () => result.current.form.getValues('text')
 
+  /** Each form disables its buttons while any of these holds. */
+  function expectReady() {
+    const { previewing, command } = page()
+    expect([previewing, command.busy, command.pending]).toEqual([false, false, false])
+  }
+
   return {
     read,
     send,
     page,
     typed,
-    preview: () => act(() => page().show(typed())),
-    apply: () => act(async () => void (await page().apply())),
+    expectReady,
+    preview: async () => {
+      expectReady()
+      await act(() => page().show(typed()))
+      expectReady()
+    },
+    apply: async () => {
+      expect(page().preview).not.toBeNull()
+      await act(async () => void (await page().apply()))
+      expectReady()
+    },
     /** Another client's change. */
     change(update: (read: CaptureSnapshotDto) => CaptureSnapshotDto = (value) => value) {
       current = nextCapture(current, { events: 1, batch: 1 }, update)
@@ -114,7 +129,7 @@ test('a lot whose reading was moved on its photo since a change was previewed is
 })
 
 test('a change discarded while it is previewed asks for no newer batch', async () => {
-  const { page, read, send, typed, change } = mountTyped()
+  const { expectReady, page, read, send, typed, change } = mountTyped()
   const answer = deferred<never>()
   send.mockReturnValueOnce(answer.promise)
   let shown: Promise<void>
@@ -128,7 +143,7 @@ test('a change discarded while it is previewed asks for no newer batch', async (
     await shown
   })
   expect(read).not.toHaveBeenCalled()
-  expect(page().previewing).toBe(false)
+  expectReady()
   expect([page().preview, page().problem]).toEqual([null, ''])
 })
 
