@@ -707,10 +707,10 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 
 ### Final open items
 
-- **#1472** (open): Remaining follow-up from `#1097` (closed by [#1470](https://github.com/MitchReyno/InvenTree-Importer/pull/1470) on 2026-12-27).
-- **#1101** (open): `Intake unit files near the 2.6 s budget fail the Unit job on a slow runner` (`session-input.lead-manifest`, `session-input.lot-manifest`, and `qualification-trace` remain in `tooling/test-budgets/allow.json`).
-- **#1314** (open): `Four split shared-VM test pairs repeat their helpers, so a change to one side can drift` (Tech Debt, PR `#1309`). (`#1313` from PR `#1309` is closed.)
-- **#956**, **#996**, **#1001** (open): Pre-existing issues partly addressed by this change (`#956` commented after PR-F `#1405`; `#996` updated after PR-E `#1399`).
+- **#1472** (open, Pre-existing): Remaining follow-up from `#1097` (closed by [#1470](https://github.com/MitchReyno/InvenTree-Importer/pull/1470) on 2026-12-27).
+- **#1101** (open, Pre-existing): `Intake unit files near the 2.6 s budget fail the Unit job on a slow runner` (`session-input.lead-manifest`, `session-input.lot-manifest`, and `qualification-trace` remain in `tooling/test-budgets/allow.json`).
+- **#1314** (open, Introduced by [#1309](https://github.com/MitchReyno/InvenTree-Importer/pull/1309)): `Four split shared-VM test pairs repeat their helpers, so a change to one side can drift` (Tech Debt). (`#1313` from PR `#1309` is closed.)
+- **#956**, **#996**, **#1001** (open, Pre-existing): Pre-existing issues partly addressed by this change (`#956` commented after PR-F `#1405`; `#996` updated after PR-E `#1399`).
 - **Task 8.4 (nightly Deep `report` job):** Dropped per maintainer decision on 2027-01-01 ("Skip 8.4 for now" and "Archive now").
 - **Task 8.5 (local `deep` verification):** `send-gate` ran at `TEST_PROFILE=deep` locally plus seed replays `STOCK_SEQUENCE_SEED=20261213` and `DRAFT_SEQUENCE_SEED=10`; full Deep coverage for all 12 `Integration deep` + `Functional deep` jobs was verified on PR-H's CI run `53098062342`.
 - **Task 9.4 (first nightly Deep run check):** Superseded per maintainer "Archive now" decision on 2027-01-01; PR-H's own full Deep run (`53098062342`) passed all 12 `Integration deep` jobs and `Functional deep` before merge.
