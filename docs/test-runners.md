@@ -93,7 +93,7 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
 - Taking the lowest limits what a change that slows some groups can loosen: the factor rises no further than the lowest group it left alone. A slow runner slows them all. Contracts is judged beside the media decoder and the test kit, which share its runner, so slower validators do not pass as a slow one.
   **The intake server's unit shards and the component shards run one group each.** Each shard has a runner and a speed of its own, so its files and its elapsed time are judged by themselves, and the gate is for one shard. There, a change that slows most files' cases raises the factor as a slow runner does, and can pass until the gate's ceiling (#689). Slower imports or file-level setup do not, because no file's time includes them.
 - Refresh the reference when a tooling test says too few files are left, or when a change makes one of several groups quicker, which can lower the factor for its job. The summary shows each group's speed.
-  Download several CI runs' `test-speed-*` artifacts, from jobs whose tests passed, slow and fast, but never from a [deep run](#deep-runs-in-ci), of every job that runs the package's groups, and run `node tooling/test-budgets/update-reference.cjs <package> <speed.json>...`. It keeps the reference at about the same scale: one changed group takes its new times, and the others move only by the usual variation between groups.
+  Download several CI runs' `test-speed-*` artifacts, from jobs whose tests passed, slow and fast, but never from a nightly or manual run, of every job that runs the package's groups, and run `node tooling/test-budgets/update-reference.cjs <package> <speed.json>...`. It keeps the reference at about the same scale: one changed group takes its new times, and the others move only by the usual variation between groups.
   After renaming test files, rename them in `reference.json` as well. A refresh needs five matching files in each group.
   In a job that runs one group, making all of it quicker also shortens its gate. A refresh cannot tell that from a quicker runner, so it changes nothing.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
@@ -111,7 +111,7 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 - A case that needs longer than two minutes, such as a long seeded sequence, sets its own `timeout`. Do not set a shorter one to keep a test fast: that is a budget's work, and a slow runner would fail a required check. Some intake tests still set a shorter one from before this rule.
 - Contracts' deep project has 18 minutes a case, since one large contract's case can run for minutes in the `deep` profile. The step's limit covers every case together, so it can stop the run first.
 - `pytest` has no limit for one case, and the end-to-end fixture's own tests have five minutes. `pnpm test:tooling` stops a file after five minutes.
-- In a [deep run](#deep-runs-in-ci) a case in a Node package or the frontend has 5 minutes. The intake unit and frontend component steps have 30 minutes, and the jobs that do only deep work have longer limits: 40 minutes for the Contracts deep step and 50 for an integration or functional deep job's, where a case has none.
+- In a [deep run](#deep-runs-in-ci) a Node package's or frontend case has 5 minutes, a usual job's deep step 30 and that job 60. The Contracts deep step has 40. An integration or functional group has 50, and no limit for a case.
 
 ## Run profiles and the test kit
 
@@ -120,34 +120,36 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects.
 Other seeded tests keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
 
-| Profile | When                                 | Counts                                                                               |
-| ------- | ------------------------------------ | ------------------------------------------------------------------------------------ |
-| `quick` | Local default                        | A tenth of `ci`, at least 5 and never more than `ci`                                 |
-| `ci`    | CI's test jobs, except in a deep run | The pinned table in `test-kit/src/profile.ts`                                        |
-| `deep`  | CI's [deep runs](#deep-runs-in-ci)   | Ten times `ci`, or the harness's `DEEP_COUNTS` entry when its `ci` count was lowered |
+| Profile | When                               | Counts                                                                               |
+| ------- | ---------------------------------- | ------------------------------------------------------------------------------------ |
+| `quick` | Local default                      | A tenth of `ci`, at least 5 and never more than `ci`                                 |
+| `ci`    | CI's test jobs                     | The pinned table in `test-kit/src/profile.ts`                                        |
+| `deep`  | CI's [deep runs](#deep-runs-in-ci) | Ten times `ci`, or the harness's `DEEP_COUNTS` entry when its `ci` count was lowered |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
-- A seeded case runs at ten times its `ci` count (or its `DEEP_COUNTS` floor) in a `deep` run, so `node-projects.cjs` gives the Node packages' cases a longer deadline in that profile.
 - Checks that a run reached every case (the `saw…` flags, a required-reach set) run only outside `quick`, which has too few seeds to reach them all.
 - Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, naming exactly the tuples whose run started.
-  CI logs carry these lines, and each job of a deep run tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
+  Each job of a deep run tables them in its summary with a SHA-256 of each tuple list, and keeps them as an `executed-…` artifact for comparing runs.
 - A harness's own environment knobs still override the profile, for a wider search. `SEQUENCE_SEED` replays one seed of the synthetic lead's sequence in every variant.
 - A fast-check search runs the same cases every time. CI's nightly and manual runs search new ones, as does `SEQUENCE_NEW_SEEDS=1`.
 - A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks ignore it. Shrinking stops after 20 s, once the attempt in flight ends, and reports the smallest case.
 
 ### Deep runs in CI
 
-`ci.yml` decides with two flags from `.github/scripts/ci_paths.py`. No test runs twice in one run: a flag either moves a test to the `deep` profile in its usual job, or moves it out of that job.
+`ci.yml` decides with two flags from `.github/scripts/ci_paths.py`. A flag moves a test to a job of its own, or repeats it at the `deep` profile after its job's usual pass.
 
-| Flag             | Set by a ready pull request that changes                                                             | Effect                                                                                                                                                                                                                  |
-| ---------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deep`           | `test-kit/`, `intake-server/tests/deep-files.json`, `ci.yml`, `test.yml`, `intake-tests.yml`         | The frontend jobs, **Intake Tests / Unit** and the unit step of **Packages and tooling** use the `deep` profile. Each file in `deep-files.json` leaves its shard for an **Integration deep** or **Functional deep** job |
-| `deep-contracts` | The contracts' schema rewriter, its corpus or comparison, their `package.json`, `ci.yml`, `test.yml` | **Test / Contracts deep** compares the whole corpus, and **Packages and tooling** leaves out its sample                                                                                                                 |
+| Flag             | Set by a ready pull request that changes                                                                      | Effect                                                                                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deep`           | `test-kit/`, `intake-server/tests/deep-files.json`, `deep-unit.cjs`, `ci.yml`, `test.yml`, `intake-tests.yml` | The frontend jobs, **Intake Tests / Unit** and **Packages and tooling** repeat their seeded files at the `deep` profile. Each file in `deep-files.json` leaves its shard for an **Integration deep** or **Functional deep** job |
+| `deep-contracts` | The contracts' schema rewriter, its corpus or comparison, their `package.json`, `ci.yml`, `test.yml`          | **Test / Contracts deep** compares the whole corpus, and **Packages and tooling** leaves out its sample                                                                                                                         |
 
-- A nightly run, and a manual one (`gh workflow run ci.yml --ref <branch>`), set both flags and run every suite. They skip Lint and Coverage, which that commit's push already ran. A failed nightly run opens nothing; read its summary.
+- A nightly run, and a manual one (`gh workflow run ci.yml --ref <branch>`), set both flags and run every suite. They skip Lint, Coverage and **Test speed**, which that commit's push already ran. A failed nightly run opens nothing; read its summary.
 - A push to `main` never runs deep, and neither does a draft.
 - The required checks still cover every test that moved. **Integration** and **Functional** fail unless their deep jobs passed, and **Packages and tooling** fails unless **Contracts deep** did.
-- A deep run does not measure coverage for the integration and functional tiers, since its deep jobs take some of their files. **Test speed** is skipped when `deep` is set, because ten times the work would read as slow tests.
+- A deep run does not measure coverage for the integration and functional tiers, since its deep jobs take some of their files.
+- Times and coverage come from the usual pass, so **Test speed** judges a new seeded test although its test-kit row sets `deep`.
+- `tooling/test-placement/deep-unit.cjs` finds the files to repeat from their imports: those that read the run profile, directly or through support. Its `list` command prints them.
+  A tooling test fails when it misses a file that names a registered harness, and a deep run when a harness ran only in the usual pass.
 - To add a tier file, list it in `deep-files.json` and in a group of its tier's deep job in `intake-tests.yml`. A test holds the two equal, and refuses a group that mixes kinds.
   A group shares one job, which runs two of its files at a time. Put a quick file in an existing group, and give one that runs for more than about five minutes its own.
 
