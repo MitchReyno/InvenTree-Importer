@@ -118,6 +118,10 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'This would now do something else than its preview said, so nothing was applied. Preview it again.',
   region_changed:
     'A region changed after you chose, or its photo was deleted or restored, so nothing was saved. Choose again.',
+  proposal_changed:
+    'What the agents propose here changed since it was shown, so nothing was saved. Check the values below, then confirm again.',
+  proposed_values_unavailable:
+    'What the agents propose can’t be read now, so nothing was saved. Try again shortly.',
   issue_not_found: 'This warning no longer applies. Reload to see current issues.',
   stale_issue: 'This warning changed since it was shown. Reload before dismissing it.',
   issue_not_dismissible: 'Blocking issues cannot be dismissed; fix the underlying fact.',

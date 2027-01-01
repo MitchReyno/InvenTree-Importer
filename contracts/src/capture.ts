@@ -113,6 +113,11 @@ export const CaptureEdit = object({
    * several manufacturers the batch has read could be is refused as `company_ambiguous`.
    */
   field_basis: Type.Optional(FieldBasis),
+  /**
+   * The change confirms what the agents proposed, as Records offered it: refused as
+   * `proposal_changed`, applying nothing, unless Records still offers exactly this change.
+   */
+  confirms_proposed: Type.Optional(Type.Literal(true)),
   change: Type.Union([
     object({
       kind: Type.Literal('batch'),

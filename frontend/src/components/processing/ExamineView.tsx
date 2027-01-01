@@ -139,8 +139,8 @@ export function ExamineView({
 
   const lockedFor = (editor: string) => locked || drafts.hasOtherSources(editor)
 
-  const saveAnswer: Save = async (change, fieldBasis, after, replan, given) =>
-    (await edit?.(change, after, fieldBasis, replan, given)) ?? true
+  const saveAnswer: Save = async (change, basis, after, replan, given) =>
+    (await edit?.(change, after, basis, replan, given)) ?? true
 
   // The last evidence seen per version, so a failed media read keeps an open region editor.
   const seenEvidence = useRef(new Map<string, NonNullable<typeof media>['evidence'][number]>())

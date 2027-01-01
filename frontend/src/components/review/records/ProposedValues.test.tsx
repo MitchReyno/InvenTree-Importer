@@ -123,7 +123,7 @@ describe('ProposedValues', () => {
     // A Part with no spec starts from all its values at once.
     expect(within(frequency).getByText(/Confirm all to start this Part/)).toBeTruthy()
     await userEvent.click(within(section).getByRole('button', { name: 'Confirm all 2' }))
-    expect(save).toHaveBeenCalledWith(proposedPart.confirm_all)
+    expect(save).toHaveBeenCalledWith(proposedPart.confirm_all, { confirms_proposed: true })
   })
 
   it('gives the agent’s reason, and says a value came from the manufacturer’s page', async () => {
@@ -403,7 +403,7 @@ describe('ProposedValues', () => {
     const mpn = screen.getByRole('listitem', { name: 'MPN: 1N4148WS-7-F' })
     expect(within(mpn).getByText(/searches InvenTree again/)).toBeTruthy()
     await userEvent.click(within(name).getByRole('button', { name: 'Use this name' }))
-    expect(save).toHaveBeenCalledWith(suggestion.confirm)
+    expect(save).toHaveBeenCalledWith(suggestion.confirm, { confirms_proposed: true })
   })
 
   it('offers each suggested tag by itself or all at once, and waits for a saved one to be read', async () => {
@@ -430,13 +430,16 @@ describe('ProposedValues', () => {
     expect(smd).not.toHaveTextContent('Your value stays')
     expect(screen.getByRole('listitem', { name: 'Tag: Timing' })).toHaveTextContent('New tag')
     await user.click(within(smd).getByRole('button', { name: 'Add this tag' }))
-    expect(save).toHaveBeenLastCalledWith(first.confirm)
+    expect(save).toHaveBeenLastCalledWith(first.confirm, { confirms_proposed: true })
 
     await user.click(screen.getByRole('button', { name: 'Add all 2 tags' }))
-    expect(save).toHaveBeenLastCalledWith({
-      ...first.confirm,
-      operation: { op: 'set_tags', tags: ['Bench', 'SMD', 'Timing'], base: ['Bench'] },
-    })
+    expect(save).toHaveBeenLastCalledWith(
+      {
+        ...first.confirm,
+        operation: { op: 'set_tags', tags: ['Bench', 'SMD', 'Timing'], base: ['Bench'] },
+      },
+      { confirms_proposed: true },
+    )
 
     // The batch has the saved tag before its records are read again.
     rerender(detail(['Bench', 'SMD']))
