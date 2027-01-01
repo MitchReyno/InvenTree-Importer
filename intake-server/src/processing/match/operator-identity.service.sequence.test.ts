@@ -9,10 +9,13 @@ vi.mock('@invimport/contracts/json', async (original) => {
   const json = await original<typeof import('@invimport/contracts/json')>()
   const checked = new Set<string>()
   const strictJson = (text: string, maxBytes?: number) => {
-    if (maxBytes === undefined && checked.has(text)) {
+    if (maxBytes !== undefined) {
+      return json.strictJson(text, maxBytes)
+    }
+    if (checked.has(text)) {
       return JSON.parse(text) as unknown
     }
-    const value = json.strictJson(text, maxBytes)
+    const value = json.strictJson(text)
     checked.add(text)
     return value
   }
