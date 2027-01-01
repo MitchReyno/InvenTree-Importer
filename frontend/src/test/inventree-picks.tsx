@@ -100,7 +100,12 @@ export function renderGaining(
   const observe = vi.fn<CaptureObserve>(async (model, pk) => {
     const observation = await (read ?? held)(model, pk)
     if (observation) {
-      changed((now) => ({ ...now, observations: [...now.observations, observation] }))
+      changed((now) => {
+        if (now.observations.some((item) => item.id === observation.id)) {
+          throw new Error('the server gives each read its own ID')
+        }
+        return { ...now, observations: [...now.observations, observation] }
+      })
     }
     return observation
   })

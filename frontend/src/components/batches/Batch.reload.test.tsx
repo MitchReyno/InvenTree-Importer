@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import {
   validate,
   type BatchAttentionDto,
+  type CaptureObservationDto,
   type CaptureSnapshotDto,
   type MediaSnapshotDto,
   type ProcessingSnapshotDto,
@@ -27,7 +28,11 @@ import { createServerQueryClient } from '#/queries/client'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { RetainedPollIntervalContext, UpdateHealthContext } from '#/context'
+import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
 import { deferred } from '#/test/deferred'
+import { observationOf, supplier } from '#/test/inventree-picks'
+import { pickOption, pickerText } from '#/test/picker'
+import { batch as recordsBatch, open, records } from '#/test/records-stage'
 import { fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
 
@@ -840,4 +845,54 @@ test('a read that fails after another choice was made says nothing', async () =>
   await user.click(await screen.findByRole('option', { name: /New location/ }))
   await act(async () => slow.reject(new IntakeRequestError(503, 'inventory_unavailable')))
   expect(screen.queryByText(/Inventory read unavailable/)).toBeNull()
+})
+
+test('a reload that began before a record was read keeps the choice of it', async () => {
+  const user = userEvent.setup()
+  const mouser = supplier('700', 'Mouser')
+  const before: CaptureSnapshotDto = {
+    ...recordsBatch,
+    target_context_id: fixtureScope.targetContextId,
+  }
+  const reload = deferred<CaptureSnapshotDto>()
+  const reads = [async () => before, () => reload.promise]
+  const slow = deferred<CaptureObservationDto>()
+  // Newer than the batch shown, so Records offers the reload.
+  const newer = { ...records, revision: '8' }
+  const recordReads = [async () => records]
+  render(
+    <Batch
+      id={before.id}
+      client={
+        { read: vi.fn(() => reads.shift()!()), observe: () => slow.promise } as unknown as Client
+      }
+      manual={{} as ManualClient}
+      route={`${before.id}/review/records`}
+      onDirtyChange={vi.fn()}
+    />,
+    {
+      cache,
+      clients: {
+        processing: processingClient(),
+        records: {
+          read: async () => (recordReads.shift() ?? (async () => newer))(),
+        } as unknown as RecordsClient,
+        catalogue: recordCatalogue([mouser], fixtureScope.targetContextId),
+      },
+    },
+  )
+  await open(user, /^Companies/, 'Yageo')
+  await pickOption(user, 'Use another supplier', 'Mouser (#700)')
+  act(() => {
+    void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'records', before.id) })
+  })
+  await user.click(await screen.findByRole('button', { name: 'Load current values' }))
+  await act(async () => slow.resolve(observationOf(mouser, before)))
+  expect(pickerText('Use another supplier')).toBe('Mouser (#700)')
+  await act(async () => reload.resolve({ ...before, revision: '8' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Load current values' })).toBeNull(),
+  )
+  expect(pickerText('Use another supplier')).toBe('Mouser (#700)')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
 })

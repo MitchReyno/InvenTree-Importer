@@ -358,7 +358,11 @@ test('a category saved elsewhere during the read must be kept or taken first', a
     { batch, inventree: [category('77', 'Fuses')], read: () => slow.promise },
   )
   await pickOption(user, 'Move to category', /Fuses/)
-  const moved = { ...savedSpec, category: ref(902, 'category') }
+  const moved = {
+    ...savedSpec,
+    category: ref(902, 'category'),
+    parameters: [{ ...composition, category_mapping: ref(907, 'category_parameter') }],
+  }
   update((now) => ({
     ...now,
     parts: now.parts.map((part) =>

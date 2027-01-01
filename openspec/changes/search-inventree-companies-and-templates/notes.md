@@ -48,7 +48,7 @@ Three blocking, three not. The stale-record class came back a third time, so the
 
 - Both stale cases found are fixed: `not_found` removes the batch's own copy too, and a refused pick loads the list again.
 - Picking the batch's own stale copy is caught before a Part is written, at preparation and again at apply. Both were read in the code; neither changed.
-- A Part could join a bulk company or template change during a read without being shown. A read now counts as unsaved in every Records form that saves over what the operator saw. Searched `onReading`: the two `useFieldDraft` forms, the five `useDraft` forms and `CatalogueDraftEditor` follow it. `useIdentityAnswer` already did. `ProposedCompanyEditor` names no earlier company, so the server refuses it if the Part has gained one. `DraftOffers` adds a draft and replaces nothing, and Capture's forms make one new Part.
+- A Part could join a bulk company or template change during a read without being shown. A read now counts as unsaved in every Records form that saves over what the operator saw. Searched `onReading`: the two `useFieldDraft` forms, the five `useDraft` forms and `CatalogueDraftEditor` follow it. `useIdentityAnswer` already did. `ProposedCompanyEditor` names no earlier company, so the server refuses it if the Part has gained one. `DraftOffers` holds no draft to keep, and Capture's forms make one new Part.
 - A failed refresh that kept the earlier list said only the batch's records were listed.
 - Two fixtures were corrected.
 
@@ -58,10 +58,18 @@ Tried to break the fixes: a read that fails or is overtaken leaves the form clea
 
 Two blocking, four not. One class came back: a bulk change gaining a Part during a read, this time through "Load current values", which adopts a batch whatever is unsaved. Blocking each way a batch can move on would leave the next one, so the forms now hold what was shown at the pick.
 
-- `useShownAtPick` gives what was shown when the pick was made. Searched every `onReading` form for the value its save replaces: the two `useFieldDraft` forms take it through the hook; `CompanyEditor`, `TemplateEditor`, `PartEditor`'s move and `CatalogueDraftEditor`'s parent use it directly. `NewParameter` compares with no parameter, and `useIdentityAnswer` holds the question from when the form opened. `ProposedCompanyEditor`, `PartDecision`, `DraftOffers` and Capture's forms replace nothing.
+- `useShownAtPick` gives what was shown when the pick was made. Searched every `onReading` form for the value its save replaces: the two `useFieldDraft` forms take it through the hook; `CompanyEditor`, `TemplateEditor`, `PartEditor`'s move and `CatalogueDraftEditor`'s parent use it directly. `NewParameter` compares with no parameter, and `useIdentityAnswer` holds the question from when the form opened. `ProposedCompanyEditor`, `PartDecision` and Capture's forms replace nothing. `DraftOffers` holds no draft: its button replaces the category the page shows when it is pressed.
 - A read that failed after another choice still showed the batch's error. The caller now says whether it still wants the answer. The supplier and default location fields had the same gap on main, and follow the same rule.
 - The "Save or discard" warning stayed after a failed read left nothing unsaved.
 - A template row without `units` was taken as having none. InvenTree's serializer always sends it, so it is refused.
 - Two fixtures were corrected: the Records batch has a target context, and an ID past InvenTree's largest is not looked up.
 
 Tried to break the fixes: a second pick during the first read keeps the older basis, so it asks rather than misses; text typed during a read does too; a failed read releases it; a pick that ends in the same render as a refresh still uses it.
+
+## Round 5 (Codex, on a2ecf8250)
+
+One blocking, four not. No class repeated.
+
+- A reload that began before a record was read could land after it, and the batch then lost the record, so the choice looked undone. Nothing wrong was saved. `withKeptReads` keeps every record the page has read, since the server never removes one. All four places that replace the shown batch use it: a saved or reloaded batch, a background refresh, an autosave reply and the records taken for a kept answer. The first load has nothing to keep.
+- `DraftOffers` was described as replacing nothing. It replaces the Part's category, over the one shown when the button is pressed, and holds no draft to go stale. Left as it is.
+- Two fixtures were corrected, and `renderGaining` refuses a repeated observation ID. It models the page's own copy of the batch, which doesn't move the cursor when a record is read, so that part was left.
