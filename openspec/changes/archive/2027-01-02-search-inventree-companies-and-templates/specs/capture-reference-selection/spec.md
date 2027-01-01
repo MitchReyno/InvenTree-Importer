@@ -4,7 +4,7 @@
 
 ### Requirement: Company and template pickers search InvenTree
 
-Every control that chooses an existing manufacturer, supplier or parameter template for one Part, other than the one that asks which of several manufacturers with the same name was meant, SHALL list the batch's own that fit, and its drafts where the control takes them, and SHALL search the configured InvenTree by name or exact ID, within the bounds of the category pickers. An InvenTree record SHALL be offered only if the picker or the batch has read it as one that fits: a company with the role asked for, or a template that is enabled and applies to Parts. What is offered can therefore be out of date, and one the batch doesn't hold is checked again when it is chosen. The batch's own SHALL stay on offer when InvenTree can't be searched.
+Every control that chooses an existing manufacturer, supplier or parameter template for one Part, other than the one that asks which of several manufacturers with the same name was meant, SHALL list the batch's own that fit, other than one whose ID is typed and which InvenTree says it can't offer, and its drafts where the control takes them. It SHALL search the configured InvenTree by name or exact ID, within the bounds of the category pickers. An InvenTree record SHALL be offered only if the picker or the batch has read it as one that fits: a company with the role asked for, or a template that is enabled and applies to Parts. What is offered can therefore be out of date, and one the batch doesn't hold is checked again when it is chosen. The batch's own SHALL stay on offer when InvenTree can't be searched.
 
 #### Scenario: First manufacturer in a new batch
 
@@ -32,7 +32,7 @@ Every control that chooses an existing manufacturer, supplier or parameter templ
 
 ### Requirement: A chosen company or template is read into the batch
 
-Choosing an InvenTree company or template the batch doesn't hold SHALL read it into the batch before it becomes the choice, and the form SHALL NOT save until that read ends. When the read fails, or finds that the record no longer fits, the earlier choice SHALL be kept and the picker SHALL say so, unless the operator has made another choice since. In a form that replaces the company saved for a Part, one saved by someone else during the read SHALL be shown once the page has read it, and SHALL NOT be replaced until the operator chooses to.
+Choosing an InvenTree company or template the batch doesn't hold SHALL read it into the batch before it becomes the choice, and the form SHALL NOT save while the latest pick is being read. When that read fails, or finds that the record no longer fits, the earlier choice SHALL be kept and the picker SHALL say so. In a form that replaces the company saved for a Part, one saved by someone else during the read SHALL be shown once the page has read it and the pick's read has ended, and SHALL NOT be replaced until the operator chooses to.
 
 #### Scenario: Supplier chosen for a Part
 
