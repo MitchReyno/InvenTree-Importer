@@ -123,7 +123,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 4.1 RED: add the order in S5, each row of the settings table in S4, read-only from the shell and the env file, unknown options, other checkouts, damaged servers, and the same settings from an env file.
 
-- [ ] 4.2 GREEN: apply the saved server, hold its lock, and name what is used and what is ignored.
+- [ ] 4.2 GREEN: apply the saved server, hold its lock (kept through a pause, if #1743 has merged), and name what is used and what is ignored.
 
 - [ ] 4.3 RED: add each connect check, a wrong answer asked again, stopping part-way, a changed address, another writer, leftover folders, a server in use and no terminal.
 

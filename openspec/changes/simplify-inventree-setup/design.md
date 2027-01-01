@@ -76,7 +76,7 @@ In this order:
 
 A named server that isn't saved is refused. So is a default whose folder is missing or damaged, rather than falling back to the mock. When step 2 hides a default server, the launcher says so. It always names the saved server it uses.
 
-The launcher's children never read saved servers.
+The launcher's children never read saved servers. An empty `INTAKE_ENV_FILE`, which tests use for a clean start, skips step 3, so they never start on a checkout's real server.
 
 `pnpm dev` refuses an option it doesn't know. It ignores them today, so a mistyped `--server` would start the default server instead. `dev:designate` takes `--server` too.
 
@@ -92,13 +92,13 @@ It needs a terminal, and asks in this order. Each answer is checked before the n
 
 Secrets are typed hidden. Requests go only to the address given, follow no redirect and have a time limit. Nothing is saved until every check has passed. `server.json` is written last, so a folder without it is not a saved server.
 
-For a server that approvals write to, it then offers to designate: the operator retypes the address, and it runs `pnpm dev:designate` for the saved server. The label is the server's name, so finishing an interrupted designation uses the same one. A server that is already designated needs nothing more. Any other refusal leaves the server saved and says how to try again.
+For a server that approvals write to, it then offers to designate: the operator retypes the address, and it runs `pnpm dev:designate` for the saved server. The label is the server's name, so finishing an interrupted designation uses the same one. A server that is already designated needs nothing more. The command learns that from the app's own state, because `designation_exists` is also the answer to an unfinished designation with another label or writer. Any other refusal leaves the server saved and says how to try again.
 
 Running it again for a saved name offers the current address and client ID, and keeps each secret when Enter is pressed. A changed address asks for every secret again, so none goes to another server.
 
 The secrets folder starts empty apart from the client secret. Reconnecting therefore signs everyone out, and drops a read token replaced in Settings, which would otherwise win over the one just entered. A designation belongs to one writer account. `server.json` keeps that account's ID, and a token for another one is accepted only after the command says that the app's state must be discarded before it can write.
 
-Each saved server has a lock beside its folder. The launcher holds it from reading the server until it exits, including for a designation. Connect holds it from its first question until the server is saved, and refuses when the launcher has it. It lets go before designating, which takes the lock itself. Without this, a server reconnected during a start could send one server's token to another.
+Each saved server has a lock beside its folder. The launcher holds it from reading the server until it exits, including for a designation. Connect holds it from its first question until the server is saved, and refuses when the launcher has it. It lets go before designating, which takes the lock itself. A lock whose holder has died can be taken over, but connect also refuses while an API still claims the server's secrets folder, since one can outlive a killed launcher. Without this, a server reconnected during a start could send one server's token to another.
 
 It ends by saying how to start the server. If settings in this checkout choose another inventory, it names them and says that plain `pnpm dev` won't use the server until they are removed.
 
@@ -126,13 +126,15 @@ Rejected:
 
 ## State, authority and failure behavior
 
-| State                         | Meaning                                       | Set by                                  | Cleared by                      | Read by                      | Invariant                                 |
-| ----------------------------- | --------------------------------------------- | --------------------------------------- | ------------------------------- | ---------------------------- | ----------------------------------------- |
-| `servers/<name>/server.json`  | A server that passed every check              | `dev:connect`, last                     | The operator removes the folder | The launcher's commands      | Present only with every secret it needs   |
-| The secret files beside it    | One credential each                           | `dev:connect`                           | The same                        | The launcher, the API, setup | Sent only to the address in `server.json` |
-| `servers/defaults.json`       | The server plain `pnpm dev` uses, by checkout | `dev:connect`                           | The next connect there          | The launcher's commands      | Affects only the checkouts it lists       |
-| The app's local client secret | The local InvenTree's client secret           | `pnpm dev`, when it fills the client in | Replaced when it differs        | The API                      | Only in the app's own folder              |
-| `operator_identity` row       | One InvenTree user who has signed in          | That user's first sign-in               | Never                           | Sessions                     | Gives no access by itself                 |
+| State                                 | Meaning                                       | Set by                                  | Cleared by                                                | Read by                      | Invariant                                 |
+| ------------------------------------- | --------------------------------------------- | --------------------------------------- | --------------------------------------------------------- | ---------------------------- | ----------------------------------------- |
+| `servers/<name>/server.json`          | A server that passed every check              | `dev:connect`, last                     | The operator removes the folder                           | The launcher's commands      | Present only with every secret it needs   |
+| The writer's user ID in `server.json` | The account a designation is for              | `dev:connect`, from the writer's token  | The next connect                                          | `dev:connect`                | Matches `writer-token`                    |
+| `servers/<name>.lock`                 | The server is in use or being changed         | The launcher or `dev:connect`           | The same process when it ends, or the next one if it died | Both                         | At most one live holder                   |
+| The secret files beside it            | One credential each                           | `dev:connect`                           | The same                                                  | The launcher, the API, setup | Sent only to the address in `server.json` |
+| `servers/defaults.json`               | The server plain `pnpm dev` uses, by checkout | `dev:connect`                           | The next connect there                                    | The launcher's commands      | Affects only the checkouts it lists       |
+| The app's local client secret         | The local InvenTree's client secret           | `pnpm dev`, when it fills the client in | Replaced when it differs                                  | The API                      | Only in the app's own folder              |
+| `operator_identity` row               | One InvenTree user who has signed in          | That user's first sign-in               | Never                                                     | Sessions                     | Gives no access by itself                 |
 
 - **Concurrency.** `defaults.json` and `server.json` are replaced whole. Two connects at once for one name end with one complete set or an unfinished one that is refused, never a mix: each run writes its files in a new folder, then swaps the folder in.
 - **Interrupted connect.** The swap is two renames. If it stops between them, the name isn't saved and connecting again starts afresh. Every connect first removes folders an earlier one left for its name, since they hold tokens.
