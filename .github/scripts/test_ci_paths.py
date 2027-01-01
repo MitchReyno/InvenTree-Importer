@@ -1358,7 +1358,11 @@ class WorkflowRouteTests(unittest.TestCase):
             "intake-packages": (
                 "test.yml",
                 suites,
-                {"contracts": "contracts-unit", "test-kit": "test-kit-unit"},
+                {
+                    "contracts": "contracts-unit",
+                    "media-decoder": "media-decoder-unit",
+                    "test-kit": "test-kit-unit",
+                },
             ),
             "unit": ("intake-tests.yml", intake, {"intake-server": "intake-unit"}),
         }

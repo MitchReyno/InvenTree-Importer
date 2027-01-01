@@ -182,7 +182,7 @@ A level's parts are then merged into `coverage/<suite>/<level>/lcov.info`, which
 Name suites to run only those: `pnpm coverage frontend contracts`. The suite names are `frontend`, `contracts`, `test-kit`, `media-decoder` and `intake-server`.
 Every run happens even when an earlier one fails. The command fails when a test failed or a level has no report. It leaves out the integration and functional levels, since those tiers run whole only in CI.
 
-**In CI, the test jobs measure coverage as they run.** No job runs the tests a second time.
+**In CI, the test jobs measure coverage as they run.** A deep run's repeat is not measured.
 
 - `Test / Frontend other`, `Test / Packages and tooling`, `Intake Tests / Policy`, and each shard of `Test / Frontend component` and `Intake Tests / Unit` set `TEST_COVERAGE_DIR` on the runs in the table and keep what they wrote as a `coverage-part-…` artifact.
   Each `Intake Tests / Integration` and `Intake Tests / Functional` shard does the same for its own part of its tier's level.

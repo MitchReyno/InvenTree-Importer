@@ -136,9 +136,10 @@ function run(pairs) {
   return statuses.find((status) => status !== 0) ?? 0
 }
 
+const nameOf = ({ harness, variant }) => `${harness} (${variant})`
+
 /** The harness variants one log has a line for and the other does not. */
 function missingHarnesses(usual, deep) {
-  const nameOf = ({ harness, variant }) => `${harness} (${variant})`
   const ran = new Set(deep.map(nameOf))
   return [...new Set(usual.map(nameOf))].filter((name) => !ran.has(name))
 }
@@ -150,7 +151,9 @@ async function compare(usualLog, deepLog) {
   for (const name of missing) {
     console.error(`ran at the usual counts and not at the deep ones: ${name}`)
   }
-  console.log(`${deep.length} harness variants ran at the deep counts`)
+  // The test kit's own tests also print lines for other profiles.
+  const atDeep = new Set(deep.filter(({ profile }) => profile === 'deep').map(nameOf))
+  console.log(`${atDeep.size} harness variants ran at the deep counts`)
   return missing.length > 0 ? 1 : 0
 }
 
