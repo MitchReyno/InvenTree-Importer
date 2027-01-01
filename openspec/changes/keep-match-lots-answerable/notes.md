@@ -95,4 +95,8 @@ None.
   - Pre-existing, left as #1764: such a lot stays left out when its round then adds nothing. Reproduced. The operator can get it back by Check again, and Decide again after it. This change is about open questions.
   - Introduced, fixed: the operator sequence passed over an unexpected refusal of Check again. Every command in it must now be taken or refused for a known reason.
 - **Round 6 (`7d592a619`), Codex, one blocking, fixed. It agreed with round 5's decision about the guard:**
-  - Pre-existing, and made reachable through Decide again by this change: a draft renamed, named back while its lot was being searched and renamed again left a question no answer was taken for, which no sweep found. Settlement compared the question with Capture, and the sweep compared Capture with Match. Both now compare with the binding Match searched under. The operator sequence now renames the draft while a search runs.
+  - Introduced: this change made an older problem reachable through Decide again as well. A draft renamed, named back while its lot was being searched and renamed again left a question no answer was taken for, which no sweep found. Settlement compared the question with Capture, and the sweep compared Capture with Match. Both now compare with the binding Match searched under. The operator sequence now renames the draft while a search runs.
+- **Round 7 (`16c8d1427`), Codex, none blocking, three others, all fixed:**
+  - Introduced: the operator sequence answered the amendment's question before its random events began, so those never met one. They now start from a lot and a question of their own. The three orders that found a defect now run every time, as no seed is sure to draw them.
+  - Introduced: the design said the first sweep releases every lot stuck today.
+  - Introduced: round 6's finding above had the wrong origin.

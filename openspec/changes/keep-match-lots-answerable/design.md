@@ -71,7 +71,7 @@ Core flows touched: None. No flow in the register covers a stale amendment, and 
 
 ## Migration, rollout and recovery
 
-None needed. A lot stuck today is released by the first sweep.
+None needed. A lot stuck today on a stale amendment or a finished round is released by the first sweep. One whose question was kept under another Capture binding isn't found by the sweep, and Check again releases it.
 
 ## Risks and open decisions
 

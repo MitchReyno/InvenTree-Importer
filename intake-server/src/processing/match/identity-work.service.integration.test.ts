@@ -4,7 +4,7 @@ import { applyIdentifyResults, formedBatch, settleMatch } from '#test/support/lo
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { citations, researchOutput, result, tools } from '#test/support/stage-outputs.ts'
 import { running, inputOf } from '#test/support/stage-sessions.ts'
-import { cleanupScope, type TestHooks } from '@invimport/test-kit'
+import { cleanupScope, testStep, type TestHooks } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
@@ -277,7 +277,7 @@ describe('identity-work.service', () => {
       'in any order of events, an operator lot’s conflict takes an answer or Check again',
       { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000 : 300_000 },
       async (t) => {
-        const events = [
+        const EVENTS = [
           'rename',
           'stale',
           'away',
@@ -287,91 +287,88 @@ describe('identity-work.service', () => {
           'check',
           'renameDuring',
         ] as const
+        const run = (named: boolean, order: readonly (typeof EVENTS)[number][]) =>
+          cleanupScope(async (step) => {
+            const lot = named
+              ? await withResearch(step, 'HOUSE-10K', 'clear')
+              : await withResearch(step, null, 'question', 'new_part')
+            const amendment = await lot.conflict('BC547B')
+            /** Sends a command the lot takes, or refuses because of where it stands. */
+            const post = async (path: string, body: object) => {
+              const sent = await matchCommand(lot.fixture, lot.batchId, path, body)
+              const { code } = sent.value as { code?: string }
+              const expected = ['match_waiting', 'stale_question', undefined]
+              assert.include(expected, code, JSON.stringify(sent.value))
+              return sent
+            }
+            const answered = async () => {
+              const question = await lot.open()
+              return question
+                ? post(`questions/${question.id}/answers`, answer(question, 'new_part'))
+                : undefined
+            }
+            const steps = {
+              rename: lot.rename,
+              renameDuring: () => lot.sweep(lot.rename),
+              stale: async () => {
+                await lot.fixture.db.pool.query(
+                  `INSERT INTO processing_proposal_stale(proposal_id,reason)
+                     VALUES ($1,'answer_received') ON CONFLICT DO NOTHING`,
+                  [amendment],
+                )
+              },
+              away: async () => {
+                await settleMatch(lot.fixture)
+              },
+              sweep: () => lot.sweep(),
+              answer: answered,
+              // Refused while the lot has a question open.
+              decideAgain: () => post(`lots/${lot.a.id}/question`, {}),
+              check: async () => {
+                const { status } = await post('checks', { lot_ids: [lot.a.id] })
+                if (status !== 202) {
+                  assert.strictEqual(
+                    (await answered())?.status,
+                    200,
+                    'neither checked again nor answered',
+                  )
+                }
+              },
+            }
+            const drained = async () => {
+              for (let pass = 0; pass < 3; pass += 1) {
+                await lot.sweep()
+              }
+              assert.deepEqual(await lot.sweep(), [], 'a settled lot was searched again')
+            }
+            for (const name of order) {
+              await steps[name]()
+            }
+            await drained()
+            if ((await lot.now()).state === 'unavailable') {
+              await steps.check()
+              await drained()
+            }
+            assert.notStrictEqual((await lot.now()).state, 'unavailable')
+            const last = await answered()
+            assert.strictEqual(last?.status ?? 200, 200, JSON.stringify(last?.value))
+            await drained()
+            assert.isUndefined(await lot.open())
+          }, t)
+        // Orders chance seldom gives.
+        const known = [
+          [true, ['rename', 'away', 'rename', 'away', 'check']],
+          [true, ['rename', 'renameDuring', 'rename']],
+          [false, ['answer', 'decideAgain', 'stale', 'sweep']],
+        ] as const
+        for (const [named, order] of known) {
+          await testStep(t, order.join(', '), () => run(named, order))
+        }
         await check(
           'intake/operator-lot-questions',
           'one lot',
-          [
-            // Each lot with an order chance seldom gives it, followed by any.
-            fc.constantFrom(
-              {
-                named: true,
-                first: ['rename', 'away', 'rename', 'away', 'check'] as const,
-              },
-              { named: true, first: ['rename', 'renameDuring', 'rename'] as const },
-              { named: false, first: ['answer', 'decideAgain', 'stale', 'sweep'] as const },
-            ),
-            fc.array(fc.constantFrom(...events), { minLength: 3, maxLength: 8 }),
-          ],
-          ({ named, first }, rest) =>
-            cleanupScope(async (step) => {
-              const lot = named
-                ? await withResearch(step, 'HOUSE-10K', 'clear')
-                : await withResearch(step, null, 'question', 'new_part')
-              const amendment = await lot.conflict('BC547B')
-              /** Sends a command the lot takes, or refuses because of where it stands. */
-              const post = async (path: string, body: object) => {
-                const sent = await matchCommand(lot.fixture, lot.batchId, path, body)
-                const { code } = sent.value as { code?: string }
-                const expected = ['match_waiting', 'stale_question', undefined]
-                assert.include(expected, code, JSON.stringify(sent.value))
-                return sent
-              }
-              const answered = async () => {
-                const question = await lot.open()
-                return question
-                  ? post(`questions/${question.id}/answers`, answer(question, 'new_part'))
-                  : undefined
-              }
-              const steps = {
-                rename: lot.rename,
-                renameDuring: () => lot.sweep(lot.rename),
-                stale: async () => {
-                  await lot.fixture.db.pool.query(
-                    `INSERT INTO processing_proposal_stale(proposal_id,reason)
-                     VALUES ($1,'answer_received') ON CONFLICT DO NOTHING`,
-                    [amendment],
-                  )
-                },
-                away: async () => {
-                  await settleMatch(lot.fixture)
-                },
-                sweep: () => lot.sweep(),
-                answer: answered,
-                // Refused while the lot has a question open.
-                decideAgain: () => post(`lots/${lot.a.id}/question`, {}),
-                check: async () => {
-                  const { status } = await post('checks', { lot_ids: [lot.a.id] })
-                  if (status !== 202) {
-                    assert.strictEqual(
-                      (await answered())?.status,
-                      200,
-                      'neither checked again nor answered',
-                    )
-                  }
-                },
-              }
-              const drained = async () => {
-                for (let pass = 0; pass < 3; pass += 1) {
-                  await lot.sweep()
-                }
-                assert.deepEqual(await lot.sweep(), [], 'a settled lot was searched again')
-              }
-              for (const events of [first, rest]) {
-                for (const name of events) {
-                  await steps[name]()
-                }
-                await drained()
-                if ((await lot.now()).state === 'unavailable') {
-                  await steps.check()
-                  await drained()
-                }
-                assert.notStrictEqual((await lot.now()).state, 'unavailable')
-                const last = await answered()
-                assert.strictEqual(last?.status ?? 200, 200, JSON.stringify(last?.value))
-                await drained()
-                assert.isUndefined(await lot.open())
-              }
-            }, t),
+          [fc.boolean(), fc.array(fc.constantFrom(...EVENTS), { minLength: 3, maxLength: 10 })],
+          run,
         )
       },
     )
