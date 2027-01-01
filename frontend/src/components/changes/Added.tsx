@@ -19,7 +19,7 @@ import {
 } from '#/components/ui'
 import { claimedLotIds, leftOutLots, readyLotIds } from '#/changes/model'
 import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
-import { needsSomebody, unanswered } from '@invimport/contracts'
+import { needsSomebody, notMade, unanswered } from '@invimport/contracts'
 import { fileNames } from '#/changes/file-effects'
 import type {
   CaptureSnapshotDto,
@@ -90,8 +90,11 @@ export function Added({
   const focused = focusedRunId ? runs.find((value) => value.run_id === focusedRunId) : null
   const added = new Set(runs.flatMap((run) => run.confirmed_stock_ids)).size
   const uncertainCount = runs.reduce((total, run) => total + uncertain(run), 0)
-  const unmade = runs.flatMap(unanswered)
+  // What happened, as each round's own heading says it, whether or not it still needs the operator.
+  const unmade = runs.flatMap(notMade).filter((effect) => !effect.prepared_again)
   const refusals = unmade.filter((effect) => effect.rejected)
+  const asking = runs.flatMap(unanswered)
+  const isRefusalOpen = asking.some((effect) => effect.rejected)
   const claimed = claimedLotIds(workspace)
   // The rest are in no prepared selection, and no round added them or still can.
   const placed = new Set([
@@ -134,10 +137,8 @@ export function Added({
         {writesTo?.writes === 'owned_test' && <TargetChip>Test InvenTree</TargetChip>}
         <Pill tone={added ? 'ok' : 'neutral'}>{plural(added, 'stock item')} added</Pill>
         <Pill tone={uncertainCount ? 'warn' : 'neutral'}>{uncertainCount} uncertain</Pill>
-        <Pill tone={unmade.length ? 'warn' : 'neutral'}>{unmade.length} not made</Pill>
-        <Pill tone={refusals.length ? 'bad' : 'neutral'}>
-          {refusals.length} refused by InvenTree
-        </Pill>
+        <Pill tone={asking.length ? 'warn' : 'neutral'}>{unmade.length} not made</Pill>
+        <Pill tone={isRefusalOpen ? 'bad' : 'neutral'}>{refusals.length} refused by InvenTree</Pill>
         {activity && <span>{activity}</span>}
       </Strip>
       <Columns>

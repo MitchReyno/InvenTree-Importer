@@ -1219,6 +1219,35 @@ describe('Added', () => {
     expect(screen.getByRole('button', { name: 'Needs attention, 1' })).toBeVisible()
   })
 
+  it('a refused lot left out since is still counted as refused, though its round needs nobody', () => {
+    const refused = fourthRound(4, {
+      stock: { certainty: 'none', rejected: true },
+      link: NONE,
+      dispatch: 'finished',
+    })
+    const settled = {
+      ...refused,
+      supported_effects: refused.supported_effects!.map((effect) => ({
+        ...effect,
+        needs_nobody: true as const,
+      })),
+    }
+    const other = fourthRound(5, {
+      stock: { certainty: 'confirmed', pk: '7104' },
+      link: { certainty: 'confirmed', pk: '7104' },
+      dispatch: 'finished',
+    })
+
+    setup([settled, other])
+
+    const strip = screen.getByRole('region', { name: 'Outcome' })
+    expect(strip).toHaveTextContent('1 refused by InvenTree')
+    expect(strip).not.toHaveTextContent('0 not made')
+    expect(screen.getByRole('button', { name: 'Needs attention, 0' })).toBeVisible()
+    const round = screen.getByRole('region', { name: 'Round 4' })
+    expect(within(round).getByRole('heading', { name: /weren’t made/ })).toBeVisible()
+  })
+
   it('a refused barcode link leads nowhere, since no page sets it, and its item is still added', () => {
     const stock = { certainty: 'confirmed', pk: '7104' } as const
     const link = { certainty: 'none', rejected: true, pk: '7104' } as const
@@ -2078,7 +2107,7 @@ describe('Added for a round that changes an existing Part', () => {
     )
   })
 
-  it('a record kept as it is isn’t counted as not made, nor is what it rules out', () => {
+  it('a record kept as it is isn’t counted as not made, but what it rules out is', () => {
     const strip = () => screen.getByRole('region', { name: 'Outcome' })
 
     const heading = () => screen.getByRole('heading', { name: /^Round 1/ })
@@ -2089,7 +2118,7 @@ describe('Added for a round that changes an existing Part', () => {
     cleanup()
 
     show({ ...MADE, manufacturerPart: kept('8101'), supplierPart: {} })
-    expect(strip()).toHaveTextContent('0 not made')
+    expect(strip()).toHaveTextContent('1 not made')
     expect(heading()).toHaveTextContent('Round 1 · Some changes weren’t made')
   })
 })

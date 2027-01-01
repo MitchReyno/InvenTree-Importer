@@ -4,7 +4,7 @@
 
 ### Requirement: When a round needs the operator
 
-A round SHALL ask for the operator only while they have something left to do about it, and attention, Added and its count, the header and the Batches page SHALL agree on what that is. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask.
+A round SHALL ask for the operator only while they have something left to do about it, and attention, Added and its count, the header and the Batches page SHALL agree on what that is. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask. What a round didn't make SHALL still be said and counted as not made once nobody is needed for it, unless a later round took it up.
 
 What a round didn't make SHALL be accounted for when a later round took it up, when the operator kept the record as it was found, or when one of these holds:
 

@@ -2,6 +2,8 @@ import type { ManualRunDto } from './manual.ts'
 import type { RoundNeedDto } from './round-ref.ts'
 
 type Outcome = Pick<ManualRunDto, 'state' | 'operations' | 'attachments' | 'supported_effects'>
+/** What deciding a run's need reads of it. */
+type Asking = Outcome & Pick<ManualRunDto, 'dispatch_state'>
 type Effect = NonNullable<ManualRunDto['supported_effects']>[number]
 
 const BAD_CHECKS = new Set<string | null>(['missing_or_changed', 'unavailable'])
@@ -79,9 +81,7 @@ export const neverStarted = (run: Pick<ManualRunDto, 'state' | 'dispatch_state'>
  * What a run needs of the operator, or null for nothing. Every place that says how a round went asks
  * this, so they agree. A run whose results can't show that it is settled still asks.
  */
-export function roundNeed(
-  run: Outcome & Pick<ManualRunDto, 'dispatch_state'>,
-): RoundNeedDto | null {
+export function roundNeed(run: Asking): RoundNeedDto | null {
   const isComplete = run.state === 'settled_complete'
   if (run.dispatch_state === 'running' && !isComplete) {
     // It may still answer what isn't known. A complete run says it is complete while checked again.
@@ -102,7 +102,7 @@ export function roundNeed(
   return short || unanswered(run).length > 0 ? 'not_made' : null
 }
 
-export const needsSomebody = (run: Parameters<typeof roundNeed>[0]) => roundNeed(run) !== null
+export const needsSomebody = (run: Asking) => roundNeed(run) !== null
 
 /** Whether a run fell short only in records the operator kept as they are. */
 export function onlyKept(run: Outcome) {
