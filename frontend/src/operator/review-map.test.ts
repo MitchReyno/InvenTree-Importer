@@ -180,9 +180,9 @@ describe('reviewMap at region level', () => {
     const map = reviewMap(observed, withVersions, new Set(['old']))
     const stray = map.files.find((item) => item.id === 'f4')!
     expect(stray.regions).toEqual([
-      { id: 'o1', label: '1N4148', lotId: 'c', kind: 'pixels' },
-      { id: 'o2', label: 'Region 2', lotId: 'b', kind: 'pixels' },
-      { id: 'o3', label: 'LM358', lotId: null, kind: 'pixels' },
+      { id: 'o1', label: '1N4148', name: '1N4148', lotId: 'c', kind: 'pixels' },
+      { id: 'o2', label: 'Region 2', name: 'Region 2', lotId: 'b', kind: 'pixels' },
+      { id: 'o3', label: 'LM358', name: 'LM358', lotId: null, kind: 'pixels' },
     ])
     expect(stray.unused).toBe(false)
     expect(stray.lotIds).toEqual(['c', 'b'])

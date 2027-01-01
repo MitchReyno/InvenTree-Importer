@@ -26,6 +26,7 @@ import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { readMatch } from '#/processing/match/state.service.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
+import { chosenOn } from '#test/support/shown-regions.ts'
 
 useSystemClock()
 
@@ -401,7 +402,7 @@ async function run(
     const before = await snapshotOf(fixture, batchId)
     const response = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
-      change,
+      change: chosenOn(before.evidence_observations, change),
     })
     return response.status
   }
