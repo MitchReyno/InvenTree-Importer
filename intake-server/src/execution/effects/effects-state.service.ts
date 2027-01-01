@@ -100,6 +100,8 @@ export interface SupportedState {
   ruledOutBy: RuledOutBy | null
   /** Confirmed, and the record it was written to is proven deleted since, or a datasheet's Part is. */
   parentDeleted: boolean
+  /** With `parentDeleted`, the Part its record was moved to, when that is the one deleted. */
+  movedToPart: string | null
   /** What the operator can answer for an unknown effect; null for a link, tags or a settled one. */
   answerFacts: AnswerFacts | null
 }
@@ -265,6 +267,7 @@ export async function supportedStates(
       targetDeleted: false,
       ruledOutBy: null,
       parentDeleted: false,
+      movedToPart: null,
       answerFacts: null,
     }
   })

@@ -47,6 +47,11 @@ describe('supported-effect-result', () => {
       recovery_action: null,
       parent_deleted: true,
     })
+    assert.deepEqual(result({ ...confirmed, movedToPart: '201' }), {
+      recovery_action: 'verify_effect',
+      parent_deleted: true,
+      moved_to_part: '201',
+    })
   })
 
   test('an effect waiting on another offers no resume', () => {

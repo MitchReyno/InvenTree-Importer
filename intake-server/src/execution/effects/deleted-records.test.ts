@@ -187,20 +187,20 @@ describe('deleted-records', () => {
         )
       const on = (pk: number) => answer({ kind, pk: '7101' }, 200, { pk: 7101, [field]: pk })
       for (const [name, replies, expected] of [
-        ['never seen', [gone('1')], true],
-        ['seen there, then gone', [on(1), gone('1')], true],
-        ['moved, then its old one gone', [on(2), gone('1')], false],
-        ['seen since', [gone('1'), on(2)], false],
-        ['both restored', [gone('1'), on(1)], false],
-        ['moved, and the new one gone', [on(2), gone('1'), gone('2')], true],
+        ['never seen', [gone('1')], '1'],
+        ['seen there, then gone', [on(1), gone('1')], '1'],
+        ['moved, then its old one gone', [on(2), gone('1')], null],
+        ['seen since', [gone('1'), on(2)], null],
+        ['both restored', [gone('1'), on(1)], null],
+        ['moved, and the new one gone', [on(2), gone('1'), gone('2')], '2'],
         [
           'seen without its owner',
           [answer({ kind, pk: '7101' }, 200, { pk: 7101 }), gone('1')],
-          true,
+          '1',
         ],
       ] as const) {
-        const looks = deletedRecords(replies)
-        assert.strictEqual(looks.goneWith(record, { model: owner, pk: '1' }), expected, name)
+        const went = deletedRecords(replies).goneWith(record, { model: owner, pk: '1' })
+        assert.deepEqual(went, expected && { model: owner, pk: expected }, name)
       }
     })
   }
@@ -245,7 +245,7 @@ describe('deleted-records', () => {
           }
           if (isPlaceKnown) {
             const gone = deletedRecords(replies).goneWith(ITEM, part('1'))
-            assert.strictEqual(gone, !isThere && foundGone.has(on))
+            assert.deepEqual(gone, !isThere && foundGone.has(on) ? part(on) : null)
           }
         }
       },

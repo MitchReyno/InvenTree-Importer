@@ -59,10 +59,10 @@ export interface DeletedRecords {
 /** What each record's last look found. */
 export interface LastLooks extends DeletedRecords {
   /**
-   * Whether InvenTree deleted `record` with its owner, or with the one it was moved to since.
-   * `owner` is who had it when it was made. A look that had the record after that shows it is there.
+   * The owner InvenTree deleted `record` with: `owner`, who had it when it was made, or the one it
+   * was moved to since. Null when neither was, or a look has had the record after that.
    */
-  goneWith(record: TargetRecord, owner: TargetRecord): boolean
+  goneWith(record: TargetRecord, owner: TargetRecord): TargetRecord | null
 }
 
 /** The field of a record that names an owner InvenTree deletes it with (`on_delete=CASCADE`). */
@@ -133,8 +133,9 @@ export function deletedRecords(replies: readonly RecordReply[]): LastLooks & { p
     has: (target) => target !== null && found.has(keyOf(target)),
     goneWith(record, owner) {
       const last = seen.get(keyOf(record))
-      const lost = found.get(keyOf(ownerThen(record, owner, last)))
-      return lost !== undefined && (!last || last.at < lost.at)
+      const holder = ownerThen(record, owner, last)
+      const lost = found.get(keyOf(holder))
+      return lost && (!last || last.at < lost.at) ? holder : null
     },
     pks: [...new Set([...found.values()].map(({ pk }) => pk))],
   }

@@ -52,8 +52,8 @@ export function asLastFound(
   looks: LastLooks,
 ): SupportedState[] {
   return states.map((state) => {
-    const { parentDeleted } = withDeletions(plan, states, state, looks)
-    return state.certainty === 'confirmed' ? { ...state, parentDeleted } : state
+    const { parentDeleted, movedToPart } = withDeletions(plan, states, state, looks)
+    return state.certainty === 'confirmed' ? { ...state, parentDeleted, movedToPart } : state
   })
 }
 

@@ -154,7 +154,7 @@ function statesOf(
 function deleted(...records: TargetRecord[]): LastLooks {
   const has = (target: TargetRecord | null) =>
     records.some(({ model, pk }) => model === target?.model && pk === target.pk)
-  return { has, goneWith: (_, owner) => has(owner) }
+  return { has, goneWith: (_, owner) => (has(owner) ? owner : null) }
 }
 
 const firstOf = (states: readonly SupportedState[], kind: StepKind) =>

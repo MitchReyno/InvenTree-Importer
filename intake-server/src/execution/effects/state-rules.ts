@@ -437,23 +437,39 @@ export function ownedRecords(plan: EffectsPlan, states: readonly SupportedState[
   })
 }
 
-/** Whether what an effect was written to, or made, has gone with one of these deleted records. */
-function onDeletedRecord(
+/** The deleted record that what an effect was written to, or made, has gone with. */
+function deletedParent(
   plan: EffectsPlan,
   states: readonly SupportedState[],
   state: SupportedState,
   deleted: LastLooks,
-) {
+): TargetRecord | null {
   const target = writtenTo(plan, state, states)
   const owner = ownerOfTarget(plan, state, states)
   const own = ownedRecord(state)
   // TODO(#1458): a stock photo or tags row doesn't follow its item to the item's Part.
   // TODO(#1459): a datasheet's row doesn't follow its manufacturer part to the manufacturer.
   if (!target) {
-    return deleted.has(owner)
+    return deleted.has(owner) ? owner : null
   }
-  const isGone = own ? deleted.goneWith(own, target) : deleted.has(target)
-  return isGone || (owner !== null && deleted.goneWith(target, owner))
+  if (own) {
+    return deleted.goneWith(own, target)
+  }
+  if (deleted.has(target)) {
+    return target
+  }
+  return owner && deleted.goneWith(target, owner)
+}
+
+/** The Part an effect's record was moved to, when it went with that one. */
+function movedToPart(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  state: SupportedState,
+  parent: TargetRecord | null,
+) {
+  const madeOn = ownedRecord(state) && writtenTo(plan, state, states)
+  return parent && madeOn && parent.pk !== madeOn.pk ? parent.pk : null
 }
 
 /**
@@ -466,10 +482,12 @@ export function withDeletions(
   state: SupportedState,
   deleted: LastLooks,
 ): SupportedState {
+  const parent = deletedParent(plan, states, state, deleted)
   return {
     ...state,
     recordDeleted: deleted.has(oneRecord(recordModel(state.kind), state)),
-    parentDeleted: onDeletedRecord(plan, states, state, deleted),
+    parentDeleted: parent !== null,
+    movedToPart: movedToPart(plan, states, state, parent),
   }
 }
 
@@ -486,12 +504,12 @@ export function withDeletedTargets(
   // A run settles by what it found deleted, whatever was moved since.
   const looks: LastLooks = {
     has: (record) => deleted.has(record),
-    goneWith: (_, owner) => deleted.has(owner),
+    goneWith: (_, owner) => (deleted.has(owner) ? owner : null),
   }
   const marked = states.map((state) => {
     const parent = writtenTo(plan, state, states)
     if (state.certainty === 'confirmed') {
-      const parentDeleted = onDeletedRecord(plan, states, state, looks)
+      const parentDeleted = deletedParent(plan, states, state, looks) !== null
       return parentDeleted ? { ...state, parentDeleted } : state
     }
     const needs = [
