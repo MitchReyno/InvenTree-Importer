@@ -56,7 +56,7 @@ The read also says whether the API root returned a successful JSON object within
 
 One immutable configured-profile closure owns one cached observation and one coalesced probe. The API schedules probes on startup and 30 seconds after healthy completion, or after 4–4.5 seconds on transient failure.
 GET returns the fenced snapshot immediately. Health fences and live projections each have a one-connection pool of their own, apart from the four-connection HTTP pool, so neither waits behind the other's work.
-The web process opens ten connections in all; the [service ledger](README.md#shared-development-service-ledger) lists them, including the Match sweep's two.
+The web process opens ten connections in all; the [live updates guide](live.md) lists them, including the Match sweep's two.
 Process liveness takes no database connection. Each cycle emits a bounded outcome and elapsed time; freshness expires at 60 seconds, including backward-clock refusal.
 Fresh failed checks remain unavailable, rather than being relabelled stale. Safe codes omit response bodies, credentials and raw failures.
 Unsafe or unconfigured navigation addresses are omitted. Current database target-context checks before and after reads fence cached/late observations after rotation; replacing the startup profile constructs a new cache.
