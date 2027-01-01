@@ -63,7 +63,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: none.
 
-- Acceptance: the Batch tests in the design pass unchanged; the new tests pass; the screenshot diff shows no change.
+- Acceptance: the Batch tests in the design pass unchanged; the new tests pass; the screenshot diff shows no change on the pages it can capture (#1782).
 
 - TDD approach: write the new tests against the moved code first with hand-written expected values.
 
@@ -71,11 +71,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: none beyond the design's.
 
-- [ ] 2.1 Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
+- [x] 2.1 Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
 
-- [ ] 2.2 Write the tests; move the code.
+- [x] 2.2 Write the tests; move the code.
 
-- [ ] 2.3 Run every check in the verification list and put the results on the PR.
+- [x] 2.3 Run every check in the verification list and put the results on the PR.
 
 ## 3. App
 

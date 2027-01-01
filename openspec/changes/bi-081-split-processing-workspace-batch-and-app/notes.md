@@ -36,6 +36,12 @@ Implementation started on 2027-01-01.
   - No hook or dependency list changed. The new file imports nothing from a component.
   - Reaching tests: the six `ProcessingWorkspace.*` suites, `ProcessingStage`, `AnsweredQuestions`, `OperatorSurfaces`, `ProcessingSessionRows`, `ProcessingShell.feature`, and through `Batch` the `Batch.*` and `App.*.feature` suites.
 
+- **2027-01-01T19:35+11:00, PR-B, derivation on top of PR-A:**
+  - `useBatchStores` takes `id` and returns the four stores. They were four adjacent memos, and the hook is called in their place. It imports the sharper-request store from `ExamineView`, as `Batch.tsx` did.
+  - `useSavedValuesRetry` and its interval moved unchanged. Its call stays where it was.
+  - `manualStage` and `stageRoute` read only their arguments.
+  - Reaching tests: the `Batch.*` component suites, the thirteen `App.*.feature` suites and `ProcessingShell.feature`.
+
 ## Open items
 
 - Pre-existing: #1782, the `header-disclosure` fixture page (from #194).
@@ -59,6 +65,10 @@ Implementation started on 2027-01-01.
   - Readers: the component was the only reader of every moved name. Siblings: no other file holds a copy of these rules.
   - Order: `StartFreshContext` is built after `runnerDisabled`, and every caller runs after that in the render or in a handler.
   - Tried flipping four conditions (session page, archive, attempt-only refusal, unclaimed attempt). Each failed a new test.
+- **2027-01-01T19:35+11:00, PR-B, before review:**
+  - Readers: `Batch.tsx` was the only reader of all five names. Siblings: no other page keys stores by batch this way.
+  - State: each store is still made when the page mounts or `id` changes. The retry timer still starts when saved values become unreadable and stops on recovery or unmount.
+  - Tried a store that ignores `id`, a retry that goes on after unmount, and swapped Changes screens. Each failed a new test.
 
 ## Review rounds
 
