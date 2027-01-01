@@ -49,11 +49,12 @@ function parseArguments(argv) {
 /** The pnpm arguments of one measured run: a package script, or one frontend project. */
 function runArguments(suite, run) {
   const filter = ['--filter', SUITES[suite].package]
+  const shard = run.shard ? [`--shard=${run.shard}`] : []
   if (run.script) {
-    return [...filter, 'run', run.script]
+    return [...filter, 'run', run.script, ...shard]
   }
 
-  return [...filter, 'exec', 'vitest', 'run', '--project', run.project]
+  return [...filter, 'exec', 'vitest', 'run', '--project', run.project, ...shard]
 }
 
 /** Makes one level's runs; true when every one passed. */

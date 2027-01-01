@@ -26,11 +26,13 @@ const SLOWEST_SHOWN = 15
 const SUITES = {
   frontend: {
     'test-speed-frontend': 'Frontend other',
-    'test-speed-frontend-component': 'Frontend component',
+    'test-speed-frontend-component-1': 'Frontend component (1/2)',
+    'test-speed-frontend-component-2': 'Frontend component (2/2)',
   },
   intake: {
     'test-speed-intake-packages': 'Packages and tooling',
-    'test-speed-intake-unit': 'Intake unit',
+    'test-speed-intake-unit-1': 'Intake unit (1/2)',
+    'test-speed-intake-unit-2': 'Intake unit (2/2)',
     'test-speed-intake-policy': 'Intake policy',
     'test-speed-intake-pg': 'Intake integration',
     'test-speed-intake-functional': 'Intake functional',
@@ -383,17 +385,17 @@ function run(argv) {
       result: evaluate(files, elapsed, budgets, allow, reference, failedRuns),
     })
   }
-  const violations = jobs.flatMap(({ result }) => result.violations)
+  // Two shards of a job run the same gate, so each problem says whose it is.
+  const named = (kind) =>
+    jobs.flatMap(({ job, result }) => result[kind].map((problem) => `${job}: ${problem}`))
+  const violations = named('violations')
   const lines = [
     '## Test speed',
     '',
     verdict(violations, absent),
     ...list('Over budget (fails)', violations),
     ...list('No timings (fails)', absent),
-    ...list(
-      'Over budget (not failing)',
-      jobs.flatMap(({ result }) => result.notices),
-    ),
+    ...list('Over budget (not failing)', named('notices')),
     ...jobs.flatMap((job) => jobSection(job, budgets)),
     '',
     "Every file's time, and each test's, is in each test job's `test-speed-*` artifact.",

@@ -1193,12 +1193,14 @@ FRONTEND_TEST_RUN = (
     ' coverage "$COVERAGE_KINDS"'
 )
 FRONTEND_OTHER_TESTS = FRONTEND_TEST_RUN + " --except component" + LOGGED
-FRONTEND_COMPONENT_TESTS = FRONTEND_TEST_RUN + " --only component" + LOGGED
+FRONTEND_COMPONENT_TESTS = (
+    FRONTEND_TEST_RUN + ' --only component --shard "$SHARD"' + LOGGED
+)
 FRONTEND_TESTS = (FRONTEND_OTHER_TESTS, FRONTEND_COMPONENT_TESTS)
 PLACEMENT_LINT = "pnpm lint:tests"
 INTAKE_UNIT = (
     'node tooling/test-budgets/time-runs.cjs "$RUNNER_TEMP/test-reports/elapsed.json" '
-    '"intake-server test:unit=pnpm --filter @invimport/intake-server test:unit"'
+    '"intake-server test:unit=pnpm --filter @invimport/intake-server test:unit --shard=$SHARD"'
     + LOGGED
 )
 TEST_COMMANDS = (
@@ -1243,9 +1245,15 @@ class WorkflowRouteTests(unittest.TestCase):
             self.assertIn(job, jobs)
             self.assertIn(command, commands_run("intake-tests.yml", selected, (job,)))
             self.assertNotIn("needs:", jobs[job])
-            self.assertIn("          name: test-speed-intake-" + job + "\n", jobs[job])
+            # Each unit shard has a runner, and so a speed, of its own.
+            shard = "-${{ matrix.shard }}" if job == "unit" else ""
+            self.assertIn(
+                f"          name: test-speed-intake-{job}{shard}\n", jobs[job]
+            )
             self.assertIn("TEST_VITEST_JSON:", jobs[job])
         self.assertEqual(jobs["unit"].count("@invimport/intake-server test:unit"), 1)
+        self.assertIn("        shard: [1, 2]\n", jobs["unit"])
+        self.assertIn("          SHARD: ${{ matrix.shard }}/2\n", jobs["unit"])
         for inputs in (
             {"intake": False, "draft": False, "baseline": False},
             {"intake": True, "draft": True, "baseline": False},
@@ -1265,7 +1273,14 @@ class WorkflowRouteTests(unittest.TestCase):
         self.assertNotIn("intake", suites)
         self.assertNotIn("needs.*.result", "".join(suites.values()))
         self.assertIn("name: Frontend other\n", suites["frontend-other"])
-        self.assertIn("name: Frontend component\n", suites["frontend-component"])
+        self.assertIn(
+            "name: Frontend component (${{ matrix.shard }}/2)\n",
+            suites["frontend-component"],
+        )
+        self.assertIn("        shard: [1, 2]\n", suites["frontend-component"])
+        self.assertIn(
+            "          SHARD: ${{ matrix.shard }}/2\n", suites["frontend-component"]
+        )
         self.assertIn("name: Frontend\n", suites["frontend"])
         self.assertIn(
             "needs: [frontend-other, frontend-component]\n", suites["frontend"]
@@ -1304,7 +1319,7 @@ class WorkflowRouteTests(unittest.TestCase):
             ),
             [],
         )
-        for job, count in (("integration", 4), ("functional", 5)):
+        for job, count in (("integration", 5), ("functional", 4)):
             self.assertEqual(jobs[job].count("{ label: '"), count)
         self.assertIn(
             'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',
@@ -1328,14 +1343,20 @@ class WorkflowRouteTests(unittest.TestCase):
         listed = json.loads(
             (ROOT / "intake-server/tests/deep-files.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(
-            re.findall(
-                r"^          - (\S+)$",
-                intake["integration-deep"] + intake["functional-deep"],
+        grouped = []
+        for kind in ("integration", "functional"):
+            groups = re.findall(
+                r"^          - \{ name: '[^']+', files: '([^']+)' \}$",
+                intake[kind + "-deep"],
                 re.M,
-            ),
-            listed,
-        )
+            )
+            files = [file for group in groups for file in group.split(" ")]
+            self.assertTrue(files)
+            # A group holds one kind, since the tiers' rollups each answer for their own.
+            for file in files:
+                self.assertTrue(file.endswith(f".{kind}.test.ts"), file)
+            grouped += files
+        self.assertEqual(sorted(grouped), sorted(listed))
         self.assertEqual(len(set(listed)), len(listed))
 
         comparison = "pnpm --filter @invimport/contracts test:deep"
@@ -1367,6 +1388,22 @@ class WorkflowRouteTests(unittest.TestCase):
                     self.assertEqual(
                         job_condition("intake-tests.yml", job, inputs), runs
                     )
+
+    def test_the_unit_check_needs_both_shards(self):
+        """The required name belongs to the rollup, which fails for any result but success."""
+        rollup = workflow_jobs("intake-tests.yml")["unit-report"]
+        self.assertIn("    name: Unit\n    needs: unit\n", rollup)
+        first = rollup.split("\n      - ")[1]
+        self.assertTrue(first.startswith("name: Require both shards\n"))
+        self.assertIn("        if: ${{ always() }}\n", first)
+        script = textwrap.dedent(first.split("        run: |\n", 1)[1])
+        for result in ("success", "failure", "cancelled", "skipped"):
+            with self.subTest(result=result):
+                given = script.replace("${{ needs.unit.result }}", result)
+                status = subprocess.run(
+                    ["bash", "-e", "-c", given], capture_output=True, check=False
+                ).returncode
+                self.assertEqual(status == 0, result == "success")
 
     def test_the_required_checks_cover_the_tests_that_moved(self):
         """A required check that left a moved test out would pass while that test fails."""
