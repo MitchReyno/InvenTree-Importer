@@ -39,7 +39,7 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 - **Every file is wanted only while it is chosen**, and asks while the choice can't be read. This replaces the first agreed row, where a Part's or lot's file was always wanted. That gave it no way to end, which is #1505 again.
 - **What a choice asks for is what preparation would send for it.** That is the one rule for files:
 
-  - A lot's file and its photos are attached once when they are the same bytes, so either one keeps it wanted. A photo whose crop isn't made yet may be that file, so it counts as wanted.
+  - A lot's file and its photos can be the same bytes, as one version, which is attached once, or as two, which are attached twice. Either choice keeps every such step wanted, because a file is its bytes. A photo whose crop isn't made yet may be that file, so it counts as wanted.
   - Pages bring the whole document they were cut from to a new Part, or beside a manufacturer part's datasheet. So that document is wanted while it, or any pages of it, are chosen.
   - A manufacturer part's datasheet needs two choices, the file and, if the round adds it, the part. A lot of the round that never chose the part didn't ask for its datasheet.
   - A lot made by a split or merge takes over each of these choices by itself.
@@ -85,7 +85,7 @@ A lot made by a split or merge can bring a step into a round when it chose the s
 
 ### DR-4. The page reads the lots and guesses nothing
 
-`wanted_by` carries the lots on each step that was never made, was kept as found or was left as it is, even when it is empty. Added names and links only those. The field is optional in the contract because the other steps of a run don't have it.
+`wanted_by` carries the lots on each step that was never made, was kept as found or was left as it is, even when it is empty. Added names and links only those. When one Part in InvenTree is two of the batch's, a change to it links to the Part record of the lot that wants it, not to the one the step was planned from. The field is optional in the contract because the other steps of a run don't have it.
 
 ## State, authority and failure behavior
 

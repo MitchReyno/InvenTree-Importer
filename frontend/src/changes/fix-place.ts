@@ -37,6 +37,23 @@ const RECORDS: Record<StepKind, 'draft' | 'part' | 'stock_item' | null> = {
   complete_order: null,
 }
 
+/** What goes on a Part InvenTree has, which two of the batch's Parts can both be. */
+const ON_EXISTING_PART: ReadonlySet<StepKind> = new Set([
+  'parameter_fill',
+  'parameter_change',
+  'add_manufacturer_part',
+  'add_supplier_part',
+  'manufacturer_datasheet',
+])
+
+/** The subject a step is set on in Records: of the lot's own Part, when it is on an existing one. */
+export function subjectFor(
+  { kind, part_subject_id: planned }: { kind: StepKind; part_subject_id?: string },
+  lot: Pick<CaptureSnapshotDto['lots'][number], 'part_subject_id'> | undefined,
+) {
+  return ON_EXISTING_PART.has(kind) ? (lot?.part_subject_id ?? planned) : planned
+}
+
 interface Step {
   kind: StepKind
   /** The lot, Part or draft it is for, when that is known. */

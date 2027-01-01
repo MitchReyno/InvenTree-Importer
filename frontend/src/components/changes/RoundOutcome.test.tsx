@@ -621,6 +621,28 @@ test('a step of a Part leads to a lot of it that can still be prepared', () => {
   )
 })
 
+test('a change to a Part the batch has twice leads to the one whose lot still wants it', () => {
+  const [cleared, wanting, other] = [id(21), id(22), id(11)]
+  const change = effect({
+    kind: 'parameter_change',
+    part_subject_id: PART,
+    certainty: 'none',
+    rejected: true,
+    may_prepare_again: true,
+    wanted_by: [wanting],
+  })
+  const lots = [
+    { id: cleared, label: 'First', part_subject_id: PART },
+    { id: wanting, label: 'Second', part_subject_id: other },
+  ]
+  const shown = { ...batch, lots } as unknown as CaptureSnapshotDto
+  show(round({ state: 'settled_incomplete', supported_effects: [change] }), { batch: shown })
+  expect(screen.getByRole('link', { name: /^See in Records/ })).toHaveAttribute(
+    'href',
+    batchHref(batch.id, { tab: 'review', view: 'records', recordType: 'part', recordId: other }),
+  )
+})
+
 test('without an address for InvenTree its records are named, not linked', () => {
   show(round({ operations: [line({ certainty: 'confirmed', remote_pk: '7' })] }), {
     targetUrl: null,
