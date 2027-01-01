@@ -700,6 +700,7 @@ export function Batch({
     }
   }
 
+  const operatorReviewFailed = operatorQuery.isError || operatorQuery.fetchStatus === 'paused'
   const currentOperatorReview =
     batch &&
     operatorQuery.isFetchedAfterMount &&
@@ -847,7 +848,7 @@ export function Batch({
             text: instructionsReview
               ? (instructionsReview.instructions.find((item) => item.group_id === null)?.text ?? '')
               : undefined,
-            unavailable: operatorQuery.isError || operatorQuery.fetchStatus === 'paused',
+            unavailable: operatorReviewFailed,
             instruct: settingsPorts.instruct
               ? async (text, revision, key) => {
                   await settingsPorts.instruct?.(text, revision, key)
@@ -908,7 +909,7 @@ export function Batch({
         operatorReview={currentOperatorReview}
         operatorReviewPending={operatorReviewPending}
         reloading={reloads > 0}
-        operatorReviewFailed={operatorQuery.isError || operatorQuery.fetchStatus === 'paused'}
+        operatorReviewFailed={operatorReviewFailed}
         onDirtyChange={reportDirty}
       />
     )
@@ -1060,6 +1061,12 @@ export function Batch({
             answerField,
             observe,
             problem: error,
+            reviewUnread: operatorReviewFailed
+              ? {
+                  reading: operatorQuery.fetchStatus === 'fetching',
+                  retry: () => void queryClient.invalidateQueries({ queryKey: operatorKey }),
+                }
+              : null,
             read: () => client.read(id),
             reload: reloadForStage,
           }}

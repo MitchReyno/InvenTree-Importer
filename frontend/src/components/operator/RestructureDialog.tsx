@@ -5,10 +5,12 @@ import { Controller, useFieldArray, useForm, type FieldErrors } from 'react-hook
 import styled from 'styled-components'
 import { color, radius, space } from '#/theme/generated/tokens'
 import type { CaptureSnapshotDto, RestructureDto } from '@invimport/contracts'
+import type { ReviewReadFailure } from '#/context'
 import type { OperatorReviewClient } from '#/operator/types'
 import { usePreviewedCommand } from '#/operator/usePreviewedCommand'
 import { ImpactSummary } from './ImpactSummary'
 import { observationNames } from './observation-names'
+import { ReviewUnread } from './ReviewUnread'
 import { useReportDirty } from '#/navigation/useReportDirty'
 
 type Change = RestructureDto['change']
@@ -37,6 +39,7 @@ interface Props {
   lotIds: string[]
   client: OperatorReviewClient
   disabled: boolean
+  reviewUnread?: ReviewReadFailure | null
   /** Reads the batch as it is now. */
   read: () => Promise<CaptureSnapshotDto>
   reload: () => Promise<void>
@@ -152,6 +155,7 @@ export function RestructureDialog({
   lotIds: asked,
   client,
   disabled,
+  reviewUnread = null,
   read,
   reload,
   onClose,
@@ -252,6 +256,7 @@ export function RestructureDialog({
 
   return (
     <Dialog title={TITLES[kind]} onClose={onClose} closeDisabled={locked || isDirty}>
+      <ReviewUnread failure={reviewUnread} />
       <Paragraph>
         {kind === 'split' &&
           `Split ${lotLabels(batch, lotIds)[0]} into separate physical lots. The original is retired and kept as history.`}

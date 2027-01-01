@@ -60,7 +60,7 @@ export function TableWorkspace({
   reviewLots,
   onDirtyChange,
 }: Props) {
-  const { read, reload } = useBatchCommands()
+  const { read, reload, reviewUnread } = useBatchCommands()
   const drafts = useDirtySources(onDirtyChange)
   const selection: ReadonlySet<string> = new Set(shared)
   const [dialog, setDialog] = useState<'merge' | 'move' | null>(null)
@@ -162,6 +162,7 @@ export function TableWorkspace({
           lotIds={selected}
           client={client}
           disabled={typedDisabled}
+          reviewUnread={reviewUnread}
           read={read}
           reload={reload}
           onClose={() => setDialog(null)}

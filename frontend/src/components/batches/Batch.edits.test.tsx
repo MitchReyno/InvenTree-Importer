@@ -423,6 +423,20 @@ test('a Part chosen from the comparison is saved once another client has changed
   await waitFor(() => expect(chosen()).toBe('31'))
 })
 
+test('a Part comparison says when the review can’t be read, and reads it again', async () => {
+  const { page, user, use, chosen } = await choosePart()
+  vi.mocked(page.operator.read).mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('operator-review')
+  const dialog = within(screen.getByRole('dialog'))
+  expect(await dialog.findByText(/review can’t be read right now/)).toBeVisible()
+  expect(dialog.getByRole('button', { name: /^Use #31 for/ })).toBeDisabled()
+
+  await user.click(dialog.getByRole('button', { name: 'Try now' }))
+  await waitFor(() => expect(dialog.queryByText(/can’t be read/)).not.toBeInTheDocument())
+  await use()
+  await waitFor(() => expect(chosen()).toBe('31'))
+})
+
 test('a Part chosen for lots that have changed since says so, and is saved on the next press', async () => {
   const { page, use, chosen } = await choosePart()
   page.splits(b)

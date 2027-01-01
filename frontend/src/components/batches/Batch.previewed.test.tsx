@@ -115,6 +115,21 @@ test('a split typed before another client’s change is applied after it', async
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
+test('a split says when the review can’t be read, and keeps what is typed', async () => {
+  const { page, user, dialog, preview, apply } = await typeSplit()
+  vi.mocked(page.operator.read).mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('operator-review')
+  expect(await dialog.findByText(/review can’t be read right now/)).toBeVisible()
+  expect(dialog.getByRole('button', { name: 'Preview impact' })).toBeDisabled()
+
+  await user.click(dialog.getByRole('button', { name: 'Try now' }))
+  await waitFor(() => expect(dialog.queryByText(/can’t be read/)).not.toBeInTheDocument())
+  expect(dialog.getByLabelText('New lot 1 quantity')).toHaveValue('3')
+  await preview()
+  await apply()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})
+
 test('a move that wasn’t applied stays open to say so when the page reads the newer batch', async () => {
   const page = mountFollowed(`review/lots/${a}`)
   const user = userEvent.setup()
