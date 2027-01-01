@@ -181,14 +181,18 @@ describe('manual-runner', () => {
         )
         const posts = (await fixture.fake.records()).filter((row) => row.method === 'POST')
         assert.strictEqual(posts.filter((row) => row.path === '/api/part/?tags=true').length, 1)
-        assert.strictEqual(posts.filter((row) => row.path === '/api/attachment/').length, 1)
+        // The runner may also have sent the settled round's own files by now.
+        const uploads = posts.filter(
+          (row) => row.path === '/api/attachment/' && row.body.includes(PART_ATTACHMENT_PNG),
+        )
+        assert.strictEqual(uploads.length, 1)
         assert.strictEqual(posts.filter((row) => row.path === '/api/stock/').length, 2)
-        const attachment = await fixture.db.pool.query<{ bytes: Buffer; part: string }>(
-          'SELECT bytes,part FROM fake_part_attachment',
+        const attachment = await fixture.db.pool.query<{ part: string }>(
+          'SELECT part FROM fake_part_attachment WHERE bytes=$1',
+          [PART_ATTACHMENT_PNG],
         )
         assert.strictEqual(attachment.rows.length, 1)
         assert.strictEqual(attachment.rows[0].part, '8101')
-        assert.ok(attachment.rows[0].bytes.equals(PART_ATTACHMENT_PNG))
       } finally {
         await fixture.dispose()
       }
