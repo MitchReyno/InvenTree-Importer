@@ -375,6 +375,33 @@ describe('operator-identity.service', () => {
     }
   })
 
+  test('nor when Research named another maker that agrees with the operator’s', async () => {
+    for (const examined of [false, true]) {
+      const lot = operatorLotStore(undefined, examined)
+      const maker = 'National Instruments'
+      await lot.move()
+      await lot.research({ mpn: EARLIER, maker })
+      await lot.research({ mpn: MPN, maker })
+      const again = await lot.research({ mpn: EARLIER, maker })
+      assert.ok(again.outcome === 'merges')
+      await lot.draft({ mpn: EARLIER, from: maker })
+      await lot.research({ maker: 'National Semiconductor' })
+      await lot.goesStale(again.id)
+      assert.strictEqual((await lot.part()).mpn, EARLIER)
+    }
+  })
+
+  test('findings on a lot Examine once identified stay only while its search keys do', async () => {
+    const lot = operatorLotStore(undefined, true)
+    await lot.move()
+    const read = await lot.research({ mpn: MPN, maker: 'New Maker', ipn: 'IPN-9' })
+    assert.ok(read.outcome === 'merges')
+    await lot.draft({ mpn: MPN, by: 'New Maker' })
+    assert.deepEqual(lot.amendments(), [read.id])
+    await lot.draft({ mpn: MPN, by: 'New Maker', sku: 'SHOP-22K' })
+    assert.isEmpty(lot.amendments())
+  })
+
   test('a reading that goes stale takes no current one with it, nor the decision', async () => {
     for (const examined of [false, true]) {
       const lot = operatorLotStore(undefined, examined)

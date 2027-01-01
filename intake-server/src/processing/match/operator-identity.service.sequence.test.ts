@@ -27,7 +27,7 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
     weight: 5,
     arbitrary: fc.record({
       kind: fc.constant('read' as const),
-      mpn,
+      mpn: fc.option(mpn, { nil: undefined, freq: 6 }),
       // "National" agrees with both of the others that start with it, which are two companies.
       maker: fc.constantFrom(
         ...['Yageo', 'New Maker', 'National Instruments', 'National', 'National Semiconductor'],
@@ -84,7 +84,7 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
   const act = async (event: Event) => {
     if (event.kind === 'read') {
       const applied = await lot.research(event)
-      if (applied.outcome !== 'refused' && own.mpn && event.mpn !== own.mpn) {
+      if (applied.outcome !== 'refused' && own.mpn && event.mpn && event.mpn !== own.mpn) {
         assert.strictEqual(
           applied.outcome,
           'asks',

@@ -1,10 +1,12 @@
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, MatchIdentityDto, MatchKeyDto } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
 import {
   amendmentsStand,
   identityProposals,
   mergeIdentity,
   operatorFields,
+  searchKeysOf,
 } from './identity.service.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
 import { namesCompany, operatorKeys } from './keys.ts'
@@ -24,6 +26,17 @@ type Lot = CaptureSnapshotDto['lots'][number]
 async function requestedKeys(client: PoolClient, row: MatchRow) {
   const latest = await selectRequestBytes(client, row.lotId, row.searchGeneration.toString())
   return latest.rows[0] ? decodeRequest(latest.rows[0].request_bytes).keys : []
+}
+
+/** Whether the lot's latest request searched with what these keys and its findings give now. */
+async function searchedWith(
+  client: PoolClient,
+  row: MatchRow,
+  identity: MatchIdentityDto,
+  keys: readonly MatchKeyDto[],
+) {
+  const now = await searchKeysOf(client, identity, keys)
+  return canonicalRecord(now.keys) === canonicalRecord(await requestedKeys(client, row))
 }
 
 /**
@@ -66,40 +79,22 @@ export async function operatorIdentity(
     return { identity: { kind: 'operator', revision: '1' }, changed: true }
   }
   const current = await withoutStaleAmendments(client, identity)
-  if (await madeFromOperatorKeys(client, row!.lotId, identity, keys)) {
-    if (current === identity) {
-      return { identity, changed: false }
-    }
-    const exposed = await exposesEarlier(client, row!.lotId, identity, current, keys)
-    const { amendments: _earlier, ...without } = current
-    return { identity: exposed ? without : current, changed: true }
+  // TODO(#1325): the merge doesn't protect such a lot yet, so its findings go with any changed key.
+  const examined = await searchedForExamine(client, row!.lotId)
+  const same = examined
+    ? await searchedWith(client, row!, identity, keys)
+    : await madeFromOperatorKeys(client, row!.lotId, identity, keys)
+  if (same) {
+    return { identity: current, changed: current !== identity }
   }
   const revision = (BigInt(identity.revision) + 1n).toString()
   const held = await operatorKeysOf(client, row!.lotId, identity)
-  const kept = current.amendments?.length || current.notes?.length
+  const kept = !examined && (current.amendments?.length || current.notes?.length)
   if (kept && amendmentsStand(await identityProposals(client, current), held, keys)) {
     const revised = { ...current, kind: 'operator' as const, revision }
     return { identity: revised, changed: true, operatorKeys: keys }
   }
   return { identity: { kind: 'operator', revision }, changed: true }
-}
-
-/**
- * Whether a stale reading was all that kept an earlier one's MPN or maker from overriding the
- * operator's. The merge does that on every lot but those Examine ever identified.
- */
-async function exposesEarlier(
-  client: PoolClient,
-  lotId: string,
-  before: MatchIdentityDto,
-  after: MatchIdentityDto,
-  keys: readonly MatchKeyDto[],
-) {
-  const stood = async (identity: MatchIdentityDto) =>
-    amendmentsStand(await identityProposals(client, identity), keys, keys)
-
-  // TODO(#1325): goes once the merge protects such a lot too.
-  return (await searchedForExamine(client, lotId)) && (await stood(before)) && !(await stood(after))
 }
 
 /**

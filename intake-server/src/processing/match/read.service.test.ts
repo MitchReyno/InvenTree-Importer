@@ -320,12 +320,19 @@ describe('match read.service', () => {
     ])
 
     // Once its photos have left, those of a lot Examine identified can be Examine's.
-    Object.assign(row('processing_match'), { binding: { ...UNBOUND, operator: true } })
     const identity = { kind: 'examine', proposal_id: testId('b', 1) }
-    const earlier = bytesOf({ ...request, keys, identity, generation: '0' })
-    tables.processing_match_search!.push({
+    const earlier = bytesOf({ ...request, keys, identity })
+    const later = bytesOf({ ...request, keys, generation: '2' })
+    tables.processing_match_search!.unshift({
       ...search,
-      ...{ generation: '0', request_bytes: earlier, request_digest: sha256(earlier) },
+      ...{ request_bytes: earlier, request_digest: sha256(earlier) },
+    })
+    Object.assign(search, {
+      ...{ generation: '2', request_bytes: later, request_digest: sha256(later) },
+    })
+    Object.assign(row('processing_match'), {
+      ...{ binding: { ...UNBOUND, operator: true }, search_generation: '2' },
+      settled_generation: '2',
     })
     assert.notProperty(await first(), 'merged')
   })

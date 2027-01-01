@@ -65,7 +65,8 @@ export type Draft = {
 
 /** What Research reads on the lot. */
 export type Reading = {
-  mpn: string
+  /** None when it names the maker alone. */
+  mpn?: string | undefined
   maker: string
   ipn?: string | undefined
   alias?: string | undefined
@@ -276,7 +277,7 @@ export function operatorLotStore(
   /** The operator decides the lot is the Part InvenTree has. */
   const ontoPart = async () => {
     addPart({ mode: 'set', value: PART.reference } as Part['choice'])
-    row = { ...row!, binding: binding() }
+    row = { ...row!, binding: binding(), state: 'decided' }
     decidedFor = undefined
     await follow()
   }
@@ -333,6 +334,7 @@ export function operatorLotStore(
         addPart()
         row = { ...row!, binding: binding() }
       }
+      row = { ...row!, state: 'decided' }
       decidedFor = pins()
       await follow()
     },
@@ -344,7 +346,8 @@ export function operatorLotStore(
     fillGaps: () => ontoPart(),
     /** As `applyAmendment` does: one that names another part is asked about, and never merged. */
     research: async ({ mpn, maker, ipn, alias }: Reading) => {
-      if (skipsResearch) {
+      // `refuseHeldLot` and `matchGate`
+      if (skipsResearch || row!.state === 'question') {
         return { outcome: 'refused' as const }
       }
       const evidence = { confidence: 'high' as const, sources: [source!] }
@@ -360,13 +363,15 @@ export function operatorLotStore(
         // The markings alone: one that relies on the identity goes stale when the operator edits it.
         relies_on: { fields: ['markings'], sources: [source!] },
         resolution: 'resolved',
-        ...{ mpn, mpn_evidence: evidence, manufacturer: maker, manufacturer_evidence: evidence },
+        ...(mpn ? { mpn, mpn_evidence: evidence } : {}),
+        ...{ manufacturer: maker, manufacturer_evidence: evidence },
         ...(aliases.length ? { aliases } : {}),
       }
       validate('ResearchIdentityV1', value)
       if (
         amendmentKind(await rules.judgedFields(client, snapshot(), row!), value) === 'replacing'
       ) {
+        row = { ...row!, state: 'question' }
         return { outcome: 'asks' as const }
       }
       const id = testId('b', proposals.size + 1)
