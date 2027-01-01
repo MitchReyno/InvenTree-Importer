@@ -1,7 +1,7 @@
 import type { HeaderWorkDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { describe, expect, it } from 'vitest'
-import { headerRead, importRun } from '#/test/header-work'
+import { headerRead, importRun, settledMatchWork } from '#/test/header-work'
 import { chipView } from './chip'
 import { openBatchView } from './openBatch'
 
@@ -25,6 +25,7 @@ function counted(id: string, research: Partial<typeof none> = {}) {
     paused: false,
     lots: 1,
     steps: { examine: none, research: { ...none, ...research }, images: none },
+    match_work: settledMatchWork,
   }
 }
 
@@ -68,6 +69,7 @@ function opened(read: Partial<HeaderWorkDto>, batchId?: string, fresh = true) {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
+    batch_steps: [],
     ...read,
   })
   const view = openBatchView({

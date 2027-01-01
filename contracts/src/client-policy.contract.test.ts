@@ -1,5 +1,5 @@
 import { assert, describe, expect, onTestFinished, test } from 'vitest'
-import { CLIENT_LEVEL, CLIENT_LEVEL_HEADER, READ_LEVEL, READ_LEVEL_HEADER } from './client-level.ts'
+import { CLIENT_LEVEL, CLIENT_LEVEL_HEADER } from './client-level.ts'
 import {
   compatibleTransport,
   contractMiddleware,
@@ -34,7 +34,7 @@ const incoming = async (path: string, body: unknown, status = 200) =>
 
 describe('client-policy', () => {
   describe('a request', () => {
-    test('names the levels this build speaks, and its token only when it writes', async () => {
+    test('names the level this build speaks, and its token only when it writes', async () => {
       const read = await outgoing(HEALTH, {}, 'token')
       const write = await outgoing(
         DEFAULTS,
@@ -44,7 +44,6 @@ describe('client-policy', () => {
 
       for (const { headers } of [read, write]) {
         assert.strictEqual(headers.get(CLIENT_LEVEL_HEADER), String(CLIENT_LEVEL))
-        assert.strictEqual(headers.get(READ_LEVEL_HEADER), String(READ_LEVEL))
       }
       assert.isNull(read.headers.get('x-intake-csrf'))
       assert.strictEqual(write.headers.get('x-intake-csrf'), 'token')

@@ -8,6 +8,7 @@ const deleted = (n: number, label: string, position: number) => ({
   id: mediaId(n),
   label,
   position,
+  removed_versions: [],
 })
 
 describe('evidenceDisplayNames', () => {

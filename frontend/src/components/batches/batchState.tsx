@@ -133,7 +133,7 @@ export function BatchCounts({ workflow }: { workflow: InboxWorkflowDto }) {
     [workflow.open_questions, workflow.open_questions === 1 ? 'question' : 'questions'],
     [workflow.blocked, 'blocked'],
     [
-      workflow.possible_duplicates ?? 0,
+      workflow.possible_duplicates,
       workflow.possible_duplicates === 1 ? 'possible duplicate' : 'possible duplicates',
     ],
   ]

@@ -274,6 +274,7 @@ test('Start fresh eligibility is allowed or names one refusal', () => {
     runs_on: 'agent_vm',
     web: { public_pages: true, prefer_datasheets: false },
     start_fresh,
+    continuation: { action: 'fresh', needs: [], stopped: 'failed' },
     earlier_attempts: [
       {
         attempt_id: id(9),
@@ -298,6 +299,7 @@ test('Start fresh eligibility is allowed or names one refusal', () => {
       batches: [
         { batch_id: id(6), archived: false, sessions: 3, matching: 1, first_started_at: at },
       ],
+      paused_batch_ids: [],
       next_before: null,
     }) as AgentSessionListDto
   validate('AgentSessionList', list({ allowed: true }))
@@ -306,7 +308,7 @@ test('Start fresh eligibility is allowed or names one refusal', () => {
   }
   assert.throws(() => validate('AgentSessionList', list({ allowed: false })))
   assert.throws(() => validate('AgentSessionList', list({ allowed: false, reason: 'busy' })))
-  // Later servers add each batch's pause state and each decision's settings revision.
+  // The server doesn't send each batch's pause state or a decision's settings revision yet.
   const later = list({ allowed: true, settings_revision: '12' })
   later.batches = later.batches.map((batch) => ({ ...batch, paused: true }))
   validate('AgentSessionList', later)

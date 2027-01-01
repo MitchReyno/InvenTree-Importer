@@ -85,6 +85,7 @@ const afterRemoval: MediaSnapshotDto = {
       removed_revision: '5',
       removed_at: '2026-11-04T00:00:00Z',
       position: 0,
+      removed_versions: [],
     },
   ],
 }

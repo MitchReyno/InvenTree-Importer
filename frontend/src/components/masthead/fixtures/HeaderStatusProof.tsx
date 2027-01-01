@@ -5,6 +5,7 @@ import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { settledMatchWork } from '#/test/header-work'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { HeaderStatus } from '#/components/masthead/HeaderStatus'
 import { Masthead } from '#/components/masthead/Masthead'
@@ -128,6 +129,7 @@ function stagesWork(paused: boolean): HeaderWorkDto {
           research: { ...noWork, jobs: 12, ready: 7, running: 1, ready_lots: 7 },
           images: { ...noWork, jobs: 12, ready: 9, ready_lots: 9 },
         },
+        match_work: settledMatchWork,
       },
     ],
     paused_batches: paused ? [{ batch_id: batchId, title: 'Mouser 3381-22 + bench bag' }] : [],
@@ -345,6 +347,7 @@ export function HeaderStatusProof() {
         ).toISOString(),
         work: [],
         active_sessions: [],
+        batch_steps: [],
         paused_batches: [],
         paused_truncated: false,
         work_truncated: scenario.current === 'partial',

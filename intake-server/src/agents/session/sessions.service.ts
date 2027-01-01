@@ -26,7 +26,7 @@ import { runsOn, sealedWeb } from '#/agents/tools/history.service.ts'
 import { latestSessionFailures } from '#/agents/failures/failures.service.ts'
 import { pausedAmong, pausedBatchIds } from '#/agents/pause.service.ts'
 import { heldGroupLots, readSessionLots } from './session-lots.service.ts'
-import { readContinuations, viewKey } from './continuation.service.ts'
+import { continuationOf, readContinuations } from './continuation.service.ts'
 import { batchTitles, subjectDisplay } from '#/capture/reads.service.ts'
 import { batchSessionSummaries } from '#/processing/reads.service.ts'
 import { selectAttemptBatchStream, selectScopedAttemptBatch } from './session-reads.repository.ts'
@@ -336,7 +336,10 @@ export async function listAgentSessions(
     const sessions = page.map((row) =>
       sessionRow(row, {
         failure: failures.get(row.attempt_id),
-        continuation: continuations.get(viewKey({ attemptId: row.attempt_id, jobId: row.job_id })),
+        continuation: continuationOf(continuations, {
+          attemptId: row.attempt_id,
+          jobId: row.job_id,
+        }),
         status: statuses.get(row.attempt_id) ?? null,
         earlier: earlier.get(row.attempt_id)!,
         eligibility: eligibility.get(row.job_id)!,
@@ -425,7 +428,7 @@ function sessionRow(
     progress: row.progress,
     occupies_lane: row.occupies_lane,
     session_state: row.session_state,
-    ...(facts.continuation ? { continuation: facts.continuation } : {}),
+    continuation: facts.continuation,
     latest_status: facts.status,
     ...(facts.paused ? { paused: true as const } : {}),
     archived: row.archived,

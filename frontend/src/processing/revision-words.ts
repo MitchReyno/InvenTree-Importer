@@ -15,8 +15,8 @@ const STAGE_CHANGE: Record<Stage, string> = {
 }
 
 /** Whose change it was; the app finding a mismatch, or no source, credits no one. */
-function whose(source: RevisionSourceDto | undefined) {
-  switch (source?.kind) {
+function whose(source: RevisionSourceDto) {
+  switch (source.kind) {
     case 'operator':
       return 'your change'
     case 'session':
@@ -24,7 +24,6 @@ function whose(source: RevisionSourceDto | undefined) {
     case 'match':
       return 'Match’s change'
     case 'app':
-    case undefined:
       return 'a change'
   }
 }
@@ -75,7 +74,7 @@ function changeWords(kind: RevisionChangeKindDto, fields: Revision['fields']): s
 
 /** What a revision told the session: whose change it was, what it was about and why. */
 export function revisionWords(revision: Revision) {
-  const { fields, reason, revision_source: source, change_kinds: kinds = ['field'] } = revision
+  const { fields, reason, revision_source: source, change_kinds: kinds } = revision
   const what = new Set(kinds.flatMap((kind) => changeWords(kind, fields)))
   return `The app told the session about ${whose(source)} (${[...what].join(', ')}): ${reason}`
 }

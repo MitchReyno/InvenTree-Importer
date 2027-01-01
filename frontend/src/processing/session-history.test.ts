@@ -205,7 +205,13 @@ describe('the session page', () => {
       input(
         3,
         8,
-        { kind: 'revision', fields: ['identity'], reason: 'Top marking reads ATMEGA328PB' },
+        {
+          kind: 'revision',
+          fields: ['identity'],
+          reason: 'Top marking reads ATMEGA328PB',
+          revision_source: { kind: 'app' },
+          change_kinds: ['field'],
+        },
         { who: 'app' },
       ),
       reply(3, 7, 'Will do.'),
@@ -447,15 +453,6 @@ describe('who can message a session', () => {
   it('a lot the session reads, or a session nothing continues, has no reason', () => {
     expect(sessionSendReason(session({ action: 'message', needs: [] }))).toBeUndefined()
     expect(sessionSendReason(session({ action: 'history', needs: [] }))).toBeUndefined()
-  })
-
-  it('a read from an older server, with no continuation, gives none', () => {
-    const read = history([], { attempts: [attemptHeader()] }).session
-    const old = {
-      ...read,
-      attempts: read.attempts.map(({ continuation: _dropped, ...attempt }) => attempt),
-    }
-    expect(sessionSendReason(old)).toBeUndefined()
   })
 })
 

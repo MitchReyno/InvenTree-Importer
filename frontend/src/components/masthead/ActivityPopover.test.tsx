@@ -7,11 +7,12 @@ import { useServerScope } from '#/context'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { fixtureScope, render } from '#/test/render'
+import { settledMatchWork } from '#/test/header-work'
 import type { AgentsRead } from '#/processing/types'
 import { ActivityPopover } from './ActivityPopover'
 
 type Session = HeaderWorkDto['active_sessions'][number]
-type StepCounts = NonNullable<HeaderWorkDto['batch_steps']>[number]['steps']['examine']
+type StepCounts = HeaderWorkDto['batch_steps'][number]['steps']['examine']
 
 const batch = 'b0000000-0000-4000-8000-000000000001'
 const other = 'b0000000-0000-4000-8000-000000000002'
@@ -96,6 +97,7 @@ function workingBatch(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
           research: { ...none, jobs: 12, ready: 7, running: 2, ready_lots: 7 },
           images: { ...none, jobs: 12, ready: 9, running: 1, ready_lots: 9 },
         },
+        match_work: settledMatchWork,
       },
     ],
     paused_batches: [],

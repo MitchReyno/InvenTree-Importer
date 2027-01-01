@@ -405,7 +405,7 @@ export async function manualFixture(
     path: string,
     body?: unknown,
     key = randomUUID(),
-    /** Headers in place of a current build's, such as an older read level. */
+    /** Headers in place of a current build's. */
     levels: Record<string, string | undefined> = clientLevel,
   ) {
     const response = await fetch(`${config.origin}/api/v1${path}`, {

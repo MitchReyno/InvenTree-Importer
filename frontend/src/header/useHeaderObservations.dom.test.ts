@@ -48,6 +48,7 @@ const work: HeaderWorkDto = headerRead({
   paused_truncated: false,
   work_truncated: false,
   sessions_truncated: false,
+  batch_steps: [],
 })
 const saved: InventoryCredentialDto = {
   credential_source: 'saved',

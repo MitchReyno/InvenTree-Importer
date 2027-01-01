@@ -281,6 +281,8 @@ const operation = (
   operation_key: lotId(lot),
   lot_id: lotId(lot),
   lot_label: lots[lot].label,
+  part_label: parts[lots[lot].part].label,
+  location_label: lots[lot].location?.[1] ?? 'No location',
   quantity: lots[lot].quantity,
   certainty,
   remote_pk: pk,

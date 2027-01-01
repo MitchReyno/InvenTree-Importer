@@ -11,6 +11,9 @@ import type {
   SessionHistoryEntryDto,
 } from '@invimport/contracts'
 
+/** The batch's stream doesn't move while the proof is open. */
+const STREAM_CURSOR = { stream_id: '90000000-0000-4000-8000-0000000000aa', sequence: '1' }
+
 /** Session histories for the Processing fixture page, so the drawer and session page show. */
 
 type Ids = { batchId: string; id: (n: number) => string; lot: (n: number) => string }
@@ -408,6 +411,7 @@ function researchPages(ids: Ids) {
       session,
       entries: newest,
       before: 'older-page',
+      stream_cursor: STREAM_CURSOR,
       // The second attempt started from a brief, which its divider is followed by.
       briefs: [
         {
@@ -418,7 +422,7 @@ function researchPages(ids: Ids) {
         },
       ],
     } as SessionHistoryDto,
-    older: { session, entries: older } as SessionHistoryDto,
+    older: { session, entries: older, stream_cursor: STREAM_CURSOR } as SessionHistoryDto,
   }
 }
 
@@ -498,6 +502,7 @@ function otherHistory(ids: Ids, jobId: string, images: ImagesAttempt): SessionHi
         ? [observation(3, 'ATMEGA328P', true), observation(2, '2341'), observation(1, 'AU')]
         : []),
     ],
+    stream_cursor: STREAM_CURSOR,
   }
 }
 
@@ -546,6 +551,7 @@ function examineHistory(ids: Ids, answer: Entry | undefined): SessionHistoryDto 
       start_fresh: { allowed: false, reason: 'session_not_replaceable' },
     },
     entries,
+    stream_cursor: STREAM_CURSOR,
   } as SessionHistoryDto
 }
 
@@ -598,6 +604,6 @@ export function fixtureActivity(
         }))
     })
     entries.sort((a, b) => b.entry.at.localeCompare(a.entry.at))
-    return { entries: entries.slice(0, 6) }
+    return { entries: entries.slice(0, 6), stream_cursor: STREAM_CURSOR }
   }
 }

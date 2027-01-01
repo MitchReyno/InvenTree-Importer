@@ -10,6 +10,7 @@ import {
   type StartFreshEligibilityDto,
 } from '@invimport/contracts'
 import { continuationFor } from '@invimport/contracts/testing'
+import { withContinuation, type Given } from './continuation'
 
 /** Fixed identities for session history fixtures, valid under the contract's ID patterns. */
 export const H = {
@@ -33,6 +34,7 @@ export const H = {
   instruction: 'c0000000-0000-4000-8000-00000000000c',
   answer: 'c1000000-0000-4000-8000-00000000000c',
   note: 'c2000000-0000-4000-8000-00000000000c',
+  stream: 'c4000000-0000-4000-8000-00000000000c',
   actor: 'c3000000-0000-4000-8000-00000000000c',
   observation2: '71000000-0000-4000-8000-000000000007',
 } as const
@@ -42,9 +44,10 @@ export function at(minute: number, second = 0) {
   return new Date(Date.UTC(2026, 10, 24, 2, minute, second)).toISOString()
 }
 
-export function attemptHeader(
-  overrides: Partial<SessionHistoryAttemptDto> = {},
-): SessionHistoryAttemptDto {
+export type GivenAttempt = Given<SessionHistoryAttemptDto>
+
+/** An attempt as a test gives it; `history` and `sentAttempt` say how it continues. */
+export function attemptHeader(overrides: Partial<GivenAttempt> = {}): GivenAttempt {
   return {
     id: H.attempt,
     number: 1,
@@ -60,6 +63,16 @@ export function attemptHeader(
     ...overrides,
   }
 }
+
+/** The attempt with the continuation the server sends, by whether its job still holds it. */
+export const sentAttempt = (attempt: GivenAttempt, current = true): SessionHistoryAttemptDto =>
+  withContinuation<SessionHistoryAttemptDto>(attempt, () =>
+    continuationFor({
+      session_state: attempt.session_state,
+      attempt_state: attempt.state,
+      current,
+    }),
+  )
 
 type AgentEntry = Extract<SessionHistoryEntryDto, { who: 'agent' }>
 type InputEntry = Extract<SessionHistoryEntryDto, { who: 'operator' | 'app' }>
@@ -139,6 +152,7 @@ export function observation(
         visible_count: 9,
         status: 'active',
         lot_id: H.lot,
+        authorship: { origin: 'agent', operator_edited: false },
       },
     },
     {
@@ -250,6 +264,7 @@ export function proposal(
         sources: [media, ...pages.map((url) => ({ kind: 'web_page' as const, url }))],
         relies_on: { fields: ['identity'], sources: [media] },
       },
+      cited_observations: [],
       currentness,
     },
     {
@@ -361,10 +376,10 @@ export function history(
     acked = '100',
     startFresh = { allowed: true },
     briefs,
-    stream_cursor,
+    stream_cursor = { stream_id: H.stream, sequence: '1' },
   }: {
     before?: string
-    attempts?: SessionHistoryAttemptDto[]
+    attempts?: GivenAttempt[]
     acked?: string
     startFresh?: StartFreshEligibilityDto
     briefs?: SessionHistoryBriefRefDto[]
@@ -374,16 +389,7 @@ export function history(
   // The read lists attempts newest first, as the server does, each with its continuation.
   const newestFirst = [...attempts]
     .sort((a, b) => b.number - a.number)
-    .map((attempt, index) => ({
-      ...attempt,
-      continuation:
-        attempt.continuation ??
-        continuationFor({
-          session_state: attempt.session_state,
-          attempt_state: attempt.state,
-          current: index === 0,
-        }),
-    }))
+    .map((attempt, index) => sentAttempt(attempt, index === 0))
   const page: SessionHistoryDto = {
     session: {
       job_id: H.job,
@@ -398,7 +404,7 @@ export function history(
     entries,
     ...(briefs ? { briefs } : {}),
     ...(before ? { before } : {}),
-    ...(stream_cursor ? { stream_cursor } : {}),
+    stream_cursor,
   }
   validate('SessionHistory', page)
   return page

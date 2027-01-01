@@ -14,6 +14,21 @@ const work = {
   paused_truncated: false,
   work_truncated: false,
   sessions_truncated: false,
+  batch_steps: [],
+}
+
+const noStageWork = {
+  questions: 0,
+  waiting_questions: 0,
+  searching: 0,
+  unavailable: 0,
+  unsettled: 0,
+}
+const MATCH_WORK = {
+  examine: noStageWork,
+  research: noStageWork,
+  open_questions: 0,
+  held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
 }
 
 test('bounded header contracts refuse private session fields and unknown coverage', () => {
@@ -159,7 +174,7 @@ test('the connection target may carry the InvenTree version, and older reads wit
   }
 })
 
-test('the header may count each step of a batch, and reads without counts stay valid', () => {
+test('the header may count each step of a batch', () => {
   validate('HeaderWork', work)
   const step = {
     jobs: 5,
@@ -172,7 +187,7 @@ test('the header may count each step of a batch, and reads without counts stay v
     ready_lots: 3,
   }
   const steps = { examine: step, research: step, images: step }
-  const entry = { batch_id: id, paused: false, lots: 12, steps }
+  const entry = { batch_id: id, paused: false, lots: 12, steps, match_work: MATCH_WORK }
   validate('HeaderWork', { ...work, batch_steps: [entry] })
   validate('HeaderWork', { ...work, batch_steps: [] })
   assert.throws(() =>
@@ -204,9 +219,9 @@ test('each counted batch says whether it is paused, how many live lots it has an
     ready_lots: 0,
   }
   const steps = { examine: step, research: step, images: step }
-  const entry = { batch_id: id, paused: true, lots: 0, steps }
+  const entry = { batch_id: id, paused: true, lots: 0, steps, match_work: MATCH_WORK }
   validate('HeaderWork', { ...work, batch_steps: [entry] })
-  for (const field of ['paused', 'lots'] as const) {
+  for (const field of ['paused', 'lots', 'match_work'] as const) {
     const { [field]: _omitted, ...without } = entry
     assert.throws(
       () => validate('HeaderWork', { ...work, batch_steps: [without] }),

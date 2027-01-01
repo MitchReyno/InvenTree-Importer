@@ -624,7 +624,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
 
   // The session has recorded no action yet (`readBatchActivity` in
   // `agents/tools/activity.service.ts`).
-  const activityReply = { entries: [] }
+  const activityReply = { entries: [], stream_cursor: fixture.cursor }
   // The batch's own session list, as the Processing page asks for it: its one session, working in
   // a slot since its claim (`listAgentSessions` and `sessionRow` in
   // `agents/session/sessions.service.ts`, `selectSessionCounts` in

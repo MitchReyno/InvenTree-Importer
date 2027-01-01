@@ -21,7 +21,7 @@ import { fieldQuestionCount, type MatchedBatch } from '#/processing/open-questio
 import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
 import { fieldQuestionBatches } from './field-questions.service.ts'
 
-type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
+type BatchSteps = HeaderWorkDto['batch_steps']
 
 /**
  * A batch's jobs with no attempt: those waiting for a group claim, with the open questions their

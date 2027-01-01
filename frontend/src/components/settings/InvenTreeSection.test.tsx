@@ -48,6 +48,7 @@ async function show(extra: Partial<Target> = {}, fails = false) {
         paused_truncated: false,
         work_truncated: false,
         sessions_truncated: false,
+        batch_steps: [],
       }),
   } as unknown as HeaderClient
   render(
