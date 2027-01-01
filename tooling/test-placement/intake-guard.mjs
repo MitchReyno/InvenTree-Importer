@@ -22,8 +22,11 @@ function canonical(value) {
     try {
       return path.join(fs.realpathSync(current), ...tail)
     } catch (error) {
-      // TODO(#1209): a file created between these two calls is taken for a dangling link and refused.
-      if (error.code !== 'ENOENT' || fs.lstatSync(current, { throwIfNoEntry: false })) {
+      if (error.code !== 'ENOENT') {
+        return null
+      }
+      // A link to nothing. Any other entry was created since the line above, and adds only its name.
+      if (fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
         return null
       }
       tail.unshift(path.basename(current))
