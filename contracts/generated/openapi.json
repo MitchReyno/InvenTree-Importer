@@ -80131,23 +80131,40 @@
         }
       },
       "MatchCheck": {
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "lot_ids"
-        ],
-        "properties": {
-          "lot_ids": {
-            "minItems": 1,
-            "maxItems": 100,
-            "uniqueItems": true,
-            "type": "array",
-            "items": {
-              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-              "type": "string"
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "lot_ids"
+            ],
+            "properties": {
+              "lot_ids": {
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "scope"
+            ],
+            "properties": {
+              "scope": {
+                "const": "batch",
+                "type": "string"
+              }
             }
           }
-        }
+        ]
       },
       "MatchReopen": {
         "additionalProperties": false,

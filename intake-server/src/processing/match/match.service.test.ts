@@ -74,6 +74,25 @@ describe('match.service', () => {
       assert.strictEqual(searches(FIRST), 2)
     })
 
+    test('a whole batch is its live lots as the check is applied', async () => {
+      const { byExamine, config, pool, searches } = world()
+      byExamine(SECOND, { stable: false })
+
+      const receipt = await checkMatches(pool, config, BATCH, 'whole', { scope: 'batch' })
+
+      // The second has no identity yet, and the third is as it was.
+      const { lots } = receipt as { lots: { lot_id: string }[] }
+      assert.include(
+        lots.map(({ lot_id }) => lot_id),
+        FIRST,
+      )
+      assert.notInclude(
+        lots.map(({ lot_id }) => lot_id),
+        SECOND,
+      )
+      assert.strictEqual(searches(SECOND), 1)
+    })
+
     test('a draft whose identifiers changed is another identity', async () => {
       const { check, choose, requested } = world()
       choose(DRAFTED, draftOf('RC0603FR-0722KL'))
@@ -176,6 +195,22 @@ describe('match.service', () => {
         outcome_revision: '2',
       })
       assert.strictEqual(events(), 1)
+    })
+
+    test('a lot split or merged since is refused, and asked nothing', async () => {
+      const { capture, events, found, question, refusal, reopen } = world()
+      found(FIRST, [partCandidate()])
+      capture.capture_lot_retirement!.push({ batch_id: BATCH, lot_id: FIRST, revision: '2' })
+      capture.capture_lot_lineage!.push({
+        batch_id: BATCH,
+        predecessor_lot_id: FIRST,
+        successor_lot_id: SECOND,
+        kind: 'merge',
+      })
+
+      assert.strictEqual(await refusal(reopen()), 'subject_retired')
+      assert.isUndefined(question())
+      assert.strictEqual(events(), 0)
     })
 
     test('a search that found nothing asks what the lot is', async () => {

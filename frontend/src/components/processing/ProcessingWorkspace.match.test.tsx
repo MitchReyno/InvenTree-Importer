@@ -636,7 +636,7 @@ describe('Processing › Match', () => {
     await waitFor(() =>
       expect(client.checkMatches).toHaveBeenCalledWith(
         batchId,
-        { lot_ids: [resistor, capacitor, crystal, reel, tube, unsearched] },
+        { scope: 'batch' },
         expect.any(String),
       ),
     )
