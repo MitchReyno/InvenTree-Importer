@@ -1040,6 +1040,8 @@ BI-042 and BI-043 are archived, so the specs they held are free for this change 
 
 - **Before round 3.** Read every stop, start and run comparison in `manual-runner.functional`: both comparisons now read while the runner is stopped. Checked the `media.md` sentence against `isCheckable` and the "Apply attachment confirmation" requirement.
 
+- **Round 3** (`26da460e3`): no findings. CI on it found one: `run-media-pg.cjs` still named the deleted `media-executor` suite. Searched for the name of every file this change deletes outside plans and timing data: nothing else names one.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.
