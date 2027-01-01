@@ -91,7 +91,6 @@ Shared helpers that are not particular to this server come from [`@invimport/tes
 | Reading, editing, observing, preparing or approving over HTTP   | `batch-routes.ts`                  |
 | A session's turn, sealed input, MCP client or tool call         | `stage-sessions.ts`                |
 | The session tools called in process, and what a stage publishes | `stage-outputs.ts`                 |
-| A batch's one photo: reading it and removing it                 | `batch-photo.ts`                   |
 | The Processing fixture; a formed batch, and both their types    | `processing.ts`; `lot-pipeline.ts` |
 | The Review fixture and its type                                 | `manual.ts`                        |
 | Part numbers and labels several fakes agree on                  | `known-parts.ts`                   |
