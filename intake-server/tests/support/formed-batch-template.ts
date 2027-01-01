@@ -1,5 +1,9 @@
 import { randomBytes } from 'node:crypto'
-import { dropAbandonedFormedTemplates, dropOwnedFormedTemplates } from './database.ts'
+import {
+  dropAbandonedFormedTemplates,
+  dropOwnedFormedTemplates,
+  FORMED_TEMPLATE_PREFIX,
+} from './database.ts'
 import type { FormedBatchSource } from './processing.ts'
 
 /** One sealed batch a later `formedBatch` with the same options clones. */
@@ -103,7 +107,7 @@ export function takeFormedTemplate<T extends SealedTemplate>(
   if (existing) {
     return existing as Promise<T>
   }
-  const templateName = `intake_formed_${process.pid}_${randomBytes(8).toString('hex')}`
+  const templateName = `${FORMED_TEMPLATE_PREFIX}${process.pid}_${randomBytes(8).toString('hex')}`
   const pending = (async () => {
     await dropAbandonedFormedTemplates(process.pid, await namesToKeep(templates, key))
     return build(templateName)

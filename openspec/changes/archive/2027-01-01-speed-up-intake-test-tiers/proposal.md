@@ -11,7 +11,7 @@ Much of that time does not buy the guarantee the tier exists for:
 - Seeded tests run their full corpus on every pull request although the nightly Deep workflow runs ten times as much.
 - Setup is repeated where one template or a bulk insert would do.
 
-The outcome is shorter Integration and Functional jobs with the same claims proved. Each case moves to the lowest kind that can observe its claim, as [TESTING.md](../../../TESTING.md#where-does-my-test-go) requires, and each seam production crosses keeps at least one test at its real boundary. Product behavior does not change.
+The outcome is shorter Integration and Functional jobs with the same claims proved. Each case moves to the lowest kind that can observe its claim, as [TESTING.md](../../../../TESTING.md#where-does-my-test-go) requires, and each seam production crosses keeps at least one test at its real boundary. Product behavior does not change.
 
 ## Change identity and linked items
 

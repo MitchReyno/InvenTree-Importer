@@ -27,7 +27,17 @@ const INVALID_DATABASE_CONNECTION_LIMIT = -2
 const TEMPLATE_UNUSABLE_CODES = ['3D000', '55000']
 /** Another session still has the database open, so a rename or a template copy has to wait. */
 const DATABASE_IN_USE = '55006'
-const FORMED_TEMPLATE_NAME = /^intake_formed_[0-9]+_[0-9a-f]{16}$/
+/**
+ * Names a container whose process ids mean nothing to the host, and the other way round. Each side's
+ * cleanup drops databases whose process is gone, so neither may take the other's for its own.
+ */
+const PROCESS_SPACE = /^(b[0-9a-f]{12})?$/.exec(process.env.INTAKE_TEST_PROCESS_SPACE ?? '')?.[0]
+if (PROCESS_SPACE === undefined) {
+  throw new Error('invalid_test_process_space')
+}
+/** What starts the name of each sealed `formedBatch` database made in this process space. */
+export const FORMED_TEMPLATE_PREFIX = `intake_formed_${PROCESS_SPACE && `${PROCESS_SPACE}_`}`
+const FORMED_TEMPLATE_NAME = new RegExp(`^${FORMED_TEMPLATE_PREFIX}([0-9]+)_[0-9a-f]{16}$`)
 const FORMED_ROLE_NAME = /^intake_[a-z0-9_]{1,55}$/
 /** Held while one process drops sealed batches another process left. A stopping worker does not take it. */
 export const FORMED_TEMPLATE_LOCK = "hashtextextended('bench-intake-formed-batch', 0)"
@@ -538,7 +548,7 @@ export async function dropOwnedFormedTemplates(pid: number) {
       `SELECT datname, shobj_description(oid, 'pg_database') AS comment
        FROM pg_database
        WHERE datname ~ $1`,
-      [`^intake_formed_${pid}_[0-9a-f]{16}$`],
+      [`^${FORMED_TEMPLATE_PREFIX}${pid}_[0-9a-f]{16}$`],
     )
     const failures: unknown[] = []
     for (const row of found.rows) {
@@ -572,14 +582,15 @@ export async function dropAbandonedFormedTemplates(pid: number, keep: ReadonlySe
       const found = await session.query<{ datname: string; comment: string | null }>(
         `SELECT datname, shobj_description(oid, 'pg_database') AS comment
          FROM pg_database
-         WHERE datname ~ '^intake_formed_[0-9]+_[0-9a-f]{16}$'`,
+         WHERE datname ~ $1`,
+        [FORMED_TEMPLATE_NAME.source],
       )
       const failures: unknown[] = []
       for (const row of found.rows) {
         if (keep.has(row.datname)) {
           continue
         }
-        const owner = Number(/^intake_formed_(\d+)_/.exec(row.datname)?.[1])
+        const owner = Number(FORMED_TEMPLATE_NAME.exec(row.datname)?.[1])
         const ours = owner === pid
         if (!ours && pidAlive(owner)) {
           continue
