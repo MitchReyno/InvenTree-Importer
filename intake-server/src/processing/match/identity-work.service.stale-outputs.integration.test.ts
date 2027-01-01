@@ -12,7 +12,7 @@ import type {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { toldStale, wakingSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { fieldsSuperseded } from '#/processing/currentness.service.ts'
@@ -1451,7 +1451,7 @@ describe('identity work beside stale outputs', () => {
        WHERE b.batch_id=$1 AND m.lot_id=$2 LIMIT 1`,
       [lot.batchId, lot.lotId],
     )
-    await editMedia(lot.fixture.api.pool, lot.fixture.config, lot.batchId, randomUUID(), {
+    await confirmedEdit(lot.fixture.api.pool, lot.fixture.config, lot.batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
@@ -1538,7 +1538,7 @@ describe('identity work beside stale outputs', () => {
        JOIN media_version v ON v.batch_id=b.batch_id WHERE b.batch_id=$1 AND v.kind='original'`,
       [lot.batchId],
     )
-    await editMedia(lot.fixture.api.pool, lot.fixture.config, lot.batchId, randomUUID(), {
+    await confirmedEdit(lot.fixture.api.pool, lot.fixture.config, lot.batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: media.rows.map((row) => row.evidence_id) },
     })

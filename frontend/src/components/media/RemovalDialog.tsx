@@ -1,16 +1,16 @@
-import { useQuery } from '@tanstack/react-query'
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import type { CaptureSnapshotDto, MediaEvidenceDto } from '@invimport/contracts'
 import { Banner, Button, Dialog, Paragraph, Small, Spinner } from '#/components/ui'
-import { useServerScope } from '#/context'
+import { useRetainedPollInterval, useServerScope } from '#/context'
+import { useFreshRead } from '#/queries/useFreshRead'
 import { serverQueryKey } from '#/queries/scope'
 import type { MediaClient } from '#/media/types'
 import { shownVersion, thumbnailUrl } from '#/media/images'
 import {
   attachmentLabel,
-  itemImpact,
   joinNames,
+  removalImpact,
   subjectLabel,
   type RemovalImpact,
 } from '#/media/removal'
@@ -27,7 +27,8 @@ type Props = {
   busy: boolean
   /** Why Delete waits, such as an unread snapshot; shown here, since the page behind is inert. */
   waitReason: string | null
-  onConfirm: () => void
+  /** Sends the delete, with the impact the dialog showed. */
+  onConfirm: (impact: RemovalImpact) => void
   onClose: () => void
   returnFocus: () => HTMLElement | null
 }
@@ -93,8 +94,8 @@ function FilesToDelete({
 }
 
 /**
- * Several files are read together, since a lot can lose its last evidence only to the set. One
- * file uses its own fields from the snapshot.
+ * What deleting these files would change, read while the dialog is open. Lots and notes in Capture
+ * change it without moving the media revision.
  */
 function useRemovalImpact(
   batchId: string,
@@ -103,27 +104,22 @@ function useRemovalImpact(
   revision: string,
 ) {
   const scope = useServerScope()
+  const pollInterval = useRetainedPollInterval()
   const ids = items.map((item) => item.id)
-  const several = items.length > 1
-  const query = useQuery({
+  const read = useFreshRead({
     queryKey: serverQueryKey(scope, 'media-removal-impact', batchId, revision, ...ids),
     queryFn: () => client.removalImpact(batchId, ids),
-    enabled: several,
-    // The impact depends on capture state as well as media, so each opening reads it afresh.
-    staleTime: 0,
-    refetchOnMount: 'always',
+    refetchInterval: pollInterval,
   })
-  if (!several) {
-    return { impact: itemImpact(items[0]), failed: false, refetch: undefined }
-  }
-  // A cached result from an earlier opening never enables Delete; only this opening's read does.
-  const fresh = query.isFetchedAfterMount && query.isSuccess && !query.isFetching
-  const impact: RemovalImpact | undefined = fresh ? query.data : undefined
 
   return {
-    impact,
-    failed: query.isError && !query.isFetching,
-    refetch: () => void query.refetch(),
+    // An earlier opening's answer is never shown: only one read since this opening.
+    impact: read.lastRead === undefined ? undefined : removalImpact(read.query.data),
+    /** Delete may be confirmed against it: read after the last live hint. */
+    ready: read.settledAfterHint,
+    readyNow: read.settledAfterHintNow,
+    failed: read.phase === 'failed' && !read.query.isFetching,
+    refetch: () => void read.query.refetch(),
   }
 }
 
@@ -155,7 +151,12 @@ export function RemovalDialog({
   onClose,
   returnFocus,
 }: Props) {
-  const { impact, failed, refetch } = useRemovalImpact(batch.id, client, items, revision)
+  const { impact, ready, readyNow, failed, refetch } = useRemovalImpact(
+    batch.id,
+    client,
+    items,
+    revision,
+  )
   const single = items.length === 1
   const title = single ? `Delete ${name(items[0])}?` : `Delete ${items.length} files?`
   const confirmLabel = single ? 'Delete file' : `Delete ${items.length} files`
@@ -164,6 +165,18 @@ export function RemovalDialog({
   const bareLots = impact?.sole_evidence_lot_ids.map((id) => subjectLabel(batch, id)) ?? []
   const cleared = impact?.selected_attachment_of ?? []
 
+  function confirm() {
+    if (!impact) {
+      return
+    }
+    // A live hint can land after the last render; the dialog then shows what it reads next.
+    if (!readyNow()) {
+      refetch()
+      return
+    }
+    onConfirm(impact)
+  }
+
   return (
     <Dialog title={title} onClose={onClose} closeDisabled={busy} returnFocus={returnFocus}>
       <Body>
@@ -171,13 +184,13 @@ export function RemovalDialog({
         <Paragraph>
           {leavesSentence(items)} You can restore {pronoun} from Deleted files.
         </Paragraph>
-        {/* Read when the dialog opens for this choice, so it waits with a spinner. */}
-        {!impact && !failed && (
+        {/* While a delete is sent its files can already be gone, so what a read says then is moot. */}
+        {!busy && !ready && !failed && (
           <Small role="status">
             <Spinner /> Checking which lots use {pronoun}…
           </Small>
         )}
-        {failed && (
+        {!busy && failed && (
           <div role="alert">
             <Banner
               tone="bad"
@@ -187,11 +200,12 @@ export function RemovalDialog({
                 </Button>
               }
             >
-              Which lots use these files couldn’t be checked, so they can’t be deleted yet.
+              Which lots use {single ? 'this file' : 'these files'} couldn’t be checked, so{' '}
+              {single ? 'it' : 'they'} can’t be deleted yet.
             </Banner>
           </div>
         )}
-        {impact && (
+        {impact && (busy || !failed) && (
           <>
             {lots.length ? (
               <section>
@@ -233,8 +247,8 @@ export function RemovalDialog({
           </Button>
           <Button
             variant="warn"
-            disabled={busy || waitReason !== null || !impact}
-            onClick={onConfirm}
+            disabled={busy || waitReason !== null || !impact || !ready}
+            onClick={confirm}
           >
             {confirmLabel}
           </Button>

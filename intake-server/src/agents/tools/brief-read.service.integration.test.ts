@@ -7,7 +7,7 @@ import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { result, tools } from '#test/support/stage-outputs.ts'
 import { MEDIA_INPUT_MAX_VERSIONS } from '@invimport/contracts/media'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
@@ -144,12 +144,12 @@ async function batchWithBag(t: Parameters<typeof formedBatch>[0], bagNote: strin
     return review({ kind: 'evidence_note', evidence_id: evidence, text })
   }
 
-  async function review(change: Parameters<typeof editMedia>[4]['change']) {
+  async function review(change: Parameters<typeof confirmedEdit>[4]['change']) {
     const media = await pool.query<{ revision: string }>(
       'SELECT revision::text FROM media_batch WHERE batch_id=$1',
       [batchId],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change,
     })

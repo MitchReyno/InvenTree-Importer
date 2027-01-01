@@ -398,12 +398,15 @@ const removalSelections = Type.Array(
   { maxItems: 200 },
 )
 /** What removing several present items together would change, for a bulk delete. */
-export const MediaRemovalImpact = object({
-  evidence_ids: Type.Array(Id, { minItems: 1, maxItems: 200, uniqueItems: true }),
+const removalImpactFields = {
   lot_ids: Type.Array(Id, { maxItems: 200, uniqueItems: true }),
   /** Lots left with no supporting evidence once all of them are removed. */
   sole_evidence_lot_ids: Type.Array(Id, { maxItems: 200, uniqueItems: true }),
   selected_attachment_of: removalSelections,
+}
+export const MediaRemovalImpact = object({
+  evidence_ids: Type.Array(Id, { minItems: 1, maxItems: 200, uniqueItems: true }),
+  ...removalImpactFields,
 })
 /** A removed item: kept with its history, shown only by its label and thumbnail until restored. */
 export const MediaRemovedEvidence = object({
@@ -508,8 +511,16 @@ export const MediaEdit = object({
       text: Type.String({ maxLength: 8192 }),
     }),
     object({ kind: Type.Literal('move'), evidence_id: Id, group_id: nullableId }),
-    /** Removes photos or documents from the batch; bytes and history are kept. */
-    object({ kind: Type.Literal('remove'), evidence_ids: evidenceIds }),
+    /**
+     * Removes photos or documents from the batch; bytes and history are kept. `confirmed_impact` is
+     * what the operator was shown: refused as `impact_changed`, removing nothing, if it would now do
+     * anything else.
+     */
+    object({
+      kind: Type.Literal('remove'),
+      evidence_ids: evidenceIds,
+      confirmed_impact: object(removalImpactFields),
+    }),
     /** Brings removed items back, into their group while it is still active. */
     object({ kind: Type.Literal('restore'), evidence_ids: evidenceIds }),
     object({ kind: Type.Literal('link'), evidence_id: Id, subject_id: Id, linked: Type.Boolean() }),

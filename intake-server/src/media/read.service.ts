@@ -132,6 +132,7 @@ export async function operatorMediaSnapshot(
   const { snapshot: projected, capture } = await mediaWithCapture(client, binding, batchId)
   const pins = await approvalPins(client, batchId)
   const context = await loadReviewContext(client, batchId)
+  // TODO(#1844): no page reads these; the delete dialog reads `mediaRemovalImpact`.
   const impacts = removalImpacts({
     capture,
     predecessors: context.predecessors,

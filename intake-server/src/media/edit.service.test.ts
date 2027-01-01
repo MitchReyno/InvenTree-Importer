@@ -32,6 +32,12 @@ const BATCH: FakeMediaBatch = {
   ],
 }
 
+const NO_IMPACT: Extract<MediaEditDto['change'], { kind: 'remove' }>['confirmed_impact'] = {
+  lot_ids: [],
+  sole_evidence_lot_ids: [],
+  selected_attachment_of: [],
+}
+
 async function edit(change: MediaEditDto['change'], batch: FakeMediaBatch = {}) {
   const db = fakeMediaBatch({ ...BATCH, ...batch })
   await editMedia(db.pool, db.binding, FAKE_BATCH, randomUUID(), { expected_revision: '4', change })
@@ -81,13 +87,31 @@ describe('edit.service', () => {
       (await edit(change)).written('ui_event')[0]!.kind
 
     assert.strictEqual(
-      await kind({ kind: 'remove', evidence_ids: [first.evidence] }),
+      await kind({ kind: 'remove', evidence_ids: [first.evidence], confirmed_impact: NO_IMPACT }),
       'media_removed',
     )
     assert.strictEqual(
       await kind({ kind: 'restore', evidence_ids: [second.evidence] }),
       'media_restored',
     )
+  })
+
+  test('a delete that would do anything but what was confirmed is refused, removing nothing', async () => {
+    const db = fakeMediaBatch({ ...BATCH, photos: [{ n: 1, lots: [LOT] }] })
+    const remove = (confirmed_impact: typeof NO_IMPACT) =>
+      editMedia(db.pool, db.binding, FAKE_BATCH, randomUUID(), {
+        expected_revision: '4',
+        change: { kind: 'remove', evidence_ids: [first.evidence], confirmed_impact },
+      })
+
+    await expect(remove(NO_IMPACT)).rejects.toMatchObject({
+      code: 'impact_changed',
+      statusCode: 409,
+    })
+    assert.isEmpty(db.written('media_evidence_removal'))
+
+    await remove({ lot_ids: [LOT], sole_evidence_lot_ids: [LOT], selected_attachment_of: [] })
+    assert.lengthOf(db.written('media_evidence_removal'), 1)
   })
 
   describe('groups', () => {

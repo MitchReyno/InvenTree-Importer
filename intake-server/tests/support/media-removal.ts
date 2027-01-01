@@ -4,7 +4,7 @@ import sharp from 'sharp'
 import type { MediaEditDto, MediaSnapshotDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
-import { operatorMediaSnapshot } from '#/media/read.service.ts'
+import { mediaRemovalImpact, operatorMediaSnapshot } from '#/media/read.service.ts'
 import { CaptureError, type CaptureBinding } from '#/capture/model.ts'
 import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
 
@@ -84,18 +84,62 @@ export async function seedStoredPhoto(
   return { ...ids, original, previewBytes: preview }
 }
 
+type Edit = Parameters<typeof editMedia>[4]
+type Removal = Extract<MediaEditDto['change'], { kind: 'remove' }>
+/** An edit whose delete may leave out the impact, which `confirmedEdit` then reads. */
+export type UnconfirmedChange =
+  | Exclude<MediaEditDto['change'], Removal>
+  | (Omit<Removal, 'confirmed_impact'> & Partial<Pick<Removal, 'confirmed_impact'>>)
+
+const NO_IMPACT = { lot_ids: [], sole_evidence_lot_ids: [], selected_attachment_of: [] }
+
+/** What deleting these would do now; nothing where that is refused, which the delete then is too. */
+async function impactNow(pool: Pool, binding: CaptureBinding, batchId: string, ids: string[]) {
+  try {
+    const { evidence_ids: _, ...impact } = await transaction(pool, (client) =>
+      mediaRemovalImpact(client, binding, batchId, ids),
+    )
+    return impact
+  } catch (error) {
+    if (error instanceof CaptureError) {
+      return NO_IMPACT
+    }
+    throw error
+  }
+}
+
+/** `editMedia`, with a delete confirmed against what it would do now, as Capture's dialog does. */
+export async function confirmedEdit(
+  pool: Pool,
+  binding: CaptureBinding,
+  batchId: string,
+  key: string,
+  { change, ...input }: Omit<Edit, 'change'> & { change: UnconfirmedChange },
+) {
+  const confirmed =
+    change.kind === 'remove'
+      ? {
+          ...change,
+          confirmed_impact:
+            change.confirmed_impact ??
+            (await impactNow(pool, binding, batchId, change.evidence_ids)),
+        }
+      : change
+  return editMedia(pool, binding, batchId, key, { ...input, change: confirmed })
+}
+
 export function mediaEditor(pool: Pool, binding: CaptureBinding, batchId: string) {
   const snapshot = () =>
     transaction(pool, (client) => operatorMediaSnapshot(client, binding, batchId))
 
   /** One edit at the current revision (or the given one); a refusal returns its code. */
   async function edit(
-    change: MediaEditDto['change'],
+    change: UnconfirmedChange,
     options: { key?: string; revision?: string } = {},
   ): Promise<MediaSnapshotDto | { refused: string; status: number }> {
     const revision = options.revision ?? (await snapshot()).revision
     try {
-      return (await editMedia(pool, binding, batchId, options.key ?? randomUUID(), {
+      return (await confirmedEdit(pool, binding, batchId, options.key ?? randomUUID(), {
         expected_revision: revision,
         change,
       })) as MediaSnapshotDto
@@ -107,7 +151,7 @@ export function mediaEditor(pool: Pool, binding: CaptureBinding, batchId: string
     }
   }
 
-  async function applied(change: MediaEditDto['change'], options: { key?: string } = {}) {
+  async function applied(change: UnconfirmedChange, options: { key?: string } = {}) {
     const result = await edit(change, options)
     if ('refused' in result) {
       throw new Error(`media_edit_refused:${result.refused}`)

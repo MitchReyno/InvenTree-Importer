@@ -29,7 +29,13 @@ import { MediaTextEditor } from './MediaTextEditor'
 import { SubjectAttachmentChoice } from './SubjectAttachmentChoice'
 import { RemovalDialog } from './RemovalDialog'
 import { DeletedFiles } from './DeletedFiles'
-import { approvalRefusal, bulkApprovalRefusal, fileNames, MAX_BATCH_FILES } from '#/media/removal'
+import {
+  approvalRefusal,
+  bulkApprovalRefusal,
+  fileNames,
+  MAX_BATCH_FILES,
+  type RemovalImpact,
+} from '#/media/removal'
 import type { CaptureEdit } from '#/capture/types'
 
 /** Lets the panel around the workspace hand it files dropped outside any group. */
@@ -101,6 +107,9 @@ const EVIDENCE_CHANGED =
   'The saved evidence changed after this opened. Close it and choose Delete again.'
 const SELECTION_CHANGED =
   'The saved evidence changed after you selected these files. Close this and choose “Reload membership for a new move”.'
+
+const REMOVAL_CHANGED =
+  'What this delete would change in the lots has changed, so nothing was deleted. Choose Delete again to see it.'
 
 const UNDO_REFUSED =
   'Files in this batch changed after the move, so it wasn’t undone. To move files back, select them and choose “Reload membership for a new move” first.'
@@ -406,7 +415,7 @@ export function MediaWorkspace({
     return waitReason('Delete')
   }
 
-  async function confirmRemoval(pending: PendingRemoval) {
+  async function confirmRemoval(pending: PendingRemoval, impact: RemovalImpact) {
     const ids = pending.items.map((item) => item.id)
     // Names are stable across the delete, so the toast names the file as the dialog did.
     const message =
@@ -414,7 +423,12 @@ export function MediaWorkspace({
         ? `Deleted ${fileName(pending.items[0])}`
         : `Deleted ${plural(ids.length, 'file')}`
     setRemoval({ ...pending, sending: true })
-    const outcome = await state.send({ kind: 'remove', evidence_ids: ids }, pending.revision)
+    const outcome = await state.send(
+      { kind: 'remove', evidence_ids: ids, confirmed_impact: impact },
+      pending.revision,
+      undefined,
+      { refusals: { impact_changed: REMOVAL_CHANGED } },
+    )
     if (outcome === 'saved') {
       removalConfirmed.current = true
       setToast(confirmedToast({ removed: ids, message }))
@@ -439,7 +453,7 @@ export function MediaWorkspace({
     if (undo.kind === 'move') {
       // TODO(#1689): an unrelated media edit since the move refuses Undo too.
       await state.move(undo.ids, undo.groupId, undo.revision, {
-        conflictMessage: UNDO_REFUSED,
+        refusals: { revision_conflict: UNDO_REFUSED },
       })
       return
     }
@@ -780,7 +794,7 @@ export function MediaWorkspace({
           name={fileName}
           busy={command.busy}
           waitReason={removalWaitReason(removal)}
-          onConfirm={() => void confirmRemoval(removal)}
+          onConfirm={(impact) => void confirmRemoval(removal, impact)}
           onClose={() => setRemoval(null)}
           returnFocus={() => focusAfterRemoval(removal)}
         />
