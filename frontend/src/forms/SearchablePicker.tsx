@@ -118,11 +118,8 @@ export function SearchablePicker<O>({
   // A click with the pointer at rest picks a row the arrow keys have since left. The row that
   // acted becomes the keyboard's place, as a hover makes it, so the next Enter lands on it.
   function placeOn(option: O) {
-    const menu = select.current
-    if (menu) {
-      menu.blockOptionHover = false
-      menu.onOptionHover(option)
-    }
+    select.current?.pointerMoved()
+    select.current?.onOptionHover(option)
   }
 
   function changeInput(next: string, meta: InputActionMeta) {
@@ -156,6 +153,8 @@ export function SearchablePicker<O>({
       className={className}
       onChange={(event) => event.stopPropagation()}
       onKeyDown={keepEnterInMenu}
+      onMouseMoveCapture={() => select.current?.pointerMoved()}
+      onWheelCapture={() => select.current?.pointerMoved()}
     >
       <PickerLabel id={`${id}-label`} htmlFor={id} $hidden={labelHidden}>
         {label}

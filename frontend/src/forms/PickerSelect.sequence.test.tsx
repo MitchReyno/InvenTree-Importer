@@ -147,8 +147,6 @@ test('the highlight is where the operator put it, or else first, and Enter picks
               if (open && list.length) {
                 const at = event.at % list.length
                 const option = screen.getAllByRole('option')[at]!
-                // The first move only tells react-select the pointer is in use again.
-                fireEvent.mouseMove(option)
                 fireEvent.mouseMove(option)
                 place = list[at]!
               }

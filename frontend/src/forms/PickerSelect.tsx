@@ -32,6 +32,15 @@ export class PickerSelect<O> extends Select<O, false, GroupBase<O>> {
     }
   }
 
+  /**
+   * The pointer moved or scrolled, so the row under it may take the highlight. A browser reports a
+   * hover too when a key scrolls the list, or a new list puts another row under a pointer at rest.
+   * To be called before the row handles the event.
+   */
+  pointerMoved() {
+    this.blockOptionHover = false
+  }
+
   static getDerivedStateFromProps(
     props: Parameters<Derived>[0],
     state: Parameters<Derived>[1] & Placed,
@@ -60,7 +69,7 @@ export class PickerSelect<O> extends Select<O, false, GroupBase<O>> {
 
   componentDidUpdate(prevProps: Base<O>['props'], prevState?: { focusedOptionId?: string | null }) {
     if (prevProps.options !== this.props.options) {
-      // Rows can move under a pointer at rest, so the next hover counts only once it moves.
+      // As a key does, until `pointerMoved`.
       this.blockOptionHover = true
       const moved = prevState?.focusedOptionId !== this.state.focusedOptionId
       if (this.state.place !== null && moved) {

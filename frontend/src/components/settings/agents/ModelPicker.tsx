@@ -120,7 +120,9 @@ export function ModelPicker({
       case 'default':
       case 'invalid':
         return option.kind
+      // A provider can have two notes.
       case 'note':
+        return `${option.kind}:${option.provider}:${option.text}`
       case 'read':
       case 'older':
         return `${option.kind}:${option.provider}`

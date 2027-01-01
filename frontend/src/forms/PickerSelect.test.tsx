@@ -97,6 +97,33 @@ test('a row that moves under a resting pointer isn’t a move to it', async () =
   expect(onChange.mock.calls).toEqual([['b']])
 })
 
+test.each(['an answer', 'a key'])(
+  'one small move of the pointer after %s counts',
+  async (after) => {
+    const { user, onChange, answer } = show('abc')
+    await user.type(picker('Shelf'), 's{ArrowDown}')
+    if (after === 'an answer') {
+      await user.hover(screen.getByRole('option', { name: 'b' }))
+      answer('abcd')
+    }
+    fireEvent.mouseMove(screen.getByRole('option', { name: 'c' }))
+    expect(highlighted()).toBe('c')
+    await user.keyboard('{Enter}')
+    expect(onChange.mock.calls).toEqual([['c']])
+  },
+)
+
+test('a row the wheel brings under the pointer takes the highlight, and one a key does not', async () => {
+  const { user } = show('abc')
+  await user.type(picker('Shelf'), 's{ArrowDown}')
+  const row = screen.getByRole('option', { name: 'c' })
+  fireEvent.mouseOver(row)
+  expect(highlighted()).toBe('b')
+  fireEvent.wheel(row)
+  fireEvent.mouseOver(row)
+  expect(highlighted()).toBe('c')
+})
+
 test('typing scrolls back to the first option', async () => {
   const { user } = show('abc')
   await user.type(picker('Shelf'), 's{ArrowDown}{ArrowDown}')
