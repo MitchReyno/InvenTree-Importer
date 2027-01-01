@@ -33,7 +33,7 @@ describe('batch-settings-journey', () => {
     { timeout: 180000 },
     async () => {
       const image = hostDecoder.image
-      const fixture = await manualFixture({ media: true, processing: true })
+      const fixture = await manualFixture({ media: true })
       try {
         const capture = await fixture.seedCapture()
         const batchId = capture.batch.id

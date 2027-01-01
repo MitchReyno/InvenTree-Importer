@@ -18,7 +18,7 @@ useSystemClock()
 
 describe('jobs.repository', () => {
   test('finds a batch’s jobs by lot, stage and state', async (t) => {
-    const fixture = await manualFixture({ processing: true })
+    const fixture = await manualFixture({ match: true })
     testCleanup(t).after(() => fixture.dispose())
     const { batch, a, b } = await fixture.seedCapture()
     await transaction(fixture.api.pool, async (client) => {
