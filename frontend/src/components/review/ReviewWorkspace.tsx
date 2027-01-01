@@ -59,6 +59,8 @@ interface Props {
   operatorReview?: OperatorReviewDto
   /** The operator review for this revision is still being read; commands wait quietly. */
   operatorReviewPending?: boolean
+  /** Its latest read failed or can't be made. */
+  operatorReviewFailed?: boolean
   media?: MediaSnapshotDto
   mediaUnavailable?: boolean
   mediaLoading?: boolean
@@ -74,6 +76,8 @@ interface Props {
   maxSelected: number
   busy: boolean
   stale: boolean
+  /** `stale` because the batch moved on, which was read, rather than because a read failed. */
+  superseded: boolean
   toggle: (id: string) => void
   review: () => void
   reviewLots: (ids: string[]) => void
@@ -108,7 +112,8 @@ export function withEditParam(hash: string, subjectId: string | null) {
 
 function initialEditor(batch: CaptureSnapshotDto) {
   const value = editParam(location.hash)
-  const known = [...batch.lots, ...batch.parts].some((subject) => subject.id === value)
+  const lots = batch.lots.filter((lot) => !lot.retired)
+  const known = [...lots, ...batch.parts].some((subject) => subject.id === value)
   return value && (known || value === ADD_LOT || value === ADD_PART) ? value : null
 }
 
@@ -183,6 +188,7 @@ export function ReviewWorkspace({
   workspace,
   operatorReview: observedOperatorReview,
   operatorReviewPending = false,
+  operatorReviewFailed = false,
   media,
   mediaUnavailable,
   mediaLoading,
@@ -195,6 +201,7 @@ export function ReviewWorkspace({
   maxSelected,
   busy,
   stale,
+  superseded,
   toggle,
   review,
   reviewLots,
@@ -216,6 +223,9 @@ export function ReviewWorkspace({
   const reviewWaiting = reviewUnavailable && operatorReviewPending
   const scopeWaitReason = waitReason ?? (reviewWaiting && !busy ? 'Updating…' : undefined)
   const drafts = useDirtySources(onDirtyChange)
+  // What is typed can still be saved on a newer batch: the save checks what it replaces.
+  const typedReadable = drafts.dirty && !operatorReviewFailed
+  const typed = superseded && typedReadable
   const [navigationBlocked, setNavigationBlocked] = useState(false)
   const [route, setRoute] = useState(() => initialLocation(batch))
   // The lot whose quick editor E asked to open; any successful navigation drops the request.
@@ -449,7 +459,13 @@ export function ReviewWorkspace({
         <ReviewSubjectEditor
           batch={batch}
           subjectId={editing}
-          subjectDisabled={busy || stale || batch.archived || drafts.hasOtherSources('subject')}
+          subjectDisabled={
+            busy ||
+            operatorReviewFailed ||
+            (stale && !typed) ||
+            batch.archived ||
+            drafts.hasOtherSources('subject')
+          }
           attachmentDisabled={
             busy || stale || batch.archived || drafts.hasOtherSources('attachment')
           }
@@ -615,6 +631,13 @@ export function ReviewWorkspace({
                   busy ||
                   stale ||
                   reviewUnavailable ||
+                  batch.archived ||
+                  drafts.hasOtherSources('workspace')
+                }
+                typedDisabled={
+                  busy ||
+                  (stale && !typed) ||
+                  (reviewUnavailable && !typedReadable) ||
                   batch.archived ||
                   drafts.hasOtherSources('workspace')
                 }

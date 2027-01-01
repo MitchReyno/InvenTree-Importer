@@ -43,13 +43,18 @@ function baseOf(identity: MatchIdentityDto) {
     : `operator:${identity.revision}`
 }
 
+/** Whether two identities start from the same proposal, or the same words of the operator's. */
+function sameBase(before: MatchIdentityDto, after: MatchIdentityDto) {
+  return baseOf(before) === baseOf(after)
+}
+
 /** The stale amendments a new identity leaves out while keeping the base they were merged into. */
 export async function droppedBy(
   client: PoolClient,
   before: MatchIdentityDto,
   after: MatchIdentityDto,
 ) {
-  if (baseOf(before) !== baseOf(after)) {
+  if (!sameBase(before, after)) {
     return []
   }
   const kept = new Set(after.amendments ?? [])
@@ -85,7 +90,7 @@ function whyStale(reason: StaleReason, deleted: boolean) {
 
 /**
  * Tells the sessions that may propose the lot's next identity, its Research and the batch's Examine
- * lead, that these amendments no longer count towards it and why. Each is told once. What an
+ * lead, that Match no longer uses these amendments and why. Each is told once. What an
  * amendment said is left to the brief (`droppedAmendments`), which withholds deleted evidence. The
  * lead's item waits for its next turn (`wakingInboxItem`). Gives whether anyone was told.
  */
@@ -124,7 +129,7 @@ export async function tellStaleAmendments(
         idempotencyKey,
         {
           fields: ['identity'],
-          reason: `Research's amendment to this lot's identity went stale because ${whyStale(reason, deleted.has(amendment.id))}, so it no longer counts towards the identity. Your brief lists it as a dropped_amendment, with what it said, or with withheld saying why that is left out. That is context only: don't cite it, and rest a new identity on current sources.`,
+          reason: `Research's amendment to this lot's identity went stale because ${whyStale(reason, deleted.has(amendment.id))}, so Match no longer uses it, for the identity or for a question. Your brief lists it as a dropped_amendment, with what it said, or with withheld saying why that is left out. That is context only: don't cite it, and rest a new identity on current sources.`,
           changes: [
             {
               kind: 'identity',
@@ -144,7 +149,7 @@ export async function tellStaleAmendments(
   return told
 }
 
-/** An amendment that no longer counts towards its lot's identity, with what it said. */
+/** An amendment Match no longer uses for its lot, with what it said. */
 export interface DroppedAmendment {
   lotId: string
   proposalId: string

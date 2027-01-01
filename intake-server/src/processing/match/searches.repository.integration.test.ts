@@ -8,6 +8,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { upsertMatchSearching } from './match.repository.ts'
 import {
+  baseReplacedSince,
   insertSearch,
   selectPendingRequests,
   selectSearchedAmendments,
@@ -82,6 +83,23 @@ describe('searches.repository', () => {
     assert.deepEqual(await amendments(), [])
     await search(lot, { kind: 'operator', revision: '1' })
     assert.deepEqual(await amendments(), [])
+  })
+
+  test('an identity has changed base since a search even when its revision is the same again', async (t) => {
+    const { fixture, search, lot, other } = await seeded(t)
+    const replaced = (generation: string) =>
+      transaction(fixture.api.pool, (client) => baseReplacedSince(client, lot, generation))
+    const correction: MatchIdentityDto = { kind: 'operator', revision: '1' }
+    const { generation } = await search(lot, { ...correction, amendments: [FIRST] })
+    await search(lot, { ...correction, notes: [SECOND] })
+    await search(other, examine)
+    assert.strictEqual(await replaced(generation), false)
+
+    await search(lot, examine)
+    assert.strictEqual(await replaced(generation), true)
+    const again = await search(lot, correction)
+    assert.strictEqual(await replaced(generation), true)
+    assert.strictEqual(await replaced(again.generation), false)
   })
 
   test('a request is pending until it settles, unless it was put off', async (t) => {

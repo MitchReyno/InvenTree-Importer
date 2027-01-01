@@ -14,6 +14,7 @@ import {
   lockCaptureForInputSettlement,
   lockCaptureForOperatorCommand,
   observationsInTransaction,
+  scopedBatchInTransaction,
 } from './capture.service.ts'
 import { FIRST, SECOND, SPEC, capture, set } from '#test/support/fake-capture.ts'
 
@@ -136,10 +137,30 @@ describe('capture.service', () => {
         const { client, config, tables } = capture()
         Object.assign(tables.capture_source![0]!, change)
 
-        await expect(captureInTransaction(client, config, BATCH)).rejects.toMatchObject({
-          code: 'native_source_binding_invalid',
-        })
+        for (const read of [captureInTransaction, scopedBatchInTransaction]) {
+          await expect(read(client, config, BATCH)).rejects.toMatchObject({
+            code: 'native_source_binding_invalid',
+          })
+        }
       }
+    })
+
+    test('checks a batch’s scope without reading its contents', async () => {
+      const { client, config, tables } = capture()
+      const query = vi.spyOn(client, 'query')
+
+      const { snapshot, ...whole } = await captureInTransaction(client, config, BATCH)
+      query.mockClear()
+      const scoped = await scopedBatchInTransaction(client, config, BATCH)
+
+      assert.deepEqual(scoped, { ...whole, archived: snapshot.archived })
+      assert.strictEqual(query.mock.calls.length, 2)
+
+      tables.capture_batch![0]!.archived = true
+      assert.isTrue((await scopedBatchInTransaction(client, config, BATCH)).archived)
+      await expect(
+        scopedBatchInTransaction(client, { ...config, actorId: testId('a', 9) }, BATCH),
+      ).rejects.toMatchObject({ code: 'not_found', statusCode: 404 })
     })
 
     test('may read the observations alone', async () => {
