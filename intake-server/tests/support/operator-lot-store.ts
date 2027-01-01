@@ -100,6 +100,8 @@ export function operatorLotStore(
   /** What the New Part decision in force is pinned to, as `outcomePinned` compares it. */
   let decidedFor: string | undefined
 
+  /** The latest search when the open question was asked. */
+  let askedAt = 0n
   /** Whether the decision in force has Research skip the lot, as the gate then refuses it. */
   let skipsResearch = false
 
@@ -195,6 +197,7 @@ export function operatorLotStore(
         const searchGeneration = (row?.searchGeneration ?? 0n) + 1n
         row = matchRow(JSON.parse(String(identity)) as MatchIdentityDto, {
           binding: binding(),
+          state: row?.state ?? 'searching',
           searchGeneration,
           identityRevision: BigInt(String(revision)),
           identityContentDigest: digest as Buffer,
@@ -372,6 +375,7 @@ export function operatorLotStore(
         amendmentKind(await rules.judgedFields(client, snapshot(), row!), value) === 'replacing'
       ) {
         row = { ...row!, state: 'question' }
+        askedAt = row.searchGeneration
         return { outcome: 'asks' as const }
       }
       const id = testId('b', proposals.size + 1)
@@ -383,6 +387,13 @@ export function operatorLotStore(
     },
     goesStale: async (id: string) => {
       stale.add(id)
+      await follow()
+    },
+    /** As `settleInTransaction` does: one requested since a question, finding nothing, closes it. */
+    settle: async () => {
+      if (row!.state === 'question' && row!.searchGeneration > askedAt) {
+        row = { ...row!, state: 'clear' }
+      }
       await follow()
     },
     onExistingPart: () => binding().part_pk !== null,

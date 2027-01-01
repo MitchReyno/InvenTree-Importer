@@ -41,7 +41,16 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
     weight: 9,
     arbitrary: fc.record({
       kind: fc.constantFrom(
-        ...(['newPart', 'newPart', 'empty', 'move', 'addStock', 'fillGaps', 'edit'] as const),
+        ...([
+          'newPart',
+          'newPart',
+          'empty',
+          'move',
+          'addStock',
+          'fillGaps',
+          'edit',
+          'settle',
+        ] as const),
       ),
     }),
   },
@@ -50,7 +59,7 @@ type Event =
   | ({ kind: 'draft' } & Draft)
   | ({ kind: 'read' } & Reading)
   | { kind: 'stale'; at: number }
-  | { kind: 'newPart' | 'empty' | 'move' | 'addStock' | 'fillGaps' | 'edit' }
+  | { kind: 'newPart' | 'empty' | 'move' | 'addStock' | 'fillGaps' | 'edit' | 'settle' }
 
 async function run([kept, events]: readonly [boolean, readonly Event[]]) {
   const lot = operatorLotStore()
@@ -109,6 +118,8 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
       await (existing ? undefined : gives(event.kind === 'draft' ? event : undefined))
     } else if (event.kind === 'edit') {
       await lot.follow()
+    } else if (event.kind === 'settle') {
+      await lot.settle()
     } else {
       if (event.kind === 'move') {
         own = {}
