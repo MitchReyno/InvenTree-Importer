@@ -3,15 +3,16 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
 import { recordingsOf } from '../support/inventree-recordings.ts'
+import { insertRecord, recordHeld } from './effects-fake.ts'
 import { locationKnown } from './inventree-1.5.0-records.ts'
 import {
   answer,
   INVALID_CHOICE,
   notFound,
-  locationDeleted,
+  markDeleted,
   missingPk,
   objectBody,
-  partDeleted,
+  recordDeleted,
   pageLinks,
   partMissing,
   recorded,
@@ -32,7 +33,6 @@ import {
   stockDetails,
   stockTags,
   storedStockDetails,
-  storeStockDetails,
 } from './inventree-1.5.0-stock-details.ts'
 import {
   ATTACHMENT_FILE,
@@ -122,16 +122,11 @@ export function barcodeHash(data: string) {
 
 export async function initializeInventreeFake(pool: Pool) {
   await pool.query(
-    `ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS barcode_hash text NOT NULL DEFAULT '';
-     -- \`creation_date\` can be null (stock/models.py:1315), though a create always sets it.
-     ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS created timestamptz DEFAULT now();
-     -- An item someone adds by hand (addItem) answers no request of the app's.
-     ALTER TABLE fake_stock ALTER COLUMN request_id DROP NOT NULL;
-     CREATE TABLE IF NOT EXISTS fake_deferred_link (
+    `CREATE TABLE IF NOT EXISTS fake_deferred_link (
        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
        item text NOT NULL,
        hash text NOT NULL
-     );`,
+     )`,
   )
 }
 
@@ -198,14 +193,15 @@ export async function setDefaultLocation(pool: Pool, part: string, location: str
 export async function addItem(
   pool: Pool,
   /** A null `created` is an item with no creation date, as the field allows. */
-  item: { part: string; location: string | null; quantity: string; created?: Date | null },
+  item: {
+    part: string
+    location: string | null
+    quantity: string
+    created?: Date | null
+    details?: Json
+  },
 ) {
-  const stored = await pool.query<{ pk: string }>(
-    `INSERT INTO fake_stock (part, location, quantity, barcode, created)
-     VALUES ($1, $2, $3, '', CASE WHEN $5 THEN now() ELSE $4 END) RETURNING pk`,
-    [item.part, item.location, item.quantity, item.created ?? null, item.created === undefined],
-  )
-  return stored.rows[0]!.pk
+  return insertRecord(pool, 'fake_stock', item)
 }
 
 /**
@@ -232,39 +228,23 @@ export async function deleteItem(pool: Pool, item: string) {
  */
 export async function deletePart(pool: Pool, part: string) {
   await transaction(pool, async (client) => {
-    if (await partDeleted(client, part)) {
+    if (await recordDeleted(client, 'part', part)) {
       return
     }
     await deleteAttachments(client, 'part', part)
-    for (const table of ['fake_match_attachment', 'fake_match_parameter']) {
-      await client.query(
-        `DELETE FROM ${table} WHERE model_type IN ('part', 'part.part') AND model_id = $1`,
-        [part],
-      )
-    }
-    await client.query(
-      `DELETE FROM fake_supported
-       WHERE (family = 'parameter' AND body->>'model_id' = $1)
-          OR (family IN ('manufacturer', 'supplier') AND body->>'part' = $1)`,
-      [part],
-    )
+    await client.query("DELETE FROM fake_parameter WHERE model_type = 'part' AND model_id = $1", [
+      part,
+    ])
     const stock = await client.query<{ pk: string }>('SELECT pk FROM fake_stock WHERE part = $1', [
       part,
     ])
     const items = stock.rows.map((row) => row.pk)
     await deleteItemNotes(client, items)
-    for (const table of [
-      'fake_match_manufacturer_part',
-      'fake_match_supplier_part',
-      'fake_match_stock',
-      'fake_stock',
-    ]) {
+    for (const table of ['fake_manufacturer_part', 'fake_supplier_part', 'fake_stock']) {
       await client.query(`DELETE FROM ${table} WHERE part = $1`, [part])
     }
-    await client.query('DELETE FROM fake_match_part WHERE pk = $1', [part])
-    await client.query('INSERT INTO fake_deleted_part (pk) VALUES ($1) ON CONFLICT DO NOTHING', [
-      part,
-    ])
+    await client.query('DELETE FROM fake_part WHERE pk = $1', [part])
+    await markDeleted(client, 'part', part)
   })
 }
 
@@ -273,7 +253,7 @@ async function deleteAttachments(
   modelType: 'part' | 'stockitem' | 'manufacturerpart',
   modelId: string,
 ) {
-  await client.query('DELETE FROM fake_part_attachment WHERE model_type = $1 AND part = $2', [
+  await client.query('DELETE FROM fake_attachment WHERE model_type = $1 AND model_id = $2', [
     modelType,
     modelId,
   ])
@@ -282,6 +262,15 @@ async function deleteAttachments(
 /** A record a run can make other than a Part or stock item, which `deletePart` and `deleteItem` take. */
 export type OwnRecordModel =
   'attachment' | 'parameter' | 'manufacturer' | 'supplier' | 'location' | 'company'
+
+const OWN_TABLES = {
+  attachment: 'fake_attachment',
+  parameter: 'fake_parameter',
+  manufacturer: 'fake_manufacturer_part',
+  supplier: 'fake_supplier_part',
+  location: 'fake_location',
+  company: 'fake_company',
+} as const satisfies Record<OwnRecordModel, string>
 
 /**
  * Someone deletes one record in InvenTree, leaving the Part or stock item it is on. Read from the
@@ -295,71 +284,35 @@ export async function deleteOwnRecord(
   model: Exclude<OwnRecordModel, 'company'>,
   pk: string,
 ) {
-  if (model === 'attachment') {
-    await pool.query('DELETE FROM fake_part_attachment WHERE pk = $1', [pk])
-    return
-  }
   if (model === 'location') {
-    const deleted = await pool.query<{ parent: string | number | null }>(
-      "DELETE FROM fake_record WHERE pk = $1 AND family = 'location' RETURNING body->'parent' AS parent",
+    const deleted = await pool.query<{ parent: string | null }>(
+      'DELETE FROM fake_location WHERE pk = $1 RETURNING parent',
       [pk],
     )
     const parent = deleted.rows[0]?.parent ?? null
-    await pool.query('INSERT INTO fake_deleted_location (pk) VALUES ($1) ON CONFLICT DO NOTHING', [
-      pk,
-    ])
-    await pool.query('UPDATE fake_stock SET location = $2 WHERE location = $1', [
-      pk,
-      parent === null ? null : String(parent),
-    ])
+    await markDeleted(pool, 'location', pk)
+    await pool.query('UPDATE fake_stock SET location = $2 WHERE location = $1', [pk, parent])
     // `on_delete=SET_NULL` (Part.default_location, part/models.py:1198).
     await pool.query('DELETE FROM fake_part_default WHERE location = $1', [pk])
-    await pool.query(
-      `UPDATE fake_record SET body = jsonb_set(body, '{parent}', $2::jsonb)
-       WHERE family = 'location' AND body->>'parent' = $1`,
-      [pk, JSON.stringify(parent)],
-    )
+    await pool.query('UPDATE fake_location SET parent = $2 WHERE parent = $1', [pk, parent])
     return
-  }
-  if (model === 'parameter') {
-    await pool.query('DELETE FROM fake_match_parameter WHERE pk = $1', [pk])
-  }
-  await pool.query('DELETE FROM fake_supported WHERE pk = $1 AND family = $2', [pk, model])
-  if (model === 'supplier') {
-    await pool.query('DELETE FROM fake_match_supplier_part WHERE pk = $1', [pk])
   }
   if (model === 'manufacturer') {
     // Its own files go first (`InvenTreeAttachmentMixin.delete`), though a cascade leaves them.
     await deleteAttachments(pool, 'manufacturerpart', pk)
-    await pool.query(
-      "DELETE FROM fake_match_attachment WHERE model_type = 'manufacturerpart' AND model_id = $1",
-      [pk],
-    )
-    await pool.query('DELETE FROM fake_match_manufacturer_part WHERE pk = $1', [pk])
-    await pool.query(
-      "DELETE FROM fake_supported WHERE family = 'supplier' AND body->>'manufacturer_part' = $1",
-      [pk],
-    )
+    await pool.query('DELETE FROM fake_supplier_part WHERE manufacturer_part = $1', [pk])
   }
+  await pool.query(`DELETE FROM ${OWN_TABLES[model]} WHERE pk = $1`, [pk])
 }
 
 /** Someone edits an attachment's comment, on a deleted record too. */
 export async function editAttachment(pool: Pool, pk: string) {
-  await pool.query("UPDATE fake_part_attachment SET comment = 'edited' WHERE pk = $1", [pk])
+  await pool.query("UPDATE fake_attachment SET comment = 'edited' WHERE pk = $1", [pk])
 }
 
 /** Whether InvenTree still holds a record, on a Part or stock item or on none. */
 export async function ownRecordExists(pool: Pool, model: OwnRecordModel, pk: string) {
-  const found =
-    model === 'attachment'
-      ? await pool.query('SELECT 1 FROM fake_part_attachment WHERE pk = $1', [pk])
-      : await pool.query(
-          `SELECT 1 FROM fake_match_parameter WHERE pk = $1 AND $2 = 'parameter'
-           UNION ALL SELECT 1 FROM fake_supported WHERE pk = $1 AND family = $2
-           UNION ALL SELECT 1 FROM fake_record WHERE pk = $1 AND family = $2`,
-          [pk, model],
-        )
-  return (found.rowCount ?? 0) > 0
+  return recordHeld(pool, OWN_TABLES[model], pk)
 }
 
 /** Another writer links its own barcode to an item, as a person scanning a label would. */
@@ -389,8 +342,6 @@ interface StockRow {
 /** An item with the details a create or `PATCH` stored, in the reply's own fields. */
 interface DetailedStockRow extends StockRow {
   details: Json
-  /** Whether a `PATCH` changed the item. */
-  edited: boolean
 }
 
 /**
@@ -415,7 +366,7 @@ export function stockPatched(row: DetailedStockRow, tags: string[]): Json {
 
 /** The item with its stored details. */
 export async function detailed(client: Client, row: StockRow): Promise<DetailedStockRow> {
-  return { ...row, ...(await storedStockDetails(client, row.pk)) }
+  return { ...row, details: await storedStockDetails(client, row.pk) }
 }
 
 function barcodeInstance(row: DetailedStockRow): Json {
@@ -605,7 +556,7 @@ export async function inventreeFakeRequest(
     return true
   }
   if (request.method === 'POST' && request.url === '/api/attachment/') {
-    await attachmentUpload(pool, request, response, bytes, fault, requestId)
+    await attachmentUpload(pool, request, response, bytes, fault)
     return true
   }
   const attachment = /^\/api\/attachment\/([1-9][0-9]*)\/$/.exec(path)
@@ -752,7 +703,7 @@ async function stockCreate(
     }
     // `StockItemSerializer.location` is a related field, so DRF finds no such row
     // (rest_framework/relations.py; not recorded for a location).
-    if (location !== null && (await locationDeleted(client, location))) {
+    if (location !== null && (await recordDeleted(client, 'location', location))) {
       return { status: 400, body: { location: [missingPk(location)] } }
     }
     if (location !== null && !(await locationKnown(client, location))) {
@@ -761,8 +712,13 @@ async function stockCreate(
     const placed = location ?? (await defaultLocation(client, part))
     const rows: Json[] = []
     for (let count = fault === 'stock_two_rows' ? 2 : 1; count > 0; count -= 1) {
-      const created = await insertStock(client, requestId, part, placed, quantity)
-      await storeStockDetails(client, created.pk, { ...details.stored, ...links.stored }, false)
+      const created = await insertStock(client, {
+        request_id: requestId,
+        part,
+        location: placed,
+        quantity,
+        details: { ...details.stored, ...links.stored },
+      })
       const row = await detailed(client, created)
       rows.push({ ...STOCK_CREATE_ROW, ...stockFields(row), tags })
     }
@@ -793,22 +749,20 @@ function storableQuantity(quantity: string) {
   return /^[0-9]{1,10}(\.[0-9]{1,5})?$/.test(quantity) && Number(quantity) > 0
 }
 
-/** A created item: no barcode field is stored, and its key hash starts empty. */
+/** Adds an item a request makes. A create stores no barcode it is sent, so its key starts empty. */
 export async function insertStock(
   client: Client,
-  /** Null for an item someone added in InvenTree. */
-  requestId: string | null,
-  part: string,
-  location: string | null,
-  quantity: string,
+  fields: {
+    /** Null for an item someone added in InvenTree. */
+    request_id: string | null
+    part: string
+    location: string | null
+    quantity: string
+    barcode_hash?: string
+    details?: Json
+  },
 ) {
-  const stored = await client.query(
-    `INSERT INTO fake_stock (request_id, part, location, quantity, barcode)
-     VALUES ($1, $2, $3, $4, '')
-     RETURNING ${STOCK_COLUMNS}`,
-    [requestId, part, location, quantity],
-  )
-  return stored.rows[0] as StockRow
+  return (await stockRow(client, await insertRecord(client, 'fake_stock', fields)))!
 }
 
 async function stockReadRequest(
@@ -823,10 +777,6 @@ async function stockReadRequest(
     return
   }
   const row = await stockRow(pool, pk)
-  if (!row && (await seeded(pool, 'fake_match_stock', pk))) {
-    unmodelled(response, 'stock_seeded_detail')
-    return
-  }
   if (!row) {
     notFound(response, 'StockItem')
     return
@@ -843,7 +793,7 @@ async function stockReadRequest(
  * (`InvenTreeOrderingFilter`, InvenTree/filters.py), and PostgreSQL puts an item with no date first.
  * `created_after` is a day's midnight in the server's zone (`InvenTreeDateFilter`), here UTC, and
  * leaves out items with no date. A Part that isn't there is refused (stock/api.py:644). None of this
- * is recorded. A seeded item has no creation time to order by.
+ * is recorded.
  */
 async function newestStock(
   pool: Pool,
@@ -876,15 +826,6 @@ async function newestStock(
   reply(response, 200, { count, ...pageLinks(request, count, limit, offset), results })
 }
 
-/** Whether a test seeded this record for Match's lists, which hold too little for its detail. */
-async function seeded(
-  client: Client,
-  table: 'fake_match_stock' | 'fake_match_attachment',
-  pk: string,
-) {
-  return Boolean((await client.query(`SELECT 1 FROM ${table} WHERE pk = $1`, [pk])).rowCount)
-}
-
 /** Scan and link bodies name only the run's own key: never InvenTree's JSON barcode. */
 function barcodeData(body: Json | null) {
   const data = body?.barcode
@@ -906,13 +847,13 @@ export async function keyOwner(client: { query: Pool['query'] }, hash: string) {
 
 /** The `key_taken` fault: another writer keys a new item of its own with a free key. */
 async function takeKey(client: { query: Pool['query'] }, hash: string, requestId: string) {
-  const result = await client.query(
-    `INSERT INTO fake_stock (request_id, part, location, quantity, barcode, barcode_hash)
-     VALUES ($1, $2, NULL, '1', '', $3)
-     RETURNING ${STOCK_COLUMNS}`,
-    [requestId, FOREIGN_ITEM_PART, hash],
-  )
-  return result.rows[0] as StockRow
+  return insertStock(client, {
+    request_id: requestId,
+    part: FOREIGN_ITEM_PART,
+    location: null,
+    quantity: '1',
+    barcode_hash: hash,
+  })
 }
 
 /**
@@ -1067,10 +1008,12 @@ async function barcodeUnlink(pool: Pool, response: ServerResponse, bytes: Buffer
   reply(response, 200, UNLINK)
 }
 
+/** An upload. A seed has no file, and no detail read. */
 interface AttachmentRow {
   pk: string
-  part: string
   model_type: string
+  model_id: string
+  attachment: string
   filename: string
   comment: string
   media_type: string
@@ -1085,7 +1028,7 @@ function attachmentMetadata(row: AttachmentRow): Json {
   return {
     ...ATTACHMENT_READ,
     pk: Number(row.pk),
-    attachment: `/media/attachments/${row.model_type}/${row.part}/${row.filename}`,
+    attachment: row.attachment,
     filename: row.filename,
     comment: row.comment,
     // Unrecorded beyond its format: the server's upload day. The fake uses today's UTC date.
@@ -1094,7 +1037,7 @@ function attachmentMetadata(row: AttachmentRow): Json {
     is_image: false,
     thumbnail: null,
     model_type: row.model_type,
-    model_id: Number(row.part),
+    model_id: Number(row.model_id),
   }
 }
 
@@ -1111,7 +1054,6 @@ async function attachmentUpload(
   response: ServerResponse,
   bytes: Buffer,
   fault: string,
-  requestId: string,
 ) {
   const contentType = String(request.headers['content-type'])
   // The front door admits only an upload `readUpload` reads.
@@ -1147,7 +1089,7 @@ async function attachmentUpload(
       return { status: 400, body: RECORD_REFUSED }
     }
     const filename = await storedFilename(client, value)
-    const stored = await insertAttachment(client, { ...value, filename }, requestId)
+    const stored = await insertAttachment(client, { ...value, filename })
     const created = attachmentMetadata(stored)
     if (fault === `attachment_refused_kept_${value.modelType}`) {
       return { status: 400, body: RECORD_REFUSED }
@@ -1163,36 +1105,34 @@ async function attachmentUpload(
   answer(response, outcome)
 }
 
-async function insertAttachment(client: Client, value: Upload, requestId: string) {
-  const stored = await client.query(
-    `INSERT INTO fake_part_attachment
-       (request_id, part, filename, comment, media_type, bytes, model_type)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING *`,
-    [
-      requestId,
-      value.modelId,
-      value.filename,
-      value.comment,
-      value.mediaType,
-      value.bytes,
-      value.modelType,
-    ],
-  )
-  return stored.rows[0] as AttachmentRow
+async function insertAttachment(client: Client, { modelType, modelId, ...file }: Upload) {
+  const pk = await insertRecord(client, 'fake_attachment', {
+    model_type: modelType,
+    model_id: modelId,
+    attachment: `/media/attachments/${modelType}/${modelId}/${file.filename}`,
+    comment: file.comment,
+    media_type: file.mediaType,
+    bytes: file.bytes,
+  })
+  return (await attachmentRow(client, pk))!
+}
+
+async function attachmentRow(client: Client, pk: string) {
+  const { rows } = await client.query('SELECT * FROM fake_attachment WHERE pk = $1', [pk])
+  return rows[0] as AttachmentRow | undefined
 }
 
 async function attachmentRead(pool: Pool, response: ServerResponse, pk: string) {
-  const row = (await pool.query('SELECT * FROM fake_part_attachment WHERE pk = $1', [pk])).rows[0]
-  if (!row && (await seeded(pool, 'fake_match_attachment', pk))) {
-    unmodelled(response, 'attachment_seeded_detail')
-    return
-  }
+  const row = await attachmentRow(pool, pk)
   if (!row) {
     notFound(response, 'Attachment')
     return
   }
-  reply(response, 200, attachmentMetadata(row as AttachmentRow))
+  if (!row.bytes) {
+    unmodelled(response, 'attachment_seeded_detail')
+    return
+  }
+  reply(response, 200, attachmentMetadata(row))
 }
 
 /**
@@ -1208,7 +1148,8 @@ async function attachmentFile(
   filename: string,
 ) {
   const result = await pool.query(
-    'SELECT * FROM fake_part_attachment WHERE model_type = $1 AND part = $2 AND filename = $3',
+    `SELECT * FROM fake_attachment
+     WHERE model_type = $1 AND model_id = $2 AND filename = $3 AND bytes IS NOT NULL`,
     [modelType, modelId, filename],
   )
   const row = result.rows[0] as AttachmentRow | undefined

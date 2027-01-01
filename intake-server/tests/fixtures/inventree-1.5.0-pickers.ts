@@ -9,7 +9,7 @@ import { is, paged, text } from './inventree-1.5.0-front-door.ts'
 import { byName, found } from './inventree-1.5.0-search.ts'
 import {
   generated,
-  locationDeleted,
+  recordDeleted,
   notFoundAnswer,
   recorded,
   without,
@@ -55,20 +55,24 @@ function unseededLocation(pk: string): Location {
 async function locationsHeld(client: Client) {
   const held = new Map<string, Location>()
   for (const pk of EXISTING_LOCATIONS) {
-    if (!(await locationDeleted(client, pk))) {
+    if (!(await recordDeleted(client, 'location', pk))) {
       held.set(pk, unseededLocation(pk))
     }
   }
-  const made = await client.query("SELECT pk, body FROM fake_record WHERE family = 'location'")
-  for (const { pk, body } of made.rows as { pk: string; body: Json }[]) {
-    const parent = body.parent ? String(body.parent) : null
-    held.set(String(pk), {
+  const made = await client.query<{
+    pk: string
+    name: string
+    description: string
+    parent: string | null
+  }>('SELECT * FROM fake_location')
+  for (const { pk, name, description, parent } of made.rows) {
+    held.set(pk, {
       pk: Number(pk),
-      name: String(body.name),
-      description: String(body.description ?? ''),
+      name,
+      description,
       parent: parent === null ? null : Number(parent),
     })
-    if (parent && !held.has(parent) && !generated(parent, 'record')) {
+    if (parent && !held.has(parent) && !generated(parent, 'location')) {
       held.set(parent, unseededLocation(parent))
     }
   }
@@ -100,7 +104,7 @@ export async function locationList(turn: Turn): Promise<Answer> {
 export async function locationRead(client: Client, pk: string): Promise<Json | null> {
   const held = await locationsHeld(client)
   const location = held.get(pk)
-  if (!location && (generated(pk, 'record') || (await locationDeleted(client, pk)))) {
+  if (!location && (generated(pk, 'location') || (await recordDeleted(client, 'location', pk)))) {
     return null
   }
   return locationRow(held, location ?? unseededLocation(pk))

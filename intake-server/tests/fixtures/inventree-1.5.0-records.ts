@@ -1,15 +1,9 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
+import { categoryKnown, companyChoice, companyWithRole } from './inventree-1.5.0-catalogue-fake.ts'
+import { insertRecord, recordHeld, type PartFlagTable } from './effects-fake.ts'
+import { listedRow, matchRows } from './inventory-match-lists.ts'
 import {
-  categoryKnown,
-  companyChoice,
-  companyWithRole,
-  initializeCatalogueFake,
-  templateDetail,
-} from './inventree-1.5.0-catalogue-fake.ts'
-import { matchRows, type MatchTables } from './inventory-match-lists.ts'
-import {
-  FIRST_PKS,
   hasFields,
   IMAGE_REFUSED,
   INVALID_CHOICE,
@@ -26,9 +20,7 @@ import {
   type Turn,
 } from './inventree-1.5.0-shared.ts'
 import { locationCreated, locationRead } from './inventree-1.5.0-pickers.ts'
-import { initializeNotes } from './inventree-1.7.8-notes.ts'
-import { initializeOrders } from './inventree-1.7.8-order-links.ts'
-import { initializeStockDetails, sentTags, spelledTags } from './inventree-1.5.0-stock-details.ts'
+import { sentTags, spelledTags } from './inventree-1.5.0-stock-details.ts'
 
 // Parts, company parts and locations. A Part, a parameter and a company part each have
 // one serialiser, `matchRows`, which the lists, detail reads, creates and updates all use.
@@ -36,102 +28,11 @@ import { initializeStockDetails, sentTags, spelledTags } from './inventree-1.5.0
 /** Lengths 1.5.0's API schema declares. */
 const MAX_DESCRIPTION_LENGTH = 250
 
-/** Match's records and the run's own, which InvenTree would list and read alike. */
-export const LISTED_TABLES: MatchTables = {
-  part: 'fake_listed_part',
-  manufacturerPart: 'fake_listed_manufacturer_part',
-  // `supplier_part_list_by_sku.json`: a pack of one with no packaging, unless a test says otherwise.
-  supplierPart: `(
-    SELECT listed.*, COALESCE(pack.pack_quantity, 1) AS pack_quantity, pack.packaging
-    FROM fake_listed_supplier_part listed LEFT JOIN fake_supplier_pack pack USING (pk)
-  ) AS packed`,
-  stock: 'fake_listed_stock',
-  parameter: 'fake_listed_parameter',
-  attachment: 'fake_listed_attachment',
-  // `StockList.ordering_field_aliases` (stock/api.py) sorts `part` by the Part's name.
-  stockOrder: '(SELECT name FROM fake_listed_part listed WHERE listed.pk = part)',
-  unseededCategories: FIRST_PKS.catalogue,
-  deletedCatalogue: 'fake_deleted_catalogue',
-  templateDetail: (client, template) => templateDetail(client, template),
-}
-
-/**
- * The tables only the InvenTree behaviour has, and the views above. `manufacturer_part_list_for_part_paged.json`: a Part made
- * without an IPN or description has them empty. `stock_read.json`: so is a batch.
- */
-export async function initializeRecords(pool: Pool) {
-  await initializeStockDetails(pool)
-  await initializeNotes(pool)
-  await initializeOrders(pool)
-  await initializeCatalogueFake(pool)
-  // A Part someone locked, seeded or made by a run.
-  await pool.query('CREATE TABLE IF NOT EXISTS fake_locked_part (pk bigint PRIMARY KEY)')
-  const made = (family: string, columns: string) => `
-    SELECT made.pk, (made.body->>'part')::bigint, ${columns}, company.pk, company.name
-    FROM fake_supported made
-    JOIN fake_known_company company ON company.pk = (made.body->>'${family}')::bigint
-    WHERE made.family = '${family}'`
-  await pool.query(
-    `CREATE OR REPLACE VIEW fake_listed_part AS
-       SELECT pk, name, COALESCE(ipn, '') AS ipn, description, category, image, active,
-              variant_of, link
-       FROM fake_match_part
-       UNION ALL
-       SELECT pk, body->>'name', '', body->>'description', (body->>'category')::bigint,
-              body->>'image', true, NULL, NULL
-       FROM fake_part WHERE pk::text NOT IN (SELECT pk FROM fake_deleted_part);
-     CREATE OR REPLACE VIEW fake_listed_manufacturer_part AS
-       SELECT pk, part, mpn, manufacturer, manufacturer_name FROM fake_match_manufacturer_part
-       UNION ALL ${made('manufacturer', "made.body->>'MPN'")};
-     CREATE OR REPLACE VIEW fake_listed_supplier_part AS
-       SELECT pk, part, sku, NULL::bigint AS manufacturer_part, supplier, supplier_name
-       FROM fake_match_supplier_part
-       UNION ALL
-       ${made('supplier', "made.body->>'SKU', (made.body->>'manufacturer_part')::bigint")};
-     CREATE OR REPLACE VIEW fake_listed_stock AS
-       SELECT pk, part, batch, quantity, tags, location FROM fake_match_stock
-       UNION ALL
-       SELECT item.pk, item.part::bigint, COALESCE(detail.fields->>'batch', ''), item.quantity,
-              ARRAY(SELECT name FROM fake_stock_tag tag WHERE tag.item = item.pk),
-              item.location::bigint
-       FROM fake_stock item LEFT JOIN fake_stock_detail detail ON detail.item = item.pk;
-     CREATE OR REPLACE VIEW fake_listed_parameter AS
-       SELECT pk, regexp_replace(model_type, '^part[.]part$', 'part') AS model_type, model_id,
-              template, data
-       FROM fake_match_parameter
-       UNION ALL
-       SELECT pk, 'part', (body->>'model_id')::bigint, (body->>'template')::bigint, body->>'data'
-       FROM fake_supported WHERE family = 'parameter';
-     CREATE OR REPLACE VIEW fake_listed_attachment AS
-       SELECT pk, model_type, model_id, attachment, link, comment, upload_date
-       FROM fake_match_attachment
-       UNION ALL
-       SELECT pk, model_type, part::bigint,
-              concat('/media/attachments/', model_type, '/', part, '/', filename), NULL, comment,
-              now()
-       FROM fake_part_attachment;`,
-  )
-}
-
-const LISTED = {
-  '/api/part/': LISTED_TABLES.part,
-  '/api/parameter/': LISTED_TABLES.parameter,
-  '/api/company/part/manufacturer/': LISTED_TABLES.manufacturerPart,
-  '/api/company/part/': LISTED_TABLES.supplierPart,
-} as const
-
 /** A record as its list serialises it without the details a list asks for, or null if none. */
-export async function recordReply(
-  client: Client,
-  path: keyof typeof LISTED,
-  pk: string,
-): Promise<Json | null> {
-  const { rows } = await client.query(`SELECT * FROM ${LISTED[path]} WHERE pk = $1`, [pk])
-  const [row] = await matchRows(client, path, new URLSearchParams(), rows, LISTED_TABLES)
-  return row ?? null
+export async function recordReply(client: Client, path: string, pk: string): Promise<Json | null> {
+  const row = await listedRow(client, path, pk)
+  return row ? (await matchRows(client, path, new URLSearchParams(), [row]))[0]! : null
 }
-
-type PartFlagTable = 'fake_locked_part' | 'fake_unpurchaseable_part' | 'fake_virtual_part'
 
 async function markPart(pool: Pool, table: PartFlagTable, pk: string, marked: boolean) {
   await pool.query(
@@ -142,17 +43,13 @@ async function markPart(pool: Pool, table: PartFlagTable, pk: string, marked: bo
   )
 }
 
-async function partMarked(client: Client, table: PartFlagTable, pk: string) {
-  return (await client.query(`SELECT 1 FROM ${table} WHERE pk = $1`, [pk])).rowCount === 1
-}
-
 /** Someone locks or unlocks a Part (`Part.locked`, part/models.py). */
 export function lockPart(pool: Pool, pk: string, locked: boolean) {
   return markPart(pool, 'fake_locked_part', pk, locked)
 }
 
 export function partLocked(client: Client, pk: string) {
-  return partMarked(client, 'fake_locked_part', pk)
+  return recordHeld(client, 'fake_locked_part', pk)
 }
 
 /** Someone changes whether a Part can be bought (`Part.purchaseable`, part/models.py). */
@@ -163,7 +60,7 @@ export function setPurchaseable(pool: Pool, pk: string, purchaseable: boolean) {
 /** Whether a company part can name the Part (`limit_choices_to`, company/models.py). */
 async function partChoice(client: Client, pk: string) {
   return (
-    !(await partMissing(client, pk)) && !(await partMarked(client, 'fake_unpurchaseable_part', pk))
+    !(await partMissing(client, pk)) && !(await recordHeld(client, 'fake_unpurchaseable_part', pk))
   )
 }
 
@@ -173,16 +70,15 @@ async function partReply(client: Client, pk: string, tagged: boolean): Promise<J
   // `part_read.json` has all three.
   const flags = {
     locked: await partLocked(client, pk),
-    purchaseable: !(await partMarked(client, 'fake_unpurchaseable_part', pk)),
-    virtual: await partMarked(client, 'fake_virtual_part', pk),
+    purchaseable: !(await recordHeld(client, 'fake_unpurchaseable_part', pk)),
+    virtual: await recordHeld(client, 'fake_virtual_part', pk),
   }
   const part = listed && { ...listed, ...flags }
   if (!part || !tagged) {
     return part
   }
   const made = await client.query(
-    `SELECT tag FROM fake_part, jsonb_array_elements_text(body->'tags') AS tag
-     WHERE pk = $1 ORDER BY tag COLLATE "C"`,
+    'SELECT tag FROM fake_part, unnest(tags) AS tag WHERE pk = $1 ORDER BY tag COLLATE "C"',
     [pk],
   )
   return { ...part, tags: made.rows.map((row) => row.tag as string) }
@@ -210,7 +106,7 @@ export async function partDetail({ client, pk, query, fault }: Turn): Promise<An
  * The reply lists them in the order sent. `fail_parameter_after_part` then makes template reads
  * unavailable.
  */
-export async function createPart({ client, body, fault, requestId }: Turn): Promise<Answer> {
+export async function createPart({ client, body, fault }: Turn): Promise<Answer> {
   const { name, description = '', component = true } = body
   const required = ['name', 'category', 'tags', 'copy_category_parameters']
   const fields = hasFields(body, required, ['description', 'component'])
@@ -227,7 +123,7 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
     return { status: 400, body: { category: [missingPk(category)] } }
   }
   const twins = await client.query<{ name: string }>(
-    "SELECT name FROM fake_listed_part WHERE lower(name) = lower($1) AND ipn = ''",
+    "SELECT name FROM fake_part WHERE lower(name) = lower($1) AND ipn = ''",
     [name],
   )
   if (twins.rows.some((twin) => twin.name === name)) {
@@ -243,15 +139,11 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
   if (!spelled) {
     return unmodelledAnswer('part_tag_spelling')
   }
-  const stored = { name, description, category: Number(category), tags: spelled }
-  const made = await client.query(
-    'INSERT INTO fake_part (request_id, body) VALUES ($1, $2) RETURNING pk',
-    [requestId, stored],
-  )
+  const pk = await insertRecord(client, 'fake_part', { name, description, category, tags: spelled })
   if (fault === 'fail_parameter_after_part') {
     await client.query("UPDATE fake_control SET fault = 'parameter_read_unavailable' WHERE id = 1")
   }
-  const part = await recordReply(client, '/api/part/', made.rows[0].pk as string)
+  const part = await recordReply(client, '/api/part/', pk)
   return { status: 201, body: { ...part, tags: spelled }, stored: 'part_create' }
 }
 
@@ -292,13 +184,6 @@ export async function choiceRefusal({ client, request, query }: Turn): Promise<A
   return Object.keys(refused).length > 0 ? { status: 400, body: refused } : null
 }
 
-/** Whether the fake holds this Part, seeded or created, so a list can describe it. */
-async function partHeld(client: Client, pk: string) {
-  return Boolean(
-    (await client.query('SELECT 1 FROM fake_listed_part WHERE pk = $1', [pk])).rowCount,
-  )
-}
-
 /**
  * `part_image_patch.json`: the image alone, on a Part the fake holds. The reply is the whole Part,
  * its tags included. The file name is the fake's own. `reject_part_image` refuses the file.
@@ -307,7 +192,7 @@ export async function patchPartImage({ client, pk, body, image, fault }: Turn): 
   if (await partMissing(client, pk)) {
     return notFoundAnswer('Part')
   }
-  if (!hasFields(body, []) || !(await partHeld(client, pk))) {
+  if (!hasFields(body, []) || !(await recordHeld(client, 'fake_part', pk))) {
     return unmodelledAnswer('part_image')
   }
   if (fault === 'reject_part_image') {
@@ -321,22 +206,25 @@ export async function patchPartImage({ client, pk, body, image, fault }: Turn): 
      ON CONFLICT (path) DO NOTHING`,
     [path, pk, bytes],
   )
-  await client.query('UPDATE fake_match_part SET image = $2 WHERE pk = $1', [pk, path])
-  await client.query(
-    "UPDATE fake_part SET body = body || jsonb_build_object('image', $2::text) WHERE pk = $1",
-    [pk, path],
-  )
+  await client.query('UPDATE fake_part SET image = $2 WHERE pk = $1', [pk, path])
   return { status: 200, body: await partReply(client, pk, true), stored: 'part_image' }
 }
 
 const COMPANY_PARTS = {
   manufacturer: {
     path: '/api/company/part/manufacturer/',
+    table: 'fake_manufacturer_part',
     model: 'ManufacturerPart',
     code: 'mpn',
     field: 'MPN',
   },
-  supplier: { path: '/api/company/part/', model: 'SupplierPart', code: 'sku', field: 'SKU' },
+  supplier: {
+    path: '/api/company/part/',
+    table: 'fake_supplier_part',
+    model: 'SupplierPart',
+    code: 'sku',
+    field: 'SKU',
+  },
 } as const
 type CompanyPartFamily = keyof typeof COMPANY_PARTS
 
@@ -356,8 +244,8 @@ export function companyPartDetail(family: CompanyPartFamily) {
  * unrecorded.
  */
 export function createCompanyPart(family: CompanyPartFamily) {
-  const { path, code, field } = COMPANY_PARTS[family]
-  return async ({ client, body, requestId }: Turn): Promise<Answer> => {
+  const { path, table, code, field } = COMPANY_PARTS[family]
+  return async ({ client, body }: Turn): Promise<Answer> => {
     const part = relatedPk(body.part)
     const company = relatedPk(body[family])
     const link = 'manufacturer_part' in body ? relatedPk(body.manufacturer_part) : undefined
@@ -377,7 +265,10 @@ export function createCompanyPart(family: CompanyPartFamily) {
     if (Object.keys(missing).length > 0) {
       return { status: 400, body: missing }
     }
-    if (!(await partHeld(client, part)) || !(await companyWithRole(client, company, family))) {
+    if (
+      !(await recordHeld(client, 'fake_part', part)) ||
+      !(await companyWithRole(client, company, family))
+    ) {
       return unmodelledAnswer(`${family}_part_record_unseeded`)
     }
     // `SupplierPart.clean` (company/models.py): a linked manufacturer part is of the same Part.
@@ -385,18 +276,19 @@ export function createCompanyPart(family: CompanyPartFamily) {
       return unmodelledAnswer('supplier_part_manufacturer_part')
     }
     const twin = await client.query(
-      `SELECT 1 FROM ${LISTED[path]} WHERE part = $1 AND ${family} = $2 AND ${code} = $3`,
+      `SELECT 1 FROM ${table} WHERE part = $1 AND ${family} = $2 AND ${code} = $3`,
       [part, company, body[field]],
     )
     if (twin.rowCount) {
       return unmodelledAnswer(`${family}_part_repeated`)
     }
-    const stored = { part, [family]: company, [field]: body[field], manufacturer_part: link }
-    const made = await client.query(
-      'INSERT INTO fake_supported (family, request_id, body) VALUES ($1, $2, $3) RETURNING pk',
-      [family, requestId, stored],
-    )
-    const reply = await recordReply(client, path, made.rows[0].pk as string)
+    const pk = await insertRecord(client, table, {
+      part,
+      [family]: company,
+      [code]: body[field],
+      manufacturer_part: link,
+    })
+    const reply = await recordReply(client, path, pk)
     return { status: 201, body: reply, stored: `${family}_part_create` }
   }
 }
@@ -412,7 +304,7 @@ export async function locationKnown(client: Client, pk: string) {
  * InvenTree refuses it for a category (`category_create_duplicate_under_parent.json`), which has
  * the same base model.
  */
-export async function createLocation({ client, body, requestId }: Turn): Promise<Answer> {
+export async function createLocation({ client, body }: Turn): Promise<Answer> {
   const { name, description } = body
   const parent = relatedPk(body.parent)
   const described = optionalText(description, MAX_DESCRIPTION_LENGTH)
@@ -423,19 +315,14 @@ export async function createLocation({ client, body, requestId }: Turn): Promise
   if (parent && !(await locationKnown(client, parent))) {
     return { status: 400, body: { parent: [missingPk(parent)] } }
   }
-  const stored = { name, description, parent: parent && Number(parent) }
   const twin = await client.query(
-    `SELECT 1 FROM fake_record WHERE family = 'location'
-       AND body->>'name' = $1 AND body->>'parent' IS NOT DISTINCT FROM $2::text`,
+    'SELECT 1 FROM fake_location WHERE name = $1 AND parent IS NOT DISTINCT FROM $2::bigint',
     [name, parent],
   )
   if (twin.rowCount || /^Location [1-9][0-9]*$/.test(name)) {
     return unmodelledAnswer('location_repeated')
   }
-  const made = await client.query(
-    "INSERT INTO fake_record (family, request_id, body) VALUES ('location', $1, $2) RETURNING pk",
-    [requestId, stored],
-  )
-  const reply = await locationCreated(client, made.rows[0].pk as string)
+  const pk = await insertRecord(client, 'fake_location', { name, description, parent })
+  const reply = await locationCreated(client, pk)
   return { status: 201, body: reply, stored: 'record_create' }
 }

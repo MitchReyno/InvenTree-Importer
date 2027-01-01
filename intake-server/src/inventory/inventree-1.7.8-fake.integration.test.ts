@@ -1250,7 +1250,7 @@ describe('inventree-1.7.8-fake', () => {
       create({ quantity: '0' }),
       create({ quantity: '1.000001' }),
       create({ tags: ['a', 'A'] }),
-      create({ location: 12999 }),
+      create({ location: 14999 }),
       create({ batch: '' }),
       create({ packaging: ' padded' }),
       create({ batch: 'B'.repeat(101), packaging: 'P'.repeat(51) }),
@@ -1380,7 +1380,7 @@ describe('inventree-1.7.8-fake', () => {
         write: () => upload(pk, 'lost.pdf'),
         stored: async () => {
           const rows = await db.pool.query(
-            'SELECT filename FROM fake_part_attachment WHERE model_type = $1 AND part = $2',
+            'SELECT filename FROM fake_attachment WHERE model_type = $1 AND model_id = $2',
             [model_type, String(pk)],
           )
           return rows.rows.map((row) => row.filename)
@@ -1643,8 +1643,10 @@ describe('inventree-1.7.8-fake', () => {
       ] as const
     const rows = async () => {
       const counted = await db.pool.query(
-        `SELECT (SELECT count(*) FROM fake_part) + (SELECT count(*) FROM fake_supported)
-              + (SELECT count(*) FROM fake_record) + (SELECT count(*) FROM fake_company) AS n`,
+        `SELECT (SELECT count(*) FROM fake_part) + (SELECT count(*) FROM fake_parameter)
+              + (SELECT count(*) FROM fake_manufacturer_part)
+              + (SELECT count(*) FROM fake_supplier_part)
+              + (SELECT count(*) FROM fake_location) + (SELECT count(*) FROM fake_company) AS n`,
       )
       return Number(counted.rows[0].n)
     }
@@ -1714,7 +1716,7 @@ describe('inventree-1.7.8-fake', () => {
       maker({ manufacturer: 3944 }),
       supplier({ supplier: 3943 }),
       parameter({ template: 3948, data: 'Industrial' }),
-      location({ parent: 12999 }),
+      location({ parent: 14999 }),
     ]) {
       assert.strictEqual((await send(method, path, body)).status, 400, path)
     }
@@ -1812,27 +1814,6 @@ describe('inventree-1.7.8-fake', () => {
         assert.deepEqual(statuses, [201, refusal], JSON.stringify(replies))
       }
     }
-  })
-
-  test('a stock create whose details fail to store leaves no item', async () => {
-    const before = (await fake.items()).length
-    await db.pool.query(
-      'ALTER TABLE fake_stock_detail ADD CONSTRAINT refused CHECK (false) NOT VALID',
-    )
-    try {
-      const failed = await fetch(`${fake.origin}/api/stock/`, {
-        method: 'POST',
-        headers: {
-          authorization: `Token ${FAKE_WRITER_TOKEN}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ ...STOCK_BODY, status: 50 }),
-      })
-      assert.strictEqual(failed.status, 500)
-    } finally {
-      await db.pool.query('ALTER TABLE fake_stock_detail DROP CONSTRAINT refused')
-    }
-    assert.strictEqual((await fake.items()).length, before)
   })
 
   test('faults: a tags update can be lost, land late or never, and read back in part', async () => {
@@ -2114,8 +2095,8 @@ describe('inventree-1.7.8-fake', () => {
     const seller = await make('Made seller', sold)
     // 601 and 602 are unseeded companies whose detail reads give them one role each.
     for (const [role, right, wrong] of [
-      ['manufacturer', [4606, 601, maker], [4607, 602, seller, 12999]],
-      ['supplier', [4607, 602, seller], [4606, 601, maker, 12999]],
+      ['manufacturer', [4606, 601, maker], [4607, 602, seller, 14999]],
+      ['supplier', [4607, 602, seller], [4606, 601, maker, 14999]],
     ] as const) {
       const [list] = lists.find(([, filters]) => filters.includes(role))!
       for (const pk of right) {
@@ -2446,7 +2427,7 @@ describe('inventree-1.7.8-fake', () => {
     const rows = async () =>
       (
         await db.pool.query<{ filename: string }>(
-          "SELECT filename FROM fake_part_attachment WHERE model_type = 'company' AND part = '4156'",
+          "SELECT filename FROM fake_attachment WHERE model_type = 'company' AND model_id = 4156",
         )
       ).rows.map((row) => row.filename)
     assert.deepEqual(await send400('attachment_refused_company'), refused)
@@ -2596,11 +2577,58 @@ describe('inventree-1.7.8-fake', () => {
     assert.deepEqual(await pks(`${stock}&batch=B2`), [4108, 4109])
     assert.deepEqual(await pks(`${stock}&part=4103&batch=B1`), [item])
     assert.deepEqual(await pks(`${stock}&part=4103&tags__name=${NSN_TAG}`), [item])
-    // Match's seeds hold too little for these details.
-    await refuses([
-      ['GET', '/api/stock/4105/'],
-      ['GET', '/api/attachment/4106/'],
-    ])
+    // A seed has no file to describe.
+    await refuses([['GET', '/api/attachment/4106/']])
+  })
+
+  test('a seeded record is read, changed and deleted as a created one is', async () => {
+    await fake.seedCatalogue({
+      templates: [{ pk: 4121, name: 'Seeded value' }],
+      companies: [{ pk: 4122, name: 'Seeded maker', is_manufacturer: true, is_supplier: false }],
+    })
+    const maker = { part: 4123, manufacturer: 4122, mpn: 'SEED-1', manufacturer_name: 'As seeded' }
+    await fake.seedMatch({
+      parts: [{ pk: 4123, name: 'Seeded with everything' }],
+      manufacturerParts: [
+        { pk: 4124, ...maker },
+        { pk: 4125, ...maker, manufacturer: 4129 },
+      ],
+      supplierParts: [{ pk: 4126, part: 4123, sku: 'S', supplier: 4130, supplier_name: 'Seller' }],
+      parameters: [
+        { pk: 4127, model_type: 'part.part', model_id: 4123, template: 4121, data: 'a' },
+      ],
+      stock: [{ pk: 4128, part: 4123, quantity: '3', batch: 'SEEDED' }],
+      attachments: [{ pk: 4131, model_type: 'part', model_id: 4123 }],
+    })
+
+    const item = (await send('GET', '/api/stock/4128/')).body as Json
+    assert.deepInclude(item, { quantity: 3, batch: 'SEEDED', creation_date: null })
+    const tagged = await send('PATCH', '/api/stock/4128/?tags=true', { tags: [NSN_TAG] })
+    assert.deepEqual((tagged.body as Json).tags, [NSN_TAG])
+    assert.deepEqual(await fake.itemTags('4128'), [NSN_TAG])
+    const edited = await send('PATCH', '/api/parameter/4127/', { data: 'b' })
+    assert.deepInclude(edited.body as Json, { data: 'b', model_id: 4123 })
+
+    await fake.renameCatalogue('company', '4122', 'Renamed maker')
+    const makers = async () => {
+      const path = `/api/company/part/manufacturer/?${MAKER_LIST}&part=4123&limit=100`
+      const { results } = (await send('GET', path)).body as { results: Json[] }
+      return results.map((row) => (row.manufacturer_detail as Json).name)
+    }
+    // A company nobody seeded keeps the name its seed gave.
+    assert.deepEqual(await makers(), ['Renamed maker', 'As seeded'])
+
+    await fake.deletePart('4123')
+    for (const path of [
+      '/api/part/4123/',
+      '/api/company/part/manufacturer/4124/',
+      '/api/company/part/4126/',
+      '/api/parameter/4127/',
+      '/api/stock/4128/',
+      '/api/attachment/4131/',
+    ]) {
+      assert.strictEqual((await send('GET', path)).status, 404, path)
+    }
   })
 
   test('a catalogue search finds each name that holds its words, in any case', async () => {
@@ -2672,6 +2700,11 @@ describe('inventree-1.7.8-fake', () => {
     const parameter = await made('parameter', value)
     const makerPart = { part, manufacturer: maker, MPN: 'LEFT' }
     const made4 = await made('company/part/manufacturer', makerPart)
+    await fake.seedCatalogue({
+      companies: [{ pk: 4302, name: 'Staying seller', is_manufacturer: false, is_supplier: true }],
+    })
+    const soldAs = { part, supplier: 4302, SKU: 'LEFT-S', manufacturer_part: made4 }
+    const sold = await made('company/part', soldAs)
 
     await fake.deleteCatalogue('category', String(category))
     assert.deepEqual(await read(`part/category/${category}`), missing('PartCategory'))
@@ -2689,6 +2722,7 @@ describe('inventree-1.7.8-fake', () => {
     assert.deepEqual(await read(`company/${maker}`), missing('Company'))
     const gone = missing('ManufacturerPart')
     assert.deepEqual(await read(`company/part/manufacturer/${made4}`), gone)
+    assert.deepEqual(await read(`company/part/${sold}`), missing('SupplierPart'))
 
     const create = (path: string, body: Json) => send('POST', `/api/${path}/`, body)
     const named = 'Names one deleted'
@@ -2752,7 +2786,7 @@ describe('inventree-1.7.8-fake', () => {
         () => fake.seedMatch({ categoryParameters: [{ pk: 14001, category: 1, template: 1 }] }),
       ],
       ['templates', () => fake.seedCatalogue({ templates: [{ pk: 14001, name: 'x' }] })],
-      ['companies', () => fake.seedCatalogue({ companies: [{ pk: 12001, ...company }] })],
+      ['companies', () => fake.seedCatalogue({ companies: [{ pk: 14001, ...company }] })],
     ] as const) {
       await expect(seed(), kind).rejects.toThrow(`fake_seed_pk_generated:${kind}`)
     }
@@ -3017,9 +3051,11 @@ describe('inventree-1.7.8-fake', () => {
     }
     const rows = async () => {
       const counted = await db.pool.query(
-        `SELECT (SELECT count(*) FROM fake_part) + (SELECT count(*) FROM fake_supported)
-              + (SELECT count(*) FROM fake_record) + (SELECT count(*) FROM fake_company)
-              + (SELECT count(*) FROM fake_stock) + (SELECT count(*) FROM fake_part_attachment)
+        `SELECT (SELECT count(*) FROM fake_part) + (SELECT count(*) FROM fake_parameter)
+              + (SELECT count(*) FROM fake_manufacturer_part)
+              + (SELECT count(*) FROM fake_supplier_part)
+              + (SELECT count(*) FROM fake_location) + (SELECT count(*) FROM fake_company)
+              + (SELECT count(*) FROM fake_stock) + (SELECT count(*) FROM fake_attachment)
               + (SELECT count(*) FROM fake_part_image) + (SELECT count(*) FROM fake_order)
               + (SELECT count(*) FROM fake_order_line) AS n`,
       )

@@ -61,19 +61,13 @@ async function wronglyDisowned(t: TestContext) {
   const { runId } = await batch.round()
   await fake.fault('none')
   const { rows } = await fixture.db.pool.query(
-    `SELECT i.pk::text, i.part, i.location, i.quantity, d.fields
-     FROM fake_stock i LEFT JOIN fake_stock_detail d ON d.item = i.pk`,
+    'SELECT pk::text, part, location, quantity, details FROM fake_stock WHERE request_id IS NOT NULL',
   )
-  const [{ pk, fields, ...item }] = rows
+  const [{ pk, ...item }] = rows
   await fake.deleteItem(pk)
   await answerUnknowns(batch, runId)
   await finishRound(fixture.db.pool, batch, runId)
-  const landed = await fake.addItem(item)
-  await fixture.db.pool.query(
-    `INSERT INTO fake_stock_detail (item, fields) VALUES ($1, $2)
-     ON CONFLICT (item) DO UPDATE SET fields = excluded.fields`,
-    [landed, fields ?? {}],
-  )
+  await fake.addItem(item)
   const second = await batch.round()
   assert.strictEqual(
     second.states.find(({ kind }) => kind === 'create_stock')!.conflict,

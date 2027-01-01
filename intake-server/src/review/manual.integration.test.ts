@@ -572,7 +572,7 @@ describe('manual', () => {
         (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
         0,
       )
-      assert.deepEqual(await fixture.fake.stocks(), [])
+      assert.deepEqual(await fixture.fake.items(), [])
     } finally {
       await fixture.dispose()
     }

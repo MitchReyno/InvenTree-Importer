@@ -55,7 +55,6 @@ import {
   createCompanyPart,
   createLocation,
   createPart,
-  LISTED_TABLES,
   partDetail,
   patchPartImage,
 } from './inventree-1.5.0-records.ts'
@@ -102,7 +101,7 @@ import { matchList } from './inventory-match-lists.ts'
  */
 async function recordList({ client, request, query, fault }: Turn): Promise<Answer> {
   const path = new URL(request.url!, 'http://inventree-fake.invalid').pathname
-  const listed = await matchList(client, path, query, fault, LISTED_TABLES)
+  const listed = await matchList(client, path, query, fault)
   const page = listed as { count: number; results: Json[] }
   if (page.results.some((row) => row.part_detail === null)) {
     return unmodelledAnswer('part_detail_unseeded')
@@ -163,7 +162,7 @@ async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Ans
   if (!details) {
     return unmodelledAnswer('stock_patch_details')
   }
-  await storeStockDetails(client, pk, details, true)
+  await storeStockDetails(client, pk, details)
   const tags = await stockTags(client, pk)
   return { status: 200, body: stockPatched(await detailed(client, row), tags) }
 }

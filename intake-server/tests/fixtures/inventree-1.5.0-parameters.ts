@@ -8,7 +8,8 @@ import {
   templateRow,
   type TemplateRow,
 } from './inventree-1.5.0-catalogue-fake.ts'
-import { LISTED_TABLES, partLocked, recordReply } from './inventree-1.5.0-records.ts'
+import { insertRecord } from './effects-fake.ts'
+import { partLocked, recordReply } from './inventree-1.5.0-records.ts'
 import { found } from './inventree-1.5.0-search.ts'
 import { matchRows } from './inventory-match-lists.ts'
 import {
@@ -100,8 +101,12 @@ const nearly = (held: number, wanted: number) =>
   held >= wanted - Math.abs(wanted) * 1e-9 && held <= wanted + Math.abs(wanted) * 1e-9
 
 const valuesOf = async (client: Client, template: string) =>
-  (await client.query('SELECT * FROM fake_listed_parameter WHERE template = $1', [template]))
-    .rows as { pk: string; model_type: string; model_id: string; data: string }[]
+  (await client.query('SELECT * FROM fake_parameter WHERE template = $1', [template])).rows as {
+    pk: string
+    model_type: string
+    model_id: string
+    data: string
+  }[]
 
 /**
  * Whether another record has a value its template takes once (`Parameter.validate_uniqueness`,
@@ -146,10 +151,7 @@ export async function templateValues(turn: Turn): Promise<Answer> {
   const matching = found(rows, ['data', 'name', 'units'], query.get('search')).sort((one, other) =>
     String(one.data) < String(other.data) ? -1 : 1,
   )
-  return pageOf(
-    turn,
-    await matchRows(client, '/api/parameter/', new URLSearchParams(), matching, LISTED_TABLES),
-  )
+  return pageOf(turn, await matchRows(client, '/api/parameter/', new URLSearchParams(), matching))
 }
 
 /** How a Part list names the template whose value it filters by (`filter_parametric_data`). */
@@ -175,10 +177,10 @@ export async function partsByValue(turn: Turn): Promise<Answer> {
     return model === 'part' && same
   })
   const { rows } = await client.query(
-    `SELECT * FROM ${LISTED_TABLES.part} WHERE pk = ANY ($1::bigint[]) ORDER BY name, pk`,
+    'SELECT * FROM fake_part WHERE pk = ANY ($1::bigint[]) ORDER BY name, pk',
     [parts.map(({ model_id: part }) => part)],
   )
-  return pageOf(turn, await matchRows(client, '/api/part/', query, rows, LISTED_TABLES))
+  return pageOf(turn, await matchRows(client, '/api/part/', query, rows))
 }
 
 /**
@@ -262,7 +264,7 @@ function onAnotherPart(row: Json, fault: string): Json {
  * Part isn't looked up, as `ParameterSerializer.save` (common/serializers.py) doesn't.
  * `reject_parameter` and `forbid_parameter` refuse the create.
  */
-export async function createParameter({ client, body, fault, requestId }: Turn): Promise<Answer> {
+export async function createParameter({ client, body, fault }: Turn): Promise<Answer> {
   if (fault === 'reject_parameter') {
     return { status: 400, body: { data: ['Enter a valid value.'] } }
   }
@@ -280,7 +282,7 @@ export async function createParameter({ client, body, fault, requestId }: Turn):
     return { status: 400, body: { template: [missingPk(template)] } }
   }
   const twin = await client.query(
-    `SELECT 1 FROM fake_listed_parameter
+    `SELECT 1 FROM fake_parameter
      WHERE model_type = 'part' AND model_id = $1 AND template = $2`,
     [model, template],
   )
@@ -295,22 +297,18 @@ export async function createParameter({ client, body, fault, requestId }: Turn):
   if (locked) {
     return locked
   }
-  const made = await client.query(
-    `INSERT INTO fake_supported (family, request_id, body)
-     VALUES ('parameter', $1, $2) RETURNING pk`,
-    [requestId, { model_id: model, template, data: value.stored }],
-  )
-  const reply = await parameterReply(client, made.rows[0].pk as string)
+  const pk = await insertRecord(client, 'fake_parameter', {
+    model_type: 'part',
+    model_id: model,
+    template,
+    data: value.stored,
+  })
+  const reply = await parameterReply(client, pk)
   return { status: 201, body: reply, stored: 'parameter_create' }
 }
 
 async function storeValue(client: Client, pk: string, data: string) {
-  await client.query('UPDATE fake_match_parameter SET data = $2 WHERE pk = $1', [pk, data])
-  await client.query(
-    `UPDATE fake_supported SET body = body || jsonb_build_object('data', $2::text)
-     WHERE pk = $1 AND family = 'parameter'`,
-    [pk, data],
-  )
+  await client.query('UPDATE fake_parameter SET data = $2 WHERE pk = $1', [pk, data])
 }
 
 /** `sequence_parameter_update.json` sent the value alone. `reject_parameter` refuses it. */

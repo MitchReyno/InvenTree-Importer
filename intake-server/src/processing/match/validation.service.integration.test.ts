@@ -105,13 +105,13 @@ describe('what pass 3 reads and compares', () => {
     assert.deepEqual(validationFindings(decided, await search()), [])
     // More stock with the batch code, and the covered item's quantity changing, both block.
     await fixture.fake.seedMatch({ stock: [{ pk: 901, part: 144, batch: 'B1', quantity: '2' }] })
-    await fixture.db.pool.query("UPDATE fake_match_stock SET quantity='3' WHERE pk=900")
+    await fixture.db.pool.query("UPDATE fake_stock SET quantity='3' WHERE pk=900")
     assert.deepEqual(validationFindings(decided, await search()), [
       { kind: 'stock_not_covered', part_pk: '144', stock_pk: '900' },
       { kind: 'stock_not_covered', part_pk: '144', stock_pk: '901' },
     ])
     // The target no longer found under the lot's identifiers is the identity no longer fitting.
-    await fixture.db.pool.query('DELETE FROM fake_match_manufacturer_part')
+    await fixture.db.pool.query('DELETE FROM fake_manufacturer_part')
     assert.deepEqual(validationFindings(decided, await search()), [
       { kind: 'target_not_found', part_pk: '144' },
     ])

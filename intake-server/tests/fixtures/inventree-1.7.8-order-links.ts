@@ -29,11 +29,6 @@ export async function initializeOrders(pool: Pool) {
        purchase_price_currency text NOT NULL
      );
      CREATE TABLE IF NOT EXISTS fake_order_setting (key text PRIMARY KEY, value jsonb NOT NULL);
-     CREATE TABLE IF NOT EXISTS fake_supplier_pack (
-       pk bigint PRIMARY KEY,
-       pack_quantity integer NOT NULL,
-       packaging text
-     );
      CREATE TABLE IF NOT EXISTS fake_virtual_part (pk bigint PRIMARY KEY);`,
   )
 }
@@ -55,12 +50,11 @@ export interface SupplierPartRow {
 export async function supplierPartRow(client: Client, pk: string) {
   const found = await client.query<SupplierPartRow>(
     `SELECT listed.pk, listed.part, part.name AS part_name, part.ipn, listed.sku, maker.mpn,
-            listed.supplier, COALESCE(pack.pack_quantity, 1) AS pack, pack.packaging,
+            listed.supplier, listed.pack_quantity AS pack, listed.packaging,
             EXISTS (SELECT 1 FROM fake_virtual_part WHERE pk = listed.part) AS virtual
      FROM fake_listed_supplier_part listed
-     LEFT JOIN fake_listed_part part ON part.pk = listed.part
+     LEFT JOIN fake_part part ON part.pk = listed.part
      LEFT JOIN fake_listed_manufacturer_part maker ON maker.pk = listed.manufacturer_part
-     LEFT JOIN fake_supplier_pack pack ON pack.pk = listed.pk
      WHERE listed.pk = $1`,
     [pk],
   )

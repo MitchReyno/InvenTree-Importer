@@ -190,10 +190,9 @@ export const FIRST_PKS = {
   part: 8101,
   /** Parameters, manufacturer parts and supplier parts. */
   supported: 9101,
-  /** Locations, and companies created with a description. */
-  record: 12001,
+  location: 12001,
   attachment: 13001,
-  /** Categories, templates, links, and companies created without a description. */
+  /** Categories, templates, links and companies. */
   catalogue: 14001,
 }
 
@@ -202,14 +201,22 @@ export function generated(pk: string, range: keyof typeof FIRST_PKS) {
   return BigInt(pk) >= BigInt(FIRST_PKS[range])
 }
 
-/** Whether `deletePart` deleted this Part; the fakes answer unseeded Parts as existing. */
-export async function partDeleted(client: Client, pk: string) {
-  return (await client.query('SELECT 1 FROM fake_deleted_part WHERE pk = $1', [pk])).rowCount === 1
+export type DeletedModel = 'part' | 'location' | 'category' | 'template' | 'link' | 'company'
+
+/** Remembers that someone deleted this record, which no test need have seeded. */
+export async function markDeleted(client: Client, model: DeletedModel, pk: string) {
+  await client.query(
+    'INSERT INTO fake_deleted (model, pk) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+    [model, pk],
+  )
 }
 
-/** Whether `deleteOwnRecord` deleted this location; unseeded ones answer as existing too. */
-export async function locationDeleted(client: Client, pk: string) {
-  const found = await client.query('SELECT 1 FROM fake_deleted_location WHERE pk = $1', [pk])
+/** Whether someone deleted this record. One nobody seeded answers as existing until then. */
+export async function recordDeleted(client: Client, model: DeletedModel, pk: string) {
+  const found = await client.query('SELECT 1 FROM fake_deleted WHERE model = $1 AND pk = $2', [
+    model,
+    pk,
+  ])
   return found.rowCount === 1
 }
 
@@ -240,8 +247,20 @@ export const INVALID_CHOICE =
 
 /** Whether InvenTree has no such Part: it was deleted, or its PK was never given out. */
 export async function partMissing(client: Client, pk: string) {
-  const made = await client.query('SELECT 1 FROM fake_part WHERE pk = $1', [pk])
-  return (generated(pk, 'part') && !made.rowCount) || partDeleted(client, pk)
+  const held = await client.query('SELECT 1 FROM fake_part WHERE pk = $1', [pk])
+  return !held.rowCount && (generated(pk, 'part') || recordDeleted(client, 'part', pk))
+}
+
+/**
+ * One page of a list, under two faults. `list_count_ahead` reports one row more than any page will
+ * hold, as a concurrent insert can. `list_duplicate_first` repeats the first row in place of the
+ * rest, at a count that matches.
+ */
+export function pagedRows(rows: Json[], offset: number, limit: number, fault: string) {
+  const count = fault === 'list_count_ahead' ? rows.length + 1 : rows.length
+  const repeated = fault === 'list_duplicate_first' && rows.length > 1
+  const results = repeated ? rows.map(() => rows[0]!) : rows.slice(offset, offset + limit)
+  return { count, results }
 }
 
 /**
