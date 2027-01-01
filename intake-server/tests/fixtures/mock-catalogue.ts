@@ -28,7 +28,7 @@ export async function seedMockCatalogue(pool: Pool) {
       )
     for (const pk of CATEGORIES) {
       const { name } = unseededCatalogue('part/category', pk)
-      await seed('fake_match_category', ['pk', 'name'], [pk, name])
+      await seed('fake_category', ['pk', 'name'], [pk, name])
     }
     for (const pk of TEMPLATES) {
       const { name } = unseededCatalogue('parameter/template', pk)
@@ -37,13 +37,13 @@ export async function seedMockCatalogue(pool: Pool) {
     for (const pk of LINKS) {
       const { category, template } = unseededCatalogue('part/category/parameters', pk)
       const columns = ['pk', 'category', 'template', 'default_value']
-      await seed('fake_match_category_parameter', columns, [pk, category, template, ''])
+      await seed('fake_category_parameter', columns, [pk, category, template, ''])
     }
     for (const pk of COMPANIES) {
       const { name, is_manufacturer, is_supplier } = unseededCatalogue('company', pk)
       const columns = ['pk', 'name', 'is_manufacturer', 'is_supplier']
       await seed('fake_company', columns, [pk, name, is_manufacturer, is_supplier])
     }
-    await seed('fake_match_part', ['pk', 'name', 'category'], [PART.pk, PART.name, '81'])
+    await seed('fake_part', ['pk', 'name', 'category'], [PART.pk, PART.name, '81'])
   })
 }

@@ -195,7 +195,7 @@ describe('manual', () => {
       )
       assert.strictEqual((await stockCreates(fixture)).length, 2)
       assert.deepEqual(
-        (await fixture.fake.stocks()).map((value) => value.pk),
+        (await fixture.fake.items()).map((value) => value.pk),
         ['7102'],
       )
       assert.strictEqual(

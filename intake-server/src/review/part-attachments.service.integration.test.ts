@@ -27,13 +27,16 @@ describe('part-attachments.service', () => {
     assert.isNull((await plan(first)).partAttachments[0]!.prior)
     await batch.apply(first)
     const uploads = async () =>
-      (await pool.query("SELECT pk, comment FROM fake_part_attachment WHERE model_type = 'part'"))
-        .rows
+      (
+        await pool.query(
+          "SELECT pk, comment FROM fake_attachment WHERE model_type = 'part' AND bytes IS NOT NULL",
+        )
+      ).rows
     const [upload] = await uploads()
 
     await batch.decide(b)
     const comment = (value: string) =>
-      pool.query('UPDATE fake_part_attachment SET comment = $2 WHERE pk = $1', [upload.pk, value])
+      pool.query('UPDATE fake_attachment SET comment = $2 WHERE pk = $1', [upload.pk, value])
     await comment('Datasheet')
     assert.deepEqual(await codes([b]), ['known_attachment_changed'])
     await comment(upload.comment)

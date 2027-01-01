@@ -70,7 +70,7 @@ describe('released-sequence', () => {
     /** Items that no longer count: ones the operator disowned, or that landed past every look. */
     excused: Set<string>
     /** A create InvenTree has not stored yet, by its lot. */
-    pending: Map<string, { item: object; details: object; runId: string }>
+    pending: Map<string, { item: object; runId: string }>
     /** The lots whose earlier stock the running dispatch has already looked for. */
     looked: Set<string>
     /** A preparation another window made and hasn't approved. */
@@ -164,17 +164,12 @@ describe('released-sequence', () => {
   async function notYetStored(world: World, lot: string, runId: string, pk: string) {
     const [item] = await rows(
       world,
-      'SELECT part, location, quantity FROM fake_stock WHERE pk = $1',
+      'SELECT part, location, quantity, details FROM fake_stock WHERE pk = $1',
       [pk],
     )
-    const [detail] = await rows(world, 'SELECT fields FROM fake_stock_detail WHERE item = $1', [pk])
     await world.batch.fake.deleteItem(pk)
     world.items.get(lot)?.delete(pk)
-    world.pending.set(lot, {
-      item: item!,
-      details: (detail?.fields as unknown as object) ?? {},
-      runId,
-    })
+    world.pending.set(lot, { item: item!, runId })
   }
 
   /** Stores a late create's item now. One that lands past a later round's look can't be caught. */
@@ -183,15 +178,9 @@ describe('released-sequence', () => {
     if (!entry) {
       return
     }
-    const [lot, { item, details, runId }] = entry
+    const [lot, { item, runId }] = entry
     world.pending.delete(lot)
     const pk = await world.batch.fake.addItem(item as never)
-    await rows(
-      world,
-      `INSERT INTO fake_stock_detail (item, fields) VALUES ($1, $2)
-       ON CONFLICT (item) DO UPDATE SET fields = excluded.fields`,
-      [pk, details],
-    )
     itemsOf(world, lot).set(pk, runId)
     if (world.looked.has(lot) || (await sentLater(world, lot, runId))) {
       world.excused.add(pk)
@@ -293,7 +282,7 @@ describe('released-sequence', () => {
     if ('made' in world.batch && world.rename) {
       const names = await rows(
         world,
-        "SELECT name FROM fake_match_category WHERE name IN ('Memory', 'Memories')",
+        "SELECT name FROM fake_category WHERE name IN ('Memory', 'Memories')",
       )
       assert.isAtMost(names.length, 1, 'one new category')
       const parts = (await newPartRows(world)).map(({ name }) => name)
@@ -301,7 +290,7 @@ describe('released-sequence', () => {
     } else {
       const files = await rows(
         world,
-        "SELECT filename FROM fake_part_attachment WHERE model_type = 'part'",
+        "SELECT filename FROM fake_attachment WHERE model_type = 'part' AND bytes IS NOT NULL",
       )
       assert.isAtMost(files.length, 1 + world.disownedFiles, 'one file')
       if (files.length > 1) {
@@ -720,7 +709,7 @@ describe('released-sequence', () => {
       // The answer was wrong: InvenTree has the record, which someone now takes out.
       const [row] = await rows(
         world,
-        "SELECT pk::text FROM fake_match_category WHERE name IN ('Memory', 'Memories')",
+        "SELECT pk::text FROM fake_category WHERE name IN ('Memory', 'Memories')",
       )
       await world.batch.fake.deleteCatalogue('category', row!.pk!)
       return true
@@ -1017,7 +1006,7 @@ describe('released-sequence', () => {
   function newPartRows(world: World) {
     return rows(
       world,
-      "SELECT pk::text, name FROM fake_listed_part WHERE name IN ('NMC27C256', 'TMS2716')",
+      "SELECT pk::text, name FROM fake_part WHERE name IN ('NMC27C256', 'TMS2716')",
     )
   }
 

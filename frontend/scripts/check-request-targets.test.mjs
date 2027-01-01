@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import check from './check-request-targets.cjs'
 
-const { isIntakeTarget, offendingRequests } = check
+const { isIntakeTarget, loadRoute, offendingRequests } = check
 
 const ORIGIN = 'http://127.0.0.1:4173'
 
@@ -35,5 +35,34 @@ describe('request-target check', () => {
       'Ping https://elsewhere.test/beacon',
       'WebSocket ws://127.0.0.1:4173/?token=x',
     ])
+  })
+})
+
+describe('loading a route', () => {
+  afterEach(() => vi.useRealTimers())
+
+  /** A browser whose page is there when `shown` says so, given the time since it was loaded. */
+  async function load(shown) {
+    vi.useFakeTimers()
+    const startedAt = Date.now()
+    const cdp = {
+      send: async (method) =>
+        method === 'Runtime.evaluate' ? { result: { value: shown(Date.now() - startedAt) } } : {},
+    }
+    const loaded = loadRoute(cdp, `${ORIGIN}/`, 'page')
+    await vi.runAllTimersAsync()
+    return { shown: await loaded, tookMs: Date.now() - startedAt }
+  }
+
+  it('waits for a page that a cold server takes long to compile, then lets it settle', async () => {
+    const { shown, tookMs } = await load((ms) => ms >= 20_000)
+    expect(shown).toBe(true)
+    expect(tookMs).toBeGreaterThanOrEqual(24_000)
+  })
+
+  it('reports a page that never shows, shows too late, or is gone once it settles', async () => {
+    expect((await load(() => false)).shown).toBe(false)
+    expect((await load((ms) => ms >= 62_000)).shown).toBe(false)
+    expect((await load((ms) => ms < 2_000)).shown).toBe(false)
   })
 })

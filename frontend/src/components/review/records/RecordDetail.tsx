@@ -407,6 +407,7 @@ export function RecordDetail({
           proposed={record.proposed}
           save={save}
           disabled={disabled}
+          report={reportFor(`${record.key}:proposed`)}
         />
       )}
       {target?.kind === 'company' && (

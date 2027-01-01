@@ -176,20 +176,10 @@ export function patchedStockDetails(body: Json): Json | null {
   return keptAsSent ? result.stored : null
 }
 
-/** A deleted item takes its details and tags with it. */
-export async function initializeStockDetails(pool: Pool) {
+/** Every tag name ever put, and the updates a fault holds back. */
+export async function initializeTags(pool: Pool) {
   await pool.query(
-    `CREATE TABLE IF NOT EXISTS fake_stock_detail (
-       item bigint PRIMARY KEY REFERENCES fake_stock (pk) ON DELETE CASCADE,
-       fields jsonb NOT NULL DEFAULT '{}',
-       edited boolean NOT NULL DEFAULT false
-     );
-     CREATE TABLE IF NOT EXISTS fake_stock_tag (
-       item bigint NOT NULL REFERENCES fake_stock (pk) ON DELETE CASCADE,
-       name text NOT NULL,
-       PRIMARY KEY (item, name)
-     );
-     CREATE TABLE IF NOT EXISTS fake_tag (
+    `CREATE TABLE IF NOT EXISTS fake_tag (
        name text PRIMARY KEY,
        held_elsewhere boolean NOT NULL DEFAULT false
      );
@@ -201,31 +191,15 @@ export async function initializeStockDetails(pool: Pool) {
   )
 }
 
-export async function storeStockDetails(
-  client: Client,
-  item: string,
-  fields: Json,
-  edited: boolean,
-) {
-  await client.query(
-    `INSERT INTO fake_stock_detail (item, fields, edited) VALUES ($1, $2, $3)
-     ON CONFLICT (item) DO UPDATE
-     SET fields = fake_stock_detail.fields || excluded.fields,
-         edited = fake_stock_detail.edited OR excluded.edited`,
-    [item, fields, edited],
-  )
+/** Adds to the details an item has, replacing any it names again. */
+export async function storeStockDetails(client: Client, item: string, fields: Json) {
+  await client.query('UPDATE fake_stock SET details = details || $2 WHERE pk = $1', [item, fields])
 }
 
-export async function storedStockDetails(client: Client, item: string) {
-  const result = await client.query(
-    'SELECT fields, edited FROM fake_stock_detail WHERE item = $1',
-    [item],
-  )
-  const row = result.rows[0] as { fields: Json; edited: boolean } | undefined
-  return {
-    details: await currentLinks(client, row?.fields ?? {}),
-    edited: row?.edited ?? false,
-  }
+export async function storedStockDetails(client: Client, item: string): Promise<Json> {
+  const result = await client.query('SELECT details FROM fake_stock WHERE pk = $1', [item])
+  const row = result.rows[0] as { details: Json } | undefined
+  return currentLinks(client, row?.details ?? {})
 }
 
 /**
@@ -235,7 +209,7 @@ export async function storedStockDetails(client: Client, item: string) {
  */
 export async function stockTags(client: Client, item: string) {
   const result = await client.query(
-    'SELECT name FROM fake_stock_tag WHERE item = $1 ORDER BY name COLLATE "C"',
+    `SELECT name FROM fake_stock, unnest(tags) AS name WHERE pk = $1 ORDER BY name COLLATE "C"`,
     [item],
   )
   return result.rows.map((row) => row.name as string)
@@ -254,11 +228,9 @@ export function sentTags(value: unknown): string[] | null {
 /** Every tag the server has, and whether a record that isn't a Part is known to hold it. */
 const KNOWN_TAGS = `
   SELECT name, held_elsewhere AS held FROM fake_tag
-  UNION ALL SELECT name, true FROM fake_stock_tag
-  UNION ALL SELECT unnest(tags), true FROM fake_match_stock
+  UNION ALL SELECT unnest(tags), true FROM fake_stock
   UNION ALL SELECT unnest(tags), true FROM fake_order
-  UNION ALL SELECT jsonb_array_elements_text(body->'tags'), false
-    FROM fake_part WHERE jsonb_typeof(body->'tags') = 'array'`
+  UNION ALL SELECT unnest(tags), false FROM fake_part`
 
 /**
  * `GET /api/tag/`: every tag, or those a search finds, by name (`TagList` and `TagSerializer`,
@@ -308,16 +280,11 @@ export async function spelledTags(client: Client, tags: string[]): Promise<strin
 
 /** A tags `PATCH` replaces the item's whole set (`sequence_stock_tags_replace.json`). */
 async function replaceTags(client: Client, item: string, tags: string[]) {
-  await client.query('DELETE FROM fake_stock_tag WHERE item = $1', [item])
-  await client.query(
-    'INSERT INTO fake_stock_tag (item, name) SELECT $1, name FROM unnest($2::text[]) AS name',
-    [item, tags],
-  )
+  await client.query('UPDATE fake_stock SET tags = $2 WHERE pk = $1', [item, tags])
   await client.query(
     'INSERT INTO fake_tag (name) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING',
     [tags],
   )
-  await storeStockDetails(client, item, {}, true)
 }
 
 /**

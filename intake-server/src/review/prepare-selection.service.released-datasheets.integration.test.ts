@@ -23,13 +23,15 @@ function onMakers(fixture: ManualFixture) {
   return {
     files: async () => {
       const { rows } = await pool.query<{ comment: string }>(
-        "SELECT comment FROM fake_part_attachment WHERE model_type = 'manufacturerpart' ORDER BY pk",
+        "SELECT comment FROM fake_attachment WHERE model_type = 'manufacturerpart' AND bytes IS NOT NULL ORDER BY pk",
       )
       return rows.map(({ comment }) => comment)
     },
     /** Someone deletes them in InvenTree. */
     clear: () =>
-      pool.query("DELETE FROM fake_part_attachment WHERE model_type = 'manufacturerpart'"),
+      pool.query(
+        "DELETE FROM fake_attachment WHERE model_type = 'manufacturerpart' AND bytes IS NOT NULL",
+      ),
     again: async (runId: string) => {
       const { status, value } = await fixture.http(`/runs/${runId}`)
       assert.strictEqual(status, 200, JSON.stringify(value))
@@ -107,7 +109,7 @@ async function newPartBatch(t: TestContext) {
     /** The files on the new Part. */
     uploads: async () => {
       const { rows } = await fixture.db.pool.query<{ comment: string }>(
-        "SELECT comment FROM fake_part_attachment WHERE model_type = 'part' ORDER BY pk",
+        "SELECT comment FROM fake_attachment WHERE model_type = 'part' AND bytes IS NOT NULL ORDER BY pk",
       )
       return rows.map(({ comment }) => comment)
     },
@@ -190,7 +192,7 @@ describe('a manufacturer part’s datasheet after an earlier round', () => {
     await price(TAKEN_PRICE)
     assert.strictEqual(await next(), 0)
 
-    await batch.fixture.db.pool.query('DELETE FROM fake_match_attachment WHERE pk = 6601')
+    await batch.fixture.db.pool.query('DELETE FROM fake_attachment WHERE pk = 6601')
 
     assert.strictEqual((await round()).result.state, 'settled_complete')
     assert.deepEqual(await files(), DATASHEETS)

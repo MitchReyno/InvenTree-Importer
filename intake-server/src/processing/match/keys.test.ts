@@ -19,12 +19,14 @@ import {
   companiesAgree,
   addsKey,
   distinctKeys,
+  draftGives,
   examineKeys,
   keyText,
   mpnKey,
   noteKeys,
   operatorKeys,
   operatorLot,
+  sayTheSame,
   searchable,
   searchedKeys,
   strongKey,
@@ -45,6 +47,8 @@ describe('keys', () => {
       assert.isEmpty(aliasKey(kind, made, 'Yageo'), kind)
     }
     assert.isEmpty(amendmentKeys({ mpn: made } as ResearchIdentityV1Dto, 'Yageo'))
+    const drafted = draftGives({ name: 'Diode', mpn: made, sku: made })
+    assert.deepEqual(drafted, { name: 'Diode', mpn: undefined, sku: undefined })
   })
 
   test('company names agree without their legal suffixes, or as one starting the other', () => {
@@ -245,6 +249,20 @@ describe('keys', () => {
     assert.deepEqual(distinctKeys([house, { kind: 'sku', sku: 'A1' }]), [
       { kind: 'sku', sku: 'A1' },
     ])
+  })
+
+  test('two key sets say the same whoever knows the company, and whatever a draft is named', () => {
+    const read: MatchKeyDto = { kind: 'mpn', mpn: 'BC547B', manufacturer: 'Nexperia' }
+    const typed: MatchKeyDto = { ...read, mpn: 'bc547b', manufacturer_pk: '4' }
+    const name: MatchKeyDto = { kind: 'mpn', mpn: 'A transistor' }
+    const ipn: MatchKeyDto = { kind: 'ipn', ipn: 'IPN-9' }
+    const sku: MatchKeyDto = { kind: 'sku', sku: '12-3', supplier: 'Shop', supplier_pk: '9' }
+    assert.isTrue(sayTheSame([read, ipn], [ipn, typed, read], []))
+    assert.isTrue(sayTheSame([read], [read, name], [name]))
+    assert.isFalse(sayTheSame([read], [read, name], []))
+    assert.isFalse(sayTheSame([read], [read, sku], []))
+    assert.isFalse(sayTheSame([read, ipn], [read], []))
+    assert.isFalse(sayTheSame([read], [{ ...read, manufacturer: 'Vishay' }], []))
   })
 
   test('only a live lot the operator added with no evidence is theirs to identify', () => {

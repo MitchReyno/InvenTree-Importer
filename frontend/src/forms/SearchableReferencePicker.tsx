@@ -73,7 +73,7 @@ export function SearchableReferencePicker({
   disabledReason,
 }: Props) {
   const [input, setInput] = useState('')
-  const { matches, searching, searchFailed } = useReferenceMatches({
+  const { matches, searching, searchFailed, searched } = useReferenceMatches({
     input,
     candidates,
     status,
@@ -89,14 +89,15 @@ export function SearchableReferencePicker({
     return list
   }, [input, matches, onCreate])
 
-  const statusText =
-    status === 'unavailable'
-      ? `${label} search unavailable. The current selection is kept; no empty catalogue is assumed.`
-      : disabled && disabledReason
-        ? disabledReason
-        : searchFailed
-          ? `${label} search unavailable for this query; suggestions use only the loaded ${noun}.`
-          : coverageText(coverage, noun)
+  // A search InvenTree answered stands, even where the list loaded beside it failed.
+  const unavailable = status === 'unavailable' && !searched
+  const statusText = unavailable
+    ? `${label} search unavailable. The current selection is kept; no empty catalogue is assumed.`
+    : disabled && disabledReason
+      ? disabledReason
+      : searchFailed
+        ? `${label} search unavailable for this query; suggestions use only the loaded ${noun}.`
+        : coverageText(coverage, noun)
 
   return (
     <SearchablePicker<Option>
@@ -123,7 +124,7 @@ export function SearchableReferencePicker({
       onMenuClose={onMenuClose}
       loadingMessage={() => `Searching ${noun}…`}
       noOptionsMessage={() =>
-        status === 'unavailable'
+        unavailable
           ? `${label} search unavailable`
           : searchFailed
             ? `${label} search unavailable; no matches in the loaded ${noun}`

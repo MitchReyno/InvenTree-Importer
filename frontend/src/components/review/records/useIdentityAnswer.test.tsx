@@ -149,7 +149,7 @@ describe('useIdentityAnswer', () => {
         },
         lot_ids: [lotId],
       },
-      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' },
+      { field_basis: { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' } },
     )
   })
 
@@ -174,7 +174,7 @@ describe('useIdentityAnswer', () => {
     expect(within(lines).getByRole('textbox', { name: 'Manufacturer' })).toHaveValue('Lite-On')
     await user.click(confirm)
     expect(save).toHaveBeenCalledOnce()
-    expect(save.mock.calls[0][1]).toEqual({
+    expect(save.mock.calls[0][1]?.field_basis).toEqual({
       lot_id: lotId,
       basis: newer,
       manufacturer_name: 'Lite-On',
@@ -346,7 +346,7 @@ describe('useIdentityAnswer', () => {
           category: identityRef(IDENTITY_IDS.category, 'category', '81'),
         }),
       }),
-      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' },
+      { field_basis: { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' } },
     )
   })
 
@@ -396,7 +396,7 @@ describe('useIdentityAnswer', () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
     // The draft goes alone, checked as the answer is, so a name needing a choice drafts nothing.
     const [draftEdit, basisOfDraft] = save.mock.calls[0]
-    expect(basisOfDraft).toEqual({
+    expect(basisOfDraft?.field_basis).toEqual({
       lot_id: lotId,
       basis: identityBasis,
       manufacturer_name: 'Kingbright',
@@ -413,7 +413,7 @@ describe('useIdentityAnswer', () => {
           },
         }),
       }),
-      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Kingbright' },
+      { field_basis: { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Kingbright' } },
       '10',
     ])
     expect(report).toHaveBeenLastCalledWith(false)
@@ -488,7 +488,7 @@ describe('useIdentityAnswer', () => {
     // The manufacturer is saved, so only the start is sent again.
     expect(next.save).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ kind: 'start_part' }),
-      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Kingbright' },
+      { field_basis: { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Kingbright' } },
     )
     expect(within(next.lines).queryByRole('textbox')).toBeNull()
   })
@@ -510,7 +510,7 @@ describe('useIdentityAnswer', () => {
         target: { kind: 'manufacturer_part', part_subject_id: IDENTITY_IDS.part },
         operation: { op: 'set_mpn', company: lite, mpn: 'LTST-C191KRKT', base: null },
       },
-      { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' },
+      { field_basis: { lot_id: lotId, basis: identityBasis, manufacturer_name: 'Lite-On' } },
     )
   })
 
@@ -543,7 +543,7 @@ describe('useIdentityAnswer', () => {
           company: identityRef(identityId(903), 'company', '62'),
         }),
       }),
-      { lot_id: lotId, basis: identityBasis, manufacturer_name: null },
+      { field_basis: { lot_id: lotId, basis: identityBasis, manufacturer_name: null } },
     )
   })
 })

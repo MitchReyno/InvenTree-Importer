@@ -1118,6 +1118,14 @@
               {
                 "const": "category",
                 "type": "string"
+              },
+              {
+                "const": "manufacturer",
+                "type": "string"
+              },
+              {
+                "const": "parameter_template",
+                "type": "string"
               }
             ]
           }
@@ -1179,6 +1187,14 @@
               },
               {
                 "const": "category",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer",
+                "type": "string"
+              },
+              {
+                "const": "parameter_template",
                 "type": "string"
               }
             ]
@@ -1246,6 +1262,14 @@
               {
                 "const": "category",
                 "type": "string"
+              },
+              {
+                "const": "manufacturer",
+                "type": "string"
+              },
+              {
+                "const": "parameter_template",
+                "type": "string"
               }
             ]
           }
@@ -1298,6 +1322,14 @@
               },
               {
                 "const": "category",
+                "type": "string"
+              },
+              {
+                "const": "manufacturer",
+                "type": "string"
+              },
+              {
+                "const": "parameter_template",
                 "type": "string"
               }
             ]
@@ -14025,6 +14057,10 @@
               }
             }
           },
+          "confirms_proposed": {
+            "const": true,
+            "type": "boolean"
+          },
           "change": {
             "anyOf": [
               {
@@ -22094,6 +22130,14 @@
           {
             "const": "category",
             "type": "string"
+          },
+          {
+            "const": "manufacturer",
+            "type": "string"
+          },
+          {
+            "const": "parameter_template",
+            "type": "string"
           }
         ]
       },
@@ -22251,6 +22295,75 @@
           }
         }
       },
+      "CatalogueManufacturer": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "pk",
+          "name",
+          "description",
+          "supplier"
+        ],
+        "properties": {
+          "kind": {
+            "const": "manufacturer",
+            "type": "string"
+          },
+          "pk": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "maxLength": 256,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "supplier": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CatalogueParameterTemplate": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "pk",
+          "name",
+          "description",
+          "units"
+        ],
+        "properties": {
+          "kind": {
+            "const": "parameter_template",
+            "type": "string"
+          },
+          "pk": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "maxLength": 256,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "units": {
+            "maxLength": 2048,
+            "type": "string"
+          }
+        }
+      },
       "CatalogueRecord": {
         "anyOf": [
           {
@@ -22261,6 +22374,12 @@
           },
           {
             "$ref": "#/components/schemas/CatalogueCategory"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogueManufacturer"
+          },
+          {
+            "$ref": "#/components/schemas/CatalogueParameterTemplate"
           }
         ]
       },

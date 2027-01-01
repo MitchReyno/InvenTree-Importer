@@ -19,13 +19,18 @@ export type Snapshot = CaptureSnapshotDto
 export type Quantity = Snapshot['lots'][number]['quantity']
 export type Reference = Snapshot['lots'][number]['location']
 /**
+ * What an edit stands on besides the batch's revision, which the server checks: the identity
+ * question it answers, or that it confirms a value the agents proposed.
+ */
+export type EditBasis = Pick<CaptureEditDto, 'field_basis' | 'confirms_proposed'>
+/**
  * Plans an edit again on the batch as it is now, for a save refused only because the batch moved
  * on: an agent's publish does that. A problem when the batch no longer takes the edit. Only for an
  * edit whose own meaning the server checks, or one that changes nothing already there.
  */
 export type Replan = (
   batch: CaptureSnapshotDto,
-) => Pick<CaptureEditDto, 'change' | 'field_basis'> | { problem: string }
+) => (Pick<CaptureEditDto, 'change'> & EditBasis) | { problem: string }
 /**
  * Resolves false when the change was not saved; the host shows why. `Batch` resolves the accepted
  * snapshot, so a follow-up command can use what the save created.
@@ -34,8 +39,7 @@ export type CaptureEdit = (
   change: CaptureEditDto['change'],
   /** The revision the change applies to, for a command that follows one just confirmed. */
   expectedRevision?: string,
-  /** The identity question the change answers, refused as changed once its basis moves. */
-  fieldBasis?: CaptureEditDto['field_basis'],
+  basis?: EditBasis,
   replan?: Replan,
   /** All the operator answered, when the change may hold only part of it, so a retry is known. */
   given?: string,
@@ -48,6 +52,8 @@ export type CaptureObserve = (
   pk: string,
   /** The target context a proposal named the record in; another current context refuses it. */
   targetContextId?: string,
+  /** Whether the caller still wants the answer, so one it has moved past reports no failure. */
+  isCurrent?: () => boolean,
 ) => Promise<CaptureObservationDto | null>
 export type CaptureWorkspaceProps = {
   batch: Snapshot

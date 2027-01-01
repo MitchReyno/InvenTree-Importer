@@ -1,5 +1,7 @@
 import type { BatchRecordsDto } from '@invimport/contracts'
 import { assert, describe, expect, test } from 'vitest'
+import { captureInTransaction } from '#/capture/capture.service.ts'
+import { transaction } from '#/db/database.ts'
 import type { ErrorRecord } from '#/events/error-record.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { failDamaged, ProcessingError } from '#/processing/model.ts'
@@ -130,6 +132,33 @@ describe('reader.service', () => {
 
     state.broken = () => verifyBytes(Buffer.from('a'), Buffer.alloc(32))
     await expect(reader()(BATCH)).rejects.toThrow('retained_bytes_corrupt')
+  })
+
+  test('confirming what no record offers is refused, and says so if Processing can’t be read', async () => {
+    const { pool, config, reader, state } = world()
+    const change = {
+      kind: 'lot' as const,
+      id: LOTS[0]!,
+      quantity: { mode: 'set' as const, value: '5' },
+    }
+    const confirm = (read: ReturnType<typeof recordsReader>) =>
+      transaction(pool, async (client) => {
+        const { snapshot } = await captureInTransaction(client, config, BATCH)
+        await read.checkProposed(client, snapshot, change)
+      })
+    const refused = { code: 'proposal_changed', statusCode: 409 }
+
+    await expect(confirm(reader())).rejects.toMatchObject(refused)
+    await expect(confirm(recordsReader(pool, config, undefined, false))).rejects.toMatchObject(
+      refused,
+    )
+    state.broken = () => {
+      throw new ProcessingError('processing_capacity', 409)
+    }
+    await expect(confirm(reader())).rejects.toMatchObject({
+      code: 'proposed_values_unavailable',
+      statusCode: 409,
+    })
   })
 
   test('whether it has a deployment is asked in the read’s own snapshot', async () => {

@@ -52,7 +52,11 @@ import {
 } from './lots.repository.ts'
 import { selectObservationLabels, selectTemplateLabels } from './observations.repository.ts'
 import { canReadExecutorRuns } from './privileges.repository.ts'
-import { selectConfirmationTimes, selectLatestFillConfirmations } from './selections.repository.ts'
+import {
+  selectDraftVersions,
+  selectConfirmationTimes,
+  selectLatestFillConfirmations,
+} from './selections.repository.ts'
 import { selectSubjectDisplay, selectSubjectIds } from './subjects.repository.ts'
 
 // Capture's reads and row locks for other modules, which call them on their own client.
@@ -282,4 +286,9 @@ export function observationLabels(client: PoolClient, batchId: string, ids: read
 export async function confirmationTimes(client: PoolClient, batchId: string, lotIds: string[]) {
   const { rows } = await selectConfirmationTimes(client, batchId, lotIds)
   return new Map(rows.map((row) => [`${row.lot_id}:${row.part_pk}:${row.field}`, row.confirmed_at]))
+}
+
+/** What each saved version of this Part's draft named it and numbered it, cleared since or not. */
+export function partDraftVersions(client: PoolClient, batchId: string, partSubjectId: string) {
+  return selectDraftVersions(client, batchId, partSubjectId)
 }

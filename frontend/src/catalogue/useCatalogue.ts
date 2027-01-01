@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { CatalogueModelDto } from '@invimport/contracts'
 import { type PickerSearch } from '#/forms'
 import { serverQueryKey } from '#/queries/scope'
@@ -45,6 +45,7 @@ export function useCatalogue(
   enabled: boolean,
 ) {
   const scope = useServerScope()
+  const queryClient = useQueryClient()
   const queryKey = serverQueryKey(scope, 'catalogue-candidates', batchId ?? 'settings', model)
   const identityKey = JSON.stringify(queryKey)
   const [openDemand, setOpenDemand] = useState<{ key: string; count: number }>({
@@ -95,10 +96,15 @@ export function useCatalogue(
       return {
         results: result.results,
         exact: result.exact_id.status === 'found' ? result.exact_id.record : null,
+        ...(result.exact_id.status === 'not_found' ? { absent: query } : {}),
       }
     },
     [batchId, client, model, scope.targetContextId],
   )
+
+  /** Drops the records loaded earlier, once a read has shown them out of date. */
+  const forget = () => void queryClient.resetQueries({ queryKey, exact: true })
+
   return {
     candidates: candidates.data?.candidates ?? [],
     coverage: candidates.data?.coverage ?? null,
@@ -112,5 +118,6 @@ export function useCatalogue(
     search,
     onMenuOpen,
     onMenuClose,
+    forget,
   }
 }

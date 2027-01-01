@@ -1,37 +1,24 @@
 import type { Pool } from 'pg'
-import type { Client, Json } from './inventree-1.5.0-shared.ts'
+import { templateDetail } from './inventree-1.5.0-catalogue-fake.ts'
+import { FIRST_PKS, pagedRows, type Client, type Json } from './inventree-1.5.0-shared.ts'
 
 // Match's list reads: the rows, their order and how each model's list serialises them.
 
 export class FakeBadRequest extends Error {}
 
-/** The relation each Match list reads: Match's own seeds, or as InvenTree the run's records too. */
-export interface MatchTables {
-  part: string
-  manufacturerPart: string
-  supplierPart: string
-  stock: string
-  parameter: string
-  attachment: string
-  /** What `ordering=part` sorts the stock list by. */
-  stockOrder: string
-  /** Categories below this PK exist though no test seeded them. */
-  unseededCategories: number
-  /** Where a behaviour keeps the catalogue records a test deleted, if it does. */
-  deletedCatalogue?: string
-  /** The `template_detail` of a parameter or category link, by a behaviour that keeps its templates. */
-  templateDetail?: (client: Client, template: string) => Promise<Json | null>
-}
+const LISTED = {
+  '/api/part/': 'fake_part',
+  '/api/parameter/': 'fake_parameter',
+  '/api/company/part/manufacturer/': 'fake_listed_manufacturer_part',
+  '/api/company/part/': 'fake_listed_supplier_part',
+} as const
 
-const SEEDED_TABLES: MatchTables = {
-  part: 'fake_match_part',
-  manufacturerPart: 'fake_match_manufacturer_part',
-  supplierPart: 'fake_match_supplier_part',
-  stock: 'fake_match_stock',
-  parameter: 'fake_match_parameter',
-  attachment: 'fake_match_attachment',
-  stockOrder: 'part',
-  unseededCategories: 0,
+export type ReadList = keyof typeof LISTED
+
+/** A record's row as its list holds it, or undefined if the mock has none. */
+export async function listedRow(client: Client, path: ReadList, pk: string) {
+  const { rows } = await client.query(`SELECT * FROM ${LISTED[path]} WHERE pk = $1`, [pk])
+  return rows[0] as Json | undefined
 }
 
 interface MatchPage {
@@ -62,12 +49,12 @@ export async function unpurchaseablePart(pool: Pool, pk: string) {
   return marked.rowCount === 1
 }
 
-/** The full Part serializer's fields Match reads; IPN defaults to "" as InvenTree's does. */
+/** The full Part serializer's fields Match reads. */
 export function fullPart(row: Record<string, unknown>) {
   return {
     pk: Number(row.pk),
     name: row.name,
-    IPN: row.ipn ?? '',
+    IPN: row.ipn,
     description: row.description,
     category: row.category === null ? null : Number(row.category),
     image: row.image,
@@ -78,7 +65,7 @@ export function fullPart(row: Record<string, unknown>) {
   }
 }
 
-/** InvenTree's brief Part: nullable IPN, no category or variant_of. */
+/** InvenTree's brief Part: no category or variant_of. */
 function briefPart(row: Record<string, unknown> | undefined) {
   if (!row) {
     return null
@@ -93,22 +80,20 @@ function briefPart(row: Record<string, unknown> | undefined) {
   }
 }
 
-async function partsByPk(client: Client, pks: unknown[], tables: MatchTables) {
+async function partsByPk(client: Client, pks: unknown[]) {
   if (pks.length === 0) {
     return new Map<string, Record<string, unknown>>()
   }
-  const result = await client.query(`SELECT * FROM ${tables.part} WHERE pk = ANY($1::bigint[])`, [
-    pks,
-  ])
+  const result = await client.query('SELECT * FROM fake_part WHERE pk = ANY($1::bigint[])', [pks])
   const rows = result.rows as Record<string, unknown>[]
   return new Map(rows.map((row) => [String(row.pk), row]))
 }
 
-function partSearch(query: URLSearchParams, tables: MatchTables): MatchPage {
+function partSearch(query: URLSearchParams): MatchPage {
   const search = query.get('search')
   return {
     sql: `
-      SELECT * FROM ${tables.part}
+      SELECT * FROM fake_part
       WHERE $1::text IS NULL
          OR name ILIKE '%' || $1 || '%'
          OR ipn ILIKE '%' || $1 || '%'
@@ -118,10 +103,10 @@ function partSearch(query: URLSearchParams, tables: MatchTables): MatchPage {
   }
 }
 
-function manufacturerParts(query: URLSearchParams, tables: MatchTables): MatchPage {
+function manufacturerParts(query: URLSearchParams): MatchPage {
   return {
     sql: `
-      SELECT * FROM ${tables.manufacturerPart}
+      SELECT * FROM fake_listed_manufacturer_part
       WHERE ($1::text IS NULL OR mpn = $1)
         AND ($2::bigint IS NULL OR manufacturer = $2)
         AND ($3::bigint IS NULL OR part = $3)
@@ -136,10 +121,10 @@ function manufacturerParts(query: URLSearchParams, tables: MatchTables): MatchPa
   }
 }
 
-function supplierParts(query: URLSearchParams, tables: MatchTables): MatchPage {
+function supplierParts(query: URLSearchParams): MatchPage {
   return {
     sql: `
-      SELECT * FROM ${tables.supplierPart}
+      SELECT * FROM fake_listed_supplier_part
       WHERE ($1::text IS NULL OR sku = $1)
         AND ($2::bigint IS NULL OR supplier = $2)
         AND ($3::bigint IS NULL OR part = $3)
@@ -148,21 +133,26 @@ function supplierParts(query: URLSearchParams, tables: MatchTables): MatchPage {
   }
 }
 
-/** A Part filter covers its variant tree unless include_variants=false, as InvenTree's does. */
-function stockItems(query: URLSearchParams, tables: MatchTables): MatchPage {
+/**
+ * A Part filter covers its variant tree unless include_variants=false, as InvenTree's does.
+ * `StockList.ordering_field_aliases` (stock/api.py) sorts `part` by the Part's name, and an item
+ * with no batch has it empty (`stock_read.json`).
+ */
+function stockItems(query: URLSearchParams): MatchPage {
   return {
     sql: `
       WITH RECURSIVE tree AS (
         SELECT $1::bigint AS pk
         UNION
-        SELECT part.pk FROM fake_match_part part JOIN tree ON part.variant_of = tree.pk
+        SELECT part.pk FROM fake_part part JOIN tree ON part.variant_of = tree.pk
         WHERE $2::boolean
       )
-      SELECT * FROM ${tables.stock}
+      SELECT pk, part, COALESCE(details->>'batch', '') AS batch, quantity, location
+      FROM fake_stock item
       WHERE ($1::bigint IS NULL OR part IN (SELECT pk FROM tree))
-        AND ($3::text IS NULL OR lower(batch) = lower($3))
+        AND ($3::text IS NULL OR lower(details->>'batch') = lower($3))
         AND ($4::text IS NULL OR $4 = ANY(tags))
-      ORDER BY ${tables.stockOrder}, pk`,
+      ORDER BY (SELECT name FROM fake_part listed WHERE listed.pk = item.part), pk`,
     values: [
       idFilter(query, 'part'),
       flag(query, 'include_variants', true),
@@ -172,46 +162,48 @@ function stockItems(query: URLSearchParams, tables: MatchTables): MatchPage {
   }
 }
 
-function modelScoped(table: 'parameter' | 'attachment', order: string) {
-  return (query: URLSearchParams, tables: MatchTables): MatchPage => ({
+/**
+ * Rows that tie go by PK in the same direction (`InvenTreeOrderingFilter`, InvenTree/filters.py).
+ * Files of one day tie, since `Attachment.upload_date` is a date (common/models.py).
+ */
+function modelScoped(table: 'parameter' | 'attachment', field: 'template' | 'upload_date') {
+  const order = field === 'upload_date' ? "(upload_date AT TIME ZONE 'UTC')::date" : field
+  const direction = (query: URLSearchParams) =>
+    query.get('ordering') === `-${field}` ? 'DESC' : 'ASC'
+  return (query: URLSearchParams): MatchPage => ({
     sql: `
-      SELECT * FROM ${tables[table]}
+      SELECT * FROM fake_${table}
       WHERE ($1::text IS NULL OR model_type = $1)
         AND ($2::bigint IS NULL OR model_id = $2)
-      ORDER BY ${order}${query.get('ordering') === `-${order}` ? ' DESC' : ''}, pk`,
+      ORDER BY ${order} ${direction(query)}, pk ${direction(query)}`,
     values: [query.get('model_type'), idFilter(query, 'model_id')],
   })
 }
 
 /** An unknown category skips the filter; a known one includes its ancestors' mappings. */
-function categoryParameters(query: URLSearchParams, tables: MatchTables): MatchPage {
-  const deleted = tables.deletedCatalogue
-    ? `EXISTS (SELECT 1 FROM ${tables.deletedCatalogue} gone
-               WHERE gone.model = 'category' AND gone.pk = asked.pk)`
-    : 'false'
+function categoryParameters(query: URLSearchParams): MatchPage {
   return {
     sql: `
       WITH RECURSIVE lineage AS (
         SELECT asked.pk, held.parent
-        FROM (SELECT $1::bigint AS pk) asked LEFT JOIN fake_match_category held USING (pk)
-        WHERE held.pk IS NOT NULL OR (asked.pk < $2::bigint AND NOT ${deleted})
+        FROM (SELECT $1::bigint AS pk) asked LEFT JOIN fake_category held USING (pk)
+        WHERE held.pk IS NOT NULL
+           OR (asked.pk < $2::bigint AND NOT EXISTS (
+             SELECT 1 FROM fake_deleted gone WHERE gone.model = 'category' AND gone.pk = asked.pk))
         UNION
         SELECT category.pk, category.parent
-        FROM fake_match_category category JOIN lineage ON category.pk = lineage.parent
+        FROM fake_category category JOIN lineage ON category.pk = lineage.parent
       )
-      SELECT * FROM fake_match_category_parameter
+      SELECT * FROM fake_category_parameter
       WHERE NOT EXISTS (SELECT 1 FROM lineage)
          OR category IN (SELECT pk FROM lineage)
          OR category IN (SELECT parent FROM lineage WHERE parent < $2::bigint)
       ORDER BY pk`,
-    values: [idFilter(query, 'category'), tables.unseededCategories],
+    values: [idFilter(query, 'category'), FIRST_PKS.catalogue],
   }
 }
 
-const MATCH_LIST_ROUTES: Record<
-  string,
-  (query: URLSearchParams, tables: MatchTables) => MatchPage
-> = {
+const MATCH_LIST_ROUTES: Record<string, (query: URLSearchParams) => MatchPage> = {
   '/api/part/': partSearch,
   '/api/company/part/manufacturer/': manufacturerParts,
   '/api/company/part/': supplierParts,
@@ -231,7 +223,6 @@ export async function matchRows(
   path: string,
   query: URLSearchParams,
   rows: Json[],
-  tables: MatchTables,
 ): Promise<Json[]> {
   if (path === '/api/part/') {
     return rows.map(fullPart)
@@ -241,7 +232,6 @@ export async function matchRows(
     ? await partsByPk(
         client,
         rows.map((row) => row.part),
-        tables,
       )
     : new Map()
   const detail = (row: Record<string, unknown>) =>
@@ -269,13 +259,9 @@ export async function matchRows(
         part: Number(row.part),
         SKU: row.sku,
         supplier: Number(row.supplier),
-        // Only the InvenTree behaviour's list holds which manufacturer part a supplier part is of.
-        ...('manufacturer_part' in row
-          ? { manufacturer_part: row.manufacturer_part && Number(row.manufacturer_part) }
-          : {}),
-        ...('pack_quantity' in row
-          ? { pack_quantity_native: Number(row.pack_quantity), packaging: row.packaging }
-          : {}),
+        manufacturer_part: row.manufacturer_part && Number(row.manufacturer_part),
+        pack_quantity_native: Number(row.pack_quantity),
+        packaging: row.packaging,
         ...(company ? { supplier_detail: supplier } : {}),
         ...detail(row),
       }
@@ -295,7 +281,7 @@ export async function matchRows(
   if (path === '/api/parameter/') {
     return Promise.all(
       rows.map(async (row) => {
-        const detail = await tables.templateDetail?.(client, String(row.template))
+        const detail = await templateDetail(client, String(row.template))
         return {
           pk: Number(row.pk),
           template: Number(row.template),
@@ -323,7 +309,7 @@ export async function matchRows(
   }
   return Promise.all(
     rows.map(async (row) => {
-      const detail = await tables.templateDetail?.(client, String(row.template))
+      const detail = await templateDetail(client, String(row.template))
       return {
         pk: Number(row.pk),
         category: Number(row.category),
@@ -336,28 +322,10 @@ export async function matchRows(
   )
 }
 
-/**
- * One page of a list, under two faults. `list_count_ahead` reports one row more than any page will
- * hold, as a concurrent insert can. `list_duplicate_first` repeats the first row in place of the
- * rest, at a count that matches.
- */
-export function pagedRows(rows: Json[], offset: number, limit: number, fault: string) {
-  const count = fault === 'list_count_ahead' ? rows.length + 1 : rows.length
-  const repeated = fault === 'list_duplicate_first' && rows.length > 1
-  const results = repeated ? rows.map(() => rows[0]!) : rows.slice(offset, offset + limit)
-  return { count, results }
-}
-
-export async function matchList(
-  pool: Client,
-  path: string,
-  query: URLSearchParams,
-  fault: string,
-  tables = SEEDED_TABLES,
-) {
-  const page = MATCH_LIST_ROUTES[path](query, tables)
+export async function matchList(pool: Client, path: string, query: URLSearchParams, fault: string) {
+  const page = MATCH_LIST_ROUTES[path](query)
   const { rows } = await pool.query(page.sql, page.values)
-  const listed = await matchRows(pool, path, query, rows, tables)
+  const listed = await matchRows(pool, path, query, rows)
   // `list_wrong_model` answers Part-scoped rows as if they belonged to a company.
   const results =
     fault === 'list_wrong_model' && Array.isArray(listed)

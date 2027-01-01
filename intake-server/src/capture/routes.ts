@@ -25,7 +25,7 @@ import type { TemplateValues } from '#/inventory/parameter-values.ts'
 import type { ObservedPartIdentity } from '#/inventory/part-identity.ts'
 import { captureService, type CaptureHooks } from './capture.service.ts'
 import { CaptureFailed, fail } from './model.ts'
-import type { CatalogueReader } from './catalogue.ts'
+import { isCatalogueModel, type CatalogueReader } from './catalogue.ts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import { answerRefusals } from '#/api/errors.ts'
 
@@ -42,8 +42,8 @@ export type CaptureRead = (operation: CaptureReadOperation) => Promise<{
 }>
 
 const catalogueModel = (request: FastifyRequest): CatalogueModelDto => {
-  const model = (request.params as { model: string }).model
-  if (model !== 'location' && model !== 'supplier' && model !== 'category') {
+  const { model } = request.params as { model: string }
+  if (!isCatalogueModel(model)) {
     fail('invalid_catalogue_model', 400)
   }
   return model
@@ -53,6 +53,8 @@ const catalogueModel = (request: FastifyRequest): CatalogueModelDto => {
 const REFUSALS: Record<string, string> = {
   revision_conflict: 'Another client saved first. Your unsaved input has not been applied.',
   region_changed: 'The region or its photos changed after it was chosen. Nothing was saved.',
+  proposal_changed: 'What is proposed changed after it was shown. Nothing was saved.',
+  proposed_values_unavailable: 'What is proposed can’t be read now. Nothing was saved.',
 }
 
 /** Explicit registration: no connections, discovery, identity provisioning or target writes. */
