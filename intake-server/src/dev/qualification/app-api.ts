@@ -33,8 +33,8 @@ const ATTEMPTS = 5
 
 /**
  * Sends an edit at the revision just read. Match's sweep and the media worker edit a batch too, so
- * one that lands in between has it read and sent again. Never for an approval or a run's command:
- * those are of what was seen.
+ * one that lands in between has it read and sent again. Never for an approval, or to start or resume
+ * a run: those are of what was seen.
  */
 export async function atRevision<T>(
   read: () => Promise<{ revision: string }>,

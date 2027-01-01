@@ -67,7 +67,7 @@ The placement check reports a test under `tests/` with no entry (`unlisted-tests
 It cannot judge whether a reason is true; review does. Adding a functional test under `tests/` means adding its line.
 
 Unit and policy tests may write and open SQLite under the OS temporary directory, start loopback TCP servers and temporary Unix sockets, and connect to their own listeners.
-They may look up localhost and import a database driver to stub it. They cannot start processes or workers, reach another service, write outside temporary storage or assemble the app.
+They may look up localhost and import a database driver to stub it. They cannot start processes or workers, reach another service, call `fs.cp`, write outside temporary storage or assemble the app.
 Integration tests may also write to locations they own. A functional file running a case must start a process or worker.
 Files whose cases all skip are exempt. The guard applies to every kind's script and refuses intake allowance directives.
 
