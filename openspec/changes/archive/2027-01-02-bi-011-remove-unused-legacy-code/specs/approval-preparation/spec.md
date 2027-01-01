@@ -1,5 +1,39 @@
 ## MODIFIED Requirements
 
+### Requirement: Doubtful values block approval
+
+For a `/7` lot, preparation and approval SHALL raise a blocking issue for each field that asks whose value is provisional on the lot's selected records, naming the fields, and for each asked field whose value is held. An accepted quantity SHALL need nothing more from the operator, and a lot with no accepted or operator quantity SHALL still be blocked.
+
+#### Scenario: An unconfirmed condition
+
+- **GIVEN** a `/7` lot whose condition is "new, unused" at Medium, and condition is not important
+- **WHEN** the operator prepares the lot
+- **THEN** preparation is blocked until the operator confirms or replaces the condition
+
+#### Scenario: A question that holds approval
+
+- **GIVEN** a `/7` lot whose quantity is asked and held, since it is important
+- **WHEN** the operator prepares the lot
+- **THEN** preparation is blocked until the question is answered
+
+#### Scenario: An accepted estimate
+
+- **GIVEN** a `/7` lot whose quantity is 100 at High from the label photo
+- **WHEN** the operator prepares the lot
+- **THEN** no issue asks the operator to accept or replace the quantity
+
+#### Scenario: No quantity at all
+
+- **GIVEN** a `/7` lot whose quantity Examine could not determine, while quantity is not important
+- **WHEN** the operator prepares the lot
+- **THEN** preparation is blocked until the lot has a quantity
+
+#### Scenario: An earlier pipeline
+
+- **GIVEN** a lot whose quantity is an agent's provisional estimate, while quantity is not important
+- **WHEN** the operator prepares the lot
+- **THEN** preparation requires the operator to confirm or replace it
+
 ### Requirement: Confirmed images and gap fills become effects
 
 For `/7` lots, preparation SHALL include a confirmed Part image as the image of the created Part, or of an existing target Part that has none, where the target's capability allows it, every confirmed stock image of the lot, each as its own stock attachment, and, for a lot decided as fill what's missing, update effects for only the existing Part's missing fields.

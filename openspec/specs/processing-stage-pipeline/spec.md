@@ -8,13 +8,11 @@ New native work starts with one Examine lead session for the batch, which finds 
 
 ### Requirement: Examine stage and parallel successors
 
-For work on an earlier session input (`bench-intake-input/6`), which no configuration seals for a new batch, the stage order SHALL be a batch-level Examine lead session (see processing-lot-forming), then per-lot Research and Images in parallel, then per-lot Inventory. For each lot, Examine SHALL propose the markings with citations to its observations, an identity with ranked candidates, and an optional quantity estimate with its basis. Inventory SHALL wait for the lot's current Research and Images proposals.
-
-A batch SHALL follow its Examine lead's sealed input version, or the configuration when it has no lead, at every queueing entry point, including Start and replacement. Every profile a server can be configured with (`native-agent/3`, `shared-vm-agent/4` and `synthetic-session/1`, which runs only on the host) SHALL seal `bench-intake-input/7` for a batch with no lead. For work whose effective pipeline version is `bench-intake-input/7`, the stage order SHALL be the Examine lead session, then the app's Match step for each lot (see processing-match), then per-lot Research and Images in the modes Match sets; a lot with Examine evidence and no strong key runs identify-mode Research before Match's key search, and an operator-added lot without one goes to an app question. No Inventory agent session SHALL be queued. Examine SHALL publish what Match searches with (the markings verbatim, the ranked candidates, the maker, a visible NSN and its match notes) as one `examine-identity/2` proposal per lot, and its other findings (the quantity estimate, packaging, date code, condition and NOS signals) as one `examine-facts/1` for the lot.
+Every profile a server can be configured with (`native-agent/3`, `shared-vm-agent/4` and `synthetic-session/1`, which runs only on the host) SHALL seal `bench-intake-input/7`. The stage order SHALL be the Examine lead session, then the app's Match step for each lot (see processing-match), then per-lot Research and Images in the modes Match sets; a lot with Examine evidence and no strong key runs identify-mode Research before Match's key search, and an operator-added lot without one goes to an app question. No Inventory agent session SHALL be queued. Examine SHALL publish what Match searches with (the markings verbatim, the ranked candidates, the maker, a visible NSN and its match notes) as one `examine-identity/2` proposal per lot, and its other findings (the quantity estimate, packaging, date code, condition and NOS signals) as one `examine-facts/1` for the lot.
 
 #### Scenario: No Inventory session
 
-- **GIVEN** a lot whose Research and Images outputs are current in a batch whose lead input is `/7`
+- **GIVEN** a lot whose Research and Images outputs are current
 - **WHEN** processing continues
 - **THEN** no Inventory session is queued, and the lot's target comes from its Match decision.
 
@@ -64,9 +62,9 @@ Before the first lead on a fresh `/7` batch, Start SHALL wait while any present 
 
 #### Scenario: Lot regrouped before successors start
 
-- **GIVEN** a lot on an input earlier than `/7` whose identity was published and whose Research is queued but not yet started
+- **GIVEN** a lot whose identity was published, whose Match found no match and whose Research is queued but not yet started
 - **WHEN** the lead session moves one of its observations to another lot
-- **THEN** the identity is no longer stable, Research does not start from it, and it starts once Examine republishes an identity for the regrouped lot.
+- **THEN** the identity is no longer stable, Research does not start from it, and it starts once Examine republishes an identity for the regrouped lot and Match allows it again.
 
 #### Scenario: Regrouped `/7` lot with a candidate
 
@@ -121,7 +119,7 @@ For `/7` Research and Images sessions, which serve lot groups, an identity chang
 
 #### Scenario: Corrected part number
 
-- **GIVEN** Research running on candidate 74HC00 under an input earlier than `/7`, and Images finished
+- **GIVEN** Research running on candidate 74HC00, and Images finished
 - **WHEN** the operator answers the identity question with 74HCT00
 - **THEN** both sessions receive the answer, their old proposals are stale at once and replaced when revised, and the quantity proposal stays current.
 
@@ -133,13 +131,13 @@ For `/7` Research and Images sessions, which serve lot groups, an identity chang
 
 ### Requirement: Superseded values invalidate relying proposals immediately
 
-When an answer or correction supersedes a value, proposals relying on the old value SHALL become stale in the same commit, so Inventory cannot consume them. Proposals that do not rely on it SHALL stay current.
+When an answer or correction supersedes a value, proposals relying on the old value SHALL become stale in the same commit, so no later step or approval preparation consumes them. Proposals that do not rely on it SHALL stay current.
 
 #### Scenario: Correction before the first downstream output
 
-- **GIVEN** Research started from identity 74HC00 and has published nothing, while Inventory is queued for the lot
+- **GIVEN** Research started from identity 74HC00 and has published nothing
 - **WHEN** the operator corrects the identity to 74HCT00
-- **THEN** Research receives the correction, and Inventory stays waiting until current Research and Images proposals for 74HCT00 exist.
+- **THEN** Research receives the correction, and only Research and Images proposals for 74HCT00 count as current for the lot.
 
 ### Requirement: Evidence-based currentness
 
@@ -213,16 +211,6 @@ New evidence SHALL go first to the Examine lead session. When an observation is 
 - **WHEN** an observation is added to that lot
 - **THEN** the notice stays pending without resuming the session, and is delivered when the lot's mode arrives.
 
-### Requirement: Structured catalogue proposals
-
-For `native-agent/2` work, Examine and Research proposals SHALL carry their catalogue values as structured fields, not only as a summary. These are the category, the parameter values with their templates, the manufacturer company and MPN, the supplier company, SKU and price, and the description. Each value SHALL state whether it maps to an existing target record (by its observed reference) or proposes a new one, and SHALL cite its sources.
-
-#### Scenario: Existing manufacturer
-
-- **GIVEN** Examine reads a maker's mark that matches an observed company
-- **WHEN** it publishes its proposal
-- **THEN** the manufacturer value maps to that company's observed reference, with the photo region cited.
-
 ### Requirement: Unsupported catalogue values are retained
 
 A catalogue value that cannot enter a Part spec as is, such as a new category, a new parameter template, a parameter without an observed category mapping, a new manufacturer or supplier company, or a supplier price, SHALL be retained in the proposal as unsupported with the agent's reason. It SHALL NOT be dropped, and SHALL NOT enter a Part spec.
@@ -265,9 +253,9 @@ When a file is removed, proposals that rely on it SHALL become stale with the re
 
 #### Scenario: Downstream proposal goes stale
 
-- **GIVEN** an Inventory proposal built on a Research proposal that cites a photo
+- **GIVEN** a proposal built on a Research proposal that cites a photo
 - **WHEN** the photo is removed
-- **THEN** both proposals become stale and Inventory waits for current inputs
+- **THEN** both proposals become stale
 
 ### Requirement: Identify first when nothing can be searched
 

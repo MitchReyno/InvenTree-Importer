@@ -99,7 +99,7 @@ The outcome a tool reports SHALL be carried in the host MCP response, including 
 #### Scenario: The host reply never arrives
 
 - **GIVEN** a tool call forwarded on a live paired channel, whose host fetch or reply body fails at the coordinator
-- **WHEN** the agent receives the answer, on the plain route or through the isolated tool worker
+- **WHEN** the agent receives the answer, through the isolated tool worker
 - **THEN** it is `outcome_uncertain`, not a bare HTTP error or a closed connection
 
 #### Scenario: The paired channel is gone
@@ -124,51 +124,11 @@ A synthetic Examine lead built with this change SHALL NOT send again a `record_o
 - **WHEN** a replacement attempt runs from the saved checkpoint
 - **THEN** the lot is not published again
 
-### Requirement: A `/6` proposal with a superseded source is stored stale
-
-A `/6` session's `publish` SHALL decide, under the Capture lock and before any publication effect, whether any `/7` source check fails. If one does, it SHALL store the proposal stale with reason `source_superseded`, except a lead identity on a moved observation set, which keeps `lot_regrouped`, and send the usual revision notice; it SHALL run no publication effect for it.
-
-#### Scenario: Each superseded source
-
-- **GIVEN** a `/6` proposal resting, in turn, on a relied-on proposal no longer current, an observation not active at the cited revision, a replaced note, and a retired lot
-- **WHEN** the session publishes it
-- **THEN** each is stored stale with `source_superseded` and the session receives a revision notice
-
-#### Scenario: A lot session on a moved observation set
-
-- **GIVEN** a `/6` lot session's proposal citing its lot's observation set at a version that has since moved
-- **WHEN** the session publishes it
-- **THEN** it is stored stale with `source_superseded`, the session receives a revision notice, and no publication effect runs
-
-#### Scenario: A lead identity on a moved observation set
-
-- **GIVEN** a `/6` lead identity proposal whose lot's observation set moved since the cited version
-- **WHEN** the session publishes it
-- **THEN** it is stored stale with `lot_regrouped`, as today, and no publication effect runs
-
-#### Scenario: No downstream effect
-
-- **GIVEN** a `/6` lead identity proposal whose observation set is current but which cites a replaced note
-- **WHEN** it is published through `propose`
-- **THEN** it is stored stale, no successor is queued or revised, and Review does not show it as current
-
-#### Scenario: The lead's estimate after Remove and Undo
-
-- **GIVEN** a synthetic lead that published a `/6` identity, and Review removing a cited photo and Undo restoring it before the lead's estimate
-- **WHEN** the lead publishes its estimate
-- **THEN** the estimate cites the identity and is stored stale
-
-#### Scenario: A current `/6` proposal
-
-- **GIVEN** a `/6` proposal whose sources all pass
-- **WHEN** the session publishes it
-- **THEN** it is published and its effects run as today
-
 ## MODIFIED Requirements
 
 ### Requirement: A turn without a free VM connection goes back to the queue
 
-A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free compatible connection SHALL go back to the queue (slot and capability released, turn not counted, no diagnostic, turn child `none`, at the back) when a compatible connection of its route is busy, or idle for another waiter it was started for. Otherwise it SHALL fail with `agent_vm_outdated` if a guest of the route greeted during the wait with a lower manifest revision, requeue if another route connection is busy, and if the route had none, fail with `agent_login_required` for a subscription turn without tools and `agent_vm_unavailable` for any other. A turn whose claimed connection closes before its command is sent SHALL fail with `agent_vm_unavailable`.
+A VM turn whose 45 s wait ends with no free compatible connection SHALL go back to the queue (slot and capability released, turn not counted, no diagnostic, turn child `none`, at the back) when a compatible connection of its route is busy, or idle for another waiter it was started for. Otherwise it SHALL fail with `agent_vm_outdated` if a guest of the route greeted during the wait with a lower manifest revision, requeue if another route connection is busy, and fail with `agent_vm_unavailable` if the route had none. A turn whose claimed connection closes before its command is sent SHALL fail with `agent_vm_unavailable`.
 
 #### Scenario: All of a provider's connections are busy
 
@@ -216,4 +176,4 @@ A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free 
 
 - **GIVEN** no Claude relay connected, and a tool turn whose manifest needs revision 2
 - **WHEN** its wait ends
-- **THEN** the session fails with `agent_vm_unavailable`, as before; a subscription turn without tools fails with `agent_login_required`
+- **THEN** the session fails with `agent_vm_unavailable`, as before

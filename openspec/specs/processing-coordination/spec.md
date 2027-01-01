@@ -8,12 +8,12 @@ Processing coordinates durable jobs, immutable attempts, the start command, the 
 
 ### Requirement: Processing job and attempt identity
 
-A Processing job SHALL be unique per batch, subject and stage, and every attempt SHALL bind exactly one immutable canonical input with its SHA-256, one command and one profile. Queuing a stage again SHALL end the job's nonterminal work and supersede its open questions, and leave earlier inputs, messages, proposals and answers unchanged. In a batch on an input earlier than `/7`, and for a lead job, it SHALL supersede the job's nonterminal attempts and create the next numbered attempt at once. A `/7` Research or Images job SHALL instead become unclaimed under a new queue generation, naming no current attempt. How a lot group then claims it, seals and numbers the attempt its lots share, and goes on for its other lots when one lot leaves, is specified by "Research and Images sessions serve lot groups" and "Lots leave a group individually" in processing-agent-sessions, and is not restated here.
+A Processing job SHALL be unique per batch, subject and stage, and every attempt SHALL bind exactly one immutable canonical input with its SHA-256, one command and one profile. Queuing a stage again SHALL end the job's nonterminal work and supersede its open questions, and leave earlier inputs, messages, proposals and answers unchanged. For a lead job, it SHALL supersede the job's nonterminal attempts and create the next numbered attempt at once. A Research or Images job SHALL instead become unclaimed under a new queue generation, naming no current attempt. How a lot group then claims it, seals and numbers the attempt its lots share, and goes on for its other lots when one lot leaves, is specified by "Research and Images sessions serve lot groups" and "Lots leave a group individually" in processing-agent-sessions, and is not restated here.
 
 #### Scenario: Re-queue a stage
 
-- **GIVEN** a Research job, in a batch on an input earlier than `/7`, whose attempt 1 is waiting for an answer
-- **WHEN** the operator starts Research for that lot again
+- **GIVEN** a batch's Examine lead whose attempt 1 was interrupted with its question still open
+- **WHEN** the operator starts the lead fresh
 - **THEN** attempt 2 is queued with a new input whose parent is attempt 1's input, attempt 1 and its open question become superseded, and attempt 1's retained messages and proposals stay readable.
 
 #### Scenario: Re-queue a `/7` lot stage
@@ -42,48 +42,46 @@ A Processing job SHALL be unique per batch, subject and stage, and every attempt
 
 ### Requirement: Processing start command
 
-Starting Processing SHALL require an idempotency key and the expected capture revision, and SHALL refuse an archived batch, a retired lot, or a selection that names no stage the batch's pipeline starts. A start can name Research, Images and Inventory.
+Starting Processing SHALL require an idempotency key and the expected capture revision, and SHALL refuse an archived batch, a retired lot, or a selection that names no stage the batch's pipeline starts. A start can name Research and Images.
 
-In a batch whose pipeline version is `/7`, a start SHALL start only Research and Images, and only the lot stages Match allows, in the mode Match's outcome sets, as processing-match specifies. A lot stage Match holds SHALL be skipped, and when no selected lot stage qualifies the start SHALL fail with `match_waiting` (409). The accepted lot stages SHALL wait unclaimed for a lot group, and the receipt SHALL name their jobs with no attempt IDs.
+A start SHALL start only Research and Images, and only the lot stages Match allows, in the mode Match's outcome sets, as processing-match specifies. A lot stage Match holds SHALL be skipped, and when no selected lot stage qualifies the start SHALL fail with `match_waiting` (409). The accepted lot stages SHALL wait unclaimed for a lot group, and the receipt SHALL name their jobs with no attempt IDs.
 
-In a batch on an earlier input, each selected stage SHALL be queued with its own attempt, which does not depend on another stage's attempt. Inventory SHALL be refused with `inventory_waiting` (409) until the lot's Research and Images results are current.
-
-An attempt MUST NOT be sealed unless a private processing-channel secret is configured, and a start that would seal one SHALL fail with `processing_channel_unconfigured` (503).
+An attempt MUST NOT be sealed unless a private processing-channel secret is configured, and a command that would seal one, such as starting a fresh session for a job, SHALL fail with `processing_channel_unconfigured` (503).
 
 #### Scenario: Channel secret missing
 
-- **GIVEN** no processing-channel secret of at least 32 bytes is configured, and a batch on an input earlier than `/7`
-- **WHEN** the operator starts Research for a lot
+- **GIVEN** no processing-channel secret of at least 32 bytes is configured, and a Research job of a lot Match allows
+- **WHEN** the operator starts a fresh session for the job
 - **THEN** the request fails with `processing_channel_unconfigured` (503) and nothing is queued, while retained reads and cancellation still work.
 
 #### Scenario: Start several stages
 
-- **GIVEN** a lot in a batch on an input earlier than `/7`
+- **GIVEN** a lot whose Match outcome allows Research and Images
 - **WHEN** the operator starts Research and Images for it
-- **THEN** two jobs are queued, neither depends on the other's attempt, and the receipt lists the job and attempt IDs.
+- **THEN** two jobs wait unclaimed for a lot group, neither depends on the other's attempt, and the receipt names both jobs with no attempt IDs.
 
 #### Scenario: Start under `/7`
 
-- **GIVEN** a `/7` batch with one lot whose Match outcome allows Research and Images, and one lot Match holds
+- **GIVEN** a batch with one lot whose Match outcome allows Research and Images, and one lot Match holds
 - **WHEN** the operator starts Research and Images for both
 - **THEN** the first lot's two jobs wait unclaimed for a lot group, the held lot is skipped, and the receipt names the two jobs with no attempt IDs.
 
 #### Scenario: Match holds every selected lot
 
-- **GIVEN** a `/7` batch whose selected lots Match all holds
+- **GIVEN** a batch whose selected lots Match all holds
 - **WHEN** the operator starts Research for them
 - **THEN** the start fails with `match_waiting` (409) and nothing is queued.
 
 #### Scenario: No stage the pipeline starts
 
-- **GIVEN** a batch whose pipeline version is `/7`
+- **GIVEN** any batch
 - **WHEN** a start names only Inventory
-- **THEN** the start fails with `unsupported_processing_stage` (422) and nothing is queued.
+- **THEN** the request is refused, because no pipeline has an Inventory stage, and nothing is queued.
 
 #### Scenario: Removed stage name
 
 - **GIVEN** any batch
-- **WHEN** a start names `reading` or `identifying`
+- **WHEN** a start names `reading`, `identifying` or `inventory`
 - **THEN** the request is refused and nothing is queued.
 
 #### Scenario: Retired lot in the selection
@@ -130,9 +128,9 @@ Each attempt's command and outbox row SHALL commit with the domain change that c
 
 #### Scenario: Bounded eligible delivery
 
-- **GIVEN** more than ten queued current attempts with ready predecessors for the configured actor, target and context
+- **GIVEN** more than ten queued current attempts for the configured actor, target and context
 - **WHEN** the dispatcher runs once
-- **THEN** it delivers the ten oldest commands, and attempts that are not current, have unready predecessors, or belong to another handler or scope are not delivered.
+- **THEN** it delivers the ten oldest commands, and attempts that are not current or belong to another handler or scope are not delivered. Successors are ordered by being queued only once their lot's identity is stable, not by a predecessor check at delivery.
 
 #### Scenario: Redelivery of the same command
 

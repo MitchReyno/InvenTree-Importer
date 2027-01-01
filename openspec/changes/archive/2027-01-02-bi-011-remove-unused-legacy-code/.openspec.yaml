@@ -8,7 +8,7 @@ x-planning:
   # their own migration and development wipe (sizes per PR in design.md).
   # Mitch decided Q7 and Q8 on 2026-12-23: there is no PR-N.
   size: XL
-  decision: Planned
+  decision: Done
   # Each PR waits only for the item named in conditions; PR-B, PR-C, PR-H and
   # PR-M can start now. PR-A is merged (#1144).
   prerequisites:
@@ -40,3 +40,10 @@ x-planning:
     stays.
   id: BI-011
   previousName: remove-unused-legacy-code
+  delivery:
+    mergedImplementation: "#1784"
+    acceptance: The last feature PR; the earlier ones are named in notes.md. Each
+      merged after its own review rounds, with CI green apart from advisory
+      coverage statuses, and a frontend time-limit check on PR-F that the owner
+      accepted. Every older version is gone from the code, or is named only
+      where it is refused.

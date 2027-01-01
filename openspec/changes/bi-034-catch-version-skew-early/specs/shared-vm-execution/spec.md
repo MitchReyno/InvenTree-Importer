@@ -40,29 +40,29 @@ The coordinator SHALL read every turn greeting through one parser. It SHALL igno
 
 ### Requirement: Guests advertise a cumulative manifest revision
 
-A guest SHALL advertise in its capability map the highest manifest revision it accepts, and SHALL accept every manifest that any lower revision accepts. A manifest SHALL need the lowest revision whose frozen validator schema accepts it: revision 1's frozen schema is the oldest `/6` schema any admissible guest validates, and revision 2's is today's `/6`. A guest SHALL still refuse a manifest it cannot validate before any effect.
+A guest SHALL advertise in its capability map the highest manifest revision it accepts, and SHALL accept every manifest that any lower revision accepts. A manifest SHALL need the lowest revision whose frozen validator schema accepts it: revision 1's frozen schema is the oldest one any admissible guest validates, and each later revision's is the schema as it stood when that revision was added. A guest SHALL still refuse a manifest it cannot validate before any effect.
 
 #### Scenario: Required revisions
 
-- **GIVEN** `/6` manifests: one the first paired guest's schema accepts, and ones with `web`, `part_description_style`, an agent effort or step instructions
+- **GIVEN** manifests: one revision 1's frozen schema accepts, and ones with each field only revision 2's schema has
 - **WHEN** their required revisions are computed
 - **THEN** the first needs 1 and the others need 2
 
-#### Scenario: The oldest plain guest
+#### Scenario: The oldest guest
 
-- **GIVEN** a plain-route guest with no map whose validator is the first paired guest's, and a manifest carrying `web`
+- **GIVEN** a guest with no map whose validator is revision 1's, and a manifest carrying a field only revision 2's schema has
 - **WHEN** a turn is started
 - **THEN** no command is recorded and the guest receives nothing
 
-#### Scenario: Cumulative fallback on the plain route
+#### Scenario: Cumulative fallback
 
-- **GIVEN** a plain-route manifest that revision 1's frozen schema accepts, and a guest whose latest schema is a test-only narrowed copy of revision 2 that refuses it
+- **GIVEN** a manifest that revision 1's frozen schema accepts, and a guest whose latest schema is a test-only narrowed copy of revision 2 that refuses it
 - **WHEN** the guest checks it
 - **THEN** it accepts it
 
 #### Scenario: The isolated tool worker agrees with the guest
 
-- **GIVEN** a tool-worker turn with a revision-2 `shared-vm-agent/3` manifest, both readers given a newer test-only schema that refuses it, and separately a turn with a wrong profile
+- **GIVEN** a tool-worker turn with a revision-2 `shared-vm-agent/4` manifest, both readers given a newer test-only schema that refuses it, and separately a turn with a wrong profile
 - **WHEN** the guest checks each and forwards the first to the isolated tool worker
 - **THEN** both accept the first through revision 2 after their own route checks, and the wrong profile is refused
 
@@ -78,7 +78,7 @@ A VM turn whose manifest schema no manifest revision reads SHALL fail with `agen
 
 #### Scenario: A schema no guest reads
 
-- **GIVEN** a `/7` manifest before any revision accepts `/7`
+- **GIVEN** a manifest on a later input version, before any revision accepts that version
 - **WHEN** a VM turn is started with it
 - **THEN** the turn fails with `agent_input_invalid` before any connection is claimed
 
@@ -88,13 +88,13 @@ The coordinator SHALL claim only a guest connection whose advertised manifest re
 
 #### Scenario: An older guest with the same input identifier
 
-- **GIVEN** a route whose relay runs an image that sends no map, and an attempt whose `bench-intake-input/6` manifest carries step instructions
+- **GIVEN** a route whose relay runs an image that sends no map, and an attempt whose manifest carries a field revision 1's schema does not have
 - **WHEN** the session worker runs the turn and the relay starts a guest for it
 - **THEN** the turn fails with `agent_vm_outdated` before any command is recorded or sent, no guest was started after that guest's greeting, that guest is closed, and the slot is released
 
 #### Scenario: A manifest within the guest's revision
 
-- **GIVEN** an older plain-route guest with no map and a plain-route `/6` manifest that revision 1's frozen validator accepts
+- **GIVEN** an older guest with no map and a manifest that revision 1's frozen validator accepts
 - **WHEN** the session worker runs the turn
 - **THEN** the turn runs as today
 

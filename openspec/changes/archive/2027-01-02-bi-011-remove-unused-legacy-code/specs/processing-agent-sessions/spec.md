@@ -1,5 +1,119 @@
 ## MODIFIED Requirements
 
+### Requirement: A turn without a free VM connection goes back to the queue
+
+A VM turn whose 45 s wait ends with no free connection for its route while one for that route is busy SHALL go back to the queue: slot and capability released, turn not counted, no diagnostic, turn child still `none`, at the back of the queue. A turn whose route had no connection during the wait SHALL fail with `agent_vm_unavailable`. A turn whose claimed connection closes before its command is sent SHALL fail with `agent_vm_unavailable`.
+
+#### Scenario: All of a provider's connections are busy
+
+- **GIVEN** a relay with turn capacity 1 running one Claude tool turn, and a session limit of 2
+- **WHEN** a second Claude tool session claims a slot and its wait ends with no free connection
+- **THEN** the second session is `queued` again with its turn count unchanged, holds no slot, has no new failure diagnostic, and later runs once a connection is free
+
+#### Scenario: Another route's session is not held back
+
+- **GIVEN** a session limit of 1, an older Claude session requeued because Claude's connections were busy, and a younger queued Codex session
+- **WHEN** the slot is free
+- **THEN** the Codex session claims it first
+
+#### Scenario: No relay for the route
+
+- **GIVEN** no Claude relay connected to the coordinator
+- **WHEN** a Claude tool turn's wait ends
+- **THEN** the session fails with `agent_vm_unavailable`, and its summary and recovery name the agent VM connection rather than the session configuration
+
+#### Scenario: The connection closes before the command is sent
+
+- **GIVEN** a turn that has claimed a guest connection and recorded its command
+- **WHEN** the connection closes before the command is sent to the guest
+- **THEN** the session fails with `agent_vm_unavailable`, not as an unclassified failure
+
+#### Scenario: Cancelled while waiting
+
+- **GIVEN** a turn waiting for a free connection
+- **WHEN** its attempt is cancelled
+- **THEN** it settles as cancellation does, sends nothing to any guest and releases its slot
+
+#### Scenario: Supervisor lock lost while waiting
+
+- **GIVEN** a turn waiting for a free connection whose worker has lost its supervisor lock to a replacement
+- **WHEN** the wait ends
+- **THEN** the requeue's settlement is refused by the fence and changes nothing
+
+### Requirement: Provider credentials never enter raw output
+
+The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or in the VM. On the Claude VM route, it SHALL redact the token the turn started with by exact value, and every `sk-ant-` token by pattern. A turn mounts only the token version it started with, which never changes, so a token saved during the turn is covered by the pattern alone. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
+
+#### Scenario: Supported routes, checked with canaries
+
+- **GIVEN** a fake CLI that prints inert canary credentials on stdout and stderr, run as a Claude VM tool turn with a subscription token, and as a host turn with each provider's API key
+- **WHEN** each turn settles and its record is stored, read and downloaded
+- **THEN** no canary appears in a worker frame for the VM turn, nor in any stored row, read response or download, and the turns' other text is kept.
+
+#### Scenario: Claude token saved during a turn
+
+- **GIVEN** a Claude VM tool turn during which the operator saves two new `sk-ant-` tokens one after the other, and a CLI that prints both and the token it started with
+- **WHEN** the record is finalized, stored and read
+- **THEN** none of the three tokens appears in the worker frame, the stored row or the read response.
+
+#### Scenario: Routes without fixed credentials
+
+- **GIVEN** a Codex VM subscription turn whose account file holds an opaque canary token, and a host turn on a subscription route
+- **WHEN** each record is finalized, stored and read
+- **THEN** each record has no text, keeps its totals and is marked withheld, the canary appears nowhere, and each turn's outcome is unchanged.
+
+### Requirement: VM turns carry their raw output
+
+A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, for finished and failed turns. The outcome SHALL come from the terminal frame alone; each receiver SHALL wait at most 500 ms, and never past the capture cutoff, for the trailing frame, and SHALL drop a late, unreadable, invalid or oversized record, or one with text on a route that keeps none. A record's budgets SHALL keep its serialized size within the 4 MiB frame limit whatever its text. In the scenarios below, a record retained is one that arrived within the wait and that storage accepted. A journal-recovered turn SHALL have no record, nor SHALL a turn whose connection either side closes, or that is lost or cancelled, before the receiver reads its final frame, including a turn the coordinator fails after dispatch.
+
+#### Scenario: A failed VM tool turn
+
+- **GIVEN** a Claude VM tool session whose turn fails because the adapter refuses a frame of a recognized layout that it does not expect at that point
+- **WHEN** the coordinator settles it
+- **THEN** the turn's failure and its raw output record are both retained, and the record's stdout contains the frame the adapter refused.
+
+#### Scenario: A direct guest turn
+
+- **GIVEN** a VM turn that its tool worker runs to the end and finishes
+- **WHEN** the guest relays the worker's outcome and record, and the coordinator settles the turn
+- **THEN** its record is retained.
+
+#### Scenario: A record at every limit
+
+- **GIVEN** a Claude VM tool turn whose stdout head, stdout tail and stderr are each filled to their budget with control characters
+- **WHEN** the tool worker sends the turn's outcome and record
+- **THEN** the record fits the frame and, when it arrives within the receivers' wait, is retained.
+
+#### Scenario: A record that would break the frame
+
+- **GIVEN** a tool worker or guest whose record fails its schema or would exceed the frame limit, and another whose trailing record frame is stalled by the relay until the capture cutoff
+- **WHEN** each sends the turn's outcome
+- **THEN** each outcome settles from its terminal frame as it would have, and the turn shows no saved output.
+
+#### Scenario: An invalid trailing record
+
+- **GIVEN** a valid terminal frame followed by a trailing record frame whose stdout exceeds its limit, or whose record has an unknown field
+- **WHEN** the coordinator reads it
+- **THEN** the record is dropped, the outcome and any failure are retained as before, and the turn shows no saved output.
+
+#### Scenario: Mixed versions
+
+- **GIVEN** a guest built before raw output capture with a new coordinator, or a new guest with a coordinator built before it
+- **WHEN** one of its turns finishes or fails
+- **THEN** the turn settles as before, and the turn shows no saved output.
+
+#### Scenario: Guest and coordinator with different budgets
+
+- **GIVEN** a guest whose record uses the 512 KiB tail, sent to a coordinator that still checks stdout text at 256 KiB of UTF-8, and a guest with the older limit of 256 KiB of UTF-8 stdout text sent to a coordinator with the new budgets
+- **WHEN** each turn finishes
+- **THEN** the first record is dropped if its stdout passes the older limit and retained otherwise, the second is retained whatever its text, and each turn settles from its terminal frame.
+
+#### Scenario: Cancelled VM turn
+
+- **GIVEN** a VM turn cancelled by the operator, whose connection is closed before the guest's final frame
+- **WHEN** the turn settles as cancelled
+- **THEN** it has no record.
+
 ### Requirement: Stage sessions get only live groups' instructions
 
 For sessions whose input is `/7`, the batch's saved instructions SHALL reach the session, in its brief and through its inbox, only for the batch and for evidence groups that are not retired. A sealed brief keeps what it sealed; a later ungroup reaches the session through its current view.

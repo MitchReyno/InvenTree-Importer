@@ -41,7 +41,7 @@ It SHALL NOT list lots as an editing surface, and it SHALL NOT repeat the Review
 
 - **GIVEN** a batch of three lots at different stages
 - **WHEN** Overview opens
-- **THEN** the bar shows each step's count once, the lot table shows each lot's Research, Images and Inventory state as state pills, and no other card repeats them.
+- **THEN** the bar shows each step's count once, the lot table shows each lot's Research and Images state as state pills, and no other card repeats them.
 
 #### Scenario: Truncated Needs you
 
@@ -92,34 +92,6 @@ Processing, and each batch group on the Agents page, SHALL offer Pause all for t
 - **GIVEN** running sessions in two batches
 - **WHEN** the operator chooses Pause all agents on the Agents page
 - **THEN** every session in both batches shows as paused with nothing cancelled, and Resume continues them all.
-
-### Requirement: Inventory step page
-
-Processing › Inventory SHALL follow the step page pattern. Its main column lists each lot's Part match and why, a side-by-side comparison for each open Inventory clarification about a lot (such as possible duplicate stock), built from the retained question and Review's records, and location and company matches linking to Review › Records. Fields the retained data doesn't hold SHALL read "Not known" rather than being invented.
-
-A batch whose Examine lead input is `bench-intake-input/7` SHALL show Processing › Match in place of the Inventory step. A batch whose lead input is earlier than `/7`, or that has no lead under a configuration that doesn't seal `/7`, SHALL keep the Inventory step, as its pipeline does; a batch with no lead under a configuration that seals `/7` SHALL show Match.
-
-#### Scenario: Duplicate stock question
-
-- **GIVEN** Inventory asked whether a tube is existing stock #1712
-- **WHEN** the operator opens Processing › Inventory
-- **THEN** the comparison shows this batch's Part, location and quantity, and the InvenTree record's fields read "Not known" until questions carry the existing record (BI-015)
-
-#### Scenario: Retained batch keeps Inventory
-
-- **GIVEN** a batch whose lead input is `/6`, with an Inventory question open, a batch with no Examine lead under a configuration that doesn't seal `/7`, and a `/7` batch
-- **WHEN** the operator opens Processing for each
-- **THEN** the `/6` batch shows the Inventory step with its question answerable, the batch with no lead shows the Inventory step, and the `/7` batch shows Match instead.
-
-### Requirement: Inventory session drawer
-
-The Inventory step page's session drawer SHALL show the selected Inventory session's timeline, its open questions with Answer, and the message box. A question's choice options SHALL show as live option cards that answer it, as in every session drawer.
-
-#### Scenario: Answer from the drawer
-
-- **GIVEN** the duplicate stock question open in the drawer, offering "Same tube as stock #1712" and "Different tube: add new stock"
-- **WHEN** the operator picks "Different tube: add new stock" and sends it
-- **THEN** the answer is sent through the session question path with that option, and the question leaves Needs you.
 
 ### Requirement: Answer a question step by step
 
@@ -554,7 +526,7 @@ Session rows and session pages SHALL name the lots a session serves, such as "Re
 
 ### Requirement: The brief on the session page
 
-A `/7` session's page SHALL show the brief it started from as the first, collapsible item of its conversation, with the operator's corrections marked as theirs. Sessions from earlier inputs, which had no brief, SHALL keep showing their opening as today.
+A session's page SHALL show the brief it started from as the first, collapsible item of its conversation, with the operator's corrections marked as theirs.
 
 #### Scenario: See what Research started from
 

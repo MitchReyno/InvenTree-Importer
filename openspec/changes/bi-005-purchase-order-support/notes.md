@@ -115,6 +115,8 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **A lot in a round isn't asked about,** since its line is already planned or made.
 
+- **Older effects versions, 2027-01-02.** [BI-011](../archive/2027-01-02-bi-011-remove-unused-legacy-code/), as it was archived, took the removed effects versions and the media plan out of three requirements here: "Target effect capability gating", "Target semantic read allowlist" and "Apply unknown outcomes block further creates". The purchase order wording is unchanged.
+
 ## Open items
 
 - **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
