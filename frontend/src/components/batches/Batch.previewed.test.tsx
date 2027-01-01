@@ -86,6 +86,24 @@ test('a batch that moves on after a preview shows what the change does now befor
   await waitFor(() => expect(quantities()).toEqual(['12', '12']))
 })
 
+test('a bulk edit that wasn’t applied says so after the selection changes', async () => {
+  const { page, user, preview, apply } = await typeBulk()
+  await preview()
+  await screen.findByRole('button', { name: 'Apply to 2 lots' })
+  page.addLotUnread()
+  const reread = deferred<CaptureSnapshotDto>()
+  page.client.read.mockReturnValueOnce(reread.promise)
+  await apply()
+  await user.click(screen.getByRole('checkbox', { name: 'Select Packet B' }))
+  await act(async () => reread.resolve(page.saved()))
+  expect(screen.getByText(NOT_APPLIED)).toBeVisible()
+  expect(screen.queryByRole('button', { name: /^Apply to/ })).not.toBeInTheDocument()
+
+  await preview()
+  expect(await screen.findByRole('button', { name: 'Apply to 1 lot' })).toBeEnabled()
+  expect(screen.queryByText(NOT_APPLIED)).not.toBeInTheDocument()
+})
+
 test('a split typed before another client’s change is applied after it', async () => {
   const { page, preview, apply } = await typeSplit()
   page.addLotUnread()

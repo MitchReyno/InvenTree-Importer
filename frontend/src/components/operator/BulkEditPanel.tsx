@@ -221,6 +221,12 @@ export function BulkEditPanel({
           <Banner tone="bad">{previewed.problem}</Banner>
         </div>
       )}
+      {/* Its preview is hidden once other lots are selected, but not that nothing was applied. */}
+      {!preview && previewed.preview?.note && (
+        <div role="alert">
+          <Banner tone="warn">{previewed.preview.note}</Banner>
+        </div>
+      )}
       {preview && (
         <PreviewBox>
           <ImpactSummary
