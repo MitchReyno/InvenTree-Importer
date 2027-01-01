@@ -525,3 +525,5 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Fixed: a redo's confirmation now says its reply is in the session it went to, since the section may by then link to a newer one.
 
   - Round 13 (`9edeac0d6`): nothing blocking, two minor, both introduced here and fixed. A sent Ask couldn't be checked while the Records read failed; it now shows beside that state. The key kept for a missed message survived a database restore; adopting a restored history now drops them, and a lookup still out can't put one back. Searched `adoptHistory(`: `App.tsx` is its only caller.
+
+  - Round 14 (`467b85463`): nothing blocking, two minor. Sending the same text again after a missed lookup can be called a refused first send if access has expired (added to #1799), and the drawer can close over a message still out when its session is replaced (pre-existing, added to #1359 for PR-B4b). CI then found one refusal's wording outside the list in `promises.policy.test.ts`; it now uses the listed sentence.

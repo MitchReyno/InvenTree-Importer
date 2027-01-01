@@ -118,7 +118,7 @@ const NOT_SENT: Record<string, string> = {
   batch_archived: 'It wasn’t sent: this batch is archived.',
   // TODO(#1799): a first request still on its way can be queued beside an edited one.
   message_not_committed: 'The server has no record of it. Send it again if you still want it.',
-  ask_source_changed: 'It wasn’t sent: this record has changed since. Check it, then send again.',
+  ask_source_changed: 'It wasn’t sent: this record has changed since. Check it and send again.',
 }
 
 /** What an access refusal means for a request already sent: nothing is known of the first send. */
