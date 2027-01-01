@@ -8,6 +8,7 @@ import { parseBatchRoute } from '#/navigation/batch-route'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
+import { clearPending, holdRequest } from '#/processing/pending-messages'
 import { forgetSent, keepSent, sentKey, useSentAnswer } from '#/records/sent-answers'
 import { batchCommands } from '#/test/batch-commands'
 import {
@@ -1355,5 +1356,33 @@ describe('RecordsStage', () => {
       </BatchCommandsProvider>,
     )
     expect(await screen.findByText(/Records are unavailable/)).toBeInTheDocument()
+  })
+
+  it('keeps a sent question in reach when records cannot be read', async () => {
+    const user = userEvent.setup()
+    const chat = vi.fn(async () => ({ item_id: 'item', seq: '5' }))
+    const key = `${batch.id}:ask:part:1:name`
+    const request = { jobId: 'job', attemptId: 'attempt', text: 'Check the name', key: 'first' }
+    holdRequest(key, request, 'unconfirmed')
+    onTestFinished(() => clearPending(''))
+    render(
+      <ApiClientsProvider value={{ processing: { chat } as unknown as ProcessingClient }}>
+        <BatchCommandsProvider
+          value={batchCommands({ edit: vi.fn(), observe: vi.fn(async () => null) })}
+        >
+          <RecordsStage
+            batch={batch}
+            client={{ read: vi.fn(async () => Promise.reject(new Error('down'))) }}
+            onDirtyChange={vi.fn()}
+          />
+        </BatchCommandsProvider>
+      </ApiClientsProvider>,
+    )
+    await screen.findByText(/Records are unavailable/)
+    await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+    expect(await screen.findByText(/“Check the name” was queued/)).toBeVisible()
+    expect(chat).toHaveBeenCalledWith(batch.id, 'job', expect.anything(), 'first', {
+      receipt_only: 'true',
+    })
   })
 })

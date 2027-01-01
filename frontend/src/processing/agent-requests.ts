@@ -69,7 +69,12 @@ export function recipientOf(
  * The keys of messages a receipt lookup didn't find. The first request can still be on its way, so
  * the same message sent again keeps its key, and the server takes only one of them.
  */
-const notFound = new Map<string, string>()
+let notFound = new Map<string, string>()
+
+/** After a restore those keys may name messages it brought back. A lookup still out keeps the old map. */
+export function forgetNotFound() {
+  notFound = new Map()
+}
 
 const sameMessage = ({ jobId, attemptId, text, source }: Omit<AgentRequest, 'key'>) =>
   JSON.stringify([jobId, attemptId, text, source])
@@ -90,17 +95,18 @@ export async function sendRequest(
   receiptOnly: boolean,
 ) {
   const message = sameMessage({ jobId, attemptId, text, source })
+  const known = notFound
   const input = { idempotency_key: key, text, attempt_id: attemptId }
   try {
     const receipt = await chat(batchId, jobId, input, key, {
       ...(receiptOnly ? { receipt_only: 'true' as const } : {}),
       ...(source ? { record_key: source.recordKey, capture_revision: source.captureRevision } : {}),
     })
-    notFound.delete(message)
+    known.delete(message)
     return receipt
   } catch (error) {
     if (error instanceof IntakeRequestError && error.code === 'message_not_committed') {
-      notFound.set(message, key)
+      known.set(message, key)
     }
     throw error
   }

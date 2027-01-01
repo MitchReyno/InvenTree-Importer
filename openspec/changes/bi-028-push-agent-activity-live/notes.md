@@ -523,3 +523,5 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 12 (`7d2b88c95`): one marked blocking, one minor and one PR-B4b's.
     - A job page that follows a newer session hides the older one's unconfirmed message. Pre-existing, and rated minor and PR-B4b's in rounds 7 and 8. Decision: not blocking here. It needs the session binding PR-B4b builds, so it is recorded in #1359 and task 6, with the TODO in `SessionPage.tsx`.
     - Fixed: a redo's confirmation now says its reply is in the session it went to, since the section may by then link to a newer one.
+
+  - Round 13 (`9edeac0d6`): nothing blocking, two minor, both introduced here and fixed. A sent Ask couldn't be checked while the Records read failed; it now shows beside that state. The key kept for a missed message survived a database restore; adopting a restored history now drops them, and a lookup still out can't put one back. Searched `adoptHistory(`: `App.tsx` is its only caller.

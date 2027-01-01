@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { HistoryChanged, WritesBlocked, type WriteGate } from '#/lifecycle/write-gate'
-import { attemptSend, keyFor, recipientOf, sendRequest } from './agent-requests'
+import { deferred } from '#/test/deferred'
+import { attemptSend, forgetNotFound, keyFor, recipientOf, sendRequest } from './agent-requests'
 
 const request = { jobId: 'job', attemptId: 'attempt', text: 'Count them', key: 'key' }
 
@@ -53,6 +54,22 @@ describe('sendRequest', () => {
     await sendRequest(chat, 'batch', again, false)
     expect(new Set(chat.mock.calls.map((call) => call[3]))).toEqual(new Set([first.key]))
     expect(keyFor(message)).not.toBe(first.key)
+  })
+
+  it('forgets those keys once the database is restored, even from a lookup still out', async () => {
+    const miss = new IntakeRequestError(409, 'message_not_committed')
+    const message = { jobId: 'job', attemptId: 'attempt', text: 'Before the restore' }
+    await expect(
+      sendRequest(vi.fn().mockRejectedValue(miss), 'batch', { ...message, key: 'old' }, true),
+    ).rejects.toThrow()
+    expect(keyFor(message)).toBe('old')
+    const late = deferred<never>()
+    const lookup = sendRequest(() => late.promise, 'batch', { ...message, key: 'late' }, true)
+    forgetNotFound()
+    expect(keyFor(message)).not.toBe('old')
+    late.reject(miss)
+    await expect(lookup).rejects.toThrow()
+    expect(keyFor(message)).not.toBe('late')
   })
 })
 

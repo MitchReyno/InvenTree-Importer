@@ -283,21 +283,34 @@ export function RecordsStage({
   if (!client) {
     return <Banner tone="plain">Records are not available in this setup.</Banner>
   }
+  // Shown without the records too: a sent message can be checked while they don't load.
+  const hiddenAsks = processing?.chat && (
+    <HiddenRequests
+      prefix={`${batch.id}:ask:`}
+      send={(request, receiptOnly) => sendRequest(processing.chat!, batch.id, request, receiptOnly)}
+    />
+  )
   if (!records && query.isPending && query.fetchStatus !== 'paused') {
     return (
-      <ReadState phase="empty" skeleton={<RecordsSkeleton />}>
-        {null}
-      </ReadState>
+      <>
+        {hiddenAsks}
+        <ReadState phase="empty" skeleton={<RecordsSkeleton />}>
+          {null}
+        </ReadState>
+      </>
     )
   }
   if (!records) {
     return (
-      <div role="alert">
-        <Banner tone="bad">
-          Records are unavailable. Each lot’s values are still in{' '}
-          <a href={batchHref(batch.id, { tab: 'review', view: 'lots' })}>Lots</a>.
-        </Banner>
-      </div>
+      <>
+        {hiddenAsks}
+        <div role="alert">
+          <Banner tone="bad">
+            Records are unavailable. Each lot’s values are still in{' '}
+            <a href={batchHref(batch.id, { tab: 'review', view: 'lots' })}>Lots</a>.
+          </Banner>
+        </div>
+      </>
     )
   }
   // Just after a save the previous read stands in until the new revision's read arrives.
@@ -352,14 +365,7 @@ export function RecordsStage({
     <ReloadContext.Provider value={reload}>
       <AskReasonContext.Provider value={askReason}>
         <SavingContext.Provider value={{ saving, setSaving }}>
-          {processing?.chat && (
-            <HiddenRequests
-              prefix={`${batch.id}:ask:`}
-              send={(request, receiptOnly) =>
-                sendRequest(processing.chat!, batch.id, request, receiptOnly)
-              }
-            />
-          )}
+          {hiddenAsks}
           <Header>
             <PageHeading>Every InvenTree record this batch touches</PageHeading>
             <FilterChips

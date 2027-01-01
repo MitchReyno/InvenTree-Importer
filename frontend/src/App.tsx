@@ -46,6 +46,7 @@ import {
   hasUnsavedStores,
   subscribeUnsavedStores,
 } from './lifecycle/unsaved-work'
+import { forgetNotFound } from './processing/agent-requests'
 import { usingLatestAccess } from './access/latest-access'
 import { signInMode } from './access/page-access'
 import { useAccess } from './access/useAccess'
@@ -360,6 +361,7 @@ export default function App() {
       if (noDatabase) {
         writeGate.latch('no_database')
       }
+      forgetNotFound()
       writeGate.adoptHistory(noDatabase ? undefined : historyId)
     },
     [writeGate, accessStore],
