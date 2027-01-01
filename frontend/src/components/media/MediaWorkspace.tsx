@@ -408,6 +408,7 @@ export function MediaWorkspace({
     if (pending.sending) {
       return null
     }
+    // TODO(#1847): an unrelated media edit makes the delete start again too.
     if (snapshot && snapshot.revision !== pending.revision) {
       // With nothing left selected there is no selection to reload.
       return pending.selection && state.selected.length ? SELECTION_CHANGED : EVIDENCE_CHANGED

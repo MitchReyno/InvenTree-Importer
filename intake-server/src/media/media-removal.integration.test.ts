@@ -145,6 +145,7 @@ describe('media-removal', () => {
       const confirmed_impact = {
         lot_ids: [capture.b.id, lotC.id].sort(),
         sole_evidence_lot_ids: [],
+        cleared_image_lot_ids: [],
         selected_attachment_of: [
           { subject_id: capture.b.id, destination: 'lot_attachment' as const },
         ],
@@ -464,6 +465,7 @@ describe('media-removal', () => {
         evidence_ids: [back.evidence, front.evidence].sort(),
         lot_ids: [lotC.id],
         sole_evidence_lot_ids: [lotC.id],
+        cleared_image_lot_ids: [],
         selected_attachment_of: [{ subject_id: capture.b.id, destination: 'lot_attachment' }],
       })
       const unknown = await fixture.http(
@@ -528,6 +530,7 @@ describe('media-removal', () => {
             confirmed_impact: {
               lot_ids: [lotC.id],
               sole_evidence_lot_ids: sole,
+              cleared_image_lot_ids: [],
               selected_attachment_of: [],
             },
           },

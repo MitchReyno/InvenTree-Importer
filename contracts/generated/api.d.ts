@@ -13519,6 +13519,7 @@ export interface components {
                         subject_id: string;
                         destination: "lot_attachment" | "part_attachment";
                     }[];
+                    cleared_image_lot_ids: string[];
                 };
             } | {
                 /** @constant */
@@ -13618,6 +13619,7 @@ export interface components {
                 subject_id: string;
                 destination: "lot_attachment" | "part_attachment";
             }[];
+            cleared_image_lot_ids: string[];
         };
         LiveCursor: {
             stream_id: string;

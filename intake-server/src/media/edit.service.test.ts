@@ -1,4 +1,8 @@
-import type { MediaEditDto, RotatedMediaRecipeDto } from '@invimport/contracts'
+import type {
+  MediaEditDto,
+  MediaLitViewRecipeDto,
+  RotatedMediaRecipeDto,
+} from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { MediaEvidence } from '@invimport/contracts/media'
 import { randomUUID } from 'node:crypto'
@@ -35,6 +39,7 @@ const BATCH: FakeMediaBatch = {
 const NO_IMPACT: Extract<MediaEditDto['change'], { kind: 'remove' }>['confirmed_impact'] = {
   lot_ids: [],
   sole_evidence_lot_ids: [],
+  cleared_image_lot_ids: [],
   selected_attachment_of: [],
 }
 
@@ -110,7 +115,57 @@ describe('edit.service', () => {
     })
     assert.isEmpty(db.written('media_evidence_removal'))
 
-    await remove({ lot_ids: [LOT], sole_evidence_lot_ids: [LOT], selected_attachment_of: [] })
+    await remove({
+      lot_ids: [LOT],
+      sole_evidence_lot_ids: [LOT],
+      cleared_image_lot_ids: [],
+      selected_attachment_of: [],
+    })
+    assert.lengthOf(db.written('media_evidence_removal'), 1)
+  })
+
+  test('a delete must say which lots lose a confirmed image cropped from it', async () => {
+    const crop: MediaLitViewRecipeDto = {
+      version: 'bench-intake-view/2',
+      source_version_id: first.original,
+      source_digest: photoDigest(1),
+      page: 1,
+      page_width: PAGE.width,
+      page_height: PAGE.height,
+      view: {
+        region: { x: 0, y: 0, width: 100, height: 100 },
+        quarter_turns: 0,
+        straighten_millidegrees: 0,
+      },
+      light: {
+        white_balance: false,
+        contrast_clip_permille: null,
+        gamma_thousandths: null,
+        sharpen: false,
+      },
+    }
+    const db = fakeMediaBatch({
+      ...BATCH,
+      photos: [{ n: 1 }],
+      crops: [{ id: testId('c', 11), of: 1, recipe: crop, state: 'ready' }],
+      images: [
+        { lot: LOT, stock: [testId('c', 11)] },
+        { lot: RETIRED, stock: [testId('c', 11)] },
+      ],
+    })
+    const remove = (cleared_image_lot_ids: string[]) =>
+      editMedia(db.pool, db.binding, FAKE_BATCH, randomUUID(), {
+        expected_revision: '4',
+        change: {
+          kind: 'remove',
+          evidence_ids: [first.evidence],
+          confirmed_impact: { ...NO_IMPACT, cleared_image_lot_ids },
+        },
+      })
+
+    await expect(remove([])).rejects.toMatchObject({ code: 'impact_changed' })
+    // The retired lot's images are cleared too, but no page shows that lot.
+    await remove([LOT])
     assert.lengthOf(db.written('media_evidence_removal'), 1)
   })
 

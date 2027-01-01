@@ -164,6 +164,7 @@ export function RemovalDialog({
   const lots = impact?.lot_ids.map((id) => subjectLabel(batch, id)) ?? []
   const bareLots = impact?.sole_evidence_lot_ids.map((id) => subjectLabel(batch, id)) ?? []
   const cleared = impact?.selected_attachment_of ?? []
+  const imageLots = impact?.cleared_image_lot_ids ?? []
 
   function confirm() {
     if (!impact) {
@@ -236,6 +237,19 @@ export function RemovalDialog({
                     </li>
                   ))}
                 </List>
+              </section>
+            )}
+            {imageLots.length > 0 && (
+              <section>
+                <Small as="h3">Confirmed images cleared</Small>
+                <List
+                  aria-label={`Lots whose confirmed images ${single ? 'it clears' : 'they clear'}`}
+                >
+                  {imageLots.map((id) => (
+                    <li key={id}>{subjectLabel(batch, id)}</li>
+                  ))}
+                </List>
+                <Small>Restoring {pronoun} doesn’t bring those images back.</Small>
               </section>
             )}
           </>

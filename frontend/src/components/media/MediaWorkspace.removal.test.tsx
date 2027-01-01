@@ -110,9 +110,15 @@ function impactOf(ids: readonly string[]): MediaRemovalImpactDto {
     ? {
         lot_ids: [lotA, lotB],
         sole_evidence_lot_ids: both ? [lotA, lotB] : [lotB],
+        cleared_image_lot_ids: [],
         selected_attachment_of: [{ subject_id: partX, destination: 'part_attachment' }],
       }
-    : { lot_ids: [], sole_evidence_lot_ids: [], selected_attachment_of: [] }
+    : {
+        lot_ids: [],
+        sole_evidence_lot_ids: [],
+        cleared_image_lot_ids: [],
+        selected_attachment_of: [],
+      }
   return { evidence_ids: [...ids], ...impact }
 }
 
@@ -727,6 +733,7 @@ test('reopening Delete N files reads the impact again before Delete is enabled',
       evidence_ids: [front, back],
       lot_ids: [],
       sole_evidence_lot_ids: [],
+      cleared_image_lot_ids: [],
       selected_attachment_of: [],
     }),
   )

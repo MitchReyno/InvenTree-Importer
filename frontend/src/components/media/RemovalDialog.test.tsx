@@ -31,6 +31,7 @@ function impactOf(
     evidence_ids: items.map((item) => item.id),
     lot_ids: [],
     sole_evidence_lot_ids: [],
+    cleared_image_lot_ids: [],
     selected_attachment_of: [],
     ...extra,
   }
@@ -80,6 +81,7 @@ test('one file is deleted on what a read made since it opened says of it', async
   const impact = {
     lot_ids: [a, b],
     sole_evidence_lot_ids: [b],
+    cleared_image_lot_ids: [],
     selected_attachment_of: [
       { subject_id: part.id, destination: 'part_attachment' as const },
       { subject_id: a, destination: 'lot_attachment' as const },
@@ -101,6 +103,17 @@ test('one file is deleted on what a read made since it opened says of it', async
   expect(read).toHaveBeenCalledExactlyOnceWith(batch.id, [items[0].id])
   // The delete carries what the dialog showed, and not the files it was asked about.
   expect(onConfirm).toHaveBeenCalledExactlyOnceWith(impact)
+})
+
+test.each([
+  [1, 'Lots whose confirmed images it clears', 'Restoring it doesn’t bring those images back.'],
+  [2, 'Lots whose confirmed images they clear', 'Restoring them doesn’t bring those images back.'],
+])('deleting %i names the lots that lose images cropped from them', async (count, name, kept) => {
+  const items = files(count)
+  show(items, async () => impactOf(items, { lot_ids: [a, b], cleared_image_lot_ids: [b] }))
+  expect(await screen.findByRole('list', { name })).toBeVisible()
+  expect(listed(name)).toEqual(['Packet B'])
+  expect(screen.getByText(kept)).toBeVisible()
 })
 
 test('a file no lot uses says so, with nothing else to warn of', async () => {

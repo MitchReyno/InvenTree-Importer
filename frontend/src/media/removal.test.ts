@@ -48,6 +48,7 @@ describe('removal', () => {
     const impact = {
       lot_ids: [LOT],
       sole_evidence_lot_ids: [LOT],
+      cleared_image_lot_ids: [],
       selected_attachment_of: [{ subject_id: LOT, destination: 'lot_attachment' as const }],
     }
 

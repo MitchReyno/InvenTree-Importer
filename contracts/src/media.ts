@@ -403,6 +403,8 @@ const removalImpactFields = {
   /** Lots left with no supporting evidence once all of them are removed. */
   sole_evidence_lot_ids: Type.Array(Id, { maxItems: 200, uniqueItems: true }),
   selected_attachment_of: removalSelections,
+  /** Active lots that lose a confirmed Part or stock image cropped from one of them. */
+  cleared_image_lot_ids: Type.Array(Id, { maxItems: 200, uniqueItems: true }),
 }
 export const MediaRemovalImpact = object({
   evidence_ids: Type.Array(Id, { minItems: 1, maxItems: 200, uniqueItems: true }),

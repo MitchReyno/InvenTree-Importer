@@ -22,6 +22,7 @@ import { selectBatchDerivations } from './decode.repository.ts'
 import { selectApprovalTimes, selectEvidenceApprovalPins } from './pins.repository.ts'
 import { projectMediaSnapshot, type MediaRows } from './projection.ts'
 import { currentRemovals } from './removal/removal.service.ts'
+import { currentImageSelections } from './image-selections/image-selections.service.ts'
 import { combinedRemovalImpact, removalImpacts } from './removal/removal-impact.ts'
 import { loadReviewContext } from '#/capture/review-context.service.ts'
 
@@ -179,7 +180,19 @@ export async function mediaRemovalImpact(
     },
     new Set(evidenceIds),
   )
-  const result = { evidence_ids: [...evidenceIds].sort(), ...impact }
+  const active = new Set(capture.lots.filter((lot) => !lot.retired).map((lot) => lot.id))
+  const images = await currentImageSelections(client, batchId)
+  const result = {
+    evidence_ids: [...evidenceIds].sort(),
+    ...impact,
+    cleared_image_lot_ids: images
+      .filter(
+        ({ lotId, images: confirmed }) =>
+          active.has(lotId) && confirmed.some((image) => evidenceIds.includes(image.evidenceId)),
+      )
+      .map(({ lotId }) => lotId)
+      .sort(),
+  }
   validate('MediaRemovalImpact', result)
   return result
 }

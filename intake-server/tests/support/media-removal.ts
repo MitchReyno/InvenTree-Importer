@@ -91,7 +91,12 @@ export type UnconfirmedChange =
   | Exclude<MediaEditDto['change'], Removal>
   | (Omit<Removal, 'confirmed_impact'> & Partial<Pick<Removal, 'confirmed_impact'>>)
 
-const NO_IMPACT = { lot_ids: [], sole_evidence_lot_ids: [], selected_attachment_of: [] }
+const NO_IMPACT = {
+  lot_ids: [],
+  sole_evidence_lot_ids: [],
+  cleared_image_lot_ids: [],
+  selected_attachment_of: [],
+}
 
 /** What deleting these would do now; nothing where that is refused, which the delete then is too. */
 async function impactNow(pool: Pool, binding: CaptureBinding, batchId: string, ids: string[]) {
@@ -159,5 +164,9 @@ export function mediaEditor(pool: Pool, binding: CaptureBinding, batchId: string
     return result
   }
 
-  return { snapshot, edit, applied }
+  /** What deleting these would change now, as the delete dialog reads it. */
+  const impact = (ids: string[]) =>
+    transaction(pool, (client) => mediaRemovalImpact(client, binding, batchId, ids))
+
+  return { snapshot, edit, applied, impact }
 }

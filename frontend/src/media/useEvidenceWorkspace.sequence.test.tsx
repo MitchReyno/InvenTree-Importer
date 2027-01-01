@@ -11,7 +11,12 @@ import type { MediaClient } from './types'
 import { useEvidenceWorkspace } from './useEvidenceWorkspace'
 
 /** These files are on no lot, so deleting them changes nothing else. */
-const NO_IMPACT = { lot_ids: [], sole_evidence_lot_ids: [], selected_attachment_of: [] }
+const NO_IMPACT = {
+  lot_ids: [],
+  sole_evidence_lot_ids: [],
+  cleared_image_lot_ids: [],
+  selected_attachment_of: [],
+}
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 const GROUPS = [8, 9].map((n) => `80000000-0000-4000-8000-00000000000${n}`)
