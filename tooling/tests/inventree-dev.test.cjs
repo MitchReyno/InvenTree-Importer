@@ -11,7 +11,7 @@ const {
   access,
 } = require('node:fs/promises')
 const { spawnSync } = require('node:child_process')
-const { join } = require('node:path')
+const { basename, join } = require('node:path')
 const { createHmac } = require('node:crypto')
 const { tmpdir } = require('node:os')
 const lib = require('../inventree-dev/lib.cjs')
@@ -76,6 +76,8 @@ async function harness(options = {}) {
       return { rowCount: exists ? 1 : 0, rows: [] }
     },
     seed: async () => calls.push(['seed']),
+    // No app can be paused unless a test says so.
+    pauseApps: options.pauseApps ?? (async () => async () => {}),
     docker: async (args, dockerOptions) => {
       calls.push(args)
       seen.push({ args, options: dockerOptions })
@@ -696,6 +698,45 @@ test('a plain reset refuses while a live local-inventree app uses the instance',
     )
     await rm(join(base, 'local-inventree-abc'), { recursive: true })
     await lib.reset(h.ctx, { write: true, restart: false })
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
+test('reset pauses a running app, and starts it again once the lock is released', async () => {
+  const steps = []
+  let lock
+  const h = await harness({
+    pauseApps: async (roots) => {
+      steps.push(['pause', ...roots.map((root) => basename(root))])
+      await rm(join(roots[0], 'supervisor.lock'))
+      return async () => {
+        const held = await access(join(h.stateDir, lib.FILES.lock)).then(
+          () => 'lock held',
+          () => 'lock free',
+        )
+        steps.push(['resume', held])
+      }
+    },
+  })
+  try {
+    const app = join(h.ctx.home, '.local/state/bench-intake/local-inventree-abc')
+    lock = join(app, 'supervisor.lock')
+    await mkdir(app, { recursive: true })
+    await writeFile(lock, JSON.stringify({ pid: process.pid, nonce: 'y' }))
+    await lib.reset(h.ctx, { write: true, restart: false })
+    const expected = [
+      ['pause', 'local-inventree-abc'],
+      ['resume', 'lock free'],
+    ]
+    assert.deepEqual(steps, expected)
+    assert(h.calls.some((call) => call[0] === 'compose' && call.includes('rm')))
+    // A reset that fails starts it again too.
+    steps.length = 0
+    await writeFile(lock, JSON.stringify({ pid: process.pid, nonce: 'y' }))
+    h.ctx.docker = async () => ({ status: 1, stdout: '', stderr: 'failed' })
+    await assert.rejects(lib.reset(h.ctx, { write: true, restart: false }))
+    assert.deepEqual(steps, expected)
   } finally {
     await rm(h.root, { recursive: true })
   }

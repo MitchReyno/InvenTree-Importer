@@ -96,9 +96,21 @@ export async function guestTurn(
   })
   own(() => tools.close())
   const port = await freePort()
-  const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
-    protectedHosts: [],
-  })
+  const bridge = await startSessionBridge(
+    join(root, 'bench-coordinator'),
+    port,
+    { protectedHosts: [] },
+    undefined,
+    undefined,
+    {
+      peerWaitMs: 15_000,
+      startupHoldMs: 30_000,
+      startupWaitMs: 60_000,
+      startedIdleMs: 500,
+      journalProbeMs: 500,
+      startedTeardownMs: 500,
+    },
+  )
   own(async () => {
     bridge.close()
   })

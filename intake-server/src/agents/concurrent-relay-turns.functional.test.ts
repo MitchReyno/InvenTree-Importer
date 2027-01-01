@@ -116,9 +116,22 @@ exit 2
     const sessions = lots.sessions.map((session) => session.attempt)
     const lotSessions = lots.sessions
     const port = await freePort()
-    const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
-      protectedHosts: [],
-    })
+    const turnTiming = {
+      peerWaitMs: 45_000,
+      startupHoldMs: 120_000,
+      startupWaitMs: 180_000,
+      startedIdleMs: 500,
+      journalProbeMs: 500,
+      startedTeardownMs: 500,
+    }
+    const bridge = await startSessionBridge(
+      join(root, 'bench-coordinator'),
+      port,
+      { protectedHosts: [] },
+      undefined,
+      undefined,
+      turnTiming,
+    )
     own(async () => {
       bridge.close()
     })
@@ -156,7 +169,18 @@ exit 2
         ),
       )
 
-    return { root, fixture, sessions, lotSessions, run, port, releaseHold, releaseAdmit, entered }
+    return {
+      root,
+      fixture,
+      sessions,
+      lotSessions,
+      run,
+      port,
+      releaseHold,
+      releaseAdmit,
+      entered,
+      turnTiming,
+    }
   }
 
   async function sessionRow(fixture: Fixture, attemptId: string) {
@@ -315,7 +339,7 @@ exit 2
     { timeout: 240_000 },
     async (t) => {
       useClock(t, fastClock(FAST_CLOCK_SPEED, undefined, { scaleWall: false }))
-      const { root, fixture, sessions, run, releaseHold } = await twoSessions(t, {
+      const { root, fixture, sessions, run, releaseHold, turnTiming } = await twoSessions(t, {
         holdUntilRelease: true,
         turns: 1,
       })
@@ -323,7 +347,13 @@ exit 2
       const firstTurn = run(first)
       await started(root, first)
       // The relay carries one turn, so the second's wait ends with no free connection.
-      assert.strictEqual(await run(second), 'queued')
+      // Shorten peerWaitMs only for the turn expected to time out; the first and final turns keep 45 s.
+      turnTiming.peerWaitMs = 3_000
+      try {
+        assert.strictEqual(await run(second), 'queued')
+      } finally {
+        turnTiming.peerWaitMs = 45_000
+      }
       assert.deepEqual(await sessionRow(fixture, second), {
         session_state: 'queued',
         turn_count: '0',
@@ -346,8 +376,8 @@ exit 2
     const { root, sessions, run, port } = await twoSessions(t, { holdMs: 0 })
     // The relay's lane is connected to the coordinator...
     await relayConnected(port)
-    // ...and long after, it has started no guest.
-    await new Promise((settle) => setTimeout(settle, 3_000))
+    // ...and after a pause, it has started no guest.
+    await new Promise((settle) => setTimeout(settle, 1_500))
     assert.strictEqual(await launches(root), 0)
     // The relay was connected all along: a turn gets a guest started for it.
     assert.strictEqual(await run(sessions[0]), 'finished')

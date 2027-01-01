@@ -668,12 +668,24 @@ async function supervisorLocks(ctx, prefix = '') {
  */
 async function reset(ctx, options = {}) {
   if (!options.write) throw refuse('reset_requires_write')
+  if (options.databaseServer && ctx.env.INTAKE_APP_STATE) {
+    throw refuse('reset_refused_explicit_app_state')
+  }
+  // Any app may use the database server; only local-inventree apps read this instance.
+  const apps = () => supervisorLocks(ctx, options.databaseServer ? '' : 'local-inventree-')
+  const running = await apps()
+  const resume = running.length > 0 ? await ctx.pauseApps(running) : async () => {}
+  try {
+    await resetPaused(ctx, options, apps)
+  } finally {
+    // After the lock is released: a starting app brings InvenTree up, which takes it.
+    await resume()
+  }
+}
+
+async function resetPaused(ctx, options, apps) {
   return withLock(ctx, async () => {
-    if (options.databaseServer && ctx.env.INTAKE_APP_STATE) {
-      throw refuse('reset_refused_explicit_app_state')
-    }
-    // Any app may use the database server; only local-inventree apps read this instance.
-    const held = await supervisorLocks(ctx, options.databaseServer ? '' : 'local-inventree-')
+    const held = await apps()
     if (held.length) {
       ctx.log(
         `A development app may be using ${options.databaseServer ? 'the database server' : 'this InvenTree'}:\n${held.map((path) => `  ${path}`).join('\n')}`,

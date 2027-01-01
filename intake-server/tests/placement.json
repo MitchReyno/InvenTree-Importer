@@ -135,6 +135,12 @@
     "why": "two cases spawn tooling/dev.cjs and one tooling/dev/api.cjs, and assert the processes started, the state files and the HTTP replies; database() only opens a connection to check rows"
   },
   {
+    "file": "tests/dev/dev-pause.functional.serial.test.ts",
+    "reason": "outside-src",
+    "subject": "tooling/dev/pause.cjs",
+    "why": "the case spawns tooling/dev.cjs and tooling/dev/wipe-batches.cjs, and asserts that the app stops, starts again and answers over HTTP without the wiped batch"
+  },
+  {
     "file": "tests/dev/dev-stack.functional.serial.test.ts",
     "reason": "outside-src",
     "subject": "tooling/dev.cjs",

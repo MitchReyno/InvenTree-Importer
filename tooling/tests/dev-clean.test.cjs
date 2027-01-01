@@ -1,9 +1,11 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { mkdtemp, mkdir, readdir, realpath, rm, writeFile } = require('node:fs/promises')
+const { once } = require('node:events')
+const { connect, createServer } = require('node:net')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
-const { INVENTREE, WIPE, clean, removeWitnesses } = require('../dev/clean.cjs')
+const { INVENTREE, WIPE, clean, removeWitnesses, runCommand } = require('../dev/clean.cjs')
 
 function harness(statuses = []) {
   const commands = []
@@ -22,6 +24,10 @@ function harness(statuses = []) {
         return statuses[commands.length - 1] ?? 0
       },
       log: (text) => lines.push(text),
+      pause: async () => {
+        steps.push('pause')
+        return async () => steps.push('resume')
+      },
       clearWitnesses: async () => steps.push('witnesses'),
     },
   }
@@ -31,10 +37,45 @@ test('a write wipes the batches, then their witnesses, then InvenTree, keeping t
   const h = harness()
   assert.equal(await clean(h.options), 0)
   assert.deepEqual(h.steps, [
+    'pause',
     [WIPE, '--write'],
     'witnesses',
     [INVENTREE, 'reset', '--keep-app', '--write'],
+    'resume',
   ])
+})
+
+test('each command shares the connections that keep the app paused', async () => {
+  const shared = []
+  const h = harness()
+  const connections = ['connection']
+  await clean({
+    ...h.options,
+    pause: async () => Object.assign(async () => {}, { connections }),
+    run: async (_args, given) => {
+      shared.push(given)
+      return 0
+    },
+  })
+  assert.deepEqual(shared, [connections, connections])
+})
+
+test('a command gets a real connection, and its status is passed on', async (t) => {
+  const directory = await mkdtemp(join(await realpath(tmpdir()), 'dev-clean-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  let received = ''
+  const server = createServer((socket) => socket.on('data', (bytes) => (received += bytes)))
+  const path = join(directory, 'shared.sock')
+  await new Promise((done) => server.listen(path, done))
+  t.after(() => server.close())
+  const socket = connect(path)
+  t.after(() => socket.destroy())
+  await once(socket, 'connect')
+  const script = "require('node:fs').writeSync(3, 'shared'); process.exitCode = 7"
+  assert.equal(await runCommand(['-e', script], [socket]), 7)
+  socket.destroy()
+  await new Promise((done) => server.close(done))
+  assert.equal(received, 'shared')
 })
 
 test('a run without --write only prints both plans and ends by saying nothing changed', async () => {
@@ -48,7 +89,7 @@ test('a refused wipe leaves InvenTree alone and passes its status on', async () 
   for (const write of [true, false]) {
     const h = harness([3])
     assert.equal(await clean({ ...h.options, write }), 3)
-    assert.equal(h.steps.length, 1)
+    assert.deepEqual(h.steps, write ? ['pause', [WIPE, '--write'], 'resume'] : [[WIPE]])
     assert.equal(h.output(), '')
   }
 })
@@ -65,7 +106,7 @@ test('witnesses that cannot be removed stop it before the reset, and it says how
     throw new Error('development_app_running')
   }
   await assert.rejects(clean({ ...h.options, clearWitnesses }), /development_app_running/)
-  assert.deepEqual(h.steps, [[WIPE, '--write']])
+  assert.deepEqual(h.steps, ['pause', [WIPE, '--write'], 'resume'])
   assert.match(h.output(), /batches are gone/)
 })
 
