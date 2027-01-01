@@ -88,7 +88,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - Prerequisites: none.
 
 - Acceptance:
-  - The thirteen `App.*.feature` suites, `ProcessingShell.feature` and `write-gate.dom.test.ts` pass unchanged.
+  - Every existing case in the thirteen `App.*.feature` suites, `ProcessingShell.feature` and `write-gate.dom.test.ts` passes unchanged. The restore-handoff and write-gate suites gain the cases the design describes.
   - The new hook tests and the latch regression the design describes pass.
   - The screenshot diff shows no change on the pages it can capture (#1782).
 
