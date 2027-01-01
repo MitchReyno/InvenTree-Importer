@@ -59,7 +59,6 @@ describe('reader.service', () => {
 
     const read = await reader().withProcessing(BATCH)
 
-    assert.strictEqual(read.processing!.pipeline, 'match')
     assert.deepInclude(read.stageWork, { lots: 2, archived: false })
     assert.isDefined(read.matchWork)
     assert.deepEqual(read.fieldQuestions, [])

@@ -4,7 +4,7 @@ import { sha256 } from '#/db/authority.ts'
 import { decodeEffectsPlan, effectsVersionFor, maxCatalogueEffects } from './effects-plan.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
-import { linkEffectKey, stockAttachmentKey, tagsEffectKey } from './stock-steps.ts'
+import { linkEffectKey, noteEffectKey, stockAttachmentKey, tagsEffectKey } from './stock-steps.ts'
 
 const DETAILS = {
   batch: '9402',
@@ -24,17 +24,18 @@ const decode = (value: unknown) => {
 }
 
 describe('fifth-effects-plan', () => {
-  test('a line holds its details and tags, and is linked, tagged, then given its files', () => {
+  test('a line holds its details and tags, and is linked, tagged, noted, then given its files', () => {
     const { plan, keys } = fifth()
     assert.strictEqual(plan.version, 'bench-effects-plan/5')
     assert.strictEqual(plan.build, 'bench-effects/5')
     assert.deepInclude(plan.operations[0], { details: DETAILS, tags: TAGS })
     const link = linkEffectKey(keys.newStock)
     assert.deepEqual(
-      plan.effects.slice(0, 3).map((effect) => [effect.operationKey, effect.dependencies]),
+      plan.effects.slice(0, 4).map((effect) => [effect.operationKey, effect.dependencies]),
       [
         [link, [keys.newStock]],
         [tagsEffectKey(keys.newStock), [keys.newStock, link]],
+        [noteEffectKey(keys.newStock), [keys.newStock, link]],
         [keys.photo, [keys.newStock, link]],
       ],
     )
@@ -42,6 +43,10 @@ describe('fifth-effects-plan', () => {
     assert.deepEqual(plan.effects[1]!.input, {
       tag_count: '2',
       tags_sha256: sha256(canonical(TAGS)).toString('hex'),
+    })
+    assert.deepEqual(plan.effects[2]!.input, {
+      title: 'Import notes',
+      content_sha256: sha256('<p>Quantity is approximate.</p><p>Bent lead</p>').toString('hex'),
     })
     assert.deepEqual(decode(plan), plan)
   })
@@ -68,6 +73,7 @@ describe('fifth-effects-plan', () => {
     const changed = [
       line({ details: { ...DETAILS, status: '60' } }),
       line({ details: { ...DETAILS, serial: '1' } }),
+      line({ details: { ...DETAILS, notes: 'Other' } }),
       line({ details: { ...DETAILS, purchase_price_currency: undefined } }),
       line({ tags: ['NOS'] }),
       line({ tags: [...TAGS].reverse() }),

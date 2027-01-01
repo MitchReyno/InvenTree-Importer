@@ -37,11 +37,12 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
   const state = {
     /** Whether this deployment has Processing. */
     visible: true,
-    /** Sessions sealed with the earlier input, and those that have ended. */
-    earlier: [] as string[],
+    /** Sessions that have ended. */
     ended: [] as string[],
     /** What each session was started from, by its job. */
     pinned: {} as Record<string, readonly string[]>,
+    /** The evidence the lead has, or was told was deleted. */
+    known: [] as string[],
     /** The lot each observation is in. */
     lots: {} as Record<string, string>,
     /** The lot's observation-set version. */
@@ -67,14 +68,7 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
     // `selectLineageFacts`
     {
       match: 'SELECT b.actor_id,b.target_id,b.target_context_id',
-      reply: ([lineage]) => [
-        {
-          ...OWNER,
-          input_version: state.earlier.includes(String(lineage))
-            ? 'bench-intake-input/6'
-            : 'bench-intake-input/7',
-        },
-      ],
+      reply: () => [OWNER],
     },
     // `selectProposalsCitingProposals`
     { match: 'unnest($2::uuid[]) AS stale(id)', reply: ([, ids]) => resting(ids) },
@@ -95,14 +89,14 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
         return [...found, ...resting(known).filter(({ id }) => !known.includes(id))]
       },
     },
-    // `selectProposalsOnObservations`: the current input's, and no identity where it stands
+    // `selectProposalsOnObservations`: no identity where it stands
     {
       match: 'unnest($2::text[]) AS altered(id)',
       reply: ([, ids, identityStands]) =>
-        resting(ids).filter(({ id, lineage }) => {
+        resting(ids).filter(({ id }) => {
           const { kind = '' } = proposals.find((proposal) => proposal.id === id)!
           const identity = ['examine-identity/2', 'research-identity/1'].includes(kind)
-          return !state.earlier.includes(lineage) && !(identityStands && identity)
+          return !(identityStands && identity)
         }),
     },
     // `selectProposalsCitingObservation` and `selectProposalsCitingEvidence`
@@ -114,6 +108,14 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
       reply: () => [
         { versions: [EVIDENCE.version_id], observations: Object.keys(state.lots), notes: [] },
       ],
+    },
+    // `selectEvidenceLeadKnows`
+    {
+      match: 'SELECT DISTINCT v.evidence_id FROM public.media_version v',
+      reply: ([, , ids]) =>
+        state.known
+          .filter((id) => (ids as unknown[]).includes(id))
+          .map((evidence_id) => ({ evidence_id })),
     },
     // `selectObservationVersion`
     {
@@ -130,7 +132,7 @@ export function fakeDependents(proposals: readonly FakeProposal[]) {
     },
     // `selectProposalKinds` and `selectProposalLineages`
     {
-      match: "'bench-intake-proposal/1') AS kind",
+      match: "'schema_version' AS kind",
       reply: ([ids]) =>
         proposals
           .filter(({ id }) => (ids as unknown[]).includes(id))

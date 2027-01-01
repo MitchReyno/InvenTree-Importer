@@ -104,7 +104,6 @@ describe('session-evidence-bounds', () => {
       store,
       statusIntervalMs: 0,
       imageBudget: new Map<string, number>(),
-      deliveredMedia: new Map(),
       cropCacheDir: join(root, 'crops'),
     }
     return {
@@ -117,6 +116,15 @@ describe('session-evidence-bounds', () => {
       store,
       capture,
     }
+  }
+
+  /** The versions whose views the session's fetches recorded; a view is what a release names. */
+  async function viewedVersions(run: Awaited<ReturnType<typeof largePhotoSession>>) {
+    const rows = await run.fixture.db.pool.query<{ version: string }>(
+      "SELECT payload->>'version_id' AS version FROM agent_session_outbox WHERE session_id=$1 AND kind='photo_view'",
+      [run.session.attempt],
+    )
+    return rows.rows.map((row) => row.version)
   }
 
   /** The one delivered image, its decoded size, and the result's description of it. */
@@ -170,10 +178,7 @@ describe('session-evidence-bounds', () => {
           sha256: sha256Hex(run.original),
         })
       }
-      assert.strictEqual(
-        run.context.deliveredMedia.get(run.session.job)?.has(run.photo.version),
-        true,
-      )
+      assert.deepEqual(await viewedVersions(run), [run.photo.version])
     } finally {
       await run.dispose()
     }
@@ -224,7 +229,7 @@ describe('session-evidence-bounds', () => {
     }
   })
 
-  test('a requested page without a preview is refused and grants no delivery', async () => {
+  test('a requested page without a preview is refused and records no view', async () => {
     const run = await largePhotoSession('lot')
     try {
       // The photo has one page; there is no page 2 preview to cut from.
@@ -238,7 +243,7 @@ describe('session-evidence-bounds', () => {
         [false, 'validation_failed'],
       )
       assert.strictEqual(output.images, undefined)
-      assert.strictEqual(run.context.deliveredMedia.size, 0)
+      assert.deepEqual(await viewedVersions(run), [])
     } finally {
       await run.dispose()
     }
@@ -263,7 +268,7 @@ describe('session-evidence-bounds', () => {
     }
   })
 
-  test('evidence removed while its preview is read is refused and grants nothing', async () => {
+  test('evidence removed while its preview is read is refused and records no view', async () => {
     const run = await largePhotoSession('lot')
     try {
       await grantMedia(run.fixture.db.pool, run.fixture.api.name, 'api')
@@ -285,7 +290,7 @@ describe('session-evidence-bounds', () => {
         [false, 'media_evidence_removed'],
       )
       assert.strictEqual(output.images, undefined)
-      assert.strictEqual(run.context.deliveredMedia.size, 0)
+      assert.deepEqual(await viewedVersions(run), [])
       assert.strictEqual(run.context.imageBudget.size, 0)
     } finally {
       await run.dispose()

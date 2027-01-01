@@ -46,12 +46,23 @@ describe('question-summary', () => {
   })
 
   it('takes only the server’s refusal of the answer as nothing saved', () => {
-    const refusal = new IntakeRequestError(422, 'invalid_answer', 'count')
-
-    expect(confirmedAnswerRefusal(refusal)).toBe(refusal)
+    expect(confirmedAnswerRefusal(new IntakeRequestError(422, 'invalid_answer', 'count'))).toEqual({
+      kind: 'invalid',
+      stepId: 'count',
+    })
     expect(confirmedAnswerRefusal(new IntakeRequestError(500, 'invalid_answer'))).toBeNull()
     expect(confirmedAnswerRefusal(new IntakeRequestError(422, 'stale_question'))).toBeNull()
     expect(confirmedAnswerRefusal(new TypeError('Failed to fetch'))).toBeNull()
+  })
+
+  it.each([
+    [412, 'stale_question'],
+    [412, 'revision_conflict'],
+    [409, 'payload_conflict'],
+    [404, 'question_not_found'],
+  ])('takes %i %s as a question that moved on', (status, code) => {
+    expect(confirmedAnswerRefusal(new IntakeRequestError(status, code))).toEqual({ kind: 'stale' })
+    expect(confirmedAnswerRefusal(new IntakeRequestError(500, code))).toBeNull()
   })
 
   it('says what an answer changed', () => {

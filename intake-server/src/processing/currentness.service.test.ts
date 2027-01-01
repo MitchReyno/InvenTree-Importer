@@ -1,6 +1,6 @@
 import type { RevisionChangeDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, OWNER } from '#test/support/fake-lot-group.ts'
 import {
@@ -22,6 +22,7 @@ import {
   observationAdded,
   observationCorrected,
   observationRemoved,
+  staleChanges,
   type RevisionContext,
 } from './currentness.service.ts'
 
@@ -261,18 +262,6 @@ describe('currentness.service', () => {
       assert.deepEqual(notified, [RESEARCH, IMAGES])
     })
 
-    test('is not told to sessions of the earlier input', async () => {
-      const { client, state, told } = await world()
-      state.earlier = [RESEARCH]
-
-      await observationCorrected(client, {
-        ...corrected,
-        region: { before: region(0), after: region(5) },
-      })
-
-      assert.deepEqual(Object.keys(told()), [LEAD, IMAGES])
-    })
-
     test('made by the lead itself says so, and why its work is stale', async () => {
       const { client, items, staled } = await world()
 
@@ -295,6 +284,7 @@ describe('currentness.service', () => {
       batchId: BATCH,
       evidenceIds: [EVIDENCE.evidence_id],
       lotIds: [LOT],
+      leadEvidenceIds: [EVIDENCE.evidence_id],
       revision: '4',
     }
 
@@ -309,6 +299,53 @@ describe('currentness.service', () => {
       assert.lengthOf(Object.keys(staled()), 3)
       assert.include(items(LEAD)[0]!.reason, 'from this batch')
       assert.include(items(RESEARCH).at(-1)!.reason, 'this lot used')
+    })
+
+    test('removed tells the lead nothing of a file it never knew, unless it relied on it', async () => {
+      const relied = await world()
+      relied.state.lots = { [PHOTO]: LOT }
+      await evidenceRemoved(relied.client, { ...removed, leadEvidenceIds: [] })
+      assert.include(relied.items(LEAD)[0]!.reason, 'from this batch')
+
+      const { client, state } = await world()
+      state.lots = {}
+      const unread = await evidenceRemoved(client, { ...removed, leadEvidenceIds: [] })
+      assert.deepEqual(unread.notified, [RESEARCH, IMAGES])
+    })
+
+    test('removed or restored together, the lead is told of its own and those it knows', async () => {
+      const [own, known, other] = [1, 2, 3].map((n) => testId('d', n)) as [string, string, string]
+      const { client, items, state } = await world()
+      state.lots = {}
+      state.known = [known]
+      const together = { batchId: BATCH, leadEvidenceIds: [own] }
+      const named = (lineage: string) =>
+        items(lineage).flatMap(({ changes, evidence_id }) =>
+          changes
+            ? (changes as RevisionChangeDto[]).map((change) =>
+                change.kind === 'evidence' ? change.evidence_id : change.kind,
+              )
+            : [evidence_id],
+        )
+
+      await evidenceRemoved(client, {
+        ...together,
+        evidenceIds: [own, known, other],
+        lotIds: [LOT],
+        revision: '4',
+      })
+      assert.deepEqual(named(LEAD), [own, known])
+      assert.deepEqual(named(RESEARCH), [own, known, other], 'a lot’s sessions hear of them all')
+
+      await evidenceRestored(client, {
+        ...together,
+        versions: [own, known, other].map((evidenceId, n) => ({
+          evidenceId,
+          versionId: testId('c', n + 1),
+        })),
+        revision: '5',
+      })
+      assert.deepEqual(named(LEAD), [own, known, own, known])
     })
 
     test('removed is told to the lot’s sessions alone once the lead has ended', async () => {
@@ -326,6 +363,7 @@ describe('currentness.service', () => {
       const restored = {
         batchId: BATCH,
         versions: [{ evidenceId: EVIDENCE.evidence_id, versionId: EVIDENCE.version_id }],
+        leadEvidenceIds: [EVIDENCE.evidence_id],
         revision: '5',
       }
 
@@ -367,11 +405,36 @@ describe('currentness.service', () => {
     await observationCorrected(client, { batchId: BATCH, observationId: PHOTO, revision: '7' })
     await lotRegroupedNotices(client, [IDENTITY], BY_OPERATOR)
     await fieldsSuperseded(client, ANSWERED)
-    const photo = { batchId: BATCH, revision: '4' }
-    await evidenceRemoved(client, { ...photo, evidenceIds: [], lotIds: [LOT] })
-    await evidenceRestored(client, { ...photo, versions: [] })
+    const { evidence_id: evidenceId, version_id: versionId } = EVIDENCE
+    const photo = { batchId: BATCH, revision: '4', leadEvidenceIds: [evidenceId] }
+    await evidenceRemoved(client, { ...photo, evidenceIds: [evidenceId], lotIds: [LOT] })
+    await evidenceRestored(client, { ...photo, versions: [{ evidenceId, versionId }] })
 
     assert.lengthOf(queries.slice(asked), 7, 'each asks only whether Processing is there')
+  })
+
+  test('a stale proposal is told with its own kind, and one that is not stored is refused', async () => {
+    const { client } = await world()
+
+    assert.deepEqual(await staleChanges(client, [FOUND, IDENTITY], 'lot_regrouped'), [
+      {
+        kind: 'proposal',
+        proposal_id: IDENTITY,
+        proposal_kind: 'examine-identity/2',
+        state: 'stale',
+        reason: 'lot_regrouped',
+      },
+      {
+        kind: 'proposal',
+        proposal_id: FOUND,
+        proposal_kind: 'research/1',
+        state: 'stale',
+        reason: 'lot_regrouped',
+      },
+    ])
+    await expect(staleChanges(client, [testId('7', 9)], 'lot_regrouped')).rejects.toThrow(
+      'processing_proposal_missing',
+    )
   })
 
   describe('a long revision', () => {
@@ -381,9 +444,8 @@ describe('currentness.service', () => {
       proposal_kind: value,
       state: 'published',
     })
-    const notify = async (changes: RevisionChangeDto[], earlier = false) => {
-      const { client, items, state } = await world()
-      state.earlier = earlier ? [RESEARCH] : []
+    const notify = async (changes: RevisionChangeDto[]) => {
+      const { client, items } = await world()
       await notifyRevision(
         client,
         RESEARCH,
@@ -431,12 +493,6 @@ describe('currentness.service', () => {
         { kind: 'reading_in_brief', observation_id: PHOTO, revision: '7' },
         change(1),
       ] as RevisionChangeDto[])
-    })
-
-    test('tells a session of the earlier input its fields and reason alone', async () => {
-      assert.deepEqual(await notify([change(1)], true), [
-        { fields: ['identity'], reason: 'Changed.' },
-      ])
     })
   })
 })

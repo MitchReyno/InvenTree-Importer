@@ -1,12 +1,14 @@
 import {
   citedEntry,
   recordSources,
+  type CategoryCheckDto,
   type ConfidenceDto,
   type MediaKinds,
   type OtherValue,
   type ResearchIdentityV1Dto,
   type ResearchV1Dto,
 } from '@invimport/contracts'
+import { categoryCheckText } from '#/records/category-check'
 import type { ExamineField } from './examine-fields'
 
 type Cited = Parameters<typeof citedEntry>[0]
@@ -102,7 +104,7 @@ function identityFields(record: ResearchIdentityV1Dto, field: Field): ExamineFie
   return fields
 }
 
-function partFields(record: ResearchV1Dto, field: Field): ExamineField[] {
+function partFields(record: ResearchV1Dto, field: Field, check?: CategoryCheckDto): ExamineField[] {
   const { category, name, type, manufacturer, description, parameters } = record
   const fields: ExamineField[] = []
   if (manufacturer) {
@@ -118,7 +120,11 @@ function partFields(record: ResearchV1Dto, field: Field): ExamineField[] {
   }
   if (category) {
     const value = choiceName(category, 'category')
-    fields.push(field('category', 'Category', { ...category, value, why: category.reason }))
+    const note = categoryCheckText(check)
+    fields.push({
+      ...field('category', 'Category', { ...category, value, why: category.reason }),
+      ...(note ? { note } : {}),
+    })
   }
   if (name) {
     fields.push(field('name', 'Name', { ...name, value: name.text }))
@@ -142,13 +148,14 @@ export function researchFields(
   value: { schema_version: string },
   proposalId: string,
   media: MediaKinds,
+  check?: CategoryCheckDto,
 ): ExamineField[] | undefined {
   const field = fieldOf(proposalId, media)
   if (value.schema_version === 'research-identity/1') {
     return identityFields(value as ResearchIdentityV1Dto, field)
   }
   if (value.schema_version === 'research/1') {
-    return partFields(value as ResearchV1Dto, field)
+    return partFields(value as ResearchV1Dto, field, check)
   }
   return undefined
 }

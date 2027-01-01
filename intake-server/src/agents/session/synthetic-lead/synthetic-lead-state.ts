@@ -72,7 +72,7 @@ export interface LeadState {
   itemFromNote: Record<string, boolean>
   /**
    * The lot's current estimate, until a removal makes it stale: the reading whose count it uses
-   * and what it relies on, keyed as `identityPublished` is. A `/7` facts record also keeps its
+   * and what it relies on, keyed as `identityPublished` is. A facts record also keeps its
    * proposal, so a stale notice naming it withdraws the estimate.
    */
   estimateSent: Record<string, { from: string; key: string; proposalId?: string }>
@@ -107,10 +107,7 @@ export type LeadEvent =
   | { kind: 'lotDropped'; lotId: string }
   | { kind: 'identityForgotten'; lotId: string }
   | { kind: 'estimateWithdrawn'; lotId: string }
-  | { kind: 'proposalOwned'; lotId: string; proposalId?: string }
-  /** `/6`: the lot's identity is stated; its estimate may follow. */
-  | { kind: 'identityStated'; lotId: string; key: string; selectedFrom: string }
-  /** `/7`: a successful identity proposal, which also settles the lot; `held` keeps it pending
+  /** A successful identity proposal, which also settles the lot; `held` keeps it pending
    * until its facts record is sent. */
   | {
       kind: 'identityPublished'
@@ -124,8 +121,8 @@ export type LeadEvent =
   | { kind: 'estimateSent'; lotId: string; from: string; key: string; proposalId?: string }
 
 /**
- * Whether an event is written as soon as it is applied. The rest are written by the next save,
- * as today: an estimate is followed by its lot settling, ownership by the identity it is for.
+ * Whether an event is written as soon as it is applied. The rest are written by the next save:
+ * an estimate is followed by its lot settling.
  */
 export function savedAtOnce(kind: LeadEvent['kind']): boolean {
   switch (kind) {
@@ -133,7 +130,6 @@ export function savedAtOnce(kind: LeadEvent['kind']): boolean {
     case 'lotForgotten':
     case 'lotRequeued':
     case 'proposalStale':
-    case 'proposalOwned':
     case 'estimateSent':
       return false
     case 'itemsRead':
@@ -148,7 +144,6 @@ export function savedAtOnce(kind: LeadEvent['kind']): boolean {
     case 'lotDropped':
     case 'identityForgotten':
     case 'estimateWithdrawn':
-    case 'identityStated':
     case 'identityPublished':
       return true
   }
@@ -271,14 +266,6 @@ export function applyLeadEvent(state: LeadState, event: LeadEvent): void {
       return
     case 'estimateWithdrawn':
       delete state.estimateSent[event.lotId]
-      return
-    case 'proposalOwned':
-      ownIdentity(state, event.lotId, event.proposalId)
-      return
-    case 'identityStated':
-      forgetStated(state, event.lotId)
-      state.identityPublished.push(event.key)
-      state.selectedFrom[event.lotId] = event.selectedFrom
       return
     case 'identityPublished':
       ownIdentity(state, event.lotId, event.proposalId)

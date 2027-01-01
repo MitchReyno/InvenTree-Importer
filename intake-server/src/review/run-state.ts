@@ -6,7 +6,7 @@ export interface RunDispatch {
   /** `not_requested` when the run has no dispatch. */
   state: string
   safeCode: string | null
-  /** Queued and revoked by a newer cancellation: it will never start. */
+  /** A newer cancellation revoked it: queued, it never starts; running, it sends nothing more. */
   revoked: boolean
 }
 
@@ -19,25 +19,25 @@ export function dispatchWaiting(dispatch: RunDispatch) {
 }
 
 /**
- * The run's state as reported: the journal's, unless its latest dispatch says more. A revoked
- * dispatch is stopping, a check on a run that needs checking included; any other check leaves
- * that run needing checking, so the round can tell the two apart.
+ * The run's state as reported: the journal's, unless its latest dispatch says more. The journal
+ * needs recovery from each send until its answer, so a running dispatch is asked first. A queued
+ * check leaves its run needing checking, so the round can tell it from a start.
  */
 export function reportedRunState(
-  journal: { state: ManualRunDto['state']; cancellationRequested: boolean },
+  journal: ManualRunDto['state'],
   dispatch: RunDispatch,
 ): ManualRunDto['state'] {
-  if (journal.state === 'settled_complete') {
-    return journal.state
+  if (journal === 'settled_complete') {
+    return journal
   }
   if (dispatch.revoked) {
     return 'stopping'
   }
-  if (journal.state === 'recovery_required') {
-    return journal.state
-  }
   if (dispatch.state === 'running') {
-    return journal.cancellationRequested ? 'stopping' : 'running'
+    return 'running'
+  }
+  if (journal === 'recovery_required') {
+    return journal
   }
   if (dispatch.state === 'queued') {
     return 'queued'
@@ -45,5 +45,5 @@ export function reportedRunState(
   if (dispatch.state === 'interrupted') {
     return 'recovery_required'
   }
-  return journal.state
+  return journal
 }

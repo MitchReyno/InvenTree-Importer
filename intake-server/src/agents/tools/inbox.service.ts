@@ -36,6 +36,7 @@ import {
   selectLineageLive,
   selectCursor,
   selectPendingCount,
+  selectToldOverrides,
   upsertCursor,
 } from './inbox.repository.ts'
 import { selectRemovedObservations } from './evidence-reads.repository.ts'
@@ -179,6 +180,34 @@ export async function appendSessionInbox(
   return { item_id: id, seq: seq.toString() }
 }
 
+/**
+ * Whether a revision keyed so is already on the lineage, whole or in parts: a long one is stored
+ * under its parts' keys alone (`notifyRevision`).
+ */
+export async function revisionSent(client: PoolClient, lineageId: string, idempotencyKey: string) {
+  for (const key of [idempotencyKey, `${idempotencyKey}:part1`]) {
+    if ((await selectItemByKey(client, lineageId, key)).length) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Whether the lineage has a session to tell, or a lot job one will claim. */
+export async function lineageLive(client: PoolClient, lineageId: string) {
+  return Boolean((await selectLineageLive(client, lineageId)).rowCount)
+}
+
+/** The overrides already told on a lineage for these lots, as `<lot>:<field>:<pair>`. */
+export async function toldOverrides(
+  client: PoolClient,
+  lineageId: string,
+  lotIds: readonly string[],
+) {
+  const rows = await selectToldOverrides(client, lineageId, lotIds)
+  return new Set(rows.rows.map((row) => `${row.lot_id}:${row.field}:${row.pair}`))
+}
+
 export function submitSessionInbox(pool: Pool, submission: InboxSubmission) {
   return transaction(pool, (client) => appendSessionInbox(client, submission))
 }
@@ -199,15 +228,15 @@ export async function releaseInboxItems(client: PoolClient, itemIds: readonly st
 }
 
 /**
- * An item's payload as it is given now. A `/7` revision naming what an observation shows (its
+ * An item's payload as it is given now. A revision naming what an observation shows (its
  * reading, inline or left to the brief, crop, count or same-item mark) when the operator has since
  * removed its evidence names that evidence's removal instead, as the brief leaves it out; the stored item, and the history, keep what was recorded.
  */
 export async function deliverablePayload(client: PoolClient, kind: string, payload: unknown) {
-  const revision = payload as Partial<SessionRevisionV2Dto>
-  if (kind !== 'revision' || revision.schema_version !== 'bench-intake-revision/2') {
+  if (kind !== 'revision') {
     return payload
   }
+  const revision = payload as SessionRevisionV2Dto
 
   // Every change that says what an observation shows: its reading, its crop, its count or the
   // observation it shows the same item as.
@@ -260,6 +289,13 @@ export async function pendingSessionInbox(client: PoolClient, lineageId: string,
   const acked = await ackedSeq(client, lineageId)
   const rows = await selectPendingCount(client, lineageId, reader, acked)
   return Number(rows[0]?.pending ?? 0)
+}
+
+/** Those of its pending items that may wake the session now (`wakingInboxItem`). */
+export async function wakingSessionInbox(client: PoolClient, lineageId: string, reader: string) {
+  const acked = await ackedSeq(client, lineageId)
+  const rows = await selectPendingCount(client, lineageId, reader, acked)
+  return rows[0]?.waking ?? 0
 }
 
 /**

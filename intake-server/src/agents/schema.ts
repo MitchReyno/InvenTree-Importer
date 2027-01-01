@@ -12,6 +12,8 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import type { CategoryLookupState, FoundCategory } from './category-lookup/lookup-model.ts'
 import type {
   AgentSelectionDto,
   AgentSettingsDto,
@@ -121,6 +123,8 @@ export const agentSessions = pgTable('agent_session', {
   turnCount: bigint('turn_count', { mode: 'bigint' }).notNull().default(0n),
   /** Admission timeouts in a row that put the session back in the queue (migration `0049`). */
   startupTimeouts: integer('startup_timeouts').notNull().default(0),
+  /** Turns in a row that crashed by themselves (migration `0101`). */
+  crashedTurns: integer('crashed_turns').notNull().default(0),
   queuedSince: timestamp('queued_since', { withTimezone: true, precision: 3 })
     .notNull()
     .defaultNow(),
@@ -146,7 +150,10 @@ export const agentSessionInbox = pgTable('agent_session_inbox', {
   payload: jsonb().$type<SessionInboxItemDto['payload']>().notNull(),
   idempotencyKey: text('idempotency_key').notNull(),
   actorId: uuid('actor_id'),
-  createdAt: timestamp('created_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  /** When it was written, not when its transaction began: value notices settle from it. */
+  createdAt: timestamp('created_at', { withTimezone: true, precision: 3 })
+    .notNull()
+    .default(sql`clock_timestamp()`),
   /** The session a chat message was sent to; null for an item any session holding the lot reads. */
   expectedAttemptId: uuid('expected_attempt_id'),
 })
@@ -187,6 +194,29 @@ export const agentSlots = pgTable(
   },
   (table) => [primaryKey({ columns: [table.actorId, table.slotIndex] })],
 )
+
+/**
+ * A Research session's request to look InvenTree's categories up, which the web process answers:
+ * a search (`query`) or a read of one category (`categoryPk`). It leaves `pending` once.
+ */
+export const agentCategoryLookups = pgTable('agent_category_lookup', {
+  id: uuid().primaryKey(),
+  attemptId: uuid('attempt_id').notNull(),
+  /** No foreign key: its share lock would follow the session's, against the global lock order. */
+  batchId: uuid('batch_id').notNull(),
+  actorId: uuid('actor_id').notNull(),
+  targetId: uuid('target_id').notNull(),
+  targetContextId: uuid('target_context_id').notNull(),
+  query: text(),
+  categoryPk: text('category_pk'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  state: text().$type<CategoryLookupState>().notNull().default('pending'),
+  settledAt: timestamp('settled_at', { withTimezone: true }),
+  matches: jsonb().$type<FoundCategory[]>(),
+  total: integer(),
+  observationId: uuid('observation_id'),
+})
 
 /** A batch whose agent sessions start no new work until resumed. */
 export const agentBatchPauses = pgTable('agent_batch_pause', {

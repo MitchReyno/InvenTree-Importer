@@ -1,5 +1,4 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-// A stage's questions: repeats, replacements and earlier sessions' asks.
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
@@ -15,12 +14,16 @@ import {
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { numberStep, textStep, ask, question, answer } from '#test/support/answered-questions.ts'
+import { call, withSessions } from '#test/support/session-questions.ts'
+import { toldValues } from '#test/support/value-notices.ts'
 
 useSystemClock()
 
+// A stage's questions: repeats, replacements and earlier sessions' asks.
 describe('stage-outputs-asks', () => {
-  test('a publishing /7 ask returns a question already asked unless it brings something new', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+  test('an ask returns a question already asked unless it brings something new', async (t) => {
+    const batch = await formedBatch(t, { images: true })
     const { fixture, batchId } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -86,9 +89,10 @@ describe('stage-outputs-asks', () => {
       ],
     })
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    // The operator's quantity takes precedence over the lead's facts and leaves them current, so the
-    // lead is told nothing.
-    assert.deepEqual(await revisions(fixture, batch.leadJob), [])
+    // The operator's quantity takes precedence over the lead's and leaves its facts current, so the
+    // lead is told of the value alone.
+    assert.deepEqual(await toldValues(batch, batch.leadJob), [['quantity: 7 -> 12 (answer)']])
+    assert.lengthOf(await revisions(fixture, batch.leadJob), 1)
     const asked = await questionCount()
 
     // Images asks the same: it gets the answered question and its answer, and nothing is stored.
@@ -246,24 +250,8 @@ describe('stage-outputs-asks', () => {
     assert.strictEqual(sameFigure.existing_question?.question.question_id, overlapping.id)
   })
 
-  test('an earlier session’s ask is never checked for repeats', async (t) => {
+  test('an ask may replace only its own open question, and its conflict must be storable', async (t) => {
     const batch = await formedBatch(t)
-    const session = tools(batch)
-    const research = await stageJob(batch, '16 mhz crystal', 'research')
-    const images = await stageJob(batch, '16 mhz crystal', 'images')
-    const question = syntheticQuestion(research.lot.id)
-    const first = await result(
-      session.ask(await running(batch.fixture, research.attemptId), question),
-    )
-    const second = await result(
-      session.ask(await running(batch.fixture, images.attemptId), question),
-    )
-    assert.strictEqual(second.ok, true, JSON.stringify(second))
-    assert.notStrictEqual(second.id, first.id)
-  })
-
-  test('a /7 ask may replace only its own open question, and its conflict must be storable', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -311,5 +299,63 @@ describe('stage-outputs-asks', () => {
       session.ask(lead, { ...syntheticQuestion(research.lot.id), replaces: aboutCrystal.id }),
     )
     assert.strictEqual(sameLot.ok, true, JSON.stringify(sameLot))
+  })
+
+  describe('replacing an open question', () => {
+    test('an ask may name the open question it replaces, and naming another is correctable', async () => {
+      await withSessions(async ({ fixture, capture, url, a, b }) => {
+        const first = await call(url, a.token, 'ask', ask(capture.packetA.id, [numberStep]))
+        const second = await call(
+          url,
+          a.token,
+          'ask',
+          ask(capture.packetA.id, [numberStep], { replaces: first.id }),
+        )
+        assert.strictEqual(second.ok, true, JSON.stringify(second))
+        const replaced = await question(fixture, capture.batch.id, first.id!)
+        assert.strictEqual(replaced.state, 'superseded')
+        assert.strictEqual(replaced.replaced_by, second.id)
+        assert.strictEqual(replaced.revision, '2')
+        assert.strictEqual((await question(fixture, capture.batch.id, second.id!)).state, 'open')
+
+        const other = await call(
+          url,
+          b.token,
+          'ask',
+          ask(capture.packetB.id, [textStep], { conflict: 'The bag and its label disagree.' }),
+        )
+        assert.strictEqual(other.ok, true, JSON.stringify(other))
+        await answer(fixture, capture, a, second.id!, {
+          schema_version: 'bench-intake-answer/2',
+          steps: [{ step_id: 'count', value: { kind: 'number', value: '12', basis: 'counted' } }],
+        })
+        const refusals = [
+          ['another session', other.id],
+          ['answered', second.id],
+          ['already replaced', first.id],
+          ['unknown', randomUUID()],
+        ] as const
+        for (const [label, replaces] of refusals) {
+          const refused = await call(
+            url,
+            a.token,
+            'ask',
+            ask(capture.packetA.id, [numberStep], { replaces }),
+          )
+          assert.strictEqual(refused.ok, false, label)
+          assert.strictEqual(refused.error, 'validation_failed', label)
+          assert.deepEqual(
+            refused.issues?.map((issue) => issue.path),
+            ['/replaces'],
+            label,
+          )
+        }
+        const counts = await fixture.db.pool.query<{ count: string }>(
+          'SELECT count(*)::text FROM processing_question WHERE job_id=$1',
+          [a.job],
+        )
+        assert.strictEqual(counts.rows[0].count, '2')
+      })
+    })
   })
 })

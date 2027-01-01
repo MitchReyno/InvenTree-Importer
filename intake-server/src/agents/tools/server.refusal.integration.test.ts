@@ -35,7 +35,7 @@ describe('session-tool-refusal', () => {
     const heldAtListing: number[] = []
     const compile = Ajv2020.prototype.compile
     Ajv2020.prototype.compile = function (this: unknown, schema: unknown) {
-      if (schema === schemas.SessionProposeArgs) {
+      if (schema === schemas.SessionStageProposeArgs) {
         heldAtListing.push(pool.totalCount - pool.idleCount)
       }
       return compile.call(this, schema)

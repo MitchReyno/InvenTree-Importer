@@ -89,7 +89,7 @@ export interface Statements {
 export interface HistoryJob {
   id: string
   batchId: string
-  stage: 'examine' | 'research' | 'images' | 'inventory'
+  stage: 'examine' | 'research' | 'images'
   subjectId: string | null
   currentAttemptId: string
 }

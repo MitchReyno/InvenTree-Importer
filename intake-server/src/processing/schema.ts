@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm/pg-core'
 import type {
   ProcessingQuestionDto,
+  CategoryCheckDto,
   ProcessingRelianceDto,
   ProcessingStateDto,
 } from '@invimport/contracts'
@@ -43,9 +44,9 @@ export const processingJobs = pgTable('processing_job', {
   // with the lead session, so subject jobs keep this narrower row type until then.
   /** Null only for the batch-level Examine lead job. */
   subjectId: uuid('subject_id'),
-  stage: text().$type<'examine' | 'research' | 'images' | 'inventory'>().notNull(),
+  stage: text().$type<'examine' | 'research' | 'images'>().notNull(),
   revision: bigint({ mode: 'bigint' }).notNull().default(1n),
-  /** Null only for a `/7` lot job waiting unclaimed, and the ends reached from there. */
+  /** Null only for a lot job waiting unclaimed, and the ends reached from there. */
   currentAttemptId: uuid('current_attempt_id'),
   state: text().$type<ProcessingStateDto>().notNull(),
   unclaimedSince: timestamp('unclaimed_since', { withTimezone: true }),
@@ -110,6 +111,8 @@ export const processingProposals = pgTable('processing_proposal', {
   valueDigest: bytea('value_digest').notNull(),
   /** Session proposals only: a projection of the retained value's `relies_on`. */
   reliesOn: jsonb('relies_on').$type<ProcessingRelianceDto>(),
+  /** Research's new category only: what its InvenTree searches had established when published. */
+  categoryCheck: text('category_check').$type<CategoryCheckDto>(),
 })
 
 export const processingProposalStale = pgTable('processing_proposal_stale', {

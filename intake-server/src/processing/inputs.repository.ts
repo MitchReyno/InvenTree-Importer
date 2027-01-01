@@ -1,14 +1,18 @@
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { leadEvidenceSql } from '#/media/lead-evidence.repository.ts'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
 import type { CurrentJob, Stage } from './model.ts'
 import { processingInputs } from './schema.ts'
 
-/** Ready originals Examine has not observed. Callers constrain the batch and lead delivery. */
+/**
+ * Ready originals that are Examine's and that it has not observed. Callers constrain the batch and
+ * lead delivery.
+ */
 export const readyUnobservedOriginals = `FROM public.media_version v
   JOIN public.media_decode_command c ON c.version_id=v.id AND c.derivation_id IS NULL
   JOIN public.media_decode_result r ON r.command_id=c.id AND r.state='ready'
-  WHERE v.kind='original' AND NOT ${versionRemovedSql('v')}
+  WHERE v.kind='original' AND NOT ${versionRemovedSql('v')} AND ${leadEvidenceSql('v')}
     AND NOT EXISTS (SELECT 1 FROM public.capture_evidence_observation o WHERE o.evidence_version_id=v.id)`
 
 /**
@@ -89,6 +93,33 @@ export function selectObservationsOnRemovedMedia(client: PoolClient, batchId: st
   )
 }
 
+/**
+ * Of these proposals, the stale ones resting on a set of observations that holds one of these: a
+ * set they cite, as its lot has it now, or the lot an identity was published for, as it kept it.
+ * A lot keeps an observation whose photo is removed, and the removal makes what rested on it stale,
+ * so one still current was published from what was left.
+ * TODO(#1525): misses an observation that left the lot before its photo was removed.
+ */
+export function selectProposalsOnSetsHolding(
+  client: PoolClient,
+  proposalIds: readonly string[],
+  observationIds: readonly string[],
+) {
+  return client.query<{ id: string }>(
+    `SELECT p.id FROM public.processing_proposal p WHERE p.id=ANY($1::uuid[])
+       AND EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+       AND (EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') source
+               JOIN public.capture_lot_evidence_observation m ON m.lot_id::text=source->>'lot_id'
+               WHERE source->>'kind'='observation_set' AND m.status='active'
+                 AND m.evidence_observation_id=ANY($2::uuid[]))
+       OR EXISTS (SELECT 1 FROM public.processing_identity_basis b
+                  CROSS JOIN LATERAL jsonb_each(b.members) kept
+                  CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
+                  WHERE b.proposal_id=p.id AND member->>'id'=ANY($2::text[])))`,
+    [[...proposalIds], [...observationIds]],
+  )
+}
+
 export function selectLineagesPinningProposals(
   client: PoolClient,
   batchId: string,
@@ -165,16 +196,6 @@ export function selectCurrentJobs(client: PoolClient, jobIds: readonly string[])
   )
 }
 
-/** The input schema version of the session's processing attempt. */
-export function selectSessionInputVersion(client: PoolClient, writer: { sessionId: string }) {
-  return client.query<{ version: string }>(
-    `SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version' AS version
-     FROM public.processing_attempt a JOIN public.processing_input i ON i.id=a.input_id
-     WHERE a.id=$1`,
-    [writer.sessionId],
-  )
-}
-
 // Arguments are SQL expressions supplied by this module. Query data remains parameterized.
 function failingSql(batch: string, pins: string, includeStale: string) {
   return `WITH RECURSIVE scoped(id) AS (
@@ -193,23 +214,20 @@ function failingSql(batch: string, pins: string, includeStale: string) {
      SELECT r.root, r.id FROM rests r
      LEFT JOIN public.processing_identity_basis b ON b.proposal_id=r.id
      LEFT JOIN public.processing_proposal p ON p.id=r.id
-     LEFT JOIN public.processing_attempt pa ON pa.id=p.attempt_id
-     LEFT JOIN public.processing_input pi ON pi.id=pa.input_id
      -- A stale row counts on the named proposal itself: further down, the stale write's own
-     -- cascade decides, as for earlier inputs. A broken basis counts at any depth.
+     -- cascade decides. A broken basis counts at any depth.
      WHERE (${includeStale} AND r.id=r.root
             AND EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=r.id))
-        -- Any /7 output resting on a note, relied on or cited anywhere in its value, that a
+        -- Any output resting on a note, relied on or cited anywhere in its value, that a
         -- later one replaced.
-        OR (convert_from(pi.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'
-            AND EXISTS (
+        OR EXISTS (
               SELECT 1 FROM (
                 SELECT jsonb_array_elements(p.relies_on->'sources') AS src
                 UNION ALL
                 SELECT jsonb_path_query(convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.**.sources[*]')
               ) cited
               WHERE cited.src->>'kind'='note'
-                AND ${replacedNoteSql("(cited.src->>'note_id')::uuid")}))
+                AND ${replacedNoteSql("(cited.src->>'note_id')::uuid")})
         OR (b.proposal_id IS NOT NULL AND (
           -- A retired lot, its own or one it rests on, has no identity to start from.
           EXISTS (SELECT 1 FROM jsonb_object_keys(b.members) kept(lot)

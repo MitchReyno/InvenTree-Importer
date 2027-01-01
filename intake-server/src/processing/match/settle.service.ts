@@ -10,12 +10,12 @@ import { captureInTransaction, lockCaptureForInputs } from '#/capture/capture.se
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
-import { configuredInputVersion } from '#/processing/stage-policy.service.ts'
 import {
   coveredOf,
   IDENTIFY_MODES,
@@ -312,12 +312,7 @@ export async function settleOutcomeStages(
   keptOutcome = false,
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
-  if (
-    !lot ||
-    lot.retired === true ||
-    snapshot.archived ||
-    configuredInputVersion(config) !== 'bench-intake-input/7'
-  ) {
+  if (!lot || lot.retired === true || snapshot.archived) {
     return []
   }
   const plan = await reconcileOutcomeStages(
@@ -651,6 +646,8 @@ export async function settleInTransaction(
       skippedStages(current?.outcome),
     )
   }
+  // The search listed the MPN and maker of the Part the operator chose or decided on.
+  await valueNotices(client, config, { capture: snapshot, lotIds: [row.lotId] })
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: row.batchId })
   return step.kind
 }

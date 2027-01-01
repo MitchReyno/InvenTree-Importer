@@ -44,6 +44,15 @@ export function datasheetVersions(media: MediaSnapshotDto) {
   return bySubject
 }
 
+/** The subjects whose Part attachment is chosen, as a file or as none; an unset one isn't. */
+export function partAttachmentModes(media: Pick<MediaSnapshotDto, 'attachments'>) {
+  return new Map(
+    media.attachments.flatMap(({ destination, mode, subject_id: subject }) =>
+      destination === 'part_attachment' && mode !== 'unset' ? [[subject, mode] as const] : [],
+    ),
+  )
+}
+
 interface ConfirmationRow {
   lot_id: string
   part_pk: string

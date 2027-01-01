@@ -13,10 +13,10 @@ import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import { identityProposals, mergeIdentity } from './identity.service.ts'
 import { searchable } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
+import type { DecidedPart } from '#/processing/value-notices.ts'
 import {
   currentBinding,
   currentOutcome,
@@ -206,7 +206,7 @@ export async function readBatchMatch(
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const capture = await captureInTransaction(client, config, batchId)
-    return batchMatchIn(client, config, capture.snapshot)
+    return batchMatchIn(client, capture.snapshot)
   })
 }
 
@@ -216,11 +216,9 @@ export async function readBatchMatch(
  */
 export async function batchMatchIn(
   client: PoolClient,
-  config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
 ): Promise<BatchMatchDto> {
   const batchId = snapshot.id
-  const version = await batchInputVersion(client, config, batchId)
   const rows = await selectBatchMatchIn(client, batchId)
   // A lot Review retired is gone: its Match state isn't listed and its questions read superseded.
   const retired = new Set(snapshot.lots.filter((lot) => lot.retired === true).map((lot) => lot.id))
@@ -231,7 +229,6 @@ export async function batchMatchIn(
   const read: BatchMatchDto = {
     batch_id: batchId,
     capture_revision: snapshot.revision,
-    pipeline: version === 'bench-intake-input/7' ? 'match' : 'inventory',
     lots,
     questions: (await questionsOf(client, batchId)).map((question) =>
       retired.has(question.lot_id) && question.state === 'open'
@@ -251,6 +248,46 @@ export async function readMatchLots(client: PoolClient, batchId: string, lotId: 
     lots.push(await lotOf(client, row))
   }
   return lots
+}
+
+/** A settled search's identity for one Part, or nothing when it listed none. */
+async function listedIdentity(
+  client: PoolClient,
+  lotId: string,
+  generation: bigint,
+  partPk: string,
+) {
+  const row = await searchRow(client, lotId, generation)
+  if (!row?.resultBytes || !row.resultDigest) {
+    return undefined
+  }
+  const result = decodeResult(row.resultBytes, row.resultDigest)
+  return result.part_identities?.find((item) => item.part_pk === partPk)
+}
+
+/**
+ * The lot's Match decision in force, with its Part's MPN and maker as the latest settled search
+ * listed them, or else the search it was decided from. Undefined for a lot with no decision.
+ */
+export async function decidedPartOf(
+  client: PoolClient,
+  lotId: string,
+): Promise<DecidedPart | undefined> {
+  const row = await readMatch(client, lotId)
+  const recorded = row && (await currentOutcome(client, row))
+  if (!recorded || recorded.outcome.basis.kind !== 'decision') {
+    return undefined
+  }
+  const partPk = recorded.targetPartPk
+  const identity = partPk
+    ? ((await listedIdentity(client, lotId, row.settledGeneration, partPk)) ??
+      (await listedIdentity(client, lotId, recorded.generation, partPk)))
+    : undefined
+  return {
+    decision: recorded.outcome.basis.decision,
+    targetPartPk: partPk,
+    ...(identity ? { identity } : {}),
+  }
 }
 
 /**

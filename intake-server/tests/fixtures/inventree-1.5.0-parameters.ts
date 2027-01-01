@@ -1,6 +1,6 @@
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-import { templateMissing, templateRow, type TemplateRow } from './inventree-1.5.0-catalogue-fake.ts'
+import { convertible, templateMissing, templateRow, type TemplateRow } from './inventree-1.5.0-catalogue-fake.ts'
 import { partLocked, recordReply } from './inventree-1.5.0-records.ts'
 import {
   hasFields,
@@ -18,34 +18,33 @@ import {
 
 // A Part's parameters under `/5`: which values InvenTree would store, and another person's edit.
 
-/** `docs/InvenTree API.yaml`: `Parameter.data`. */
+/** 1.5.0's API schema: `Parameter.data`. */
 const MAX_DATA_LENGTH = 500
 
-/** `template_create_units.json`: the one unit InvenTree was recorded to accept. */
-const RECORDED_UNIT = 'ohm'
-
 /**
- * Whether InvenTree stores a value for this template as sent. `sequence_parameter_update.json` and
+ * The value InvenTree stores for one sent for this template, or null when it takes none or what it
+ * does isn't known. `sequence_parameter_update.json` and
  * `parameter_create.json` record a template that restricts nothing. The rest isn't recorded, and is
  * read from 1.5.0's source (common/models.py): `Parameter.clean` takes a listed choice, or a value
- * `convert_physical_value` (InvenTree/conversion.py) converts, such as a plain number alone or with
- * the template's own unit; `Parameter.save` rewrites a checkbox's value to `True` or `False`.
+ * `convert_physical_value` (InvenTree/conversion.py) converts; `Parameter.save` rewrites a checkbox's
+ * value to `True` or `False`.
  */
-function valueTaken(template: TemplateRow, data: unknown): data is string {
+function storedValue(template: TemplateRow, data: unknown): string | null {
   if (!plainName(data, MAX_DATA_LENGTH)) {
-    return false
+    return null
   }
   if (template.checkbox) {
-    return data === 'True' || data === 'False'
+    return TRUE_WORDS.has(data.toLowerCase()) ? 'True' : 'False'
   }
-  if (template.choices !== '') {
-    return choicesOf(template).includes(data)
-  }
-  if (template.units !== '') {
-    return template.units === RECORDED_UNIT && /^[0-9]{1,9}(\.[0-9]{1,9})?( ?ohm)?$/.test(data)
-  }
-  return true
+  const taken =
+    template.choices !== ''
+      ? choicesOf(template).includes(data)
+      : template.units === '' || convertible(template.units, data)
+  return taken ? data : null
 }
+
+/** `str2bool` (InvenTree/helpers.py): any other word is false. */
+const TRUE_WORDS = new Set(['1', 'y', 'yes', 't', 'true', 'ok', 'on'])
 
 /** `ParameterTemplate.get_choices` (common/models.py). */
 function choicesOf(template: TemplateRow) {
@@ -56,21 +55,29 @@ function choicesOf(template: TemplateRow) {
 }
 
 /**
- * The refusal of a value the template doesn't take, or null. Only a value outside a template's
+ * The value to store, or the refusal of one the template doesn't take. Only a value outside a template's
  * choices has a known reply, read from 1.5.0's source and not recorded: `Parameter.clean`
  * (common/models.py), whose message `run_validation` (InvenTree/serializers.py) answers by field.
  */
-async function valueRefusal(client: Client, template: string, data: unknown) {
+async function valueToStore(
+  client: Client,
+  template: string,
+  data: unknown,
+): Promise<{ stored: string } | { refusal: Answer }> {
   const row = await templateRow(client, template)
   if (!row) {
-    return unmodelledAnswer('parameter_template_unseeded')
+    return { refusal: unmodelledAnswer('parameter_template_unseeded') }
   }
-  if (valueTaken(row, data)) {
-    return null
+  const stored = storedValue(row, data)
+  if (stored !== null) {
+    return { stored }
   }
-  return !row.checkbox && row.choices !== '' && plainName(data, MAX_DATA_LENGTH)
-    ? { status: 400, body: { data: ['Invalid choice for parameter value'] } }
-    : unmodelledAnswer('parameter_value')
+  return {
+    refusal:
+      row.choices !== '' && plainName(data, MAX_DATA_LENGTH)
+        ? { status: 400, body: { data: ['Invalid choice for parameter value'] } }
+        : unmodelledAnswer('parameter_value'),
+  }
 }
 
 /**
@@ -121,11 +128,12 @@ export async function createParameter({ client, body, fault, requestId }: Turn):
      WHERE model_type = 'part' AND model_id = $1 AND template = $2`,
     [model, template],
   )
-  const refusal = twin.rowCount
-    ? unmodelledAnswer('parameter_repeated')
-    : await valueRefusal(client, template, body.data)
-  if (refusal) {
-    return refusal
+  if (twin.rowCount) {
+    return unmodelledAnswer('parameter_repeated')
+  }
+  const value = await valueToStore(client, template, body.data)
+  if ('refusal' in value) {
+    return value.refusal
   }
   const locked = await lockRefusal(client, model)
   if (locked) {
@@ -134,7 +142,7 @@ export async function createParameter({ client, body, fault, requestId }: Turn):
   const made = await client.query(
     `INSERT INTO fake_supported (family, request_id, body)
      VALUES ('parameter', $1, $2) RETURNING pk`,
-    [requestId, { model_id: model, template, data: body.data }],
+    [requestId, { model_id: model, template, data: value.stored }],
   )
   const reply = await parameterReply(client, made.rows[0].pk as string)
   return { status: 201, body: reply, stored: 'parameter_create' }
@@ -149,23 +157,27 @@ async function storeValue(client: Client, pk: string, data: string) {
   )
 }
 
-/** `sequence_parameter_update.json` sent the value alone. */
+/** `sequence_parameter_update.json` sent the value alone. `reject_parameter` refuses it. */
 export async function patchParameter({ client, pk, body, fault }: Turn): Promise<Answer> {
   const held = await parameterReply(client, pk)
   if (!held) {
     return notFoundAnswer('Parameter')
   }
-  const refusal = hasFields(body, ['data'])
-    ? await valueRefusal(client, String(held.template), body.data)
-    : unmodelledAnswer('parameter_update_fields')
-  if (refusal) {
-    return refusal
+  if (fault === 'reject_parameter') {
+    return { status: 400, body: { data: ['Enter a valid value.'] } }
+  }
+  if (!hasFields(body, ['data'])) {
+    return unmodelledAnswer('parameter_update_fields')
+  }
+  const value = await valueToStore(client, String(held.template), body.data)
+  if ('refusal' in value) {
+    return value.refusal
   }
   const locked = await lockRefusal(client, String(held.model_id))
   if (locked) {
     return locked
   }
-  await storeValue(client, pk, body.data as string)
+  await storeValue(client, pk, value.stored)
   const reply = onAnotherPart((await parameterReply(client, pk))!, fault)
   return { status: 200, body: reply, stored: 'parameter_update' }
 }
@@ -192,7 +204,7 @@ export async function parameterDetail({ client, pk, fault }: Turn): Promise<Answ
 /** A value the template takes that isn't the one stored, or null when none is known. */
 function otherValue(template: TemplateRow, data: unknown) {
   const candidates = [...choicesOf(template), 'edited', 'edited again', '1', '2', 'True', 'False']
-  return candidates.find((value) => value !== data && valueTaken(template, value)) ?? null
+  return candidates.find((value) => value !== data && storedValue(template, value) === value) ?? null
 }
 
 /**

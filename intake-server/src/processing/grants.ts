@@ -49,7 +49,7 @@ export async function grantProcessing(
     GRANT EXECUTE ON FUNCTION processing_match_part_identifiers(jsonb) TO ${role};`)
   if (purpose === 'api') {
     // Match runs its searches and records outcomes, questions and answers in the API; its
-    // import reference lookup reads the retained execution journal.
+    // import reference lookup reads what became of an approved lot from the execution journal.
     await pool.query(`GRANT INSERT, UPDATE(search_generation,settled_generation,outcome_revision,state,waits,
         identity_bytes,binding,question_id,updated_at,identity_revision) ON processing_match TO ${role};
       GRANT INSERT, UPDATE(settlement,result_bytes,result_digest,settled_at,attempts,retry_after) ON processing_match_search TO ${role};
@@ -58,8 +58,10 @@ export async function grantProcessing(
       GRANT INSERT ON processing_match_own_part TO ${role};
       GRANT UPDATE(state,closed_at) ON processing_match_question TO ${role};
       GRANT SELECT ON agent_session_raw_output TO ${role};
-      GRANT SELECT ON executor_operation,executor_run,executor_guard,executor_approval,executor_effect,executor_supported_effect,
-        manual_preparation TO ${role};`)
+      GRANT SELECT ON executor_operation,executor_run,executor_guard,executor_approval,executor_intent,executor_result,executor_effect,
+        executor_supported_operation,executor_supported_intent,executor_supported_result,executor_supported_effect,
+        executor_supported_assessment,executor_supported_conflict,executor_supported_recovery,
+        manual_preparation,manual_list_read_intent,manual_list_read_result TO ${role};`)
     // Operators queue inbox items and mark proposals stale by correction; agents write the outbox.
     await pool.query(
       `GRANT USAGE ON SEQUENCE agent_token_check_order TO ${role};
@@ -73,6 +75,8 @@ export async function grantProcessing(
       GRANT INSERT ON agent_session_inbox_withdrawal TO ${role};
       -- Start fresh moves unread named chat to its replacement, or on to a newer queue entry.
       GRANT INSERT, UPDATE(queue_generation) ON agent_session_inbox_handover TO ${role};
+      -- The API answers sessions' category lookups; the runner asks, and gives up on, its own.
+      GRANT SELECT, UPDATE(state,settled_at,matches,total,observation_id) ON agent_category_lookup TO ${role};
       GRANT INSERT, DELETE ON agent_batch_pause TO ${role};
       GRANT UPDATE(revision,provider,authentication,model,session_concurrency,default_provider,
         stage_selections,stage_instructions,new_batch_instructions,part_description_style,auto_tags_default,
@@ -87,8 +91,10 @@ export async function grantProcessing(
   } else {
     await pool.query(
       `GRANT UPDATE(started_at,finished_at,native_session_id,actual_model,sent_effort,progress,
-        session_state,session_lineage_id,capability_sha256,turn_count,queued_since,startup_timeouts) ON agent_session TO ${role};
+        session_state,session_lineage_id,capability_sha256,turn_count,queued_since,startup_timeouts,crashed_turns) ON agent_session TO ${role};
       GRANT INSERT ON agent_session_failure,agent_session_outbox,processing_proposal_stale TO ${role};
+      GRANT SELECT, INSERT(id,attempt_id,batch_id,actor_id,target_id,target_context_id,query,category_pk,expires_at),
+        UPDATE(state,settled_at) ON agent_category_lookup TO ${role};
       -- Without actor_id the runner can write system notices only, never operator chat or answers.
       GRANT INSERT(id,session_lineage_id,seq,kind,payload,idempotency_key) ON agent_session_inbox TO ${role};
       GRANT INSERT, UPDATE(acked_seq,acked_at) ON agent_session_cursor TO ${role};

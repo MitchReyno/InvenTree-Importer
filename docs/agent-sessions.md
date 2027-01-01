@@ -27,8 +27,7 @@ flowchart TD
   M --> V
 ```
 
-Read the arrows as possible paths. A lot need not run both stages. The [Processing rules](../intake-server/src/processing/ARCHITECTURE.md) keep the version of the batch’s lead input across successors and replacements.
-A retained `/6` lineage follows its own rules. A `/7` batch has no Inventory session.
+Read the arrows as possible paths. A lot need not run both stages. The [Processing rules](../intake-server/src/processing/ARCHITECTURE.md) say when each starts.
 
 - **Examine** reads observations and their evidence, records markings and ranks candidates in `examine-identity/2`. It publishes quantity and its basis, packaging, date code, condition and new old stock signals separately in `examine-facts/1`. Operator corrections remain distinguishable from agent revisions.
 - **Research** works from the identity Match searched. It can amend identity, propose a full Part or fill named gaps according to its mode. In identify mode it cannot publish Part values.

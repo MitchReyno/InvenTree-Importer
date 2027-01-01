@@ -3,6 +3,7 @@ import { Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.t
 import { CaptureDefaults, CaptureQuantity, LotExclusion } from './capture.ts'
 import { InventoryMapping } from './effects.ts'
 import { note } from './capture-primitives.ts'
+import { CATEGORY_PATH_MAX_CHARACTERS } from './catalogue.ts'
 import {
   CaptureEvidenceObservation,
   EvidenceReadings,
@@ -18,7 +19,7 @@ const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
 /**
- * A `/7` session's brief: what it is given before it starts, sealed into its input. The shared
+ * A session's brief: what it is given before it starts, sealed into its input. The shared
  * sections come first, then its stage's. The Match section holds the lot's Match state, or every
  * lot's for Examine.
  */
@@ -391,6 +392,8 @@ export const BriefVocabularyEntry = object({
   }),
   label: Type.String({ minLength: 1, maxLength: 256 }),
   mapping: Type.Optional(InventoryMapping),
+  /** A category's place in InvenTree's tree, which tells apart two that share a name. */
+  path: Type.Optional(Type.String({ minLength: 1, maxLength: CATEGORY_PATH_MAX_CHARACTERS })),
 })
 
 /** A lot's Match state: what it was searched with, what was found and what runs in which mode. */
@@ -473,7 +476,7 @@ export const BriefPageToken = Type.String({
   pattern: '^[A-Za-z0-9_-]+$',
 })
 
-/** What `read_lot` and `read_batch` return for a `/7` session: one page of a brief. */
+/** What `read_lot` and `read_batch` return: one page of a brief. */
 export const SessionBriefPage = object({
   view: Type.Union([Type.Literal('sealed'), Type.Literal('current')]),
   stage: BriefStage,
@@ -495,10 +498,10 @@ const briefRead = {
   page_token: Type.Optional(BriefPageToken),
 }
 
-/** Research and Images under `/7`: read a lot of the session's brief. */
+/** Research and Images: read a lot of the session's brief. */
 export const SessionReadLotArgs = object({ lot_id: Id, ...briefRead })
 
-/** `read_batch` for a `/7` Examine lead, which pages its brief; earlier leads take no arguments. */
+/** `read_batch`: the Examine lead pages its brief. */
 export const SessionReadBriefBatchArgs = object({ ...briefRead })
 
 /** A stage guide section's name, as the guide table stores it. */
@@ -515,14 +518,44 @@ export const VOCABULARY_PAGE_MAX_ENTRIES = 50
 /** The longest `read_vocabulary` search, matched against labels regardless of case. */
 export const VOCABULARY_SEARCH_MAX_CHARACTERS = 100
 
+/** The most InvenTree categories one `read_vocabulary` search returns. */
+export const CATEGORY_LOOKUP_MAX_RESULTS = 25
+
+/** What a `read_vocabulary` category search found in InvenTree, or why InvenTree wasn't searched. */
+export const CategoryLookup = Type.Union([
+  object({
+    state: Type.Literal('searched'),
+    results: Type.Array(
+      object({
+        pk: PositivePk,
+        name: Type.String({ minLength: 1, maxLength: 256 }),
+        path: Type.String({ minLength: 1, maxLength: CATEGORY_PATH_MAX_CHARACTERS }),
+        /** It holds only subcategories, so a Part can't go in it. */
+        parent_only: Type.Optional(Type.Literal(true)),
+        /** The reference to cite, when the batch holds it. */
+        reference: Type.Optional(BriefVocabularyEntry.properties.reference),
+      }),
+      { maxItems: CATEGORY_LOOKUP_MAX_RESULTS },
+    ),
+    /** How many match in InvenTree; more than `results` holds means the list is partial. */
+    total: Type.Integer({ minimum: 0 }),
+  }),
+  object({
+    state: Type.Literal('not_searched'),
+    reason: Type.Union([Type.Literal('unavailable'), Type.Literal('limit_reached')]),
+  }),
+])
+
 /**
  * `read_vocabulary`: the batch's catalogue records, optionally of one kind and matching a search,
- * a page at a time. A page token continues the same kind and search.
+ * a page at a time. A page token continues the same kind and search. The first page of a category
+ * search also searches InvenTree, and `category`, sent alone, reads one of its categories.
  */
 export const SessionReadVocabularyArgs = object({
   kind: Type.Optional(VocabularyKind),
   search: Type.Optional(Type.String({ minLength: 1, maxLength: VOCABULARY_SEARCH_MAX_CHARACTERS })),
   page_token: Type.Optional(BriefPageToken),
+  category: Type.Optional(PositivePk),
 })
 
 export const briefSchemas = {
@@ -534,6 +567,7 @@ export const briefSchemas = {
   SessionReadBriefBatchArgs,
   SessionReadGuideArgs,
   SessionReadVocabularyArgs,
+  CategoryLookup,
 }
 
 export type BriefStageDto = Static<typeof BriefStage>
@@ -550,5 +584,6 @@ export type SessionReadLotArgsDto = Static<typeof SessionReadLotArgs>
 export type SessionReadGuideArgsDto = Static<typeof SessionReadGuideArgs>
 export type SessionReadVocabularyArgsDto = Static<typeof SessionReadVocabularyArgs>
 export type BriefVocabularyEntryDto = Static<typeof BriefVocabularyEntry>
+export type CategoryLookupDto = Static<typeof CategoryLookup>
 export type VocabularyKindDto = Static<typeof VocabularyKind>
 export type SessionReadBriefBatchArgsDto = Static<typeof SessionReadBriefBatchArgs>

@@ -17,7 +17,7 @@
   Inbox items (answers, chat, new evidence, revisions) belong to the session lineage, which is the Processing job. Delivery is at least once: `read_inbox` acknowledges up to its cursor ([a lot group's](../stages.md) acknowledges by `read_token`) and returns the next unacknowledged items with stable IDs.
   Operator chat (`POST /api/v1/batches/:id/processing/:jobId/inbox`) that names no session waits on the lot for whichever session holds it next; one that names its session (`attempt_id`, as the drawer's does) is refused as `session_not_reading` unless that session reads the lot now: it is the job's current attempt and, for a lot group, the lot's membership is active and Match doesn't hold the lot.
 - **Messages that name a session** (`tools/handover.service.ts`): only the named session is given the message (`inbox_item_reads`, which every reader of pending items asks). Start fresh moves the ones the replaced session was never given to its replacement (`agent_session_inbox_handover`), under the batch lock deliveries share.
-  A `/7` lot has no replacement until its queue entry is claimed, so the claim names it. Any other ending leaves the message in its session's history as `undelivered`. `namedDelivery` decides what a history shows, from the acknowledging session (`agent_session_ack.attempt_id`), not the lot's cursor alone.
+  A lot has no replacement until its queue entry is claimed, so the claim names it. Any other ending leaves the message in its session's history as `undelivered`. `namedDelivery` decides what a history shows, from the acknowledging session (`agent_session_ack.attempt_id`), not the lot's cursor alone.
   A receipt already given is replayed first, but only when the retry names the same session as the saved item, or neither names one; otherwise the key conflicts.
 
 ## Handler modules
@@ -28,7 +28,8 @@
 2. [`evidence-scope.service.ts`](evidence-scope.service.ts) decides what a session may see and whether it is still there.
 3. [`session-envelope.service.ts`](session-envelope.service.ts) owns the transaction wrappers and refusal results. [`session-messages.service.ts`](session-messages.service.ts) owns retained messages.
 4. [`image-delivery.service.ts`](image-delivery.service.ts) hands images over within a run's budget.
-5. [`image-stage-tools.service.ts`](image-stage-tools.service.ts) runs the decoder-backed image tools.
+5. [`vocabulary-tool.service.ts`](vocabulary-tool.service.ts) answers `read_vocabulary` in two transactions, with its [InvenTree lookup](../category-lookup/) between them.
+6. [`image-stage-tools.service.ts`](image-stage-tools.service.ts) runs the decoder-backed image tools.
 
 Put a helper used by two modules in the lowest layer below both. Reach worker-wide state only through the `context` argument.
 

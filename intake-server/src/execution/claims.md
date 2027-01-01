@@ -1,0 +1,58 @@
+# Claims on lots, Parts, drafts and files
+
+**Purpose** — Decide whether a round may make something an earlier round was approved for, and keep it from being made twice.
+
+**Include** — What a claim is, when it is released, what guards a released one, and how a later round counts what an earlier one changed.
+
+**Exclude** — Use [effect rules](effects.md#a-refused-write-and-a-create-with-no-retained-record) for how a step settles, and the [executor architecture](ARCHITECTURE.md) for locks and reservation.
+
+## What a claim is
+
+Approval reserves one claim for each lot (`executor_operation`), new Part (`executor_part_identity`), record made from a draft (`executor_record_identity`) and file sent to a Part (`executor_part_transfer`). Together, the claims on one key form a chain. The first has no `replaces_run_id`, and each other one names the run it follows. The database keeps one first claim per key and one follower per claim, so two approvals racing for a key can't both have it.
+
+`claims.service.ts` is the only code that says which claim is live. When adding a reader, ask it rather than reading a claim table. A reader that goes on to write must hold the source's guard.
+
+## When a claim is released
+
+Only the last claim of a chain can be live. It is released once both hold:
+
+- **Its step was never made** (`neverMade` in `effects/state-rules.ts`): InvenTree refused it, the operator said nothing was made, or it was never sent and never will be. This is final.
+- **Its run is over.** The run no longer holds the source, and knows what became of every step.
+
+Nothing about a release is stored. What was made, kept or deleted since stays claimed, and so does a step that waits to be resumed. The operator resumes that one in its own round. Runs from before effects plans keep every claim.
+
+## What guards a released claim
+
+A refusal and a step never sent are certain. The operator's word isn't, because the record can be there or land later. Each guard counts every earlier round that got that answer (`saidNotMade`).
+
+| Released            | Guard                                                                                                                                                                                                                   |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| New Part or record  | InvenTree refuses a second one with the same name. Preparation refuses with `claim_name_changed` while the name, parent or pair differs from what was sent (`effects/claimed-names.ts`)                                 |
+| Stock               | InvenTree accepts a second identical item, so `effects/earlier-stock.service.ts` looks for the earlier one just before the create. One found settles the line as `earlier_stock_found`. A look that fails sends nothing |
+| Split or merged lot | Refused with `lot_said_not_made`, since the new lots would lose the link to what was sent                                                                                                                               |
+| File                | None on a Part, which can get a second copy, stored under a name with a suffix, which `attachmentDifferences` allows. A manufacturer part's files are read first ([datasheets](datasheets.md#the-re-read))              |
+
+Four gaps stay open:
+
+- An item that lands between the look and the create is added twice.
+- So is one that landed and that someone has since moved, used some of or given another batch code. The look compares every field that was sent, so it no longer matches.
+- So is a Part or record that someone has renamed or given an IPN in InvenTree, because its name no longer matches.
+- The look stops at 1,000 items created since the first send, and then sends nothing.
+
+## What an earlier round changed on an existing Part
+
+Changes, fills and added company parts have no claim. `review/earlier-rounds.service.ts` compares what the lot's earlier rounds made with what InvenTree has now:
+
+- One that is still there counts as done and is left out of the plan.
+- One undone since stops preparation with `made_change_undone`, until the operator confirms it after that round sent it. Every plan version reads the Part for this, not only those that change existing Parts.
+- A value whose parameter is gone or empty can't be confirmed again. It stops with `existing_value_gone` until it is cleared.
+- A value someone has set to something else is confirmed over like any other.
+- A manufacturer part's datasheet isn't confirmed by itself, so nothing can say it is wanted again. One an earlier round attached isn't sent again, even if InvenTree no longer has it, and blocks nothing.
+
+## What the pages are told
+
+A page must reach the same conclusion as preparation and approval for every step kind and plan version. `review/prepare-selection.service.released-kinds.integration.test.ts` checks that from one table, where a new kind doesn't compile until it has a row.
+
+`review/round-outcomes.service.ts` gives each step of a run `may_prepare_again` or `prepared_again`, each lot its last round, and each change of an existing Part what the last round to plan it did. A round has only its number when the reader may not open its run.
+
+The seeded test `review/prepare-selection.service.released-sequence.integration.test.ts` checks these rules with a second window approving while a round settles. Extend its events when a new kind of claim or guard is added.

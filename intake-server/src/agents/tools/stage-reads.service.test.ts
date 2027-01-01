@@ -106,7 +106,7 @@ describe('reading a stage’s guide', () => {
       const error = await read(rows).catch((caught: Error) => caught)
       assert.propertyVal(error, 'message', 'stage_guide_invalid', change)
     }
-    const unsealed = await read(guide, {}, 'inventory').catch((caught: Error) => caught)
+    const unsealed = await read(guide, {}, 'images').catch((caught: Error) => caught)
     assert.propertyVal(unsealed, 'message', 'stage_guide_invalid')
   })
 })

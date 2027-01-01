@@ -7,11 +7,13 @@ type Attachment = NonNullable<ManualRunDto['attachments']>[number]
 
 interface Props {
   attachment: Attachment
+  /** The file's name, once the batch's files are read. */
+  file?: string
   busy: boolean
   recover: () => void
 }
 
-export function AttachmentOutcome({ attachment, busy, recover }: Props) {
+export function AttachmentOutcome({ attachment, file, busy, recover }: Props) {
   let status = 'No attachment effect is confirmed.'
   if (attachment.certainty === 'confirmed') {
     status = `Attachment #${attachment.remote_pk} was verified against its approved bytes and stock destination.`
@@ -22,6 +24,7 @@ export function AttachmentOutcome({ attachment, busy, recover }: Props) {
     <AttachmentRow>
       <strong>
         {attachment.lot_label} · {attachment.kind} attachment
+        {file && `: ${file}`}
       </strong>
       <Paragraph>{status}</Paragraph>
       {attachment.verification === 'missing_or_changed' && (

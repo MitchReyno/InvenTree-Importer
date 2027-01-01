@@ -1,9 +1,9 @@
-import { randomUUID } from 'node:crypto'
 import { assert, type TestContext } from 'vitest'
 import type { CompanyPartChoiceDto, ManualPreviewDto } from '@invimport/contracts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { decodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { applyInProcess, type InProcessApply } from './in-process-apply.ts'
+import { approveOf } from './rounds.ts'
 import { confirmImages, crops } from './stage-images.ts'
 import {
   answer,
@@ -51,7 +51,7 @@ async function seedPart(fixture: StageFixture) {
   })
 }
 
-/** Two lots of a `/7` batch, both decided as stock for Part 144, each with its stock photo. */
+/** Two lots of a batch, both decided as stock for Part 144, each with its stock photo. */
 export async function existingPartBatch(
   t: TestContext,
   { option = 'add_stock_1', version = 'fifth', reader }: Options = {},
@@ -135,18 +135,7 @@ export async function existingPartBatch(
     )
     return decodeEffectsPlan(rows[0].plan_bytes, rows[0].plan_digest)
   }
-  const approve = (preview: ManualPreviewDto) =>
-    fixture.http(
-      `/preparations/${preview.id}/approvals`,
-      {
-        preparation_id: preview.id,
-        expected_plan_sha256: preview.plan_sha256,
-        expected_review_fingerprint: preview.review_fingerprint,
-        selected_lot_ids: preview.selected_lot_ids,
-        expected_target_revision: preview.target_revision,
-      },
-      randomUUID(),
-    )
+  const approve = approveOf(fixture)
   const apply = async (preview: ManualPreviewDto, options?: InProcessApply) => {
     const { status, value } = await approve(preview)
     assert.strictEqual(status, 200, JSON.stringify(value))

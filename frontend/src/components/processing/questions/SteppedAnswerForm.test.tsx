@@ -288,6 +288,29 @@ test('a refusal naming a step keeps the draft editable and marks that step', asy
   )
 })
 
+test.each([
+  ['revision_conflict', 412, 'open', '5', /Its saved context changed since you started/],
+  ['payload_conflict', 409, 'answered', '5', /Answered elsewhere/],
+  ['stale_question', 412, 'superseded', '4', /This question is superseded/],
+] as const)(
+  'after %s, the form says why once the read catches up',
+  async (code, status, state, revision, reason) => {
+    const user = userEvent.setup()
+    const answer = vi.fn<Answer>().mockRejectedValue(new IntakeRequestError(status, code))
+    const { rerender } = mount(oneStep, answer)
+    await user.click(screen.getByRole('radio', { name: /Yes, same Part/ }))
+    await user.click(screen.getByRole('button', { name: 'Send answer' }))
+    // The read still shows the question open, so only the refusal holds the send.
+    expect(await screen.findByText(/This question is superseded/)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
+
+    rerender({ ...oneStep, state }, revision)
+    expect(screen.getByRole('status')).toHaveTextContent(reason)
+    expect(screen.getByRole('radio', { name: /Yes, same Part/ })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Send answer' })).toBeDisabled()
+  },
+)
+
 test('an uncertain failure retries only the original answer and key', async () => {
   const user = userEvent.setup()
   const answer = vi

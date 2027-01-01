@@ -24,7 +24,7 @@ const SETTINGS: AgentDecisionSettingsDto = {
 }
 const photo = { kind: 'media_version' as const, version_id: TEST_IDS.version }
 
-/** A `/7` batch with one agent lot, whose one Examine record is `record`: Low at 50 by default. */
+/** A batch with one agent lot, whose one Examine record is `record`: Low at 50 by default. */
 function lowBatch(lot: object = {}, figures?: QuestionFigureDto[], record?: object) {
   const capture = captureSnapshot({
     revision: '2',
@@ -40,7 +40,6 @@ function lowBatch(lot: object = {}, figures?: QuestionFigureDto[], record?: obje
     },
   })
   const processing = processingSnapshot(capture, {
-    pipeline: 'match',
     jobs: [
       processingJob({
         stage: 'examine',
@@ -60,7 +59,6 @@ function lowBatch(lot: object = {}, figures?: QuestionFigureDto[], record?: obje
   const match: BatchMatchDto = {
     batch_id: capture.id,
     capture_revision: capture.revision,
-    pipeline: 'match',
     lots: [],
     questions: [],
   } as unknown as BatchMatchDto
@@ -177,10 +175,9 @@ describe('field questions service', () => {
     }
   })
 
-  test('a batch without Match’s pipeline asks nothing, with no settings read', async () => {
+  test('a batch whose Match state wasn’t read asks nothing, with no settings read', async () => {
     const { capture, processing } = lowBatch()
-    const earlier = { ...processing, pipeline: undefined }
     const unused = {} as never
-    assert.deepEqual(await batchFieldQuestions(unused, unused, capture, earlier, undefined), [])
+    assert.deepEqual(await batchFieldQuestions(unused, unused, capture, processing, undefined), [])
   })
 })

@@ -1,7 +1,11 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it } from 'vitest'
-import type { SessionHistoryDetailsDto, SessionHistoryEntryDto } from '@invimport/contracts'
+import type {
+  ProcessingRelianceDto,
+  SessionHistoryDetailsDto,
+  SessionHistoryEntryDto,
+} from '@invimport/contracts'
 import { render } from '#/test/render'
 import { examinedFacts, examinedFactsInConflict, examineIds } from '#/test/examine-records'
 import { researchedPart } from '#/test/research-records'
@@ -63,6 +67,20 @@ it('shows a facts record’s values with compact chips listing their sources, an
   await user.click(quantity)
   const popover = await screen.findByRole('dialog', { name: 'Quantity: confidence and sources' })
   expect(within(popover).getByRole('link', { name: /Reel label/ })).toBeVisible()
+})
+
+it('says beside a new category that InvenTree wasn’t checked for it', () => {
+  const unchecked = { ...details, proposal: researchedPart, category_check: 'unchecked' as const }
+  render(
+    <ProposalDetails
+      entry={{ ...entry, details: unchecked } as SessionHistoryEntryDto}
+      details={unchecked as typeof details}
+      context={{ batchId: 'b', jobId: 'j', step: 'research' }}
+    />,
+  )
+  expect(screen.getByText(/Linear regulators \(new\)/)).toHaveTextContent(
+    /Not checked against InvenTree/,
+  )
 })
 
 it('lists each value in conflict with its own sources', async () => {
@@ -133,6 +151,35 @@ it('names each observation it relies on by its reading, linked to Examine, and o
   expect(show([observation(examineIds.label, '3', 'LM337T')]).text).toEqual(
     expect.arrayContaining(['Changed since; now readsLM337T', 'No longer in the batch']),
   )
+})
+
+it('says which of the lot’s values a Research record used, and nothing when it named none', () => {
+  const show = (values?: ProcessingRelianceDto['values']) => {
+    const proposal = {
+      ...researchedPart,
+      relies_on: { ...researchedPart.relies_on, ...(values ? { values } : {}) },
+    }
+    const researched = { ...details, proposal }
+    const { unmount } = render(
+      <ProposalDetails
+        entry={{ ...entry, details: researched } as SessionHistoryEntryDto}
+        details={researched}
+        context={{ batchId: 'b', jobId: 'j', step: 'research' }}
+      />,
+    )
+    const used = screen.queryByText(/^Used the lot’s/)?.textContent
+    unmount()
+    return used
+  }
+
+  const lot_id = researchedPart.subject_id
+  expect(
+    show([
+      { lot_id, field: 'quantity', ref: 'a'.repeat(64) },
+      { lot_id, field: 'date_code', ref: 'b'.repeat(64) },
+    ]),
+  ).toBe('Used the lot’s quantity, date code.')
+  expect(show()).toBeUndefined()
 })
 
 it('lists a Research record’s values, each with its level and the sources it cites', async () => {

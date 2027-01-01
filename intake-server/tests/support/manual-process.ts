@@ -17,10 +17,10 @@ export async function manualProcess(
     records?: boolean
     retainedIpv6?: boolean
     /**
-     * Runs `src/main.ts` itself, whose batches are `/7`. The default entry seals `/6`, because a
-     * `/7` lot needs confirmed photos before it can be prepared.
+     * Runs `src/main.ts` itself. The default entry has no Match step, because a lot otherwise
+     * needs a settled Match outcome and confirmed photos before it can be prepared.
      */
-    stageInputs?: boolean
+    withMatch?: boolean
     /**
      * Starts the web and runner children in their own process groups, watching this process, so a
      * group signal aimed at the fixture does not reach them. The end-to-end fixture uses this
@@ -115,7 +115,7 @@ export async function manualProcess(
     webStderr = ''
     web = spawn(
       process.execPath,
-      nodeArgs(options.stageInputs ? 'src/main.ts' : 'tests/fixtures/web-bridge.ts'),
+      nodeArgs(options.withMatch ? 'src/main.ts' : 'tests/fixtures/web-without-match.ts'),
       {
         cwd: SERVER_ROOT,
         env: {
@@ -155,6 +155,7 @@ export async function manualProcess(
       'web health',
       async () => {
         if (web!.exitCode !== null || web!.signalCode !== null) {
+          // TODO(#1491): leaves out the process's own error, so a failed start isn't explained.
           throw new Error('manual_web_failed')
         }
         if (!bound) {

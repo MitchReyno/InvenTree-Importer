@@ -20,11 +20,11 @@ export interface LotPartChanges {
 
 /**
  * What preparation read of one confirmed parameter: still what the confirmation expects, already
- * the confirmed value, no longer either, on a locked Part, of a template deleted since, a value
+ * the confirmed value, no longer either, gone with no value left to replace, on a locked Part, of a template deleted since, a value
  * InvenTree wouldn't keep as confirmed, or unproved because a read failed.
  */
 export type ParameterState =
-  'expected' | 'held' | 'changed' | 'locked' | 'template_deleted' | 'refused' | 'unknown'
+  'expected' | 'held' | 'changed' | 'gone' | 'locked' | 'template_deleted' | 'refused' | 'unknown'
 
 export interface ParameterFact {
   template: string
@@ -49,5 +49,10 @@ export interface ChangeFacts {
     /** The company part InvenTree has, when it has one. */
     row: string | null
     number: string | null
+    /**
+     * Whether the manufacturer part InvenTree has already has a datasheet; read only when the lot
+     * has one to add, and never taken as absent when it couldn't be read.
+     */
+    datasheet?: 'present' | 'absent' | 'unknown'
   }[]
 }

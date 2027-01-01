@@ -1,7 +1,12 @@
 import type { PoolClient } from 'pg'
-import type { ProcessingFieldDto, RevisionChangeDto, RevisionSourceDto } from '@invimport/contracts'
+import type {
+  ProcessingFieldDto,
+  ReliedField,
+  RevisionChangeDto,
+  RevisionSourceDto,
+} from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
-import { appendSessionInbox } from '#/agents/tools/inbox.service.ts'
+import { appendSessionInbox, revisionSent } from '#/agents/tools/inbox.service.ts'
 import {
   activeLotsOf,
   activeLotsOfObservation,
@@ -21,6 +26,7 @@ import {
   selectEvidenceSourceIds,
   selectObservationVersion,
 } from './attempts/attempt-currentness.repository.ts'
+import { selectEvidenceLeadKnows } from './attempts/attempt-state.repository.ts'
 import { selectProposalKinds, selectProposalsVisible } from './proposals.repository.ts'
 import { selectLotSessionJobs } from './jobs/jobs.repository.ts'
 import { selectLineagesPinningProposals } from './inputs.repository.ts'
@@ -29,14 +35,14 @@ import {
   insertStaleProposals,
   insertCorrectedStale,
 } from './proposal-staleness.repository.ts'
-import { StaleReason } from './model.ts'
+import { fail, type StaleReason } from './model.ts'
 import {
   correctionTold,
   leavesIdentity,
   type ObservationCorrection,
 } from './observation-correction.ts'
 
-/** Who made a change, and the brief revision a `/7` session sees it at. */
+/** Who made a change, and the brief revision a session sees it at. */
 export interface RevisionContext {
   /** `app` when the app found a mismatch without knowing who made the change. */
   origin:
@@ -45,8 +51,8 @@ export interface RevisionContext {
 }
 
 /**
- * A revision a session is told about. An earlier session gets its fields and reason; a `/7`
- * session also gets each change, who made it and the brief revision (`revision/2`).
+ * A revision a session is told about: its fields and reason, each change, who made it and the
+ * brief revision (`revision/2`).
  */
 export interface RevisionNotice {
   fields: readonly ProcessingFieldDto[]
@@ -60,8 +66,6 @@ const MAX_REVISION_CHANGES = 100
 interface LineageFacts {
   binding: CaptureBinding
   actorId: string
-  /** The input version of the lineage's current attempt, which decides the revision's shape. */
-  inputVersion: string | null
 }
 
 async function lineageFacts(client: PoolClient, lineageId: string): Promise<LineageFacts | null> {
@@ -77,7 +81,6 @@ async function lineageFacts(client: PoolClient, lineageId: string): Promise<Line
       targetContextId: row.target_context_id,
     } as CaptureBinding,
     actorId: row.actor_id,
-    inputVersion: row.input_version,
   }
 }
 
@@ -134,7 +137,7 @@ async function revisionSource(
   return { kind: 'session', stage: rows.rows[0].stage, attempt_id: origin.attemptId }
 }
 
-/** Tells one session about a revision, in the shape its current input reads. */
+/** Tells one session about a revision. */
 export async function notifyRevision(
   client: PoolClient,
   lineageId: string,
@@ -148,13 +151,6 @@ export async function notifyRevision(
   }
   // Cut by code point, as the contract counts, so no surrogate pair is split.
   const reason = [...notice.reason].slice(0, 2048).join('')
-  if (facts.inputVersion !== 'bench-intake-input/7') {
-    await append(client, facts, lineageId, idempotencyKey, 'revision', {
-      fields: [...notice.fields],
-      reason,
-    })
-    return
-  }
   const base = {
     schema_version: 'bench-intake-revision/2' as const,
     fields: [...notice.fields],
@@ -162,11 +158,12 @@ export async function notifyRevision(
     source: await revisionSource(client, facts, context.origin),
     brief_revision: context.briefRevision,
   }
-  let changes = [...notice.changes]
-  const valuesInBrief = jsonbBytes({ ...base, changes }) > MAX_REVISION_PAYLOAD_BYTES
-  if (valuesInBrief) {
-    changes = valuesLeftOut(changes, context.briefRevision)
-  }
+  const given = [...notice.changes]
+  const changes =
+    jsonbBytes({ ...base, changes: given }) > MAX_REVISION_PAYLOAD_BYTES
+      ? valuesLeftOut(given, context.briefRevision)
+      : given
+  const valuesInBrief = changes.some((change, index) => change !== given[index])
   const head = { ...base, ...(valuesInBrief ? { values_in_brief: true as const } : {}) }
   const parts = inParts(head, changes)
   for (const [index, part] of parts.entries()) {
@@ -183,6 +180,19 @@ export async function notifyRevision(
         ...(split ? { part: { index: index + 1, count: parts.length } } : {}),
       },
     )
+  }
+}
+
+/** Tells a session about a revision once: a key already on its lineage, whole or in parts, stands. */
+export async function notifyRevisionOnce(
+  client: PoolClient,
+  lineageId: string,
+  idempotencyKey: string,
+  notice: RevisionNotice,
+  context: RevisionContext,
+) {
+  if (!(await revisionSent(client, lineageId, idempotencyKey))) {
+    await notifyRevision(client, lineageId, idempotencyKey, notice, context)
   }
 }
 
@@ -256,7 +266,7 @@ function inParts(head: object, changes: readonly RevisionChangeDto[]) {
   return parts
 }
 
-/** Each proposal's published kind; a runner proposal of `/1` names none. */
+/** Each proposal's published kind. */
 async function proposalKinds(client: PoolClient, ids: readonly string[]) {
   if (!ids.length) {
     return new Map<string, string>()
@@ -275,7 +285,7 @@ export async function staleChanges(
   return [...ids].sort().map((id) => ({
     kind: 'proposal',
     proposal_id: id,
-    proposal_kind: kinds.get(id) ?? 'bench-intake-proposal/1',
+    proposal_kind: kinds.get(id) ?? fail('processing_proposal_missing', 500),
     state: 'stale',
     reason,
   }))
@@ -285,7 +295,7 @@ export async function staleChanges(
  * Deployments without Processing (manual capture only) grant capture roles nothing on its
  * tables; there is then no session to tell and nothing to mark stale.
  */
-async function processingVisible(client: PoolClient) {
+export async function processingVisible(client: PoolClient) {
   const rows = await selectProposalsVisible(client)
   return rows.rows[0]?.visible === true
 }
@@ -326,6 +336,29 @@ function byLineage(rows: readonly { id: string; lineage: string }[]) {
 }
 
 /**
+ * Marks proposals stale with everything built on them. Gives, for every lineage relying on any of
+ * them, pinned ones included at any depth, which ones: the caller tells each once, with the change
+ * that caused it.
+ */
+export async function supersede(
+  client: PoolClient,
+  batchId: string,
+  rows: readonly { id: string; lineage: string }[],
+  reason: 'answer_received' | 'operator_correction' | 'source_superseded',
+  context: RevisionContext,
+) {
+  const ids = rows.map((row) => row.id)
+  const relied = byLineage(rows)
+  if (!ids.length) {
+    return { ids, relied }
+  }
+  await insertStaleProposals(client, ids, reason)
+  const cascaded = await cascadeAll(client, ids, reason, context, relied)
+  await addPinned(client, batchId, [...ids, ...cascaded], relied)
+  return { ids, relied }
+}
+
+/**
  * A field of a subject changed (an answer or an operator correction). Every current proposal
  * for that subject relying on one of the fields, and every proposal relying on one of those, is
  * stale in this transaction. Each relying session gets a revision notice: owners of those
@@ -342,7 +375,7 @@ export async function fieldsSuperseded(
     message: string
     key: string
     except?: string
-    /** The fields' previous and new values, as a `/7` session is told them. */
+    /** The fields' previous and new values, as a session is told them. */
     changes: readonly RevisionChangeDto[]
     context: RevisionContext
     /**
@@ -350,6 +383,11 @@ export async function fieldsSuperseded(
      * precedence over a facts record's quantity, so the record is stale and its session told.
      */
     quantityUnset?: boolean
+    /**
+     * The lot's values that changed, when the caller knows them all. An output that names every one
+     * of them is left to `valueNotices`, which knows whether its value really moved.
+     */
+    changed?: readonly ReliedField[]
   },
 ) {
   if (!(await processingVisible(client))) {
@@ -360,19 +398,15 @@ export async function fieldsSuperseded(
     input.batchId,
     input.subjectId,
     input.fields,
-    { factsQuantity: input.quantityUnset },
+    { factsQuantity: input.quantityUnset, changed: input.changed },
   )
-  const ids = affected.rows.map((row) => row.id)
-  if (ids.length) {
-    await insertStaleProposals(client, ids, input.reason)
-  }
-  // Deeper results relying on these are stale too. Every session relying on any of them, pinned
-  // ones included at any depth, is told once below with the change that caused it.
-  const relied = byLineage(affected.rows)
-  const cascaded = ids.length
-    ? await cascadeAll(client, ids, input.reason, input.context, relied)
-    : []
-  await addPinned(client, input.batchId, [...ids, ...cascaded], relied)
+  const { ids, relied } = await supersede(
+    client,
+    input.batchId,
+    affected.rows,
+    input.reason,
+    input.context,
+  )
   relied.delete(input.except ?? '')
   const lineages = [...relied.keys()].sort()
   for (const lineage of lineages) {
@@ -492,7 +526,7 @@ async function setVersion(client: PoolClient, lotId: string) {
 
 /**
  * Proposals relying on newly stale ones through a `proposal` source are stale for the same
- * reason, in the same transaction, and their sessions are told; Inventory then waits.
+ * reason, in the same transaction, and their sessions are told.
  */
 async function cascadeStale(
   client: PoolClient,
@@ -593,6 +627,21 @@ async function leadSession(client: PoolClient, batchId: string) {
   return rows.rows[0]?.id ?? null
 }
 
+/**
+ * Of the items removed or restored, those the lead is told of: its own to examine, and any it
+ * already has or was told was deleted. Both directions ask this, so it never last hears that a file
+ * is deleted when it is back.
+ */
+async function toldToLead(
+  client: PoolClient,
+  batchId: string,
+  lead: string,
+  { evidenceIds, leadEvidenceIds }: { evidenceIds: readonly string[]; leadEvidenceIds: string[] },
+) {
+  const { rows } = await selectEvidenceLeadKnows(client, batchId, lead, evidenceIds)
+  return new Set([...leadEvidenceIds, ...rows.map((row) => row.evidence_id)])
+}
+
 async function captureRevision(client: PoolClient, batchId: string) {
   const rows = await batchRevision(client, batchId)
   return rows.rows[0].revision
@@ -603,8 +652,9 @@ async function captureRevision(client: PoolClient, batchId: string) {
  * a cited version, an observation on one of its versions or one of its evidence notes, wherever the
  * proposal names it (its sources, its catalogue values or `relies_on`), is stale
  * with `evidence_removed`, and so is everything built on those. The Examine lead gets a batch
- * notice and the affected lots' Research and Images sessions a notice each, keyed by the revision
- * so a later removal after a restore is told again.
+ * notice naming those `toldToLead` gives, and one if it relied on any; the affected lots' Research
+ * and Images sessions get a notice each. Each is keyed by the revision, so a later removal after a
+ * restore is told again.
  */
 export async function evidenceRemoved(
   client: PoolClient,
@@ -612,6 +662,8 @@ export async function evidenceRemoved(
     batchId: string
     evidenceIds: readonly string[]
     lotIds: readonly string[]
+    /** Those that were the Examine lead's own (`isLeadEvidence`). */
+    leadEvidenceIds: string[]
     revision: string
   },
 ) {
@@ -651,14 +703,16 @@ export async function evidenceRemoved(
       relied.set(lineage, relied.get(lineage) ?? [])
     }
   }
-  if (lead) {
+  const leadTold = lead ? await toldToLead(client, input.batchId, lead, input) : new Set<string>()
+  if (lead && leadTold.size) {
     relied.set(lead, relied.get(lead) ?? [])
   }
-  const removed: RevisionChangeDto[] = input.evidenceIds.map((evidenceId) => ({
-    kind: 'evidence',
-    evidence_id: evidenceId,
-    removed: true,
-  }))
+
+  const removedOf = (lineage: string): RevisionChangeDto[] =>
+    input.evidenceIds
+      .filter((evidenceId) => lineage !== lead || leadTold.has(evidenceId))
+      .map((evidenceId) => ({ kind: 'evidence', evidence_id: evidenceId, removed: true }))
+
   const lineages = [...relied.keys()].sort()
   for (const lineage of lineages) {
     await notifyRevision(
@@ -672,7 +726,7 @@ export async function evidenceRemoved(
             ? 'The operator deleted evidence from this batch; observations on it no longer count. Revise the lots that relied on them.'
             : 'The operator deleted evidence this lot used; revise what relied on it.',
         changes: [
-          ...removed,
+          ...removedOf(lineage),
           ...(await staleChanges(client, relied.get(lineage)!, 'evidence_removed')),
         ],
       },
@@ -683,12 +737,11 @@ export async function evidenceRemoved(
 }
 
 /**
- * The operator corrected an observation at `revision`. For `/7` work, every current `/7` proposal
- * relying on it is stale (`operator_correction`), with what relies on it, and the batch's `/7`
- * lead, the observation's lot's sessions and those proposals' sessions are each told once, naming
- * what changed before and after. A count or same-item mark leaves the lot's identity current, and
- * is told only to the lead and the sessions whose work it staled. A `/7` lead is woken by it, as
- * by any unread item. Earlier inputs' proposals and sessions are left as they were.
+ * The operator corrected an observation at `revision`. Every current proposal relying on it is
+ * stale (`operator_correction`), with what relies on it, and the batch's lead, the observation's
+ * lot's sessions and those proposals' sessions are each told once, naming what changed before and
+ * after. A count or same-item mark leaves the lot's identity current, and is told only to the lead
+ * and the sessions whose work it staled. The lead is woken by it, as by any unread item.
  */
 export async function observationCorrected(
   client: PoolClient,
@@ -717,11 +770,6 @@ export async function observationCorrected(
     identityStands,
   )
   const ids = relying.rows.map((row) => row.id)
-  // TODO(#1091): no test reaches this branch; only a `/6` proposal could rely on it unassigned.
-  // A join is news only to what relied on the observation unassigned; the lot's set tells the rest.
-  if (input.joined && !ids.length) {
-    return { stale: [] as string[], notified: [] as string[] }
-  }
   if (ids.length) {
     await insertCorrectedStale(client, ids, reason)
   }
@@ -768,16 +816,6 @@ export async function observationCorrected(
       same_as_from: mark.before,
       same_as_to: mark.after,
     })),
-    ...(input.joined
-      ? [
-          {
-            kind: 'observation' as const,
-            observation_id: input.observationId,
-            lot_from: null,
-            lot_to: input.joined,
-          },
-        ]
-      : []),
     ...(input.count
       ? [
           {
@@ -791,16 +829,10 @@ export async function observationCorrected(
   ]
   const notified: string[] = []
   for (const lineage of [...relied.keys()].sort()) {
-    // Only `/7` sessions are told of a corrected reading; earlier ones keep today's notices.
-    const facts = await lineageFacts(client, lineage)
-    if (facts?.inputVersion !== 'bench-intake-input/7') {
-      continue
-    }
     await notifyRevision(
       client,
       lineage,
-      // A join is told apart from a correction made in the same edit.
-      `${input.joined ? 'joined' : 'reading'}:${input.observationId}:${input.revision}:${lineage}`,
+      `reading:${input.observationId}:${input.revision}:${lineage}`,
       {
         ...correctionTold({
           bySession: origin.by === 'session',
@@ -817,14 +849,16 @@ export async function observationCorrected(
 }
 
 /**
- * Restored items reach the Examine lead as new evidence, keyed by the restore revision: the
- * Examine trigger skips versions the lead has already seen, observed or pinned.
+ * Restored items `toldToLead` gives reach the Examine lead as new evidence, keyed by the restore
+ * revision: the Examine trigger doesn't repeat a version in the lead's manifest or an earlier notice.
  */
 export async function evidenceRestored(
   client: PoolClient,
   input: {
     batchId: string
     versions: readonly { evidenceId: string; versionId: string }[]
+    /** Those that are the Examine lead's own (`isLeadEvidence`). */
+    leadEvidenceIds: string[]
     revision: string
   },
 ) {
@@ -835,11 +869,15 @@ export async function evidenceRestored(
   if (!lead) {
     return []
   }
-  for (const version of input.versions) {
+  const told = await toldToLead(client, input.batchId, lead, {
+    evidenceIds: input.versions.map((version) => version.evidenceId),
+    leadEvidenceIds: input.leadEvidenceIds,
+  })
+  for (const version of input.versions.filter(({ evidenceId }) => told.has(evidenceId))) {
     await evidenceNotice(client, lead, `restored:${version.evidenceId}:${input.revision}`, {
       evidence_id: version.evidenceId,
       version_id: version.versionId,
     })
   }
-  return [lead]
+  return told.size ? [lead] : []
 }

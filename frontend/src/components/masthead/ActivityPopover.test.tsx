@@ -95,7 +95,6 @@ function workingBatch(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
           examine: { ...none, jobs: 1, ready: 1, questions: 2 },
           research: { ...none, jobs: 12, ready: 7, running: 2, ready_lots: 7 },
           images: { ...none, jobs: 12, ready: 9, running: 1, ready_lots: 9 },
-          inventory: none,
         },
       },
     ],
@@ -207,7 +206,7 @@ describe('ActivityPopover stage rows', () => {
             batch_id: batch,
             paused: false,
             lots: 1,
-            steps: { examine: none, research: none, images: none, inventory: none },
+            steps: { examine: none, research: none, images: none },
             match_work: {
               examine: { ...quiet, questions: 1, unsettled: 1 },
               research: quiet,
@@ -244,7 +243,6 @@ describe('ActivityPopover stage rows', () => {
               examine: { ...none, jobs: 1, ready: 1 },
               research: { ...none, jobs: 1, running: 1, ready_lots: 3 },
               images: { ...none, ready_lots: 3 },
-              inventory: none,
             },
             match_work: {
               examine: { ...quiet, questions: 2, searching: 1, unsettled: 3 },
@@ -362,7 +360,6 @@ describe('ActivityPopover stage rows', () => {
       examine: { ...none, jobs: 1, waiting: 1, questions: 2 },
       research: none,
       images: none,
-      inventory: none,
     }
     const { container } = await popover(data, {
       attention: {
@@ -407,7 +404,6 @@ describe('ActivityPopover with counts newer than the session list', () => {
             examine: { ...none, jobs: 1, ready: 1 },
             research: none,
             images: none,
-            inventory: none,
           },
           match_work: {
             examine: { ...quiet, searching: 1, unsettled: 1 },
@@ -445,7 +441,6 @@ describe('ActivityPopover with counts newer than the session list', () => {
             examine: { ...none, jobs: 1, ready: 1 },
             research: done,
             images: done,
-            inventory: done,
           },
         },
         review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
@@ -471,7 +466,6 @@ describe('ActivityPopover with counts newer than the session list', () => {
       examine: { ...none, jobs: 1, ready: 1 },
       research: { ...none, jobs: 12, running: 1, ready_lots: 7 },
       images: none,
-      inventory: none,
     }
     await popover(data, {
       attention: {
@@ -569,7 +563,6 @@ describe('ActivityPopover Resume', () => {
             examine: { ...none, jobs: 1, ready: 1 },
             research: none,
             images: none,
-            inventory: none,
           },
           match_work: {
             examine: { ...quiet, questions: 1, unsettled: 1 },

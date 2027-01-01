@@ -73,10 +73,7 @@ test('more than one is plural, and none is not said', () => {
 
 test('a running step says so in place of the lots', () => {
   const steps = { examine: step, research: { jobs: 5, ready: 3, running: 1 }, images: step }
-  const { meta } = show(
-    { active_jobs: 1, steps: { ...steps, inventory: step } },
-    { archived: true },
-  )
+  const { meta } = show({ active_jobs: 1, steps }, { archived: true })
   expect(meta).toMatch(/^Archived · Research · 3 of 5 · /)
 })
 

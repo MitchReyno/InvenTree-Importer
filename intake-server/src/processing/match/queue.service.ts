@@ -69,9 +69,6 @@ async function stageJob(client: PoolClient, batchId: string, lotId: string, stag
 /** What the stage's current work was sealed with, and the mode it has applied since. */
 async function workOf(client: PoolClient, job: StageJob) {
   const manifest = decodeSessionInput(job.inputBytes, job.inputDigest)
-  if (manifest.schema_version !== 'bench-intake-input/7') {
-    return undefined
-  }
   const sealed = 'match' in manifest ? manifest.match : undefined
   return {
     pins: manifest.pinned_proposal_ids,
@@ -80,14 +77,14 @@ async function workOf(client: PoolClient, job: StageJob) {
       client,
       job.attemptId,
       sealed,
-      'subject_id' in manifest ? (manifest.subject_id ?? undefined) : undefined,
+      manifest.subject_id ?? undefined,
     ),
   }
 }
 
 /** Whether the stage's current work is working under this outcome, identity and Capture binding. */
 function workingUnder(
-  work: NonNullable<Awaited<ReturnType<typeof workOf>>>,
+  work: Awaited<ReturnType<typeof workOf>>,
   outcome: MatchOutcomeDto,
   pins: readonly string[],
   binding: MatchBindingDto,
@@ -113,7 +110,7 @@ function samePins(left: readonly string[], right: readonly string[]) {
 async function continuable(
   client: PoolClient,
   job: StageJob,
-  work: NonNullable<Awaited<ReturnType<typeof workOf>>>,
+  work: Awaited<ReturnType<typeof workOf>>,
   pins: readonly string[],
   binding: MatchBindingDto,
   outcome: MatchOutcomeDto,
@@ -237,7 +234,6 @@ export async function queuePlannedStages(
     await queueJob(client, config, snapshot, lotId, stage, media, pins, {
       lockSettings: false,
       settings,
-      inputVersion: 'bench-intake-input/7',
       match: {
         ...sealedMatchFor(outcome, stage, binding),
         ...(row ? { identity_revision: row.identityRevision.toString() } : {}),
@@ -248,7 +244,7 @@ export async function queuePlannedStages(
 }
 
 /** The outcome revision a session's work was under, for the `match` item's `from`. */
-function outcomeFrom(work: NonNullable<Awaited<ReturnType<typeof workOf>>>) {
+function outcomeFrom(work: Awaited<ReturnType<typeof workOf>>) {
   return BigInt(work.effective?.outcome?.revision ?? '0')
 }
 

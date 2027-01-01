@@ -1,0 +1,51 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The same reads with a sign-in token whose user was deactivated after signing in. InvenTree 1.5.0 answers the role read with a 500. Reply bodies are trimmed.",
+  "name": "sequence_sign_in_deactivated_user",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/user/me/",
+        "token": "sign_in"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "pk": 6,
+          "username": "intake-owner",
+          "is_staff": false,
+          "is_superuser": false,
+          "is_active": false
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/user/me/roles/",
+        "token": "sign_in"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "user": 6,
+          "username": "intake-owner",
+          "roles": {
+            "admin": null,
+            "part_category": null,
+            "part": null,
+            "pricing": null,
+            "bom": null,
+            "stock_location": null,
+            "stock": null,
+            "build": null,
+            "purchase_order": null,
+            "sales_order": null,
+            "return_order": null,
+            "transfer_order": null
+          }
+        }
+      }
+    }
+  ]
+}

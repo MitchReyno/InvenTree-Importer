@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { DATASHEET_FETCH_REFUSALS } from '@invimport/contracts/media'
 import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
-import { classifyFailure, failureMessage, isDefiniteRefusal } from './command-failure'
+import { classifyFailure, failureMessage, leavesEarlierSendUnknown } from './command-failure'
 
 const refused = (status: number, code: string) =>
   classifyFailure(new IntakeRequestError(status, code))
@@ -56,6 +57,12 @@ describe('failureMessage', () => {
     )
   })
 
+  it('says in its own words why a datasheet couldn’t be fetched', () => {
+    const words = DATASHEET_FETCH_REFUSALS.map((code) => failureMessage({ kind: 'rejected', code }))
+    expect(new Set(words).size).toBe(DATASHEET_FETCH_REFUSALS.length)
+    expect(words).not.toContain(failureMessage({ kind: 'rejected', code: null }))
+  })
+
   it('says what may be done next', () => {
     expect(failureMessage({ kind: 'boundary', code: null })).toMatch(/database was restored/)
     expect(failureMessage({ kind: 'boundary', code: 'unlisted' })).toMatch(/database was restored/)
@@ -63,8 +70,19 @@ describe('failureMessage', () => {
     expect(failureMessage({ kind: 'uncertain', code: null })).toMatch(/exact same request and key/)
   })
 
-  it('counts a refused edit as definite, and a conflict not', () => {
-    expect(isDefiniteRefusal('stock_field_changed')).toBe(true)
-    expect(isDefiniteRefusal('revision_conflict')).toBe(false)
+  it('says which refusals leave an earlier send of the same command unknown', () => {
+    for (const error of [
+      new WritesBlocked('no_access'),
+      new WritesBlocked('no_database'),
+      new IntakeRequestError(401, 'sign_in_required'),
+      new IntakeRequestError(409, 'update_required'),
+      new IntakeRequestError(400, 'invalid_request'),
+      new IntakeRequestError(409, 'payload_conflict'),
+    ]) {
+      expect(leavesEarlierSendUnknown(error), error.message).toBe(true)
+    }
+    expect(leavesEarlierSendUnknown(new IntakeRequestError(409, 'lot_already_approved'))).toBe(
+      false,
+    )
   })
 })

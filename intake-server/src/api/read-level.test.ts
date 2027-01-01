@@ -1,5 +1,5 @@
 import { assert, describe, test } from 'vitest'
-import { READ_LEVEL_HEADER } from '@invimport/contracts'
+import { READ_LEVEL, READ_LEVEL_HEADER } from '@invimport/contracts'
 import { forReadLevel } from './read-level.ts'
 
 const at = (level: string | string[]) => ({ [READ_LEVEL_HEADER]: level })
@@ -12,6 +12,12 @@ function read() {
     read_underway: false,
     refused_tool: { event: 'item' },
     blocks_approval: true,
+    extract_failure: 'pdf_encrypted',
+    fetched_from: { url: 'https://maker.example/a.pdf' },
+    datasheet_fetch: { lot_id: 'lot', url: 'https://maker.example/a.pdf' },
+    last_round: { round_number: '1' },
+    record_files: { state: 'ended' },
+    record_file_counts: [{ model: 'part', count: '1' }],
     batch_archived: true,
     waiting_truncated: true,
     undelivered: 'unconfirmed',
@@ -20,7 +26,7 @@ function read() {
     lot_briefs: [],
     sessions: [
       { id: 'one', continuation: null, parked: true, resume_unavailable: true },
-      { id: 'two', archived_batch: true, match_work: { queued: 1 }, match_batches: ['b'] },
+      { id: 'two', archived_batch: true, match_work: { queued: 1 } },
     ],
     removed: [{ id: 'file', removed_versions: [] }],
     origin: { confidence: 'high', stated_reason: 'Printed on the lid.' },
@@ -30,12 +36,24 @@ function read() {
 describe('read-level', () => {
   test('the latest level gets the read itself', () => {
     const value = read()
-    assert.strictEqual(forReadLevel(at('10'), value), value)
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.strictEqual(forReadLevel(at('9999'), value), value)
   })
 
   test('each older level loses exactly the fields added after it, at any depth', () => {
-    const { blocks_approval: _blocks, ...nine } = read()
+    const { record_files: _files, record_file_counts: _counts, ...thirteen } = read()
+    assert.deepEqual(forReadLevel(at('13'), read()) as unknown, thirteen)
+    const { last_round: _round, ...twelve } = thirteen
+    assert.deepEqual(forReadLevel(at('12'), read()) as unknown, twelve)
+    const {
+      extract_failure: _failure,
+      fetched_from: _fetched,
+      datasheet_fetch: _datasheet,
+      ...ten
+    } = twelve
+    assert.deepEqual(forReadLevel(at('11'), read()) as unknown, ten)
+    assert.deepEqual(forReadLevel(at('10'), read()) as unknown, ten)
+    const { blocks_approval: _blocks, ...nine } = ten
     assert.deepEqual(forReadLevel(at('9'), read()) as unknown, nine)
     const {
       undelivered: _undelivered,
@@ -79,6 +97,63 @@ describe('read-level', () => {
     })
   })
 
+  test('a level before the answers of an unknown effect gets none, nor their conflicts', () => {
+    const sent = { certainty: 'none', remote_pks: ['42'] }
+    const effects = [
+      { ...sent, effect_answers: { lost: null, check: null } },
+      { ...sent, conflict: 'record_kept_as_found', effect_answered_at: '2026-01-01T00:00:00.000Z' },
+      { ...sent, not_sent_because: 'not_made' },
+      { ...sent, conflict: 'part_missing' },
+      { ...sent, unplaced: { location_pk: null } },
+    ]
+    assert.deepEqual(forReadLevel(at('11'), effects), effects)
+    assert.deepEqual(forReadLevel(at('10'), effects) as unknown, [
+      sent,
+      sent,
+      sent,
+      effects[3],
+      sent,
+    ])
+  })
+
+  test('a level before released lots gets nothing of what a round did, nor its new conflict', () => {
+    const round = { round_number: '1', run_id: 'r', outcome: 'not_made' }
+    const value = {
+      lots: [{ approved: false, last_round: { ...round, live: false } }],
+      fills: [{ kind: 'part_image', last_planned: round, claimed_by: { ...round, live: true } }],
+      effects: [
+        { certainty: 'none', may_prepare_again: true },
+        { certainty: 'none', prepared_again: { round_number: '2', run_id: null } },
+        { certainty: 'none', conflict: 'earlier_stock_found' },
+      ],
+    }
+    assert.deepEqual(forReadLevel(at('13'), value), value)
+    const none = { certainty: 'none' }
+    assert.deepEqual(forReadLevel(at('12'), value) as unknown, {
+      lots: [{ approved: false }],
+      fills: [{ kind: 'part_image' }],
+      effects: [none, none, none],
+    })
+  })
+
+  test('a level before a create that lost its record gets what the step itself says of it', () => {
+    const deleted = { target_deleted: true }
+    const round = { round_number: '1', run_id: 'r', outcome: 'not_made' }
+    const value = {
+      lots: [
+        { last_round: { ...round, ...deleted, ruled_out_by: { kind: 'create_part', ...deleted } } },
+        { last_round: { ...round, ruled_out_by: { kind: 'create_part', rejected: true } } },
+      ],
+      effects: [{ certainty: 'none', ...deleted, deleted_need: 'create' }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('15'), value), value)
+    assert.deepEqual(forReadLevel(at('14'), value) as unknown, {
+      lots: [{ last_round: { ...round, ...deleted } }, value.lots[1]],
+      effects: [{ certainty: 'none', ...deleted }],
+    })
+  })
+
   test('an older level gets no item of a group it doesn’t know', () => {
     const value = {
       items: [
@@ -87,8 +162,43 @@ describe('read-level', () => {
       ],
       items_truncated: false,
     }
-    assert.strictEqual(forReadLevel(at('10'), value), value)
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
     assert.deepEqual(forReadLevel(at('9'), value), { ...value, items: [value.items[0]] })
+  })
+
+  test('a round goes out whole to every level, so an older page refuses it rather than hide a step', () => {
+    const steps = ['create_category', 'parameter_change', 'manufacturer_datasheet', 'stock_note']
+    const value = {
+      effects: steps.map((kind) => ({ kind, existing_record: '81', refused_fields: ['name'] })),
+      catalogue: [{ kind: 'category', name: 'Memory' }],
+      catalogue_notes: [{ kind: 'similar_name', name: 'Memories' }],
+    }
+    for (const level of ['0', '9', '14']) {
+      assert.deepEqual(forReadLevel(at(level), value), value, level)
+    }
+  })
+
+  test('a list holding a value an older level doesn’t know goes out whole', () => {
+    const value = {
+      settling: { action: 'queued', waits_for: ['match', 'notices_settling'] },
+      waiting: { action: 'queued', waits_for: ['match'] },
+    }
+    assert.deepEqual(forReadLevel(at('4'), value), value)
+    assert.deepEqual(forReadLevel(at('3'), value) as unknown, {
+      settling: { action: 'queued' },
+      waiting: value.waiting,
+    })
+  })
+
+  test('an older level gets no version or request of a recipe it doesn’t know', () => {
+    const original = { id: 'original', recipe: null }
+    const crop = { id: 'crop', recipe: { version: 'documentary-rotated-region/1' } }
+    const extract = { id: 'extract', recipe: { version: 'pdf-page-extract/1' } }
+    const value = { versions: [original, crop, extract], derivations: [extract] }
+
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('12'), value), value)
+    assert.deepEqual(forReadLevel(at('11'), value), { versions: [original, crop], derivations: [] })
   })
 
   test('a value an older level doesn’t know takes its field out, and only there', () => {
@@ -135,6 +245,32 @@ describe('read-level', () => {
     ])
   })
 
+  test('where a read category sits is taken out for an older level, and a location keeps its path', () => {
+    const read = {
+      observations: [
+        { id: 'a', model: 'category', path: 'ICs/Memory', structural: false, observed_at: 'now' },
+      ],
+      results: [{ kind: 'location', path: 'Shelf/Bin', structural: true }],
+    }
+    assert.deepEqual(forReadLevel(at('16'), read), read)
+    assert.deepEqual(forReadLevel(at('15'), read) as unknown, {
+      observations: [{ id: 'a', model: 'category', observed_at: 'now' }],
+      results: read.results,
+    })
+  })
+
+  test('a new category’s check, and a brief category’s path, are taken out for an older level', () => {
+    const read = {
+      draft_offers: [{ field: 'category', name: 'Diodes', category_check: 'checked' }],
+      entries: [{ kind: 'vocabulary', label: 'Memory', path: 'ICs/Memory' }],
+    }
+    assert.deepEqual(forReadLevel(at('17'), read), read)
+    assert.deepEqual(forReadLevel(at('16'), read) as unknown, {
+      draft_offers: [{ field: 'category', name: 'Diodes' }],
+      entries: [{ kind: 'vocabulary', label: 'Memory' }],
+    })
+  })
+
   test('a missing or unreadable level is a build from before levels', () => {
     const oldest = forReadLevel(at('0'), read())
     for (const headers of [{}, at(''), at('-1'), at('3.0'), at('12345'), at('three'), at(['3'])]) {
@@ -154,5 +290,22 @@ describe('read-level', () => {
     // A date serialises itself, so it must not be rebuilt from its entries.
     const dated = { at: new Date(0) }
     assert.strictEqual(forReadLevel(at('0'), dated).at, dated.at)
+  })
+
+  test('a build before level 18 reads neither the values a proposal used nor a brief’s', () => {
+    const reliance = { fields: ['quantity'], sources: [{ kind: 'note' }] }
+    const entries = [{ kind: 'facts' }]
+    const value = {
+      relies_on: { ...reliance, values: [{ field: 'quantity' }] },
+      // The same name, on another shape an older build reads.
+      conflict: { values: ['500', '480'] },
+      entries: [...entries, { kind: 'values', lot_id: 'lot', values: [] }],
+    }
+    assert.strictEqual(forReadLevel(at(String(READ_LEVEL)), value), value)
+    assert.deepEqual(forReadLevel(at('17'), value) as unknown, {
+      relies_on: reliance,
+      conflict: value.conflict,
+      entries,
+    })
   })
 })

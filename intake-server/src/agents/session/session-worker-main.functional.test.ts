@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { ledLot } from '#test/support/field-figures.ts'
+import { edit } from '#test/support/stage-outputs.ts'
+import { ageNotices, publishFacts } from '#test/support/value-notices.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { formedLotSessions } from '#test/support/lot-sessions.ts'
 import { processingFixture } from '#test/support/processing.ts'
@@ -18,6 +21,9 @@ useSystemClock()
 describe('session-worker', () => {
   type Job = {
     id: string
+    stage: string
+    subject_id: string | null
+    revision: string
     state: string
     attempt_id: string
     input_sha256: string
@@ -92,13 +98,23 @@ describe('session-worker', () => {
   }
 
   test(
-    'the session worker runs a synthetic session, waits for an answer and resumes with it',
+    'the session worker runs a synthetic Research session, waits for an answer and resumes with it',
     { timeout: 120000 },
     async (t) => {
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-      own(() => fixture.dispose())
-      const capture = await fixture.seedCapture()
+      // Match has cleared the lot, so its Research is queued.
+      const { fixture, batchId, lot } = await formedBatch(t)
+      const led = await lot('led 0603 red')
+      // The lot's Images session asks the same question, and only the first to ask waits on it.
+      const { jobs } = (await fixture.http(`/batches/${batchId}/processing`)).value as {
+        jobs: Job[]
+      }
+      const images = jobs.find((item) => item.stage === 'images' && item.subject_id === led.id)!
+      const cancelled = await fixture.http(
+        `/batches/${batchId}/processing/${images.id}/cancellation`,
+        { expected_revision: images.revision, attempt_id: images.attempt_id },
+      )
+      assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
       const root = await mkdtemp(join(tmpdir(), 'session-worker-test-'))
       own(() => rm(root, { recursive: true, force: true }))
       const stateRoot = join(root, 'state')
@@ -128,17 +144,10 @@ describe('session-worker', () => {
         'ready',
       )
 
-      const started = await fixture.http(`/batches/${capture.batch.id}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: capture.batch.revision,
-        subject_ids: [capture.packetA.id],
-        stages: ['research'],
-      })
-      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       const job = async () =>
-        ((await fixture.http(`/batches/${capture.batch.id}/processing`)).value as { jobs: Job[] })
-          .jobs[0]
-
+        ((await fixture.http(`/batches/${batchId}/processing`)).value as { jobs: Job[] }).jobs.find(
+          (item) => item.stage === 'research' && item.subject_id === led.id,
+        )!
       const waiting = await until(
         job,
         (value) => value?.state === 'waiting_for_user',
@@ -156,11 +165,11 @@ describe('session-worker', () => {
         'Treating the lot as one item until answered.',
       )
 
-      const batch = (await fixture.http(`/batches/${capture.batch.id}`)).value as {
+      const batch = (await fixture.http(`/batches/${batchId}`)).value as {
         revision: string
       }
       const answered = await fixture.http(
-        `/batches/${capture.batch.id}/questions/${question.id}/answers`,
+        `/batches/${batchId}/questions/${question.id}/answers`,
         {
           schema_version: 'bench-intake-answer/2',
           expected_question_revision: question.revision,
@@ -188,8 +197,9 @@ describe('session-worker', () => {
       const cited = waiting.proposals[0].value.sources.find((source) => source.kind === 'note')
       assert.ok(cited?.note_id)
       const original = await fixture.db.pool.query<{ text: string }>(
-        'SELECT text FROM capture_note WHERE id=$1 AND batch_id=$2',
-        [cited.note_id, capture.batch.id],
+        `SELECT text FROM capture_note WHERE id=$1 AND batch_id=$2
+         UNION ALL SELECT text FROM media_evidence_note WHERE id=$1 AND batch_id=$2`,
+        [cited.note_id, batchId],
       )
       assert.strictEqual(original.rowCount, 1)
       assert.strictEqual(
@@ -226,6 +236,68 @@ describe('session-worker', () => {
         waiting.attempt_id,
       ])
       assert.deepEqual(session.rows[0], { session_state: 'finished', capability_sha256: null })
+    },
+  )
+
+  test(
+    'a finished lead is woken by an override only once the edits have settled',
+    { timeout: 120000 },
+    async (t) => {
+      const own = ownedResources(t)
+      const batch = await formedBatch(t)
+      const { fixture } = batch
+      const led = await ledLot(batch)
+      await publishFacts(batch, led, { quantity: '500' })
+      await fixture.db.pool.query(
+        "UPDATE agent_session SET session_state='finished' WHERE attempt_id=$1",
+        [batch.leadAttempt],
+      )
+      const root = await mkdtemp(join(tmpdir(), 'session-settling-'))
+      own(() => rm(root, { recursive: true, force: true }))
+      // The lead's own working directory, as its earlier turns left it.
+      const worker = syntheticWorker(fixture, root, batch.deps.host.stateRoot)
+      let output = ''
+      worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
+      worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
+      own(stoppable(worker))
+
+      /** The lead's state, and how many of its override items it has yet to acknowledge. */
+      const read = async () =>
+        (
+          await fixture.db.pool.query<{ state: string; unread: number }>(
+            `SELECT s.session_state AS state, (
+               SELECT count(*)::int FROM agent_session_inbox i
+               WHERE i.session_lineage_id=$2 AND i.idempotency_key LIKE 'override:%'
+                 AND i.seq > COALESCE((SELECT acked_seq FROM agent_session_cursor
+                   WHERE session_lineage_id=$2), 0)) AS unread
+             FROM agent_session s WHERE s.attempt_id=$1`,
+            [batch.leadAttempt, batch.leadJob],
+          )
+        ).rows[0]
+      const until = async (done: (lead: Awaited<ReturnType<typeof read>>) => boolean) => {
+        const deadline = Date.now() + 40000
+        let lead = await read()
+        while (!done(lead) && Date.now() < deadline && worker.exitCode === null) {
+          await delay(200)
+          lead = await read()
+        }
+        assert.ok(done(lead), `${JSON.stringify(lead)}\n${output}`)
+      }
+
+      // It first reads what forming the batch left it, so only the override is pending below.
+      await until(() => output.includes('session supervisor ready'))
+      await until((lead) => lead.state === 'finished')
+      await edit(fixture, batch.batchId, {
+        kind: 'lot',
+        id: led.lot.id,
+        quantity: { mode: 'set', value: '480' },
+      })
+      assert.strictEqual((await read()).unread, 1)
+      // Several of the worker's passes, one a second.
+      await delay(4000)
+      assert.deepEqual(await read(), { state: 'finished', unread: 1 })
+      await ageNotices(batch, batch.leadJob, 61)
+      await until((lead) => lead.state === 'finished' && lead.unread === 0)
     },
   )
 
@@ -343,7 +415,6 @@ describe('session-worker', () => {
     async (t) => {
       const own = ownedResources(t)
       const batch = await formedBatch(t, {
-        stageInputs: true,
         profileId: 'native-agent/3',
         lotsPerSession: { research: 2, images: 1 },
       })

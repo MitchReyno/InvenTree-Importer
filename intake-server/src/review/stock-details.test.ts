@@ -185,12 +185,19 @@ describe('stock-details', () => {
   })
 
   test('text InvenTree would refuse as HTML blocks, naming each detail', () => {
-    const stock = resolved({ batch: set('&deg;9402'), notes: set('If<Imax') })
+    const stock = resolved({ batch: set('&deg;9402'), packaging: set({ kind: '<b>Tube' }) })
     assert.deepEqual(codes(stock), ['stock_text_unsupported'])
-    assert.include(stockDetailIssues(LOT, stock, FIFTH)[0]!.message, 'stock batch and stock notes')
+    assert.include(stockDetailIssues(LOT, stock, FIFTH)[0]!.message, 'stock batch and packaging')
     assert.deepEqual(codes(resolved({ packaging: set({ kind: '<b>Tube' }) })), [
       'stock_text_unsupported',
     ])
     seals(resolved({ batch: set('94\u00a002'), notes: set('If < Imax, 10\u00a0V  \nR&D') }))
+  })
+
+  test('notes may hold HTML, but not the text InvenTree removes from them', () => {
+    seals(resolved({ notes: set('If<Imax, <b>&amp;</b>') }))
+    const removed = resolved({ notes: set('See expression (3)') })
+    assert.deepEqual(codes(removed), ['stock_text_unsupported'])
+    assert.include(stockDetailIssues(LOT, removed, FIFTH)[0]!.message, '“expression”')
   })
 })

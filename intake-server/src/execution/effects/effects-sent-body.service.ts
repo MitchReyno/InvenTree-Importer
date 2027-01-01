@@ -3,6 +3,7 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 import { selectSentCreateIntent } from './supported-journal.repository.ts'
 import {
+  noteBody,
   parameterModelType,
   partCreateBody,
   supportedCreateBody,
@@ -22,6 +23,7 @@ import { supportedStates, type SupportedState } from './effects-state.service.ts
 import { effectStepKind, type EffectStep } from './effects-step.ts'
 import { isRealServerVersion } from './effects-version.ts'
 import { isCompanyPartKind } from './existing-part-changes.ts'
+import { sentDetails } from './stock-line-details.ts'
 
 /**
  * The body of the create a verified record came from, as journalled before it was sent: its digest
@@ -113,7 +115,7 @@ async function matchesPlan(
       : step.location
     const real = isRealServerVersion(plan.version)
     const sent = real
-      ? { quantity: step.quantity, ...step.details }
+      ? { quantity: step.quantity, ...sentDetails(step.details) }
       : { quantity: step.quantity, barcode: step.barcode }
     // Exactly these fields: an extra one would be compared with the record as if approved.
     return (
@@ -131,6 +133,10 @@ async function matchesPlan(
   if (step.kind === 'create_part') {
     const binding = plan.parts.find((item) => item.subjectId === step.partSubjectId)!
     return sameBody(body, partCreateBody(plannedPartSpec(plan, binding, attributed)))
+  }
+  if (step.kind === 'stock_note') {
+    const item = attributed(step.partSubjectId)
+    return item !== null && sameBody(body, noteBody(plan, step, item))
   }
   // A new location's or supplier's body depends on the plan alone.
   if (step.kind === 'create_location' || step.kind === 'create_company') {

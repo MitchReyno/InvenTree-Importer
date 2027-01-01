@@ -14,6 +14,21 @@ From a shell already in `backend/`, use `uv run` and adjust explicit input/outpu
 A DigiKey SKU identifies one packaging variation. A stock file can also describe parts without a manufacturer number, supplier or order. Leave unknowns empty.
 Read the [shared](../CODE_GUIDELINES.md) and [backend](CODE_GUIDELINES.md) guidelines before editing.
 
+### What Bench Intake writes too
+
+Bench Intake, the web app in this repository, writes most of what a [stock file](stock-import.md) describes, through its own review and approval:
+
+- stock with its batch, tags, packaging, seal, condition, notes and unit price;
+- new Parts with their tags, parameters, image, manufacturer part, supplier part and datasheets;
+- new categories, parameter templates, a category's parameter links, and manufacturers. InvenTree 1.7 lets only staff create a template, so a writer that isn't staff leaves those to an administrator;
+- changed parameters, and an added manufacturer or supplier part, on a Part InvenTree already has;
+- datasheets on the Part and on its manufacturer part, as fetched, uploaded or cut to a range of pages;
+- a provenance file on each record a round wrote to.
+
+These need this importer or InvenTree itself: purchase orders and scans of invoices, the import archive, descriptions for a new category, template or company part, automatic IPN numbers, and `categories.yaml`.
+
+Most of Bench Intake's writes are [qualified on a local InvenTree 1.7.8](../intake-server/src/execution/ARCHITECTURE.md#qualification-on-a-real-server), and none on any other server.
+
 ## Getting started
 
 ### Requirements

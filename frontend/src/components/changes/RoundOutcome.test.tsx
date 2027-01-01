@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import {
@@ -8,13 +8,13 @@ import {
   type PartOutputDto,
   type SupportedEffectResultDto,
 } from '@invimport/contracts'
+import type { FileNames } from '#/changes/file-effects'
 import type { ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
 import { render } from '#/test/render'
 import {
   activeRequest,
   activeRun,
-  needsAttention,
   refused,
   RoundOutcome,
   roundStatus,
@@ -30,7 +30,7 @@ const batch = {
   id: id(1),
   archived: false,
   parts: [],
-  observations: [],
+  observations: [{ model: 'location', pk: '43', label: 'Drawer 1' }],
   lots: [{ id: LOT, label: 'Packet A', part_subject_id: PART }],
 } as unknown as CaptureSnapshotDto
 
@@ -112,14 +112,23 @@ const checking = { state: 'recovery_required' } as const
 
 function show(
   run: ManualRunDto,
-  { busy = false, writesTo, targetUrl = 'https://inventory.example.test/' }: Shown = {},
+  {
+    busy = false,
+    writesTo,
+    targetUrl = 'https://inventory.example.test/',
+    files = new Map(),
+    batch: shown = batch,
+    claimed = [],
+  }: Shown = {},
 ) {
   const command = vi.fn()
   render(
     <RoundOutcome
-      batch={batch}
+      batch={shown}
       run={run}
       runs={[run]}
+      claimed={new Set(claimed)}
+      files={files}
       busy={busy}
       command={command}
       targetUrl={targetUrl}
@@ -130,9 +139,41 @@ function show(
   return command
 }
 
-type Shown = { busy?: boolean; writesTo?: ApprovalTarget; targetUrl?: string | null }
+type Shown = {
+  claimed?: readonly string[]
+  busy?: boolean
+  writesTo?: ApprovalTarget
+  targetUrl?: string | null
+  files?: FileNames
+  batch?: CaptureSnapshotDto
+}
 
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
+
+/** A round with one change InvenTree refused, and nothing left to send. */
+const refusedRound: Partial<ManualRunDto> = {
+  state: 'settled_incomplete',
+  effect_certainty: 'none',
+  supported_effects: [effect({ rejected: true })],
+}
+/** A round, or a check of one, whose write InvenTree hasn’t answered while the runner works. */
+const sending: Partial<ManualRunDto> = {
+  state: 'running',
+  dispatch_state: 'running',
+  supported_effects: [effect({ certainty: 'unknown' })],
+}
+/** A round whose operator kept the one record that differed. */
+const keptRound: Partial<ManualRunDto> = {
+  state: 'settled_incomplete',
+  effect_certainty: 'none',
+  supported_effects: [effect({ conflict: 'record_kept_as_found', remote_pks: ['55'] })],
+}
+/** A round the operator cancelled, whose unsent change can still be resumed. */
+const cancelledRound: Partial<ManualRunDto> = {
+  state: 'settled_incomplete',
+  effect_certainty: 'none',
+  supported_effects: [effect({ recovery_action: 'resume_effect' })],
+}
 
 test.each<[string, Partial<ManualRunDto>]>([
   ['Approved, waiting to be queued', { ...queued, dispatch_state: 'not_requested' }],
@@ -141,13 +182,15 @@ test.each<[string, Partial<ManualRunDto>]>([
     'Queued, waiting for the writer check',
     { ...queued, dispatch_state: 'queued', dispatch_waiting: 'writer_identity_changed' },
   ],
-  ['Adding to InvenTree', { state: 'running', dispatch_state: 'running' }],
+  ['Working in InvenTree', { state: 'running', dispatch_state: 'running' }],
   ['Cancelling; nothing more is sent', { state: 'stopping', dispatch_state: 'queued' }],
   ['Stopping', { state: 'stopping', dispatch_state: 'running' }],
   ['Needs checking', { ...checking, dispatch_state: 'interrupted' }],
   ['Request queued for the supervised runner', { ...checking, dispatch_state: 'queued' }],
-  ['The runner is working on this round', { ...checking, dispatch_state: 'running' }],
   ['Added', {}],
+  ['Some changes weren’t made', refusedRound],
+  ['Stopped before every record was added', cancelledRound],
+  ['Finished; you kept what InvenTree had', keptRound],
 ])('a round reads “%s”', (status, state) => {
   expect(roundStatus(round(state))).toBe(status)
 })
@@ -156,16 +199,17 @@ test.each<[string, Partial<ManualRunDto>]>([
   ['waiting to be queued', { ...queued, dispatch_state: 'not_requested' }],
   ['queued for the supervised runner', { ...queued, dispatch_state: 'queued' }],
   ['needs checking', checking],
+  ['working in InvenTree', { ...sending, effect_certainty: 'unknown' }],
   ['1 stock item added', { confirmed_stock_ids: ['7'] }],
   ['2 stock items added', { confirmed_stock_ids: ['7', '8'] }],
-  ['stopped, 1 stock item added', { state: 'settled_incomplete', confirmed_stock_ids: ['7'] }],
   [
-    'InvenTree refused a value',
-    {
-      state: 'recovery_required',
-      effect_certainty: 'none',
-      supported_effects: [effect({ certainty: 'unknown', rejected: true })],
-    },
+    'finished, and you kept what InvenTree had, 1 stock item added',
+    { ...keptRound, confirmed_stock_ids: ['7'] },
+  ],
+  ['stopped, 1 stock item added', { ...cancelledRound, confirmed_stock_ids: ['7'] }],
+  [
+    'some changes weren’t made, 1 stock item added',
+    { ...refusedRound, confirmed_stock_ids: ['7'] },
   ],
 ])('a round is summed up as “%s”', (summary, state) => {
   expect(roundSummary(round(state))).toBe(summary)
@@ -186,27 +230,10 @@ test('a refused stock line is counted as refused, not as unknown twice', () => {
     supported_effects: [effect({ ...stock, certainty: 'unknown' })],
   }
   expect(uncertain(round(unknown))).toBe(1)
-  const refusal = { ...unknown.supported_effects[0], rejected: true as const }
-  const run = round({ ...unknown, supported_effects: [refusal] })
+  const refusal = effect({ ...stock, rejected: true })
+  const run = round({ operations: [line()], supported_effects: [refusal] })
   expect(uncertain(run)).toBe(0)
   expect(refused(run)).toEqual([refusal])
-})
-
-test.each<[string, Partial<ManualRunDto>, boolean]>([
-  ['a finished round', {}, false],
-  ['a stopped round', { state: 'settled_incomplete' }, true],
-  [
-    'a step to check',
-    {
-      state: 'recovery_required',
-      supported_effects: [
-        effect({ certainty: 'unknown', remote_pks: ['55'], recovery_action: 'verify_effect' }),
-      ],
-    },
-    true,
-  ],
-])('%s needs attention: %s', (_case, state, needs) => {
-  expect(needsAttention(round(state))).toBe(needs)
 })
 
 test('an approved round is queued by the operator', async () => {
@@ -224,6 +251,19 @@ test('a queued round can be cancelled, once', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('Waiting for the supervised runner.')
   await press('Request cancellation')
   expect(command.mock.calls).toEqual([[run, 'cancel']])
+})
+
+test('a round waiting for an answer says so on its line alone, with nothing to cancel', () => {
+  const lost = line({ certainty: 'unknown' })
+  show(round({ ...sending, operations: [lost], effect_certainty: 'unknown' }))
+  expect(screen.getByRole('heading')).toHaveTextContent('Working in InvenTree')
+  expect(
+    screen.getByText(
+      /may be being added to InvenTree now, or it is being checked\. Its result isn’t known yet\./,
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText(/hasn’t confirmed/)).toBeNull()
+  expect(screen.queryByRole('button')).toBeNull()
 })
 
 test('a stopping round says cancellation was asked for, and can’t be asked again', () => {
@@ -248,10 +288,21 @@ const writer: ApprovalTarget = {
 test.each([
   ['writer_identity_changed', /didn’t identify as importer, so nothing is sent\. The round starts/],
   ['writer_identity_unreadable', /couldn’t confirm with .*Bench.* whose token it holds/],
+  [
+    'server_version_unsupported',
+    /Bench.* runs a version this round can’t be sent to.* It needs InvenTree 1\.7\.8 or later in 1\.7 \(API 570\)\./,
+  ],
+  ['server_version_unreadable', /couldn’t confirm which version .*Bench.* runs/],
 ] as const)('a round held by %s says why', (reason, words) => {
-  show(round({ ...queued, dispatch_state: 'queued', dispatch_waiting: reason }), {
-    writesTo: writer,
-  })
+  show(
+    round({
+      ...queued,
+      capability: 'inventree-effects/2',
+      dispatch_state: 'queued',
+      dispatch_waiting: reason,
+    }),
+    { writesTo: writer },
+  )
   expect(screen.getByText(words)).toBeVisible()
 })
 
@@ -260,22 +311,22 @@ test.each<[string, Partial<PartOutputDto>, string]>([
   [
     'of unknown result',
     { certainty: 'unknown' },
-    'Its result isn’t known yet; it is never created again.',
+    'Its result isn’t known yet; this round never creates it again.',
   ],
   [
     'deleted since',
     { certainty: 'confirmed', remote_pks: ['55'], deleted: true },
-    'Part 55 was deleted in InvenTree. It is never created again.',
+    'Part 55 was deleted in InvenTree. It isn’t created again.',
   ],
   [
     'changed since',
     { certainty: 'confirmed', remote_pks: ['55'], verification: 'missing_or_changed' },
-    'Part 55 was created, but its latest inspection found it missing or changed. It is never created again.',
+    'Part 55 was created, but its latest inspection found it missing or changed. It isn’t created again.',
   ],
   [
     'that couldn’t be read',
     { certainty: 'confirmed', remote_pks: ['55'], verification: 'unavailable' },
-    'Part 55 was created, but its latest inspection couldn’t read it. It is never created again.',
+    'Part 55 was created, but its latest inspection couldn’t read it. It isn’t created again.',
   ],
 ])('a Part %s says so', (_case, part, words) => {
   show(round({ part_outputs: [output(part)] }))
@@ -292,8 +343,8 @@ test('a Part that is ready links to it', () => {
 })
 
 test.each<[string, Partial<SupportedEffectResultDto>, RegExp]>([
-  ['refused', { certainty: 'unknown', rejected: true }, /^InvenTree refused this Part/],
-  ['ruled out', { target_deleted: true }, /^Not created, and never will be/],
+  ['refused', { rejected: true }, /^InvenTree refused this Part, so/],
+  ['ruled out', { target_deleted: true }, /^Not created, and this round never will/],
 ])('a Part whose create was %s says so', (_case, step, words) => {
   show(round({ part_outputs: [output()], supported_effects: [effect(step)] }))
   expect(screen.getByText(words)).toBeVisible()
@@ -305,6 +356,37 @@ test('added stock links to its item', () => {
     'href',
     'https://inventory.example.test/web/stock/item/7/',
   )
+})
+
+test.each<[string, string, string]>([
+  [
+    'names the location',
+    '43',
+    'The lot has no location. InvenTree has the item in Drawer 1 (#43).',
+  ],
+  [
+    'numbers one the batch never read',
+    '55',
+    'The lot has no location. InvenTree has the item in location #55.',
+  ],
+])('added stock whose lot gives no location %s InvenTree has it in', (_case, pk, words) => {
+  show(
+    round({
+      operations: [line({ certainty: 'confirmed', remote_pk: '7', unplaced: { location_pk: pk } })],
+    }),
+  )
+  expect(screen.getByText(words)).toBeVisible()
+})
+
+test('added stock says nothing of a location that InvenTree gave it none of', () => {
+  show(
+    round({
+      operations: [
+        line({ certainty: 'confirmed', remote_pk: '7', unplaced: { location_pk: null } }),
+      ],
+    }),
+  )
+  expect(screen.queryByText(/The lot has no location/)).toBeNull()
 })
 
 const lost = { certainty: 'unknown' } as const
@@ -322,12 +404,18 @@ test.each<[string, Partial<ManualRunDto>, Partial<Operation>, RegExp]>([
     { part_label: 'Resistor', location_label: 'Drawer 1' },
     /Look there for a stock item of Resistor in Drawer 1\./,
   ],
+  [
+    'says InvenTree may have placed it, when its lot gives no location',
+    {},
+    { part_label: 'Resistor', location_label: 'No location', unplaced: { location_pk: null } },
+    /Look there for a stock item of Resistor in the Part’s default location, or with none\./,
+  ],
   ['says where in general', {}, {}, /Look there for a stock item of its Part in its location\./],
   [
     'keeps the item it matched',
     {},
     { remote_pk: '7' },
-    /^Packet A’s result isn’t known yet\. It is never/,
+    /^Packet A’s result isn’t known yet\. This round never/,
   ],
 ])('a stock line whose reply was lost %s', (_case, plan, place, words) => {
   show(round({ ...checking, ...plan, operations: [line({ ...lost, ...place })] }))
@@ -338,12 +426,12 @@ const stockStep = (extra: Partial<SupportedEffectResultDto>) =>
   effect({ kind: 'create_stock', operation_key: LOT, part_subject_id: LOT, ...extra })
 
 test.each<[string, SupportedEffectResultDto[], Partial<Operation>, string]>([
-  ['not sent yet', [], {}, 'Not added yet'],
+  ['not sent yet', [], {}, 'Not added yet.'],
   [
     'refused',
-    [stockStep({ certainty: 'unknown', rejected: true })],
-    lost,
-    'InvenTree refused this stock item, so it was not created.',
+    [stockStep({ rejected: true })],
+    {},
+    'InvenTree refused this stock item without naming a field, so it was not created.',
   ],
   [
     'whose location was deleted',
@@ -360,7 +448,7 @@ test.each<[string, SupportedEffectResultDto[], Partial<Operation>, string]>([
 ])('a stock line %s says so', (_case, steps, operation, words) => {
   show(
     round({
-      state: steps.some((step) => step.rejected) ? 'recovery_required' : 'settled_incomplete',
+      state: 'settled_incomplete',
       supported_effects: steps,
       operations: [line(operation)],
     }),
@@ -384,16 +472,21 @@ test('an unknown result, which nobody refused, links to nothing to correct', () 
   expect(screen.queryByRole('link', { name: /^See in/ })).toBeNull()
 })
 
-test('a refusal is explained apart from an unknown result', () => {
-  const refusal = effect({ certainty: 'unknown', rejected: true })
+test('a refusal says so, and doesn’t warn of an unconfirmed change', () => {
+  const refusal = effect({ rejected: true })
   show(
-    round({ state: 'recovery_required', effect_certainty: 'none', supported_effects: [refusal] }),
+    round({ state: 'settled_incomplete', effect_certainty: 'none', supported_effects: [refusal] }),
   )
-  expect(screen.getByText(/InvenTree refused a value in this round/)).toBeVisible()
+  expect(screen.getByText(/InvenTree refused/)).toBeVisible()
   expect(screen.queryByText(/InvenTree may have made a change/)).toBeNull()
 })
 
-const lotPlace = batchHref(batch.id, { tab: 'review', view: 'lots', lotId: LOT })
+const stockPlace = batchHref(batch.id, {
+  tab: 'review',
+  view: 'records',
+  recordType: 'stock_item',
+  recordId: LOT,
+})
 const partPlace = batchHref(batch.id, {
   tab: 'review',
   view: 'records',
@@ -402,9 +495,8 @@ const partPlace = batchHref(batch.id, {
 })
 
 test.each<[string, SupportedEffectResultDto, string, string]>([
-  ['Part', effect(), 'Review', partPlace],
-  ['Part’s attachment', effect({ kind: 'part_attachment' }), 'Review', partPlace],
-  ['stock item', stockStep({}), 'Review', lotPlace],
+  ['Part', effect(), 'Records', partPlace],
+  ['stock item', stockStep({}), 'Records', stockPlace],
   [
     'stock location',
     effect({ kind: 'create_location' }),
@@ -412,9 +504,14 @@ test.each<[string, SupportedEffectResultDto, string, string]>([
     batchHref(batch.id, { tab: 'capture' }),
   ],
 ])('a refused %s links to where its value is set', (_case, step, place, href) => {
-  const refusal = { ...step, certainty: 'unknown' as const, rejected: true as const }
+  const refusal = { ...step, rejected: true as const }
   show(
-    round({ state: 'recovery_required', effect_certainty: 'none', supported_effects: [refusal] }),
+    round({
+      state: 'settled_incomplete',
+      operations: [line()],
+      effect_certainty: 'none',
+      supported_effects: [refusal],
+    }),
   )
   expect(screen.getByRole('link', { name: new RegExp(`^See in ${place}`) })).toHaveAttribute(
     'href',
@@ -476,8 +573,60 @@ test('a stock item deleted before it was confirmed is never made again', () => {
     }),
   )
   expect(
-    screen.getByText('Stock item 7 was deleted in InvenTree. It is never created again.'),
+    screen.getByText('Stock item 7 was deleted in InvenTree. It isn’t created again.'),
   ).toBeVisible()
+})
+
+test('stock held back by an item an earlier round may have made isn’t waiting', () => {
+  const step = stockStep({ conflict: 'earlier_stock_found' })
+  show(round({ state: 'settled_incomplete', supported_effects: [step], operations: [line()] }))
+  expect(
+    screen.getByText('Not added: an item InvenTree has may be this lot’s already.'),
+  ).toBeVisible()
+  expect(screen.queryByText(/Not added yet/)).not.toBeInTheDocument()
+})
+
+test('a step of an excluded lot leads to that lot, where it is included again', () => {
+  const step = stockStep({ rejected: true, may_prepare_again: true })
+  const excluded = { reason: 'Damaged', at: '2026-12-27T00:00:00Z' }
+  const [lot] = batch.lots
+  const run = round({
+    state: 'settled_incomplete',
+    supported_effects: [step],
+    operations: [line()],
+  })
+  show(run, { batch: { ...batch, lots: [{ ...lot!, excluded }] } })
+  const row = screen.getByText('Packet A · 10').parentElement!
+  expect(row).toHaveTextContent(/Its lot is excluded, so it isn’t sent unless you include/)
+  expect(within(row).getByRole('link', { name: `See in Lots: ${lot!.label}` })).toHaveAttribute(
+    'href',
+    batchHref(batch.id, { tab: 'review', view: 'lots', lotId: LOT }),
+  )
+})
+
+test('a step of a Part leads to a lot of it that can still be prepared', () => {
+  const [added, left] = [id(21), id(22)]
+  const image = effect({
+    kind: 'part_image',
+    part_subject_id: PART,
+    certainty: 'none',
+    rejected: true,
+    may_prepare_again: true,
+  })
+  const lots = [added, left].map((lot) => ({ id: lot, label: lot, part_subject_id: PART }))
+  const run = round({
+    state: 'settled_incomplete',
+    supported_effects: [image],
+    operations: lots.map(({ id: lot }) =>
+      line({ operation_key: lot, lot_id: lot, lot_label: lot, certainty: 'confirmed' }),
+    ),
+  })
+  const shown = { ...batch, lots } as unknown as CaptureSnapshotDto
+  show(run, { batch: shown, claimed: [added] })
+  expect(screen.getByRole('link', { name: /^See in Processing › Images/ })).toHaveAttribute(
+    'href',
+    `#${id(1)}/processing/images?lot=${left}`,
+  )
 })
 
 test('without an address for InvenTree its records are named, not linked', () => {
@@ -492,4 +641,201 @@ test('nothing can be pressed while a command is being sent', () => {
   show(round({ ...queued, dispatch_state: 'not_requested' }), { busy: true })
   expect(screen.getByRole('button', { name: 'Queue supervised apply' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Request cancellation' })).toBeDisabled()
+})
+
+test('each file of a Part says its name, its role and the record it is on, once', () => {
+  const [pages, book] = [id(801), id(802)]
+  const maker = { manufacturer_part: '88' }
+  const existing = { destination_key: 'existing:144' }
+
+  const file = (
+    n: number,
+    kind: 'part_attachment' | 'manufacturer_datasheet',
+    inputs: SupportedEffectResultDto['inputs'],
+  ) =>
+    effect({
+      operation_key: id(n),
+      kind,
+      label: `Attach “${inputs.comment}” to the ${kind === 'part_attachment' ? 'Part' : 'manufacturer part'}`,
+      inputs,
+    })
+
+  const cut = { comment: 'Datasheet', version_id: pages }
+  const whole = { comment: 'Datasheet (full document)', version_id: book }
+  show(
+    round({
+      ...queued,
+      supported_effects: [
+        file(31, 'part_attachment', { ...existing, ...cut }),
+        file(32, 'part_attachment', { ...existing, ...whole }),
+        file(33, 'manufacturer_datasheet', { ...maker, ...cut }),
+        file(34, 'manufacturer_datasheet', { ...maker, ...whole }),
+      ],
+    }),
+    {
+      files: new Map([
+        [pages, 'timers.pdf · pages 140–142'],
+        [book, 'timers.pdf'],
+      ]),
+    },
+  )
+  const rows = screen.getAllByText(/^Attach/).map((title) => title.parentElement!)
+  expect(rows.map((row) => row.firstElementChild!.textContent)).toEqual([
+    'Attach “Datasheet” to the Part: timers.pdf · pages 140–142',
+    'Attach “Datasheet (full document)” to the Part: timers.pdf',
+    'Attach “Datasheet” to the manufacturer part: timers.pdf · pages 140–142',
+    'Attach “Datasheet (full document)” to the manufacturer part: timers.pdf',
+  ])
+  expect(rows.map((row) => within(row).getByText(/^On/).textContent)).toEqual([
+    'On Part #144',
+    'On Part #144',
+    'On manufacturer part #88',
+    'On manufacturer part #88',
+  ])
+  expect(within(rows[0]).getByRole('link', { name: 'Part #144' })).toHaveAttribute(
+    'href',
+    'https://inventory.example.test/web/part/144/',
+  )
+})
+
+const ADDING =
+  'InvenTree may be adding this now, or it is being checked. Its result isn’t known yet.'
+const SAVING =
+  'InvenTree may be saving this now, or it is being checked. Its result isn’t known yet.'
+const KEPT = 'It isn’t known whether InvenTree kept this. This round never sends it again.'
+const SAVED = 'It isn’t known whether InvenTree saved this. This round never sends it again.'
+
+const createdOr = (record: string) =>
+  `The new ${record} may have been created; this round never creates it again`
+
+/** What each kind says while it is sent, and once its round stopped with an ID and no result. */
+const UNKNOWN: Record<SupportedEffectResultDto['kind'], [sent: string, stopped: string]> = {
+  create_stock: [ADDING, KEPT],
+  create_part: [ADDING, KEPT],
+  parameter: [ADDING, KEPT],
+  manufacturer: [ADDING, KEPT],
+  supplier: [ADDING, KEPT],
+  part_attachment: [ADDING, KEPT],
+  create_location: [ADDING, createdOr('location')],
+  create_company: [ADDING, createdOr('supplier')],
+  create_category: [ADDING, createdOr('category')],
+  create_template: [ADDING, createdOr('parameter template')],
+  create_category_link: [ADDING, createdOr('template link')],
+  create_manufacturer: [ADDING, createdOr('manufacturer')],
+  part_image: [SAVING, SAVED],
+  datasheet_fill: [ADDING, KEPT],
+  parameter_fill: [ADDING, SAVED],
+  parameter_change: [
+    SAVING,
+    'It isn’t known whether the value changed from “5%” to “1%”. An inspection reads what the parameter holds now, so entering “1%” yourself in InvenTree settles this too. This round never sends it again.',
+  ],
+  add_manufacturer_part: [
+    ADDING,
+    'This manufacturer part may have been added to the Part. This round never sends it again.',
+  ],
+  add_supplier_part: [
+    ADDING,
+    'This supplier part may have been added to the Part. This round never sends it again.',
+  ],
+  manufacturer_datasheet: [ADDING, KEPT],
+  link_stock_barcode: [SAVING, 'It isn’t known whether InvenTree saved this.'],
+  stock_tags: [
+    SAVING,
+    'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.',
+  ],
+  stock_note: [ADDING, KEPT],
+  stock_attachment: [ADDING, KEPT],
+}
+const UNKNOWN_KINDS = Object.entries(UNKNOWN) as [
+  SupportedEffectResultDto['kind'],
+  [string, string],
+][]
+
+test.each(UNKNOWN_KINDS)(
+  '%s says what is known of it while it is sent, and after',
+  (kind, said) => {
+    const [sent, stopped] = said
+    const inputs = { expected: '5%', data: '1%' }
+    const step = effect({ kind, inputs, certainty: 'unknown' })
+    const answered = { ...step, remote_pks: ['55'] }
+    // An update has an ID from its request, and a create once InvenTree answers.
+    const withId = kind === 'parameter_fill' ? SAVING : sent
+    for (const [each, says] of [
+      [step, sent],
+      [answered, withId],
+    ] as const) {
+      show(round({ ...sending, supported_effects: [each] }))
+      expect(screen.getByText(says)).toBeVisible()
+      expect(screen.queryByText(/never|It isn’t known/)).toBeNull()
+      cleanup()
+    }
+
+    show(round({ ...checking, supported_effects: [answered] }))
+    expect(screen.getByText(stopped)).toBeVisible()
+  },
+)
+
+const NOTE_REFUSED = 'InvenTree refused this stock note’s text, so nothing was created.'
+const BY_HAND = 'Add it to the stock item in InvenTree instead.'
+
+test.each<[string, Partial<SupportedEffectResultDto>, string]>([
+  [
+    'refused on stock that was made',
+    { rejected: true, refused_fields: ['content'] },
+    `${NOTE_REFUSED} It isn’t sent again. ${BY_HAND}`,
+  ],
+  [
+    'said not made',
+    { conflict: 'create_not_made' },
+    `You said nothing was made. It isn’t sent again. If InvenTree still finishes it later, this round won’t know of it. ${BY_HAND}`,
+  ],
+  [
+    'of an item deleted before it',
+    { target_deleted: true, stock_item: undefined },
+    'Not sent, and never will be: its stock item was deleted in InvenTree.',
+  ],
+  [
+    'whose stock was refused',
+    { not_sent_because: 'not_made', may_prepare_again: true, stock_item: undefined },
+    'Not sent by this round: a record it needs was never made. Preparing again sends this too, once what it needs can be made.',
+  ],
+])('a stock note %s says what can be done, and nothing else', (_state, extra, says) => {
+  const note = effect({
+    kind: 'stock_note',
+    label: 'Add the stock item’s notes',
+    part_subject_id: LOT,
+    inputs: { title: 'Import notes' },
+    stock_item: '7101',
+    ...extra,
+  })
+  show(round({ state: 'settled_incomplete', supported_effects: [note] }))
+  const row = screen.getByText('Add the stock item’s notes').parentElement!
+  expect(row.querySelector('p')).toHaveTextContent(says)
+  expect(row.querySelector('p')!.textContent).toHaveLength(says.length)
+})
+
+test('a filled value kept as it is leads to Records, only while a lot of its round is open', () => {
+  const fill = effect({
+    kind: 'parameter_fill',
+    label: 'Power',
+    conflict: 'record_kept_as_found',
+    remote_pks: ['9101'],
+  })
+  const run = round({
+    state: 'settled_incomplete',
+    operations: [line()],
+    supported_effects: [fill],
+  })
+
+  const row = () => screen.getByText('Power').parentElement!.querySelector('p')!.textContent
+
+  const keptWords = 'You kept #9101 as it is. This round writes nothing more to it.'
+
+  show(run)
+  expect(row()).toBe(`${keptWords} Preparing checks InvenTree again.`)
+  expect(screen.getByRole('link', { name: /^See in Records/ })).toBeVisible()
+  cleanup()
+
+  show(run, { claimed: [LOT] })
+  expect(row()).toBe(keptWords)
 })

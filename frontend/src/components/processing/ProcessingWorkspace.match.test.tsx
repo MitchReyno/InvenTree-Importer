@@ -70,7 +70,6 @@ const processing: ProcessingSnapshotDto = {
   runner_status: 'fixture_only',
   cursor: batch.cursor,
   jobs: [],
-  pipeline: 'match',
 }
 validate('ProcessingSnapshot', processing)
 
@@ -188,7 +187,6 @@ function midway(): BatchMatchDto {
   const read: BatchMatchDto = {
     batch_id: batchId,
     capture_revision: '8',
-    pipeline: 'match',
     lots: [
       matchLot(resistor, {
         state: 'question',
@@ -752,7 +750,7 @@ describe('Processing › Match', () => {
       const form = await screen.findByRole('form', {
         name: 'Match question: This lot looks already imported',
       })
-      expect(within(form).getByText(/Its stock was never created\./)).toBeInTheDocument()
+      expect(within(form).getByText(/Its stock hasn’t been created\./)).toBeInTheDocument()
       expect(
         within(form).getByRole('link', { name: 'Open the earlier run in Changes › Added' }),
       ).toHaveAttribute('href', `#${other}/changes/added/${run}`)

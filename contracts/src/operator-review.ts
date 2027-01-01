@@ -1,6 +1,7 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { CaptureLocation, CaptureQuantity, LotExclusion } from './capture.ts'
 import { CursorSequence, Digest, Id, Quantity, Revision } from './scalars.ts'
+import { LotRound } from './round-steps.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -48,8 +49,13 @@ export const OperatorLot = object({
   /** Other active lots sharing this lot's Part proposal. */
   shared_lot_ids: Type.Array(Id, { maxItems: MAX_ACTIVE_LOTS }),
   review_state: OperatorReviewState,
-  /** An original contribution approval exists; the lot can no longer be restructured. */
+  /**
+   * A round added the lot, or still can, so it can't be approved again or restructured. A round
+   * that never made it doesn't count: see `last_round`.
+   */
   approved: Type.Boolean(),
+  /** The last round the lot was approved in, whether or not it added it. */
+  last_round: Type.Optional(LotRound),
   issues: Type.Array(OperatorIssue, { maxItems: 100 }),
   predecessor_lot_ids: Type.Array(Id, { maxItems: MAX_RESTRUCTURE_LOTS }),
   /** Left out of the batch by the operator, as the capture lot records it. */

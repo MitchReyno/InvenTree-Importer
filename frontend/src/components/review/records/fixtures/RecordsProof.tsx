@@ -16,6 +16,7 @@ import { Batch } from '#/components/batches/Batch'
 import { Main } from '#/components/AppLayout'
 import { useHashRoute } from '#/navigation/useHashRoute'
 import { ApiClientsProvider } from '#/context'
+import { category, categoryCatalogue } from '#/components/capture/fixtures/category-catalogue'
 
 /**
  * Owned browser fixture: an in-memory capture client applies record edits with the shared
@@ -56,7 +57,7 @@ observe('category', '83', 'Diodes', { kind: 'category' })
 const resistance = observe('parameter_template', '201', 'Resistance', template)
 const composition = observe('parameter_template', '202', 'Composition', template)
 observe('parameter_template', '203', 'Dielectric', template)
-const power = observe('parameter_template', '204', 'Power', template)
+observe('parameter_template', '204', 'Power', template)
 
 const mapping = (pk: string, label: string, category: string, templatePk: string) =>
   observe('category_parameter', pk, label, {
@@ -70,7 +71,7 @@ const resistorsComposition = mapping('302', 'Resistors · Composition', '81', '2
 mapping('303', 'Capacitors · Resistance', '82', '201')
 const capacitorsComposition = mapping('304', 'Capacitors · Composition', '82', '202')
 mapping('305', 'Capacitors · Dielectric', '82', '203')
-const resistorsPower = mapping('306', 'Resistors · Power', '81', '204')
+mapping('306', 'Resistors · Power', '81', '204')
 const crystals = observe('category', '84', 'Crystals', { kind: 'category' })
 const frequency = observe('parameter_template', '205', 'Frequency', template)
 const crystalsFrequency = mapping('307', 'Crystals · Frequency', '84', '205')
@@ -88,6 +89,21 @@ const trayPhoto = {
   version_id: id('b', 2),
   sha256: 'b'.repeat(64),
 } as const
+// The batch note Research's values rest on, and the pages it says it read.
+const batchNote = {
+  kind: 'note',
+  note_id: id('d', 1),
+  // SHA-256 of BATCH_NOTE.
+  text_sha256: '4664fcb3b55a9b7677d7942edfabc7131eb2d9198f2515f479dfed2399c7d7ff',
+} as const
+const BATCH_NOTE = 'Mouser order 3381-22, with a bag of loose parts from the bench.'
+
+const page = (url: string) => ({ kind: 'web_page', url }) as const
+
+const resistorPage = page('https://www.yageo.com/upload/media/product/RC0603.pdf')
+const resistorListing = page('https://www.mouser.com/ProductDetail/603-RC0603FR-0710KL')
+const capacitorPage = page('https://www.mouser.com/ProductDetail/80-C0805C104K5R')
+const crystalPage = page('https://www.kds.info/datasheet/hc-49s.pdf')
 const traySet = { kind: 'observation_set', lot_id: id('5', 6), version: '1' } as const
 
 const company = (pk: string, label: string, manufacturer: boolean, supplier: boolean) =>
@@ -100,7 +116,6 @@ company('14', 'Vishay', true, false)
 const mouser = company('21', 'Mouser Electronics', false, true)
 company('22', 'DigiKey', false, true)
 const existingDiode = observe('part', '29', '1N4148 small-signal diode')
-const stocked = observe('part', '31', 'RES 10k 5% 0603')
 
 const resistorSpec: InventoryPartSpecDto = {
   name: '10 kΩ thick-film resistor 0603',
@@ -181,7 +196,16 @@ let current: CaptureSnapshotDto = {
       observation_set_version: '1',
     },
   ],
-  notes: [],
+  notes: [
+    {
+      id: batchNote.note_id,
+      subject_id: null,
+      text: BATCH_NOTE,
+      actor_id: scope.actorId,
+      created_at: '2026-11-06T09:00:00Z',
+      producer: 'human',
+    },
+  ],
   observations,
   // The tray reading Examine's records cite, from the tray photo's label lines.
   evidence_observations: [
@@ -209,71 +233,63 @@ let current: CaptureSnapshotDto = {
   cursor: { stream_id: '70000000-0000-4000-8000-000000000007', sequence: '0' },
 }
 
-// Research proposed the resistor's category, manufacturer and tags; the operator set the rest.
+// Research proposed the resistor's category, manufacturer and resistance; the operator set the rest.
 const processing = {
   jobs: [
     {
       id: id('7', 1),
-      subject_id: id('a', 1),
+      subject_id: id('5', 1),
       stage: 'research',
       proposals: [
         {
           id: id('8', 1),
           message_id: id('8', 2),
+          currentness: { state: 'current' },
           value: {
-            schema_version: 'bench-intake-proposal/5',
-            subject_id: id('a', 1),
+            schema_version: 'research/1',
+            subject_id: id('5', 1),
             summary: 'Yageo RC0603 thick-film resistor.',
-            sources: [],
-            tags: ['SMD', '0603'],
-            catalogue: {
-              category: {
+            sources: [batchNote, resistorPage, resistorListing],
+            relies_on: { fields: ['research'], sources: [batchNote] },
+            category: {
+              choice: 'existing',
+              reference: resistors,
+              sources: [resistorPage],
+              confidence: 'high',
+              reason: 'the other 0603 resistors live here and share its templates',
+              alternative: { name: 'Thick film resistors', reason: 'a new sub-category' },
+            },
+            parameters: [
+              {
+                name: 'Resistance',
+                template: resistance,
+                category_mapping: resistorsResistance,
+                value: '10 kΩ',
+                sources: [resistorPage],
+                source_kind: 'datasheet',
+                confidence: 'high',
+                // The datasheet and a distributor page disagree; Research kept both.
+                alternatives: [
+                  {
+                    value: '10.2 kΩ',
+                    sources: [resistorListing],
+                    source_kind: 'distributor_page',
+                    confidence: 'medium',
+                  },
+                ],
+                chosen_because: 'Using the datasheet.',
+              },
+            ],
+            manufacturer: {
+              company: {
                 choice: 'existing',
-                reference: resistors,
-                sources: [],
-                reason: 'the other 0603 resistors live here and share its templates',
-                alternative: { name: 'Thick film resistors', reason: 'a new sub-category' },
+                reference: yageo,
+                sources: [resistorPage],
+                confidence: 'high',
               },
-              not_reused: {
-                part: stocked,
-                label: 'RES 10k 5% 0603',
-                reason: 'Different tolerance.',
-              },
-              parameters: [
-                {
-                  name: 'Resistance',
-                  template: resistance,
-                  category_mapping: resistorsResistance,
-                  value: '10 kΩ',
-                  sources: [],
-                  source_kind: 'label',
-                  confidence: 'high',
-                  // The packet and a distributor page disagree; Research kept both.
-                  alternatives: [
-                    {
-                      value: '10.2 kΩ',
-                      sources: [],
-                      source_kind: 'distributor_page',
-                      confidence: 'medium',
-                    },
-                  ],
-                  chosen_because: 'Using the label.',
-                },
-              ],
-              required_missing: [
-                {
-                  name: 'Power',
-                  template: power,
-                  category_mapping: resistorsPower,
-                  reason: 'Not in the datasheet pages read.',
-                },
-              ],
-              manufacturer: {
-                company: { choice: 'existing', reference: yageo },
-                mpn: 'RC0603FR-0710KL',
-              },
-              supplier: null,
-              description: null,
+              mpn: 'RC0603FR-0710KL',
+              sources: [resistorPage],
+              confidence: 'high',
             },
           },
         },
@@ -283,61 +299,59 @@ const processing = {
       latest_status: { text: 'Checking the resistor datasheet', at: '2026-11-06T09:06:00.000Z' },
     },
     {
-      id: id('8', 3),
-      subject_id: id('a', 2),
+      id: id('7', 4),
+      subject_id: id('5', 3),
       stage: 'research',
       session_state: 'running',
-      latest_status: { text: 'Reading the capacitor reel label', at: '2026-11-06T09:07:00.000Z' },
+      latest_status: { text: 'Reading the capacitor listing', at: '2026-11-06T09:07:00.000Z' },
       proposals: [
         {
-          id: id('8', 4),
-          message_id: id('8', 5),
+          id: id('8', 9),
+          message_id: id('8', 10),
+          currentness: { state: 'current' },
+          // InvenTree couldn't be searched when this was proposed.
+          category_check: 'unchecked',
           value: {
-            schema_version: 'bench-intake-proposal/5',
-            subject_id: id('a', 2),
+            schema_version: 'research/1',
+            subject_id: id('5', 3),
             summary: 'GCT 100 nF MLCC on a reel.',
-            sources: [],
-            tags: ['SMD'],
-            catalogue: {
-              category: {
+            sources: [batchNote, capacitorPage],
+            relies_on: { fields: ['research'], sources: [batchNote] },
+            category: {
+              choice: 'proposed_new',
+              name: 'MLCC capacitors',
+              reason: 'The listing says MLCC.',
+              sources: [capacitorPage],
+              confidence: 'medium',
+            },
+            parameters: [
+              {
+                name: 'Voltage',
+                value: '50 V',
+                template: null,
+                category_mapping: null,
+                sources: [capacitorPage],
+                confidence: 'medium',
+              },
+            ],
+            manufacturer: {
+              company: {
                 choice: 'proposed_new',
-                name: 'MLCC capacitors',
-                reason: 'The reel label says MLCC.',
-                sources: [],
+                name: 'GCT',
+                reason: 'The listing names GCT.',
+                sources: [capacitorPage],
+                confidence: 'medium',
               },
-              parameters: [
-                {
-                  name: 'Voltage',
-                  value: '50 V',
-                  template: null,
-                  category_mapping: null,
-                  sources: [],
-                },
-              ],
-              manufacturer: {
-                company: {
-                  choice: 'proposed_new',
-                  name: 'GCT',
-                  reason: 'The reel label reads GCT.',
-                  sources: [],
-                },
-                mpn: 'CL21B104KBCNNNC',
-                sources: [],
-              },
-              supplier: {
-                company: { choice: 'existing', reference: mouser, sources: [] },
-                sku: '80-C0805C104K5R',
-                price: { amount: '0.08', currency: 'USD' },
-                sources: [],
-              },
-              description: null,
+              mpn: 'CL21B104KBCNNNC',
+              sources: [capacitorPage],
+              confidence: 'medium',
             },
           },
         },
       ],
       questions: [],
     },
-    // A /7 lot's typed outputs: Examine's identity with its estimate, Research's Part values.
+    // The crystals' typed outputs: Examine's identity with its estimate, Research's Part values.
     {
       id: id('7', 2),
       subject_id: id('5', 6),
@@ -391,19 +405,33 @@ const processing = {
             schema_version: 'research/1',
             subject_id: id('5', 6),
             summary: 'KDS HC-49/S 16 MHz quartz crystal.',
-            sources: [{ kind: 'web_page', url: 'https://www.kds.info/datasheet/hc-49s.pdf' }],
-            relies_on: { fields: ['research'], sources: [] },
-            name: { text: '16 MHz crystal HC-49/S', sources: [], source_kind: 'label' },
-            category: { choice: 'existing', reference: crystals, sources: [] },
-            description: { text: '16 MHz quartz crystal, HC-49/S, 18 pF load', sources: [] },
+            sources: [trayPhoto, crystalPage],
+            relies_on: { fields: ['research'], sources: [trayPhoto, traySet] },
+            name: {
+              text: '16 MHz crystal HC-49/S',
+              sources: [trayPhoto],
+              source_kind: 'label',
+              confidence: 'high',
+            },
+            category: {
+              choice: 'existing',
+              reference: crystals,
+              sources: [crystalPage],
+              confidence: 'high',
+            },
+            description: {
+              text: '16 MHz quartz crystal, HC-49/S, 18 pF load',
+              sources: [crystalPage],
+              confidence: 'high',
+            },
             parameters: [
               {
                 name: 'Frequency',
                 value: '16 MHz',
                 template: frequency,
                 category_mapping: crystalsFrequency,
-                sources: [],
-                source_kind: 'distributor_page',
+                sources: [crystalPage],
+                source_kind: 'datasheet',
                 confidence: 'high',
                 pages: [1],
               },
@@ -460,22 +488,61 @@ function apply(change: CaptureEditDto['change']) {
   return current
 }
 
+/** The fixture InvenTree's categories, most of which the batch hasn't read. */
+const inventreeCategories = [
+  category('81', 'Resistors'),
+  category('82', 'Capacitors'),
+  category('83', 'Diodes'),
+  category('85', 'Capacitors/Ceramic capacitors'),
+  category('84', 'Crystals'),
+  category('90', 'Integrated circuits', true),
+  category('91', 'Integrated circuits/Memory'),
+  category('92', 'Integrated circuits/Voltage regulators'),
+  category('95', 'Modules', true),
+  category('96', 'Modules/Memory'),
+]
+
 const captureClient = {
   read: async () => current,
   edit: async (_id: string, request: CaptureEditDto) => apply(request.change),
-  observe: async () => {
-    throw new Error('fixture target reads are disabled')
+  observe: async (_id: string, { model, pk }: { model: string; pk: string }) => {
+    const found = inventreeCategories.find((item) => item.pk === pk)
+    if (model !== 'category' || !found) {
+      throw new Error('fixture target reads are disabled')
+    }
+    const observation = {
+      id: id('9', current.observations.length + 1),
+      model: 'category' as const,
+      pk,
+      target_context_id: scope.targetContextId,
+      label: found.name,
+      path: found.path,
+      structural: found.structural,
+      observed_at: '2026-11-06T09:10:00Z',
+      mapping: { kind: 'category' as const },
+    }
+    current = { ...current, observations: [...current.observations, observation] }
+    return observation
   },
   list: async () => ({ batches: [], truncated: false }),
   create: async () => current,
 }
 /** The fixture's InvenTree: each mapped record's current values, as the target would return them. */
 const records = {
-  read: async () => projectRecords({ settings: DEFAULT_DECISION_SETTINGS,  capture: current, processing, lotGroups: null }),
+  read: async () =>
+    projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: current,
+      processing,
+      lotGroups: null,
+    }),
   existingLookup: async (_batchId: string, body: RecordExistingLookupRequestDto) => {
-    const mapped = projectRecords({ settings: DEFAULT_DECISION_SETTINGS,  capture: current, processing, lotGroups: null }).records.filter(
-      (record) => record.mapped && body.keys.includes(record.key),
-    )
+    const mapped = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: current,
+      processing,
+      lotGroups: null,
+    }).records.filter((record) => record.mapped && body.keys.includes(record.key))
     return {
       target_context_id: current.target_context_id,
       records: mapped.map((record) => ({
@@ -518,6 +585,8 @@ const manualClient = {
   start: unsupported,
   cancel: unsupported,
   recover: unsupported,
+  attachRecordFiles: unsupported,
+  stopRecordFiles: unsupported,
 }
 const noSteps = {
   questions: 0,
@@ -538,14 +607,19 @@ const attention: BatchAttentionDto = {
     running: 0,
     lots: 0,
     paused: false,
-    steps: { examine: noSteps, research: noSteps, images: noSteps, inventory: noSteps },
+    steps: { examine: noSteps, research: noSteps, images: noSteps },
   },
   review: {
     to_check: 5,
     changed_after_review: 0,
     needs_answer: 0,
     to_decide: 1,
-    records: projectRecords({ settings: DEFAULT_DECISION_SETTINGS,  capture: current, processing, lotGroups: null }).records.length,
+    records: projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: current,
+      processing,
+      lotGroups: null,
+    }).records.length,
   },
   changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
   items: [],
@@ -579,6 +653,7 @@ export function RecordsProof() {
             processing: processingClient as never,
             attention: { read: async () => attention },
             records,
+            catalogue: categoryCatalogue(inventreeCategories, scope.targetContextId),
           }}
         >
           <Batch

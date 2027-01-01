@@ -13,7 +13,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
-import { NativeSessionError } from '#/agents/failures/failure-model.ts'
+import { NativeSessionError, VmWorkerLost } from '#/agents/failures/failure-model.ts'
 import { ResearchReapPendingError } from '#/agents/reap-pending.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { captureLogs } from '#test/support/logs.ts'
@@ -53,6 +53,8 @@ describe('shared-vm-fault-sequence', () => {
     'inbox_failure',
     // The guest gives the turn up with its connection open, over a frame its worker sent.
     'refused_turn',
+    // The guest's tool worker goes away without a result, with the guest's connection open.
+    'lost_tool_worker',
   ] as const
   type Fault = (typeof FAULTS)[number]
 
@@ -145,6 +147,8 @@ describe('shared-vm-fault-sequence', () => {
       } else if (fault === 'refused_turn') {
         // As `tool-client.ts` rejects when it can't take its worker's frame.
         throw new ResearchReapPendingError({ cause: new RunnerFrameError('runner_frame_limit') })
+      } else if (fault === 'lost_tool_worker') {
+        throw new ResearchReapPendingError({ cause: new RunnerFrameError('runner_disconnected') })
       }
     }
 
@@ -280,7 +284,7 @@ describe('shared-vm-fault-sequence', () => {
       return plan.succeeds ? ['done'] : ['agent_turn_failed', undefined]
     }
     let cut: Fault = plan.fault
-    if (cut === 'refused_turn' && plan.older) {
+    if ((cut === 'refused_turn' || cut === 'lost_tool_worker') && plan.older) {
       // It only closes the connection.
       cut = 'disconnect'
     }
@@ -337,6 +341,12 @@ describe('shared-vm-fault-sequence', () => {
       const written = logs.records.slice(before)
       const cancelled = plan.fault.startsWith('cancel')
       const settledByProbe = label(settled)[0] === 'agent_process_failed' && !cancelled
+      if (settledByProbe) {
+        // Only a fault with a named cause may count towards the session's crash limit.
+        const [, cause] = expected(plan)
+        const lost = cause === undefined || cause === 'agent_vm_unavailable'
+        assert.strictEqual(settled instanceof VmWorkerLost, lost, name)
+      }
       const tellsGuest = plan.fault === 'inbox_failure' && !plan.older
       assert.deepEqual(
         written.map((record) => [record.event, record.attempt_id]),

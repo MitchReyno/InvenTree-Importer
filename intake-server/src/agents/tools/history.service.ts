@@ -7,10 +7,10 @@ import {
   type SessionHistoryBriefDto,
   type SessionHistoryDto,
   type SessionInboxItemDto,
-  type SessionInputDto,
+  type ProcessingInputV7Dto,
   type SessionOutboxItemDto,
 } from '@invimport/contracts'
-import { transaction } from '#/db/database.ts'
+import { readTransaction } from '#/db/read-transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { fail } from '#/processing/model.ts'
@@ -132,7 +132,7 @@ export function runsOn(profileId: string): SessionHistoryAttemptDto['runs_on'] {
 }
 
 /**
- * Every attempt's header, newest first, and the brief of each `/7` attempt. An attempt's span runs
+ * Every attempt's header, newest first, and the brief of each attempt. An attempt's span runs
  * from its queue time; its end is its latest transition, by retained order, while that is into its
  * current terminal state, since a turn's `finished_at` is not an attempt's end and idle
  * cancellation or supersession writes none. Every read returns every header, so no older page
@@ -152,14 +152,12 @@ async function historyAttempts(client: PoolClient, config: ProcessingConfig, job
   const briefs: AttemptBrief[] = []
   const headers = rows.rows.map((row, index): SessionHistoryAttemptDto => {
     const manifest = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
-    if (manifest.schema_version === 'bench-intake-input/7') {
-      briefs.push({
-        attemptId: row.id,
-        inputId: row.input_id,
-        queuedAt: row.queued_at.toISOString(),
-        brief: manifest.brief,
-      })
-    }
+    briefs.push({
+      attemptId: row.id,
+      inputId: row.input_id,
+      queuedAt: row.queued_at.toISOString(),
+      brief: manifest.brief,
+    })
     const number = Number(row.number)
     const previous = rows.rows[index + 1]
     const failure = failures.get(row.id)
@@ -190,7 +188,7 @@ async function historyAttempts(client: PoolClient, config: ProcessingConfig, job
 /** The web setting sealed in an attempt's input; null when its profile has no web access. */
 export function sealedWeb(
   profileId: string,
-  manifest: Pick<SessionInputDto, 'web'>,
+  manifest: Pick<ProcessingInputV7Dto, 'web'>,
 ): SessionHistoryAttemptDto['web'] {
   return webAccess(profileId) === 'available' ? manifest.web : null
 }
@@ -241,9 +239,7 @@ async function sessionOpening(
     const row = byJob.get(lot.job_id)!
     reasons.add(startedBecause(row.previous_id === null, row.previous_state ?? undefined))
     const manifest = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
-    if (manifest.schema_version === 'bench-intake-input/7') {
-      briefs.push({ jobId: lot.job_id, lotId: lot.lot_id, brief: manifest.brief })
-    }
+    briefs.push({ jobId: lot.job_id, lotId: lot.lot_id, brief: manifest.brief })
   }
   const [reason] = reasons
   return { briefs, startedBecause: reasons.size === 1 ? reason : null }
@@ -355,8 +351,7 @@ export async function readSessionHistory(
   options: { before?: string; attemptId?: string } = {},
 ): Promise<SessionHistoryDto> {
   const before = options.before === undefined ? undefined : decodeHistoryCursor(options.before)
-  return transaction(pool, async (client) => {
-    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+  return readTransaction(pool, async (client) => {
     const job = await scopedSessionJob(client, config, batchId, jobId)
     const { snapshot } = await captureInTransaction(client, config, batchId)
     const read = await historyAttempts(client, config, job)
@@ -411,8 +406,8 @@ export async function readSessionHistory(
 }
 
 /**
- * The brief a `/7` attempt of the job started from, scoped as the history is. An attempt of
- * another job, or one whose input had no brief, is not found.
+ * The brief an attempt of the job started from, scoped as the history is. An attempt of another
+ * job is not found.
  */
 export async function readSessionBrief(
   pool: Pool,
@@ -421,15 +416,11 @@ export async function readSessionBrief(
   jobId: string,
   attemptId: string,
 ): Promise<SessionHistoryBriefDto> {
-  return transaction(pool, async (client) => {
-    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+  return readTransaction(pool, async (client) => {
     const job = await scopedSessionJob(client, config, batchId, jobId)
     const rows = await selectSessionBrief(client, attemptId, job.id)
     const row = rows.rows[0] ?? fail('session_brief_not_found', 404)
     const manifest = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
-    if (manifest.schema_version !== 'bench-intake-input/7') {
-      return fail('session_brief_not_found', 404)
-    }
     const brief = await attemptBrief(client, job.batchId, {
       attemptId,
       inputId: row.input_id,

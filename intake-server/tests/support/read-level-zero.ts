@@ -19,7 +19,6 @@ type Read =
 const ADDED_AT: Readonly<Record<string, number>> = {
   continuation: 1,
   match_work: 2,
-  match_batches: 2,
   parked: 2,
   resume_unavailable: 2,
   archived_batch: 2,
@@ -42,6 +41,7 @@ const ADDED_AT: Readonly<Record<string, number>> = {
 const VALUES_ADDED_AT: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   source_kind: { manufacturer_page: 6, datasheet: 6 },
   blocked_code: { unsupported_processing_input: 6, retained_evidence_required: 6 },
+  waits_for: { notices_settling: 4 },
   group: { problem: 10 },
 }
 

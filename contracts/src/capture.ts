@@ -1,5 +1,6 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { CaptureCreationNotice } from './batch-defaults.ts'
+import { CATEGORY_PATH_MAX_CHARACTERS } from './catalogue.ts'
 import { CursorSequence, Digest, Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 import { unicodeText } from './unicode-text.ts'
 import {
@@ -218,6 +219,10 @@ export const CaptureObservation = object({
   pk: PositivePk,
   target_context_id: Id,
   label,
+  /** A category's place in InvenTree's tree when read. Kept out of `mapping`, which later reads are compared with. */
+  path: Type.Optional(Type.String({ minLength: 1, maxLength: CATEGORY_PATH_MAX_CHARACTERS })),
+  /** Whether a category holds only subcategories, when read; absent when not known. */
+  structural: Type.Optional(Type.Boolean()),
   observed_at: Type.String(),
 })
 export const CaptureListQuery = object({
@@ -252,7 +257,6 @@ export const InboxWorkflow = object({
       examine: inboxStep,
       research: inboxStep,
       images: inboxStep,
-      inventory: inboxStep,
     }),
   ),
   /** The batch's evidence files by what they hold. */

@@ -389,20 +389,15 @@ exit 2
     { timeout: 180_000 },
     async (t) => {
       useClock(t, fastClock(FAST_CLOCK_SPEED, undefined, { scaleWall: false }))
-      // 2 GiB holds one tool turn; the session limit allows two. Hold the first until the slot wait ends.
-      const { root, fixture, sessions, run, releaseHold, turnTiming } = await twoSessions(t, {
+      // 2 GiB holds one tool turn; the session limit allows two. Hold the first until the 30 s slot wait ends.
+      const { root, fixture, sessions, run, releaseHold } = await twoSessions(t, {
         holdUntilRelease: true,
         memoryMib: 2048,
       })
       const [first, second] = sessions
       const firstTurn = run(first)
       await started(root, first)
-      turnTiming.peerWaitMs = 3_000
-      try {
-        assert.strictEqual(await run(second), 'queued')
-      } finally {
-        turnTiming.peerWaitMs = 45_000
-      }
+      assert.strictEqual(await run(second), 'queued')
       assert.deepEqual(await sessionRow(fixture, second), {
         session_state: 'queued',
         turn_count: '0',

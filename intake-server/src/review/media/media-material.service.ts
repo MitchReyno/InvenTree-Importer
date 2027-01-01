@@ -23,7 +23,7 @@ import {
 import type { MediaSnapshotDto } from '@invimport/contracts'
 import { materialize, issue, type LotStageInputs, type ManualMaterial } from '#/review/model.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
-import { fillsOf, parameterConfirmations } from '#/records/fills.service.ts'
+import { fillsOf, parameterConfirmations, partAttachmentModes } from '#/records/fills.service.ts'
 import { companyPartChoices, snapshotTargets } from '#/capture/existing-part-choices.service.ts'
 import { lotPartChanges } from '#/review/lot-part-changes.ts'
 import { loadReviewContext } from '#/capture/review-context.service.ts'
@@ -85,7 +85,7 @@ export function requireBoundedClosure(
 
 /**
  * The selected lots' confirmed images (with media) and confirmed key-parameter fills, which a
- * `/7` plan uses: each lot's own review facts bind them. A lot with neither has no entry.
+ * plan uses: each lot's own review facts bind them. A lot with neither has no entry.
  */
 async function lotStageInputs(
   client: PoolClient,
@@ -262,6 +262,7 @@ export async function materializeWithMedia(
   )
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject
+  material.partAttachments = partAttachmentModes(media)
   for (const company of material.companies) {
     if (company.logo) {
       const versions = logoVersions(media, company.logo)

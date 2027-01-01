@@ -342,7 +342,7 @@ test('batchRecords refuses a misspelt option and a lot group that is not a Map',
   )
   assert.doesNotThrow(() =>
     batchRecords(capture, {
-      datasheetSubjects: [lot],
+      datasheets: [{ subjectId: lot, versionId: testId('6', 1) }],
       lotGroups: new Map([[lot, [testId('6', 1)]]]),
     }),
   )
@@ -1002,16 +1002,8 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
       lots: read.lots.map((lot) => ({ ...lot, part_subject_id: partId })),
     }),
   )
-  assert.doesNotThrow(() =>
-    processingSnapshot(linked, { jobs: bothStages(blocked), pipeline: 'match' }),
-  )
-  assert.doesNotThrow(() =>
-    processingSnapshot(linked, { jobs: bothStages(bare), pipeline: 'match' }),
-  )
-  assert.throws(
-    () => processingJob({ state: 'unclaimed', stage: 'inventory' }),
-    /is inventory but unclaimed/,
-  )
+  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: bothStages(blocked) }))
+  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: bothStages(bare) }))
   assert.throws(
     () => processingSnapshot(lots, { jobs: [{ ...waiting, blocked_code: 'media_not_ready' }] }),
     /is unclaimed but blocked by media_not_ready/,

@@ -181,7 +181,7 @@ describe('header-routes', () => {
             batch_id: batch,
             paused: false,
             lots: 1,
-            steps: { examine: step, research: step, images: step, inventory: step },
+            steps: { examine: step, research: step, images: step },
             match_work: {
               examine: stage,
               research: stage,
@@ -190,7 +190,6 @@ describe('header-routes', () => {
             },
           },
         ],
-        match_batches: [batch],
       }),
     )
     try {
@@ -204,12 +203,10 @@ describe('header-routes', () => {
         ).json()
       const current = await read('2')
       assert.strictEqual(current.work[0].parked, true)
-      assert.deepEqual(current.match_batches, [batch])
       assert.ok(current.batch_steps[0].match_work)
       for (const level of ['1', undefined]) {
         const old = await read(level)
         assert.strictEqual('parked' in old.work[0], false, String(level))
-        assert.strictEqual('match_batches' in old, false, String(level))
         assert.strictEqual('match_work' in old.batch_steps[0], false, String(level))
       }
     } finally {

@@ -2,36 +2,28 @@ import { sessionsResumeUnavailable } from '#/agents/reads.service.ts'
 import type { PoolClient } from 'pg'
 import {
   MAX_HEADER_BATCH_STEPS,
-  type BatchMatchDto,
-  type CaptureSnapshotDto,
   type HeaderWorkDto,
   type ProcessingActivityDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { processingSnapshot, processingSummary } from '#/processing/read.service.ts'
-import { batchFieldQuestions } from '#/processing/field-questions.service.ts'
+import { processingSummary } from '#/processing/read.service.ts'
+import {
+  fieldQuestionMemory,
+  type FieldQuestionMemory,
+} from '#/processing/field-question-memory.ts'
 import { unclaimedJobs } from '#/processing/jobs/job-state.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { readMatchWork, waitingBatches } from '#/processing/match/work.service.ts'
-import { jobStages, jobOpenCounts } from '#/processing/reads.service.ts'
+import { doubtfulBatches, jobStages, jobOpenCounts } from '#/processing/reads.service.ts'
+import {
+  fieldQuestionBatches,
+  fieldQuestionCount,
+  type HeaderBatch,
+} from './field-questions.service.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
-
-/** A `/7` batch's asked fields, worked out from a session-free Processing read. */
-async function fieldQuestionCount(
-  client: PoolClient,
-  config: ProcessingConfig,
-  capture: CaptureSnapshotDto,
-  match: BatchMatchDto,
-) {
-  if (match.pipeline !== 'match') {
-    return 0
-  }
-  const processing = await processingSnapshot(client, config, capture, { sessions: false })
-  return (await batchFieldQuestions(client, config, capture, processing, match)).length
-}
 
 /** A batch's jobs waiting for a group claim, with the open questions their earlier sessions left. */
 async function unclaimedSummary(client: PoolClient, batchId: string) {
@@ -53,6 +45,36 @@ async function unclaimedSummary(client: PoolClient, batchId: string) {
   }))
 }
 
+/**
+ * The batches the header counts beside the open one, and whether one that waits is left out. A
+ * match question or failed search comes first, then a batch at work, so that an optional field left
+ * unanswered never hides it, then one with only a field question, one waiting and one paused.
+ */
+export function batchesToCount(
+  room: number,
+  found: {
+    asking: readonly string[]
+    active: readonly string[]
+    /** Asking about a field. */
+    fields: readonly string[]
+    /** With a doubtful value this read had no room to work out. */
+    unchecked: readonly string[]
+    queued: readonly string[]
+    paused: readonly string[]
+  },
+) {
+  const { asking, active, fields, unchecked, queued, paused } = found
+  const counted = [...new Set([...asking, ...active, ...fields, ...queued, ...paused])].slice(
+    0,
+    room,
+  )
+  // A batch at work or paused is listed even when it isn't counted; these would show nowhere.
+  // TODO(#1342): one of those with a question is listed without it.
+  const listed = new Set([...counted, ...active, ...paused])
+  const truncated = [...asking, ...fields, ...unchecked, ...queued].some((id) => !listed.has(id))
+  return { counted, truncated }
+}
+
 export async function processingHeaderWork(
   client: PoolClient,
   config: ProcessingConfig,
@@ -60,47 +82,49 @@ export async function processingHeaderWork(
   batchId?: string,
   /** Paused batches the popover lists, counted last, within the cap. */
   pausedIds: readonly string[] = [],
+  /** What earlier reads worked out; without one, this read works every count out itself. */
+  memory: FieldQuestionMemory = fieldQuestionMemory(),
 ): Promise<{ work: HeaderWorkDto['work']; batchSteps: BatchSteps; waitingTruncated: boolean }> {
   const work: HeaderWorkDto['work'] = []
   const batchSteps: BatchSteps = []
 
+  // A batch checked for a field question may then be counted, from the same read.
+  const batches = new Map<string, Promise<HeaderBatch>>()
+
+  const readBatch = (id: string) => {
+    const read =
+      batches.get(id) ??
+      captureInTransaction(client, config, id).then(async ({ snapshot }) => ({
+        capture: snapshot,
+        match: await batchMatchIn(client, snapshot),
+      }))
+    batches.set(id, read)
+    return read
+  }
+
   const currentJobs = async (id: string) => {
-    const capture = await captureInTransaction(client, config, id)
-    const current = await processingSummary(client, config, capture.snapshot)
+    const batch = await readBatch(id)
+    const { capture, match } = batch
+    const current = await processingSummary(client, config, capture)
     // Jobs queued for a group claim have no attempt to list, but count as queued, as the attention
     // read counts them.
     const counted = activeSubjectJobs(
       [...current.jobs, ...(await unclaimedSummary(client, id))],
-      retiredLotIds(capture.snapshot),
+      retiredLotIds(capture),
     )
-    const live = liveLotIds(capture.snapshot)
-    // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
-    const match = await batchMatchIn(client, config, capture.snapshot)
+    const live = liveLotIds(capture)
     batchSteps.push({
       batch_id: id,
       paused: current.paused,
-      ...(capture.snapshot.archived ? { batch_archived: true as const } : {}),
+      ...(capture.archived ? { batch_archived: true as const } : {}),
       lots: live.size,
-      steps: countStageWork(
-        counted,
-        live,
-        await fieldQuestionCount(client, config, capture.snapshot, match),
+      steps: countStageWork(counted, live, await fieldQuestionCount(client, config, batch, memory)),
+      match_work: await readMatchWork(
+        client,
+        id,
+        { lots: match.lots, questions: match.questions, jobs: counted, liveLotIds: live },
+        capture.archived,
       ),
-      ...(match.pipeline === 'match'
-        ? {
-            match_work: await readMatchWork(
-              client,
-              id,
-              {
-                lots: match.lots,
-                questions: match.questions,
-                jobs: counted,
-                liveLotIds: live,
-              },
-              capture.snapshot.archived,
-            ),
-          }
-        : {}),
     })
     return current.jobs
   }
@@ -170,30 +194,36 @@ export async function processingHeaderWork(
     })
   }
   // Counts come from each batch's current snapshot, as the attention read's do, so a few suffice.
-  // In the order the chip picks its batch: one asking the operator, one at work, one waiting.
   const room = MAX_HEADER_BATCH_STEPS - batchSteps.length
-  const active = [...new Set(remaining.map((job) => job.batch_id))].sort()
-  // TODO(#1331): a batch whose only open work is a field question is never found here.
+  const active = [...new Set(remaining.map((job) => job.batch_id))]
+    .filter((id) => id !== batchId)
+    .sort()
   const waiting = await waitingBatches(
     client,
     config,
     batchId,
     room + active.length + pausedIds.length + 1,
   )
-  const others = new Set([
-    ...waiting.asking,
-    ...active,
-    ...waiting.queued,
-    ...[...pausedIds].sort(),
-  ])
-  const counted = [...others].filter((id) => id !== batchId).slice(0, room)
+  const ahead = new Set([...waiting.asking, ...active])
+  const fields = await fieldQuestionBatches(
+    client,
+    config,
+    (await doubtfulBatches(client, config, batchId)).filter(({ batch_id }) => !ahead.has(batch_id)),
+    // One more than fits, past the paused ones the popover lists anyway, says whether more wait.
+    Math.max(0, room - ahead.size) + pausedIds.length + 1,
+    readBatch,
+    memory,
+  )
+  const { counted, truncated } = batchesToCount(room, {
+    asking: waiting.asking,
+    active,
+    fields: fields.asking,
+    unchecked: fields.unchecked,
+    queued: waiting.queued,
+    paused: pausedIds.filter((id) => id !== batchId).sort(),
+  })
   for (const id of counted) {
     await currentJobs(id)
   }
-  // A batch at work or paused is listed even when it isn't counted; these would show nowhere.
-  // TODO(#1342): one of those with a match question is listed without it.
-  const uncounted = [...waiting.asking, ...waiting.queued].filter(
-    (id) => !counted.includes(id) && !active.includes(id) && !pausedIds.includes(id),
-  )
-  return { work, batchSteps, waitingTruncated: uncounted.length > 0 }
+  return { work, batchSteps, waitingTruncated: truncated }
 }

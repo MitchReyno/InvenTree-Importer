@@ -1,10 +1,10 @@
 import type { MatchBindingDto, MatchOutcomeDto, SealedMatchDto } from '@invimport/contracts'
 import { fail, type Stage } from './model.ts'
 
-/** The lot stages a `/7` input is sealed for; Match never queues Inventory. */
+/** The lot stages an input is sealed for. */
 export type MatchStage = 'research' | 'images'
 
-/** A `/7` lot job's stage, which is never Inventory. */
+/** A lot job's stage, which is never Examine. */
 export function lotStageOf(stage: Stage | 'examine'): MatchStage {
   if (stage !== 'research' && stage !== 'images') {
     return fail('unsupported_processing_stage', 422)
@@ -13,7 +13,7 @@ export function lotStageOf(stage: Stage | 'examine'): MatchStage {
 }
 
 /**
- * What a `/7` lot attempt seals of its Match outcome: the outcome's revision and basis, and the
+ * What a lot attempt seals of its Match outcome: the outcome's revision and basis, and the
  * mode it sets for the stage. Match seals the outcome it recorded; with none, as for a lot Match
  * has never seen (tests and retained work), the stage runs in full mode as after a clear search.
  * An outcome that skips the stage queues nothing for it. With an outcome, the attempt also seals

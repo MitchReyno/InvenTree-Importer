@@ -1,4 +1,6 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
+import type { DatasheetFetchRefusal } from '@invimport/contracts/media'
+import { PROMISES } from '#/changes/promises'
 import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 
 /**
@@ -27,6 +29,25 @@ export function refusedForAccess(error: unknown) {
   return error instanceof WritesBlocked
     ? error.reason === 'no_access'
     : error instanceof IntakeRequestError && ACCESS_REFUSALS.has(error.code)
+}
+
+/** Refusals a server gives before it looks for an earlier send of the same command. */
+const BEFORE_LOOKUP: ReadonlySet<string> = new Set([
+  ...ACCESS_REFUSALS,
+  'update_required',
+  'invalid_request',
+])
+
+/**
+ * Whether a refusal says nothing of an earlier send of the same command, which may have been
+ * saved. `payload_conflict` says that one was: the key already holds another command.
+ */
+export function leavesEarlierSendUnknown(error: unknown) {
+  return (
+    error instanceof WritesBlocked ||
+    (error instanceof IntakeRequestError &&
+      (BEFORE_LOOKUP.has(error.code) || error.code === 'payload_conflict'))
+  )
 }
 
 /** As `refusedForAccess`, for a failure already classified. */
@@ -58,11 +79,34 @@ export function classifyFailure(error: unknown): CommandFailure {
   return { kind: 'uncertain', code: null }
 }
 
+/** What each refusal of Fetch PDF tells the operator to do. */
+const FETCH_REFUSALS: Record<DatasheetFetchRefusal, string> = {
+  datasheet_url_changed:
+    'Research’s datasheet address changed or is no longer on this lot. Refresh and try again.',
+  datasheet_address_refused:
+    'That address isn’t a public web page the server may fetch from. Download the PDF yourself and add it in Capture.',
+  datasheet_redirected:
+    'That address sends the reader to another one, which isn’t followed. Open it in your browser, then add the PDF in Capture.',
+  datasheet_unreachable:
+    'The address didn’t answer with a file. Try again, or download the PDF yourself and add it in Capture.',
+  datasheet_check_failed:
+    'The server couldn’t look up the name of one of its own servers, which it does before any fetch, so nothing was asked of that site. Try again, or download the PDF yourself and add it in Capture. If it goes on, the server’s log names the host.',
+  datasheet_timed_out:
+    'The address took too long to send the file. Try again, or download the PDF yourself and add it in Capture.',
+  datasheet_not_pdf:
+    'The address doesn’t serve a PDF. It may be a web page or viewer: open it, download the PDF and add it in Capture.',
+  datasheet_too_large:
+    'The file at that address is over 20 MiB, the most this app keeps. Add a smaller PDF in Capture.',
+}
+
 const REJECTION_MESSAGES: Record<string, string> = {
   lot_retired: 'One of these lots was split or merged. Reload to see its successor lots.',
   lot_excluded: 'One of these lots is excluded. Include it again to review or add it.',
   lot_already_approved:
-    'An approved lot cannot be restructured. Its original run keeps its identity.',
+    'A lot that is already approved can’t be changed this way. Its original run keeps its identity.',
+  location_proposal_stale:
+    'Match’s proposed location changed, so nothing was saved. Look at what it proposes now, then confirm again.',
+  lot_said_not_made: `You said an earlier round made nothing for this lot. ${PROMISES.looked_for()}, so the lot can’t be split or merged.`,
   issue_not_found: 'This warning no longer applies. Reload to see current issues.',
   stale_issue: 'This warning changed since it was shown. Reload before dismissing it.',
   issue_not_dismissible: 'Blocking issues cannot be dismissed; fix the underlying fact.',
@@ -77,6 +121,7 @@ const REJECTION_MESSAGES: Record<string, string> = {
   update_required:
     'The server updated before this could be sent. Your input is kept; reload the page before sending it again.',
   no_access: 'Bench Intake can’t confirm your access, so this wasn’t sent. Your input is kept.',
+  // TODO(#1457): of a repeat these are untrue when the first send, whose reply was lost, was saved.
   sign_in_required: 'Your session has ended, so this wasn’t saved. Your input is kept.',
   access_unverified:
     'InvenTree can’t confirm your access, so this wasn’t saved. Your input is kept.',
@@ -123,6 +168,12 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'Each parameter needs a link in the new category, or to be dropped. Nothing was saved.',
   mapping_observation_invalid:
     'An existing record this names is no longer read for this batch. Read it again, then try again.',
+  page_range_invalid: 'The last page can’t come before the first.',
+  page_range_too_long: 'Cut at most 30 pages at a time.',
+  page_range_out_of_bounds: 'The document has fewer pages than that. Enter a range inside it.',
+  media_capacity:
+    'This batch, or this file, holds as many versions as it can, so nothing more was added.',
+  ...FETCH_REFUSALS,
   invalid_parameter_fill:
     'InvenTree couldn’t keep this value exactly as typed, so nothing was saved. Use up to 256 ordinary characters.',
   parameter_not_changed:
@@ -153,48 +204,6 @@ export function accessRefusal(error: unknown) {
         message: failureMessage(classifyFailure(error)),
       }
     : null
-}
-
-/** Refusals of a batch edit that are definite: nothing was applied. */
-const DEFINITE_REFUSALS = new Set([
-  'catalogue_draft_changed',
-  'catalogue_draft_base_missing',
-  'catalogue_draft_in_use',
-  'catalogue_draft_not_found',
-  'catalogue_draft_exists',
-  'catalogue_draft_kind_changed',
-  'catalogue_draft_duplicate',
-  'catalogue_draft_reference_invalid',
-  'company_draft_name_taken',
-  'category_draft_cycle',
-  'template_checkbox_units',
-  'record_field_changed',
-  'record_base_missing',
-  'parameter_category_incompatible',
-  'parameter_mapping_required',
-  'mapping_observation_invalid',
-  'capture_capacity',
-  'nsn_invalid',
-  'packaging_too_long',
-  'price_too_precise',
-  'price_currency_required',
-  'tags_too_many',
-  'stock_field_changed',
-  'stock_base_missing',
-  'invalid_parameter_fill',
-  'parameter_not_changed',
-  'existing_part_not_used',
-  'fill_not_decided',
-  'fill_template_not_missing',
-  'fill_source_mismatch',
-  'invalid_company_part_number',
-  'company_draft_unavailable',
-  'company_role_incompatible',
-  'lot_retired',
-])
-
-export function isDefiniteRefusal(code: string) {
-  return DEFINITE_REFUSALS.has(code)
 }
 
 export function failureMessage(failure: CommandFailure): string {

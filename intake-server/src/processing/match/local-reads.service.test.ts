@@ -4,9 +4,15 @@ import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import { useSystemClock } from '#test/support/clocks.ts'
+import { fakeExecutor, journalCreate, RUN, STOCK_PLAN } from '#test/support/fake-executor.ts'
+import { newRecordsRun } from '#test/support/effects-run.ts'
+import { caseNamed } from '#test/support/inventree-recordings.ts'
 import { LOT, PROPOSAL } from '#test/support/match-results.ts'
 import { competingLots, contributionApprovals } from './local-reads.service.ts'
 import type { MatchRequest } from './state.service.ts'
+
+useSystemClock()
 
 const [BATCH, OTHER_BATCH, OTHER_LOT] = [testId('c', 2), testId('c', 1), testId('a', 2)]
 const config = {
@@ -14,6 +20,9 @@ const config = {
   targetId: testId('9', 2),
   targetContextId: testId('9', 3),
 } as ProcessingConfig
+
+/** The target the plans of these runs are for. */
+const targetConfig = { ...config, targetId: STOCK_PLAN.targetId }
 
 const request = (keys: MatchKeyDto[], change: Partial<MatchRequest> = {}): MatchRequest => ({
   schema_version: 'bench-intake-match-request/1',
@@ -38,6 +47,8 @@ async function competing(ours: MatchKeyDto[], ...theirs: MatchKeyDto[][]) {
           title: 'Other batch',
           lot_id: OTHER_LOT,
           label: 'Reel',
+          contribution_key: testId('f', 1),
+          claimed: false,
           request_bytes: Buffer.from(
             canonicalRecord(request(keys, { batch_id: OTHER_BATCH, lot_id: OTHER_LOT })),
           ),
@@ -137,29 +148,108 @@ describe('local-reads.service', () => {
     assert.strictEqual((await competing(other, ...lots(10_001))).found, 'incomplete')
   })
 
-  test('an approval of the lot’s contribution lists its confirmed stock once', async () => {
-    const run = { run_id: testId('d', 1), batch_id: OTHER_BATCH, readable: true, uncertain: false }
-    const { pool, queries } = fakePool([
-      // `selectContributionApprovals`
+  test('an approval of the lot’s contribution says what became of its stock', async () => {
+    const [line, other] = STOCK_PLAN.operations
+    const approval = { runId: RUN.runId, batchId: OTHER_BATCH }
+    const read = async (
+      certainty: 'confirmed' | 'unknown' | null,
+      { readable = true, remotePk }: { readable?: boolean; remotePk?: string } = {},
+    ) => {
+      const run = fakeExecutor({
+        routes: [
+          // `selectContributionApprovals`
+          {
+            match: 'FROM public.capture_lot l',
+            reply: () => [
+              {
+                run_id: RUN.runId,
+                operation_key: line!.operationKey,
+                batch_id: OTHER_BATCH,
+                contribution_key: line!.contributionKey,
+                readable,
+              },
+            ],
+          },
+        ],
+      })
+      // The other line's item is never the lot's.
+      journalCreate(run.tables, other!.operationKey, { id: testId('d', 1), remotePk: '9' })
+      if (certainty) {
+        journalCreate(run.tables, line!.operationKey, { id: testId('d', 2), certainty, remotePk })
+      }
+      return contributionApprovals(run.client, targetConfig, LOT)
+    }
+
+    assert.deepEqual(await read('confirmed'), [
+      { ...approval, readable: true, confirmedStock: ['7101'], uncertain: false },
+    ])
+    assert.deepEqual(await read('unknown'), [
+      { ...approval, readable: true, confirmedStock: [], uncertain: true },
+    ])
+    // An item whose check differed isn't confirmed as the lot's.
+    assert.deepEqual(await read('unknown', { remotePk: '7101' }), [
+      { ...approval, readable: true, confirmedStock: [], uncertain: true },
+    ])
+    assert.deepEqual(await read('unknown', { readable: false }), [{ ...approval, readable: false }])
+    assert.deepEqual(await read(null), [
+      { ...approval, readable: true, confirmedStock: [], uncertain: false },
+    ])
+  })
+
+  test('a lot its settled round never made is approved by none, and competes again', async () => {
+    let creates = 0
+    const rows: Record<string, unknown>[] = []
+    const { client, apply, plan } = await newRecordsRun(
+      { version: 5, makes: 'stock' },
+      ([method, kind]) => {
+        const sent = method === 'sendSupported' && kind === 'create_stock'
+        creates += Number(sent)
+        return sent && creates === 2
+          ? caseNamed('stock_create_currency_unsupported').response
+          : undefined
+      },
       {
-        match: 'FROM public.capture_lot l',
-        reply: () => [
-          { ...run, confirmed: ['9', '12', '9'] },
-          { ...run, readable: false, uncertain: true, confirmed: null },
+        routes: [
+          { match: 'FROM public.capture_lot l', reply: () => rows },
+          { match: 'FROM public.processing_match m', reply: () => rows },
         ],
       },
-    ])
+    )
+    await apply()
+    const planConfig = { ...config, targetId: plan.targetId }
+    const [made, refused] = plan.operations.map(({ operationKey, contributionKey }) => ({
+      run_id: RUN.runId,
+      operation_key: operationKey,
+      batch_id: OTHER_BATCH,
+      contribution_key: contributionKey,
+      readable: true,
+    }))
+    const key = mpn('LM317T', 'TI')
+    const lot = {
+      batch_id: OTHER_BATCH,
+      title: 'Other batch',
+      label: 'Reel',
+      request_bytes: Buffer.from(canonicalRecord(request([key]))),
+    }
 
-    const found = await contributionApprovals(await pool.connect(), config, LOT)
+    const approvedBy = async (row: object) => {
+      rows.splice(0, rows.length, { ...row })
+      return (await contributionApprovals(client, planConfig, LOT)).map(({ runId }) => runId)
+    }
+    assert.deepEqual(await approvedBy(made!), [RUN.runId])
+    assert.deepEqual(await approvedBy(refused!), [])
 
-    const approval = { runId: run.run_id, batchId: OTHER_BATCH }
-    assert.deepEqual(found, [
-      { ...approval, readable: true, confirmedStock: ['12', '9'], uncertain: false },
-      { ...approval, readable: false, confirmedStock: [], uncertain: true },
-    ])
+    rows.splice(
+      0,
+      rows.length,
+      { ...lot, lot_id: LOT, claimed: true, contribution_key: made!.contribution_key },
+      { ...lot, lot_id: OTHER_LOT, claimed: true, contribution_key: refused!.contribution_key },
+    )
+    const found = await competingLots(client, planConfig, request([key]))
+    assert(found !== 'incomplete')
     assert.deepEqual(
-      [...queries[0]!.values],
-      [LOT, config.actorId, config.targetContextId, config.targetId],
+      found.map(({ lotId }) => lotId),
+      [OTHER_LOT],
     )
   })
 })

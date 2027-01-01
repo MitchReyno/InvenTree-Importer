@@ -1,4 +1,5 @@
 import { singleProvider } from '#test/support/agent-settings.ts'
+import { randomUUID } from 'node:crypto'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { readReadiness } from './agent-readiness.service.ts'
 import { observeDefault } from './credentials/credential-default.service.ts'
@@ -162,6 +163,13 @@ describe('provider-status', () => {
     await client.query(`LISTEN ${channel}`)
     return {
       payloads,
+      /** Waits for every notification sent before now, then leaves its marker out of the payloads. */
+      async catchUp() {
+        const marker = `caught-up-${randomUUID()}`
+        await fixture.db.pool.query('SELECT pg_notify($1, $2)', [channel, marker])
+        await waitUntil(() => payloads.includes(marker), 'the marker')
+        payloads.splice(payloads.indexOf(marker), 1)
+      },
       async close() {
         await client.query(`UNLISTEN ${channel}`).catch(() => {})
         client.release()
@@ -180,7 +188,7 @@ describe('provider-status', () => {
 
   test('the signed status channel preserves version IDs and host presence, and adds nothing', async (t) => {
     const own = ownedResources(t)
-    const fixture = await processingFixture({ profileId: 'native-agent/2', autoStart: false })
+    const fixture = await processingFixture({ profileId: 'native-agent/3', autoStart: false })
     own(() => fixture.dispose())
     const version = 'a'.repeat(32)
     // session-worker-main reports only presence on the host. The VM coordinator names the requested version.
@@ -290,17 +298,20 @@ describe('provider-status', () => {
       assert.deepEqual(answer, display)
 
       // A replayed request is answered once.
+      await requests.catchUp()
       requests.payloads.length = 0
-      replies.payloads.length = 0
       assert.deepEqual(await requestProviderStatus(fixture.api.pool, fixture.config), display)
-      // TODO(#426): the eavesdropping LISTEN may not have received the request yet, so this can be undefined.
+      await requests.catchUp()
+      assert.strictEqual(requests.payloads.length, 1)
       const original = requests.payloads[0]
       for (let i = 0; i < 3; i++) {
         await fixture.db.pool.query('SELECT pg_notify($1, $2)', [STATUS_REQUEST_CHANNEL, original])
       }
       await new Promise((resolve) => setTimeout(resolve, 300))
-      const replyIds = replies.payloads.map((payload) => bodyOf(payload).id)
-      assert.deepEqual(replyIds, [bodyOf(original).id])
+      // An earlier request's late answer may land here too, so only this one's are counted.
+      const { id } = bodyOf(original)
+      const answers = replies.payloads.filter((payload) => bodyOf(payload).id === id)
+      assert.strictEqual(answers.length, 1)
 
       // A request signed for another secret or scope is not answered.
       const before = reads

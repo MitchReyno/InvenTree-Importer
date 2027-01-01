@@ -163,7 +163,8 @@ describe('projection', () => {
   } as unknown as OperatorReviewDto
 
   function run(n: number, state: string, certainty: string) {
-    return { run_id: id(n), preparation_id: id(n), state, effect_certainty: certainty }
+    const ids = { run_id: id(n), preparation_id: id(n) }
+    return { ...ids, state, effect_certainty: certainty, operations: [{ certainty }] }
   }
 
   const manual = {
@@ -179,7 +180,7 @@ describe('projection', () => {
     runs: [
       run(5, 'settled_complete', 'confirmed'),
       run(6, 'recovery_required', 'unknown'),
-      run(7, 'settled_complete', 'mixed'),
+      run(7, 'stopping', 'unknown'),
     ],
     preparations: [],
     preparations_truncated: false,
@@ -227,7 +228,6 @@ describe('projection', () => {
         examine: { ...noWork, questions: 1, jobs: 1, waiting: 1 },
         research: { ...noWork, questions: 1, jobs: 1, waiting: 1 },
         images: noWork,
-        inventory: noWork,
       },
     })
     assert.deepEqual(attention.review, {
@@ -274,6 +274,172 @@ describe('projection', () => {
     assert.strictEqual(byKey[`result:${id(6)}`].route, `${batch}/changes/added/${id(6)}`)
     assert.strictEqual(byKey[`result:${id(7)}`].group, 'result')
     assert.strictEqual(byKey[`result:${id(5)}`], undefined)
+  })
+
+  test('a round that only left changes out has nothing to recover, so it says that', () => {
+    const settled = (run: object) => ({
+      ...manual,
+      runs: [
+        {
+          run_id: id(6),
+          preparation_id: id(6),
+          state: 'settled_incomplete',
+          effect_certainty: 'mixed',
+          operations: [{ recovery_allowed: false }],
+          ...run,
+        },
+      ],
+    })
+    const effect = (fields: object) => ({
+      supported_effects: [{ certainty: 'none', recovery_action: null, ...fields }],
+    })
+    const read = (run: object) => {
+      const attention = projectAttention({
+        batchId: batch,
+        processing,
+        review,
+        manual: settled(run) as unknown as ManualWorkspaceDto,
+        records,
+      })
+      const title = attention.items.find((item) => item.group === 'result')?.title
+      return { title, failed: attention.changes.failed }
+    }
+    const check = (verification: string | null) =>
+      effect({ certainty: 'confirmed', recovery_action: 'verify_effect', verification })
+
+    for (const run of [
+      effect({ rejected: true }),
+      effect({ conflict: 'create_not_made' }),
+      // Any confirmed record can be checked again, which recovers nothing.
+      check(null),
+      check('matches'),
+      { attachments: [{ certainty: 'confirmed', recovery_action: 'verify_attachment' }] },
+    ]) {
+      assert.deepEqual(read(run), { title: 'Some changes weren’t made', failed: 1 })
+    }
+    const kept = effect({ certainty: 'none', conflict: 'record_kept_as_found' })
+    assert.deepEqual(read(kept), { title: 'You kept what InvenTree had', failed: 1 })
+    for (const run of [
+      effect({ recovery_action: 'resume_effect' }),
+      effect({ recovery_action: 'resend_tags' }),
+      check('missing_or_changed'),
+      check('unavailable'),
+      { operations: [{ recovery_allowed: true }] },
+      { attachments: [{ certainty: 'none', recovery_action: 'repair_attachment' }] },
+      { ...effect({ rejected: true }), state: 'recovery_required' },
+    ]) {
+      assert.deepEqual(read(run), { title: 'A run needs recovery', failed: 1 })
+    }
+  })
+
+  test('a round needs nobody once later rounds took up all it fell short in', () => {
+    const again = { prepared_again: { round_number: '2', run_id: id(7) } }
+    const refused = { certainty: 'none', recovery_action: null, rejected: true }
+    const kept = { certainty: 'none', recovery_action: null, conflict: 'record_kept_as_found' }
+    const made = { certainty: 'confirmed', recovery_action: null }
+    const listed = (...effects: object[]) => {
+      const run = {
+        run_id: id(6),
+        state: 'settled_incomplete',
+        effect_certainty: 'mixed',
+        operations: [{ certainty: 'none', recovery_allowed: false }],
+        dispatch_state: 'finished',
+        supported_effects: effects,
+      }
+      const attention = projectAttention({
+        batchId: batch,
+        processing,
+        review,
+        manual: { ...manual, runs: [run] } as unknown as ManualWorkspaceDto,
+        records,
+      })
+      const items = attention.items.filter((item) => item.group === 'result').length
+      assert.strictEqual(attention.changes.failed, items)
+      return items
+    }
+
+    assert.strictEqual(listed(made, { ...refused, ...again }), 0)
+    assert.strictEqual(listed(made, { ...refused, ...again }, kept), 0)
+    assert.strictEqual(listed(made, { ...refused, ...again }, refused), 1)
+    assert.strictEqual(listed({ ...refused, ...again }, { ...made, certainty: 'unknown' }), 1)
+    assert.strictEqual(
+      listed({ ...refused, ...again }, { certainty: 'none', recovery_action: 'resume_effect' }),
+      1,
+    )
+  })
+
+  test('a run whose dispatch is running needs nobody yet, whatever it hasn’t heard back', () => {
+    const read = (dispatch_state: string, state: string) => {
+      const run = {
+        run_id: id(6),
+        state,
+        effect_certainty: 'mixed',
+        operations: [],
+        dispatch_state,
+      }
+      const attention = projectAttention({
+        batchId: batch,
+        processing,
+        review,
+        manual: { ...manual, runs: [run] } as unknown as ManualWorkspaceDto,
+        records,
+      })
+      const { failed, uncertain, runs } = attention.changes
+      const listed = attention.items.filter((item) => item.group === 'result').length
+      return { listed, failed, uncertain, runs }
+    }
+
+    const nobody = { listed: 0, failed: 0, uncertain: 0, runs: 1 }
+    assert.deepEqual(read('running', 'running'), nobody)
+    assert.deepEqual(read('running', 'stopping'), nobody)
+    assert.deepEqual(read('interrupted', 'recovery_required'), {
+      listed: 1,
+      failed: 1,
+      uncertain: 0,
+      runs: 1,
+    })
+  })
+
+  test('an approved round nobody queued is listed, and counts as neither failed nor uncertain', () => {
+    const queued = (n: number, taken: boolean) => ({
+      run_id: id(n),
+      state: 'queued',
+      dispatch_state: 'not_requested',
+      effect_certainty: 'none',
+      operations: [],
+      supported_effects: taken ? [] : [{ certainty: 'none', recovery_action: null }],
+    })
+    // The first round's one refused step went to the second.
+    const taken = {
+      run_id: id(6),
+      state: 'settled_incomplete',
+      dispatch_state: 'finished',
+      effect_certainty: 'none',
+      operations: [],
+      supported_effects: [
+        {
+          certainty: 'none',
+          rejected: true,
+          recovery_action: null,
+          prepared_again: { round_number: '2', run_id: id(7) },
+        },
+      ],
+    }
+    for (const runs of [[queued(6, false)], [taken, queued(7, true)]]) {
+      const { changes, items } = projectAttention({
+        batchId: batch,
+        processing,
+        review,
+        manual: { ...manual, runs } as unknown as ManualWorkspaceDto,
+        records,
+      })
+      assert.deepEqual([changes.failed, changes.uncertain], [0, 0])
+      const listed = items.filter((item) => item.group === 'result')
+      assert.deepEqual(
+        listed.map(({ title, route }) => [title, route]),
+        [['A round is approved but not queued', `${batch}/changes/added/${runs.at(-1)!.run_id}`]],
+      )
+    }
   })
 
   test('orders items by tab and keeps counts exact when items are truncated', () => {
@@ -336,7 +502,6 @@ describe('projection', () => {
         // The interrupted Research job a message resumes waits for the operator.
         research: { ...noWork, questions: 1, jobs: 3, waiting: 2 },
         images: noWork,
-        inventory: noWork,
       },
     })
     assert.deepEqual(
@@ -745,7 +910,6 @@ describe('projection', () => {
       ready: 1,
       questions: 2,
     })
-    assert.deepEqual(attention.processing.steps.inventory, noWork)
 
     const running = projectAttention({ batchId: batch, processing, review, manual, records })
     assert.strictEqual(running.processing.paused, false)
@@ -757,7 +921,6 @@ describe('projection', () => {
       examine: { ...noWork, jobs: 1, ready: 1 },
       research: noWork,
       images: noWork,
-      inventory: noWork,
     }
     const quiet = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
     const hold = { choice: 0, other: 0 }

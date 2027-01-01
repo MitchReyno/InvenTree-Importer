@@ -54,8 +54,6 @@ export function fakePhotoBatch() {
       match: /from "capture_evidence_observation" where .* NOT EXISTS/s,
       reply: () => visible().map((row) => COLUMNS.map((column) => row[column])),
     },
-    // `selectLeadObservations`
-    { match: 'JOIN public.media_version v ON v.id=o.evidence_version_id', reply: visible },
     // `countEvidenceObservations`
     {
       match: 'AS count FROM public.capture_evidence_observation',
@@ -65,35 +63,6 @@ export function fakePhotoBatch() {
     {
       match: 'AS count FROM public.capture_lot_evidence_observation',
       reply: ([lot]) => count(active(lot)),
-    },
-    // `selectLeadMemberships`
-    {
-      match: 'SELECT lot_id,evidence_observation_id AS observation_id,status',
-      reply: () =>
-        sorted(members(), (row) => [row.lot_id, row.evidence_observation_id]).map((row) => ({
-          ...row,
-          observation_id: row.evidence_observation_id,
-        })),
-    },
-    // `selectLeadSubjects`
-    {
-      match: 'FROM public.capture_subject s LEFT JOIN public.capture_lot l',
-      reply: () =>
-        [...tables.capture_subject!]
-          .sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))
-          .map((subject) => {
-            const lot = tables.capture_lot!.find((row) => row.id === subject.id)
-            const retired = tables.capture_lot_retirement!.some((row) => row.lot_id === subject.id)
-            const none = {
-              origin: null,
-              operator_edited: null,
-              reexamine: null,
-              part_subject_id: null,
-              estimated_quantity: null,
-              observation_set_version: null,
-            }
-            return { ...none, ...lot, ...subject, retired }
-          }),
     },
     // `selectBatchRevision`
     {

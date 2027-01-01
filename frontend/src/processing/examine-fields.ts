@@ -40,6 +40,8 @@ export type ExamineField =
       confidence: ConfidenceDto
       sources: RecordSourcesDto
       why?: string
+      /** What the server says about the value, beside it. */
+      note?: string
       /** The identity fields the lot takes from this value, as it takes them. */
       picks?: IdentityPicks
     }

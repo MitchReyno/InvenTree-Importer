@@ -11,9 +11,8 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { reserveProcessingMedia, reservedMediaFor } from '#/processing/media.service.ts'
 import { commandScope, lockLane } from '#/processing/scope.service.ts'
 import { fail } from '#/processing/model.ts'
-import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import { createSessionAttempt, prepareSessionAttempt } from './session-attempts.service.ts'
-import { pinnedIdentityCurrent, successorsCurrent } from '#/processing/stable-identity.service.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import { effectiveMatch, restartIdentity } from '#/processing/match/modes.service.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
@@ -112,21 +111,14 @@ export async function replaceSession(
           if (
             row.state !== 'failed' ||
             !job.subject_id ||
-            (job.stage !== 'images' && job.stage !== 'research') ||
-            (await batchInputVersion(client, config, batchId)) !== 'bench-intake-input/7'
+            (job.stage !== 'images' && job.stage !== 'research')
           ) {
             return fail('session_not_replaceable', 409)
           }
           if ((await jobsHoldingSlots(client, [jobId])).size) {
             fail('session_reap_pending', 409)
           }
-          const reason = await preclaimRestartRefusal(
-            client,
-            config,
-            job.subject_id,
-            job.stage,
-            await batchInputVersion(client, config, batchId),
-          )
+          const reason = await preclaimRestartRefusal(client, job.subject_id, job.stage)
           if (reason) {
             fail(reason, 409)
           }
@@ -140,7 +132,6 @@ export async function replaceSession(
             media,
             {
               pinnedProposalIds: pins,
-              inputVersion: 'bench-intake-input/7',
               superseding: true,
               match: row.retry_match ?? undefined,
             },
@@ -175,12 +166,6 @@ export async function replaceSession(
         if ((await jobsHoldingSlots(client, [jobId])).size) {
           fail('session_reap_pending', 409)
         }
-        if (
-          job.stage === 'inventory' &&
-          !(await successorsCurrent(client, batchId, job.subject_id!))
-        ) {
-          fail('inventory_waiting', 409)
-        }
         const inputs = await selectInputManifest(client, prior.input_id)
         const inputRow = inputs.rows[0] ?? fail('processing_input_missing', 409)
         // The lot's identity now, with the amendments merged since, and the mode the attempt
@@ -200,17 +185,14 @@ export async function replaceSession(
         if (!(await pinnedIdentityCurrent(client, pinned))) {
           fail('identity_waiting', 409)
         }
-        // The replacement follows the batch's lead's sealed version, not the configuration.
-        const inputVersion = await batchInputVersion(client, config, batchId)
-        // A `/7` lot stage restarts only while Match allows it under the outcome it was sealed
+        // A lot stage restarts only while Match allows it under the outcome it was sealed
         // with; one sealed without a Match outcome goes through Match first.
         const lotStage =
           job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
         if (
           lotStage &&
-          (match?.outcome
-            ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match)).allowed
-            : inputVersion === 'bench-intake-input/7')
+          (!match?.outcome ||
+            !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match)).allowed)
         ) {
           fail('match_waiting', 409)
         }
@@ -223,10 +205,10 @@ export async function replaceSession(
           { id: jobId, ...job },
           media,
           // Sealed before the prior attempt is superseded below, as the brief shows it.
-          { pinnedProposalIds: pinned, inputVersion, superseding: true, match },
+          { pinnedProposalIds: pinned, superseding: true, match },
         )
-        // A `/7` lot moves to a new session: it waits unclaimed for the next group, sealed then.
-        if (lotStage && inputVersion === 'bench-intake-input/7') {
+        // A lot moves to a new session: it waits unclaimed for the next group, sealed then.
+        if (lotStage) {
           return restartLot(
             client,
             config,
@@ -251,7 +233,7 @@ export async function replaceSession(
           (BigInt(prior.number) + 1n).toString(),
           media,
           prior.input_id,
-          { pinnedProposalIds: pinned, prepared, inputVersion, match },
+          { pinnedProposalIds: pinned, prepared, match },
         )
         await updateJobQueuedAttempt(client, jobId, attempt.attemptId, 'queued')
         await handOverChat(client, jobId, prior.current_attempt_id, {

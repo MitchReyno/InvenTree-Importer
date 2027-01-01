@@ -28,7 +28,7 @@ function versionKind(media: MediaKinds, versionId: string) {
   return media.get(versionId) ?? 'document'
 }
 
-/** A source a value cites itself, as Research's and earlier pipelines' values do. */
+/** A source a value cites itself, as Research's values do. */
 export function citedEntry(
   source: ProcessingSourceDto | WebPageSourceDto,
   media: MediaKinds,

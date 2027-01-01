@@ -256,10 +256,9 @@ describe('image stage tools', () => {
     plan: Plan,
     stage: 'examine' | 'research' | 'images',
     run = operations().run,
-    input: 6 | 7 = 7,
   ) {
     const { client: db } = await client()
-    return plan(db, sessionPrincipal({ stage, input }), deliverable, run)
+    return plan(db, sessionPrincipal({ stage }), deliverable, run)
   }
 
   describe('the stages that have each tool', () => {
@@ -283,14 +282,6 @@ describe('image stage tools', () => {
         }
       })
     }
-
-    test('a /6 session has no image tool, whatever its stage', async () => {
-      assert.deepEqual(await refusal(planned(inspect(), 'images', operations().run, 6)), {
-        code: 'tool_not_allowed',
-        message: 'This session has no inspect_region tool.',
-        issues: undefined,
-      })
-    })
   })
 
   describe('inspect_region', () => {

@@ -162,8 +162,12 @@ export function nextStep(
   if (text === null) {
     return undefined
   }
-  // Start fresh replaces a stopped session, and an interrupted one a message would also resume.
-  const interrupted = state === 'interrupted' && continuation.action === 'message'
+  // Start fresh replaces a stopped session, and an interrupted one a message would also resume,
+  // which notices still settling will resume by themselves.
+  const settling =
+    continuation.action === 'queued' &&
+    continuation.waits_for?.every((wait) => wait === 'notices_settling') === true
+  const interrupted = state === 'interrupted' && (continuation.action === 'message' || settling)
   const fresh = continuation.action === 'fresh' || (interrupted && !continuation.lot)
   return { text: interrupted ? `This session was interrupted. ${text}` : text, fresh }
 }

@@ -14,7 +14,7 @@ import { outcomeRow } from '#test/support/fake-lot-work.ts'
 import { matchResult, partCandidate, UNBOUND } from '#test/support/match-results.ts'
 import { decisionModes, outcomeRecord, type MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
-import { fillTargetOf, locationProposalOf, readBatchMatch } from './read.service.ts'
+import { decidedPartOf, fillTargetOf, locationProposalOf, readBatchMatch } from './read.service.ts'
 
 useSystemClock()
 
@@ -99,9 +99,9 @@ describe('match read.service', () => {
     const { decide, queries, read } = world()
     decide('add_stock')
 
-    const { capture_revision, lots, pipeline } = await read()
+    const { capture_revision, lots } = await read()
 
-    assert.deepEqual([capture_revision, pipeline], ['2', 'match'])
+    assert.strictEqual(capture_revision, '2')
     assert.deepEqual(
       lots.map(({ lot_id }) => lot_id),
       [FIRST, SECOND, THIRD],
@@ -255,6 +255,37 @@ describe('match read.service', () => {
       decide('add_stock')
       assert.isUndefined(await fillTargetOf(client, FIRST))
       assert.isUndefined(await fillTargetOf(client, testId('1', 9)))
+    })
+
+    test('a decision gives the Part’s MPN and maker as its search listed them', async () => {
+      const { decide, found, pool } = world()
+      const client = await pool.connect()
+      const identity = {
+        part_pk: PART.part.pk,
+        makers: [{ mpn: 'LTST-C190', manufacturer: { pk: '61', name: 'Lite-On' } }],
+        complete: true,
+      }
+      const other = { part_pk: '999', makers: [], complete: true }
+
+      assert.isUndefined(await decidedPartOf(client, FIRST))
+      decide('add_stock')
+      found({ candidates: [PART], verdict: 'exact', part_identities: [other, identity] })
+      assert.deepEqual(await decidedPartOf(client, FIRST), {
+        decision: 'add_stock',
+        targetPartPk: PART.part.pk,
+        identity,
+      })
+      // A search from before identities were kept lists none.
+      decide('fill_gaps')
+      assert.deepEqual(await decidedPartOf(client, FIRST), {
+        decision: 'fill_gaps',
+        targetPartPk: PART.part.pk,
+      })
+      decide('new_part')
+      assert.deepEqual(await decidedPartOf(client, FIRST), {
+        decision: 'new_part',
+        targetPartPk: null,
+      })
     })
 
     test('a decision that adds stock gives the Part and where its stock is kept', async () => {

@@ -1,10 +1,12 @@
 import { effectsFakeRequest, initializeEffectsFake } from './effects-fake.ts'
 import {
   commitDeferredLinks,
+  addItem,
   deleteItem,
   deletePart,
   dropDeferredLinks,
   keyItem,
+  setDefaultLocation,
   takeFromItem,
   initializeInventreeFake,
   inventreeFakeRequest,
@@ -16,6 +18,7 @@ import {
 } from './inventree-1.5.0-fake.ts'
 import { deleteCatalogueRecord } from './inventree-1.5.0-catalogue-delete.ts'
 import {
+  categoryPath,
   renameCatalogueRecord,
   seedCatalogue,
   setCompanyRoles,
@@ -33,6 +36,7 @@ import {
   itemTags,
   tagItem,
 } from './inventree-1.5.0-stock-details.ts'
+import { deleteNote, editNote, storedNotes } from './inventree-1.7.8-notes.ts'
 import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
 import {
   FakeBadRequest,
@@ -316,6 +320,21 @@ export async function inventoryFake(
     async itemTags(pk: string) {
       return change(() => itemTags(pool, pk))
     },
+    /** The notes the `/5` behaviour holds, read without a request. */
+    async notes() {
+      return change(() => storedNotes(pool))
+    },
+
+    /** Changes a note's text, as someone doing so in InvenTree would. */
+    async editNote(pk: string, content: string) {
+      await change(() => editNote(pool, pk, content))
+    },
+
+    /** Deletes a note, as someone doing so in InvenTree would. */
+    async deleteNote(pk: string) {
+      await change(() => deleteNote(pool, pk))
+    },
+
     /** Has another record hold a tag, whose spelling the `/5` behaviour then keeps. */
     async holdTag(name: string) {
       await change(() => holdTag(pool, name))
@@ -324,9 +343,17 @@ export async function inventoryFake(
     async takeFromItem(pk: string) {
       await change(() => takeFromItem(pool, pk))
     },
+    /** Adds an item, as someone doing so in InvenTree would, now unless `created` says when. */
+    async addItem(item: Parameters<typeof addItem>[1]) {
+      return change(() => addItem(pool, item))
+    },
     /** Deletes an item, as someone removing it in InvenTree would. */
     async deleteItem(pk: string) {
       await change(() => deleteItem(pool, pk))
+    },
+    /** Gives a Part a default location, for the InvenTree 1.5.0 behaviours. */
+    async setDefaultLocation(part: string, location: string) {
+      await change(() => setDefaultLocation(pool, part, location))
     },
     /** Deletes a Part, as someone removing it in InvenTree would. */
     async deletePart(pk: string) {
@@ -643,10 +670,13 @@ async function matchRecord(pool: Pool, url: string) {
   if (part) {
     return fullPart(row)
   }
+  const path = await categoryPath(pool, String(row.pk))
   return {
     pk: Number(row.pk),
     name: row.name,
+    description: '',
     parent: row.parent === null ? null : Number(row.parent),
+    pathstring: path.map(({ name }) => name).join('/'),
     structural: false,
   }
 }

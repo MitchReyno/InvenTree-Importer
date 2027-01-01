@@ -1,11 +1,11 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import type { AttachmentOperation } from '#/execution/media-plan.ts'
+import { INVENTREE_UPLOAD_LIMIT_BYTES } from '@invimport/contracts/media'
 import {
   stockSteps,
   isStockStepKind,
   linkEffectKey,
-  SERVER_UPLOAD_LIMIT_BYTES,
   stockAttachmentKey,
   tagsEffectKey,
   uploadsOverServerLimit,
@@ -76,9 +76,9 @@ describe('stock-steps', () => {
         companies: [{ spec: { logo: file(size) } }, { spec: { logo: null } }],
       }) as unknown as Files
 
-    assert.deepEqual(uploadsOverServerLimit(plan(SERVER_UPLOAD_LIMIT_BYTES)), [])
+    assert.deepEqual(uploadsOverServerLimit(plan(INVENTREE_UPLOAD_LIMIT_BYTES)), [])
     assert.deepEqual(
-      uploadsOverServerLimit(plan(SERVER_UPLOAD_LIMIT_BYTES + 1)).map((item) => item.lotId),
+      uploadsOverServerLimit(plan(INVENTREE_UPLOAD_LIMIT_BYTES + 1)).map((item) => item.lotId),
       [LINES[0], null, null, null, null],
     )
     assert.deepEqual(

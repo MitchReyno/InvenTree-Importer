@@ -11,9 +11,12 @@ import {
   type SupportedJournalContext,
 } from '#/execution/effects/effects-journal.service.ts'
 import type { EffectOperation, EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
+import {
+  selectSupportedRecovery,
+  type RecoverySelection,
+} from '#/execution/effects/effects-recovery.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
-import type { SupportedRecoveryKind } from '#/execution/schema.ts'
+import { sha256 } from '#/digest.ts'
 import { EXISTING_PART, fileBytes } from './effects-run-plan.ts'
 import { ownedProfile } from './executor-run.ts'
 import { approvedRows, fakeExecutor, RUN, type FakeExecutor } from './fake-executor.ts'
@@ -52,11 +55,22 @@ export async function recordsOf(
   }
 }
 
-/** An approved run of an effects plan, indexed as approval leaves it, and the inventory it writes to. */
+/** The bytes of whichever of the plans' files `digest` names. */
+async function approvedFile(digest: string) {
+  const files = [501, 502, 503].map(fileBytes)
+  return files.find((bytes) => sha256(bytes).toString('hex') === digest) ?? files[0]!
+}
+
+/**
+ * An approved run of an effects plan, indexed as approval leaves it, and the inventory it writes to.
+ * `state` may hold the tables of a run of the plan, which are indexed already.
+ */
 export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: FakeExecutor = {}) {
   const db = fakeExecutor({ ...state, plan })
   const { client, pool, tables } = db
-  await retainSupportedIndex(client, RUN.runId, plan)
+  if (!tables.executor_supported_operation!.length) {
+    await retainSupportedIndex(client, RUN.runId, plan)
+  }
   const inventory = fakeInventory(plan, instead)
   const witnessed: { intentId: string; sent: number }[] = []
   const deps: ApplyDependencies = {
@@ -75,7 +89,7 @@ export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: Fa
       effectsCapability: plan.capability as never,
     },
     stopped: () => false,
-    mediaStore: { read: async () => fileBytes(501) } as unknown as ApplyDependencies['mediaStore'],
+    mediaStore: { read: approvedFile } as unknown as ApplyDependencies['mediaStore'],
   }
   /** Runs `runId`, or only its `selected` recoveries, and reads what the journal then says. */
   const applyRun = (
@@ -112,7 +126,7 @@ export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: Fa
       tables.executor_guard![0]!.active_run = LATER_RUN.runId
       await retainSupportedIndex(client, LATER_RUN.runId, later)
     },
-    recover: (key: string, kind: SupportedRecoveryKind) =>
+    recover: (key: string, kind: RecoverySelection) =>
       selectSupportedRecovery(client, RUN.runId, key, RUN.actorId, kind),
     states,
     state: async (key: string) =>
@@ -122,9 +136,13 @@ export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: Fa
 }
 
 /** An approved run of a plan that makes `records`. */
-export async function newRecordsRun(records: NewRecords = {}, instead?: Instead) {
+export async function newRecordsRun(
+  records: NewRecords = {},
+  instead?: Instead,
+  state?: FakeExecutor,
+) {
   const planned = newRecordsPlan(records)
-  return { ...planned, ...(await effectsRun(planned.plan, instead)) }
+  return { ...planned, ...(await effectsRun(planned.plan, instead, state)) }
 }
 
 /** Journals a datasheet fill that found a datasheet already on its Part, so sent nothing. */

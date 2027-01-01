@@ -1,7 +1,7 @@
 import {
   conforms,
   type ProcessingMediaSourceDto,
-  type SessionInputDto,
+  type ProcessingInputV7Dto,
   type StageModeDto,
 } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
@@ -44,7 +44,10 @@ function manifest({
   stage = 'research',
 }: { lot?: string; mode?: string; note?: string | null; photo?: boolean; stage?: string } = {}) {
   const { bytes, digest } = lotInput(lot, undefined, undefined, [PIN])
-  const input = decodeSessionInput(bytes, digest) as Extract<SessionInputDto, { match: unknown }>
+  const input = decodeSessionInput(bytes, digest) as Extract<
+    ProcessingInputV7Dto,
+    { match: unknown }
+  >
   const media = mediaInputs(lot, photo ? [PHOTO] : [], [], input.batch_id)
   return {
     ...input,
@@ -195,6 +198,62 @@ describe('synthetic-turn', () => {
       assert.deepInclude(proposal().description, { text: 'Reel of 100n capacitors' })
     })
 
+    describe('the lot’s quantity', () => {
+      const brief = (ref: string) => ({
+        ok: true,
+        brief: {
+          revision: '7',
+          entries: [{ kind: 'values', values: [{ field: 'quantity', ref: ref.repeat(64) }] }],
+          next_page_token: null,
+        },
+      })
+      const named = (proposal: unknown) =>
+        (
+          proposal as {
+            relies_on: { fields: string[]; values?: Record<'lot_id' | 'field' | 'ref', string>[] }
+          }
+        ).relies_on
+
+      test('is named by the reference its brief gives, and the new one once it has changed', async () => {
+        const first = tools({ read_lot: () => brief('a') })
+        await turn(manifest(), first.call)
+        assert.deepInclude(named(first.proposal()), {
+          fields: ['identity', 'quantity'],
+          values: [{ lot_id: LOT, field: 'quantity', ref: 'a'.repeat(64) }],
+        })
+
+        const told = { id: testId('7', 1), seq: '1', kind: 'revision', payload: { changes: [] } }
+        const later = tools({ read_lot: () => brief('b') }, [told])
+        await turn(manifest(), later.call, { resume: 'provider-1' })
+        assert.strictEqual(named(later.proposal()).values?.[0].ref, 'b'.repeat(64))
+      })
+
+      test('that changed since the read is read again once', async () => {
+        const refs = ['a', 'b']
+        const replies = [{ ok: false, error: 'stale' }, { ok: true }]
+        const { call, given } = tools({
+          read_lot: () => brief(refs.shift()!),
+          propose: () => replies.shift(),
+        })
+        await turn(manifest(), call)
+        assert.deepEqual(
+          given('propose').map(({ proposal }) => named(proposal).values?.[0].ref[0]),
+          ['a', 'b'],
+        )
+      })
+
+      test('is left out where the brief gives no values, and of an amendment', async () => {
+        const without = tools()
+        await turn(manifest(), without.call)
+        const identify = tools({ read_lot: () => brief('a') })
+        await turn(manifest({ mode: 'identify' }), identify.call)
+        for (const { proposal } of [without, identify]) {
+          assert.deepEqual(named(proposal()).fields, ['identity'])
+          assert.notProperty(named(proposal()), 'values')
+        }
+      })
+    })
+
     test('does not cite a photo whose image it was not given', async () => {
       const { call, proposal } = tools({
         fetch_evidence: () => ({ ok: true, pages: [PAGE], source: CITED }),
@@ -260,6 +319,27 @@ describe('synthetic-turn', () => {
         calls.findIndex(({ name }) => name === 'propose'),
       )
       assert.isAtLeast(acknowledged, 0)
+    })
+
+    test('a later turn works in the mode its brief gives, not the one the session began in', async () => {
+      const deciding = (mode: string) => ({
+        ok: true,
+        brief: {
+          revision: '7',
+          entries: [
+            { kind: 'match', match: { outcome: { research: { stage: 'research', mode } } } },
+          ],
+          next_page_token: null,
+        },
+      })
+      const later = tools({ read_lot: () => deciding('full') }, [chat(1)])
+      await turn(manifest({ mode: 'identify' }), later.call, { resume: 'provider-1' })
+      assert.strictEqual(later.proposal().schema_version, 'research/1')
+
+      // While Match waits it gives none, so the session's own stands.
+      const waiting = tools({ read_lot: () => deciding('waiting') }, [chat(1)])
+      await turn(manifest({ mode: 'identify' }), waiting.call, { resume: 'provider-1' })
+      assert.strictEqual(waiting.proposal().schema_version, 'research-identity/1')
     })
 
     test('a refused publication fails the turn', async () => {

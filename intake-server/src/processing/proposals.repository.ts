@@ -117,6 +117,46 @@ export function selectDoubtfulIdentityBatch(client: PoolClient, lotId: string) {
   )
 }
 
+/**
+ * The scope's live batches, apart from `openBatchId`, with a current Examine record that gave a Low
+ * or undetermined value of these fields, each with its stream's head. Every batch with an open field
+ * question is among them, and so is one whose question was answered or whose lot is gone: only the
+ * field model tells them apart. Records are decoded for these batches' current leads alone.
+ */
+export async function selectDoubtfulBatches(
+  client: PoolClient,
+  scope: { actorId: string; targetId: string; targetContextId: string },
+  fields: readonly string[],
+  openBatchId: string | null,
+) {
+  const result = await client.query<{ batch_id: string; head: string }>(
+    `WITH record AS MATERIALIZED (
+       SELECT b.id AS batch_id, e.head, p.value_bytes
+       FROM public.capture_batch b
+       JOIN public.ui_stream e ON e.id=b.stream_id
+       JOIN public.processing_job j ON j.batch_id=b.id AND j.stage='examine'
+       JOIN public.processing_proposal p ON p.attempt_id=j.current_attempt_id
+       WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
+         AND b.id IS DISTINCT FROM $5::uuid
+         AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+     ), value AS MATERIALIZED (
+       SELECT batch_id, head, convert_from(value_bytes,'UTF8')::jsonb AS v FROM record
+     )
+     SELECT DISTINCT batch_id, head::text AS head FROM value
+     WHERE CASE v->>'schema_version'
+         WHEN 'examine-facts/1' THEN EXISTS (
+           SELECT 1 FROM unnest($4::text[]) AS field(name)
+           WHERE v->field.name->>'confidence'='low' OR v->field.name ? 'determined')
+         WHEN 'examine-identity/2' THEN v ? 'undetermined' OR v->'maker'->>'confidence'='low'
+           OR EXISTS (SELECT 1 FROM jsonb_array_elements(v->'candidates') c
+                      WHERE c->>'confidence'='low' AND c ?| $4::text[])
+         ELSE false END
+     ORDER BY batch_id`,
+    [scope.actorId, scope.targetId, scope.targetContextId, [...fields], openBatchId],
+  )
+  return result.rows
+}
+
 export function selectProposalsWithStale(client: PoolClient, proposalIds: readonly string[]) {
   return client.query<{
     id: string
@@ -133,10 +173,39 @@ export function selectProposalsWithStale(client: PoolClient, proposalIds: readon
 
 export function selectProposalKinds(client: PoolClient, ids: readonly string[]) {
   return client.query<{ id: string; kind: string }>(
-    `SELECT p.id, COALESCE(convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version',
-       'bench-intake-proposal/1') AS kind
+    `SELECT p.id, convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' AS kind
      FROM public.processing_proposal p WHERE p.id = ANY($1::uuid[])`,
     [[...ids]],
+  )
+}
+
+/**
+ * Each lot's latest facts record from the lead, current or stale, by the lead's attempt number and
+ * then message sequence.
+ */
+export function selectLatestLotFacts(
+  client: PoolClient,
+  batchId: string,
+  lotIds: readonly string[],
+) {
+  return client.query<{
+    id: string
+    message_id: string
+    value_bytes: Buffer
+    value_digest: Buffer
+  }>(
+    `SELECT DISTINCT ON (v.subject_id) p.id, p.message_id, p.value_bytes, p.value_digest
+     FROM public.processing_job j
+     JOIN public.processing_attempt a ON a.job_id=j.id
+     JOIN public.processing_proposal p ON p.attempt_id=a.id
+     JOIN public.processing_message m ON m.id=p.message_id
+     CROSS JOIN LATERAL (
+       SELECT convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id' AS subject_id,
+              convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' AS version) v
+     WHERE j.batch_id=$1 AND j.stage='examine' AND v.version='examine-facts/1'
+       AND v.subject_id = ANY($2::text[])
+     ORDER BY v.subject_id, a.number DESC, m.sequence DESC`,
+    [batchId, [...lotIds]],
   )
 }
 
@@ -218,6 +287,23 @@ export function selectLotProposals(
        AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id = p.id)
      ORDER BY a.number DESC NULLS LAST, m.sequence DESC, p.id DESC`,
     [lotId, facts.outcome_revision, facts.identity_revision],
+  )
+}
+
+/** A lot's proposals under its outcome and identity as Match has them now, newest first. */
+export function selectCurrentLotProposals(client: PoolClient, lotId: string) {
+  return client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
+    `SELECT p.value_bytes, p.value_digest FROM public.processing_proposal p
+     JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
+     JOIN public.processing_match current ON current.lot_id = pm.lot_id
+       AND current.outcome_revision = pm.outcome_revision
+       AND current.identity_revision = pm.identity_revision
+     JOIN public.processing_message m ON m.id = p.message_id
+     LEFT JOIN public.processing_attempt a ON a.id = p.attempt_id
+     WHERE pm.lot_id = $1
+       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id = p.id)
+     ORDER BY a.number DESC NULLS LAST, m.sequence DESC, p.id DESC`,
+    [lotId],
   )
 }
 

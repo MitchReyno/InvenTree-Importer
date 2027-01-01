@@ -1,0 +1,22 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "manufacturer_create_clashes_with_supplier",
+  "request": {
+    "method": "POST",
+    "path": "/api/company/",
+    "token": "writer",
+    "body": {
+      "name": "bi085-recording-dual",
+      "is_manufacturer": true,
+      "is_supplier": false
+    }
+  },
+  "response": {
+    "status": 400,
+    "body": {
+      "non_field_errors": [
+        "The fields name, email must make a unique set."
+      ]
+    }
+  }
+}

@@ -2,7 +2,6 @@ import { test, expect } from 'vitest'
 import { validate } from './index.ts'
 
 const id = (n: number) => `7c3e1d04-92ab-4f6e-b81d-${n.toString(16).padStart(12, '0')}`
-const digest = (c: string) => c.repeat(64)
 
 const fields = {
   providers: {
@@ -48,42 +47,6 @@ test('settings carry each agent step’s instructions; Inventory and empty text 
     expect(() => validate('AgentSettingsUpdate', body)).toThrow(
       expect.objectContaining({ message: 'invalid_contract' }),
     )
-  }
-})
-
-const lotInput = {
-  schema_version: 'bench-intake-input/6',
-  batch_id: id(50),
-  source_id: id(51),
-  capture_revision: '12',
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
-  notes: [],
-  observations: [],
-  profile_id: 'native-agent/2',
-  instruction_version: 'native-agent/2',
-  instruction_sha256: digest('d'),
-  tool_profile_version: 'native-session-tools/1',
-  media: { manifest: '{}', sha256: digest('e') },
-  agent: { provider: 'claude', authentication: 'subscription', model: 'claude-opus-5-5' },
-  settings_revision: '3',
-  pinned_proposal_ids: [],
-  web: { public_pages: false, prefer_datasheets: false },
-  stage: 'examine',
-  subject_id: null,
-  subject: null,
-  linked_part: null,
-}
-
-test('a /6 input seals its step’s instructions or none, at most 1,000 characters', () => {
-  // A retained input from before step instructions has no field.
-  validate('ProcessingInputV6', lotInput)
-  validate('ProcessingInputV6', { ...lotInput, stage_instructions: 'Group reels by label.' })
-  validate('ProcessingInputV6', { ...lotInput, stage_instructions: ASTRAL.repeat(1000) })
-  for (const text of ['', 'x'.repeat(1001), ASTRAL.repeat(1001), 3]) {
-    expect(
-      () => validate('ProcessingInputV6', { ...lotInput, stage_instructions: text }),
-      String(text).slice(0, 12),
-    ).toThrow(expect.objectContaining({ message: 'invalid_contract' }))
   }
 })
 

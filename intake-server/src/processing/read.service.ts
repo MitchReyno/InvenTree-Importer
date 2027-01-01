@@ -4,6 +4,7 @@ import { canonicalRecord } from '@invimport/contracts/json'
 import {
   validate,
   type CaptureSnapshotDto,
+  type CategoryCheckDto,
   type ProcessingJobDto,
   type StartFreshEligibilityDto,
   type ProcessingQuestionDto,
@@ -42,7 +43,6 @@ import { canCancelProcessingAttempt } from './state.service.ts'
 import { readStageHolds } from './field-questions.service.ts'
 import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
 import { pausedAmong } from '#/agents/pause.service.ts'
-import { batchInputVersion } from './stage-policy.service.ts'
 import { answeredQuestionFacts } from './questions/answered-questions.service.ts'
 import { budgetAnswers } from './questions/answer-summary.ts'
 import {
@@ -82,6 +82,7 @@ type RetainedProposalRow = {
   messageId: string
   valueBytes: Buffer
   valueDigest: Buffer
+  categoryCheck: CategoryCheckDto | null
   jobId: string
   commandId: string
   manifestDigest: Buffer
@@ -130,6 +131,7 @@ async function proposalsByJob(
         messageId: row.message_id,
         valueBytes: row.value_bytes,
         valueDigest: row.value_digest,
+        categoryCheck: row.category_check,
         jobId: row.job_id,
         commandId: row.command_id,
         manifestDigest: row.manifest_digest,
@@ -206,7 +208,12 @@ async function projectProposalsForJob(
       batchLots,
       batchVersions,
     )
-    projected.push({ id: proposal.id, message_id: proposal.messageId, value })
+    projected.push({
+      id: proposal.id,
+      message_id: proposal.messageId,
+      value,
+      ...(proposal.categoryCheck ? { category_check: proposal.categoryCheck } : {}),
+    })
   }
   return projected
 }
@@ -454,9 +461,6 @@ export async function processingSnapshot(
     jobs,
     cursor: capture.cursor,
     ...((await pausedAmong(client, [capture.id])).size ? { paused: true as const } : {}),
-    ...((await batchInputVersion(client, config, capture.id)) === 'bench-intake-input/7'
-      ? { pipeline: 'match' as const }
-      : {}),
   }
   // Answer members are budgeted into the room the snapshot leaves without them, newest first.
   const answers = sessions ? await answeredQuestionFacts(client, config, capture.id, jobs) : []
@@ -643,6 +647,7 @@ export async function inboxProcessing(
   const summary = await processingSummary(client, config, capture)
   const jobs = activeSubjectJobs(summary.jobs, retiredLotIds(capture))
   return {
+    // TODO(#1448): leaves out the batch's match and field questions.
     open_questions: jobs.reduce((sum, job) => sum + job.open_questions, 0),
     active_jobs: jobs.filter((job) => job.state === 'running' || job.state === 'queued').length,
     steps: countSteps(jobs),
@@ -733,7 +738,7 @@ export async function proposalCurrentnessFacts(
   )
   // An identity whose basis no longer holds reads as stale, whether or not a stale row says so.
   const broken = await onBrokenBasis(client, { batchId, proposalIds })
-  // A /7 output published under a Match outcome, identity or binding the lot has moved on from,
+  // An output published under a Match outcome, identity or binding the lot has moved on from,
   // and anything relying on one, at any depth, reads as stale too.
   const moved = await movedOnMatch(client, batchId)
   return new Map<string, ProposalCurrentnessFacts>(

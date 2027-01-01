@@ -1,20 +1,41 @@
+import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { color, space } from '#/theme/generated/tokens'
-import type { SupportedEffectResultDto } from '@invimport/contracts'
+import type { EffectAnswerDto, SupportedEffectResultDto } from '@invimport/contracts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
 import { namedList, waitingText } from '#/changes/catalogue-holds'
-import { catalogueNoun, refusalText } from '#/changes/catalogue-results'
-import { changeConflict, changeMade, isPartChange } from '#/changes/existing-part-results'
-import { Link, Paragraph, Small, Button } from '#/components/ui'
+import {
+  catalogueNoun,
+  neverSentBecause,
+  refusalText,
+  type NeededPart,
+} from '#/changes/catalogue-results'
+import {
+  changeConflict,
+  changeMade,
+  changeUnknown,
+  isMakerFile,
+  isPartChange,
+} from '#/changes/existing-part-results'
+import type { LostRecord } from '#/changes/lost-records'
+import { PROMISES } from '#/changes/promises'
+import { stopsAgain } from '#/changes/round-words'
+import { FixLink, type Fix } from './FixLink'
+import { NEVER_AGAIN, goneEnding, neverSentLead, sentAgain } from '#/changes/way-on'
+import { EventTime, Link, Paragraph, Small, Button } from '#/components/ui'
+import { EffectAnswers } from './EffectAnswers'
 
 type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
+/** The conflicts that are the operator's own answer. */
+type OperatorAnswer = 'create_not_made' | 'record_kept_as_found'
 
 /**
  * Why an effect was not written: a Part field's re-read found it no longer empty, a stock line's
  * intake barcode belonged to another item, a link was settled without the barcode, a stock item
- * held other tags, or the record it was written to, or made, was deleted before the write was
- * confirmed.
+ * held other tags, the record it was written to, or made, was deleted before the write was
+ * confirmed, or an item may be the one an earlier round made.
  */
-const CONFLICTS: Record<Conflict, string> = {
+const CONFLICTS: Record<Exclude<Conflict, OperatorAnswer>, string> = {
   image_present: 'the Part had an image in InvenTree before this run could set one',
   datasheet_present: 'the Part had a datasheet in InvenTree before this run could add one',
   parameter_present:
@@ -43,10 +64,15 @@ const CONFLICTS: Record<Conflict, string> = {
     'the company was no longer a manufacturer or supplier in InvenTree, as this needs',
   part_not_purchaseable:
     'the Part was not purchaseable in InvenTree, which refuses manufacturer and supplier parts of it',
+  earlier_stock_found:
+    'InvenTree has a stock item that may be the one an earlier round made for this lot, after you said it made nothing',
 }
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */
-function conflictReason(effect: SupportedEffectResultDto, conflict: Conflict) {
+function conflictReason(
+  effect: SupportedEffectResultDto,
+  conflict: Exclude<Conflict, OperatorAnswer>,
+) {
   // The line's own item read back with another barcode, rather than our key on another item.
   const ownItemRelabelled =
     conflict === 'attribution_conflict' &&
@@ -54,6 +80,12 @@ function conflictReason(effect: SupportedEffectResultDto, conflict: Conflict) {
     effect.key_owner === effect.stock_item
   if (ownItemRelabelled) {
     return `the stock item this line created (#${effect.key_owner}) already carries another barcode`
+  }
+  if (conflict === 'datasheet_present' && isMakerFile(effect)) {
+    // A whole document follows the run's own pages, so what stopped it may have come after them.
+    return effect.inputs.comment === FULL_DATASHEET_COMMENT
+      ? `${inspectionTarget(effect)} had a datasheet in InvenTree that this run didn’t add`
+      : `${inspectionTarget(effect)} had a datasheet in InvenTree before this run could add one`
   }
   const owner = effect.key_owner ? ` (stock item #${effect.key_owner})` : ''
   return `${changeConflict(effect) ?? CONFLICTS[conflict]}${owner}`
@@ -67,8 +99,12 @@ function inspectionTarget(effect: SupportedEffectResultDto) {
   if (effect.inputs.part) {
     return `Part ${effect.inputs.part}`
   }
-  // The run names a photo's or tags step's item only while that item's create is confirmed.
-  if (effect.kind === 'stock_attachment' || effect.kind === 'stock_tags') {
+  if (isMakerFile(effect)) {
+    const { manufacturer_part: pk } = effect.inputs
+    return pk ? `manufacturer part #${pk}` : 'the manufacturer part'
+  }
+  // The run names the item of a photo, note or tags step only while its create is confirmed.
+  if (['stock_attachment', 'stock_tags', 'stock_note'].includes(effect.kind)) {
     return 'its stock item'
   }
   return 'the Part'
@@ -92,6 +128,7 @@ const DELETED_CATALOGUE_TARGETS: typeof DELETED_TARGETS = {
   create_category_link: 'the category or parameter template it joins, or a category above it,',
   parameter_change: 'the Part, or the parameter template it names,',
   add_manufacturer_part: 'the Part, or the company it names,',
+  parameter_fill: 'the Part, or the parameter template it names,',
 }
 
 function deletedTarget(
@@ -108,6 +145,9 @@ function deletedTarget(
     return held || added
       ? 'the Part, its manufacturer part, or a company either names,'
       : 'the Part, or the company it names,'
+  }
+  if (isMakerFile(effect) && effect.dependencies.length > 0) {
+    return `${inspectionTarget(effect)}, or another record it needs,`
   }
   const targets = followsCatalogue ? DELETED_CATALOGUE_TARGETS : DELETED_TARGETS
   return targets[effect.kind] ?? inspectionTarget(effect)
@@ -132,38 +172,98 @@ const ACTIONS: Record<NonNullable<SupportedEffectResultDto['recovery_action']>, 
   resend_tags: 'Set the tags again',
 }
 
+const isAnswer = (conflict: Conflict): conflict is OperatorAnswer =>
+  conflict === 'create_not_made' || conflict === 'record_kept_as_found'
+
+/** What the operator's own answer settled. */
+function answeredStatus(effect: SupportedEffectResultDto, answer: OperatorAnswer, ending: string) {
+  return answer === 'create_not_made'
+    ? `You said nothing was made.${ending} If InvenTree still finishes it later, this round won’t know of it.`
+    : `You kept #${effect.remote_pks[0]} as it is. This round writes nothing more to it.`
+}
+
 /** What the operator is told about a conflict, and what to check for a link left unlinked. */
-function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict) {
+function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict, ending: string) {
+  if (isAnswer(conflict)) {
+    return answeredStatus(effect, conflict, ending)
+  }
   if (conflict === 'link_not_attributed') {
     return `Not linked: ${inspectionTarget(effect)} was kept without this line’s intake barcode. A lost link may still put the barcode on it later, replacing any label added since, so check its barcode in InvenTree.`
   }
   // A write may have reached InvenTree before the record went, so "nothing was changed" is not said.
   if (conflict === 'link_item_missing') {
-    return `Not linked: ${inspectionTarget(effect)} was deleted in InvenTree before this line’s intake barcode could be linked. It isn’t sent again.`
+    return `Not linked: ${inspectionTarget(effect)} was deleted in InvenTree before this line’s intake barcode could be linked.${NEVER_AGAIN}`
   }
   if (conflict === 'attachment_parent_missing') {
-    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, and this upload is gone too. It isn’t sent again.`
+    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, and this upload is gone too.${goneEnding(effect)}`
   }
   if (conflict === 'part_missing') {
-    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any change this run made to it. It isn’t sent again.`
+    return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any change this run made to it.${goneEnding(effect)}`
   }
   if (conflict === 'own_record_missing') {
     if (effect.kind === 'stock_tags') {
-      return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any tags this run set on it. They aren’t sent again.`
+      return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any tags this run set on it. ${PROMISES.never_again('sent', 'They aren’t')}`
     }
-    return `No longer in InvenTree: record #${effect.remote_pks[0]}, which held this, was deleted. It isn’t sent again.`
+    return `No longer in InvenTree: record #${effect.remote_pks[0]}, which held this, was deleted.${goneEnding(effect)}`
+  }
+  if (conflict === 'earlier_stock_found') {
+    const item = effect.existing_record ? ` It is stock item #${effect.existing_record.pk}.` : ''
+    return `Not added: ${CONFLICTS[conflict]}.${item}`
   }
   // The item is attributed only once an update was sent, and one that was lost may still land.
   if (conflict === 'tags_conflict' && effect.remote_pks.length > 0) {
-    return `Tags not confirmed: ${inspectionTarget(effect)} has tags other than the ones planned. They aren’t sent again, but a lost update may still replace the item’s tags later, so check them in InvenTree.`
+    return `Tags not confirmed: ${inspectionTarget(effect)} has tags other than the ones planned. ${PROMISES.never_again('sent', 'They aren’t')} A lost update may still replace the item’s tags later, so check them in InvenTree.`
   }
-  return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed, and it isn’t sent again.`
+  return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed.${ending}`
 }
 
-/** What an unsettled create of a new record says: with no PK, only InvenTree can show it. */
-function uncertainRecord(effect: SupportedEffectResultDto, record: string, sending: boolean) {
-  const look = !sending && catalogueNoun(effect) && effect.remote_pks.length === 0
-  return `The new ${record} may have been created; it is never created again for this draft${look ? '. Look for it in InvenTree.' : ''}`
+const UPDATE_KINDS: ReadonlySet<SupportedEffectResultDto['kind']> = new Set([
+  'link_stock_barcode',
+  'parameter_change',
+  'part_image',
+  'stock_tags',
+])
+
+/**
+ * Whether an effect changes a record InvenTree has, whose ID its request names (`writeTarget`). A
+ * fill does only where the Part has an empty parameter.
+ */
+const isUpdate = ({ kind, remote_pks: pks }: SupportedEffectResultDto) =>
+  UPDATE_KINDS.has(kind) || (kind === 'parameter_fill' && pks.length > 0)
+
+/** What an effect whose result isn't known says, naming nothing to look for while it may be sent. */
+function unknownStatus(
+  effect: SupportedEffectResultDto,
+  { lost, sending }: { lost?: LostRecord; sending: boolean },
+) {
+  if (effect.remote_pks.length > 1) {
+    return 'InvenTree’s answer named more than one record, so nothing here can settle it. Look at them in InvenTree. This round never sends it again.'
+  }
+  const update = isUpdate(effect)
+  if (sending) {
+    // The run doesn't say whether its runner sends or only checks.
+    return `InvenTree may be ${update ? 'saving' : 'adding'} this now, or it is being checked. Its result isn’t known yet.`
+  }
+  if (effect.kind === 'stock_tags') {
+    return 'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.'
+  }
+  if (effect.effect_answers?.lost && lost) {
+    return `It isn’t known whether InvenTree kept this. Look there for ${lost.look}. This round never sends it again.`
+  }
+  if (isPartChange(effect)) {
+    return changeUnknown(effect)
+  }
+  const record = createdRecord(effect)
+  if (record) {
+    return `The new ${record} may have been created; this round never creates it again`
+  }
+  if (effect.kind === 'link_stock_barcode') {
+    // It can be linked again (`stepRecovery`).
+    return 'It isn’t known whether InvenTree saved this.'
+  }
+  return update
+    ? 'It isn’t known whether InvenTree saved this. This round never sends it again.'
+    : 'It isn’t known whether InvenTree kept this. This round never sends it again.'
 }
 
 function confirmedStatus(effect: SupportedEffectResultDto, record: string | null) {
@@ -189,15 +289,30 @@ interface Props {
   followsCatalogue?: boolean
   /** The runner is at work, so a create without a result may just be the one being sent. */
   sending?: boolean
-  /** The existing Part a change is on, linked when its place in InvenTree is known. */
+  /** The record a change or a file is on, linked when its place in InvenTree is known. */
   part?: { name: string; href?: string }
-  /** The manufacturer part of this round that a supplier part is of. */
-  neededPart?: string
+  /** What a supplier part, or a manufacturer part's file, needs from this round. */
+  neededPart?: NeededPart
+  /** The new record it needs whose own result isn't known. */
+  awaited?: string
   busy: boolean
   recover: () => void
   unstarted?: boolean
-  /** Where a refused value is set, and that place's name. */
-  fix?: { place: 'Review' | 'Capture'; href: string }
+  /** What to look for in InvenTree when nothing names the record this may have made. */
+  lost?: LostRecord
+  /** Sends the operator's answer for an effect nothing else can settle. */
+  answer?: (answer: EffectAnswerDto) => void
+  /** Names a location by its InvenTree ID, when the batch has read it. */
+  locationName?: (pk: string) => string | undefined
+  targetUrl?: string | null
+  /** Where what stopped it is changed. */
+  fix?: Fix
+  /** What can be done about a step this round never made. */
+  way?: ReactNode
+  /** Its stock line, beside this row, says why it wasn't added. */
+  hasLine?: boolean
+  /** This round sends nothing more, and holds no lot for what it isn't sure of. */
+  roundOver?: boolean
 }
 
 export function EffectOutcome({
@@ -211,10 +326,18 @@ export function EffectOutcome({
   sending = false,
   part,
   neededPart,
+  awaited,
   busy,
   recover,
   unstarted = false,
+  lost,
+  answer,
+  locationName,
+  targetUrl = null,
   fix,
+  way,
+  hasLine = false,
+  roundOver = true,
 }: Props) {
   const planned =
     unstarted &&
@@ -223,6 +346,8 @@ export function EffectOutcome({
     effect.verification === null &&
     effect.recovery_action !== 'verify_effect'
   const record = createdRecord(effect)
+  const ending = sentAgain(effect, roundOver)
+  const notSent = neverSentLead(effect, roundOver)
   let status = 'No effect confirmed'
   if (planned) {
     status = 'Planned effect · not queued'
@@ -230,58 +355,75 @@ export function EffectOutcome({
     status = `InvenTree confirmed this when it was sent, but ${inspectionTarget(effect)} has since been found deleted. What was written may have gone too, or be left on nothing in InvenTree.`
   } else if (effect.certainty === 'confirmed') {
     status = confirmedStatus(effect, record)
+  } else if (hasLine && (effect.rejected || stopsAgain(effect))) {
+    status = 'Not added by this round.'
   } else if (effect.conflict) {
-    status = conflictStatus(effect, effect.conflict)
+    status = conflictStatus(effect, effect.conflict, ending)
   } else if (effect.target_deleted) {
-    status = `Not sent, and never will be: ${deletedTarget(effect, { partNeverMade, followsCatalogue })} was deleted in InvenTree.`
-  } else if (effect.dependency_conflict) {
-    status = `Not sent, and never will be: ${neededPart ? `the manufacturer part “${neededPart}” it is of` : 'a record it needs'} was not added.`
+    status = `${notSent}: ${deletedTarget(effect, { partNeverMade, followsCatalogue })} was deleted in InvenTree.`
   } else if (stockNeverAdded) {
-    status = 'Not sent, and never will be: its stock item can’t be added.'
+    status = `${notSent}: its stock item can’t be added.`
+  } else if (effect.not_sent_because) {
+    status = `${notSent}: ${neverSentBecause(effect, neededPart)}`
   } else if (waitingFor.length > 0) {
     status = waitingText(waitingFor, 'Not sent')
+  } else if (awaited) {
+    status = `Not sent: it waits until it is known whether the ${awaited} was added.`
   } else if (effect.attribution_unreadable) {
     status =
       'InvenTree’s answer did not show whether this line’s intake barcode is free, so no stock was created.'
-  } else if (effect.manual_inspection) {
-    status = `It isn’t known whether this was written, and nothing here can check it. Look at ${inspectionTarget(effect)} in InvenTree. It is never sent again.`
   } else if (effect.rejected) {
-    status = refusalText(effect)
-  } else if (effect.certainty === 'unknown' && effect.kind === 'stock_tags') {
-    status =
-      'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.'
+    status = refusalText(effect, ending)
   } else if (effect.certainty === 'unknown') {
-    status = record
-      ? uncertainRecord(effect, record, sending)
-      : 'Effect is unknown; no create retry is allowed'
+    status = unknownStatus(effect, { lost, sending })
   }
+  // The check's own words, the operator's answer to it, or a refusal say what became of the effect.
+  const shown =
+    effect.effect_answers?.check || effect.conflict === 'record_kept_as_found' || effect.rejected
   return (
     <EffectRow>
       <strong>{title}</strong>
-      <Paragraph>{status}</Paragraph>
+      <Paragraph>
+        {status}
+        {way}
+      </Paragraph>
       {part && (
         <Small>On {part.href ? <Link href={part.href}>{part.name}</Link> : part.name}</Small>
       )}
-      {(!sending || effect.rejected) && heldBack.length > 0 && (
+      {effect.effect_answered_at && (
+        <Small>
+          Answered <EventTime at={effect.effect_answered_at} />
+        </Small>
+      )}
+      {!sending && heldBack.length > 0 && (
         <Small>Not sent, because they need it: {namedList(heldBack)}.</Small>
       )}
-      {effect.remote_pks.length > 0 && (
+      {effect.remote_pks.length > 0 && !effect.rejected && (
         <Small>Attributed IDs: {effect.remote_pks.join(', ')}</Small>
       )}
-      {effect.verification && (
+      {/* TODO(#1501): an item deleted in InvenTree since still shows its last inspection. */}
+      {effect.verification && !shown && (
         <Small>Latest inspection: {effect.verification.replaceAll('_', ' ')}</Small>
       )}
-      {/* A conflict or an effect only InvenTree can settle is never offered again. */}
-      {!planned && effect.recovery_action && !effect.conflict && !effect.manual_inspection && (
+      {/* A conflict is never offered again. */}
+      {!planned && effect.recovery_action && !effect.conflict && (
         <Button disabled={busy} onClick={recover}>
           {ACTIONS[effect.recovery_action]}: {title}
         </Button>
       )}
-      {fix && (
-        <Link href={fix.href}>
-          See in {fix.place}: {title}
-        </Link>
+      {effect.effect_answers && answer && (
+        <EffectAnswers
+          title={title}
+          kind={effect.kind}
+          answers={effect.effect_answers}
+          lost={lost}
+          locationName={locationName}
+          targetUrl={targetUrl}
+          busy={busy}
+          answer={answer}
+        />
       )}
+      <FixLink fix={fix} />
     </EffectRow>
   )
 }

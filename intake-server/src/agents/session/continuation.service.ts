@@ -13,13 +13,19 @@ import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.service.ts'
 import { inboxRefusal } from '#/agents/tools/inbox.service.ts'
-import { lotGroupOf } from '#/processing/lot-groups.service.ts'
+import { lotGroupsOf, type LotGroup } from '#/processing/lot-groups.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { claimGate } from './claim-gate.service.ts'
 import { readStageHolds, type StageHolds } from '#/processing/field-questions.service.ts'
 import { groupMembers, type GroupMember } from './group/group-members.service.ts'
 import { lookAtPin, memberBlock, memberClaim, memberWork } from './group/group-turn.service.ts'
-import { deliveryLineages, resumeOwed, resumeWithdrawn } from './lot-delivery.service.ts'
+import {
+  deliveryLineages,
+  noticesSettling,
+  resumeOwed,
+  resumeWithdrawn,
+  type PreparedGroupDelivery,
+} from './lot-delivery.service.ts'
 import { attemptInput } from '#/processing/reads.service.ts'
 import {
   selectContinuationFacts,
@@ -87,6 +93,8 @@ export interface ContinuationGates {
    * left it, without a turn (`resumeWithdrawn`).
    */
   idles: boolean
+  /** It is idle, or its claim would idle it, with only value notices that are still settling. */
+  settling: boolean
 }
 
 type Action = SessionContinuationDto['action']
@@ -299,6 +307,13 @@ export function decideContinuation(facts: ContinuationFacts): SessionContinuatio
     const queued = withWaits({ ...continuation, action: 'queued' }, gates.claim)
     return facts.group ? queuedGroup(queued, facts.group, gates) : queued
   }
+  if (gates.settling) {
+    const queued = withWaits({ ...continuation, action: 'queued' }, [
+      ...gates.claim,
+      'notices_settling',
+    ])
+    return facts.group ? queuedGroup(queued, facts.group, gates) : queued
+  }
   const idle = idles ? { ...continuation, action: 'message' as const } : continuation
   if (facts.group) {
     return throughPeer(idle, facts.group, gates)
@@ -331,10 +346,19 @@ export async function readContinuations(
     return continuations
   }
   const facts = await readFacts(client, views)
-  for (const fact of facts) {
-    if (readsGates(fact)) {
-      fact.gates = await readGates(client, fact, holds)
-    }
+  const gated = facts.filter(readsGates)
+  const attemptIds = [...new Set(gated.map((fact) => fact.view.attemptId))]
+  const scanned = await queuedScanTakes(client, attemptIds)
+  const groups = attemptIds.length
+    ? await lotGroupsOf(client, attemptIds)
+    : new Map<string, LotGroup>()
+  for (const fact of gated) {
+    const { attemptId } = fact.view
+    fact.gates = await readGates(client, fact, {
+      scanned: scanned.has(attemptId),
+      group: groups.get(attemptId),
+      holds,
+    })
   }
   const read = await unarchivedEligibility(client, config, facts, eligibility, holds)
   for (const fact of facts) {
@@ -424,7 +448,7 @@ function jobStanding(currentAttemptId: string | null, attemptId: string): JobSta
 async function readGates(
   client: PoolClient,
   fact: ViewFacts,
-  holds: StageHolds,
+  { scanned, group, holds }: { scanned: boolean; group: LotGroup | undefined; holds: StageHolds },
 ): Promise<ContinuationGates> {
   const action = gateAction(fact)!
   const { attemptId } = fact.view
@@ -432,8 +456,6 @@ async function readGates(
   const reads = async (jobId: string) =>
     (await inboxRefusal(client, jobId, attemptId, false)) === null
 
-  const scanned = await queuedScanTakes(client, attemptId)
-  const group = await lotGroupOf(client, attemptId)
   if (!group) {
     const gate = await claimGate(
       client,
@@ -443,13 +465,12 @@ async function readGates(
         turnCount: fact.turnCount,
         attemptId,
         jobId: fact.view.jobId,
-        batchId: fact.batchId,
       },
       lookAtPin,
       holds,
     )
     if (gate.kind === 'cancel') {
-      return { lots: [], claim: 'settles', wakes: false, idles: false }
+      return { lots: [], claim: 'settles', wakes: false, idles: false, settling: false }
     }
     const waits: SessionContinuationWait[] = [
       ...(scanned ? [] : ['match' as const]),
@@ -458,12 +479,7 @@ async function readGates(
     return {
       lots: [{ jobId: fact.view.jobId, lotId: null, reads: await reads(fact.view.jobId), waits }],
       claim: [...new Set(waits)],
-      wakes: readsWakeGate(action)
-        ? await resumeOwed(client, attemptId, fact.view.jobId, undefined)
-        : false,
-      idles: readsIdleGate(action, waits)
-        ? await resumeWithdrawn(client, await resumeFacts(client, fact), undefined)
-        : false,
+      ...(await readIdleGates(client, fact, action, waits, fact.view.jobId, undefined)),
     }
   }
   const work = await memberWork(client, attemptId)
@@ -496,7 +512,7 @@ async function readGates(
     (claim) => claim.outcome !== 'retired' && claim.outcome !== 'released',
   )
   if (!remaining.length) {
-    return { lots, claim: 'settles', wakes: false, idles: false }
+    return { lots, claim: 'settles', wakes: false, idles: false, settling: false }
   }
   const runs = scanned && claims.some((claim) => claim.outcome === 'runnable')
   const waits = runs
@@ -508,19 +524,32 @@ async function readGates(
   return {
     lots,
     claim: [...new Set(waits)],
-    wakes: readsWakeGate(action)
-      ? await resumeOwed(client, attemptId, group.lineageId, group, {
-          work,
-          lineages: deliveredLineages,
-        })
-      : false,
-    idles: readsIdleGate(action, waits)
-      ? await resumeWithdrawn(client, await resumeFacts(client, fact), group, {
-          work,
-          lineages: deliveredLineages,
-        })
-      : false,
+    ...(await readIdleGates(client, fact, action, waits, group.lineageId, group, {
+      work,
+      lineages: deliveredLineages,
+    })),
   }
+}
+
+/** Whether an idle session is woken with no new message, or a queued one goes back to idle. */
+async function readIdleGates(
+  client: PoolClient,
+  fact: ViewFacts,
+  action: 'message' | 'queued',
+  waits: readonly SessionContinuationWait[],
+  lineageId: string,
+  group: LotGroup | undefined,
+  prepared?: PreparedGroupDelivery,
+) {
+  const { attemptId } = fact.view
+  const wakes =
+    readsWakeGate(action) && (await resumeOwed(client, attemptId, lineageId, group, prepared))
+  const idles =
+    readsIdleGate(action, waits) &&
+    (await resumeWithdrawn(client, await resumeFacts(client, fact), group, prepared))
+  const parked = action === 'message' ? !wakes : idles
+  const settling = parked && (await noticesSettling(client, attemptId, lineageId, group, prepared))
+  return { wakes, idles, settling }
 }
 
 /** What `resumeWithdrawn` reads of the session row, as the claim reads it. */
@@ -529,10 +558,13 @@ async function resumeFacts(client: PoolClient, fact: ViewFacts) {
   return { ...row, attemptId: fact.view.attemptId, turnCount: fact.turnCount }
 }
 
-/** Whether the wake sweep's queued scan takes the attempt past Match (`attemptNotHeld`). */
-async function queuedScanTakes(client: PoolClient, attemptId: string) {
-  const rows = await selectQueuedScanTakes(client, attemptId)
-  return rows[0]?.takes ?? false
+/** The attempts the wake sweep's queued scan takes past Match (`attemptNotHeld`). */
+async function queuedScanTakes(client: PoolClient, attemptIds: readonly string[]) {
+  if (!attemptIds.length) {
+    return new Set<string>()
+  }
+  const rows = await selectQueuedScanTakes(client, attemptIds)
+  return new Set(rows.filter((row) => row.takes).map((row) => row.attemptId))
 }
 
 async function sealedInput(client: PoolClient, attemptId: string) {

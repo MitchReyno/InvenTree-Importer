@@ -11,7 +11,7 @@ useSystemClock()
 
 describe('the batch’s retained result bytes', () => {
   test('a record is charged its bytes and one allowance, whatever question material it gives', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)

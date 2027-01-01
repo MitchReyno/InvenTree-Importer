@@ -101,6 +101,39 @@ describe('target', () => {
     }
   })
 
+  test('a live app never shares a namespace with an app that only reads the same server', () => {
+    const env = {
+      INTAKE_TARGET_PROFILE: 'read-only',
+      INTAKE_READ_ORIGIN: 'https://inventory.example.invalid',
+      INTAKE_CREDENTIAL_REF: 'synthetic',
+    }
+    const scope = { serverId: 'd'.repeat(32) }
+    const reading = developmentTarget(env)
+    const live = developmentTarget({ ...env, INTAKE_LIVE_APP: '1' })
+    assert.deepEqual<object>(live, { ...reading, live: true })
+    assert.notProperty(reading, 'live')
+    assert.notStrictEqual(
+      developmentStateRoot({}, live, scope),
+      developmentStateRoot({}, reading, scope),
+    )
+    assert.match(developmentStateRoot({}, live, scope), /\/live-[a-f0-9]{32}$/)
+    assert.throws(
+      () =>
+        developmentTarget({
+          ...env,
+          INTAKE_READ_ORIGIN: 'http://127.0.0.1:8000',
+          INTAKE_LIVE_APP: '1',
+        }),
+      /invalid_development_target_origin/,
+    )
+    for (const kind of ['fake', 'local-inventree']) {
+      assert.throws(
+        () => developmentTarget({ INTAKE_TARGET_PROFILE: kind, INTAKE_LIVE_APP: '1' }),
+        /conflicting_development_target_settings/,
+      )
+    }
+  })
+
   test('local-inventree is a fixed loopback target whose key comes from private state', () => {
     const target = developmentTarget({ INTAKE_TARGET_PROFILE: 'local-inventree' })
     assert.deepEqual(target, {

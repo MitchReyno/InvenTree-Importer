@@ -24,13 +24,15 @@ it('says one approval makes a change only while InvenTree stands as it was confi
       tone: 'ok',
       pill: 'Confirmed',
       text: change.detail,
+      fact: null,
       moved: false,
     })
   }
 })
 
 it('has nothing left to do for a value or company part InvenTree has already', () => {
-  const linked = 'Nothing is left to do here. A supplier part added with it links to it.'
+  const linked =
+    'Approval doesn’t add it again. A supplier part added with it links to it, and a datasheet chosen as its Part’s attachment goes on it if it has none.'
   for (const [found, text] of [
     [valueNow('1%'), 'Nothing is left to do here.'],
     // Someone made the row again with the value wanted.
@@ -39,7 +41,7 @@ it('has nothing left to do for a value or company part InvenTree has already', (
     // A manufacturer drafted here and made by an earlier round is known only by its name.
     [makerNow({ name: 'Vishay' }, 'CRCW-10K'), linked],
   ] as const) {
-    expect(changeStanding(change, true, found)).toEqual({
+    expect(changeStanding(change, true, found)).toMatchObject({
       tone: 'neutral',
       pill: 'InvenTree has this already',
       text,
@@ -54,6 +56,7 @@ it('is confirmed but stuck where nothing can be changed, unless InvenTree has it
     tone: 'warn',
     pill: 'Confirmed; can’t be applied now',
     text: null,
+    fact: null,
     moved: false,
   })
   expect(whereBlocked(valueNow('2%'), refused)).toEqual({ kind: 'blocked' })
@@ -68,6 +71,7 @@ it('is only unchecked where preparing may find it can be made, unless InvenTree 
       tone: 'warn',
       pill: 'Confirmed; not checked here',
       text: 'Preparing checks InvenTree again.',
+      fact: null,
       moved: false,
     })
   }
@@ -116,7 +120,12 @@ it('asks for another look, in amber, once what InvenTree has moved', () => {
       'RES-0144 already has CRCW-10K from Vishay, and approval never adds another from the same company. Choose that number or clear this before approving.',
     ],
   ] as const) {
-    expect(changeStanding(change, true, found)).toEqual({ tone: 'warn', pill, text, moved: true })
+    expect(changeStanding(change, true, found)).toMatchObject({
+      tone: 'warn',
+      pill,
+      text,
+      moved: true,
+    })
   }
 })
 
@@ -126,6 +135,7 @@ it('says nothing of approval for a change that isn’t applied here, whatever In
       tone: 'warn',
       pill: NOT_APPLIED_HERE,
       text: null,
+      fact: null,
       moved: false,
     })
   }
@@ -133,7 +143,7 @@ it('says nothing of approval for a change that isn’t applied here, whatever In
 
 it('says why a confirmed change waits for the deployment', () => {
   const detail = 'Confirmed, but this deployment can’t change an existing Part yet.'
-  const waiting = { state: 'confirmed_unavailable', detail } as const
+  const waiting = { kind: 'parameter', state: 'confirmed_unavailable', detail } as const
   expect(changeStanding(waiting, true, valueNow('5%'))).toMatchObject({
     tone: 'warn',
     pill: 'Confirmed; not applicable here yet',

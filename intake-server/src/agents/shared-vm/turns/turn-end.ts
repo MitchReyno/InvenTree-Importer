@@ -30,7 +30,7 @@ export interface TurnEnd {
 
 type Provider = 'claude' | 'codex' | null | undefined
 
-export type TurnEndHop = 'worker' | 'final' | 'probe'
+export type TurnEndHop = 'worker' | 'final' | 'probe' | 'journal'
 
 export interface FieldDrop {
   hop: TurnEndHop
@@ -159,8 +159,7 @@ function receivedFields(
     }
   }
   if (frame.refused_tool !== undefined) {
-    // A probe answers with its outcome alone, whatever that is.
-    const carried = outcome === 'agent_tool_refused' && hop !== 'probe'
+    const carried = outcome === 'agent_tool_refused'
     const refusedTool = carried ? retainedRefusedTool(provider, frame.refused_tool) : undefined
     if (refusedTool) {
       fields.refusedTool = refusedTool
@@ -218,7 +217,10 @@ export function readWorkerFrame(
   return { outcome, ...receivedFields(frame, 'worker', outcome, accepted, provider, report) }
 }
 
-/** The guest's last frame for a turn, read by the coordinator with `readFinalFrame`. */
+/**
+ * The guest's last frame for a turn, read by the coordinator with `readFinalFrame`. The journal's
+ * detail record keeps the same frame.
+ */
 export function finalFrame(end: TurnEnd) {
   if (end.outcome === 'done') {
     return { done: true }
@@ -234,34 +236,37 @@ export function readFinalFrame(
   frame: Record<string, unknown>,
   provider: Provider,
   report: DropReport,
+  hop: 'final' | 'journal' = 'final',
 ): TurnEnd | undefined {
   const failure = turnOutcome(frame.failure)
   if (failure && failure !== 'done') {
     const accepted = failure !== 'resume_unavailable'
     return {
       outcome: failure,
-      ...receivedFields(frame, 'final', failure, accepted, provider, report),
+      ...receivedFields(frame, hop, failure, accepted, provider, report),
     }
   }
   if (frame.done === true) {
-    return { outcome: 'done', ...receivedFields(frame, 'final', 'done', false, provider, report) }
+    return { outcome: 'done', ...receivedFields(frame, hop, 'done', false, provider, report) }
   }
   return undefined
 }
 
 /** The guest's answer to a probe of a turn its journal recorded. */
-export function probeAnswer(outcome: TurnOutcome) {
-  return { terminalOutcome: outcome }
+export function probeAnswer(end: TurnEnd) {
+  return { terminalOutcome: end.outcome, ...sentFields(end, false) }
 }
 
-/** The turn end a probe answer stands for, which is its outcome alone, or undefined. */
+/** The turn end a probe answer stands for, keeping what the final frame would, or undefined. */
 export function readProbeAnswer(
   answer: Record<string, unknown>,
+  provider: Provider,
   report: DropReport,
 ): TurnEnd | undefined {
   const outcome = turnOutcome(answer.terminalOutcome)
   if (!outcome) {
     return undefined
   }
-  return { outcome, ...receivedFields(answer, 'probe', outcome, false, undefined, report) }
+  const accepted = outcome !== 'done' && outcome !== 'resume_unavailable'
+  return { outcome, ...receivedFields(answer, 'probe', outcome, accepted, provider, report) }
 }

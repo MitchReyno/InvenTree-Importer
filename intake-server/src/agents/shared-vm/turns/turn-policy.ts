@@ -1,7 +1,7 @@
 import { GuestTurnRefusal } from './turn-faults.ts'
 import { providerRoute, type LaneRoute } from '#/agents/shared-vm/lane-binding.ts'
 import { rename, writeFile } from 'node:fs/promises'
-import type { SessionInputDto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { vmAgentProfile } from '#/processing/sessions/session-policy.ts'
 import { MAX_PROTECTED_HOSTS, protectedEntry } from '#/agents/shared-vm/protected-hosts.ts'
 
@@ -31,7 +31,7 @@ function validProtectedHosts(value: unknown): value is string[] {
  * The policy for a tool turn from its sealed manifest and the coordinator's protected hosts.
  * Public pages need both a profile with web access and a sealed setting that turns them on.
  */
-export function turnPolicy(manifest: SessionInputDto, protectedHosts: unknown): TurnPolicy {
+export function turnPolicy(manifest: ProcessingInputV7Dto, protectedHosts: unknown): TurnPolicy {
   if (!manifest.agent || !validProtectedHosts(protectedHosts)) {
     throw new GuestTurnRefusal('invalid_turn')
   }

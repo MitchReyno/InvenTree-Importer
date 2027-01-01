@@ -9,10 +9,12 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '#test/support/processing.ts'
-import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
 import { decodeSessionInput } from '#/processing/session-input.ts'
+import { valueRef, type BatchMatchDto, type CaptureSnapshotDto } from '@invimport/contracts'
+import { toldNow, valueItems } from '#test/support/relied-values.ts'
+import { ageNotices } from '#test/support/value-notices.ts'
 
 useSystemClock()
 
@@ -127,12 +129,13 @@ describe('stage-briefs', () => {
   async function successors(fixture: Fixture, batchId: string, label: string) {
     const rows = await fixture.db.pool.query<{
       stage: string
+      job_id: string
       session_state: string
       attempt_id: string
       input_bytes: Buffer
       input_digest: Buffer
     }>(
-      `SELECT j.stage,s.session_state,a.id AS attempt_id,i.manifest_bytes AS input_bytes,
+      `SELECT j.stage,j.id AS job_id,s.session_state,a.id AS attempt_id,i.manifest_bytes AS input_bytes,
        i.manifest_digest AS input_digest
      FROM processing_job j JOIN capture_subject c ON c.id=j.subject_id
      JOIN processing_attempt a ON a.id=j.current_attempt_id
@@ -143,6 +146,7 @@ describe('stage-briefs', () => {
     )
     return rows.rows.map((row) => ({
       stage: row.stage,
+      jobId: row.job_id,
       sessionState: row.session_state,
       attemptId: row.attempt_id,
       version: decodeSessionInput(row.input_bytes, row.input_digest).schema_version,
@@ -173,15 +177,14 @@ describe('stage-briefs', () => {
   }
 
   test(
-    'under the switch a worker’s fake Research session starts from its sealed brief and identifies the lot',
-    { timeout: 180000 },
+    'a worker’s fake Research session starts from its sealed brief, identifies the lot, and writes again when a value it used changes',
+    { timeout: 300000 },
     async (t) => {
       const own = ownedResources(t)
       const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
       own(() => fixture.dispose())
       // The in-test API and the worker both select the local synthetic route, and the API runs Match's
       // sweep as `main.ts` does, so the lot's search settles and its successors queue.
-      fixture.config.syntheticRoute = 'local'
       await fixture.stop()
       failOnWarnings(t)
       await fixture.start({
@@ -260,66 +263,55 @@ describe('stage-briefs', () => {
       const lotCommands = formed.rows.filter((row) => row.command.tool === 'propose_lot')
       assert.strictEqual(lotCommands.length, 1)
       assert.ok(!('estimated_quantity' in lotCommands[0].command))
-    },
-  )
 
-  test(
-    'a retained /6 lead keeps queueing /6 successors after its local worker restarts',
-    { timeout: 240000 },
-    async (t) => {
-      const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-      own(() => fixture.dispose())
-      const root = await workerRoot()
-      own(() => rm(root, { recursive: true, force: true }))
-      const capture = await fixture.seedCapture()
-      const batchId = capture.batch.id
-      await notedPhoto(fixture, batchId, 'Tray', '16 MHz crystal')
-      await triggerExamine(fixture.writer.pool, fixture.config, {
-        quietMs: 0,
+      // As a new Part the lot is researched in full: its output names the quantity it was given.
+      const match = (await fixture.http(`/batches/${batchId}/match`)).value as BatchMatchDto
+      const [open] = match.questions.filter((question) => question.state === 'open')
+      const decided = await fixture.http(`/batches/${batchId}/match/questions/${open.id}/answers`, {
+        expected_question_revision: open.revision,
+        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
       })
-      const before = await startWorker(fixture, root)
-      own(() => before.stop())
-      await before.until(
-        () => successors(fixture, batchId, '16 mhz crystal'),
-        (found) => found.length === 2 && found.every((row) => row.sessionState === 'waiting_input'),
-        'the `/6` lead’s successors run and wait for their answers',
+      assert.strictEqual(decided.status, 200, JSON.stringify(decided.value))
+      const lotId = open.lot_id
+      const outputs = async () =>
+        (
+          await fixture.db.pool.query<{ id: string; ref: string; stale: string | null }>(
+            `SELECT p.id, p.relies_on->'values'->0->>'ref' AS ref, s.reason AS stale
+             FROM processing_proposal p JOIN processing_message m ON m.id=p.message_id
+             LEFT JOIN processing_proposal_stale s ON s.proposal_id=p.id
+             WHERE processing_proposal_job(p.id)=$1 AND p.relies_on ? 'values' ORDER BY m.sequence`,
+            [research.jobId],
+          )
+        ).rows
+      const [first] = await worker.until(
+        outputs,
+        (rows) => rows.length === 1,
+        'Research publishes from the lot’s values',
       )
-      assert.strictEqual(await leadVersion(fixture, batchId), 'bench-intake-input/6')
-      // A `/6` lead and its lot sessions keep publishing `/5` proposals.
-      assert.deepEqual(await publishedKinds(fixture, batchId, 'examine'), [
-        'bench-intake-proposal/5',
-      ])
-      assert.deepEqual(await publishedKinds(fixture, batchId, 'research'), [
-        'bench-intake-proposal/5',
-      ])
-      await before.stop()
+      assert.deepEqual(first, {
+        id: first.id,
+        ref: valueRef(lotId, 'quantity', null),
+        stale: null,
+      })
 
-      // The local worker restarts and new evidence reaches the retained lead.
-      fixture.config.syntheticRoute = 'local'
-      // Read from the label, since a note delivered after sealing is not citable (#389).
-      await seedPhoto(
-        fixture,
-        batchId,
-        { width: 768, height: 512 },
-        '10k resistor',
-        READY_SECONDS_AGO,
+      const { revision } = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+      const counted = await fixture.http(`/batches/${batchId}/edits`, {
+        expected_revision: revision,
+        change: { kind: 'lot', id: lotId, quantity: { mode: 'set', value: '480' } },
+      })
+      assert.strictEqual(counted.status, 200, JSON.stringify(counted.value))
+      assert.strictEqual((await outputs())[0].stale, 'operator_correction')
+      const told = await valueItems({ fixture }, research.jobId)
+      assert.deepEqual(told.map(toldNow), [['quantity: 480']])
+      assert.deepEqual(told[0].stale, [first.id])
+      // Its notice settled, the worker resumes the session, which writes from the new value.
+      await ageNotices({ fixture }, research.jobId, 61)
+      const [, again] = await worker.until(
+        outputs,
+        (rows) => rows.length === 2,
+        'Research publishes again from the value it was told',
       )
-      const after = await startWorker(fixture, root)
-      own(() => after.stop())
-      const queued = await after.until(
-        () => successors(fixture, batchId, '10k resistor'),
-        (found) => found.length === 2,
-        'the retained lead queues the new lot’s successors',
-      )
-      assert.strictEqual(await leadVersion(fixture, batchId), 'bench-intake-input/6')
-      assert.deepEqual(
-        queued.map((row) => [row.stage, row.version]),
-        [
-          ['images', 'bench-intake-input/6'],
-          ['research', 'bench-intake-input/6'],
-        ],
-      )
+      assert.deepEqual([again.ref, again.stale], [valueRef(lotId, 'quantity', '480'), null])
     },
   )
 

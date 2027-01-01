@@ -59,12 +59,12 @@ function detail(batch: CaptureSnapshotDto, save = vi.fn(async () => true)) {
 }
 
 describe('CatalogueDraftEditor', () => {
-  it('says the deployment can’t create it yet, and saves a change with the value it started from', async () => {
+  it('says the deployment can’t create it, and saves a change with the value it started from', async () => {
     const user = userEvent.setup()
     const save = vi.fn(async () => true)
     render(detail(batchWith({}, '4'), save))
     const card = screen.getByRole('region', { name: 'Tolerance (new)' })
-    expect(card).toHaveTextContent('Not created by this deployment yet')
+    expect(card).toHaveTextContent('Not created by this deployment')
     const units = within(card).getByRole('textbox', { name: 'Units' })
     await user.clear(units)
     await user.type(units, 'ppm')
@@ -198,6 +198,8 @@ describe('CatalogueDraftEditor', () => {
           pk: '81',
           target_context_id: id(3),
           mapping: { kind: 'category' },
+          // A parent may hold only subcategories, where a Part can't go.
+          structural: true,
         },
       ],
       catalogue_drafts: [categoryDraft(50, 'Film'), categoryDraft(52, 'Thin')],
@@ -222,6 +224,7 @@ describe('CatalogueDraftEditor', () => {
     await user.click(picker('Parent category'))
     // A category can't be its own parent.
     expect(listedOptions()).toEqual(['Top level', 'Resistors', 'Film (new)'])
+    expect(screen.getByText(/InvenTree can’t be searched/)).toBeVisible()
     await user.click(screen.getByRole('option', { name: 'Resistors' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(save).toHaveBeenLastCalledWith({

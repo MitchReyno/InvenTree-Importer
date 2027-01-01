@@ -4,9 +4,10 @@
  * A PR that changes what a write means moves it, so a tab left open across a deploy or a rollback
  * of the same live protocol can't send a write the server reads differently. Level 5 sends the value
  * each record edit was made from, which the server requires; level 6 sends a message to the session
- * it names alone, or to that session's Start fresh replacement.
+ * it names alone, or to that session's Start fresh replacement; level 7 starts Research and Images
+ * alone.
  */
-export const CLIENT_LEVEL = 6
+export const CLIENT_LEVEL = 7
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The read contract a browser build speaks, sent with every request. An older build validates
@@ -20,9 +21,21 @@ export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
  * level 7 reads whether a counted batch is archived, and whether more batches wait than are counted;
  * level 8 reads the value a proposed name or description would replace;
  * level 9 reads what became of a message sent to one session, and each lot's brief in a group's;
- * level 10 reads whether a question blocks approval, and a flagged problem that needs the operator.
+ * level 10 reads whether a question blocks approval, and a flagged problem that needs the operator;
+ * level 11 reads what the operator can answer for an unknown effect, what they answered, and which
+ * steps that answer or a refusal rules out;
+ * level 12 reads page extracts of a PDF, why one failed, where a fetched file came from, and the
+ * datasheet a record can fetch;
+ * level 13 reads what the last round did with a lot and with each change to an existing Part, what
+ * can be prepared again, and that stock wasn't sent because it may be an earlier round's;
+ * level 14 reads how many provenance files a preparation can attach, and what became of a round's;
+ * level 15 reads which create of a round lost the record that a step of it needs;
+ * level 16 reads where a category read into a batch sits, and whether it holds only subcategories;
+ * level 17 reads what Research's InvenTree searches established about a new category's name,
+ * and where a brief's categories sit;
+ * level 18 reads the lot values a proposal used, and those a Research session's brief gave it.
  */
-export const READ_LEVEL = 10
+export const READ_LEVEL = 18
 export const READ_LEVEL_HEADER = 'x-intake-read-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

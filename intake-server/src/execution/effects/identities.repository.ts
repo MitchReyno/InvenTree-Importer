@@ -40,6 +40,7 @@ export function insertRecordIdentity(
   plan: SourceKey,
   binding: { draftId: string; kind: RecordIdentityKind; key: string; specDigest: string },
   runId: string,
+  replacesRunId: string | null,
 ) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
@@ -51,6 +52,7 @@ export function insertRecordIdentity(
       runId,
       operationKey: binding.key,
       specDigest: Buffer.from(binding.specDigest, 'hex'),
+      replacesRunId,
     }),
   )
 }
@@ -61,6 +63,7 @@ export function insertPartIdentity(
   binding: { subjectId: string; specDigest: string },
   runId: string,
   operationKey: string,
+  replacesRunId: string | null,
 ) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
@@ -71,6 +74,7 @@ export function insertPartIdentity(
       runId,
       operationKey,
       specDigest: Buffer.from(binding.specDigest, 'hex'),
+      replacesRunId,
     }),
   )
 }
@@ -87,8 +91,6 @@ export function selectCreatedPart(
       .select({
         operationKey: partIdentities.operationKey,
         specDigest: partIdentities.specDigest,
-        remotePks: supportedEffects.remotePks,
-        certainty: supportedEffects.certainty,
       })
       .from(partIdentities)
       .innerJoin(
@@ -123,12 +125,12 @@ export function selectPartIdentity(
   client: Pool | PoolClient,
   plan: SourceKey,
   binding: { subjectId: string },
+  runId: string,
 ) {
   const db = queryDatabase(client)
   return executeDatabaseQuery(
     db
       .select({
-        runId: partIdentities.runId,
         operationKey: partIdentities.operationKey,
         specDigest: partIdentities.specDigest,
       })
@@ -138,6 +140,7 @@ export function selectPartIdentity(
           eq(partIdentities.targetId, plan.targetId),
           eq(partIdentities.originalKey, plan.originalSourceKey),
           eq(partIdentities.partSubjectId, binding.subjectId),
+          eq(partIdentities.runId, runId),
         ),
       ),
   )
@@ -171,11 +174,11 @@ export function selectRecordIdentity(
   client: Pool | PoolClient,
   plan: SourceKey,
   binding: { draftId: string },
+  runId: string,
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({
-        runId: recordIdentities.runId,
         kind: recordIdentities.kind,
         operationKey: recordIdentities.operationKey,
         specDigest: recordIdentities.specDigest,
@@ -186,6 +189,7 @@ export function selectRecordIdentity(
           eq(recordIdentities.targetId, plan.targetId),
           eq(recordIdentities.originalKey, plan.originalSourceKey),
           eq(recordIdentities.draftId, binding.draftId),
+          eq(recordIdentities.runId, runId),
         ),
       ),
   )
@@ -217,22 +221,13 @@ function retainedTransfer(plan: SourceKey, transfer: PartTransfer) {
   )
 }
 
-export function selectPartTransfers(
-  client: Pool | PoolClient,
-  plan: SourceKey,
-  transfer: PartTransfer,
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client).select().from(partTransfers).where(retainedTransfer(plan, transfer)),
-  )
-}
-
 export function insertPartTransfer(
   client: PoolClient,
   plan: SourceKey,
   transfer: PartTransfer,
   runId: string,
   operationKey: string,
+  replacesRunId: string | null,
 ) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -247,6 +242,7 @@ export function insertPartTransfer(
         runId,
         operationKey,
         artifactKey: transfer.artifactKey,
+        replacesRunId,
       }),
   )
 }
@@ -274,44 +270,6 @@ export function selectRetainedPartTransfer(
           eq(partTransfers.partSubjectId, transfer.partSubjectId),
           eq(partTransfers.runId, runId),
           eq(partTransfers.operationKey, operationKey),
-        ),
-      ),
-  )
-}
-
-export function selectSourcePartIdentity(
-  client: PoolClient,
-  source: { targetId: string; originalSourceKey: string },
-  part: { subjectId: string },
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(partIdentities)
-      .where(
-        and(
-          eq(partIdentities.targetId, source.targetId),
-          eq(partIdentities.originalKey, source.originalSourceKey),
-          eq(partIdentities.partSubjectId, part.subjectId),
-        ),
-      ),
-  )
-}
-
-export function selectSourceRecordIdentity(
-  client: PoolClient,
-  source: { targetId: string; originalSourceKey: string },
-  draftId: string,
-) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(recordIdentities)
-      .where(
-        and(
-          eq(recordIdentities.targetId, source.targetId),
-          eq(recordIdentities.originalKey, source.originalSourceKey),
-          eq(recordIdentities.draftId, draftId),
         ),
       ),
   )

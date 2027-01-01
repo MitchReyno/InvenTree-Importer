@@ -672,7 +672,6 @@ const attention: BatchAttentionDto = {
       examine: { ...stepCounts, jobs: 4, ready: 4 },
       research: { ...stepCounts, jobs: 10, ready: 6, running: 2 },
       images: { ...stepCounts, failed: 1, jobs: 2 },
-      inventory: stepCounts,
     },
   },
   review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
@@ -751,7 +750,6 @@ test('counts from a newer header read win over older attention counts, so a fini
         examine: { ...stepCounts, jobs: 4, ready: 4 },
         research: { ...stepCounts, jobs: 10, ready: 10, ready_lots: 10 },
         images: stepCounts,
-        inventory: stepCounts,
       },
     },
   ]
@@ -851,7 +849,6 @@ test('away from the batch the header step counts give the partial fill and "Rese
           examine: { ...step, jobs: 4, ready: 4 },
           research: { ...step, jobs: 5, ready: 3, running: 1, ready_lots: 3 },
           images: step,
-          inventory: step,
         },
       },
     ],
@@ -896,7 +893,6 @@ test('inside a batch with no agent work, the pill draws its bars from Match work
           examine: { ...step, jobs: 1, ready: 1 },
           research: step,
           images: step,
-          inventory: step,
         },
         match_work: {
           examine: { ...quiet, questions: 1, unsettled: 1 },
@@ -947,7 +943,6 @@ test('another batch’s running job doesn’t take the pill from the open batch�
           examine: { ...step, jobs: 1, ready: 1 },
           research: step,
           images: step,
-          inventory: step,
         },
         match_work: {
           examine: { ...quiet, questions: 1, unsettled: 1 },
@@ -1014,7 +1009,6 @@ test('an import of some of the open batch’s lots doesn’t take the pill from 
           examine: { ...step, jobs: 1, ready: 1 },
           research: step,
           images: step,
-          inventory: step,
         },
         match_work: {
           examine: { ...quiet, questions: 1, unsettled: 1 },
@@ -1081,7 +1075,6 @@ function parkedSearchWork(): HeaderWorkDto {
           examine: { ...step, jobs: 1, ready: 1 },
           research: { ...step, jobs: 1, queued: 1 },
           images: step,
-          inventory: step,
         },
         match_work: {
           examine: quiet,
@@ -1118,7 +1111,6 @@ test('away from any batch, “Import queued” draws the queued run, not an earl
     examine: { ...quietStep, jobs: 1, ready: 1 },
     research: done,
     images: done,
-    inventory: quietStep,
   }
   // Only a settled run leaves its batch free to approve another round (`historyIssues`,
   // `intake-server/src/review/authority.service.ts`). The earlier run's ID sorts first.
@@ -1131,7 +1123,7 @@ test('away from any batch, “Import queued” draws the queued run, not an earl
   expect(barsOf(trigger)).toEqual(['Approval: done', 'Dispatch: queued', 'Inventory: not started'])
 })
 
-test('inside a batch, a failed import’s bars are its own while another import runs', async () => {
+test('inside a batch, an import at work leads one that failed, with its own bars', async () => {
   const api = client()
   const settled = { ...quietStep, jobs: 1, ready: 1, ready_lots: 1 }
   const read = clearVerdict()
@@ -1139,19 +1131,16 @@ test('inside a batch, a failed import’s bars are its own while another import 
     examine: { ...quietStep, jobs: 1, ready: 1 },
     research: settled,
     images: settled,
-    inventory: quietStep,
   }
   const runs = [partialImport('settled_incomplete', 1), partialImport('running', 2)]
   vi.mocked(api.work).mockResolvedValue(headerRead({ ...read, work: runs }))
   render(<HeaderStatus client={api} batchId={batchId} />)
 
   const trigger = await screen.findByRole('button', { name: 'Workflow activity' })
-  await waitFor(() => expect(trigger).toHaveAccessibleDescription(/^Import failed · 1/))
-  expect(barsOf(trigger)).toEqual([
-    'Approval: done',
-    'Dispatch: done',
-    'Inventory: waiting for you',
-  ])
+  await waitFor(() =>
+    expect(trigger).toHaveAccessibleDescription(/^Import working Import failed · 1/),
+  )
+  expect(barsOf(trigger)).toEqual(['Approval: done', 'Dispatch: working', 'Inventory: working'])
   expect(trigger).toHaveAccessibleDescription(/1 more job/)
 })
 
@@ -1177,7 +1166,6 @@ function matchQuestion(paused: boolean): HeaderWorkDto {
     examine: { ...quietStep, jobs: 1, ready: 1 },
     research: { ...quietStep, jobs: 1, queued: 1 },
     images: { ...quietStep, jobs: 1, queued: 1 },
-    inventory: quietStep,
   }
   read.batch_steps![0].match_work = {
     examine: { ...quietMatch, questions: 1, unsettled: 1 },
@@ -1338,7 +1326,6 @@ test('a parked lot beside a real wait counts once in the headline and reads queu
           examine: { ...quietStep, jobs: 1, ready: 1 },
           research: { ...quietStep, jobs: 2, waiting: 1, queued: 1, questions: 1 },
           images: quietStep,
-          inventory: quietStep,
         },
       },
     ],
@@ -1377,12 +1364,10 @@ test('a question kept through Check again doesn’t make the batch pill ask whil
           examine: { ...quietStep, jobs: 1, ready: 1 },
           research: quietStep,
           images: quietStep,
-          inventory: quietStep,
         },
         match_work: searchingAgain,
       },
     ],
-    match_batches: [batchId],
   })
   render(<HeaderStatus client={api} batchId={batchId} />)
 
@@ -1416,7 +1401,6 @@ for (const [name, examine, pill] of [
             examine: quietStep,
             research: quietStep,
             images: quietStep,
-            inventory: quietStep,
           },
           match_work: {
             examine: { ...quietMatch, ...examine },
@@ -1426,7 +1410,6 @@ for (const [name, examine, pill] of [
           },
         },
       ],
-      match_batches: [batchId],
     })
     render(<HeaderStatus client={api} batchId={batchId} />)
 
@@ -1455,7 +1438,6 @@ function clearVerdict(extra: Partial<HeaderWorkDto> = {}, paused = false): Heade
           examine: quietStep,
           research: { ...quietStep, jobs: 1, queued: 1 },
           images: { ...quietStep, jobs: 1, queued: 1 },
-          inventory: quietStep,
         },
         match_work: {
           examine: quietMatch,
@@ -1465,7 +1447,6 @@ function clearVerdict(extra: Partial<HeaderWorkDto> = {}, paused = false): Heade
         },
       },
     ],
-    match_batches: [batchId],
     // The header lists every paused live batch (`pausedBatches`, `agents/pause.service.ts`).
     paused_batches: paused ? [{ batch_id: batchId, title: 'Bench bag' }] : [],
     ...extra,
@@ -1526,7 +1507,7 @@ test('once newer counts show Processing done, an older running job doesn’t tak
             questions: 0,
             failed: 0,
             running: 0,
-            steps: { examine: done, research: done, images: done, inventory: done },
+            steps: { examine: done, research: done, images: done },
           },
         }}
       />
@@ -1570,7 +1551,6 @@ test('a question kept through Check again doesn’t make the batch pill ask whil
     work: [],
     active_sessions: [],
     batch_steps: [],
-    match_batches: [batchId],
   })
   const searching = {
     ...attention,
@@ -1584,7 +1564,6 @@ test('a question kept through Check again doesn’t make the batch pill ask whil
         examine: { ...quietStep, jobs: 1, ready: 1 },
         research: quietStep,
         images: quietStep,
-        inventory: quietStep,
       },
       match_work: searchingAgain,
     },
@@ -1910,7 +1889,6 @@ function countedSteps(research: Partial<typeof noJobs>) {
       examine: noJobs,
       research: { ...noJobs, ...research },
       images: noJobs,
-      inventory: noJobs,
     },
   }
 }

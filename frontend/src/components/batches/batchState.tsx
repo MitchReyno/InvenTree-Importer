@@ -37,7 +37,7 @@ export function BatchState({ workflow }: { workflow?: InboxWorkflowDto }) {
     return <Pill status="failed">Needs recovery</Pill>
   }
   if (round && !SETTLED.has(round.state)) {
-    return <Pill status="processing">Adding to InvenTree</Pill>
+    return <Pill status="processing">Working in InvenTree</Pill>
   }
   if (workflow.approved >= workflow.lots) {
     return addedComplete(workflow) ? (

@@ -240,11 +240,11 @@ function treeFor(shown: ManualPreviewDto): PreparationNodeDto[] {
   const diode = nodes.find((node) => node.key === 'part:pk:29')
   if (diode) {
     diode.state = 'update'
-    diode.changes = [{ field: 'Image', before: null, after: `Image for ${parts[4].label}` }]
+    diode.changes = [{ field: 'Image', before: null, after: 'IMG_2041.jpg' }]
     add({
       key: 'attachment:diode-photo',
       kind: 'attachment',
-      label: `Image for ${parts[4].label}`,
+      label: 'Image · IMG_2041.jpg',
       parent_key: diode.key,
       part_subject_id: partId(4),
     })
@@ -465,6 +465,12 @@ const manualClient = {
   recover: async () => {
     throw new Error('fixture recovery is disabled')
   },
+  attachRecordFiles: async () => {
+    throw new Error('fixture files are disabled')
+  },
+  stopRecordFiles: async () => {
+    throw new Error('fixture files are disabled')
+  },
 }
 
 const captureClient = {
@@ -528,7 +534,7 @@ const attention = async (): Promise<BatchAttentionDto> => ({
     running: 0,
     lots: 0,
     paused: false,
-    steps: { examine: noSteps, research: noSteps, images: noSteps, inventory: noSteps },
+    steps: { examine: noSteps, research: noSteps, images: noSteps },
   },
   review: { to_check: 1, changed_after_review: 0, needs_answer: 0, to_decide: 1, records: 0 },
   changes: {

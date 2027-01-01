@@ -81,7 +81,7 @@ describe('claude-session-admission', () => {
     })
     own(() => server.close())
     const capture = await fixture.seedCapture()
-    // `/4` seals a `/7` Research input, whose tools are the Research stage's.
+    // A Research input's tools are the Research stage's.
     const session = await lotSession(fixture, capture, capture.packetA, {
       profile: {
         id: 'shared-vm-agent/4',

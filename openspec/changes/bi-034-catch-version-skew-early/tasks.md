@@ -107,7 +107,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - Outcome: PG-tier tests that pin today's answers: a committed `record_observation` and `propose` whose acknowledgement is lost answer `tool_failed` "changed nothing" while the row exists; an `ask` with `preview: true` whose outcome after the render enqueue is a returned refusal (a failed render, and an oversized image after a successful render) or a thrown delivery error answers that refusal or `tool_failed` while the render requests are committed and no question row exists; `preview_not_ready` stays its own result; the synthetic lead after a lost acknowledgement answered `tool_failed` resends the observation in a later turn; given `outcome_uncertain` and reusing its checkpoint, it does not resend a `record_observation` or `propose_lot` in later turns or a replacement attempt, and does republish a lot `propose` from a replacement attempt.
 
-- Scope and approach: `intake-server/tests/agents/` with `tests/fixtures/commit-ack-proxy.ts`, as `src/agents/tools/session-photo-views.integration.test.ts` uses it, and the session fixtures in `tests/support/sessions.ts`; the lead case in its existing test file.
+- Scope and approach: `intake-server/src/agents/` with `tests/fixtures/commit-ack-proxy.ts`, as `src/agents/tools/session-photo-views.integration.test.ts` uses it, and the session fixtures in `tests/support/sessions.ts`; the lead case in its existing test file.
 
 - Prerequisites: None.
 
@@ -202,7 +202,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - Scope and approach: `coordinator.ts` (`runTurn`, `turnConnection`, `idlePeer`, `demand`, the per-wait greeting record; `probeConnections` unchanged), `contracts/src/session-failures.ts` and `session-failure-text.ts`, `agents/failure-model.ts`, regenerated contracts, `tooling/deployment/README.md` (replace the two per-field paragraphs with the revision rule), `agents/ARCHITECTURE.md`. Log `vm_manifest_outdated` with the route key and both revisions.
 
-- Prerequisites: Tasks 2, 4 and 5. BI-032's category table if merged. If BI-032 has synced first, rebase this change's MODIFIED "A turn without a free VM connection goes back to the queue" onto its text and rerun `pnpm openspec:overlap`.
+- Prerequisites: Tasks 2, 4 and 5. BI-032's category table if merged. BI-032 synced first, and this change's MODIFIED "A turn without a free VM connection goes back to the queue" already builds on its text.
 
 - Acceptance: spec "A manifest schema no revision reads is refused as invalid input", "A manifest the guest can't read is refused before dispatch", "Probes keep reaching guests that can answer them" and "An outdated agent VM is its own failure", all scenarios.
 
@@ -277,6 +277,8 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 ## 8. `/6` proposals stored stale
 
+- **Not needed:** BI-011 PR-G removes `/6` inputs and proposals and closes #386. Drop this section and its spec requirement when this change is next revised.
+
 - PR delivery: PR-E.
 
 - Outcome: as the design's "`/6` proposals with a superseded source are stored stale": a `/6` session's `publish` decides currentness under the Capture lock before any publication effect; when any of the six checks holds it stores the proposal stale with `source_superseded` (a lead identity on a moved observation set keeps today's `lot_regrouped`) and sends the usual revision notice, but queues or revises no successors, all inside `publish`, the only `/6` publication path. Review does not show it as current (`lotProposals` in `processing/reads.service.ts`). The typed lead estimate (`leadEstimate`, `examine-identity/1` only) and `propose_images` renders are `/7`-only, so no `/6` request reaches them. The synthetic lead's `/6` estimate cites the lot's current identity proposal in `relies_on`, so an estimate on a stale identity is stored stale by check 1.
@@ -301,7 +303,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - [ ] 8.4 GREEN: the decision under the Capture lock and the gated effects.
 
-- [ ] 8.5 Close #386: remove `TODO(#386)` from `requireCurrentReliance` and mark the entry Fixed. #413, which would have blocked this, is already Fixed.
+- [ ] 8.5 Close #386: remove its marker from `requireCurrentReliance` and mark the entry Fixed. #413, which would have blocked this, is already Fixed.
 
 - [ ] 8.6 Run the checks above and record results.
 

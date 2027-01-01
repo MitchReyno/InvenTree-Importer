@@ -9,9 +9,11 @@ import {
 } from '@invimport/contracts'
 import { color, radius, space } from '#/theme/generated/tokens'
 import { Button, Small } from '#/components/ui'
-import { ChoicePicker } from '#/forms'
+import { CategoryPicker } from '#/components/capture/CategoryPicker'
+import { CategoryCheckNote } from './CategoryCheckNote'
 import {
   TOP_LEVEL,
+  TOP_LEVEL_CHOICE,
   categoryChoices,
   manufacturerClash,
   offerChange,
@@ -75,6 +77,7 @@ export function DraftOffers({
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   // The parent chosen for each category offer, by its key; absent means the Part's category.
   const [parents, setParents] = useState<Record<string, string>>({})
+  const [reading, setReading] = useState<Record<string, boolean>>({})
   const categories = categoryChoices(batch)
 
   const parentOf = (key: string): CategoryReferenceDto | null => {
@@ -103,22 +106,21 @@ export function DraftOffers({
         return (
           <div key={key}>
             {offer.field === 'category' && (
-              <ChoicePicker
+              <CategoryPicker
+                batch={batch}
                 label={`Parent of ${offer.name}`}
-                noun="categories"
+                use="parent"
                 placeholder="Choose a parent…"
-                choices={[
-                  { value: TOP_LEVEL, label: 'Top level' },
-                  ...categories.map(({ value, label }) => ({ value, label })),
-                ]}
+                fixed={TOP_LEVEL_CHOICE}
                 value={parent ? referenceChoice(parent) : TOP_LEVEL}
                 disabled={disabled || busy}
-                onChange={(value) => setParents({ ...parents, [key]: value })}
+                onReading={(now) => setReading((was) => ({ ...was, [key]: now }))}
+                onChange={(value) => setParents((now) => ({ ...now, [key]: value }))}
               />
             )}
             <Button
               size="sm"
-              disabled={disabled || busy || clash !== undefined}
+              disabled={disabled || busy || reading[key] || clash !== undefined}
               onClick={() =>
                 void send(
                   offerChange(batch, spec, partId, offer, () => crypto.randomUUID(), parent),
@@ -128,6 +130,7 @@ export function DraftOffers({
               {offerText(offer, reusedLabel, under)}
             </Button>
             {offer.reason && <Small>Proposed because: {offer.reason}</Small>}
+            <CategoryCheckNote check={offer.category_check} />
             {clash ? (
               <Small role="note">{clash}</Small>
             ) : (

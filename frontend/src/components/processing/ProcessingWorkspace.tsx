@@ -28,7 +28,7 @@ import {
   type ProcessingSnapshotDto,
   type ProcessingStartDto,
 } from '@invimport/contracts'
-import { confirmedAnswerRefusal } from '#/processing/question-summary'
+import { confirmedAnswerRefusal, type ConfirmedAnswerRefusal } from '#/processing/question-summary'
 import type { ProcessingClient, ProcessingView } from '#/processing/types'
 import {
   AiMark,
@@ -453,10 +453,11 @@ export function ProcessingWorkspace({
   /**
    * `startFresh` names a refusal by Start fresh's reasons; other commands keep their own words.
    * `fromDrawer` commands were sent from the open drawer, which then shows their refusal.
+   * `answering` commands leave a refused answer to its form, which keeps the draft and says why.
    */
   async function perform(
     work: () => Promise<unknown>,
-    { startFresh = false, fromDrawer = false } = {},
+    { startFresh = false, fromDrawer = false, answering = false } = {},
   ) {
     if (!commandReadAvailable()) {
       throw new Error('processing_fresh_read_required')
@@ -469,14 +470,15 @@ export function ProcessingWorkspace({
     setBusy(true)
     setRefusal(null)
     let commandFailed = false
-    let refusedAnswer: IntakeRequestError | null = null
+    let refusedAnswer: ConfirmedAnswerRefusal | null = null
+    let commandFailure: unknown = null
     let refusedFresh: string | undefined
     try {
       await work()
     } catch (failure) {
       commandFailed = true
-      // The server read the answer and refused it; its form marks the step and keeps the draft.
-      refusedAnswer = confirmedAnswerRefusal(failure)
+      commandFailure = failure
+      refusedAnswer = answering ? confirmedAnswerRefusal(failure) : null
       refusedFresh = startFresh ? startFreshRefusal(failure) : undefined
       if (refusedForAccess(failure)) {
         // A read would wait for access, and nothing changed for one to show.
@@ -497,14 +499,14 @@ export function ProcessingWorkspace({
       } else if (!commandFailed) {
         showSavedUnread()
       } else {
-        refuse(unreadAfterFailureMessage(refusedAnswer !== null, refusedFresh))
+        refuse(unreadAfterFailureMessage(refusedAnswer, refusedFresh))
       }
     } finally {
       setBusy(false)
     }
 
     if (refusedAnswer) {
-      throw refusedAnswer
+      throw commandFailure
     }
     if (commandFailed) {
       throw new Error('processing_command_not_confirmed')
@@ -541,7 +543,7 @@ export function ProcessingWorkspace({
         )
       }
 
-      await perform(save, { fromDrawer })
+      await perform(save, { fromDrawer, answering: true })
       // The reload remounts Processing; an open drawer comes back, focused as it would have been.
       if (sessionJobId === null) {
         drawerRestore?.disarm()
@@ -1684,7 +1686,14 @@ const RECOVERABLE: ReadonlySet<string> = new Set([
 const NO_SESSIONS: SessionListRead = () => Promise.reject(new Error('agent_sessions_unavailable'))
 
 /** A command that wasn't confirmed, or was refused, and whose following read failed too. */
-function unreadAfterFailureMessage(refusedAnswer: boolean, refusedFresh: string | undefined) {
+function unreadAfterFailureMessage(
+  refusedAnswer: ConfirmedAnswerRefusal | null,
+  refusedFresh: string | undefined,
+) {
+  if (refusedAnswer?.kind === 'stale') {
+    // The form holds the send: this answer can't be sent again, even after a refresh.
+    return 'The answer wasn\u2019t accepted, and current status is unavailable. Your answer is kept.'
+  }
   if (refusedAnswer) {
     // A refusal is confirmed: nothing was saved, and the form already keeps the draft.
     return 'The answer wasn\u2019t accepted, and current status is unavailable. Refresh before sending it again.'

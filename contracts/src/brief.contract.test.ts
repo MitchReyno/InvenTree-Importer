@@ -111,12 +111,11 @@ test('input /7 seals the stage pack digest, the stage tool profile and the brief
   assert.throws(() => validate('ProcessingInputV7', withoutPack))
   const { brief: _brief, ...withoutBrief } = input
   assert.throws(() => validate('ProcessingInputV7', withoutBrief))
-  // `/7` has no Inventory session, keeps the stage tool profile and is not a `/6` input.
+  // There is no Inventory session, and only the stage tool profile.
   assert.throws(() => validate('ProcessingInputV7', { ...input, stage: 'inventory' }))
   assert.throws(() =>
     validate('ProcessingInputV7', { ...input, tool_profile_version: 'native-session-tools/1' }),
   )
-  assert.throws(() => validate('ProcessingInputV6', input))
   assert.throws(() => validate('ProcessingInputV7', { ...input, profile_id: 'shared-vm-agent/3' }))
 })
 
@@ -209,10 +208,8 @@ test('a brief read names a lot, and pages by a token or the sealed revision', ()
   validate('SessionReadLotArgs', { lot_id: id(4) })
   validate('SessionReadLotArgs', { lot_id: id(4), revision: '12' })
   validate('SessionReadLotArgs', { lot_id: id(4), page_token: 'eyJhIjoxfQ' })
-  validate('SessionReadBatchArgs', {})
+  validate('SessionReadBriefBatchArgs', {})
   validate('SessionReadBriefBatchArgs', { page_token: 'eyJhIjoxfQ' })
-  // An earlier lead's read_batch keeps taking no arguments.
-  assert.throws(() => validate('SessionReadBatchArgs', { page_token: 'eyJhIjoxfQ' }))
   assert.throws(() => validate('SessionReadLotArgs', {}))
   assert.throws(() => validate('SessionReadLotArgs', { lot_id: id(4), page_token: 'a b' }))
   assert.throws(() => validate('SessionReadBriefBatchArgs', { lot_id: id(4) }))

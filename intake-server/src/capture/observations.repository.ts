@@ -15,6 +15,8 @@ export function selectObservations(client: PoolClient, batchId: string) {
         label: captureObservations.label,
         observed_at: captureObservations.observedAt,
         mapping: captureObservations.mapping,
+        path: captureObservations.path,
+        structural: captureObservations.structural,
       })
       .from(captureObservations)
       .where(eq(captureObservations.batchId, batchId))
@@ -128,6 +130,8 @@ export function insertObservation(
     label: string
     observedAt: string
     mapping: (typeof captureObservations.$inferInsert)['mapping']
+    path: string | null
+    structural: boolean | null
   },
 ) {
   return executeDatabaseQuery(

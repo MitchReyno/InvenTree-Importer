@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { CaptureCatalogueDraftRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
-import { CheckboxLabel, ChoicePicker, Fieldset, Input, Label } from '#/forms'
+import { CategoryPicker } from '#/components/capture/CategoryPicker'
+import { CheckboxLabel, Fieldset, Input, Label } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import {
   DRAFT_KIND_LABELS,
   NO_DRAFT_EDITS,
-  TOP_LEVEL,
-  categoryChoices,
+  TOP_LEVEL_CHOICE,
   draftConflicts,
   draftEditChange,
   draftOf,
@@ -80,6 +80,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
   const { edits, dirty, update } = useDraftEdits(saved, report)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const [invalid, setInvalid] = useState('')
+  const [reading, setReading] = useState(false)
   if (!saved) {
     return <Small>This draft was retired.</Small>
   }
@@ -109,15 +110,15 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
 
   const unappliedNote = unapplied && (
     <Small>
-      Not created by this deployment yet: creating a {kind} needs the fifth effects version, which
-      isn’t provisioned yet. The draft is kept with this batch.
+      Not created by this deployment: it isn’t set up to add catalogue records to InvenTree. The
+      draft is kept with this batch.
     </Small>
   )
   const retire = (
     <Button
       size="sm"
       variant="ghost"
-      disabled={off || dirty}
+      disabled={off || reading || dirty}
       onClick={() => void send(draftRetireChange(saved))}
     >
       Retire this draft
@@ -151,8 +152,6 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
     )
   }
 
-  const parents = categoryChoices(batch).filter((item) => item.value !== `draft:${saved.draft_id}`)
-
   return (
     <Fieldset>
       <legend>New {kind}</legend>
@@ -169,16 +168,16 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
       {changed('name')}
       {saved.kind === 'category' && (
         <>
-          <ChoicePicker
+          <CategoryPicker
+            batch={batch}
             label="Parent category"
-            noun="categories"
+            use="parent"
             placeholder="Choose a parent…"
-            choices={[
-              { value: TOP_LEVEL, label: 'Top level' },
-              ...parents.map(({ value, label }) => ({ value, label })),
-            ]}
+            fixed={TOP_LEVEL_CHOICE}
+            exclude={{ draft_id: saved.draft_id, kind: 'category' }}
             value={shown.parent}
             disabled={off}
+            onReading={setReading}
             onChange={(value) => type({ parent: value })}
           />
           {changed('parent')}
@@ -220,7 +219,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
       )}
       {invalid && <Small role="alert">{invalid}</Small>}
       <SaveRow
-        disabled={off || !dirty || conflicts.length > 0}
+        disabled={off || reading || !dirty || conflicts.length > 0}
         busy={busy}
         problem={problem}
         retry={retry}

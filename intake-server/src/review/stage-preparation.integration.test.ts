@@ -1,10 +1,14 @@
+import type { TestHooks } from '@invimport/test-kit'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, expect, test, describe } from 'vitest'
 import type {
+  BatchRecordsDto,
   CaptureSnapshotDto,
   ManualIssueDto,
+  ManualPreviewDto,
   PreparationIssuePageDto,
+  PreparationTreeDto,
 } from '@invimport/contracts'
 import { matchSearch } from '#/processing/match/search.service.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
@@ -21,6 +25,7 @@ import {
   decided,
   draftLots,
   lotPhoto,
+  MAKER,
   matchOf,
   mediaCommand,
   plan,
@@ -35,12 +40,16 @@ import {
   stageFixture,
   type StageFixture,
 } from '#test/support/stage-preparation.ts'
+import { applyInProcess } from '#test/support/in-process-apply.ts'
+import { markFetched } from '#test/support/fetched-media.ts'
+import { researchDatasheet } from '#test/support/research-datasheet.ts'
 import {
   confirmImages,
   crops,
   seedCrop,
   seedDecodedCrop,
   seedOriginal,
+  seedPages,
 } from '#test/support/stage-images.ts'
 
 useSystemClock()
@@ -415,61 +424,22 @@ describe('stage-preparation', () => {
     assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['invalid_parameter_fill'])
   })
 
-  /** Each lot's representative Research attempt and its last message sequence. */
-  const researchAttempts = new Map<string, { id: string; sequence: number }>()
-
-  /**
-   * A representative `research/1` of the lot's Research under its current outcome, naming a
-   * datasheet: only the rows Review reads, written with constraint triggers off.
-   */
-  async function researchDatasheet(
-    fixture: Fixture,
-    batchId: string,
-    lotId: string,
-    datasheet: Record<string, unknown>,
-  ) {
-    const lot = (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === lotId)!
-    const client = await fixture.db.pool.connect()
-    try {
-      await client.query('BEGIN')
-      await client.query('SET LOCAL session_replication_role = replica')
-      const attempt = researchAttempts.get(lotId) ?? { id: randomUUID(), sequence: 0 }
-      attempt.sequence += 1
-      researchAttempts.set(lotId, attempt)
-      const ids = { attempt: attempt.id, message: randomUUID(), proposal: randomUUID() }
-      const value = Buffer.from(
-        JSON.stringify({ schema_version: 'research/1', subject_id: lotId, datasheet }),
-      )
-      await client.query(
-        `INSERT INTO processing_message(id,attempt_id,sequence,envelope_bytes,envelope_digest,disposition)
-       VALUES($1,$2,$3,'\\x7b7d',sha256('\\x7b7d'),'accepted')`,
-        [ids.message, ids.attempt, attempt.sequence],
-      )
-      await client.query(
-        'INSERT INTO processing_proposal(id,attempt_id,message_id,value_bytes,value_digest) VALUES($1,$2,$3,$4,sha256($4))',
-        [ids.proposal, ids.attempt, ids.message, value],
-      )
-      await client.query(
-        `INSERT INTO processing_proposal_match(proposal_id,lot_id,outcome_revision,identity_revision,binding)
-       VALUES($1,$2,$3,$4,'{}')`,
-        [ids.proposal, lotId, lot.outcome!.revision, lot.identity_revision],
-      )
-      await client.query('COMMIT')
-    } finally {
-      client.release()
-    }
-  }
-
   test('a datasheet Research found but none selected blocks the fill until the operator selects the file', async (t) => {
     const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
     const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
     const [a] = lots
     await confirmImages(fixture, batchId, a, null, await crops(fixture, batchId, a, 1))
-    await researchDatasheet(fixture, batchId, a, {
-      url: 'https://example.com/res.pdf',
-      sources: [],
-    })
+    await researchDatasheet(fixture, batchId, a, { url: 'https://example.com/res.pdf' })
+    // The seeded research has no job, so Records shows the fill without its address.
+    const datasheetFill = async () => {
+      const { value } = await fixture.http(`/batches/${batchId}/records`)
+      const part = (value as BatchRecordsDto).records.find(
+        ({ type, lot_ids: on }) => type === 'part' && on.includes(a),
+      )!
+      return part.fills?.find(({ kind }) => kind === 'datasheet')?.state
+    }
     assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['datasheet_file_required'])
+    assert.strictEqual(await datasheetFill(), 'needs_confirmation')
     const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
     await selectDatasheet(fixture, batchId, a, pdf)
     const preview = await prepared(fixture, batchId, [a])
@@ -477,6 +447,16 @@ describe('stage-preparation', () => {
       (await plan(fixture, preview)).gapsFills.map((fill) => fill.version?.versionId),
       [pdf.version],
     )
+
+    // Declined, the Part goes without, and what was prepared with the file no longer holds.
+    await selectDatasheet(fixture, batchId, a, 'declined')
+    assert.deepInclude(await approve(fixture, preview), { status: 409 })
+    const without = await prepared(fixture, batchId, [a])
+    assert.isEmpty((await plan(fixture, without)).gapsFills)
+    assert.isUndefined(await datasheetFill())
+    await selectDatasheet(fixture, batchId, a, 'unset')
+    const refused = await approve(fixture, without)
+    assert.deepEqual([refused.status, refused.value.code], [409, 'datasheet_file_required'])
   })
 
   test('a fill whose follow-up read of the Part’s parameter rows fails is blocked, with no executable preparation', async (t) => {
@@ -712,56 +692,189 @@ describe('stage-preparation', () => {
     ])
   })
 
-  /** A representative Examine lead sealed `/6`: only the rows the pipeline-version rule reads. */
-  async function sixLead(fixture: Fixture, batchId: string) {
-    const client = await fixture.db.pool.connect()
-    try {
-      await client.query('BEGIN')
-      await client.query('SET LOCAL session_replication_role = replica')
-      const ids = { input: randomUUID(), attempt: randomUUID(), job: randomUUID() }
-      const bytes = Buffer.from(JSON.stringify({ schema_version: 'bench-intake-input/6' }))
-      await client.query(
-        'INSERT INTO processing_input(id,batch_id,capture_revision,manifest_bytes,manifest_digest) VALUES ($1,$2,1,$3,sha256($3))',
-        [ids.input, batchId, bytes],
-      )
-      await client.query(
-        `INSERT INTO processing_attempt(id,batch_id,job_id,number,input_id,profile_id,command_id,channel_digest,state)
-       VALUES ($1,$2,$3,1,$4,'synthetic-session/1',$5,sha256('x'),'ready')`,
-        [ids.attempt, batchId, ids.job, ids.input, randomUUID()],
-      )
-      await client.query(
-        "INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state) VALUES ($1,$2,NULL,'examine',$3,'ready')",
-        [ids.job, batchId, ids.attempt],
-      )
-      await client.query('COMMIT')
-    } finally {
-      client.release()
-    }
+  /** A `/5` lot on a new Part with a manufacturer, ready but for its datasheet. */
+  async function newPartLot(t: TestHooks) {
+    const stage = await stageFixture(t, {}, 'fifth')
+    const yageo = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }
+    await stage.fake.seedCatalogue({ companies: [yageo] })
+    const { batchId, lots } = await draftLots(stage)
+    await settle(stage)
+    const [a] = lots
+    await confirmImages(stage, batchId, a, null, await crops(stage, batchId, a, 1))
+    await researchDatasheet(stage, batchId, a, { url: 'https://example.com/book.pdf' })
+    return { stage, batchId, a, b: lots[1] }
   }
 
-  test('a retained /6 lot prepared on the /3 deployment keeps its single attachment and gets no new effects', async (t) => {
-    const fixture = await stageFixture(t)
-    const { batchId, lots } = await draftLots(fixture)
-    await sixLead(fixture, batchId)
-    const [a] = lots
-    const attached = await seedOriginal(fixture, batchId, 'image/png', [a])
-    await fixture.db.pool.query(
-      `INSERT INTO media_attachment_selection(id,batch_id,subject_id,mode,version_id,destination,revision,actor_id)
-     VALUES($1,$2,$3,'selected',$4,'lot_attachment',1,$5)`,
-      [randomUUID(), batchId, a, attached.version, fixture.identity.actor],
+  test('a /5 new Part sends pages without a book over 10 MiB, and never such a book itself', async (t) => {
+    const { stage, batchId, a } = await newPartLot(t)
+    await selectDatasheet(stage, batchId, a, 'declined')
+    const none = await plan(stage, await prepared(stage, batchId, [a]))
+    assert.isEmpty([...none.partAttachments, ...none.manufacturerDatasheets!])
+
+    const book = await seedOriginal(
+      stage,
+      batchId,
+      'application/pdf',
+      [],
+      Buffer.alloc(12 * 1024 * 1024, 7),
     )
-    // Confirmed images on a `/6` lot don't become effects.
-    const [part, stock] = await crops(fixture, batchId, a, 2)
-    await confirmImages(fixture, batchId, a, part, [stock])
-    const stored = await plan(fixture, await prepared(fixture, batchId, [a]))
-    assert.strictEqual(stored.version, 'bench-effects-plan/3')
-    assert.deepEqual(stored.partImages, [])
-    assert.deepEqual(stored.gapsFills, [])
+    await selectDatasheet(stage, batchId, a, book)
+    assert.deepEqual(await blockedCodes(stage, batchId, [a]), ['attachment_exceeds_server_limit'])
+
+    const pages = await seedPages(stage, batchId, book)
+    await selectDatasheet(stage, batchId, a, pages)
+    const preview = await prepared(stage, batchId, [a])
+    const { nodes } = (await stage.http(`/preparations/${preview.id}/tree`)).value as {
+      nodes: { kind: string; detail: string | null }[]
+    }
+    const left = nodes.filter(({ kind, detail }) => kind === 'attachment' && detail !== null)
+    assert.lengthOf(left, 2)
+    assert.include(left[0]!.detail, 'stays only in this app')
+    const run = await approveAndApply(stage, preview)
+    assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
+    const { rows } = await stage.db.pool.query(
+      "SELECT model_type, comment FROM fake_part_attachment WHERE model_type <> 'stockitem' ORDER BY model_type",
+    )
     assert.deepEqual(
-      stored.attachments.map((item) => item.versionId),
-      [attached.version],
+      rows.map((row) => [row.model_type, row.comment]),
+      [
+        ['manufacturerpart', 'Datasheet'],
+        ['part', 'Datasheet'],
+      ],
     )
   })
+
+  test('a /5 new Part gets its datasheet and the book it was cut from, as its manufacturer part does', async (t) => {
+    const { stage, batchId, a } = await newPartLot(t)
+    assert.deepEqual(await blockedCodes(stage, batchId, [a]), ['datasheet_file_required'])
+
+    const book = await seedOriginal(stage, batchId, 'application/pdf')
+    const pages = await seedPages(stage, batchId, book)
+    await selectDatasheet(stage, batchId, a, pages)
+    const preview = await prepared(stage, batchId, [a])
+    const { manufacturerDatasheets, partAttachments } = await plan(stage, preview)
+    const comments = [
+      ['Datasheet', pages.version],
+      ['Datasheet (full document)', book.version],
+    ]
+    assert.deepEqual(
+      partAttachments.map(({ comment, version }) => [comment, version.versionId]),
+      comments,
+    )
+    assert.deepEqual(
+      manufacturerDatasheets!.map(({ version }) => version.versionId),
+      [pages.version, book.version],
+    )
+    const tree = await stage.http(`/preparations/${preview.id}/tree`)
+    assert.isTrue(tree.value.complete)
+    const { nodes } = tree.value as PreparationTreeDto
+    const labels = nodes!.map(({ label }) => label).filter((label) => /^Datasheet\b/.test(label))
+    // Both files of the Part, then the same two on its manufacturer part.
+    assert.lengthOf(labels, 4)
+    assert.deepEqual(labels.slice(2), labels.slice(0, 2))
+    assert.match(labels[0]!, /^Datasheet · Photo \d+ · pages 3–4$/)
+    assert.match(labels[1]!, /^Datasheet \(full document\) · Photo \d+$/)
+    const run = await approveAndApply(stage, preview)
+    assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
+    const { rows } = await stage.db.pool.query(
+      "SELECT model_type, comment FROM fake_part_attachment WHERE model_type <> 'stockitem' ORDER BY model_type, comment",
+    )
+    assert.deepEqual(
+      rows.map((row) => [row.model_type, row.comment]),
+      [
+        ['manufacturerpart', 'Datasheet'],
+        ['manufacturerpart', 'Datasheet (full document)'],
+        ['part', 'Datasheet'],
+        ['part', 'Datasheet (full document)'],
+      ],
+    )
+  })
+
+  test('what a Part is told of its datasheet is what preparing then does, whatever was found and its size', async (t) => {
+    const { stage, batchId, a, b } = await newPartLot(t)
+    const url = 'https://example.com/book.pdf'
+    const sizes = { small: 2048, large: 12 * 1024 * 1024 }
+    const pdf = (size: keyof typeof sizes, fill: number) =>
+      seedOriginal(stage, batchId, 'application/pdf', [], Buffer.alloc(sizes[size], fill))
+    const files = { small: await pdf('small', 1), large: await pdf('large', 2) }
+    const asked = async () => {
+      const result = (await prepare(stage, batchId, [a])) as { issues?: ManualIssueDto[] }
+      return result.issues?.map(({ code, message }) => [code, message] as const) ?? []
+    }
+    const fetched = async (size: keyof typeof sizes) => {
+      const copy = await pdf(size, 3)
+      await markFetched(stage.db.pool, copy.evidence, url)
+      return copy
+    }
+    // The addresses come last: a fetched copy stays its address's from then on.
+    const given = [
+      ['file', 'small'],
+      ['file', 'large'],
+      ['both', 'small'],
+      ['both', 'large'],
+      ['neither', undefined],
+      ['address', undefined],
+      ['address', 'small'],
+      ['address', 'large'],
+    ] as const
+    for (const [found, size] of given) {
+      const name = `${found} ${size ?? 'not fetched'}`
+      const file = size && (found === 'address' ? await fetched(size) : files[size])
+      await selectDatasheet(stage, batchId, a, 'unset')
+      await researchDatasheet(stage, batchId, a, {
+        ...(found === 'address' || found === 'both' ? { url } : {}),
+        ...(found !== 'address' && file ? { version: file } : {}),
+      })
+
+      const [[code, advice] = [], ...others] = await asked()
+      assert.deepEqual([code, others], ['datasheet_file_required', []], name)
+      assert.strictEqual(advice!.includes('Fetch PDF'), found === 'address' && !file, name)
+      assert.include(advice, 'as the attachment under “Edit shared Part” in Lots.', name)
+      const takesWhole = advice!.includes('hoose it, or pages')
+      assert.strictEqual(takesWhole, size === 'small', name)
+      if (file) {
+        await selectDatasheet(stage, batchId, a, file)
+        const refused = (await asked()).map(([refusal]) => refusal)
+        assert.deepEqual(refused, takesWhole ? [] : ['attachment_exceeds_server_limit'], name)
+        // The way round it that the advice gives.
+        await selectDatasheet(stage, batchId, a, await seedPages(stage, batchId, file))
+        assert.deepEqual(await asked(), [], name)
+      }
+      await selectDatasheet(stage, batchId, a, 'declined')
+      assert.deepEqual(await asked(), [], name)
+    }
+
+    // A file the Part's other lot found is named before this lot's address, and neither after it.
+    await selectDatasheet(stage, batchId, a, 'unset')
+    const inFiles = { version: files.small }
+    for (const [other, says] of [
+      [inFiles, /in this batch’s files\. Choose it/],
+      [{}, /was fetched, but it is over 10 MiB/],
+    ] as const) {
+      await researchDatasheet(stage, batchId, b, other)
+      assert.match((await asked())[0]![1], says)
+    }
+  })
+
+  function approve(stage: Fixture, preview: ManualPreviewDto) {
+    return stage.http(
+      `/preparations/${preview.id}/approvals`,
+      {
+        preparation_id: preview.id,
+        expected_plan_sha256: preview.plan_sha256,
+        expected_review_fingerprint: preview.review_fingerprint,
+        selected_lot_ids: preview.selected_lot_ids,
+        expected_target_revision: preview.target_revision,
+      },
+      randomUUID(),
+    )
+  }
+
+  async function approveAndApply(stage: Fixture, preview: ManualPreviewDto) {
+    const { status, value } = await approve(stage, preview)
+    assert.strictEqual(status, 200, JSON.stringify(value))
+    return applyInProcess(stage, value.run_id as string)
+  }
 
   test('a /4 lot with a 12 MiB photo is blocked naming it, and nothing is planned', async (t) => {
     const fixture = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')

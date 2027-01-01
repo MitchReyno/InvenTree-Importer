@@ -31,13 +31,17 @@ describe('stock-line-details', () => {
     refused({ notes: 'x'.repeat(8192 + 27) })
   })
 
+  test('notes may hold what InvenTree would take for HTML, since they are sent encoded', () => {
+    checkStockLineDetails({ notes: 'If<Imax &amp; <b>bent</b>' }, [])
+  })
+
   test('refuses text InvenTree would store differently', () => {
     for (const batch of ['', ' 9402', '94\n02', '94\t02', '94\u200e02', null, 9402]) {
       refused({ batch })
     }
     refused({ notes: 'one\ttwo' })
     refused({ notes: 'one\u00a0two' })
-    refused({ notes: 'If<Imax' })
+    refused({ notes: 'expression(1)' })
     refused({ batch: '<b>9402</b>' })
     refused({ packaging: 'Tube &amp; reel' })
     refused({ notes: 'one\r\ntwo' })

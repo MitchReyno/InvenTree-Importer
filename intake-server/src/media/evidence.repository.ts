@@ -30,7 +30,11 @@ export function insertVersion(client: PoolClient, version: typeof mediaVersions.
   return executeDatabaseQuery(queryDatabase(client).insert(mediaVersions).values(version))
 }
 
-export function selectReadyVersions(client: PoolClient, batchId: string, versionIds: string[]) {
+/**
+ * The batch's versions among these that `isUsableVersion` admits: decoded, or a PDF original the
+ * decoder opened but couldn't preview.
+ */
+export function selectUsableVersions(client: PoolClient, batchId: string, versionIds: string[]) {
   return client.query<RetainedVersion>(
     `SELECT v.id,v.evidence_id,v.kind,v.blob_digest,b.byte_size,v.media_type,
             v.source_version_id,v.recipe_digest
@@ -38,7 +42,8 @@ export function selectReadyVersions(client: PoolClient, batchId: string, version
      JOIN public.media_decode_command c ON
        (v.kind='original' AND c.version_id=v.id AND c.derivation_id IS NULL)
        OR (v.kind='derived' AND c.derivation_id=v.id)
-     JOIN public.media_decode_result r ON r.command_id=c.id AND r.state='ready'
+     JOIN public.media_decode_result r ON r.command_id=c.id AND (r.state='ready' OR
+       (r.state='limit_exceeded' AND v.kind='original' AND v.media_type='application/pdf'))
      WHERE v.batch_id=$1 AND v.id=ANY($2::uuid[])`,
     [batchId, versionIds],
   )
@@ -157,7 +162,12 @@ export function selectEvidenceId(client: PoolClient, batchId: string, evidenceId
 export function selectBatchEvidence(client: PoolClient, batchId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ id: mediaEvidence.id, label: mediaEvidence.label })
+      .select({
+        id: mediaEvidence.id,
+        label: mediaEvidence.label,
+        source_url: mediaEvidence.sourceUrl,
+        fetched_at: mediaEvidence.fetchedAt,
+      })
       .from(mediaEvidence)
       .where(eq(mediaEvidence.batchId, batchId))
       .orderBy(asc(mediaEvidence.createdAt), asc(mediaEvidence.id)),

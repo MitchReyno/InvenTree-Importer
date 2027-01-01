@@ -4,7 +4,7 @@ import {
   type ProcessingInputV7Dto,
   type ResearchIdentityV1Dto,
   type ResearchV1Dto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { examineIdentity, testId } from '@invimport/contracts/testing'
@@ -166,6 +166,8 @@ function world({ lead = false, batch = {} as object } = {}) {
         match: 'SELECT public.processing_match_binding($1)',
         reply: () => [{ binding: state.binding }],
       },
+      // `selectReliedValues`: no output names a value of the lot's
+      { match: "jsonb_to_recordset(p.relies_on->'values')", reply: () => [] },
       // `selectLeadJobOfBatch`
       {
         match: "SELECT id FROM public.processing_job WHERE batch_id=$1 AND stage='examine'",
@@ -246,7 +248,7 @@ function world({ lead = false, batch = {} as object } = {}) {
         attemptId: GROUP.attempt,
         manifest: { ...manifest, ...change } as ProcessingInputV7Dto,
       },
-      value as RetainedSessionProposalDto,
+      value as StageProposalDto,
       id,
     )
   }

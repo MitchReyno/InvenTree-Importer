@@ -68,7 +68,7 @@ describe('image-tools.dispatcher', () => {
         delete process.env.INTAKE_MEDIA_DISPATCH_SOCKET
         await dispatcher.close()
       })
-      const batch = await formedBatch({ after: own }, { stageInputs: true, images: true })
+      const batch = await formedBatch({ after: own }, { images: true })
       const { fixture } = batch
       // The session worker's own wiring: the pinned image and the dispatcher's socket.
       const operations = configuredImageOperations({
@@ -82,7 +82,6 @@ describe('image-tools.dispatcher', () => {
         store: batch.store,
         statusIntervalMs: 0,
         imageBudget: new Map(),
-        deliveredMedia: new Map(),
         imageOperations: operations,
       })
       const lot = await batch.lot('16 mhz crystal')

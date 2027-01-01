@@ -11,6 +11,8 @@ import { matchRows, type MatchTables } from './inventory-match-lists.ts'
 import {
   FIRST_PKS,
   hasFields,
+  IMAGE_REFUSED,
+  INVALID_CHOICE,
   missingPk,
   notFoundAnswer,
   optionalText,
@@ -24,12 +26,13 @@ import {
   type Turn,
 } from './inventree-1.5.0-shared.ts'
 import { locationCreated, locationRead } from './inventree-1.5.0-pickers.ts'
+import { initializeNotes } from './inventree-1.7.8-notes.ts'
 import { initializeStockDetails, sentTags, spelledTags } from './inventree-1.5.0-stock-details.ts'
 
 // Parts, company parts and locations under `/5`. A Part, a parameter and a company part each have
 // one serialiser, `matchRows`, which the lists, detail reads, creates and updates all use.
 
-/** Lengths `docs/InvenTree API.yaml` declares. */
+/** Lengths 1.5.0's API schema declares. */
 const MAX_DESCRIPTION_LENGTH = 250
 
 /** Match's records and the run's own, which InvenTree would list and read alike. */
@@ -53,6 +56,7 @@ export const FIFTH_TABLES: MatchTables = {
  */
 export async function initializeFifthFake(pool: Pool) {
   await initializeStockDetails(pool)
+  await initializeNotes(pool)
   await initializeCatalogueFake(pool)
   // A Part someone locked, seeded or made by a run.
   await pool.query('CREATE TABLE IF NOT EXISTS fake_locked_part (pk bigint PRIMARY KEY)')
@@ -192,8 +196,11 @@ export async function partDetail({ client, pk, query, fault }: Turn): Promise<An
 
 /**
  * A Part create: the app's fields, with `sequence_part_tag_writes.json`'s `component`. InvenTree
- * refuses a Part whose name, IPN and revision another has (`unique_part`, part/models.py) in
- * words nobody recorded. Its tags share the server's spellings, recorded only for a stock item.
+ * refuses a Part whose name, IPN and revision another has. The app sends neither of the last two,
+ * which `PartSerializer` (part/serializers.py:813) makes `''`, so a name alone is refused. Read from
+ * 1.5.0's source, not recorded: `Part.validate_unique` (part/models.py:1055), answered under the key
+ * `run_validation` (InvenTree/serializers.py:852) leaves it. Its tags share the server's spellings: a Part and a stock item have one
+ * serializer for them (`InvenTreeTaggitSerializer`, InvenTree/serializers.py), recorded for the item.
  * The reply lists them in the order sent. `fail_parameter_after_part` then makes template reads
  * unavailable.
  */
@@ -213,18 +220,24 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
   if (!(await categoryKnown(client, category))) {
     return { status: 400, body: { category: [missingPk(category)] } }
   }
-  const twin = await client.query(
-    "SELECT 1 FROM fake_listed_part WHERE lower(name) = lower($1) AND ipn = ''",
+  const twins = await client.query<{ name: string }>(
+    "SELECT name FROM fake_listed_part WHERE lower(name) = lower($1) AND ipn = ''",
     [name],
   )
-  if (twin.rowCount || UNSEEDED_PART.test(name)) {
+  if (twins.rows.some((twin) => twin.name === name)) {
+    return {
+      status: 400,
+      body: { __all__: ['Part with this Name, IPN and Revision already exists.'] },
+    }
+  }
+  if (twins.rowCount || UNSEEDED_PART.test(name)) {
     return unmodelledAnswer('part_repeated')
   }
   const spelled = await spelledTags(client, tags)
-  if (spelled?.join() !== tags.join()) {
+  if (!spelled) {
     return unmodelledAnswer('part_tag_spelling')
   }
-  const stored = { name, description, category: Number(category), tags }
+  const stored = { name, description, category: Number(category), tags: spelled }
   const made = await client.query(
     'INSERT INTO fake_part (request_id, body) VALUES ($1, $2) RETURNING pk',
     [requestId, stored],
@@ -233,7 +246,7 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
     await client.query("UPDATE fake_control SET fault = 'parameter_read_unavailable' WHERE id = 1")
   }
   const part = await recordReply(client, '/api/part/', made.rows[0].pk as string)
-  return { status: 201, body: { ...part, tags }, stored: 'part_create' }
+  return { status: 201, body: { ...part, tags: spelled }, stored: 'part_create' }
 }
 
 /**
@@ -241,7 +254,9 @@ export async function createPart({ client, body, fault, requestId }: Turn): Prom
  * has the record. `part`, `manufacturer` and `supplier` are the company part lists' foreign keys
  * (`Meta.fields`, company/api.py), whose choices are limited to the role (`limit_choices_to`,
  * company/models.py): a Part must be purchaseable, a company have the role. The stock list's `part`
- * is any Part (stock/api.py), and `parent` any category (part/api.py).
+ * is any Part (stock/api.py), and `parent` any category (part/api.py). An attachment list's
+ * `model_id` is a plain number (`AttachmentFilter`, common/api.py), so a deleted record's list
+ * answers 200, with whatever files a cascade left.
  */
 const CHOICES: Record<string, (client: Client, pk: string) => Promise<boolean>> = {
   part: partChoice,
@@ -265,7 +280,7 @@ export async function choiceRefusal({ client, request, query }: Turn): Promise<A
   const refused: Json = {}
   for (const [name, value] of query) {
     if (Object.hasOwn(choices, name) && !(await choices[name]!(client, value))) {
-      refused[name] = ['Select a valid choice. That choice is not one of the available choices.']
+      refused[name] = [INVALID_CHOICE]
     }
   }
   return Object.keys(refused).length > 0 ? { status: 400, body: refused } : null
@@ -280,14 +295,17 @@ async function partHeld(client: Client, pk: string) {
 
 /**
  * `part_image_patch.json`: the image alone, on a Part the fake holds. The reply is the whole Part,
- * its tags included. The file name is the fake's own.
+ * its tags included. The file name is the fake's own. `reject_part_image` refuses the file.
  */
-export async function patchPartImage({ client, pk, body, image }: Turn): Promise<Answer> {
+export async function patchPartImage({ client, pk, body, image, fault }: Turn): Promise<Answer> {
   if (await partMissing(client, pk)) {
     return notFoundAnswer('Part')
   }
   if (!hasFields(body, []) || !(await partHeld(client, pk))) {
     return unmodelledAnswer('part_image')
+  }
+  if (fault === 'reject_part_image') {
+    return { status: 400, body: IMAGE_REFUSED }
   }
   const { bytes, extension } = image!
   const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 16)

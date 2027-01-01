@@ -1,0 +1,18 @@
+{
+  "source": "Recorded from a disposable InvenTree 1.7.8 (API 570, image sha256:01d8279b07bf, its own database, plugins off) on 2026-12-27 UTC for bi-085-write-to-inventree-1-7 task 1. The origin is replaced by http://inventree.test; no tokens appear. The reply is whole.",
+  "name": "company_list_manufacturer_by_name_supplier_only",
+  "request": {
+    "method": "GET",
+    "path": "/api/company/?is_manufacturer=true&name=bi085-recording-dual&ordering=name&limit=100&offset=0",
+    "token": "writer"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "count": 0,
+      "next": null,
+      "previous": null,
+      "results": []
+    }
+  }
+}

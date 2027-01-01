@@ -12,7 +12,6 @@ import {
   type Reply,
   STALE,
   TOOL_FAILED,
-  batchView,
   citedIn,
   deliveredNotice,
   leadInput,
@@ -201,7 +200,7 @@ describe('synthetic-lead.stale', () => {
     })
   })
 
-  test('a /7 identity cites an observation listed on an earlier page than its lot', async () => {
+  test('an identity cites an observation listed on an earlier page than its lot', async () => {
     await withCwd(async (cwd) => {
       const observed = randomUUID()
       const first: Reply = {
@@ -337,15 +336,25 @@ describe('synthetic-lead.stale', () => {
     })
   })
 
-  test('observations on a photo Review removed are not sent to form a lot', async () => {
+  test('observations on a photo Review removed since a failed turn are not sent to form a lot', async () => {
     await withCwd(async (cwd) => {
       // The photo was removed after its item was recorded, so the read lists no observations.
-      const removed: Reply = { ok: true, batch: { revision: '4', lots: [], observations: [] } }
-      const { call, lotCalls } = scripted([batchView('1')], [batchView(), removed])
+      const removed: Reply = {
+        exact: true,
+        ok: true,
+        brief: { revision: '4', entries: [], next_page_token: null },
+      }
+      const { call, lotCalls } = scripted([removed], [EMPTY_BATCH], [], {
+        lotReplies: [TOOL_FAILED],
+      })
+      await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(
+        /synthetic_examination_incomplete/,
+      )
+      assert.strictEqual(lotCalls.length, 1)
 
-      await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+      await syntheticLeadTurn(call, leadInput(), cwd, [])
 
-      assert.strictEqual(lotCalls.length, 0)
+      assert.strictEqual(lotCalls.length, 1)
     })
   })
 
@@ -436,42 +445,6 @@ describe('synthetic-lead.stale', () => {
     })
   })
 
-  test('a /6 identity is stated again when a removed photo changes what it cites', async () => {
-    await withCwd(async (cwd) => {
-      const second: Photo = { evidenceId: randomUUID(), versionId: randomUUID(), note: PHOTO.note }
-      const [kept, removed] = [randomUUID(), randomUUID()]
-      // The removal hides one observation but leaves the set version as it was.
-      const afterRemoval: Reply = {
-        ok: true,
-        batch: {
-          revision: '6',
-          lots: [{ id: lotId, observation_set_version: '1', observation_ids: [kept] }],
-        },
-      }
-      const { call, proposals } = scripted(
-        [batchView('1'), batchView('1'), batchView('1'), afterRemoval, afterRemoval],
-        [batchView(), batchView()],
-        [{ ok: true }, TOOL_FAILED],
-        {
-          recordReplies: [
-            { ok: true, id: kept, revision: '2' },
-            { ok: true, id: removed, revision: '2' },
-          ],
-          notes: { [second.versionId]: second.note },
-        },
-      )
-      await expect(syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])).rejects.toThrow(
-        /synthetic_estimate_refused/,
-      )
-
-      await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])
-
-      assert.strictEqual(proposals.length, 3)
-      assert.strictEqual('quantity' in proposals[1], false)
-      assert.strictEqual('quantity' in proposals[2], true)
-    })
-  })
-
   test('an identity is stated again on a set an uncitable reading extended', async () => {
     await withCwd(async (cwd) => {
       const delivered = { evidenceId: randomUUID(), versionId: randomUUID() }
@@ -495,6 +468,49 @@ describe('synthetic-lead.stale', () => {
       ).sources.find((source) => source.kind === 'observation_set')
       assert.strictEqual(set?.version, '2')
     })
+  })
+
+  test('an override is acknowledged and nothing is published for it', async () => {
+    const item = (change: object) => ({
+      id: randomUUID(),
+      seq: '1',
+      kind: 'revision',
+      payload: { changes: [change] },
+    })
+    const publishedAfter = async (change: (proposalId: string) => object) => {
+      let proposals: unknown[] = []
+      await withCwd(async (cwd) => {
+        const proposalId = randomUUID()
+        const scripts = scripted(
+          [LOT_PAGE, EMPTY_BATCH, LOT_PAGE, LOT_PAGE, LOT_PAGE],
+          [EMPTY_BATCH],
+          [{ ok: true, id: proposalId }],
+        )
+        await syntheticLeadTurn(scripts.call, leadInput(), cwd, [])
+        assert.strictEqual(scripts.proposals.length, 1)
+        await syntheticLeadTurn(scripts.call, leadInput(), cwd, [item(change(proposalId))])
+        proposals = scripts.proposals
+      })
+      return proposals.length - 1
+    }
+    const override = (proposalId: string) => ({
+      kind: 'override',
+      lot_id: lotId,
+      field: 'mpn',
+      proposal_id: proposalId,
+      agent_value: '1N4148',
+      operator_value: '1N914',
+      via: 'edit',
+      pair: 'a'.repeat(64),
+    })
+    assert.strictEqual(await publishedAfter(override), 0)
+    // The control: the same proposal named as stale is published again.
+    const stale = (proposalId: string) => ({
+      kind: 'proposal',
+      proposal_id: proposalId,
+      state: 'stale',
+    })
+    assert.strictEqual(await publishedAfter(stale), 1)
   })
 
   test('a reading only suggested for a settled lot states its identity again no more', async () => {

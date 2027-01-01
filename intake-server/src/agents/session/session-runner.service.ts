@@ -33,17 +33,12 @@ import { groupBrief, type LotOpeningInput } from './group/group-opening.ts'
 import { join } from 'node:path'
 import type { Pool, PoolClient } from 'pg'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import type { ProcessingInputV7Dto, SessionInputDto, SessionStateDto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto, SessionStateDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { sha256 } from '#/db/authority.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { lockProcessingAttempt } from '#/processing/state.service.ts'
 import { hostAgentProfile, webAccess } from '#/processing/sessions/session-policy.ts'
-import { stageOnlyProfile } from '#/processing/stage-policy.service.ts'
 import { openingBrief, pageToken } from '#/processing/brief/brief-pages.service.ts'
-import { fail } from '#/processing/model.ts'
-import { evidenceNotes } from '#/capture/context-input.ts'
-import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import { privateDirectory, type NativeAgentHost } from '#/agents/environment.ts'
 import { recordSentEffort, recordSessionProgress } from './sessions.service.ts'
 import {
@@ -55,16 +50,17 @@ import { revokeSessionCapability } from '#/agents/tools/capability.service.ts'
 import {
   acknowledgeSessionInbox,
   lockInboxBatch,
-  pendingSessionInbox,
+  wakingSessionInbox,
   releaseInboxItems,
   deliverablePayload,
 } from '#/agents/tools/inbox.service.ts'
-import { ASK_GUIDANCE } from '#/agents/tools/ask-guidance.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { syntheticTurn } from './synthetic-turn.ts'
 import { nativeDriver } from './turn/turn-runtime.ts'
 import {
   classifyTurnEnd,
+  crashedTurnsAfter,
+  MAX_CRASHED_TURNS,
   retainTurn,
   settlementPath,
   turnRetention,
@@ -123,33 +119,36 @@ import { claimTurn, waitForClaim, isIdleClaim } from './turn/turn-claim.service.
 
 const CANCEL_POLL_MS = 500
 
-/** Tools every session gets; the lot-forming tools are added for the Examine lead session. */
-export const SESSION_TOOLS = ['ask', 'fetch_evidence', 'propose', 'read_inbox', 'reply', 'status']
-/** The batch's Examine lead session also forms lots. */
-export const LEAD_SESSION_TOOLS = [
+/** Tools every session gets. */
+const SESSION_TOOLS = [
+  'ask',
+  'fetch_evidence',
+  'flag',
+  'propose',
+  'read_guide',
+  'read_inbox',
+  'reply',
+  'status',
+]
+/** The batch's Examine lead also forms lots, draws grids and matches logos. */
+export const STAGE_LEAD_SESSION_TOOLS = [
   ...SESSION_TOOLS,
   'propose_lot',
   'read_batch',
   'record_observation',
   'regroup',
-]
-/** A `/7` Examine lead also reads its stage's guide, flags lots, draws grids and matches logos. */
-export const STAGE_LEAD_SESSION_TOOLS = [
-  ...LEAD_SESSION_TOOLS,
-  'flag',
   'inspect_region',
   'match_logo',
-  'read_guide',
 ]
-/** A `/7` Research or Images session also flags its lots and reads its stage's guide and its lot's brief. */
-const STAGE_LOT_SESSION_TOOLS = [...SESSION_TOOLS, 'flag', 'read_guide', 'read_lot']
-/** A `/7` Research session also looks up the catalogue vocabulary and matches logos. */
+/** A Research or Images session also reads its lot's brief. */
+const STAGE_LOT_SESSION_TOOLS = [...SESSION_TOOLS, 'read_lot']
+/** A Research session also looks up the catalogue vocabulary and matches logos. */
 export const STAGE_RESEARCH_SESSION_TOOLS = [
   ...STAGE_LOT_SESSION_TOOLS,
   'match_logo',
   'read_vocabulary',
 ]
-/** A `/7` Images session also draws grids, previews crops and proposes them. */
+/** An Images session also draws grids, previews crops and proposes them. */
 export const STAGE_IMAGES_SESSION_TOOLS = [
   ...STAGE_LOT_SESSION_TOOLS,
   'inspect_region',
@@ -158,34 +157,19 @@ export const STAGE_IMAGES_SESSION_TOOLS = [
 ]
 
 /** The intake tools a session is offered, from its sealed input. */
-export function sessionToolNames(manifest: SessionInputDto) {
-  if (manifest.schema_version !== 'bench-intake-input/7') {
-    return manifest.stage === 'examine' ? LEAD_SESSION_TOOLS : SESSION_TOOLS
-  }
+export function sessionToolNames(manifest: ProcessingInputV7Dto) {
   if (manifest.stage === 'examine') {
     return STAGE_LEAD_SESSION_TOOLS
   }
   return manifest.stage === 'research' ? STAGE_RESEARCH_SESSION_TOOLS : STAGE_IMAGES_SESSION_TOOLS
 }
 
-/** Profiles that run on a paired VM deployment, whose turns only that deployment drains. */
-const LEAD_INSTRUCTIONS = [
-  'You are this batch’s Examine lead session: find the items in the evidence, group them into lots and identify each lot, looping until the lots are stable.',
-  'Fetch each photo with fetch_evidence. Whole photos can arrive at original size; give regions in the page sizes it returns. A photo can hold several items, and one item can appear in several photos.',
-  'Record each item you see with record_observation: one region per item, with its markings and any visible count. Say in its readings what the markings were read from (source_kind) and how sure you are (confidence: high when read plainly, medium when partly legible or inferred, low when the evidence is weak).',
-  'Group observations of the same physical thing with propose_lot: the front and back of one packet are one lot; the same part number with different date codes are separate lots that may share one Part.',
-  'Publish markings, identity and quantity for each lot with propose; under a stage brief, the identity is the lot’s examine-identity/2 and the quantity its examine-facts/1, which relies on quantity and replaces the lot’s earlier facts. A quantity is an estimate with its basis; never add up photos of the same items, and count an observation with same_item_as once with the one it names.',
-  'An identity relies on the lot’s current observation set: cite it in relies_on as {kind: "observation_set", lot_id, version} with the observation_set_version read_batch returns. That makes the identity stable, which starts the lot’s Research and Images; after you regroup a lot, publish its identity again, and its facts too when they cited its observation set.',
-  'Call read_batch for the current lots, Parts and observations. Pass the revision from your last tool response as base_revision. On a stale result, read_batch again and re-plan. Lots and observations the operator edited only accept suggestions; a response with suggested: true changed nothing else.',
-  'Evidence notes and groups are hints, not lot boundaries. When new evidence arrives in the inbox, examine only that evidence.',
-].join(' ')
-
 /** States a new inbox item resumes. Running sessions receive it in turn instead. */
 const RESUMABLE: SessionStateDto[] = ['waiting_input', 'finished', 'interrupted']
 
 export interface SessionDriverContext {
   identity: { attemptId: string; turn: string; lineage: string }
-  manifest: SessionInputDto
+  manifest: ProcessingInputV7Dto
   cwd: string
   signal: AbortSignal
   /**
@@ -194,7 +178,7 @@ export interface SessionDriverContext {
    */
   recordChild?: (child: TurnChild, credential?: MountedCredential) => Promise<void>
   /**
-   * Records that a photo view's image was handed to the provider, which a `/7` citation needs.
+   * Records that a photo view's image was handed to the provider, which a citation needs.
    * Called by a driver that hands images over itself, after it has; the runner provides it.
    */
   releaseView?: (viewSeq: string) => Promise<void>
@@ -222,7 +206,7 @@ export interface SessionRunnerDeps {
   host: NativeAgentHost
   toolUrl: string
   /** Replaces the provider for a profile, for the synthetic profile and process tests. */
-  drivers?: Partial<Record<SessionInputDto['profile_id'], SessionDriver>>
+  drivers?: Partial<Record<ProcessingInputV7Dto['profile_id'], SessionDriver>>
   /** Overrides the per-turn deadline, for tests. */
   turnDeadlineMs?: number
   /** The worker's supervisor fence; every worker passes it, tests without a supervisor omit it. */
@@ -373,6 +357,7 @@ export async function interruptSessionState(
   if (!changed) {
     return 'unchanged'
   }
+  // TODO(#1466): not counted as a crashed turn, so a turn that brings its worker down can repeat.
   // A turn that started and was interrupted ends a run of startup timeouts.
   await updateStartupTimeouts(client, 0, session.attemptId)
   await retainTurn(
@@ -488,7 +473,7 @@ async function watchAttempt(pool: Pool, attemptId: string, control: AbortControl
         control.abort()
       }
     } catch {
-      // Database uncertainty stops new provider work, as for earlier profiles.
+      // Database uncertainty stops new provider work.
       control.abort()
     }
   }
@@ -503,8 +488,6 @@ const STYLE_GUIDANCE =
 
 /** Placed after the app's rules, which the operator's guidance for a step never overrides. */
 const STEP_GUIDANCE =
-  'Operator guidance for this step: stage_instructions holds the operator’s saved instructions for this step. Follow them after the rules above; where they conflict, the rules above win.'
-const BRIEF_STEP_GUIDANCE =
   'Operator guidance for this step: the step_guidance entry in your brief’s human section holds the operator’s saved instructions for this step. Follow them after the rules above and your stage instructions; where they conflict, those win.'
 
 const WEB_ON =
@@ -519,7 +502,7 @@ export const STATUS_GUIDANCE =
   'Write each status line in plain words about the item, such as “Proposed GE S2CN1 diodes as a 1N4148-class switching diode”, without internal IDs such as proposal, observation or attempt identifiers.'
 
 /** The sealed web research lines for a VM tool session; other sessions have no web access. */
-function webGuidance(manifest: SessionInputDto) {
+function webGuidance(manifest: ProcessingInputV7Dto) {
   if (webAccess(manifest.profile_id) !== 'available') {
     return ''
   }
@@ -529,19 +512,12 @@ function webGuidance(manifest: SessionInputDto) {
 
 const INBOX_GUIDANCE =
   'Check read_inbox whenever pending_inbox is above zero. An instruction item is the operator’s saved instruction for the batch, or for one evidence group when it names one: follow it from then on; empty text withdraws the earlier one.'
-const CATALOGUE_GUIDANCE =
-  'Put catalogue values in the proposal’s catalogue block, each with its sources and a confidence of high, medium or low, and with source_kind when you know it: an existing category, parameter, manufacturer or supplier as the observed reference, or a proposed_new name with a reason when none exists. Only existing references can enter a Part spec; the rest are kept for the operator. When sources disagree on a parameter, give the value you used, the others as alternatives with their sources and confidence, and chosen_because. List the category’s mapped templates you found no value for in required_missing, each with why. For an existing category, give the reason you chose it and any alternative you considered; name the nearest existing Part you chose not to reuse in not_reused, with why.'
 const BRIEF_GUIDANCE =
   'Your brief is in brief: the batch, the human-provided facts (source "human"; weigh them first), the questions already asked, the evidence you may fetch with the regions earlier stages read, and your stage’s sections. When brief.rest is set, call the tool it names with its arguments, then pass each page’s next_page_token the same way for the next page; read_lot always takes your lot_id. Without page_token or revision the tool returns the current brief and its revision. A page whose newer is set comes from an older brief.'
 
-/** Profiles whose stage packs carry the lead's instructions, the ask and catalogue guidance. */
-function packCarriesRules(manifest: ProcessingInputV7Dto) {
-  return stageOnlyProfile(manifest.profile_id)
-}
-
 /**
- * The opening of a `/7` session: its sealed brief within its budget, and where the rest is. Rules
- * a profile's sealed packs already carry are left out, so the agent reads one version of them.
+ * A session's opening: its sealed brief within its budget, and where the rest is. Rules the
+ * sealed stage packs carry are left out, so the agent reads one version of them.
  */
 function stageOpeningText(manifest: ProcessingInputV7Dto, pending: number, attemptId: string) {
   const tool = manifest.stage === 'examine' ? 'read_batch' : 'read_lot'
@@ -568,24 +544,17 @@ function stageOpeningText(manifest: ProcessingInputV7Dto, pending: number, attem
 }
 
 /**
- * A `/7` opening's guidance. Under a profile whose packs carry the rules (which tools publish, the
- * lead's work, asking and the catalogue), only the brief, description-style, web, status-line and
- * inbox lines remain. The step guidance line comes last, after every rule.
+ * An opening's guidance: the brief, description-style, web, status-line and inbox lines. The stage
+ * packs carry the other rules (which tools publish, the lead's work, asking and the catalogue).
+ * The step guidance line comes last, after every rule.
  */
 function stageInstructions(manifest: ProcessingInputV7Dto) {
-  const sessionLines =
+  return (
     `${BRIEF_GUIDANCE} ` +
     (manifest.part_description_style ? `${STYLE_GUIDANCE} ` : '') +
-    webGuidance(manifest)
-  const guidance = manifest.stage_instructions ? ` ${BRIEF_STEP_GUIDANCE}` : ''
-  if (packCarriesRules(manifest)) {
-    return `${sessionLines}${STATUS_GUIDANCE} ${INBOX_GUIDANCE}${guidance}`
-  }
-  return (
-    (manifest.stage === 'examine' ? `${LEAD_INSTRUCTIONS} ` : '') +
-    sessionLines +
-    'Report steps with status, publish proposals with propose, ask questions with ask and keep working. ' +
-    `${ASK_GUIDANCE} ${INBOX_GUIDANCE} ${CATALOGUE_GUIDANCE}${guidance}`
+    webGuidance(manifest) +
+    `${STATUS_GUIDANCE} ${INBOX_GUIDANCE}` +
+    (manifest.stage_instructions ? ` ${STEP_GUIDANCE}` : '')
   )
 }
 
@@ -610,59 +579,17 @@ function groupOpening(
   })
 }
 
-/** Exported for tests. A `/7` opening needs the attempt, which its page tokens name. */
+/** Exported for tests. An opening's page tokens name its attempt. */
 export function openingText(
-  manifest: SessionInputDto,
+  manifest: ProcessingInputV7Dto,
   pending: number,
   resumed: boolean,
-  attemptId?: string,
+  attemptId: string,
 ) {
   if (resumed) {
     return `You have ${pending} new inbox item(s). Call read_inbox and continue.`
   }
-  if (manifest.schema_version === 'bench-intake-input/7') {
-    return stageOpeningText(manifest, pending, attemptId ?? fail('session_attempt_required'))
-  }
-  const media = decodeMediaInputs(
-    Buffer.from(manifest.media.manifest, 'utf8'),
-    Buffer.from(manifest.media.sha256, 'hex'),
-  )
-  // A prompt, not retained authority, so plain JSON is enough.
-  return JSON.stringify({
-    stage: manifest.stage,
-    capture_revision: manifest.capture_revision,
-    subject_id: manifest.subject_id,
-    subject: manifest.subject,
-    linked_part: manifest.linked_part,
-    defaults: manifest.defaults,
-    notes: evidenceNotes(manifest.notes, manifest.batch_id).map((note) => ({
-      ...note,
-      text_sha256: sha256(Buffer.from(note.text, 'utf8')).toString('hex'),
-    })),
-    evidence: media.versions.map((version) => ({
-      evidence_id: version.evidenceId,
-      version_id: version.versionId,
-      sha256: version.digest,
-      media_type: version.mediaType,
-    })),
-    pending_inbox: pending,
-    // Operator guidance sealed at queue time; kept out of the profile instructions and their digest.
-    ...(manifest.part_description_style
-      ? { part_description_style: manifest.part_description_style }
-      : {}),
-    instructions:
-      (manifest.stage === 'examine' ? `${LEAD_INSTRUCTIONS} ` : '') +
-      (manifest.part_description_style ? `${STYLE_GUIDANCE} ` : '') +
-      webGuidance(manifest) +
-      'Report steps with status, publish proposals with propose, ask questions with ask and keep working. ' +
-      `${STATUS_GUIDANCE} ` +
-      `${ASK_GUIDANCE} ` +
-      `${INBOX_GUIDANCE} ` +
-      CATALOGUE_GUIDANCE +
-      (manifest.stage_instructions ? ` ${STEP_GUIDANCE}` : ''),
-    // The operator's guidance for this step, sealed at queue time, after the app's rules.
-    ...(manifest.stage_instructions ? { stage_instructions: manifest.stage_instructions } : {}),
-  })
+  return stageOpeningText(manifest, pending, attemptId)
 }
 
 /** Runs one provider turn for a queued session and settles its next state. */
@@ -689,9 +616,8 @@ export async function runSessionTurn(
     return 'queued' as const
   }
   const current = claimed
-  // The modes this turn starts owing a continuation for: spent only when it settles having run,
-  // so a turn that never reached the provider leaves them owed.
-  // The modes this turn starts owing, read in the claim's own transaction.
+  // The modes this turn starts owing a continuation for, read in the claim's own transaction: spent
+  // only when it settles having run, so a turn that never reached the provider leaves them owed.
   let owedAtStart = current.owedAtStart
 
   // Read lazily, inside the turn's error handling, so a failure here still settles the claim.
@@ -727,11 +653,8 @@ export async function runSessionTurn(
         deps.onCliVersion?.(selection, version)
       }
     },
-    // A `/7` session's system prompt is the profile's instructions followed by its stage pack.
-    instructions:
-      current.stagePack === null
-        ? current.instructions.toString('utf8')
-        : `${current.instructions.toString('utf8')}\n\n${current.stagePack}`,
+    // The system prompt is the profile's instructions followed by its stage pack.
+    instructions: `${current.instructions.toString('utf8')}\n\n${current.stagePack}`,
     text: groupOpening(
       openingText(current.opening, current.pending, resumed, attemptId),
       resumed ? undefined : current.openingLots,
@@ -919,7 +842,6 @@ export async function runSessionTurn(
     // The whole send decision, worked out again at the send under locks held until it has gone:
     // the batch's Capture, the attempt running and holding its slot (as cancellation locks
     // them), then Match allowing it.
-    // TODO(#516): Inventory's Research and Images prerequisites are checked at claim, not here.
     const sendGate = (send: () => Promise<void>) =>
       transaction(pool, async (client) => {
         // Capture first, as its edits lock it: a note edit or an archive either commits before
@@ -1078,7 +1000,7 @@ export async function runSessionTurn(
       if (next === 'finished') {
         const pending = current.group
           ? await groupPendingInbox(client, current.group)
-          : await pendingSessionInbox(client, current.jobId, attemptId)
+          : await wakingSessionInbox(client, current.jobId, attemptId)
         if (pending > 0) {
           next = 'queued'
         } else if (await openQuestionsOf(client, attemptId, current.jobId)) {
@@ -1089,13 +1011,21 @@ export async function runSessionTurn(
           next = 'queued'
         }
       }
+      const crashedTurns = crashedTurnsAfter(end, sessionNow[0].crashedTurns)
+      if (crashedTurns >= MAX_CRASHED_TURNS) {
+        next = 'failed'
+      }
       // Job and attempt first, then the session row, as the tool handlers lock them.
       const settled = (await setSessionState(client, attemptId, current.jobId, next)) || next
       await retainTurn(client, path, diagnostic)
       await revokeSessionCapability(client, attemptId)
       await releaseSessionSlot(client, attemptId)
       // A turn that settled any other way ends a run of startup timeouts.
-      await updateSessionSettled(client, 'settled', clock.wallNow(), 0, attemptId)
+      await updateSessionSettled(
+        client,
+        { progress: 'settled', finishedAt: clock.wallNow(), startupTimeouts: 0, crashedTurns },
+        attemptId,
+      )
       await publish(client, current.batchId, 'processing_changed')
       return { state: settled, path }
     })
@@ -1148,27 +1078,20 @@ export async function runSessionTurn(
   return settled
 }
 
-/** Whether Match no longer allows a claimed single-lot `/7` stage turn, checked just before it is sent. */
+/** Whether Match no longer allows a claimed single-lot turn, checked just before it is sent. */
 async function matchHoldsTurn(
   client: PoolClient,
-  current: { manifest: SessionInputDto; jobId: string },
+  current: { manifest: ProcessingInputV7Dto; jobId: string },
   attemptId: string,
 ) {
   const { manifest } = current
-  if (
-    manifest.schema_version !== 'bench-intake-input/7' ||
-    manifest.subject_id === null ||
-    (manifest.stage !== 'research' && manifest.stage !== 'images')
-  ) {
+  if (manifest.subject_id === null || !('match' in manifest)) {
     return false
   }
-  const gate = await matchGate(
-    client,
-    manifest.subject_id,
-    manifest.stage,
-    'match' in manifest ? manifest.match : undefined,
-    { attemptId, lineageId: current.jobId },
-  )
+  const gate = await matchGate(client, manifest.subject_id, manifest.stage, manifest.match, {
+    attemptId,
+    lineageId: current.jobId,
+  })
   return !gate.allowed
 }
 
@@ -1188,7 +1111,7 @@ async function workingLots(client: PoolClient, group: LotGroup) {
  */
 async function lockMatchRows(
   client: PoolClient,
-  current: { manifest: SessionInputDto; group?: LotGroup },
+  current: { manifest: ProcessingInputV7Dto; group?: LotGroup },
   attemptId: string,
 ) {
   const lots = current.group
@@ -1266,7 +1189,7 @@ async function requeueStartupTimeout(
 /** The host's own provider driver; it starts host processes, so it records that first. */
 function builtInDriver(
   host: NativeAgentHost,
-  current: { manifest: SessionInputDto },
+  current: { manifest: ProcessingInputV7Dto },
 ): SessionDriver {
   const selection = current.manifest.agent
   if (!hostAgentProfile(current.manifest.profile_id) || !selection) {
@@ -1304,7 +1227,7 @@ export const syntheticSessionDriver: SessionDriver = async (turn, context) => {
       view_seq?: string
       items?: { id: string; seq: string; kind: string; payload?: Record<string, unknown> }[]
     }
-    // The image is in this turn now, so its view is released, which a `/7` citation needs.
+    // The image is in this turn now, so its view is released, which a citation needs.
     const content = (result.content ?? []) as { type: string }[]
     const image = content.some((item) => item.type === 'image')
     if (name === 'fetch_evidence' && structured.ok && image && structured.view_seq) {

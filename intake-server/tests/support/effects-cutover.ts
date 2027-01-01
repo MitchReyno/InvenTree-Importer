@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { readFile, unlink } from 'node:fs/promises'
+import { mkdir, readFile, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
@@ -14,6 +14,7 @@ import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review
 import { durableExclusive } from '#/execution/ownership.service.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { executeManualDispatch } from '#/review/runner/runner.service.ts'
+import { inProcessDispatchApply } from './in-process-apply.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { mediaService } from '#/media/media.service.ts'
 import { manualFixture } from './manual.ts'
@@ -162,6 +163,52 @@ export async function dispatch(fixture: Fixture, runId: string, config = fixture
     config,
     row.workflow_id,
     JSON.parse(row.payload_bytes.toString('utf8')),
+  )
+}
+
+/** A second, independently provisioned gate directory enabling the `/3` deployment. */
+export async function stageGate(
+  fixture: Fixture,
+  cutover: Awaited<ReturnType<typeof cutoverFixture>>,
+) {
+  const root = join(fixture.root, 'stage-gate')
+  await mkdir(join(root, 'witnesses'), { recursive: true, mode: 0o700 })
+  await durableExclusive(
+    join(root, 'activation.json'),
+    canonical({
+      enabled: true,
+      deploymentId: cutover.stage.id,
+      epoch: cutover.stage.epoch,
+      targetId: cutover.earlier.target_id,
+      contextId: cutover.earlier.context_id,
+      origin: cutover.stage.origin,
+      continuity: cutover.earlier.continuity,
+      build: STAGE_EFFECTS_BUILD,
+      capability: STAGE_EFFECTS_CAPABILITY,
+    }),
+  )
+  return root
+}
+
+/** Delivers the run's latest dispatch in process, without spawning an apply child. */
+export async function dispatchInProcess(
+  fixture: Fixture,
+  runId: string,
+  config = fixture.runnerConfig,
+) {
+  const row = (
+    await fixture.db.pool.query(
+      'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
+      [runId],
+    )
+  ).rows[0]
+  return executeManualDispatch(
+    fixture.runner.pool,
+    config,
+    row.workflow_id,
+    JSON.parse(row.payload_bytes.toString('utf8')),
+    undefined,
+    inProcessDispatchApply(fixture),
   )
 }
 

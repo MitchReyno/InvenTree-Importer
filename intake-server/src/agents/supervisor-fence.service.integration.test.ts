@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession, lotSession } from '#test/support/sessions.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
@@ -171,7 +171,7 @@ describe('supervisor-fence', () => {
   test('a worker that lost its lock claims no slot, and the lock holder still does', async (t) => {
     const { fixture, defer } = await fenceFixture(t)
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     const old = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     await loseLock(fixture, old)
     const replacement = await quietly(() =>
@@ -244,7 +244,7 @@ describe('supervisor-fence', () => {
   test('a new supervisor waits for a claim past its fence, then checks the claimed slot', async (t) => {
     const { fixture, defer } = await fenceFixture(t)
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     const old = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     // Holds the claims' serialization lock, so the real claim stops after its fence.
     const blocker = await fixture.db.pool.connect()
@@ -347,7 +347,7 @@ describe('supervisor-fence', () => {
   test('a worker that lost its lock settles nothing while another worker holds it', async (t) => {
     const { fixture, defer } = await fenceFixture(t)
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     const old = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     let reached!: () => void
     const running = new Promise<void>((resolve) => (reached = resolve))
@@ -377,7 +377,7 @@ describe('supervisor-fence', () => {
   test('a requeue refused by the fence leaves the slot and turn for the replacement', async (t) => {
     const { fixture, defer } = await fenceFixture(t)
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     const old = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     let reached!: () => void
     const running = new Promise<void>((resolve) => (reached = resolve))
@@ -408,7 +408,7 @@ describe('supervisor-fence', () => {
   test('a worker that lost its lock still settles while no worker holds it', async (t) => {
     const { fixture, defer } = await fenceFixture(t)
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     const old = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     let reached!: () => void
     const running = new Promise<void>((resolve) => (reached = resolve))
@@ -431,7 +431,7 @@ describe('supervisor-fence', () => {
   test('a settlement refused behind a replacement that then refuses to start still releases its slot', async (t) => {
     const { fixture, defer } = await fenceFixture(t)
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     const old = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
     let reached!: () => void
     const running = new Promise<void>((resolve) => (reached = resolve))

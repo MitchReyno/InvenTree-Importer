@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { isDraftReference } from '@invimport/contracts'
+import { isDraftReference, type ManualIssueDto } from '@invimport/contracts'
 import {
   catalogueCreateKey,
   catalogueRecordKey,
@@ -19,12 +19,13 @@ import {
 import { storedText } from '#/inventory/stored-text.ts'
 import { fail } from '#/capture/model.ts'
 import { draftIssue, draftName, refusedValueIssues } from './catalogue-material.ts'
+import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { findPriorRecord, type PriorRefusal } from './effects-plan.service.ts'
 import type { ManualMaterial } from './model.ts'
 
 interface KnownCatalogue {
   catalogue: CatalogueBinding[]
-  /** The drafts an earlier run claimed whose record can't be used; `catalogue` counts each as new. */
+  /** The drafts an earlier run used that can't be used now; `catalogue` counts each as new. */
   refused: { binding: CatalogueBinding; code: PriorRefusal }[]
 }
 
@@ -45,6 +46,7 @@ export async function knownCatalogueBindings(
   source: { targetId: string; originalSourceKey: string },
   material: Pick<ManualMaterial, 'catalogue' | 'partChanges'>,
   parts: readonly PartBinding[],
+  claims: ClaimsReader = claimsReader(client),
 ): Promise<KnownCatalogue> {
   const records = new Map(material.catalogue.map(({ record }) => [record.draftId, record]))
   const known = new Map<string, CatalogueBinding>()
@@ -58,10 +60,11 @@ export async function knownCatalogueBindings(
     }
     const record = records.get(draftId) ?? fail('catalogue_draft_missing', 409)
     const specDigest = catalogueSpecDigest(record.spec)
-    const found = await findPriorRecord(client, source, {
+    const found = await findPriorRecord(claims, source, {
       draftId,
       operationKey: catalogueCreateKey(record),
       specDigest,
+      record,
     })
     const prior = typeof found === 'string' ? null : found
     const binding: CatalogueBinding = { ...record, specDigest, prior }
@@ -117,6 +120,8 @@ const PRIOR_REFUSALS: Record<PriorRefusal, string> = {
     'was changed after an earlier round used it. Change it back, or draft a new one.',
   prior_record_unconfirmed:
     'was used by an earlier round that hasn’t confirmed its record. Check it in Changes › Added, or draft a new one.',
+  claim_name_changed:
+    'was renamed or moved since you said a round made nothing for it. If that was wrong, InvenTree would have both. Change it back, or draft a new one.',
 }
 
 export function priorDraftIssues(
@@ -133,6 +138,30 @@ export function priorDraftIssues(
       lotOfDraft(material, binding.draftId),
     )
   })
+}
+
+/**
+ * The new templates a designated server's writer can't create. A draft `found` already has an issue
+ * for, such as one InvenTree has since been given, needs no second one.
+ */
+export function staffTemplateIssues(
+  material: Pick<ManualMaterial, 'catalogue'>,
+  catalogue: readonly CatalogueBinding[],
+  found: readonly ManualIssueDto[],
+) {
+  const named = new Set(found.map((issue) => issue.catalogue?.draft_id))
+  return catalogue
+    .filter(
+      ({ kind, prior, draftId }) => kind === 'parameter_template' && !prior && !named.has(draftId),
+    )
+    .map((binding) =>
+      draftIssue(
+        'template_needs_staff',
+        `InvenTree only lets staff create a parameter, so Bench Intake can’t create ${draftName(binding)}. Create it in InvenTree, then use that one instead of the draft.`,
+        binding,
+        lotOfDraft(material, binding.draftId),
+      ),
+    )
 }
 
 /** The values of new Parts InvenTree would refuse. A Part an earlier run made sends none. */

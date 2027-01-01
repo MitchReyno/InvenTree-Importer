@@ -161,7 +161,7 @@ const job = (n: number, stage: string, proposals: object[]) => ({
 })
 
 const processing = (jobs: object[]) =>
-  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+  ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
 
 function stockRecord(input: { capture: CaptureSnapshotDto; processing?: ProcessingSnapshotDto }) {
   const result: BatchRecordsDto = projectRecords({
@@ -235,7 +235,7 @@ test('Confirm all sets each proposed detail as the operator’s, and the batch t
       condition: { mode: 'set', value: 'unopened' },
       notes: {
         mode: 'set',
-        value: '### Markings\n\n    RES-0144\n    8231',
+        value: 'Markings\n\nRES-0144\n8231',
       },
       add_tags: ['NOS', 'nsn:5961-00-123-4567'],
       // Each field names the value it was shown against, so one changed since is refused.
@@ -400,7 +400,7 @@ test('context tags and the lot’s notes are proposed, never effective until con
     stock: {
       notes: {
         mode: 'set',
-        value: '### This stock\n\n- Two strips, counted by hand\n- Reel labels match the lot',
+        value: 'This stock\n\nTwo strips, counted by hand\nReel labels match the lot',
       },
       base: { notes: INHERIT },
     },
@@ -445,7 +445,7 @@ test('the approximate mark is proposed with Examine’s estimate, and Confirm al
     id: lot,
     quantity: { mode: 'set', value: '40' },
     stock: {
-      notes: { mode: 'set', value: '### Markings\n\n    RES-0144\n    8231' },
+      notes: { mode: 'set', value: 'Markings\n\nRES-0144\n8231' },
       approximate: { mode: 'set', value: true },
       base: { notes: INHERIT, approximate: INHERIT },
     },
@@ -614,7 +614,7 @@ test('the batch’s notes join the lot’s in the proposed stock notes', () => {
   })
   const notes = record.proposed_values?.find((value) => value.field === 'stock_notes')
   assert.deepEqual(stockOf(notes?.confirm ?? null), {
-    notes: { mode: 'set', value: '### This stock\n\n- Two strips\n- From the 1987 estate lot' },
+    notes: { mode: 'set', value: 'This stock\n\nTwo strips\nFrom the 1987 estate lot' },
     base: { notes: INHERIT },
   })
 })

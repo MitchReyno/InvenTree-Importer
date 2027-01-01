@@ -166,7 +166,7 @@ export const job = (n: number, stage: string, proposals: object[]) => ({
   questions: [],
 })
 export const processing = (jobs: object[]) =>
-  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+  ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
 
 export interface MatchShape {
   merged?: object[]
@@ -183,7 +183,6 @@ export const match = (shape: MatchShape = {}) =>
   ({
     batch_id: id(1),
     capture_revision: '9',
-    pipeline: 'match',
     lots: [
       {
         lot_id: lot,

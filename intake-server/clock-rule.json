@@ -8,6 +8,7 @@
     "src/agents/shared-vm/tool-worker.ts",
     "src/dev/fake-main.ts",
     "src/dev/media-main.ts",
+    "src/dev/qualification/qualify-main.ts",
     "src/dev/setup.ts",
     "src/execution/worker-main.ts",
     "src/main.ts",
@@ -34,7 +35,7 @@
     "tests/fixtures/part-attachment-browser.ts",
     "tests/fixtures/session-browser.ts",
     "tests/fixtures/stalled-restore.ts",
-    "tests/fixtures/web-bridge.ts",
+    "tests/fixtures/web-without-match.ts",
     "tests/qualification/host-decoder-parity.ts",
     "tests/qualification/media-load.ts",
     "tests/support/fake-vm-guest.ts",
@@ -60,9 +61,9 @@
   ],
   "socketTimeouts": [
     {
-      "file": "src/agents/credentials/credential-routes.ts",
+      "file": "src/api/hold-connection.ts",
       "calls": 2,
-      "reason": "Node HTTP request/socket inactivity timeout on credential upload"
+      "reason": "Node HTTP request/socket inactivity timeout on a request that waits on something slow"
     },
     {
       "file": "src/agents/shared-vm/bridge/catalog-service.ts",

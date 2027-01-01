@@ -1,6 +1,7 @@
 import '#/time/install.ts'
 import { registerHeader } from './header/routes.ts'
 import { scopedConnectionStatus, targetHealthReport } from './header/binding.service.ts'
+import { fieldQuestionMemory } from './processing/field-question-memory.ts'
 import { headerWork } from './header/work.service.ts'
 import { registerAgents } from './agents/routes.ts'
 import {
@@ -21,7 +22,7 @@ import { compatibleSchema } from './operations/compatibility.service.ts'
 import { readHistoryId } from './operations/history-identity.service.ts'
 import { registerReadiness } from './operations/readiness.ts'
 import { applyTarget } from './operations/apply-target.service.ts'
-import { catalogueCreationSwitch, devConfig, processingConfig } from './config.ts'
+import { devConfig, processingConfig } from './config.ts'
 import { webAccess } from './processing/sessions/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
@@ -30,12 +31,16 @@ import { registerCapture } from './capture/routes.ts'
 import { lockCaptureForEdit } from './capture/capture.service.ts'
 import { matchCaptureHooks } from './processing/match/match.service.ts'
 import { fieldQuestionHooks } from './processing/field-questions.service.ts'
+import { registerCategoryLookups } from './agents/category-lookup/serve.service.ts'
 import { registerMatchSweep } from './processing/match/sweep.service.ts'
 import { clock } from './time/clock.ts'
 import { matchReader } from './inventory/match-reads.ts'
 import { registerProcessing } from './processing/routes.ts'
 import { BlobStore } from './media/blobs/blob-store.service.ts'
 import { registerMediaRoutes } from './media/routes.ts'
+import { pdfFetcher } from './media/fetch/source-fetch.ts'
+import { protectedOrigins } from './media/fetch/source-policy.ts'
+import { currentDatasheetUrl } from './processing/research-datasheet.service.ts'
 import { captureRead } from './capture/read.ts'
 import { catalogueReader } from './capture/catalogue.ts'
 import { registerManual } from './review/routes.ts'
@@ -157,8 +162,6 @@ function bindReadOnlyTarget(
 async function main(configure: typeof processingConfig) {
   const config = devConfig(process.env)
   const access = accessSettings(process.env, config)
-  // Checked at startup, so the switch outside the owned test fake refuses to start.
-  const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
   const processing = configure(config, process.env)
   // Six of the API's eight connections (`WEB_CONNECTION_LIMIT`): two for HTTP, one for live
   // projections and, below, one for status fences, so neither a stalled projection nor a fence
@@ -256,6 +259,15 @@ async function main(configure: typeof processingConfig) {
             targetContextId: config.targetContextId,
           })
         : undefined
+      // A reader of its own, so a session's lookups never make the operator's pickers busy.
+      const lookupReader = targetReads
+        ? catalogueReader({
+            list: targetReads.list,
+            read: targetReads.read,
+            targetContextId: config.targetContextId,
+          })
+        : undefined
+      registerCategoryLookups(server, db.pool, config, lookupReader, clock)
       registerCapture(server, db.pool, config, read, catalogue, {
         ...matchCaptureHooks(processing),
         ...fieldQuestionHooks(processing),
@@ -298,8 +310,9 @@ async function main(configure: typeof processingConfig) {
       )
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
+      const fieldQuestions = fieldQuestionMemory()
       registerHeader(server, config, connection, (batchId) =>
-        headerWork(db.pool, headerConfig, batchId),
+        headerWork(db.pool, headerConfig, batchId, fieldQuestions),
       )
       registerInventoryCredential(server, {
         secretsDir: secretsDir,
@@ -315,12 +328,16 @@ async function main(configure: typeof processingConfig) {
           config,
           mediaStore,
           `${process.env.INTAKE_BLOB_ROOT!.replace(/\/+$/, '')}-region-crops`,
+          processing && {
+            researchUrl: currentDatasheetUrl,
+            fetch: pdfFetcher(protectedOrigins(process.env, config.origin)),
+          },
         )
       }
       const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {
         stageEffects: stageEffectsDeployed(manualConfig),
         stockDetails: stockDetailsDeployed(manualConfig),
-        catalogueCreation: catalogueDraftsDeployed(manualConfig, catalogueCreationTest),
+        catalogueCreation: catalogueDraftsDeployed(manualConfig),
         existingPartChanges: existingPartChangesDeployed(manualConfig),
       })
       registerAttention(

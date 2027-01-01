@@ -87,6 +87,7 @@ export function selectLatestDispatchState(client: PoolClient, runId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({
+        sequence: manualDispatches.sequence,
         state: manualDispatches.state,
         safeCode: manualDispatches.safeCode,
         recoveryBytes: manualDispatches.recoveryBytes,
@@ -127,6 +128,36 @@ export function selectUndeliveredDispatches(
       )
       .orderBy(manualDispatches.sequence)
       .limit(limit),
+  )
+}
+
+/** Joined: a dispatch of the runner's deployment and context that is queued and can be delivered. */
+export function selectWaitingDispatch(
+  pool: Pool,
+  config: { deploymentId: string; profile: { targetId: string; contextId: string } },
+) {
+  return executeDatabaseQuery(
+    queryDatabase(pool)
+      .select({ id: manualDispatches.id })
+      .from(manualDispatches)
+      .innerJoin(manualRuns, eq(manualRuns.id, manualDispatches.runId))
+      .innerJoin(manualApprovals, eq(manualApprovals.id, manualRuns.approvalId))
+      .innerJoin(manualPreparations, eq(manualPreparations.id, manualApprovals.preparationId))
+      .innerJoin(
+        manualPrepareCommands,
+        eq(manualPrepareCommands.id, manualPreparations.prepareCommandId),
+      )
+      .innerJoin(outbox, eq(outbox.commandId, manualDispatches.commandId))
+      .where(
+        and(
+          eq(manualPrepareCommands.deploymentId, config.deploymentId),
+          eq(manualPrepareCommands.targetId, config.profile.targetId),
+          eq(manualPrepareCommands.contextId, config.profile.contextId),
+          eq(manualDispatches.state, 'queued'),
+          isNull(outbox.conflictCode),
+        ),
+      )
+      .limit(1),
   )
 }
 

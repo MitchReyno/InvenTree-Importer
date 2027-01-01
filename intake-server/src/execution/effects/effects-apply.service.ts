@@ -18,7 +18,11 @@ import {
   type SupportedJournalContext,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
+import { acceptsNamedRecord, applyCreateAnswer } from './answer-apply.service.ts'
+import { checksRecord, isCreateAnswer, recordToCheck } from './create-answers.ts'
 import { companyPartAbsent, isCompanyPartStep } from './company-part-absence.service.ts'
+import { claimsReader } from '#/execution/claims.service.ts'
+import { earlierStockAbsent } from './earlier-stock.service.ts'
 import { settleDeletedCreate } from './deleted-parent.service.ts'
 import { cataloguePreconditions } from './effects-preconditions.service.ts'
 import { performSupportedRequest } from './effects-request.service.ts'
@@ -28,8 +32,11 @@ import { isStockStepKind, type StockStepKind } from './stock-steps.ts'
 import { applyStockTags } from './stock-tags.service.ts'
 import { stockCreateWire } from './stock-line-details.ts'
 import { applyStockLink, scanBeforeCreate } from './stock-attribution.service.ts'
+import { applyManufacturerDatasheet } from '#/execution/attachments/manufacturer-datasheet-apply.service.ts'
 import { applyStockAttachmentEffect } from '#/execution/attachments/stock-attachment-apply.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
+import { neverSent } from './state-rules.ts'
+import { provenOlder } from './stock-age.ts'
 import type { EffectStep } from './effects-step.ts'
 import { effectStepKey, effectStepKind } from './effects-step.ts'
 import { applyPartAttachmentEffect } from '#/execution/attachments/part-attachment-apply.service.ts'
@@ -37,11 +44,20 @@ import { applyStageEffect, isStageStep } from './stage-effects-apply.service.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
 
-const STOCK_STEPS = {
+/** Steps whose own service reads, sends and checks; the rest are plain creates. */
+const OWN_STEPS = {
   link_stock_barcode: applyStockLink,
   stock_tags: applyStockTags,
   stock_attachment: applyStockAttachmentEffect,
-} satisfies Record<StockStepKind, typeof applyStockLink>
+  manufacturer_datasheet: applyManufacturerDatasheet,
+} satisfies Record<
+  Exclude<StockStepKind, 'stock_note'> | 'manufacturer_datasheet',
+  typeof applyStockLink
+>
+
+function hasOwnStep(kind: string): kind is keyof typeof OWN_STEPS {
+  return Object.hasOwn(OWN_STEPS, kind)
+}
 
 export { attributedPks, supportedResponseEvidence } from './effects-evidence.ts'
 
@@ -69,6 +85,7 @@ export async function applySupportedEffects(
     throw new Error('recovery_scope_mismatch')
   }
   const context: SupportedJournalContext = { pool: deps.pool, runId, plan, health }
+  const earlierClaims = claimsReader(deps.pool)
   for (const step of orderedSteps(plan)) {
     const recovery = selected.find((row) => row.operationKey === effectStepKey(step))
     if (recoveryIds.length && !recovery) {
@@ -76,8 +93,14 @@ export async function applySupportedEffects(
     }
     const states = await supportedStates(deps.pool, runId, plan)
     const current = states.find((state) => state.operationKey === effectStepKey(step))!
-    if (current.targetDeleted || current.dependencyConflict) {
+    if (neverSent(current) || current.rejected) {
       continue
+    }
+    if (recovery && isCreateAnswer(recovery.kind)) {
+      const next = await applyCreateAnswer(deps, context, transport, step, recovery, current)
+      if (next === 'done') {
+        continue
+      }
     }
     if ('kind' in step && isStageStep(step)) {
       const next = await applyStageEffect(deps, context, transport, step, recovery, current, states)
@@ -86,8 +109,9 @@ export async function applySupportedEffects(
       }
       continue
     }
-    if ('kind' in step && isStockStepKind(step.kind)) {
-      const next = await STOCK_STEPS[step.kind](
+    // A note has no step of its own: it is one plain create, so it takes the path below.
+    if ('kind' in step && hasOwnStep(step.kind)) {
+      const next = await OWN_STEPS[step.kind](
         deps,
         context,
         transport,
@@ -102,10 +126,9 @@ export async function applySupportedEffects(
       continue
     }
     // A verification checks the record against the create that made it, whatever has changed since.
-    const body =
-      recovery?.kind === 'verify_effect'
-        ? await sentCreateBody(deps.pool, runId, plan, step, current)
-        : await supportedCreateBody(deps.pool, runId, plan, step)
+    const body = checksRecord(recovery)
+      ? await sentCreateBody(deps.pool, runId, plan, step, current)
+      : await supportedCreateBody(deps.pool, runId, plan, step)
     if (!body) {
       continue
     }
@@ -126,7 +149,7 @@ export async function applySupportedEffects(
       }
       continue
     }
-    if (recovery?.kind === 'verify_effect') {
+    if (recovery && checksRecord(recovery)) {
       await inspectKnownEffect(deps, context, transport, step, body, recovery, current, kind)
       continue
     }
@@ -207,6 +230,15 @@ export async function applySupportedEffects(
         continue
       }
     }
+    if (!('kind' in step)) {
+      const next = await earlierStockAbsent(deps, context, transport, step, recovery, earlierClaims)
+      if (next === 'stop') {
+        break
+      }
+      if (next === 'conflict') {
+        continue
+      }
+    }
     await performSupportedRequest(
       deps,
       context,
@@ -236,12 +268,15 @@ export async function applySupportedEffects(
 }
 
 function wireBody(kind: ReturnType<typeof effectStepKind>, body: SupportedCreateBody) {
+  if (kind === 'stock_note') {
+    return JSON.stringify({ ...body, model_id: Number(body.model_id) })
+  }
   return kind === 'create_stock' ? stockCreateWire(body) : canonical(body)
 }
 
 /**
  * `/1`–`/3` run their effects, then their stock. Later ones run the catalogue effects, then each
- * stock line followed by its own link, tags and attachments, so a line is attributed before the next starts.
+ * stock line followed by its own link, tags, note and attachments, so a line is attributed before the next starts.
  */
 function orderedSteps(plan: EffectsPlan): EffectStep[] {
   if (!isRealServerVersion(plan.version)) {
@@ -262,7 +297,10 @@ async function selectedRecoveries(deps: ApplyDependencies, recoveryIds: readonly
   return selectSupportedRecoveries(deps.pool, recoveryIds)
 }
 
-/** Checks a create against the record it made; one InvenTree says is deleted settles an unknown. */
+/**
+ * Checks a create against the record it made, or one the operator named for it. A record it made
+ * that InvenTree says is deleted settles an unknown; a named one proves nothing by its 404.
+ */
 async function inspectKnownEffect(
   deps: ApplyDependencies,
   context: SupportedJournalContext,
@@ -273,11 +311,11 @@ async function inspectKnownEffect(
   current: SupportedState,
   kind: ReturnType<typeof effectStepKind>,
 ) {
-  if (current.remotePks.length !== 1 || !current.createIntentId) {
+  const checked = recordToCheck(current, recovery)
+  if (!checked) {
     throw new Error('unattributed_effect_not_verifiable')
   }
-  const remotePk = current.remotePks[0]
-  const createIntentId = current.createIntentId
+  const { remotePk, createIntentId } = checked
   const result = await performSupportedRequest(
     deps,
     context,
@@ -290,13 +328,26 @@ async function inspectKnownEffect(
   if (!result) {
     return
   }
-  // TODO(#1328): an unknown create whose record was edited, not deleted, stays unknown for good.
   let outcome: 'matches' | 'missing_or_changed' | 'unavailable' = 'unavailable'
+  const facts = current.answerFacts
+
+  // Stock older than the send can equal what was sent and still not be what it made.
+  const older = (row: Record<string, unknown>) =>
+    recovery.kind === 'name_record' &&
+    kind === 'create_stock' &&
+    facts !== null &&
+    provenOlder({ pk: remotePk, created: row.creation_date }, facts.sentAt, facts.heldBefore)
+
   try {
     outcome =
       result.status === 200 &&
       responsePk(responseObject(result.bytes).pk) === remotePk &&
-      fieldsMatch(responseObject(result.bytes), body, replyRules(context.plan.version, kind, true))
+      fieldsMatch(
+        responseObject(result.bytes),
+        body,
+        replyRules(context.plan.version, kind, true),
+      ) &&
+      !older(responseObject(result.bytes))
         ? 'matches'
         : result.status === 404 || result.status === 200
           ? 'missing_or_changed'
@@ -312,8 +363,11 @@ async function inspectKnownEffect(
     createIntentId,
     outcome,
     remotePk,
+    acceptsNamedRecord(context, recovery, current),
   )
-  await settleDeletedCreate(deps, context, current, result)
+  if (recovery.kind !== 'name_record') {
+    await settleDeletedCreate(deps, context, current, result)
+  }
 }
 
 async function stockWritable(

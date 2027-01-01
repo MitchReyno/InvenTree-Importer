@@ -1,4 +1,4 @@
-/** Helpers for the stage-briefs cases. The two files share them so each half can run on its own worker. */
+/** Helpers for the suites that seal, read and page a stage's brief. */
 
 import { receiptAttempts } from './stage-sessions.ts'
 
@@ -13,7 +13,6 @@ import type {
   CaptureSnapshotDto,
   ProcessingInputV7Dto,
   SessionBriefPageDto,
-  SessionInputDto,
 } from '@invimport/contracts'
 import { formedBatch, type Fixture } from './lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
@@ -62,7 +61,7 @@ export async function sealedInput(fixture: Fixture, attemptId: string) {
   }
 }
 
-export function stageInput(manifest: SessionInputDto): ProcessingInputV7Dto {
+export function stageInput(manifest: ProcessingInputV7Dto): ProcessingInputV7Dto {
   assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
   return manifest as ProcessingInputV7Dto
 }
@@ -94,7 +93,11 @@ export async function packDigest(fixture: Fixture, stage: string) {
 }
 
 /** The session's brief as it would be read now, assembled on the runner's connection. */
-export async function currentBrief(fixture: Fixture, batchId: string, manifest: SessionInputDto) {
+export async function currentBrief(
+  fixture: Fixture,
+  batchId: string,
+  manifest: ProcessingInputV7Dto,
+) {
   return transaction(fixture.runner.pool, async (client) => {
     const capture = await captureInTransaction(client, fixture.config, batchId)
     return assembleBrief(client, fixture.config, capture.snapshot, briefScope(manifest))
@@ -202,7 +205,7 @@ export async function requeueResearch(fixture: Fixture, batchId: string, lotId: 
   return (await receiptAttempts(fixture, started.value))[0]
 }
 
-/** Every page of a `/7` lead's current brief, through read_batch. */
+/** Every page of a lead's current brief, through read_batch. */
 export async function allBatchPages(session: Client): Promise<SessionBriefPageDto[]> {
   const pages: SessionBriefPageDto[] = []
   let args: Record<string, unknown> = {}

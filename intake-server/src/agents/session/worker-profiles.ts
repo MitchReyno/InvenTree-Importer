@@ -1,7 +1,5 @@
-const VM_PROFILES = ['shared-vm-agent/1', 'shared-vm-agent/4']
-
 export function vmProfile(profileId: string | undefined) {
-  return profileId !== undefined && VM_PROFILES.includes(profileId)
+  return profileId === 'shared-vm-agent/4'
 }
 
 /**

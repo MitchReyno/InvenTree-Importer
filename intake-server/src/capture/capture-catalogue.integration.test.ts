@@ -82,6 +82,25 @@ describe('capture-catalogue', () => {
     },
   ]
 
+  const categories = [
+    {
+      pk: 5,
+      name: 'ICs',
+      description: '',
+      pathstring: 'ICs',
+      parent: null,
+      structural: true,
+    },
+    {
+      pk: 12,
+      name: 'Memory',
+      description: '',
+      pathstring: 'ICs/Memory',
+      parent: 5,
+      structural: false,
+    },
+  ]
+
   test('catalogue HTTP reads authorize before traffic, fence context and never follow target links', async () => {
     const sink = await controlled((_url, response) =>
       json(response, { count: 0, next: null, previous: null, results: [] }),
@@ -110,7 +129,16 @@ describe('capture-catalogue', () => {
         json(response, { ...suppliers[0], website: '' })
         return
       }
-      const rows = url.pathname === '/api/company/' ? suppliers : locations
+      const category = categories.find(({ pk }) => url.pathname === `/api/part/category/${pk}/`)
+      if (category) {
+        json(response, category)
+        return
+      }
+      const listed: Record<string, { name: string }[]> = {
+        '/api/company/': suppliers,
+        '/api/part/category/': categories,
+      }
+      const rows = listed[url.pathname] ?? locations
       const filtered = search === null ? rows : rows.filter((row) => row.name.includes(search))
       json(response, {
         count: filtered.length,
@@ -226,6 +254,37 @@ describe('capture-catalogue', () => {
         manufacturer: false,
         supplier: true,
       })
+      const category = await http(`/batches/${batch.id}/catalogue/category?q=Memory`)
+      validate('CatalogueSearch', category.value)
+      assert.deepEqual(
+        category.value.results.map((record: { pk: string; path: string }) => [
+          record.pk,
+          record.path,
+        ]),
+        [['12', 'ICs/Memory']],
+      )
+      assert.include(
+        target.hits,
+        '/api/part/category/?limit=50&offset=0&ordering=name&search=Memory',
+      )
+      const read = await http(`/batches/${batch.id}/observations`, { model: 'category', pk: '5' })
+      assert.strictEqual(read.status, 201)
+      assert.deepInclude(read.value, {
+        label: 'ICs',
+        mapping: { kind: 'category' },
+        path: 'ICs',
+        structural: true,
+      })
+      const { observations } = (await http(`/batches/${batch.id}`)).value
+      assert.deepEqual(
+        observations.find((item: { id: string }) => item.id === read.value.id),
+        read.value,
+        'the batch keeps the path and kind as read',
+      )
+      assert.notProperty(
+        observations.find((item: { pk: string }) => item.pk === '7'),
+        'structural',
+      )
       assert.strictEqual(sink.hits.length, 0, 'upstream next links are never followed')
 
       const hitsBefore = target.hits.length

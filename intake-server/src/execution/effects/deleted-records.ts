@@ -11,6 +11,7 @@ export type TargetModel = Extract<
   | 'ParameterTemplate'
   | 'PartCategoryParameterTemplate'
   | 'Company'
+  | 'Attachment'
 >
 
 export interface TargetRecord {
@@ -46,6 +47,7 @@ const READ_MODELS: Readonly<Record<string, TargetModel>> = {
   get_company: 'Company',
   create_company: 'Company',
   create_manufacturer: 'Company',
+  get_part_attachment: 'Attachment',
 }
 
 function readTarget(requestBytes: Buffer): TargetRecord | null {

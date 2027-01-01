@@ -1,4 +1,5 @@
 import {
+  transferCommentsHold,
   partTransferEffects,
   partTransferKey,
   partDestinationKey,
@@ -7,7 +8,7 @@ import {
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
 import { stockSteps, isStockStepKind, type StockStepKind } from './stock-steps.ts'
-import { Quantity, validate, type CapturePartSpecDto } from '@invimport/contracts'
+import { MAX_PART_FILES, Quantity, validate, type CapturePartSpecDto } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { id, pk, contributionBarcode, type StockPlan } from '#/execution/plan.ts'
@@ -41,6 +42,11 @@ import {
   type ExistingPartChangeKind,
 } from './existing-part-changes.ts'
 import {
+  decodeManufacturerDatasheets,
+  manufacturerDatasheetEffects,
+  type ManufacturerDatasheet,
+} from './manufacturer-datasheets.ts'
+import {
   FIFTH_EFFECTS_VERSION,
   FOURTH_EFFECTS_VERSION,
   isRealServerVersion,
@@ -67,8 +73,7 @@ export const STAGE_EFFECTS_CAPABILITY = 'owned-fake-effects/3'
 /** `bench-effects-plan/4`'s one build, held by the owned fake and by designated servers. */
 export const FOURTH_EFFECTS_BUILD = 'bench-effects/4'
 export const OWNED_FOURTH_EFFECTS_CAPABILITY = 'owned-fake-effects/4'
-export const DESIGNATED_EFFECTS_BUILD = FOURTH_EFFECTS_BUILD
-export const DESIGNATED_EFFECTS_CAPABILITY = 'inventree-effects/1'
+export const DESIGNATED_FOURTH_EFFECTS_CAPABILITY = 'inventree-effects/1'
 /** `bench-effects-plan/5`'s one build, held as `/4`'s is. */
 export const FIFTH_EFFECTS_BUILD = 'bench-effects/5'
 export const OWNED_FIFTH_EFFECTS_CAPABILITY = 'owned-fake-effects/5'
@@ -86,13 +91,13 @@ export type EffectsCapability =
   | typeof RECORD_EFFECTS_CAPABILITY
   | typeof STAGE_EFFECTS_CAPABILITY
   | typeof OWNED_FOURTH_EFFECTS_CAPABILITY
-  | typeof DESIGNATED_EFFECTS_CAPABILITY
+  | typeof DESIGNATED_FOURTH_EFFECTS_CAPABILITY
   | typeof OWNED_FIFTH_EFFECTS_CAPABILITY
   | typeof DESIGNATED_FIFTH_EFFECTS_CAPABILITY
 /** The capabilities whose own manifest their plans seal. */
 export type RealServerCapability =
   | typeof OWNED_FOURTH_EFFECTS_CAPABILITY
-  | typeof DESIGNATED_EFFECTS_CAPABILITY
+  | typeof DESIGNATED_FOURTH_EFFECTS_CAPABILITY
   | typeof OWNED_FIFTH_EFFECTS_CAPABILITY
   | typeof DESIGNATED_FIFTH_EFFECTS_CAPABILITY
 export type EffectKind =
@@ -106,6 +111,7 @@ export type EffectKind =
   | CatalogueCreateKind
   | StageEffectKind
   | ExistingPartChangeKind
+  | 'manufacturer_datasheet'
   | StockStepKind
 
 /**
@@ -121,7 +127,7 @@ export const EFFECTS_VERSIONS = {
   'bench-effects-plan/3': { build: STAGE_EFFECTS_BUILD, capabilities: [STAGE_EFFECTS_CAPABILITY] },
   [FOURTH_EFFECTS_VERSION]: {
     build: FOURTH_EFFECTS_BUILD,
-    capabilities: [OWNED_FOURTH_EFFECTS_CAPABILITY, DESIGNATED_EFFECTS_CAPABILITY],
+    capabilities: [OWNED_FOURTH_EFFECTS_CAPABILITY, DESIGNATED_FOURTH_EFFECTS_CAPABILITY],
   },
   [FIFTH_EFFECTS_VERSION]: {
     build: FIFTH_EFFECTS_BUILD,
@@ -231,7 +237,7 @@ export interface EffectsStockOperation {
   locationOperationKey?: string | null
   quantity: string
   barcode: string
-  /** `/5` only: what the create sends besides Part, quantity and location. */
+  /** `/5` only: what the create sends besides Part, quantity and location, and its note's text. */
   details?: StockLineDetails
   /** `/5` only: the tags set after the link; none derives no step. */
   tags?: string[]
@@ -264,6 +270,10 @@ export interface EffectsPlan extends Omit<
   catalogue?: CatalogueBinding[]
   /** `/5` only. */
   existingPartChanges?: ExistingPartChange[]
+  /** `/5` only: each datasheet, with the whole document it was cut from after it. */
+  manufacturerDatasheets?: ManufacturerDatasheet[]
+  /** `/5` only: what the round's provenance files rest on, which the preparation keeps. */
+  recordFiles?: { basisDigest: string }
 }
 
 export function partSpecDigest(spec: CapturePartSpecDto) {
@@ -398,12 +408,12 @@ export function maxCatalogueEffects(version: EffectsVersion) {
 
 export const MAX_PLAN_OPERATIONS = 10
 
-/** The most steps a plan's stock lines derive: each its link, its uploads and, on `/5`, its tags. */
+/** The most steps a plan's stock lines derive: each its link, its uploads and, on `/5`, its tags and note. */
 function maxStockSteps(version: EffectsVersion) {
   if (!isRealServerVersion(version)) {
     return 0
   }
-  const own = version === FIFTH_EFFECTS_VERSION ? 2 : 1
+  const own = version === FIFTH_EFFECTS_VERSION ? 3 : 1
   return MAX_PLAN_OPERATIONS * (own + MAX_STOCK_ATTACHMENTS_PER_STOCK)
 }
 
@@ -428,7 +438,9 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const value = record(parsed, [
     ...(records ? ['locations', 'companies'] : []),
     ...(stage ? ['partImages', 'gapsFills'] : []),
-    ...(detailed ? ['catalogue', 'existingPartChanges'] : []),
+    ...(detailed
+      ? ['catalogue', 'existingPartChanges', 'manufacturerDatasheets', 'recordFiles']
+      : []),
     'version',
     'deploymentId',
     'targetId',
@@ -620,7 +632,8 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     (value.evidence.length > 0 ||
       logos.length > 0 ||
       value.attachments.length > 0 ||
-      (Array.isArray(value.partAttachments) && value.partAttachments.length > 0))
+      (Array.isArray(value.partAttachments) && value.partAttachments.length > 0) ||
+      (Array.isArray(value.manufacturerDatasheets) && value.manufacturerDatasheets.length > 0))
   ) {
     throw new Error('unconfigured_approved_media')
   }
@@ -649,12 +662,18 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
       throw new Error('company_logo_evidence_missing')
     }
   }
-  if (!Array.isArray(value.partAttachments) || value.partAttachments.length > 10) {
+  // A `/5` Part takes the whole document beside the pages cut from it.
+  const filesPerPart = detailed ? MAX_PART_FILES : 1
+  if (
+    !Array.isArray(value.partAttachments) ||
+    value.partAttachments.length > MAX_PLAN_PARTS * filesPerPart
+  ) {
     throw new Error('invalid_part_attachment_scope')
   }
   const transferKeys = new Set<string>()
   for (const item of value.partAttachments) {
     const transfer = record(item, [
+      ...(detailed ? ['comment'] : []),
       'artifactKey',
       'partSubjectId',
       'destinationKey',
@@ -732,7 +751,15 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     }
     transferKeys.add(key)
   }
-  expectedEffects.push(...partTransferEffects(value.partAttachments as unknown as PartTransfer[]))
+  const transfers = value.partAttachments as unknown as PartTransfer[]
+
+  const bound = (subjectId: string) =>
+    (value.parts as PartBinding[]).some((part) => part.subjectId === subjectId)
+
+  if (detailed && !transferCommentsHold(transfers, bound, versions)) {
+    throw new Error('part_attachment_comment_changed')
+  }
+  expectedEffects.push(...partTransferEffects(transfers))
   if (stage) {
     const scope = decodeStageScope(
       { partImages: value.partImages, gapsFills: value.gapsFills },
@@ -749,6 +776,19 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
       catalogue,
     })
     expectedEffects.push(...existingPartEffects(changes, catalogue))
+    if (detailed) {
+      const { basisDigest } = record(value.recordFiles, ['basisDigest'])
+      if (typeof basisDigest !== 'string' || !/^[a-f0-9]{64}$/.test(basisDigest)) {
+        throw new Error('invalid_effects_plan')
+      }
+      const datasheets = decodeManufacturerDatasheets(value.manufacturerDatasheets, {
+        versions,
+        parts: value.parts as PartBinding[],
+        operations: value.operations as EffectsStockOperation[],
+        changes,
+      })
+      expectedEffects.push(...manufacturerDatasheetEffects(datasheets))
+    }
   }
   if (!real && canonical(value.effects) !== canonical(expectedEffects)) {
     throw new Error('effect_index_mismatch')
@@ -795,7 +835,7 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     artifactKeys.add(artifactKey)
   }
   if (real) {
-    // Links, tags and uploads derive from the stock lines and attachments checked above.
+    // Links, tags, notes and uploads derive from the stock lines and attachments checked above.
     expectedEffects.push(
       ...stockSteps(
         value.operations as EffectsStockOperation[],

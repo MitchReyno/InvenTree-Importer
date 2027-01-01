@@ -15,6 +15,7 @@ import type { ConfidenceDto, SourceKindDto } from './value-evidence.ts'
 import { citedEntry, recordSources, said as saidOf, type MediaKinds } from './records-sources.ts'
 import type { ValueComparison } from './sources-summary.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto } from './processing.ts'
+import type { CategoryCheckDto } from './category-check.ts'
 import {
   deployedPartChanges,
   existingPartChanges,
@@ -22,10 +23,13 @@ import {
   type ChangeConfirmation,
   type CompanyPartConfirmation,
 } from './records-part-changes.ts'
+import { withRounds, type LotPartRounds } from './records-rounds.ts'
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
 import type { BatchMatchDto } from './match.ts'
 import type { ResearchV1Dto } from './processing.ts'
+import { foundDatasheet, type FetchedCopies, type LargeVersions } from './datasheet-advice.ts'
 import {
+  type PartAttachments,
   existingPartFills,
   existingTargets,
   existingPartUnsupported,
@@ -165,12 +169,18 @@ export interface RecordsInput {
   /** Undefined when Processing is unconfigured or unreadable; origins then read as the operator's. */
   processing: ProcessingSnapshotDto | undefined
   lotGroups: LotLocationGroups | null
-  /** The batch's Match read, for `/7` batches: merged identities, decisions and targets. */
+  /** The batch's Match read: merged identities, decisions and targets. */
   match?: BatchMatchDto
   /** Lots whose current image selection holds a confirmed Part image. */
   partImages?: readonly { lotId: string; versionId: string }[]
-  /** Lots and Parts with a datasheet PDF selected as their Part attachment. */
-  datasheetSubjects?: readonly string[]
+  /** The datasheet PDF selected as the Part attachment, by subject. */
+  datasheets?: readonly { subjectId: string; versionId: string }[]
+  /** Versions InvenTree would refuse for their size. */
+  largeVersions?: LargeVersions
+  /** The Parts whose attachment is chosen, as a file or as none. */
+  partAttachments?: PartAttachments
+  /** Copies fetched from Research's datasheet addresses; without media none can be fetched. */
+  fetchedCopies?: FetchedCopies
   /** The operator's current key parameter fill confirmations, by lot. */
   fillConfirmations?: readonly FillConfirmation[]
   /**
@@ -191,6 +201,8 @@ export interface RecordsInput {
   /** The operator's confirmed changes to, and chosen company parts for, lots' existing Parts. */
   changeConfirmations?: readonly ChangeConfirmation[]
   companyParts?: readonly CompanyPartConfirmation[]
+  /** What the batch's import rounds did with each lot, and planned for its existing Part. */
+  lotRounds?: readonly LotPartRounds[]
   /**
    * Whether the deployment can change an existing Part (`/5`). Without it a proposed value over one
    * the Part has is not supported yet, and a confirmed change waits.
@@ -198,7 +210,7 @@ export interface RecordsInput {
   existingPartChanges?: boolean
   /** Whether each evidence version is a photo or a document, for counting a value's sources. */
   mediaKinds?: MediaKinds
-  /** The operator's decision settings, which decide how a `/7` lot's agent values are used. */
+  /** The operator's decision settings, which decide how a lot's agent values are used. */
   settings: AgentDecisionSettingsDto
 }
 
@@ -611,7 +623,7 @@ const WHY: Record<CatalogueUnsupportedReason, string> = {
     'This no longer matches what was read from InvenTree; read it again.',
 }
 
-const UNPROVISIONED = 'that needs the fifth effects version, which isn’t provisioned yet.'
+const NOT_SET_UP = 'it isn’t set up to add catalogue records to InvenTree.'
 
 /** The records a draft can create, and what a deployment without `/5` says instead. */
 const DRAFTABLE: Partial<
@@ -619,19 +631,19 @@ const DRAFTABLE: Partial<
 > = {
   new_category: {
     offer: 'category',
-    why: `This deployment can’t create categories: ${UNPROVISIONED}`,
+    why: `This deployment can’t create categories: ${NOT_SET_UP}`,
   },
   new_parameter_template: {
     offer: 'parameter',
-    why: `This deployment can’t create parameter templates: ${UNPROVISIONED}`,
+    why: `This deployment can’t create parameter templates: ${NOT_SET_UP}`,
   },
   parameter_mapping_missing: {
     offer: 'parameter',
-    why: `This deployment can’t link a template to a category: ${UNPROVISIONED}`,
+    why: `This deployment can’t link a template to a category: ${NOT_SET_UP}`,
   },
   new_manufacturer: {
     offer: 'manufacturer',
-    why: `This deployment can’t create manufacturers: ${UNPROVISIONED}`,
+    why: `This deployment can’t create manufacturers: ${NOT_SET_UP}`,
   },
 }
 
@@ -788,7 +800,7 @@ function companyDecisionDetail(
   if (catalogueCreation) {
     return clip(`Use an existing company, pick another, or create ${name} as a new manufacturer.`)
   }
-  return `This deployment can’t create manufacturers: ${UNPROVISIONED} Use an existing company or pick another.`
+  return `This deployment can’t create manufacturers: ${NOT_SET_UP} Use an existing company or pick another.`
 }
 
 /**
@@ -863,13 +875,17 @@ export function projectRecords({
   lotGroups,
   match,
   partImages = [],
-  datasheetSubjects = [],
+  datasheets: chosenDatasheets = [],
+  largeVersions = new Map(),
+  partAttachments = new Map(),
+  fetchedCopies,
   fillConfirmations = [],
   stageEffects = false,
   stockDetails = false,
   catalogueCreation = false,
   changeConfirmations = [],
   companyParts = [],
+  lotRounds = [],
   existingPartChanges: changesDeployed = false,
   mediaKinds = new Map(),
   settings,
@@ -900,6 +916,7 @@ export function projectRecords({
       .filter((lot) => lot.part_subject_id !== null && partIds.includes(lot.part_subject_id))
       .map((lot) => lot.id)
 
+  const datasheets = new Map(chosenDatasheets.map((item) => [item.subjectId, item.versionId]))
   const proposals = proposalsBySubject(processing)
   const records: BatchRecordDto[] = []
 
@@ -944,13 +961,34 @@ export function projectRecords({
       : undefined
   }
 
+  /** What these lots' own Research found for their Part's datasheet. The server fetches only a lot's own address. */
+  const foundFor = (lotIds: readonly string[]) =>
+    foundDatasheet(
+      lotIds,
+      (lotId) => (currentOf([lotId])?.proposal.value as ResearchV1Dto | undefined)?.datasheet,
+      { copies: fetchedCopies ?? new Map(), large: largeVersions, kinds: mediaKinds },
+    )
+
+  /** Fetch PDF for a Part record whose lots have only a datasheet address, until one is chosen or declined. */
+  const fetchOf = (partId: string | null, lotIds: readonly string[]) => {
+    const chosen = [partId, ...lotIds].some(
+      (subject) => subject !== null && datasheets.has(subject),
+    )
+    if (!fetchedCopies || chosen || (partId && partAttachments.get(partId) === 'declined')) {
+      return {}
+    }
+
+    const found = foundFor(lotIds)
+    return found?.kind === 'address' ? { datasheet_fetch: found.fetch } : {}
+  }
+
   const outcomeCache = new Map<string, FieldOutcome[]>()
 
   const outcomesOf = (lotId: string) => {
     let found = outcomeCache.get(lotId)
     if (!found) {
       found =
-        match && processing?.pipeline === 'match'
+        match && processing
           ? lotOutcomes(
               { capture, processing, match, fillConfirmations, mediaKinds },
               lotId,
@@ -998,7 +1036,7 @@ export function projectRecords({
     }
     const own = part.choice.spec
     const lead = partLeadLot(capture, part.id)
-    if (!lead || !match || processing?.pipeline !== 'match') {
+    if (!lead || !match || !processing) {
       specs.set(part.id, own)
       shownSpecs.set(part.id, own)
       continue
@@ -1008,7 +1046,7 @@ export function projectRecords({
     shownSpecs.set(part.id, shownPartSpec(input, lead, outcomesOf(lead)) ?? own)
   }
 
-  /** `/7` values proposed for a Part being created, or for one with no spec yet. */
+  /** Values proposed for a Part being created, or for one with no spec yet. */
   const proposedOf = (
     part: (typeof parts)[number],
     { values: proposed, confirmAll } = proposedFor(part),
@@ -1022,7 +1060,7 @@ export function projectRecords({
   }
 
   /**
-   * An existing Part a `/7` decision adds stock to or fills: its target and what can be added.
+   * An existing Part a decision adds stock to or fills: its target and what can be added.
    * Only decisions for the Part Capture maps the record to count, so a Match read taken apart
    * from the capture read can't put another Part's decision on it.
    */
@@ -1039,6 +1077,7 @@ export function projectRecords({
       return {}
     }
     const entry = currentResearch(part.id)
+    const targetLots = targets.map((target) => target.lot.lot_id)
     // Every lot deciding for the Part adds its fills; they are grouped at the Part.
     const fills = existingPartFills(
       targets,
@@ -1046,7 +1085,10 @@ export function projectRecords({
       (lotId) => lotResearch(lotId, part.id),
       {
         imageVersions: imageVersions.get(mappedPk) ?? [],
-        datasheetSubjects: new Set(datasheetSubjects),
+        datasheets,
+        large: largeVersions,
+        found: foundFor(lotsOf([part.id])),
+        attachment: partAttachments.get(part.id),
         fills: fillConfirmations,
         stageEffects,
       },
@@ -1074,14 +1116,26 @@ export function projectRecords({
       ),
       ...unchanged,
     ].slice(0, 40)
+    // A chosen manufacturer part takes the datasheet too, whatever the Part itself lacks.
+    const datasheetLots = fills.some((fill) => fill.kind === 'datasheet')
+      ? lotsOf([part.id])
+      : targetLots.filter((lotId) =>
+          companyParts.some(
+            (choice) =>
+              choice.lot_id === lotId &&
+              choice.role === 'manufacturer' &&
+              choice.part_pk === found.target.part_pk,
+          ),
+        )
     return {
       match_target: {
         decision: found.decision,
         ...found.target,
-        lot_ids: targets.map(({ lot }) => lot.lot_id),
+        lot_ids: targetLots,
       },
-      ...(fills.length ? { fills } : {}),
-      ...(changes.length ? { part_changes: changes } : {}),
+      ...fetchOf(part.id, datasheetLots),
+      ...(fills.length ? { fills: withRounds(fills, targets, lotRounds) } : {}),
+      ...(changes.length ? { part_changes: withRounds(changes, targets, lotRounds) } : {}),
       ...(changesDeployed ? {} : { part_changes_unapplied: true as const }),
       ...(unsupported.length ? { unsupported } : {}),
     }
@@ -1289,6 +1343,7 @@ export function projectRecords({
         ...(origin.reuse() ? { reuse: origin.reuse() } : {}),
         ...(origin.categoryReason() ? { category_reason: origin.categoryReason() } : {}),
         ...proposedOf(part, proposed, accepted),
+        ...fetchOf(part.id, lotsOf([part.id])),
       })
       if (spec.manufacturer) {
         record({
@@ -1391,6 +1446,7 @@ export function projectRecords({
           detail: 'Choose an existing Part or start a new one.',
         },
         ...proposedOf(part),
+        ...fetchOf(part.id, lotsOf([part.id])),
       })
     }
   }
@@ -1439,6 +1495,7 @@ export function projectRecords({
       },
       proposed_values: values.slice(0, 64),
       ...(confirmAll ? { confirm_all: confirmAll } : {}),
+      ...fetchOf(null, [lot.id]),
     })
   }
 
@@ -1446,6 +1503,8 @@ export function projectRecords({
   // One catalogue per Part: from a current proposal before a stale or superseded one (job state
   // and the proposal's own currentness), about the Part itself
   // before one of its lots. Retained proposals carry no order, so ties take the first read.
+  type ProposedCatalogue = { catalogue: Catalogue; check: CategoryCheckDto | undefined }
+
   const catalogueOf = (subjects: string[]) => {
     const entries = subjects.flatMap((subject, rank) =>
       (proposals.get(subject) ?? []).map((entry) => ({ entry, rank })),
@@ -1455,8 +1514,11 @@ export function projectRecords({
     const current = entries.filter(({ entry }) => entry.current)
     return (current.length ? current : entries)
       .sort((left, right) => left.rank - right.rank)
-      .map(({ entry }) => (entry.proposal.value as { catalogue?: Catalogue }).catalogue)
-      .find((catalogue): catalogue is Catalogue => Boolean(catalogue))
+      .map(({ entry }) => ({
+        catalogue: (entry.proposal.value as { catalogue?: Catalogue }).catalogue,
+        check: entry.proposal.category_check,
+      }))
+      .find((entry): entry is ProposedCatalogue => Boolean(entry.catalogue))
   }
 
   const observedCompanies = (role: Role) =>
@@ -1478,10 +1540,15 @@ export function projectRecords({
     )
 
   for (const part of parts) {
-    const catalogue = catalogueOf([part.id, ...lotsOf([part.id])])
-    if (!catalogue) {
+    const proposed = catalogueOf([part.id, ...lotsOf([part.id])])
+    if (!proposed) {
       continue
     }
+    const { catalogue, check } = proposed
+
+    const checked = (field: string) =>
+      field === 'category' && check ? { category_check: check } : {}
+
     const spec = specs.get(part.id) ?? null
 
     // A proposed-new company becomes its own decision record only on a Part being created that
@@ -1545,12 +1612,12 @@ export function projectRecords({
         continue
       }
       if (offer !== null) {
-        offers.push(offer)
+        offers.push({ ...offer, ...checked(offer.field) })
         continue
       }
       const shown = unsupportedValue(catalogue, item.path, item.reason, label, catalogueCreation)
       if (shown) {
-        unsupported.push(shown)
+        unsupported.push({ ...shown, ...checked(shown.field) })
       }
     }
     if (partRecord && unsupported.length) {
@@ -1688,9 +1755,8 @@ export function projectRecords({
       )
     }
   }
-  // `/7` lots adding stock to an existing Part are proposed its stock's locations.
-  const pipeline = match?.pipeline === 'match' || processing?.pipeline === 'match'
-  for (const proposed of pipeline && match ? proposedLocations(capture, activeLots, match) : []) {
+  // Lots adding stock to an existing Part are proposed its stock's locations.
+  for (const proposed of match ? proposedLocations(capture, activeLots, match) : []) {
     records.push({
       key: `location:proposed:${proposed.pk}`,
       type: 'location',
@@ -1731,11 +1797,11 @@ export function projectRecords({
   for (const lot of activeLots) {
     const outcomes = outcomesOf(lot.id)
     const estimates = inheritsEstimate(lot)
-    // Under `/7` the estimate is the facts record's, and is withdrawn once that stops being current.
+    // The estimate is the facts record's, and is withdrawn once that stops being current.
     const typedEstimate = estimates ? lotEstimate(lot, proposals) : { kind: 'untyped' as const }
     const estimated =
       estimates && lot.estimated_quantity !== undefined && typedEstimate.kind !== 'withdrawn'
-    // Under `/7` an estimate is used by its outcome: a held one fills nothing until answered.
+    // An estimate is used by its outcome: a held one fills nothing until answered.
     const estimateOutcome = estimated ? estimateUse(outcomes) : undefined
     const quantity = estimates
       ? estimated && estimateOutcome?.used !== 'held'
@@ -1773,7 +1839,7 @@ export function projectRecords({
           }
         : OPERATOR
     const hasPart = lot.part_subject_id !== null && partIds.has(lot.part_subject_id)
-    // One decision per record: a lot needs its Part before its quantity matters. Under `/7` an
+    // One decision per record: a lot needs its Part before its quantity matters. An
     // estimate's outcome replaces its Accept: a held or unconfirmed value is asked about instead.
     const decision = !hasPart
       ? { code: 'part_choice_required' as const, detail: 'Choose the Part for this lot.' }
@@ -1864,6 +1930,5 @@ export function projectRecords({
       }
     }),
     records,
-    ...(pipeline ? { pipeline: 'match' as const } : {}),
   }
 }

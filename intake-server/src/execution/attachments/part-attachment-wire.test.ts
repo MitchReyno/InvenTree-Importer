@@ -2,6 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { createHash } from 'node:crypto'
 import {
+  attachmentDifferences,
   partAttachmentMultipart,
   partAttachmentMetadata,
   samePartAttachmentBytes,
@@ -41,6 +42,46 @@ describe('part-attachment-wire', () => {
     )
     assert.strictEqual(first.body.indexOf(bytes) > 0, true)
     assert.throws(() => partAttachmentMultipart(wire, Buffer.from('changed')))
+  })
+
+  test('an attachment’s differences name each field, and one on another record its owner', () => {
+    const row = {
+      model_type: 'part',
+      model_id: wire.partPk,
+      filename: 'bench-10000000-0000-4000-8000-000000000001.pdf',
+      comment: 'Bench Intake artifact 10000000-0000-4000-8000-000000000001',
+      file_size: bytes.length,
+    }
+    const differing = (changes: object) => attachmentDifferences({ ...row, ...changes }, wire)
+
+    assert.deepEqual(differing({}), [])
+    assert.deepEqual(differing({ model_id: '17' }), ['model_id'])
+    assert.deepEqual(differing({ model_id: null, model_type: 'stockitem' }), [
+      'model_type',
+      'model_id',
+    ])
+    assert.deepEqual(differing({ file_size: 1, filename: 'a.pdf', comment: '' }), [
+      'file_size',
+      'filename',
+      'comment',
+    ])
+  })
+
+  test('a file whose name was taken is known by the suffix InvenTree gives it, and no other', () => {
+    const name = 'bench-10000000-0000-4000-8000-000000000001'
+    const named = (filename: unknown) =>
+      attachmentDifferences({ filename }, wire).includes('filename')
+    assert.isFalse(named(`${name}_aB3xY9z.pdf`))
+    for (const other of [
+      `${name}_aB3xY9.pdf`,
+      `${name}_aB3xY9z.png`,
+      `${name}_aB3xY9z_aB3xY9z.pdf`,
+      `${name}-aB3xY9z.pdf`,
+      `x${name}.pdf`,
+      undefined,
+    ]) {
+      assert.isTrue(named(other), String(other))
+    }
   })
 
   test('known metadata requires PK/model/Part/artifact/size and exact downloaded bytes', () => {

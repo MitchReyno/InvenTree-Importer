@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { cleanup, render, screen, within } from '@testing-library/react'
+import { validate } from '@invimport/contracts'
 import { examineRefusals } from '#/test/examine-server-rules'
 
 const RECORDS = '10000000-0000-4000-8000-000000000001/review/records'
@@ -33,6 +34,15 @@ describe('the records proof page', () => {
     await existingValue(await openRecord('category/82', 'Capacitors'), 'Name')
     cleanup()
     // The first load compiles the contract validators, which outruns the default under coverage.
+  })
+
+  it('holds only proposals the contract takes', () => {
+    const { proposals } = proof.proofExamined()
+
+    expect(proposals).not.toHaveLength(0)
+    for (const { value } of proposals) {
+      validate('StageProposal', value)
+    }
   })
 
   it('holds only Examine records the server takes', () => {

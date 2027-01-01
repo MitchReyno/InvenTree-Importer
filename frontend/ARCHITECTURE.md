@@ -47,7 +47,7 @@ Never overwrite an accepted draft on refetch. After a conflict retain input unti
 
 ## Live server updates
 
-A socket frame invalidates reads. Only a verified HTTP response can restore freshness. Retire coverage on disconnect or silence, poll while disconnected and reconcile on ready. A protocol mismatch blocks writes.
+A socket frame invalidates reads. Only a verified HTTP response can restore freshness. Retire coverage on disconnect or silence, poll while disconnected and reconcile on ready. A protocol mismatch blocks writes. No frame marks an answer that changes only with time, so its read sets its own `refetchInterval`, as [`answer-due.ts`](src/changes/answer-due.ts) does.
 A history boundary stops requests and late results. Preserve unsaved work for comparison and explicit discard. Never send it into restored history. Read [handoff rules](src/lifecycle/README.md) before changing bootstrap, transport, navigation or resend handling.
 
 ## Capture grouped workspace
@@ -84,6 +84,10 @@ Esc never discards a crop. A backdrop click closes an unsent or confirmed view t
 Desktop follows the crop editor/result hierarchy; narrow screens stack them. The light/neutral/blue palette remains unchanged.
 
 Ready to add lists each attachment under its stock item or Part and binds the frozen plan digest; Added shows each attachment's identity, verification and recovery. Neither chooses a current/latest replacement implicitly.
+
+A round's provenance files are told apart from its steps, as one line and one disclosure ([`provenance-files.ts`](src/changes/provenance-files.ts)). They never count in the strip, the round's state or what needs somebody. [Its server guide](../intake-server/src/execution/record-files.md) says when they are sent.
+Write a sentence about what preparing again, a round or the runner will do in [`promises.ts`](src/changes/promises.ts) alone. Its key is in `contracts/src/round-promises.ts`, and a PostgreSQL test keeps it for each state that shows it.
+Each attached file moves the round's revision, so **Stop** refused with a conflict is asked again once with the revision read since. Other commands on a round are never repeated.
 
 ## Operator review workspace
 

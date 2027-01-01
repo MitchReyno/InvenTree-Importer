@@ -4,7 +4,6 @@ import { mkdir, writeFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { manualFixture } from '../../tests/support/manual.ts'
 import { logTestRole } from '../../tests/support/database.ts'
-import type { Pool } from 'pg'
 import { database } from '#/db/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output/storage.service.ts'
 import { raiseConnectionLimit, WEB_CONNECTION_LIMIT } from './connection-limit.ts'
@@ -15,21 +14,16 @@ import { generatePassword, registerSecret, rolePasswordSql } from '#/redaction/s
 import { grantMedia } from '#/media/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
 import { grantProjection } from '#/operations/grants.ts'
-import {
-  assertStateServer,
-  readDevState,
-  type DevState,
-  type FakeDevState,
-  type LocalDevState,
-} from './state.ts'
+import { assertStateServer, readDevState, type DevState, type FakeDevState } from './state.ts'
 import { developmentAdmin, serverIdentity } from './pg-identity.ts'
 import { developmentTarget, type DevelopmentTarget } from './target.ts'
 import { readonlyState } from './readonly-setup.ts'
-import { readLocalInventree, readLocalWriter } from './local-inventree.ts'
-import { removeLocalRunnerConfig, saveDevState, startLocalWriter } from './local-writer.ts'
+import { readLocalInventree } from './local-inventree.ts'
+import { requireWriterState, writerSetup } from './writer-setup.ts'
 import { setupRefusal } from './setup-refusal.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
 import { grantRetainedRunner } from './retained-grants.ts'
+import { grantFake } from './fake-grants.ts'
 import { grantAccess } from '#/access/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
@@ -63,9 +57,9 @@ async function newState(
     await writeFile(join(root, 'app.json'), JSON.stringify(state), { flag: 'wx', mode: 0o600 })
     return state
   }
-  // The mock starts on `/4`, with the fake answering as InvenTree 1.5.0. A namespace from before
-  // that is refused when read, not migrated (`state.ts`).
-  const fixture = await manualFixture({ media: true, fourth: true, retainedRoot: retained })
+  // The mock starts on `/5`, with the fake answering as InvenTree 1.7.8. A namespace on an earlier
+  // version is refused when read, not migrated (`state.ts`).
+  const fixture = await manualFixture({ media: true, fifth: true, retainedRoot: retained })
   try {
     await fixture.stop()
     await grantProcessing(fixture.db.pool, fixture.api.name)
@@ -89,28 +83,7 @@ async function newState(
         await fixture.db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${name}`)
       }
       if (purpose === 'fake') {
-        const tables = await fixture.db.pool.query<{ tablename: string }>(
-          "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'fake\\_%' ESCAPE '\\'",
-        )
-        for (const table of tables.rows) {
-          if (!/^fake_[a-z_]+$/.test(table.tablename)) {
-            throw new Error('invalid_fake_table')
-          }
-          await fixture.db.pool.query(
-            `GRANT SELECT,INSERT,UPDATE,DELETE ON ${table.tablename} TO ${name}`,
-          )
-        }
-        const sequences = await fixture.db.pool.query<{ sequencename: string }>(
-          "SELECT sequencename FROM pg_sequences WHERE schemaname='public' AND sequencename LIKE 'fake\\_%' ESCAPE '\\'",
-        )
-        for (const sequence of sequences.rows) {
-          if (!/^fake_[a-z_]+$/.test(sequence.sequencename)) {
-            throw new Error('invalid_fake_sequence')
-          }
-          await fixture.db.pool.query(
-            `GRANT USAGE,SELECT ON SEQUENCE ${sequence.sequencename} TO ${name}`,
-          )
-        }
+        await grantFake(fixture.db.pool, name)
       }
       const url = new URL(fixture.api.url)
       url.username = name
@@ -147,46 +120,13 @@ async function newState(
   }
 }
 
-/**
- * A writable local start designates the stack and writes its runner's private configuration; a
- * read-only start removes that configuration, so no writer token stays on disk unused.
- */
-async function localWriter(pool: Pool, root: string, state: LocalDevState) {
-  if (process.env.INTAKE_INVENTREE_WRITABLE !== '1') {
-    await removeLocalRunnerConfig(root)
-    return
-  }
-  const publicOrigin = process.env.INTAKE_ORIGIN
-  if (!publicOrigin) {
-    throw new Error('public_origin_required')
-  }
-  const tokens = await readLocalWriter(process.env)
-  registerSecret(tokens.writerToken, 'inventory token')
-  registerSecret(tokens.readerToken, 'inventory token')
-  await startLocalWriter(
-    pool,
-    root,
-    state.databaseName,
-    { ...tokens, publicOrigin },
-    {
-      read: async () => {
-        const current = await readDevState(root)
-        if (current.version !== 3 || current.databaseName !== state.databaseName) {
-          throw new Error('local_dev_state_changed')
-        }
-        return current
-      },
-      save: (next) => saveDevState(root, next),
-    },
-  )
-}
-
 async function main() {
   const root = process.env.INTAKE_APP_STATE
   if (!root) {
     throw new Error('dev_state_required')
   }
   const target = developmentTarget(process.env)
+  await requireWriterState(root, target, process.env)
   const serverId = await serverIdentity(process.env)
   try {
     await access(join(root, 'app.json'))
@@ -207,7 +147,8 @@ async function main() {
     (state.version === 2 &&
       (target.kind !== 'read-only' ||
         state.target.origin !== target.origin ||
-        state.target.credentialRef !== target.credentialRef)) ||
+        state.target.credentialRef !== target.credentialRef ||
+        state.target.live !== target.live)) ||
     (state.version === 3 && (target.kind !== 'local-inventree' || state.instanceId !== instanceId))
   ) {
     throw new Error('development_target_binding_changed')
@@ -236,9 +177,7 @@ async function main() {
     await grantCaptureRead(db.pool, mediaRole)
     await db.pool.query(`GRANT UPDATE(revision) ON media_batch TO ${mediaRole}`)
     await ensureAgentWriter(db.pool, root, url.toString(), logTestRole)
-    if (state.version === 3) {
-      await localWriter(db.pool, root, state)
-    }
+    await writerSetup(db.pool, root, state, process.env)
   } finally {
     await db.close()
   }

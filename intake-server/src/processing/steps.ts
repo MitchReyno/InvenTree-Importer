@@ -1,5 +1,5 @@
 /** The redesigned Processing tab's steps, in plan order. */
-export const STEPS = ['examine', 'research', 'images', 'inventory'] as const
+export const STEPS = ['examine', 'research', 'images'] as const
 
 export type Step = (typeof STEPS)[number]
 
@@ -8,7 +8,6 @@ export const STEP_BY_STAGE: Record<string, Step> = {
   examine: 'examine',
   research: 'research',
   images: 'images',
-  inventory: 'inventory',
 }
 
 export type StepJobs = { jobs: number; ready: number; running: number }

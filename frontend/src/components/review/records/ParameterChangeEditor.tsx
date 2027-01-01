@@ -1,6 +1,11 @@
 import { useId, useState } from 'react'
 import styled from 'styled-components'
-import type { BatchRecordDto, CaptureSnapshotDto, ExpectedParameterDto } from '@invimport/contracts'
+import type {
+  BatchRecordDto,
+  CaptureSnapshotDto,
+  ExpectedParameterDto,
+  LotRoundDto,
+} from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
@@ -9,11 +14,13 @@ import { Input, Label } from '#/forms'
 import { knownSources } from '#/operator/value-evidence'
 import { valueWhy } from '#/records/outcome-words'
 import {
+  say,
   changeStanding,
   parameterFound,
-  whereBlocked,
+  whatFound,
   type Standing,
   type Blocked,
+  type Unread,
 } from '#/records/change-standing'
 import { parameterProblem, type HeldParameter } from '#/records/part-holdings'
 import { space } from '#/theme/generated/tokens'
@@ -23,7 +30,15 @@ import { SaveRow, useFieldDraft, useRecordSave, type Save } from './draft'
 type PartChange = NonNullable<BatchRecordDto['part_changes']>[number]
 export type ParameterChange = Pick<
   PartChange,
-  'label' | 'lot_id' | 'part_pk' | 'proposed' | 'confirmed' | 'state' | 'detail'
+  | 'kind'
+  | 'label'
+  | 'lot_id'
+  | 'part_pk'
+  | 'proposed'
+  | 'confirmed'
+  | 'state'
+  | 'detail'
+  | 'last_planned'
 > & { template_pk: string }
 
 type Props = {
@@ -34,6 +49,10 @@ type Props = {
   rows: readonly HeldParameter[] | null
   /** What was read when none can be changed, for a reason the section gives; null otherwise. */
   blocked: Blocked<HeldParameter> | null
+  /** Set while InvenTree hasn't been read for it: still being read, or the read failed. */
+  unread: Unread
+  /** The round that has the lot, while no other may add it, so nothing confirmed would be sent. */
+  claim: LotRoundDto | undefined
   /** False once Records no longer decides so, when what was confirmed isn't applied here. */
   current: boolean
   save: Save
@@ -53,13 +72,20 @@ type Draft = { text: string; over: ExpectedParameterDto | null }
 
 const trimmed = ({ text, over }: Draft): Draft => ({ text: text.trim(), over })
 
-/** A change nobody confirmed yet has no sentence of its own. */
-function unconfirmed(change: ParameterChange, held: string | undefined): Standing {
+/** A change nobody confirmed has no sentence, and no pill once its lot can't send one. */
+function unconfirmed(
+  change: ParameterChange,
+  held: string | undefined,
+  claim: LotRoundDto | undefined,
+): Standing | undefined {
   const same = held !== undefined && held === change.proposed?.value
+  if (claim && !same) {
+    return undefined
+  }
   return {
     tone: 'neutral',
     pill: same ? 'Nothing to change' : 'Not confirmed',
-    text: null,
+    ...say(null),
     moved: false,
   }
 }
@@ -74,6 +100,8 @@ export function ParameterChangeEditor({
   partName,
   rows,
   blocked,
+  unread,
+  claim,
   current,
   save,
   disabled,
@@ -98,22 +126,22 @@ export function ParameterChangeEditor({
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const text = draft.value.text.trim()
   const working = busy || reading
-  const locked = disabled || working || !held || filled
+  const locked = disabled || working || !held || filled || claim !== undefined
   const nothingNew = held !== null && text === held.data
   // A clean confirmed value is sent again only over a value it wasn't confirmed over.
   const standing = confirmed
     ? changeStanding(
         change,
         current,
-        blocked
-          ? whereBlocked(
-              parameterFound(confirmed, blocked.rows, change.template_pk, partName),
-              blocked,
-            )
-          : parameterFound(confirmed, rows, change.template_pk, partName),
+        whatFound((list) => parameterFound(confirmed, list, change.template_pk, partName), {
+          rows,
+          blocked,
+          unread,
+        }),
+        claim,
       )
-    : unconfirmed(change, held?.data)
-  const unsent = draft.dirty || standing.moved
+    : unconfirmed(change, held?.data, current ? claim : undefined)
+  const unsent = draft.dirty || standing?.moved === true
   const target = {
     kind: 'confirm_fill',
     lot_id: change.lot_id,
@@ -194,9 +222,9 @@ export function ParameterChangeEditor({
 
   return (
     <Editor>
-      <ChangeHead title={label} standing={standing}>
-        {row && !missing && <span>InvenTree has {row.data}.</span>}
-        {missing && <Small>{missing}</Small>}
+      <ChangeHead batchId={batch.id} archived={batch.archived} title={label} standing={standing}>
+        {row && !missing && !standing?.saysHeld && <span>InvenTree has {row.data}.</span>}
+        {missing && !standing?.saysHeld && <Small>{missing}</Small>}
       </ChangeHead>
       {filled && (
         <Small>
@@ -251,7 +279,7 @@ export function ParameterChangeEditor({
         />
       )}
       <SaveRow
-        label={`Confirm ${label}`}
+        label={standing?.again && !draft.dirty ? `Confirm ${label} again` : `Confirm ${label}`}
         disabled={locked || !ready || !text || nothingNew || draft.changed || !unsent}
         busy={working}
         problem={
@@ -262,6 +290,7 @@ export function ParameterChangeEditor({
         retry={retry}
         onSave={() => void confirm()}
       >
+        {/* TODO(#1528): still offered once a round has made the change. */}
         {confirmed && (
           <Button
             size="sm"
@@ -272,7 +301,7 @@ export function ParameterChangeEditor({
             Clear {label}
           </Button>
         )}
-        {draft.dirty && (!held || filled) && (
+        {draft.dirty && (!held || filled || claim) && (
           <Button
             size="sm"
             variant="ghost"

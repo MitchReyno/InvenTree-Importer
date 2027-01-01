@@ -902,7 +902,7 @@ describe('RecordsStage', () => {
       decision: {
         code: 'company_proposed_new',
         detail:
-          'This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet. Use an existing company or pick another.',
+          'This deployment can’t create manufacturers: it isn’t set up to add catalogue records to InvenTree. Use an existing company or pick another.',
       },
       proposed: {
         role: 'manufacturer',
@@ -971,7 +971,7 @@ describe('RecordsStage', () => {
                 {
                   field: 'category',
                   value: 'Thin-film resistors',
-                  why: 'This deployment can’t create categories: that needs the fifth effects version, which isn’t provisioned yet.',
+                  why: 'This deployment can’t create categories: it isn’t set up to add catalogue records to InvenTree.',
                   reason: 'The packet says thin film',
                 },
               ],
@@ -994,7 +994,7 @@ describe('RecordsStage', () => {
     const detail = screen.getByRole('region', { name: 'Carbon film resistor' })
     const category = within(detail).getByRole('row', { name: 'Category as saved' })
     expect(category).toHaveTextContent(
-      'Proposed Thin-film resistors: This deployment can’t create categories: that needs the fifth effects version, which isn’t provisioned yet. Proposed because: The packet says thin film',
+      'Proposed Thin-film resistors: This deployment can’t create categories: it isn’t set up to add catalogue records to InvenTree. Proposed because: The packet says thin film',
     )
     // The category editor offers the existing categories.
     expect(within(detail).getByLabelText('Move to category')).toBeInTheDocument()

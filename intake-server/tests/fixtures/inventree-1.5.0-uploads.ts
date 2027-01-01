@@ -1,5 +1,7 @@
+import { parse } from 'node:path'
 import { companyHeld } from './inventree-1.5.0-catalogue-fake.ts'
 import {
+  FIRST_PKS,
   modelId,
   plainName,
   unmodelledAnswer,
@@ -12,7 +14,7 @@ import { formParts, parseAttachmentMultipart, type FormPart } from './part-attac
 
 // The files `/5` uploads: attachments, Part images and company logos.
 
-/** `docs/InvenTree API.yaml`: `Attachment.comment`. */
+/** 1.5.0's API schema: `Attachment.comment`. */
 const MAX_COMMENT_LENGTH = 250
 
 /** The types of file `/5` attaches, by the extension Caddy would serve each under. */
@@ -86,7 +88,7 @@ export function imageForm(
   return { body, image: { extension, bytes: file.bytes } }
 }
 
-/** An upload whose framing and fields the recordings or `docs/InvenTree API.yaml` cover, or null. */
+/** An upload whose framing and fields the recordings or 1.5.0's API schema cover, or null. */
 export function fifthUpload(bytes: Buffer, contentType: string): Upload | null {
   let upload: Upload
   let fields
@@ -113,7 +115,26 @@ async function attachmentTargetHeld(client: Client, modelType: string, pk: strin
     manufacturerpart: 'fake_listed_manufacturer_part',
     supplierpart: 'fake_listed_supplier_part',
   }[modelType]
-  return Boolean(list && (await client.query(`SELECT 1 FROM ${list} WHERE pk = $1`, [pk])).rowCount)
+  if (!list) {
+    return false
+  }
+  const held = await client.query(`SELECT 1 FROM ${list} WHERE pk = $1`, [pk])
+  return Boolean(held.rowCount) || companyPartDeleted(client, pk)
+}
+
+/**
+ * Whether a run made this company part and someone deleted it since. An upload naming one is
+ * stored: neither `AttachmentSerializer.save` (common/serializers.py) nor `Attachment.save`
+ * (common/models.py) looks the record up.
+ */
+async function companyPartDeleted(client: Client, pk: string) {
+  const issued = await client.query(
+    `SELECT 1 FROM fake_supported_pk_seq
+     WHERE is_called AND $1::bigint BETWEEN ${FIRST_PKS.supported} AND last_value
+       AND NOT EXISTS (SELECT 1 FROM fake_supported WHERE pk = $1::bigint)`,
+    [pk],
+  )
+  return Boolean(issued.rowCount)
 }
 
 /** Whether an attachment of this record, seeded or uploaded, has the file name already. */
@@ -127,10 +148,9 @@ async function fileNameTaken(client: Client, { modelType, modelId: pk, filename 
 }
 
 /**
- * Checks an upload's record and file name inside the transaction that stores it. The
- * `*_attachment_upload.json` recordings cover manufacturer parts, supplier parts, companies and
- * Parts; categories and locations are refused. InvenTree's storage renames a file whose name is
- * taken in a way the recordings don't show. Null stores the upload.
+ * Checks an upload's record inside the transaction that stores it. The `*_attachment_upload.json`
+ * recordings cover manufacturer parts, supplier parts, companies and Parts; categories and
+ * locations are refused. Null stores the upload.
  */
 export async function fifthUploadRefusal(client: Client, upload: Upload): Promise<Answer | null> {
   const { modelType, modelId: pk } = upload
@@ -141,5 +161,19 @@ export async function fifthUploadRefusal(client: Client, upload: Upload): Promis
   if (!anyRecord && !(await attachmentTargetHeld(client, modelType, pk))) {
     return unmodelledAnswer('attachment_target')
   }
-  return (await fileNameTaken(client, upload)) ? unmodelledAnswer('attachment_name_taken') : null
+  return null
+}
+
+/**
+ * The name an upload's file is stored under. A name the record already has gets `_` and seven random
+ * letters or digits before the extension (1.7.8's `stock_attachment_upload_same_name.json`, recorded
+ * for a stock item). The fake counts instead.
+ */
+export async function storedFilename(client: Client, upload: Upload) {
+  const { name, ext } = parse(upload.filename)
+  let filename = upload.filename
+  for (let copy = 1; await fileNameTaken(client, { ...upload, filename }); copy += 1) {
+    filename = `${name}_copy${String(copy).padStart(3, '0')}${ext}`
+  }
+  return filename
 }

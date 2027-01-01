@@ -136,9 +136,9 @@ export async function memberClaim(
 /**
  * The claim's per-lot checks for a group (`memberClaim`): a retired lot leaves it cancelled, and a
  * lot whose identity broke before its first turn leaves it released, as a one-lot session would be
- * cancelled, and waits for the next identity to requeue it. The session runs while any lot is
- * runnable, waits while all its lots wait, and is cancelled once it holds none. `changed` is
- * whether it changed Processing state: a pin repaired or a lot gone from the group.
+ * cancelled, and waits for Match to queue it again after the next identity. The session runs while
+ * any lot is runnable, waits while all its lots wait, and is cancelled once it holds none.
+ * `changed` is whether it changed Processing state: a pin repaired or a lot gone from the group.
  */
 export async function claimGroupLots(client: PoolClient, group: LotGroup, turnCount: bigint) {
   let changed = false

@@ -7,6 +7,7 @@ import type {
   SupportedEffectPreviewDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
+import { settled } from './catalogue-round'
 
 /**
  * One lot of stock for a Part InvenTree has, whose values and company parts the round changes, as
@@ -30,6 +31,8 @@ export const KEYS = {
   maker: id(903),
   manufacturerPart: id(904),
   supplierPart: id(905),
+  pages: id(906),
+  book: id(907),
 }
 type Key = keyof typeof KEYS
 
@@ -116,8 +119,27 @@ const change = (
   inputs,
 })
 
-/** The round's changes; with `drafted`, its manufacturer part is of a maker the round creates. */
-export function partEffects(drafted = false): Effect[] {
+/** The two datasheet files of the new manufacturer part (`manufacturerDatasheetEffects`). */
+const makerFiles = (): Effect[] =>
+  (['Datasheet', 'Datasheet (full document)'] as const).map((comment, n) =>
+    change(
+      n ? 'book' : 'pages',
+      'manufacturer_datasheet',
+      `Attach “${comment}” to the manufacturer part`,
+      { manufacturer_part_operation_key: KEYS.manufacturerPart, comment },
+      [KEYS.manufacturerPart, ...(n ? [KEYS.pages] : [])],
+    ),
+  )
+
+interface Extras {
+  /** The manufacturer part is of a maker the round creates. */
+  drafted?: boolean
+  /** The manufacturer part gets pages of a data book, and the book beside them. */
+  files?: boolean
+}
+
+/** The round's changes. */
+export function partEffects({ drafted = false, files = false }: Extras = {}): Effect[] {
   const maker = change('maker', 'create_manufacturer', 'Create new manufacturer company', {
     name: 'SEEQ',
     is_manufacturer: 'true',
@@ -162,6 +184,7 @@ export function partEffects(drafted = false): Effect[] {
       },
       [KEYS.manufacturerPart],
     ),
+    ...(files ? makerFiles() : []),
   ]
 }
 
@@ -261,26 +284,43 @@ export const MADE: Required<Results> = {
   grade: { certainty: 'confirmed', remote_pks: ['3002'] },
   manufacturerPart: { certainty: 'confirmed', remote_pks: ['8101'] },
   supplierPart: { certainty: 'confirmed', remote_pks: ['8201'] },
+  pages: { certainty: 'confirmed', remote_pks: ['8301'], verification: 'matches' },
+  book: { certainty: 'confirmed', remote_pks: ['8302'], verification: 'matches' },
 }
 
-/** A stopped round with what became of each change; one not named was never sent. */
-export function partRun(results: Results, { drafted = false } = {}): ManualRunDto {
+/** A lost value change whose check found the parameter holding something else. */
+export const DIFFERS: Result = {
+  certainty: 'unknown',
+  remote_pks: ['3002'],
+  verification: 'missing_or_changed',
+  effect_answers: {
+    lost: null,
+    check: { remote_pk: '3002', found: 'differs', fields: ['data'], keepable: true },
+  },
+}
+
+/** A stopped round with what became of each change; one not named was never sent, or is ruled out. */
+export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
   const keyOf = (effect: Effect) =>
     (Object.keys(KEYS) as Key[]).find((key) => KEYS[key] === effect.operation_key)!
 
-  const supported = partEffects(drafted).map((effect): SupportedEffectResultDto => {
-    const result: SupportedEffectResultDto = {
+  const supported = settled(
+    partEffects(extras).map((effect) => ({
       ...effect,
-      certainty: 'none',
+      certainty: 'none' as const,
       remote_pks: [],
       verification: null,
       recovery_action: null,
       ...results[keyOf(effect)],
-    }
-    const checkable = result.certainty !== 'none' && result.remote_pks.length === 1
-    return checkable && !result.conflict ? { ...result, recovery_action: 'verify_effect' } : result
-  })
+    })),
+  )
   const unknown = supported.some(({ certainty }) => certainty === 'unknown')
+  const complete = supported.every(({ certainty }) => certainty === 'confirmed')
+  // The stock is added once every change is made or over (`existing-part-changes.md`).
+  const added =
+    !unknown && !supported.some(({ recovery_action: action }) => action === 'resume_effect')
+  const stock = added ? 'confirmed' : 'none'
+  const stockPks = added ? ['7101'] : []
   return {
     run_id: id(60),
     batch_id: BATCH_ID,
@@ -290,10 +330,10 @@ export function partRun(results: Results, { drafted = false } = {}): ManualRunDt
     approved_at: '2026-12-20T11:00:00.000Z',
     capability: 'owned-fake-effects/5',
     revision: '3',
-    state: unknown ? 'recovery_required' : 'settled_incomplete',
-    effect_certainty: 'none',
-    confirmed_stock_ids: [],
-    attributed_stock_ids: [],
+    state: unknown ? 'recovery_required' : complete ? 'settled_complete' : 'settled_incomplete',
+    effect_certainty: stock,
+    confirmed_stock_ids: stockPks,
+    attributed_stock_ids: stockPks,
     cancellation_requested: false,
     dispatch_state: 'finished',
     operations: [
@@ -302,8 +342,8 @@ export function partRun(results: Results, { drafted = false } = {}): ManualRunDt
         lot_id: LOT,
         lot_label: '10 kΩ resistors (reel)',
         quantity: '25',
-        certainty: 'none',
-        remote_pk: null,
+        certainty: stock,
+        remote_pk: stockPks[0] ?? null,
         recovery_allowed: false,
         part_label: 'RES-0144',
         location_label: 'Drawer 43',
@@ -333,6 +373,18 @@ export const partIssues: ManualIssueDto[] = [
   issue(
     'existing_value_changed',
     'InvenTree now has “2%” for Tolerance, not the value Review showed. Confirm it again in Records, or clear it.',
+  ),
+  issue(
+    'existing_value_gone',
+    'InvenTree has no value for Tolerance that a new one could replace. Clear it in Records.',
+  ),
+  issue(
+    'parameter_fill_no_longer_missing',
+    'The target no longer lists Dielectric as missing. Clear the stale fill confirmation in Records before preparing stock.',
+  ),
+  issue(
+    'invalid_parameter_fill',
+    'Edit or clear the confirmed parameter value before preparation.',
   ),
   issue(
     'part_locked',
@@ -368,7 +420,7 @@ export const partIssues: ManualIssueDto[] = [
   ),
   issue(
     'existing_part_change_unavailable',
-    'This target can’t change what an existing Part already has: it needs the fifth effects version. Clear them in Records.',
+    'This target can’t change what an existing Part already has: it isn’t set up to write those changes. Clear them in Records.',
   ),
   issue(
     'target_choice_changed',

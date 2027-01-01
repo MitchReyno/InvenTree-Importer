@@ -55,7 +55,7 @@ describe('BatchState', () => {
     expect(screen.getByText('Needs recovery')).toBeInTheDocument()
 
     rerender(<BatchState workflow={{ ...approved, latest_round: round('running') }} />)
-    expect(screen.getByText('Adding to InvenTree')).toBeInTheDocument()
+    expect(screen.getByText('Working in InvenTree')).toBeInTheDocument()
   })
 })
 
@@ -93,7 +93,6 @@ describe('stageLine', () => {
     examine,
     research,
     images: idle,
-    inventory: idle,
   })
 
   it('says lots are being sorted while Examine runs, with how many it has found', () => {

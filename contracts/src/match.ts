@@ -283,8 +283,6 @@ export const MatchQuestion = object({
 export const BatchMatch = object({
   batch_id: Id,
   capture_revision: Revision,
-  /** Whether the batch's pipeline is `/7`'s, with Match in place of the Inventory step. */
-  pipeline: Type.Union([Type.Literal('match'), Type.Literal('inventory')]),
   lots: Type.Array(MatchLot, { maxItems: 100 }),
   questions: Type.Array(MatchQuestion, { maxItems: 200 }),
 })
@@ -309,7 +307,7 @@ const MatchStageWork = object({
 })
 
 /**
- * A `/7` batch's Match work for the activity popover. A lot's Match belongs to Examine until the
+ * A batch's Match work for the activity popover. A lot's Match belongs to Examine until the
  * lot's Research has run, then to Research.
  */
 const MatchStageHeld = object({ choice: workCount, other: workCount })

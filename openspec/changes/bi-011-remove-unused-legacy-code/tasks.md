@@ -169,7 +169,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-G. Prerequisites: PR-E and PR-F merged.
 
-- Outcome: no `bench-intake-input/6`, no proposal `/1` default, `/5` or `/6`, no `native-agent/2` or `shared-vm-agent/1`, no Inventory stage, no test-only `bridge` route; `processingFixture` and `manualFixture` seal `/7`.
+- Outcome: no `bench-intake-input/6`, no proposal `/1` default, `/5` or `/6`, no `native-agent/2` or `shared-vm-agent/1`, no Inventory stage, no test-only `bridge` route; `processingFixture` seals `/7`, and `manualFixture` runs without a Processing profile unless a test asks for Match ([#1455](https://github.com/MitchReyno/InvenTree-Importer/issues/1455)).
 
 - Invariants: D6's PR-G row.
 
@@ -179,13 +179,13 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Wipe: batches, the two profile rows.
 
-- [ ] 7.1 Derive.
+- [x] 7.1 Derive.
 
-- [ ] 7.2 RED: Start with `['research', 'inventory']` answers 400 `invalid_request` with no jobs; a proposal without `schema_version` is refused, not read as `/1`; the migration refuses each D6 case.
+- [x] 7.2 RED: Start with `['research', 'inventory']` answers 400 `invalid_request` with no jobs; a proposal without `schema_version` is refused, not read as `/1`; the migration refuses each D6 case.
 
-- [ ] 7.3 Remove the contracts, server branches, Inventory stage and `bridge` route; migration; regenerate contracts and move the client write level if the effective write-contract projection differs.
+- [x] 7.3 Remove the contracts, server branches, Inventory stage and `bridge` route; migration; regenerate contracts and move the client write level if the effective write-contract projection differs.
 
-- [ ] 7.4 Recheck the known issues; update docs; run the common gates and the files the derivation names.
+- [x] 7.4 Recheck the known issues; update docs; run the common gates and the files the derivation names.
 
 ## 8. Review and media-input forks
 
@@ -305,7 +305,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-O. Prerequisites: BI-032 and BI-040 synced; BI-077 PR-D merged. Wipe: none.
 
-- Outcome: no read-level negotiation; fields that an older server or a read level withheld become required; no older-server fallback; no Inventory model selection, and the migration strips the key from stored selections. The `legacy` server mode, `CLIENT_LEVEL`, the history handling and `update_required` stay (D9).
+- Outcome: no read-level negotiation; fields that an older server or a read level withheld become required; no older-server fallback; no Inventory model selection, and the migration strips the key from stored selections. The synthetic lead reads only its current checkpoint shape (`readFrom` and `fromNote` always set, identity keys with their sources). The `legacy` server mode, `CLIENT_LEVEL`, the history handling and `update_required` stay (D9).
 
 - Invariants: meaningful optional fields stay optional.
 

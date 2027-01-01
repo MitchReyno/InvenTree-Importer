@@ -1,7 +1,7 @@
 import {
   validate,
   type CaptureSnapshotDto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
   type RevisionChangeDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
@@ -19,7 +19,6 @@ import {
   onLeadIdentity,
   proposalKinds,
   reliedObservationSet,
-  successorsCurrent,
   supersedeEarlierFacts,
 } from './stable-identity.service.ts'
 
@@ -47,8 +46,8 @@ function identityOn(version: string, change: object = {}) {
     },
     ...change,
   }
-  validate('RetainedSessionProposal', proposal)
-  return proposal as RetainedSessionProposalDto
+  validate('StageProposal', proposal)
+  return proposal as StageProposalDto
 }
 
 /** A lot whose Research a group is running, on an identity Examine published before. */
@@ -58,8 +57,6 @@ async function world({ started = true } = {}) {
     resting: { [EARLIER]: [FOUND], [FOUND]: [CROPS] } as Record<string, string[]>,
     owners: { [FOUND]: RESEARCH, [CROPS]: RESEARCH, [EARLIER]: LEAD } as Record<string, string>,
     facts: [] as string[],
-    /** The stages with a current result. */
-    stages: [] as string[],
     /** Identities whose basis Capture no longer matches, and whose lot was retired. */
     broken: [] as unknown[],
     retired: false,
@@ -118,7 +115,7 @@ async function world({ started = true } = {}) {
       },
       // `selectProposalKinds`, `selectProposalAttemptId` and `selectAttemptStage`
       {
-        match: "'bench-intake-proposal/1') AS kind",
+        match: "'schema_version' AS kind",
         reply: ([ids]) =>
           (ids as string[]).map((id) => ({
             id,
@@ -177,11 +174,6 @@ async function world({ started = true } = {}) {
         match: 'SELECT 1 FROM public.capture_lot_retirement WHERE lot_id=$1',
         reply: () => (state.retired ? [{}] : []),
       },
-      // `selectFreshSuccessorStages`
-      {
-        match: 'SELECT DISTINCT j.stage FROM public.processing_job j',
-        reply: () => state.stages.map((stage) => ({ stage })),
-      },
     ],
   })
   fake.examine(LOT, EARLIER)
@@ -206,7 +198,7 @@ async function world({ started = true } = {}) {
   const client = await fake.pool.connect()
   const { snapshot } = await captureInTransaction(client, fake.config, BATCH)
   const publish = (proposal = identityOn(VERSION), of: CaptureSnapshotDto = snapshot) =>
-    onLeadIdentity(client, fake.config, of, proposal, PUBLISHED)
+    onLeadIdentity(client, of, proposal, PUBLISHED)
   /** What the lot's Research session was told of proposals: each with its new state. */
   const toldOf = (lineage: string) =>
     fake
@@ -244,6 +236,19 @@ describe('stable-identity.service', () => {
       assert.deepEqual([...stale()].sort(), [EARLIER, FOUND, CROPS].sort())
       assert.deepEqual(toldOf(RESEARCH), [
         [`${PUBLISHED} published`, `${EARLIER} stale`, `${FOUND} stale`, `${CROPS} stale`],
+      ])
+    })
+
+    test('tells another session once that what it published rests on the one before', async () => {
+      const { facts, publish, stale, toldOf } = await world()
+      const other = LOTS[1]!.job
+      facts.owners[CROPS] = other
+
+      await publish()
+
+      assert.include(stale(), CROPS)
+      assert.deepEqual(toldOf(other), [
+        [`${PUBLISHED} published`, `${EARLIER} stale`, `${CROPS} stale`],
       ])
     })
 
@@ -344,18 +349,6 @@ describe('stable-identity.service', () => {
     assert.deepEqual(stale(), [last])
     assert.strictEqual(await currentLotFacts(client, BATCH, LOT), next)
     assert.deepEqual(await supersedeEarlierFacts(client, BATCH, LOT, next), [])
-  })
-
-  test('Inventory may run once Research and Images each have a current result', async () => {
-    const { client, facts } = await world()
-    for (const [stages, ready] of [
-      [[], false],
-      [['research'], false],
-      [['images', 'research'], true],
-    ] as const) {
-      facts.stages = [...stages]
-      assert.strictEqual(await successorsCurrent(client, BATCH, LOT), ready, stages.join())
-    }
   })
 
   test('what is built on a proposal is found at any depth', async () => {

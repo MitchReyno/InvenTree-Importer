@@ -4,6 +4,7 @@ import { decisionModes, outcomeRecord } from '#/processing/match/outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeLotWork, lotInput, outcomeRow } from '#test/support/fake-lot-work.ts'
+import { sessionPrincipal } from '#test/support/session-principals.ts'
 import {
   claimGate,
   type ClaimBlock,
@@ -14,15 +15,13 @@ import {
 const { job, lot } = LOTS[0]!
 const PINNED = testId('7', 1)
 
-type Stage = 'research' | 'images' | 'inventory' | 'examine'
+type Stage = 'research' | 'images'
 
-/** A session's claim for a lot Match has cleared, whose identity and steps are current. */
-async function world(change: { stage?: Stage; schema?: 'bench-intake-input/6' } = {}) {
+/** A session's claim for a lot Match has cleared, whose identity is current. */
+async function world(change: { stage?: Stage } = {}) {
   const state = {
     retired: false,
     pin: { current: true, repaired: false },
-    /** The steps with a proposal that still holds. */
-    fresh: ['research', 'images'],
   }
   const pins: (readonly string[])[] = []
   const outcome = outcomeRecord(lot, 1n, { kind: 'clear' }, decisionModes('new_part', undefined))
@@ -33,11 +32,6 @@ async function world(change: { stage?: Stage; schema?: 'bench-intake-input/6' } 
       {
         match: 'SELECT 1 FROM public.capture_lot_retirement WHERE lot_id=$1',
         reply: ([id]) => (state.retired && id === lot ? [{}] : []),
-      },
-      // `selectFreshSuccessorStages`
-      {
-        match: 'SELECT DISTINCT j.stage FROM public.processing_job j',
-        reply: () => state.fresh.map((stage) => ({ stage })),
       },
     ],
   })
@@ -51,13 +45,11 @@ async function world(change: { stage?: Stage; schema?: 'bench-intake-input/6' } 
         manifest: {
           ...research,
           ...(change.stage && { stage: change.stage }),
-          ...(change.schema && { schema_version: change.schema }),
         } as ClaimSubject['manifest'],
         grouped: false,
         turnCount,
         attemptId: GROUP.attempt,
         jobId: job,
-        batchId: research.batch_id,
         ...subject,
       },
       async (_client, pinned) => {
@@ -126,23 +118,17 @@ describe('claim-gate.service', () => {
     assert.deepEqual(pins, [])
   })
 
-  test('Inventory waits for current Research and Images, and never for Match', async () => {
-    const { claim, match, state } = await world({ stage: 'inventory' })
-    match().state = 'question'
-    assert.deepEqual(await claim(1n), RUN)
-
-    for (const fresh of [['research'], ['images'], []]) {
-      state.fresh = fresh
-      assert.deepEqual(await claim(1n), waits('inventory'), fresh.join())
-    }
-  })
-
-  test('an earlier input’s session resumes whatever Match and its identity say', async () => {
-    const { claim, match, state } = await world({ schema: 'bench-intake-input/6' })
-    match().state = 'question'
+  test('the lead runs with no lot, Match outcome or identity to check', async () => {
+    const { claim, match, pins, queries, state } = await world()
+    state.retired = true
     state.pin = { current: false, repaired: false }
+    match().state = 'question'
+    const manifest = sessionPrincipal({ stage: 'examine' }).manifest
+    const from = queries.length
 
-    assert.deepEqual(await claim(1n), RUN)
-    assert.deepEqual(await claim(0n), CANCEL, 'its first turn still needs the identity')
+    assert.deepEqual(await claim(0n, { manifest }), RUN)
+    assert.deepEqual(await claim(1n, { manifest }), RUN)
+    assert.deepEqual(pins, [])
+    assert.lengthOf(queries, from)
   })
 })

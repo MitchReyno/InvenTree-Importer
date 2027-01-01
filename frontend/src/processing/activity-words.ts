@@ -27,7 +27,6 @@ const PROPOSED: Record<BatchActivityEntryDto['stage'], string> = {
   examine: 'a proposal',
   research: 'an identity',
   images: 'images',
-  inventory: 'a stock match',
 }
 
 const ANSWERED = 'You answered: '

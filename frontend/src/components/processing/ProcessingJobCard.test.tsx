@@ -321,7 +321,6 @@ it.each([
         }),
         processingJob({ state: 'unclaimed', blocked_code: code }),
       ],
-      pipeline: 'match',
     })
     for (const job of jobs) {
       const { unmount } = render(

@@ -38,8 +38,8 @@ function apiTargetEnv(target, state, key, { readOnly } = {}) {
       ...(readOnly ? {} : { INTAKE_DEPLOYMENT_ID: state.runnerConfig.deploymentId }),
     }
   }
-  // A designated local stack's deployment lets the API say where approvals write and approve.
-  const deployment = state.version === 3 && state.writer && !readOnly
+  // A designated server's deployment lets the API say where approvals write and approve.
+  const deployment = state.writer && !readOnly
   return {
     INTAKE_CREDENTIAL_REF: target.credentialRef,
     INTAKE_DEV_API_KEY: key,
@@ -87,6 +87,34 @@ function agentChildEnvironment({
   }
 }
 
+/**
+ * What setup is told besides the target. Only a start that writes, or a designation, gets what
+ * leads to the writer token; a check of held agent slots writes nothing.
+ */
+function setupWriterEnvironment({
+  target,
+  resolved,
+  publicOrigin,
+  readKey,
+  designation,
+  reapAgents,
+}) {
+  const live = target.kind === 'read-only' && target.live === true
+  const tokenFile = live
+    ? { INTAKE_INVENTREE_WRITER_TOKEN_FILE: resolved.live.writerTokenFile }
+    : {}
+  if (designation) {
+    return {
+      ...tokenFile,
+      INTAKE_DEV_API_KEY: readKey,
+      INTAKE_DESIGNATE_ORIGIN: designation.confirmOrigin,
+      INTAKE_DESIGNATE_LABEL: designation.label,
+    }
+  }
+  const writes = (live || target.kind === 'local-inventree') && !resolved.readOnly && !reapAgents
+  return writes ? { ...tokenFile, INTAKE_INVENTREE_WRITABLE: '1', INTAKE_ORIGIN: publicOrigin } : {}
+}
+
 /** Sign-in settings for the API child. The addresses are the launcher's own, never the operator's. */
 function signInEnvironment(access, inventoryOrigin, tailnet) {
   if (access.mode === 'development-key') {
@@ -124,22 +152,21 @@ function apiChildEnvironment({
     INTAKE_TARGET_PROFILE: targetKind,
     INTAKE_SECRETS_DIR: secretsDir,
     ...signInEnvironment(resolved.access, targetEnv.INTAKE_READ_ORIGIN, tailnet),
-    ...(resolved.catalogueCreation ? { INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' } : {}),
   }
 }
 
 /**
- * A writable mock runs the owned apply runner, and a writable local stack, once setup has
- * designated it, runs its designated runner. An external target never does.
+ * A writable mock runs the owned apply runner. The local stack and a live app run a designated one
+ * once their state has a `writer`, which setup accepts for no other target.
  */
 function startsApplyRunner(state, readOnly) {
   if (typeof readOnly !== 'boolean') {
     throw new Error('read_only_decision_required')
   }
-  return (state.version === 1 || (state.version === 3 && Boolean(state.writer))) && !readOnly
+  return (state.version === 1 || Boolean(state.writer)) && !readOnly
 }
 
-/** The runner's private configuration: the mock's from its fixture, the local stack's from setup. */
+/** The runner's private configuration: the mock's from its fixture, any other's from setup. */
 function applyRunnerConfigPath(state) {
   return state.version === 1 ? state.runnerConfigPath : state.writer.runnerConfigPath
 }
@@ -227,6 +254,7 @@ module.exports = {
   supervisedEnv,
   prepareDevelopment,
   apiTargetEnv,
+  setupWriterEnvironment,
   startsApplyRunner,
   applyRunnerConfigPath,
   serviceEnvironment,

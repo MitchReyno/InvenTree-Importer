@@ -1,4 +1,5 @@
 import { IntakeError } from '#/errors/intake-error.ts'
+import { writeWhole } from '#/events/log.ts'
 import type { LogRedactor } from '#/redaction/log-redaction.ts'
 import { processRedactor } from '#/redaction/secrets.ts'
 
@@ -179,4 +180,12 @@ export function ownerFailure(message: unknown): LocalDecoderOwnerFailed | undefi
   }
   cause.stack = report.stack
   return new LocalDecoderOwnerFailed('local_decoder_owner_failed', { cause })
+}
+
+/** Writes the development decoder's redacted one-line stop summary for `error`. */
+export function writeDevelopmentDecoderStop(
+  error: unknown,
+  write: (line: string) => void = (line) => writeWhole(2, line),
+) {
+  write(`${stopSummary(stopReport(error))}\n`)
 }

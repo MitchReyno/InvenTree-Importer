@@ -1,5 +1,16 @@
 import type { ManualIssueDto } from '@invimport/contracts'
 
+/** Characters of a file's label an issue quotes, within the message's 256. */
+const QUOTED_LABEL_CHARACTERS = 80
+
+/** A file's label as an issue quotes it: a long one is cut short. */
+export function quotedLabel(label: string) {
+  const characters = [...label]
+  return characters.length > QUOTED_LABEL_CHARACTERS
+    ? `${characters.slice(0, QUOTED_LABEL_CHARACTERS - 1).join('')}…`
+    : label
+}
+
 /** One reason a selection can't be reviewed or prepared; `message` holds at most 256 characters. */
 export function issue(
   code: string,

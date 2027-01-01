@@ -21,6 +21,8 @@ type Props = {
   gone?: boolean
   /** A confirmed change to this parameter is to be cleared first. */
   waits?: boolean
+  /** A round filled it, so the same value can be confirmed again. */
+  again?: boolean
   report: (dirty: boolean) => void
   /** The press removes its own button, and perhaps this editor. */
   onGone: (pressed: HTMLElement) => void
@@ -40,17 +42,20 @@ export function ParameterFillEditor({
   disabled: held,
   gone = false,
   waits = false,
+  again = false,
   report,
   onGone,
 }: Props) {
   const inputId = useId()
+  // Its lot can't be approved again, so nothing confirmed for it would be sent.
+  const claimed = fill.claimed_by !== undefined
   const disabled = held || gone || waits
   const saved = fill.confirmed?.value ?? ''
   const draft = useFieldDraft(saved, report, { normalize: trimmed })
   const { value, setValue, dirty, changed, reset } = draft
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const text = trimmed(value)
-  const canConfirm = fill.state !== 'needs_recheck'
+  const canConfirm = fill.state !== 'needs_recheck' && !claimed
   const proposed = fill.proposed
   const fromProposal = proposed !== undefined && text === proposed.value
 
@@ -120,7 +125,7 @@ export function ParameterFillEditor({
             <Button
               size="sm"
               variant="link"
-              disabled={disabled || busy}
+              disabled={disabled || busy || !canConfirm}
               onClick={() => setValue(proposed.value)}
             >
               Use Research’s value
@@ -138,9 +143,13 @@ export function ParameterFillEditor({
         />
       )}
       <SaveRow
-        label={`Confirm ${fill.label}`}
+        label={again && !dirty ? `Confirm ${fill.label} again` : `Confirm ${fill.label}`}
         disabled={
-          disabled || !canConfirm || !text || changed || (!dirty && fill.confirmed !== undefined)
+          disabled ||
+          !canConfirm ||
+          !text ||
+          changed ||
+          (!dirty && !again && fill.confirmed !== undefined)
         }
         busy={busy}
         problem={problem}

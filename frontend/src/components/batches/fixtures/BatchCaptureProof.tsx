@@ -119,16 +119,6 @@ const noSteps = {
     queued: 0,
     ready_lots: 0,
   },
-  inventory: {
-    questions: 0,
-    failed: 0,
-    jobs: 0,
-    ready: 0,
-    running: 0,
-    waiting: 0,
-    queued: 0,
-    ready_lots: 0,
-  },
 }
 
 /** Owned browser fixture: synthetic clients only, no API, provider or InvenTree traffic. */
@@ -359,6 +349,8 @@ const manualClient = {
   start: unsupported,
   cancel: unsupported,
   recover: unsupported,
+  attachRecordFiles: unsupported,
+  stopRecordFiles: unsupported,
 }
 
 /** As the server words it: issue messages hold 256 characters, so a long reason is shortened. */
@@ -522,7 +514,6 @@ const captureClient = {
             examine: { jobs: 1, ready: 1, running: 0 },
             research: { jobs: 5, ready: 3, running: 2 },
             images: { jobs: 0, ready: 0, running: 0 },
-            inventory: { jobs: 0, ready: 0, running: 0 },
           },
           evidence: { photos: 9, documents: 2, other: 0 },
           possible_duplicates: 1,

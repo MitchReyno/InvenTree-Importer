@@ -195,7 +195,6 @@ describe('workSummary inside a batch', () => {
         examine: { ...step, jobs: 1, ready: 1 },
         research: step,
         images: step,
-        inventory: step,
         ...steps,
       },
       ...(work ? { match: work } : {}),
@@ -300,6 +299,41 @@ describe('workSummary inside a batch', () => {
       })
 
       expect(summary).toMatchObject({ headline: 'Import failed · 1', state: 'failed', idle: false })
+    })
+
+    it('says an approved import nobody queued waits for the operator', () => {
+      const approved = { ...failedImport, state: 'queued' } as const
+      const run = importRun(approved, { dispatch: 'not_requested' })
+      for (const counts of [counted(match({})), undefined]) {
+        const summary = workSummary({ ...inBatch, data: read({ work: [run] }), counts })
+        expect(summary).toMatchObject({ state: 'waiting_for_you', importId: run.id, idle: false })
+        expect(summary.headline).not.toMatch(/queued/)
+      }
+    })
+
+    it('names an import at work before another that failed, with or without counts', () => {
+      const running = importRun({
+        id: 'd0000000-0000-4000-8000-0000000000f2',
+        batch_id: batch,
+        state: 'running',
+      })
+      const data = read({ work: [failedImport, running] })
+      for (const counts of [counted(match({})), undefined]) {
+        expect(workSummary({ ...inBatch, data, counts })).toMatchObject({
+          headline: 'Import working',
+          state: 'working',
+          importId: running.id,
+          detail: 'Import failed · 1',
+        })
+      }
+      // What Processing failed still leads, and what waits for the operator does too.
+      const research = { research: { ...step, jobs: 1, failed: 1 } }
+      expect(workSummary({ ...inBatch, data, counts: counted(match({}), research) })).toMatchObject(
+        {
+          headline: 'Research failed · 1',
+          detail: 'Import failed · 1',
+        },
+      )
     })
 
     it('says no agent working once the newer counts show the turn finished', () => {

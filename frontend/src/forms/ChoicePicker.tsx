@@ -34,7 +34,8 @@ type Props = {
   className?: string
 }
 
-const NOT_CHOSEN: PickerChoice = { value: '', label: 'Not chosen' }
+/** Listed first by a picker whose choice can be cleared. */
+export const NOT_CHOSEN: readonly PickerChoice[] = [{ value: '', label: 'Not chosen' }]
 
 function matches(choice: PickerChoice, words: readonly string[]) {
   const text = choice.label.toLowerCase()
@@ -67,7 +68,7 @@ export function ChoicePicker({
   const [input, setInput] = useState('')
 
   const listed = useMemo(
-    () => (clearable ? [NOT_CHOSEN, ...choices] : choices),
+    () => (clearable ? [...NOT_CHOSEN, ...choices] : choices),
     [choices, clearable],
   )
 

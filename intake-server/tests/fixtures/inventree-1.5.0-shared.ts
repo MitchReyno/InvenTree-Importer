@@ -1,14 +1,14 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Pool } from 'pg'
-import { caseNamed, sequenceNamed } from '../support/inventree-recordings.ts'
+import { caseNamed, recordingsOf, sequenceNamed } from '../support/inventree-recordings.ts'
 
-// What the InvenTree 1.5.0 fakes share: replies built from the recordings, request parsing, paging
+// What the InvenTree fakes share: replies built from the recordings, request parsing, paging
 // and the refusal of anything the recordings don't cover.
 
 /**
  * The owned fake's behaviour set. `owned-fake` is the one `/1`–`/3` runs use; `inventree-1.5.0`
  * follows the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` uses, and
- * `inventree-1.5.0-fifth` adds those `/5` uses.
+ * `inventree-1.5.0-fifth` adds those `/5` uses and answers as the recorded 1.7.8 server.
  */
 export type FakeBehaviour = 'owned-fake' | 'inventree-1.5.0' | 'inventree-1.5.0-fifth'
 
@@ -50,6 +50,11 @@ export interface Turn {
 export function recorded(name: string, step?: number): Json {
   const entry = step === undefined ? caseNamed(name) : sequenceNamed(name).steps[step]!
   return entry.response.body as Json
+}
+
+/** The same from the 1.7.8 recordings, which `/5`'s behaviour follows. */
+export function recordedIn178(name: string): Json {
+  return recordingsOf('1.7.8').caseNamed(name).response.body as Json
 }
 
 export function recordedRow(name: string): Json {
@@ -110,7 +115,7 @@ export function relatedPk(value: unknown): string | null {
   return typeof text === 'string' && /^[1-9][0-9]{0,17}$/.test(text) ? text : null
 }
 
-/** `docs/InvenTree API.yaml`: the largest `model_id` of an `Attachment` or `Parameter`. */
+/** 1.5.0's API schema: the largest `model_id` of an `Attachment` or `Parameter`. */
 const MAX_MODEL_ID = 2147483647
 
 export function modelId(value: unknown): string | null {
@@ -136,7 +141,7 @@ export function textLength(value: string) {
   return [...value].length
 }
 
-/** A one-line name within the length `docs/InvenTree API.yaml` declares for its field. */
+/** A one-line name within the length 1.5.0's API schema declares for its field. */
 export function plainName(value: unknown, maxLength = 100): value is string {
   return plainText(value) && !value.includes('\n') && textLength(value) <= maxLength
 }
@@ -151,6 +156,7 @@ const NOT_FOUND = {
   StockItem: recorded('stock_read_deleted'),
   Part: recorded('part_read_deleted'),
   Attachment: recorded('attachment_read_deleted'),
+  Note: recordedIn178('note_read_without_view_role'),
   // Not recorded: read from 1.5.0's source. `ParameterDetail` (common/api.py) is the same
   // `RetrieveUpdateDestroyAPI` as `AttachmentDetail`, whose `get_object` names the model.
   Parameter: { detail: 'No Parameter matches the given query.' },
@@ -208,10 +214,30 @@ export async function locationDeleted(client: Client, pk: string) {
   return found.rowCount === 1
 }
 
+/** DRF's refusal of an image it can't open (`ImageField`, rest_framework/fields.py; not recorded). */
+export const IMAGE_REFUSED = {
+  image: [
+    'Upload a valid image. The file you uploaded was either not an image or a corrupted image.',
+  ],
+}
+
+/**
+ * A validation plugin's refusal of a whole record (`run_validation`, InvenTree/serializers.py; read
+ * from the source, not recorded).
+ */
+export const RECORD_REFUSED = { non_field_errors: ['Not allowed'] }
+
 /** DRF's refusal of a related field that names no row (rest_framework/relations.py; not recorded). */
 export function missingPk(pk: string) {
   return `Invalid pk "${pk}" - object does not exist.`
 }
+
+/**
+ * A list filter's refusal of a record that isn't there (`ModelChoiceFilter`; `choiceRefusal` has the
+ * source).
+ */
+export const INVALID_CHOICE =
+  'Select a valid choice. That choice is not one of the available choices.'
 
 /** Whether InvenTree has no such Part: it was deleted, or its PK was never given out. */
 export async function partMissing(client: Client, pk: string) {

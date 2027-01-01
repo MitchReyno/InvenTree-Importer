@@ -6,9 +6,11 @@ import {
   type EffectsStockOperation,
 } from './effects-plan.ts'
 import { isRealServerVersion } from './effects-version.ts'
+import { STOCK_NOTE_TITLE, noteHtml } from '#/inventory/note-html.ts'
+import { sentDetails } from './stock-line-details.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { provenDeleted, supportedStates } from './effects-state.service.ts'
-import { recordUsable } from './state-rules.ts'
+import { dependencyMet, recordUsable } from './state-rules.ts'
 import { partSpecDraftIds, type InventoryPartSpecDto } from '@invimport/contracts'
 import { catalogueCreateBody, plannedPartSpec, resolvedInput, usablePks } from './catalogue-body.ts'
 import { isCatalogueCreateKind } from './catalogue-plan.ts'
@@ -106,6 +108,9 @@ export async function supportedCreateBody(
     // Its input holds the whole body; the Part is one InvenTree already has.
     return resolvedInput(step.input, usablePks(await supportedStates(pool, runId, plan)))
   }
+  if (step.kind === 'stock_note') {
+    return stockNoteBody(pool, runId, plan, step)
+  }
   const part = await confirmedPartPk(pool, runId, plan, step.partSubjectId)
   if (!part) {
     return null
@@ -138,6 +143,29 @@ export function partCreateBody(spec: InventoryPartSpecDto | null): SupportedCrea
   )
 }
 
+/** A stock line's note, on the item its create made; null while the step needs a usable record. */
+async function stockNoteBody(pool: Pool, runId: string, plan: EffectsPlan, step: EffectOperation) {
+  const states = await supportedStates(pool, runId, plan)
+  const needs = step.dependencies.map((key) => states.find((item) => item.operationKey === key))
+  return needs.every((need) => dependencyMet(step.kind, need))
+    ? noteBody(plan, step, needs[0]!.remotePks[0])
+    : null
+}
+
+/** What a note's create sends to InvenTree 1.7 (`note_create.json`). */
+export function noteBody(plan: EffectsPlan, step: EffectOperation, item: string) {
+  const line = plan.operations.find((operation) => operation.operationKey === step.partSubjectId)
+  if (!line?.details?.notes) {
+    throw new Error('stock_note_missing')
+  }
+  return {
+    model_type: 'stockitem',
+    model_id: item,
+    title: STOCK_NOTE_TITLE,
+    content: noteHtml(line.details.notes),
+  }
+}
+
 async function stockCreateBody(
   pool: Pool,
   runId: string,
@@ -160,7 +188,12 @@ async function stockCreateBody(
   }
   // The key is linked in its own step after the create, so a real server's create sends none.
   return isRealServerVersion(plan.version)
-    ? { part: resolved, quantity: step.quantity, location: step.location, ...step.details }
+    ? {
+        part: resolved,
+        quantity: step.quantity,
+        location: step.location,
+        ...sentDetails(step.details),
+      }
     : { part: resolved, quantity: step.quantity, location: step.location, barcode: step.barcode }
 }
 

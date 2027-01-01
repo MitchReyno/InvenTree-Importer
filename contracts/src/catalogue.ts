@@ -11,7 +11,14 @@ export const CATALOGUE_QUERY_MAX_CHARACTERS = 100
 export const CATALOGUE_SEARCH_PAGE_SIZE = 50
 export const CATALOGUE_CANDIDATE_LIMIT = 500
 
-export const CatalogueModel = Type.Union([Type.Literal('location'), Type.Literal('supplier')])
+/** InvenTree shortens a longer path itself (`constructPathString`, InvenTree/helpers.py). */
+export const CATEGORY_PATH_MAX_CHARACTERS = 250
+
+export const CatalogueModel = Type.Union([
+  Type.Literal('location'),
+  Type.Literal('supplier'),
+  Type.Literal('category'),
+])
 export const CatalogueQuery = object({
   q: Type.String({
     minLength: 1,
@@ -38,7 +45,18 @@ export const CatalogueSupplier = object({
   description,
   manufacturer: Type.Boolean(),
 })
-export const CatalogueRecord = Type.Union([CatalogueLocation, CatalogueSupplier])
+export const CatalogueCategory = object({
+  kind: Type.Literal('category'),
+  pk: PositivePk,
+  name: label,
+  description,
+  /** Upstream hierarchy path, which tells apart categories that share a name. */
+  path: Type.String({ minLength: 1, maxLength: CATEGORY_PATH_MAX_CHARACTERS }),
+  parent_pk: Type.Union([PositivePk, Type.Null()]),
+  /** Holds only subcategories, so InvenTree refuses a Part in it. */
+  structural: Type.Boolean(),
+})
+export const CatalogueRecord = Type.Union([CatalogueLocation, CatalogueSupplier, CatalogueCategory])
 
 /** `loaded` records were read out of `total` reported by the target; truncated means partial. */
 export const CatalogueCoverage = object({
@@ -73,6 +91,7 @@ export const catalogueSchemas = {
   CatalogueQuery,
   CatalogueLocation,
   CatalogueSupplier,
+  CatalogueCategory,
   CatalogueRecord,
   CatalogueCoverage,
   CatalogueSearch,

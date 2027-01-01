@@ -1,0 +1,11 @@
+schema: bench-intake
+created: 2026-12-29
+x-planning:
+  type: Feature
+  priority: Unassessed
+  size: Unknown
+  decision: Idea
+  prerequisites:
+    - bi-043-import-parity-with-cli
+  intent: The app gives a new Part an IPN from its category's prefix, as the
+    Python importer does, instead of only when the operator types one.

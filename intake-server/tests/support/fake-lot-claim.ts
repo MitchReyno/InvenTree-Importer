@@ -216,7 +216,7 @@ export function fakeLotClaim({
             .find('processing_match_search', { lot_id })
             .filter((row) => String(row.generation) === String(generation)),
       },
-      // `selectLeadInput`: the batch has no lead, so it follows the configuration
+      // `selectLeadInput`: the batch has no lead, so Start asks whether Examine has yet to run
       { match: "WHERE j.batch_id=$1 AND j.stage='examine'", reply: () => [] },
       // `selectClaimableJobs`
       {

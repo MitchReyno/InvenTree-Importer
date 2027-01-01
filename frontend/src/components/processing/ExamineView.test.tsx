@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { expect, it } from 'vitest'
+import { render as renderInApp } from '#/test/render'
 import { setDebugMode } from '#/test/debug-mode'
 import type {
   CaptureSnapshotDto,
@@ -730,7 +731,7 @@ it('shows a lot whose answer was refused, though it comes after the lots listed'
     sending: false,
   })
   const dirty: boolean[] = []
-  render(
+  renderInApp(
     <ExamineView
       batch={many}
       lead={lead}

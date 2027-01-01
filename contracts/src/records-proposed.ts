@@ -14,6 +14,15 @@ import type {
   WebPageSourceDto,
 } from './processing.ts'
 import { assessCatalogue } from './catalogue-assessment.ts'
+import {
+  datasheetAdvice,
+  PART_ATTACHMENT_PLACE,
+  smallerFileAdvice,
+  TOO_LARGE_FOR_INVENTREE,
+  WITHOUT_DATASHEET,
+  type FoundDatasheet,
+  type LargeVersions,
+} from './datasheet-advice.ts'
 import { companiesAgree, partNumber } from './identifiers.ts'
 import {
   citedEntry,
@@ -59,8 +68,8 @@ export interface StepProposal {
 }
 
 /**
- * Research's Part values in the catalogue shape BI-006's rule assesses, so a `/7` value is
- * attributed, and found unsupported, exactly as a `/5` catalogue value is.
+ * Research's Part values in the catalogue shape BI-006's rule assesses, which attributes them and
+ * finds what a Part spec can't take.
  */
 export function researchCatalogue(value: ResearchV1Dto): CatalogueProposalDto {
   const parameters = (value.parameters ?? []).map(({ pages: _pages, ...parameter }) => parameter)
@@ -76,7 +85,7 @@ export function researchCatalogue(value: ResearchV1Dto): CatalogueProposalDto {
 type Step = Extract<RecordOriginDto, { kind: 'step' }>['step']
 
 export function stepOf(stage: string): Step {
-  return stage === 'research' || stage === 'images' || stage === 'inventory' ? stage : 'examine'
+  return stage === 'research' || stage === 'images' ? stage : 'examine'
 }
 
 /** Every retained proposal about each subject, with the step that made it. */
@@ -94,7 +103,7 @@ export function proposalsBySubject(processing: ProcessingSnapshotDto | undefined
               value: {
                 ...retained.value,
                 catalogue: researchCatalogue(retained.value as ResearchV1Dto),
-              } as Proposal['value'],
+              } as unknown as Proposal['value'],
             }
           : retained
       bySubject.set(subject, [
@@ -265,7 +274,7 @@ export function mergedOf(lot: MatchLotDto | undefined) {
 }
 
 /** The observed manufacturer a merged maker names, by Match's company rule. */
-export function observedManufacturer(
+function observedManufacturer(
   observations: readonly Observation[],
   name: string,
 ): CompanyReference | null {
@@ -297,7 +306,7 @@ export interface PartInput {
   matchLots: readonly MatchLotDto[]
   capture: CaptureSnapshotDto
   label: (observationId: string, fallback: string) => string
-  /** A `/7` value Confirm all leaves out: held for an answer, or already filling its field. */
+  /** A value Confirm all leaves out: held for an answer, or already filling its field. */
   leftOut?: (candidate: Candidate) => boolean
 }
 
@@ -414,7 +423,7 @@ export function usableParameters(catalogue: CatalogueProposalDto, capture: Obser
   }
 }
 
-/** Every value a current `/7` output proposes for the Part, each from the stage owning it. */
+/** Every value a current output proposes for the Part, each from the stage owning it. */
 export function candidatesOf(input: PartInput): Candidate[] {
   const research = currentOutput<ResearchV1Dto>(input, 'research/1')
   const catalogue = research ? researchCatalogue(research.value) : undefined
@@ -978,7 +987,7 @@ export const inheritsEstimate = (lot: Pick<Lot, 'origin' | 'quantity'>) =>
   lot.origin === 'agent' && lot.quantity.mode === 'inherit'
 
 /**
- * Under `/7` an estimate is the lot's facts record's, so it stands only while the current record
+ * An estimate is the lot's facts record's, so it stands only while the current record
  * gives the same value. When the current record says the quantity could not be determined, the
  * withdrawn estimate carries why.
  */
@@ -1126,6 +1135,16 @@ const UNAVAILABLE =
 /** Research's current research/1 for a lot: about the lot itself, else about its Part. */
 type ResearchOf = (lotId: string) => { id: string; value: ResearchV1Dto } | undefined
 
+/** Whether the operator has a file to confirm, or must get one first. */
+const FOUND_FILL_STATE = {
+  file: 'needs_confirmation',
+  address: 'needs_file',
+  neither: 'needs_file',
+} as const satisfies Record<FoundDatasheet['kind'], Fill['state']>
+
+/** Each Part's chosen attachment: a file, or none at all. One not chosen yet has no entry. */
+export type PartAttachments = ReadonlyMap<string, 'selected' | 'declined'>
+
 /**
  * What one approval can add to an existing Part, from every lot deciding for it: its image under
  * either add stock decision, and under fill what's missing a datasheet or key parameter Match
@@ -1133,14 +1152,20 @@ type ResearchOf = (lotId: string) => { id: string; value: ResearchV1Dto } | unde
  * confirmed per lot, so each fill lot lists its own, with its own Research. Each is ready once
  * confirmed; until then it says what the operator still has to do.
  */
-// TODO(#1432): a fill still says what approval will do after a round applied it.
 export function existingPartFills(
   found: readonly ExistingTarget[],
   partId: string,
   researchOf: ResearchOf,
   confirmed: {
     imageVersions: readonly string[]
-    datasheetSubjects: ReadonlySet<string>
+    /** The datasheet chosen for each Part or lot that has one, by version. */
+    datasheets: ReadonlyMap<string, string>
+    /** Versions InvenTree would refuse for their size. */
+    large: LargeVersions
+    /** What Research found for the Part's datasheet, over all its lots. */
+    found: FoundDatasheet | undefined
+    /** The Part's own attachment choice. Declined, it gets no datasheet, so none is shown. */
+    attachment?: 'selected' | 'declined'
     fills: readonly FillConfirmation[]
     /** Whether this deployment can apply them; a confirmed one waits for a deployment that can. */
     stageEffects: boolean
@@ -1179,23 +1204,40 @@ export function existingPartFills(
     })
   }
   const lacking = filling.filter((item) => lacks(item, 'datasheet'))
-  if (lacking.length) {
-    const subjects = [partId, ...filling.map((item) => item.lot.lot_id)]
-    const ready = subjects.some((subject) => confirmed.datasheetSubjects.has(subject))
-    const urlOnly = lacking.some((item) => {
-      const datasheet = researchOf(item.lot.lot_id)?.value.datasheet
-      return datasheet?.url !== undefined && datasheet.version === undefined
-    })
-    fills.push({
-      kind: 'datasheet',
-      label: 'Datasheet',
-      state: ready ? 'ready' : urlOnly ? 'needs_file' : 'needs_confirmation',
-      detail: ready
-        ? clip(`One approval adds the confirmed datasheet to ${name}.`)
-        : urlOnly
-          ? 'Research found only a web address; add the datasheet PDF in Capture and select it.'
-          : 'Select the datasheet PDF as the Part’s attachment to confirm it.',
-    })
+
+  const datasheetFill = ([chosen]: readonly string[]): Pick<Fill, 'state' | 'detail'> => {
+    const tooLarge = chosen === undefined ? undefined : confirmed.large.get(chosen)
+    if (tooLarge) {
+      const advice = smallerFileAdvice({ kind: tooLarge, media_type: 'application/pdf' })
+      return {
+        state: 'needs_file',
+        detail: `The PDF chosen is ${TOO_LARGE_FOR_INVENTREE}. ${advice}`,
+      }
+    }
+    if (chosen !== undefined) {
+      return {
+        state: 'ready',
+        detail: clip(`One approval adds the confirmed datasheet to ${name}.`),
+      }
+    }
+    // A chosen file that isn't a datasheet leaves this optional, so nothing waits for one.
+    if (confirmed.attachment !== undefined || !confirmed.found) {
+      return {
+        state: 'needs_confirmation',
+        detail: `Choose the datasheet PDF ${PART_ATTACHMENT_PLACE}, to confirm it.`,
+      }
+    }
+    return {
+      state: FOUND_FILL_STATE[confirmed.found.kind],
+      detail: `${datasheetAdvice(confirmed.found, { readOn: 'record' })} ${WITHOUT_DATASHEET}`,
+    }
+  }
+
+  if (lacking.length && confirmed.attachment !== 'declined') {
+    const chosen = [partId, ...filling.map((item) => item.lot.lot_id)].flatMap(
+      (subject) => confirmed.datasheets.get(subject) ?? [],
+    )
+    fills.push({ kind: 'datasheet', label: 'Datasheet', ...datasheetFill(chosen) })
   }
   for (const item of filling) {
     fills.push(
@@ -1330,7 +1372,7 @@ export function existingPartUnsupported(
   return out
 }
 
-/** The stock locations Review proposes for `/7` lots adding stock to an existing Part. */
+/** The stock locations Review proposes for lots adding stock to an existing Part. */
 export function proposedLocations(
   capture: CaptureSnapshotDto,
   lots: readonly Lot[],

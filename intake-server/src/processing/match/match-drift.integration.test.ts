@@ -27,7 +27,7 @@ describe('match drift scan', () => {
 
   /** Examine lots Match has settled clear, one per item. */
   async function settledLots(t: Parameters<typeof formedBatch>[0], items: string[]) {
-    const batch = await formedBatch(t, { stageInputs: true, note: items.join('; ') })
+    const batch = await formedBatch(t, { note: items.join('; ') })
     const lots = (await batch.read()).lots.filter((lot) => !lot.label.startsWith('Packet'))
     assert.strictEqual(lots.length, items.length)
     return { batch, lotIds: lots.map((lot) => lot.id).sort() }

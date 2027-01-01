@@ -1,5 +1,6 @@
 import { and, eq, notExists, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
+import type { ReliedField } from '@invimport/contracts'
 import { agentSessions } from '#/agents/schema.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import {
@@ -31,8 +32,15 @@ export function selectProposalsOnFields(
   inputBatchId: string,
   inputSubjectId: string | null,
   inputFields: readonly ('quantity' | 'research' | 'images' | 'markings' | 'identity')[],
-  /** Counts a facts record as relying on the quantity, for an answer that set none. */
-  { factsQuantity = false }: { factsQuantity?: boolean } = {},
+  {
+    factsQuantity = false,
+    changed = [],
+  }: {
+    /** Counts a facts record as relying on the quantity, for an answer that set none. */
+    factsQuantity?: boolean
+    /** The lot's values that changed: an output naming every one of them doesn't match by quantity. */
+    changed?: readonly ReliedField[]
+  } = {},
 ) {
   return client.query<{ id: string; lineage: string }>(
     `WITH direct AS (
@@ -42,7 +50,9 @@ export function selectProposalsOnFields(
        WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
          AND COALESCE(j.subject_id,
                (convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id')::uuid)=$2::uuid
-         AND ${factsQuantity ? "(p.relies_on->'fields')" : RELIED_FIELDS} ?| $3::text[]
+         AND ${factsQuantity ? "(p.relies_on->'fields')" : RELIED_FIELDS} ?| (CASE
+               WHEN $4::jsonb <> '[]' AND p.relies_on->'values' @> $4::jsonb
+               THEN array_remove($3::text[],'quantity') ELSE $3::text[] END)
          AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
      ), downstream AS (
        SELECT p.id, j.id AS lineage FROM public.processing_proposal p
@@ -52,7 +62,33 @@ export function selectProposalsOnFields(
        WHERE NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
      )
      SELECT id, lineage FROM direct UNION SELECT id, lineage FROM downstream`,
-    [inputBatchId, inputSubjectId, [...inputFields]],
+    [
+      inputBatchId,
+      inputSubjectId,
+      [...inputFields],
+      JSON.stringify(changed.map((field) => ({ lot_id: inputSubjectId, field }))),
+    ],
+  )
+}
+
+/** Each value of these lots a proposal not yet stale names, with the reference it read. */
+export function selectReliedValues(client: PoolClient, batchId: string, lotIds: readonly string[]) {
+  return client.query<{
+    id: string
+    lineage: string
+    lot_id: string
+    field: ReliedField
+    ref: string
+  }>(
+    `SELECT p.id, j.id AS lineage, v.lot_id, v.field, v.ref
+     FROM public.processing_proposal p
+     JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
+     CROSS JOIN LATERAL jsonb_to_recordset(p.relies_on->'values')
+       AS v(lot_id text, field text, ref text)
+     WHERE j.batch_id=$1 AND p.relies_on ? 'values' AND v.lot_id=ANY($2::text[])
+       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+     ORDER BY p.id, v.lot_id, v.field`,
+    [batchId, [...lotIds]],
   )
 }
 
@@ -181,10 +217,9 @@ export function selectProposalsCitingEvidence(
          CROSS JOIN LATERAL jsonb_each(b.members) kept
          CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
          WHERE b.proposal_id=p.id AND member->>'id' = ANY($3::text[]))
-       -- A /7 proposal citing the observation set of a lot whose member's evidence went.
-       OR (convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'
-           AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
-                       WHERE src->>'kind'='observation_set' AND src->>'lot_id' = ANY($5::text[]))))
+       -- A proposal citing the observation set of a lot whose member's evidence went.
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
+                  WHERE src->>'kind'='observation_set' AND src->>'lot_id' = ANY($5::text[])))
      ORDER BY p.id`,
     [inputBatchId, versions, observations, notes, lotsOf],
   )
@@ -204,7 +239,6 @@ export function selectProposalsOnObservations(
      JOIN public.processing_input i ON i.id=a.input_id
      JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=$1
-       AND convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'
        AND EXISTS (SELECT 1 FROM unnest($2::text[]) AS altered(id)
          WHERE p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object(
                  'kind','evidence_observation','evidence_observation_id',altered.id))

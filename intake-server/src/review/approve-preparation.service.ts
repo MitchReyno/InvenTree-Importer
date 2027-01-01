@@ -1,3 +1,4 @@
+import { claimsReader } from '#/execution/claims.service.ts'
 import { transaction } from '#/db/database.ts'
 import {
   insertManualApproval,
@@ -7,6 +8,9 @@ import {
   selectPreparationApproval,
 } from './runs.repository.ts'
 import { selectedPartTransfers } from './part-attachments.service.ts'
+import { namingBasis, preparationBasis } from './record-basis.service.ts'
+import type { RecordBasis } from '#/execution/record-files/basis.ts'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
 import { approvedCatalogueBindings } from './catalogue-bindings.service.ts'
 import { randomUUID } from 'node:crypto'
@@ -14,6 +18,7 @@ import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
 import { idempotent, appendEvent } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
+import { valueNotices } from '#/processing/value-notices.service.ts'
 import { loadRun, reserveApprovedStock } from '#/execution/authority.service.ts'
 import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
@@ -36,26 +41,33 @@ import {
   requireTargetsAgree,
   type MatchGateDeps,
 } from './match/match-gate.service.ts'
+import { madeByEarlierRounds } from './earlier-rounds.service.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
 import {
+  datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
   stageEffectsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
 
 /**
- * Removed evidence can't be approved. Checked before the plan is materialized again, which would
- * otherwise report only a stale preparation.
+ * Removed evidence can't be approved, whether the plan sends it or only its provenance files name
+ * it. Checked before the plan is materialized again, which would otherwise report only a stale
+ * preparation.
  */
-async function requirePresentPreparationEvidence(
+export async function requirePresentPreparationEvidence(
   client: PoolClient,
   batchId: string,
   plan: ExecutablePlan,
+  basis: RecordBasis | null,
 ) {
   if (plan.version === 'bench-stock-plan/1') {
     return
   }
   await lockMediaRevision(client, batchId)
-  const cited = plan.evidence.map((version) => version.versionId)
+  const cited = [
+    ...plan.evidence.map((version) => version.versionId),
+    ...(basis?.files ?? []).map((file) => file.version_id),
+  ]
   if ((await removedVersionIds(client, batchId, cited)).size) {
     fail('approval_evidence_removed', 409)
   }
@@ -129,7 +141,13 @@ export async function approvePreparation(
             preparation_id: preview.id,
           }
         }
-        // A `/7` batch's lots need this preparation's successful pass 3, still current.
+        await valueNotices(client, config, {
+          capture: capture.snapshot,
+          lotIds: preview.selected_lot_ids,
+        })
+        // Reservation reads the claims again before it writes.
+        const claims = claimsReader(client)
+        // A batch's lots need this preparation's successful pass 3, still current.
         const stageFacts = await requireMatchValidations(
           client,
           match,
@@ -140,7 +158,8 @@ export async function approvePreparation(
         if (stageFacts.size && preparation.row.match_validation_digest === null) {
           fail('match_validation_required', 409)
         }
-        await requirePresentPreparationEvidence(client, preview.batch_id, preparation.plan)
+        const basis = await preparationBasis(client, preview.id, preparation.plan)
+        await requirePresentPreparationEvidence(client, preview.batch_id, preparation.plan, basis)
         const material = await materializeWithMedia(
           client,
           config,
@@ -158,6 +177,7 @@ export async function approvePreparation(
             capture.source,
             material,
             capture.guard.activeRunId,
+            claims,
           )),
         ]
         if (problems.length) {
@@ -172,10 +192,10 @@ export async function approvePreparation(
           fail('stale_preparation', 409)
         }
         requireReviews(material, reviews)
-        const parts = await knownPartBindings(client, capture.source, material)
+        const parts = await knownPartBindings(client, capture.source, material, claims)
         requireTargetsAgree(stageFacts, material, parts)
         const catalogue = isEffectsBinding(binding)
-          ? await approvedCatalogueBindings(client, capture.source, material, parts)
+          ? await approvedCatalogueBindings(client, capture.source, material, parts, claims)
           : []
         const stage = await stageScope(
           client,
@@ -188,7 +208,15 @@ export async function approvePreparation(
           {
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
+            placesDatasheets: datasheetPlacementAdmitted(binding.capability),
             catalogue,
+            madeBefore: await madeByEarlierRounds(
+              client,
+              config.targetId,
+              preview.batch_id,
+              material,
+              claims,
+            ),
           },
         )
         const datasheets = datasheetSubjects(
@@ -206,27 +234,33 @@ export async function approvePreparation(
               material,
               parts,
               stageEffectsAdmitted(binding.capability),
+              datasheetPlacementAdmitted(binding.capability),
+              claims,
             )
           : { transfers: [], issue: null }
         if (selected.issue) {
           fail(selected.issue.code, 409)
         }
+        const { recordFiles } = preparation.plan as Partial<EffectsPlan>
         const currentPlan = encodeExecutablePlan(
           isEffectsBinding(binding)
-            ? supportedPlan(
-                binding,
-                capture.sourceId,
-                capture.originalSourceKey,
-                material,
-                parts,
-                selected.transfers.filter(
-                  (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
+            ? namingBasis(
+                supportedPlan(
+                  binding,
+                  capture.sourceId,
+                  capture.originalSourceKey,
+                  material,
+                  parts,
+                  selected.transfers.filter(
+                    (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
+                  ),
+                  {
+                    ...(await knownRecordBindings(client, capture.source, material, claims)),
+                    catalogue,
+                  },
+                  stage,
                 ),
-                {
-                  ...(await knownRecordBindings(client, capture.source, material)),
-                  catalogue,
-                },
-                stage,
+                recordFiles?.basisDigest ?? '',
               )
             : preparedPlan(binding, capture.sourceId, capture.originalSourceKey, material),
         )

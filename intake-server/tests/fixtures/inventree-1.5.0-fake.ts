@@ -7,13 +7,17 @@ import { pickerRead } from './inventree-1.5.0-pickers.ts'
 import { locationKnown } from './inventree-1.5.0-records.ts'
 import {
   answer,
+  INVALID_CHOICE,
   notFound,
   locationDeleted,
   missingPk,
   objectBody,
   partDeleted,
+  pageLinks,
   partMissing,
   recorded,
+  recordedIn178,
+  RECORD_REFUSED,
   recordedRow,
   relatedPk,
   reply,
@@ -37,7 +41,9 @@ import {
   FIFTH_IMAGE_FILE,
   fifthUpload,
   fifthUploadRefusal,
+  storedFilename,
 } from './inventree-1.5.0-uploads.ts'
+import { deleteItemNotes } from './inventree-1.7.8-notes.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './inventree-1.5.0-tokens.ts'
 
@@ -138,6 +144,7 @@ const RECORDED_ROUTES: Route[] = [
 /** What Capture's pickers read, recorded too. `/5` answers these from its own table. */
 const PICKER_ROUTES: Route[] = [
   { method: 'GET', path: /^\/api\/(stock\/location|company)\/([1-9][0-9]*\/)?$/ },
+  { method: 'GET', path: /^\/api\/part\/category\/$/ },
 ]
 
 /**
@@ -181,6 +188,10 @@ function barcodeHash(data: string) {
 export async function initializeInventreeFake(pool: Pool) {
   await pool.query(
     `ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS barcode_hash text NOT NULL DEFAULT '';
+     -- \`creation_date\` can be null (stock/models.py:1315), though a create always sets it.
+     ALTER TABLE fake_stock ADD COLUMN IF NOT EXISTS created timestamptz DEFAULT now();
+     -- An item someone adds by hand (addItem) answers no request of the app's.
+     ALTER TABLE fake_stock ALTER COLUMN request_id DROP NOT NULL;
      CREATE TABLE IF NOT EXISTS fake_deferred_link (
        id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
        item text NOT NULL,
@@ -239,6 +250,29 @@ export async function takeFromItem(pool: Pool, item: string) {
   ])
 }
 
+/** Someone gives a Part a default location, where a create that names none then puts its item. */
+export async function setDefaultLocation(pool: Pool, part: string, location: string) {
+  await pool.query(
+    `INSERT INTO fake_part_default (part, location) VALUES ($1, $2)
+     ON CONFLICT (part) DO UPDATE SET location = EXCLUDED.location`,
+    [part, location],
+  )
+}
+
+/** Someone adds an item in InvenTree, now unless `created` says when. Returns its PK. */
+export async function addItem(
+  pool: Pool,
+  /** A null `created` is an item with no creation date, as the field allows. */
+  item: { part: string; location: string | null; quantity: string; created?: Date | null },
+) {
+  const stored = await pool.query<{ pk: string }>(
+    `INSERT INTO fake_stock (part, location, quantity, barcode, created)
+     VALUES ($1, $2, $3, '', CASE WHEN $5 THEN now() ELSE $4 END) RETURNING pk`,
+    [item.part, item.location, item.quantity, item.created ?? null, item.created === undefined],
+  )
+  return stored.rows[0]!.pk
+}
+
 /**
  * Someone deletes an item, so reads of it answer 404 and its barcode is gone. InvenTree 1.5.0
  * deletes a record's attachments first (`InvenTreeAttachmentMixin.delete`, InvenTree/models.py).
@@ -247,6 +281,7 @@ export async function deleteItem(pool: Pool, item: string) {
   await transaction(pool, async (client) => {
     await deleteOwnedStockAttachments(client, [item])
     await deleteAttachments(client, 'stockitem', item)
+    await deleteItemNotes(client, [item])
     await client.query('DELETE FROM fake_stock WHERE pk = $1', [item])
   })
 }
@@ -282,10 +317,9 @@ export async function deletePart(pool: Pool, part: string) {
     const stock = await client.query<{ pk: string }>('SELECT pk FROM fake_stock WHERE part = $1', [
       part,
     ])
-    await deleteOwnedStockAttachments(
-      client,
-      stock.rows.map((row) => row.pk),
-    )
+    const items = stock.rows.map((row) => row.pk)
+    await deleteOwnedStockAttachments(client, items)
+    await deleteItemNotes(client, items)
     for (const table of [
       'fake_match_manufacturer_part',
       'fake_match_supplier_part',
@@ -310,7 +344,7 @@ async function deleteOwnedStockAttachments(client: { query: Pool['query'] }, ite
 
 async function deleteAttachments(
   client: { query: Pool['query'] },
-  modelType: 'part' | 'stockitem',
+  modelType: 'part' | 'stockitem' | 'manufacturerpart',
   modelId: string,
 ) {
   if ((await client.query("SELECT to_regclass('fake_part_attachment') AS t")).rows[0].t) {
@@ -352,6 +386,8 @@ export async function deleteOwnRecord(pool: Pool, model: OwnRecordModel, pk: str
         pk,
         parent === null ? null : String(parent),
       ])
+      // `on_delete=SET_NULL` (Part.default_location, part/models.py:1198).
+      await pool.query('DELETE FROM fake_part_default WHERE location = $1', [pk])
       // `/5` keeps a parent's PK as a number, and earlier behaviours as the text that was sent.
       await pool.query(
         `UPDATE fake_record SET body = jsonb_set(body, '{parent}', $2::jsonb)
@@ -369,6 +405,12 @@ export async function deleteOwnRecord(pool: Pool, model: OwnRecordModel, pk: str
     await pool.query('DELETE FROM fake_match_supplier_part WHERE pk = $1', [pk])
   }
   if (model === 'manufacturer') {
+    // Its own files go first (`InvenTreeAttachmentMixin.delete`), though a cascade leaves them.
+    await deleteAttachments(pool, 'manufacturerpart', pk)
+    await pool.query(
+      "DELETE FROM fake_match_attachment WHERE model_type = 'manufacturerpart' AND model_id = $1",
+      [pk],
+    )
     await pool.query('DELETE FROM fake_match_manufacturer_part WHERE pk = $1', [pk])
     await pool.query(
       "DELETE FROM fake_supported WHERE family = 'supplier' AND body->>'manufacturer_part' = $1",
@@ -413,12 +455,20 @@ export async function keyItem(pool: Pool, item: string, data: string) {
   ])
 }
 
+/**
+ * A stored item's own columns. InvenTree answers a creation time to the minute in its own zone
+ * (InvenTree/settings.py:514 and 735), here UTC.
+ */
+const STOCK_COLUMNS = `pk, part, location, quantity, barcode_hash,
+  to_char(created AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS creation_date`
+
 interface StockRow {
   pk: string
   part: string
   location: string | null
   quantity: string
   barcode_hash: string
+  creation_date: string | null
   /** `/5` only: the details a create or `PATCH` stored, in the reply's own fields. */
   details?: Json
   /** `/5` only: whether a `PATCH` changed the item. */
@@ -427,14 +477,12 @@ interface StockRow {
 
 /**
  * `stock_read.json` / `stock_read_tags.json`: a create stores no tags, so a read shows none until
- * a `/5` tags `PATCH`. How many tracking entries a `PATCH` adds is unrecorded, so an edited item
- * leaves the count out.
+ * a `/5` tags `PATCH`.
  */
 export function stockRead(row: StockRow, tags: string[] | null): Json {
   return {
-    ...STOCK_READ,
+    ...answered(row, STOCK_READ),
     ...stockFields(row),
-    ...(row.edited ? { tracking_items: undefined } : {}),
     ...(tags ? { tags } : {}),
   }
 }
@@ -452,8 +500,13 @@ export async function detailed(client: Client, row: StockRow, fifth: boolean): P
   return fifth ? { ...row, ...(await storedStockDetails(client, row.pk)) } : row
 }
 
+/** What 1.7.8 no longer answers of an item (`stock_read.json`), which `/5`'s own have none of. */
+function answered(row: StockRow, recordedItem: Json) {
+  return row.details ? without(recordedItem, ['notes', 'tracking_items']) : recordedItem
+}
+
 function barcodeInstance(row: StockRow): Json {
-  return { ...BARCODE_INSTANCE, ...stockFields(row) }
+  return { ...answered(row, BARCODE_INSTANCE), ...stockFields(row) }
 }
 
 /**
@@ -470,6 +523,7 @@ function stockFields(row: StockRow) {
     quantity: Number(row.quantity),
     location: row.location === null ? null : Number(row.location),
     barcode_hash: row.barcode_hash,
+    creation_date: row.creation_date,
   }
 }
 
@@ -502,10 +556,7 @@ function pythonText(value: unknown, key = ''): unknown {
 }
 
 export async function stockRow(client: Client, pk: string): Promise<StockRow | undefined> {
-  const result = await client.query(
-    'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock WHERE pk = $1',
-    [pk],
-  )
+  const result = await client.query(`SELECT ${STOCK_COLUMNS} FROM fake_stock WHERE pk = $1`, [pk])
   return result.rows[0] as StockRow | undefined
 }
 
@@ -525,13 +576,18 @@ export async function stockRow(client: Client, pk: string): Promise<StockRow | u
  *   InvenTree's or its media proxy's answer: it stands for another proxy's own error page;
  * - `part_image_wrong_content`: a Part image download serves other bytes, as the effects fake's;
  * - `read_unavailable`: a read answers 503;
+ * - `stock_list_unavailable`: a Part's newest stock answers 503;
  * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404
  *   (`detailReadFault` answers the Part's, with the `part_read_*` faults);
  * - `malformed`: a stock create is stored and its reply names the item and nothing else.
  *
  * Under `/5` it answers the routes `/4` has recordings for, once the front door has admitted the
- * request, with two more faults: `attachment_drop_<model_type>`, as `attachment_drop` for that
- * model's uploads only, and `stock_tags_partial`, where a tags read leaves out the last tag.
+ * request, with more faults for one model's uploads, and `stock_tags_partial`, where a tags read
+ * leaves out the last tag:
+ * - `attachment_drop_<model_type>`: as `attachment_drop`;
+ * - `attachment_refused_<model_type>`: a validation plugin refuses the upload before it is stored;
+ * - `attachment_refused_kept_<model_type>`: it refuses the second save `Attachment.save` makes to
+ *   record the file's size (common/models.py), which leaves the row and file of the first.
  */
 export async function inventreeFakeRequest(
   pool: Pool,
@@ -581,7 +637,7 @@ export async function inventreeFakeRequest(
   }
   if (request.method === 'GET' && request.url === '/api/') {
     // `api_root.json`, trimmed to the version fields as recorded.
-    reply(response, 200, API_ROOT)
+    reply(response, 200, fifth ? recordedIn178('api_root') : API_ROOT)
     return true
   }
   if (request.method === 'GET' && request.url === '/api/user/me/') {
@@ -607,6 +663,18 @@ export async function inventreeFakeRequest(
   }
   if (request.method === 'POST' && path === '/api/stock/') {
     await stockCreate(pool, response, url, bytes, fault, requestId, fifth)
+    return true
+  }
+  if (
+    request.method === 'GET' &&
+    path === '/api/stock/' &&
+    url.searchParams.get('ordering') === '-creation_date'
+  ) {
+    if (fault === 'stock_list_unavailable') {
+      reply(response, 503, {})
+      return true
+    }
+    await newestStock(pool, request, response, url.searchParams, fifth)
     return true
   }
   if (
@@ -740,7 +808,8 @@ function ownedRead(path: string) {
  * `stock_create_*.json`: 201 with a one-element list, the quantity as a number, `barcode_hash`
  * empty however a `barcode` was sent, and `tags` echoed but not stored
  * (`sequence_stock_tag_writes.json`), with or without `?tags=true`. A deleted Part is refused with
- * 400 (`StockList.create`, stock/api.py; not recorded). `/5` also stores the item's details
+ * 400 (`StockList.create`, stock/api.py; not recorded). One sent with no location goes to its Part's
+ * own default, if it has one (stock/api.py:1150; not recorded). `/5` also stores the item's details
  * (`stockDetails`); a refused detail stores nothing.
  */
 async function stockCreate(
@@ -753,7 +822,8 @@ async function stockCreate(
   fifth: boolean,
 ) {
   const body = objectBody(bytes)
-  const detailFields = new Set(fifth ? STOCK_DETAIL_FIELDS : [])
+  // 1.7 takes a `notes` it has no field for, and drops it.
+  const detailFields = new Set(fifth ? [...STOCK_DETAIL_FIELDS, 'notes'] : [])
   const fieldsModelled =
     body !== null &&
     Object.keys(body).every((key) => STOCK_CREATE_FIELDS.has(key) || detailFields.has(key))
@@ -804,14 +874,15 @@ async function stockCreate(
     if (fifth && location !== null && !(await locationKnown(client, location))) {
       return unmodelledAnswer('stock_location_missing')
     }
+    const placed = location ?? (await defaultLocation(client, part))
     const rows: Json[] = []
     for (let count = fault === 'stock_two_rows' ? 2 : 1; count > 0; count -= 1) {
-      const created = await insertStock(client, requestId, part, location, quantity)
+      const created = await insertStock(client, requestId, part, placed, quantity)
       if (fifth) {
         await storeStockDetails(client, created.pk, details.stored, false)
       }
       const row = await detailed(client, created, fifth)
-      rows.push({ ...STOCK_CREATE_ROW, ...stockFields(row), tags })
+      rows.push({ ...answered(row, STOCK_CREATE_ROW), ...stockFields(row), tags })
     }
     return { status: 201, body: rows }
   })
@@ -825,6 +896,14 @@ async function stockCreate(
     return
   }
   answer(response, outcome)
+}
+
+async function defaultLocation(client: Client, part: string) {
+  const found = await client.query<{ location: string }>(
+    'SELECT location FROM fake_part_default WHERE part = $1',
+    [part],
+  )
+  return found.rows[0]?.location ?? null
 }
 
 /** `StockItem.quantity` (stock/models.py): 15 digits, five of them decimal. Zero is unrecorded. */
@@ -843,7 +922,7 @@ async function insertStock(
   const stored = await client.query(
     `INSERT INTO fake_stock (request_id, part, location, quantity, barcode)
      VALUES ($1, $2, $3, $4, '')
-     RETURNING pk, part, location, quantity, barcode_hash`,
+     RETURNING ${STOCK_COLUMNS}`,
     [requestId, part, location, quantity],
   )
   return stored.rows[0] as StockRow
@@ -876,6 +955,46 @@ async function stockReadRequest(
   reply(response, 200, stockRead(item, url.search === '?tags=true' ? tags : null))
 }
 
+/**
+ * One Part's own items, newest first, each a whole item (`stock_list_for_part.json`). `StockList`
+ * orders by `creation_date` when asked (stock/api.py:1344), then by PK the same way
+ * (`InvenTreeOrderingFilter`, InvenTree/filters.py), and PostgreSQL puts an item with no date first.
+ * `created_after` is a day's midnight in the server's zone (`InvenTreeDateFilter`), here UTC, and
+ * leaves out items with no date. A Part that isn't there is refused (stock/api.py:644). None of this
+ * is recorded. A seeded item has no creation time to order by.
+ */
+async function newestStock(
+  pool: Pool,
+  request: IncomingMessage,
+  response: ServerResponse,
+  query: URLSearchParams,
+  fifth: boolean,
+) {
+  const part = relatedPk(query.get('part') ?? '')
+  const after = query.get('created_after')
+  if (!part || query.get('include_variants') !== 'false') {
+    unmodelled(response, 'stock_newest_query')
+    return
+  }
+  if (await (fifth ? partMissing : partDeleted)(pool, part)) {
+    reply(response, 400, { part: [INVALID_CHOICE] })
+    return
+  }
+  const items = await pool.query<StockRow>(
+    `SELECT ${STOCK_COLUMNS} FROM fake_stock
+     WHERE part = $1 AND ($2::date IS NULL OR created > $2::date::timestamp AT TIME ZONE 'UTC')
+     ORDER BY created DESC, pk DESC`,
+    [part, after],
+  )
+  const [limit, offset] = [Number(query.get('limit')), Number(query.get('offset') ?? '0')]
+  const results: Json[] = []
+  for (const row of items.rows.slice(offset, offset + limit)) {
+    results.push(stockRead(await detailed(pool, row, fifth), null))
+  }
+  const count = items.rows.length
+  reply(response, 200, { count, ...pageLinks(request, count, limit, offset), results })
+}
+
 /** Whether a test seeded this record for Match's lists, which hold too little for its detail. */
 async function seeded(
   client: Client,
@@ -898,7 +1017,7 @@ async function lockBarcodes(client: { query: Pool['query'] }) {
 
 async function keyOwner(client: { query: Pool['query'] }, hash: string) {
   const result = await client.query(
-    'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock WHERE barcode_hash = $1',
+    `SELECT ${STOCK_COLUMNS} FROM fake_stock WHERE barcode_hash = $1`,
     [hash],
   )
   return result.rows[0] as StockRow | undefined
@@ -909,7 +1028,7 @@ async function takeKey(client: { query: Pool['query'] }, hash: string, requestId
   const result = await client.query(
     `INSERT INTO fake_stock (request_id, part, location, quantity, barcode, barcode_hash)
      VALUES ($1, $2, NULL, '1', '', $3)
-     RETURNING pk, part, location, quantity, barcode_hash`,
+     RETURNING ${STOCK_COLUMNS}`,
     [requestId, FOREIGN_ITEM_PART, hash],
   )
   return result.rows[0] as StockRow
@@ -974,7 +1093,8 @@ async function barcodeScan(
  * `barcode_link_free.json`: 200 (the schema says 201). `sequence_link_replaces_key.json`: a link
  * to a keyed item replaces its key. `barcode_link_taken.json` and
  * `barcode_link_same_item_again.json`: a key any item holds, this one included, is refused with
- * 400 naming the owner.
+ * 400 naming the owner. A deleted item is refused by `BarcodeAssignMixin`'s related field
+ * (plugin/base/barcodes/serializers.py), read from the source, not recorded.
  */
 async function barcodeLink(
   pool: Pool,
@@ -1020,7 +1140,7 @@ async function barcodeLink(
     return
   }
   if (outcome.kind === 'missing') {
-    unmodelled(response, 'link_item_missing')
+    reply(response, 400, { stockitem: [missingPk(itemPk)] })
     return
   }
   if (outcome.kind === 'taken') {
@@ -1149,7 +1269,15 @@ async function attachmentUpload(
     if (value.modelType === 'stockitem' && !(await stockRow(client, value.modelId))) {
       return unmodelledAnswer('attachment_item_missing')
     }
-    const created = attachmentMetadata(await insertAttachment(client, value, requestId))
+    if (fifth && fault === `attachment_refused_${value.modelType}`) {
+      return { status: 400, body: RECORD_REFUSED }
+    }
+    const filename = fifth ? await storedFilename(client, value) : value.filename
+    const stored = await insertAttachment(client, { ...value, filename }, requestId)
+    const created = attachmentMetadata(stored)
+    if (fifth && fault === `attachment_refused_kept_${value.modelType}`) {
+      return { status: 400, body: RECORD_REFUSED }
+    }
     const body = { ...ATTACHMENT_UPLOAD, ...created, tags: ATTACHMENT_UPLOAD.tags }
     return { status: 201, body }
   })

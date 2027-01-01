@@ -9,6 +9,7 @@ import {
   settleRevokedDispatches,
   type DispatchWork,
 } from '#/review/runner/runner.service.ts'
+import type { WriterWait } from '#/review/runner/dispatch-wait.ts'
 import { applyInProcess } from './in-process-apply.ts'
 import { barrier } from './test-barrier.ts'
 
@@ -17,17 +18,14 @@ import { barrier } from './test-barrier.ts'
 // reports it (`tests/execution/designation.functional.test.ts`).
 
 export type Fixture = Awaited<ReturnType<typeof manualFixture>>
-export type Check = 'ok' | 'writer_identity_changed' | 'writer_identity_unreadable'
+export type Check = 'ok' | WriterWait
 
 /** The writer check, passing or failing as scripted, after `during` runs. */
 export function writer(outcome: Check, during?: () => Promise<void>) {
   return async () => {
     await during?.()
-    if (outcome === 'writer_identity_unreadable') {
+    if (outcome !== 'ok') {
       throw new Error(outcome, { cause: new Error('fetch failed') })
-    }
-    if (outcome === 'writer_identity_changed') {
-      throw new Error(outcome)
     }
   }
 }
@@ -38,12 +36,20 @@ export async function readRun(fixture: Fixture, runId: string) {
   return result.value as ManualRunDto
 }
 
-/** An approved run of a fresh capture's first lot, not yet queued. */
-async function approvedRun(fixture: Fixture) {
-  const capture = await fixture.seedCapture()
+type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
+
+/** What a round approves: by default the first lot of a fresh capture. */
+interface Approved {
+  capture?: Capture
+  lots?: ('a' | 'b')[]
+}
+
+/** An approved run, not yet queued. */
+async function approvedRun(fixture: Fixture, { capture, lots = ['a'] }: Approved = {}) {
+  capture ??= await fixture.seedCapture()
   const scope = {
     expected_batch_revision: capture.batch.revision,
-    selected_lot_ids: [capture.a.id],
+    selected_lot_ids: lots.map((lot) => capture[lot].id),
   }
   assert.strictEqual(
     (await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)).status,
@@ -64,7 +70,7 @@ async function approvedRun(fixture: Fixture) {
 }
 
 /** The run's newest dispatch, as its workflow receives it, and what the fake has served so far. */
-async function newestDispatch(fixture: Fixture, runId: string) {
+export async function newestDispatch(fixture: Fixture, runId: string) {
   const command = (
     await fixture.db.pool.query(
       'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
@@ -79,9 +85,14 @@ async function newestDispatch(fixture: Fixture, runId: string) {
   }
 }
 
-/** An approved and started run of a fresh capture, and what the fake has served so far. */
-export async function startedDispatch(fixture: Fixture) {
-  const { runId } = await approvedRun(fixture)
+/** An approved and started run, and what the fake has served so far. */
+export async function startedDispatch(fixture: Fixture, approved?: Approved) {
+  const { runId } = await approvedRun(fixture, approved)
+  return startRun(fixture, runId)
+}
+
+/** Starts an approved run, as the operator's Add does. */
+export async function startRun(fixture: Fixture, runId: string) {
   const queued = await fixture.http(`/runs/${runId}/start`, {
     expected_run_revision: (await readRun(fixture, runId)).revision,
   })

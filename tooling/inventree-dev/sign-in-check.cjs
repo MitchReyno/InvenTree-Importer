@@ -4,7 +4,7 @@
 //
 // It changes only the two sign-in accounts and the app's client, and puts them back. It leaves
 // InvenTree's "Enforce MFA" setting alone, because changing it signs every user out. It touches
-// no inventory. Two checks make InvenTree fail on purpose, which adds entries to its error log.
+// no inventory. One check makes InvenTree fail on purpose, which adds an entry to its error log.
 const {
   APP_SCOPE,
   Browser,
@@ -136,11 +136,9 @@ async function signInChecks({ check, heading, note }, state, setup) {
   check('identity read', 200, me.status)
   check('ID token subject is the user ID', String(me.body.pk), claims.sub)
   check('the account is the owner', setup.owner, me.body.pk)
-  // The app doesn't rely on this. 1.5.0 ignores scopes (GHSA-m4r7-7rrj-gfm2), so it answers 200.
-  note(
-    'stock read without its scope',
-    (await api(tokens.access_token, '/api/stock/?limit=1')).status,
-  )
+  // Before 1.7.0 InvenTree ignored scopes (GHSA-m4r7-7rrj-gfm2).
+  const stock = await api(tokens.access_token, '/api/stock/?limit=1')
+  check('a read outside the token’s scopes is refused', 403, stock.status)
   check('a used code is refused', 'invalid_grant', (await redeem(client, attempt)).body.error)
 
   const wrongVerifier = await redeem(client, await authorize(browser, client), {
@@ -213,10 +211,10 @@ async function accountChecks({ check, heading, note }, state, setup, browser) {
   await setup.restore()
 
   await setup.setOwner({ is_active: false })
-  // InvenTree fails here instead of refusing, so the app must not treat this as an outage.
+  // InvenTree answers instead of refusing, so the app must read no roles as no access.
   check(
     'roles for a deactivated user',
-    { status: 500, stock: null },
+    { status: 200, stock: null },
     await roles(tokens.access_token),
   )
   await setup.restore()

@@ -60,7 +60,6 @@ const counted = (steps: Partial<Steps>): HeaderWorkDto =>
           examine: noJobs,
           research: noJobs,
           images: noJobs,
-          inventory: noJobs,
           ...steps,
         },
       },

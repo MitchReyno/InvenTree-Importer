@@ -53,7 +53,7 @@ describe('effects-index.service', () => {
 
   test('a plan that would make it again, or names another record, is refused', async () => {
     for (const [change, code] of [
-      [null, 'unique constraint: executor_record_identity'],
+      [null, 'claim_live'],
       [{ pk: '14009' }, 'prior_record_unconfirmed'],
       [{ runId: LATER_RUN.runId }, 'prior_record_binding_invalid'],
     ] as const) {

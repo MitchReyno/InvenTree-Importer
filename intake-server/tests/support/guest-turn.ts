@@ -170,8 +170,8 @@ export async function guestTurn(
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Record<string, unknown>)
   // The guest's journal for this turn: the command digest, then the outcome it recorded.
-  const turns = (await readdir(join(sessionsRoot, job))).filter((name) =>
-    name.startsWith(attempt + '-'),
+  const turns = (await readdir(join(sessionsRoot, job))).filter(
+    (name) => name.startsWith(attempt + '-') && !name.endsWith('.detail'),
   )
   const journal =
     turns.length === 1 ? await readFile(join(sessionsRoot, job, turns[0]), 'utf8') : ''

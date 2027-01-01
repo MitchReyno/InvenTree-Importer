@@ -10,13 +10,14 @@ const {
   writeFile,
 } = require('node:fs/promises')
 const { join } = require('node:path')
-const { createHash, randomBytes } = require('node:crypto')
+const { createHash, createHmac, randomBytes } = require('node:crypto')
 
 const PROJECT = 'bench-inventree-dev'
 const OWNER_LABEL = 'bench-intake.owner'
 const OWNER = 'inventree-dev'
+// InvenTree 1.7.8 (API 570), the release `inventree-1.7.8/` was recorded from.
 const IMAGE =
-  'inventree/inventree@sha256:36027b18ac12e428d0adeda1428325a79c915d571f9c22e2efa0d736f68a3d53'
+  'inventree/inventree@sha256:01d8279b07bf3aa61c9f56f54fbd43f7ea73814ab14185e7ae86c61fcdb0d3f7'
 const ORIGIN = 'http://127.0.0.1:4320'
 // Where the app receives sign-ins: `pnpm dev`'s default origin and the API's own.
 const REDIRECT_URIS = [
@@ -129,7 +130,10 @@ async function privateDirectory(path) {
 }
 
 const HEX = (length) => new RegExp(`^[a-f0-9]{${length}}$`)
-const TOKEN = /^inv-[A-Za-z0-9]{20,80}-\d{8}$/
+/** An API token since InvenTree 1.7: the identifier it stores, the secret it doesn't, and a date. */
+const TOKEN = /^inv-2-([a-f0-9]{20})\.([a-f0-9]{40})-\d{8}$/
+/** An API token from before 1.7, which only an instance made by an earlier image has. */
+const EARLIER_TOKEN = /^inv-[A-Za-z0-9]{20,80}-\d{8}$/
 
 function validSignIn(signIn) {
   return (
@@ -177,6 +181,16 @@ async function ownedVolume(ctx, name) {
   return Boolean(found)
 }
 
+/**
+ * Whether an image from before 1.7 made the instance. It is wiped for 1.7, never upgraded in place,
+ * and only a person decides that. One whose first init never finished has no tokens to tell by, so
+ * any other image counts: its server never started, and a reset loses nothing.
+ */
+function madeEarlier(state) {
+  const unfinished = state?.tokens === null && state.image !== IMAGE
+  return unfinished || EARLIER_TOKEN.test(state?.tokens?.reader ?? '')
+}
+
 async function readState(ctx) {
   const text = await readPrivate(join(ctx.stateDir, FILES.state))
   if (text === undefined) return undefined
@@ -185,6 +199,13 @@ async function readState(ctx) {
     state = JSON.parse(text)
   } catch {
     throw refuse('invalid_inventree_dev_state')
+  }
+  if (madeEarlier(state)) {
+    // Never on stdout, and without backticks: a shell evaluates what `env` prints.
+    ctx.warn(
+      'This local InvenTree needs a reset, because an earlier image made it and it is not upgraded. Add --database-server to wipe the intake databases too. To wipe it and start again, run:\n  pnpm inventree:dev reset --yes',
+    )
+    throw refuse('inventree_dev_reset_required')
   }
   if (!validState(state)) throw refuse('invalid_inventree_dev_state')
   return state
@@ -354,6 +375,12 @@ async function readReadyStamp(ctx) {
   }
 }
 
+/** The identifier and the digest of its secret, which are all InvenTree keeps of a token. */
+function storedToken(token, secretKey) {
+  const [, identifier, secret] = TOKEN.exec(token)
+  return [identifier, createHmac('sha256', secretKey).update(secret).digest('hex')]
+}
+
 /**
  * The same check bootstrap uses before it reuses a token. A lookup failure means that
  * state is gone, so init runs again rather than starting the server on it.
@@ -368,10 +395,16 @@ async function tokensStillValid(ctx, state) {
          AND NOT token.revoked
          AND token.expiry > CURRENT_DATE
          AND (
-           (owner.username = 'intake-reader' AND token.key = $1)
-           OR (owner.username = 'intake-writer' AND token.key = $2)
+           (owner.username = 'intake-reader' AND token.key = $1 AND token.hmac_digest = $2)
+           OR (owner.username = 'intake-writer' AND token.key = $3 AND token.hmac_digest = $4)
          )`,
-      { database: 'inventree', values: [state.tokens.reader, state.tokens.writer] },
+      {
+        database: 'inventree',
+        values: [
+          ...storedToken(state.tokens.reader, state.secret_key),
+          ...storedToken(state.tokens.writer, state.secret_key),
+        ],
+      },
     )
     const names = new Set((result.rows ?? []).map((row) => row.username))
     return names.has('intake-reader') && names.has('intake-writer')
@@ -559,8 +592,7 @@ async function upUnlocked(ctx, options = {}) {
       composeArgs(ctx, 'up', '-d', '--no-deps', '--wait', '--wait-timeout', '60', ...services),
       { quiet: true },
     )
-  // A stack from before the proxy publishes port 4320 from inventree-server, which releases it
-  // only when recreated, so the proxy that takes the port over starts after.
+  // The proxy starts only once the server it passes requests to is healthy.
   const server = await started('inventree-server', 'inventree-worker')
   if (server.status !== 0) {
     await logTail(ctx, 'inventree-server', state)
@@ -708,10 +740,15 @@ async function status(ctx) {
       ])
     ).stdout,
   )
-  const state = await readState(ctx)
+  const ready = async () => ((await readState(ctx))?.tokens ? 'ready' : 'not set up')
+  // The containers are listed even when `readState` has just explained that a reset is needed.
+  const condition = await ready().catch((error) => {
+    if (error.message !== 'inventree_dev_reset_required') throw error
+    return 'needs a reset'
+  })
   ctx.log(
     [
-      `Local InvenTree: ${ORIGIN} (${state?.tokens ? 'ready' : 'not set up'})`,
+      `Local InvenTree: ${ORIGIN} (${condition})`,
       ...rows.map((row) => `  ${row.Names}: ${row.Status}`),
     ].join('\n'),
   )
