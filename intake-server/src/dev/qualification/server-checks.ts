@@ -101,6 +101,7 @@ export async function makeRecords(
     stockitem: await make('stockitem', { part: part.pk, quantity: '1', location }),
     purchaseorder: await make('purchaseorder', {
       supplier: company.pk,
+      supplier_reference: `Q-${stamp}`,
       description: 'For the qualification',
     }),
   }

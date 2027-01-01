@@ -16,11 +16,9 @@ export const heldFields = (failure: CommandFailure | null) =>
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-const LEFT_AS_ENTERED = new Set(['purchase_order_unavailable', 'order_number_too_long'])
-
 /** Why a change to the order wasn't saved, for one that stays as entered until it is changed. */
 export const orderWords = (failure: CommandFailure | null) =>
-  failure?.code && LEFT_AS_ENTERED.has(failure.code) ? failureMessage(failure) : undefined
+  failure?.code === 'order_number_too_long' ? failureMessage(failure) : undefined
 
 /**
  * Why a change to the batch's order wasn't saved, for one the page puts back as it was; null for a

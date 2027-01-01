@@ -306,12 +306,17 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 ## 7. Command and renderer qualification
 
-- PR delivery: seven PRs, each reviewable alone, split on 2027-01-02 after a survey of every item against the code (`notes.md`, "PR-B5"). Each merges before the next starts.
+- PR delivery: seven PRs, each reviewable alone, split on 2027-01-02 (PR-B5d again into five) after a survey of every item against the code (`notes.md`, "PR-B5"). Each merges before the next starts.
   - **PR-B5a, Start fresh and Pause:** the eligibility selector and its surfaces, the settings revision on each decision with its catch-up read and the 45 s settings check, the settings GET after a save, and `paused` on the session list's batch entries.
   - **PR-B5b, Delete and media retry:** the removal-impact gate, and the confirmed impact in the request with its check under the lock, which an exact media retry relies on too.
   - **PR-B5c, Match:** the whole-batch Match check, Match's archive state, and its commands kept to live lots.
   - **PR-B5g, proposed values:** a Records edit that confirms what was proposed says so, and the server checks under the edit's locks that Records still offers it. It follows PR-B5c.
-  - **PR-B5d, displays:** Match's rows, count and "Not searched yet" from a current Match and Capture pair (`notes.md`, "PR-B5c", says what that takes); one type carrying a value with its read's freshness, then every count, pill, marker, occupancy line and the model warning; the activity note; the local-day rollover; the retained poll interval; the Raw Output dialog.
+  - **PR-B5d, displays:** one rule for how current a shown value is (`notes.md`, "PR-B5d"), applied in five PRs by area, in this order:
+    - **PR-B5d1:** the rule, Match's rows, count and "Not searched yet", and Processing's step heading, focused lot, job cards, Overview headline and step labels.
+    - **PR-B5d2, the batch header:** attention counts on the tabs, Overview and Needs You with its fallback, and the unused-file counts.
+    - **PR-B5d3, the masthead:** attention counts, stage rows and occupancy lines in the masthead and its popover.
+    - **PR-B5d4, Agents and Settings:** the Agents page's counts and empty message, the local-day rollover, slots held, slot limits, the model warning and the retained poll interval.
+    - **PR-B5d5, sessions:** the drawer's and session page's state pill, working marker and current activity, the Raw Output dialog, and the server's activity note.
   - **PR-B5e, catalogue and verified inputs:** picker results, existing-record lookups and Batch Defaults; revision-checked inputs bound to their verified read, and Capture's one retry scheduler.
   - **PR-B5f, session history pages and briefs.**
 
@@ -371,6 +376,10 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 - [x] 7.0c PR-B5c: Match (tests, code, docs).
 
 - [x] 7.0d PR-B5g: `confirms_proposed` on the Capture edit, and its check against Records under the lock.
+
+- [x] 7.0e PR-B5d1: the standing of a shown value, Match and Processing (tests, code, docs).
+
+- [x] 7.0f PR-B5d2: the batch header, Needs You and the unused-file counts (tests, code, docs).
 
 - [ ] 7.1 RED: renderer, command and server-check tests from the scope above and the shared test list.
 

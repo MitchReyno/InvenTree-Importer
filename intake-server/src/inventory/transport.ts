@@ -86,7 +86,12 @@ export type ReadOperation = {
  * omitted limit would return the entire catalogue; every list request therefore carries one.
  */
 export type ListOperation = {
-  kind: 'list_locations' | 'list_supplier_companies' | 'list_categories'
+  kind:
+    | 'list_locations'
+    | 'list_supplier_companies'
+    | 'list_categories'
+    | 'list_manufacturer_companies'
+    | 'list_parameter_templates'
   limit: number
   offset: number
   search?: string
@@ -101,6 +106,15 @@ const LIST_PATHS = {
   list_supplier_companies: { path: '/api/company/', filters: [['is_supplier', 'true']] },
   // With no parent filter InvenTree lists its whole tree (`CategoryFilter`, part/api.py).
   list_categories: { path: '/api/part/category/', filters: [] },
+  list_manufacturer_companies: { path: '/api/company/', filters: [['is_manufacturer', 'true']] },
+  // `for_model` also keeps a template for every model (`ParameterTemplateFilter`, common/api.py).
+  list_parameter_templates: {
+    path: '/api/parameter/template/',
+    filters: [
+      ['enabled', 'true'],
+      ['for_model', 'part.part'],
+    ],
+  },
 } as const
 
 function listPath(operation: ListOperation) {

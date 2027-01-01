@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
-import type { CaptureEditDto, CaptureSnapshotDto, RecordChangeDto } from '@invimport/contracts'
+import {
+  sameValue,
+  type CaptureEditDto,
+  type CaptureSnapshotDto,
+  type RecordChangeDto,
+} from '@invimport/contracts'
 import type { EditBasis, Replan } from '#/capture/types'
 import {
   editFieldDraft,
@@ -40,14 +45,20 @@ export function useDraft<T>(
   report: (dirty: boolean) => void,
   landed?: (value: T) => boolean,
 ) {
-  const { value, setValue, dirty, reset } = useFieldDraft(saved, report, { landed })
-  return [value, setValue, dirty, reset] as const
+  const { value, setValue, dirty, reset, reading, setReading } = useFieldDraft(saved, report, {
+    landed,
+  })
+  return [value, setValue, dirty, reset, { reading, setReading }] as const
 }
 
 /**
  * A draft of one saved field. It is saved over the value the operator saw: once someone else saves
  * another, `changed` holds until they keep theirs (`keep`) or take the new one (`reset`). `save`
  * sends the normalised draft with the saved value it replaces, which the server checks again.
+ *
+ * `reading` is set while a pick is read into the batch. It counts as unsaved, so leaving the record
+ * asks first. Until it ends the field keeps what it showed at the pick, and a value saved meanwhile
+ * is then asked about.
  */
 export function useFieldDraft<T>(
   saved: T,
@@ -57,16 +68,33 @@ export function useFieldDraft<T>(
   // Null while the draft follows `saved`; a dirty draft is never replaced by a newer save.
   const [held, setDraft] = useState<FieldDraft<T> | null>(null)
   const draft = held && landed?.(held.value) ? null : settleDraft(held, saved, normalize)
+  // What the field shows with no draft while a pick is read; null while none is.
+  const [atPick, setAtPick] = useState<{ value: T } | null>(null)
   if (draft !== held) {
     setDraft(draft)
+    if (!draft && held && atPick) {
+      setAtPick({ value: landed ? saved : held.value })
+    }
   }
-  const value = draft ? draft.value : saved
+  const shown = atPick ? atPick.value : saved
+  const value = draft ? draft.value : shown
   const dirty = draft !== null && !draft.acceptedOver
+  const reading = atPick !== null
+
+  function setReading(now: boolean) {
+    setAtPick((before) => (now ? (before ?? { value: saved }) : null))
+    // However the read ends, a value saved meanwhile is asked about, not put in the field's place.
+    if (!now && atPick && !sameValue(atPick.value, saved)) {
+      setDraft((current) => current ?? { value: atPick.value, base: atPick.value })
+    }
+  }
+
+  const unsaved = dirty || reading
   // A saved value that catches up with the draft makes it clean with no event here.
   useEffect(() => {
-    report(dirty)
-  }, [dirty, report])
-  useReportDirty(dirty, report)
+    report(unsaved)
+  }, [unsaved, report])
+  useReportDirty(unsaved, report)
   const open = useRef(false)
   useEffect(() => {
     open.current = true
@@ -76,9 +104,12 @@ export function useFieldDraft<T>(
   }, [])
 
   function setValue(next: T) {
-    const edited = editFieldDraft(draft, next, saved)
+    const edited = editFieldDraft(draft ?? (atPick && { value: shown, base: shown }), next, saved)
     setDraft(edited)
-    report(edited !== null)
+    if (!edited && atPick) {
+      setAtPick({ value: next })
+    }
+    report(edited !== null || reading)
   }
 
   function reset() {
@@ -102,7 +133,17 @@ export function useFieldDraft<T>(
     return accepted
   }
 
-  return { value, setValue, dirty, changed: savedUnseen(draft, saved), reset, keep, save }
+  return {
+    value,
+    setValue,
+    dirty,
+    changed: savedUnseen(draft, saved),
+    reset,
+    keep,
+    save,
+    reading,
+    setReading,
+  }
 }
 
 /**

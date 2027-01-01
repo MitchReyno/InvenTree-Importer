@@ -13,6 +13,8 @@ import { serverQueryKey } from '#/queries/scope'
 import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { readAfterHint } from '#/queries/useReadAfterHint'
+import { isLaterRead } from '#/capture/later-read'
+import { batchStanding, useReadFailed, type Standing } from '#/queries/standing'
 import { useCachedData } from '#/queries/useCachedData'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
@@ -166,8 +168,8 @@ interface Props {
   focusLotId?: string | null
   /** The batch attention read the header counts from, for the Overview's Needs you. */
   attention?: BatchAttentionDto
-  /** The attention read failed or paused; Needs you says so rather than waiting. */
-  attentionUnavailable?: boolean
+  /** How the attention read stands; Needs you says so once it fails, rather than waiting. */
+  attentionStanding?: Standing
   navigate: (view: ProcessingView, questionId?: string) => void
   onDirtyChange: (dirty: boolean) => void
   onSaved: () => Promise<void>
@@ -207,7 +209,7 @@ export function ProcessingWorkspace({
   questionId: routeQuestionId,
   focusLotId = null,
   attention,
-  attentionUnavailable = false,
+  attentionStanding = 'updating',
   navigate,
   onDirtyChange,
   onSaved,
@@ -369,6 +371,15 @@ export function ProcessingWorkspace({
   const capture = useCachedData<CaptureSnapshotDto>(serverQueryKey(scope, 'capture', batch.id), {
     lastKnown: true,
   })
+  // What is shown is the newest read's, while an open draft keeps editing the batch it started on.
+  const shownBatch = capture && isLaterRead(capture, batch) ? capture : batch
+  const captureFailed = useReadFailed(serverQueryKey(scope, 'capture', batch.id))
+  const standing = snapshot
+    ? batchStanding([
+        { revision: snapshot.capture_revision, standing: fresh.standing },
+        { revision: shownBatch.revision, standing: captureFailed ? 'unavailable' : 'current' },
+      ])
+    : fresh.standing
   const archived = batchArchived(
     batch,
     capture,
@@ -759,13 +770,20 @@ export function ProcessingWorkspace({
   const runnerDisabled = disabled || unconfigured
   const freshBlocked = busy || offline || waitingForRead || unconfigured
   const subjects = new Map(
-    [...batch.lots, ...batch.parts].map((subject) => [subject.id, subject.label] as const),
+    [...shownBatch.lots, ...shownBatch.parts].map(
+      (subject) => [subject.id, subject.label] as const,
+    ),
   )
 
   const subjectLabel = (id: string | null) =>
     id === null ? 'Whole batch' : (subjects.get(id) ?? 'Unknown subject')
 
-  const liveLots = batch.lots.filter((lot) => !retiredLotIds.has(lot.id))
+  // `retiredLotIds` follows the page's own batch, so it can miss one the newest read has retired.
+  const retired = new Set([
+    ...retiredLotIds,
+    ...shownBatch.lots.flatMap((lot) => (lot.retired ? [lot.id] : [])),
+  ])
+  const liveLots = shownBatch.lots.filter((lot) => !retired.has(lot.id))
   const activeLotIds = new Set(liveLots.map((lot) => lot.id))
   // A lot can be retired while Processing stays open.
   const startable = selected.filter((id) => activeLotIds.has(id))
@@ -841,9 +859,7 @@ export function ProcessingWorkspace({
     return next ? { kind: 'question', questionId: next.id } : { kind: 'answered' }
   }
 
-  const retained = snapshot
-    ? retainedJobsSource(snapshot, subjects, activeLotIds, retiredLotIds)
-    : null
+  const retained = snapshot ? retainedJobsSource(snapshot, subjects, activeLotIds, retired) : null
   // A question this tab answered leaves the open lists at once, before any read says so.
   const source = retained && {
     ...retained,
@@ -871,7 +887,7 @@ export function ProcessingWorkspace({
       return freshUnavailable(undefined)
     }
     // The batch read knows a retired lot whatever the job's eligibility says.
-    if (job?.subject_id && retiredLotIds.has(job.subject_id)) {
+    if (job?.subject_id && retired.has(job.subject_id)) {
       return startFreshReason({ allowed: false, reason: 'subject_retired' })
     }
     const eligibility = job?.start_fresh
@@ -1269,16 +1285,17 @@ export function ProcessingWorkspace({
     </div>
   )
 
-  const { query: activityRead, current: activityCurrent } = useBatchActivity(
-    client.batchActivity,
-    batch.id,
-  )
+  const {
+    query: activityRead,
+    current: activityCurrent,
+    failed: activityFailed,
+  } = useBatchActivity(client.batchActivity, batch.id)
   // Without a session read the batch has no session activity to show.
   const activity = (
     <RecentActivity
       batchId={batch.id}
       entries={client.batchActivity ? activityRead.data?.entries : []}
-      failed={activityRead.isError || activityRead.fetchStatus === 'paused'}
+      failed={activityFailed}
       updating={client.batchActivity !== undefined && !activityCurrent}
       onRetry={client.batchActivity ? () => void activityRead.refetch() : undefined}
     />
@@ -1356,7 +1373,7 @@ export function ProcessingWorkspace({
           <ProcessingJobCard
             key={job.id}
             job={job}
-            batch={batch}
+            batch={shownBatch}
             disabled={disabled}
             paused={snapshot?.paused === true}
             waitReason={waitReason}
@@ -1388,22 +1405,20 @@ export function ProcessingWorkspace({
               ).catch(() => {})
             }}
           />
-          {job.subject_id !== null &&
-            batch.lots.some((lot) => lot.id === job.subject_id) &&
-            !retiredLotIds.has(job.subject_id) && (
-              <Button
-                as="a"
-                variant="link"
-                size="sm"
-                href={batchHref(batch.id, {
-                  tab: 'review',
-                  view: 'lots',
-                  lotId: job.subject_id ?? undefined,
-                })}
-              >
-                Open this lot in Review
-              </Button>
-            )}
+          {job.subject_id !== null && activeLotIds.has(job.subject_id) && (
+            <Button
+              as="a"
+              variant="link"
+              size="sm"
+              href={batchHref(batch.id, {
+                tab: 'review',
+                view: 'lots',
+                lotId: job.subject_id ?? undefined,
+              })}
+            >
+              Open this lot in Review
+            </Button>
+          )}
         </FocusTarget>
       ))}
     </>
@@ -1517,12 +1532,15 @@ export function ProcessingWorkspace({
                     batch={batch}
                     client={client}
                     questionId={routeQuestionId}
-                    retiredLotIds={retiredLotIds}
+                    retiredLotIds={retired}
                     processing={{
                       archived,
                       unavailableReason: revisionlessReason,
                       settledNow: fresh.settledAfterHintNow,
+                      captureRevision: snapshot?.capture_revision,
                     }}
+                    shownBatch={shownBatch}
+                    captureFailed={captureFailed}
                     displayOnly={displayOnly}
                     dirty={drafts.isDirty('match')}
                     onDirtyChange={drafts.forSource('match')}
@@ -1569,13 +1587,14 @@ export function ProcessingWorkspace({
                     activity={activity}
                     queue={queue}
                     attention={attention}
-                    attentionUnavailable={attentionUnavailable}
+                    attentionStanding={attentionStanding}
                     lots={lotRows}
                     startedAt={started}
-                    lotsFormed={lotsFormed(batch.lots)}
+                    lotsFormed={lotsFormed(shownBatch.lots)}
                     sessionLimit={sessionLimit}
                     pause={pause}
                     paused={snapshot.paused === true}
+                    standing={standing}
                     // A restored or failed read, or one from before the last live hint, draws still bars.
                     still={displayOnly || !fresh.settledAfterHint}
                   />
@@ -1591,6 +1610,7 @@ export function ProcessingWorkspace({
                       snapshot.jobs.filter((job) => onStep(job.stage, 'examine')),
                       { paused: snapshot.paused === true },
                     )}
+                    standing={standing}
                     focus={
                       focusRow && focusStep
                         ? {
@@ -1633,6 +1653,7 @@ export function ProcessingWorkspace({
                         {view === 'examine' && (
                           <ExamineView
                             batch={batch}
+                            behind={shownBatch !== batch}
                             lead={jobs.find(
                               (job) => job.stage === 'examine' && job.subject_id === null,
                             )}
@@ -1766,9 +1787,7 @@ export function ProcessingWorkspace({
           {view === 'overview' &&
             !snapshot &&
             client.batchActivity &&
-            (activityRead.data !== undefined ||
-              activityRead.isError ||
-              activityRead.fetchStatus === 'paused') && (
+            (activityRead.data !== undefined || activityFailed) && (
               <Panel aria-label="Recent activity">
                 <h3>Recent activity</h3>
                 {activity}

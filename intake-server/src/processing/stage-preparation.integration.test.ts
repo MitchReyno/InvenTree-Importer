@@ -1,3 +1,4 @@
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, test, describe } from 'vitest'
@@ -302,7 +303,10 @@ describe('stage-preparation', () => {
     const first = await approveAndRun(fixture, await prepared(fixture, batchId, [a]))
     assert.strictEqual(first.state, 'settled_complete', JSON.stringify(first.state))
     const created = (
-      await fixture.db.pool.query<{ pk: string }>('SELECT pk::text FROM fake_part ORDER BY pk')
+      await fixture.db.pool.query<{ pk: string }>(
+        'SELECT pk::text FROM fake_part WHERE pk >= $1 ORDER BY pk',
+        [FIRST_PKS.part],
+      )
     ).rows.map((row) => row.pk)
     assert.strictEqual(created.length, 1)
     // B, on the same draft with its clear verdict, adds its stock to that Part.
@@ -567,7 +571,7 @@ describe('stage-preparation', () => {
     const upload = filled.supported_effects!.find((effect) => effect.kind === 'datasheet_fill')!
     const pk = upload.remote_pks[0]
     const uploaded = (
-      await fixture.db.pool.query('SELECT filename FROM fake_part_attachment WHERE pk=$1', [pk])
+      await fixture.db.pool.query('SELECT filename FROM fake_attachment WHERE pk=$1', [pk])
     ).rows[0]
     const expected = [`/api/attachment/${pk}/`, `/media/attachments/part/144/${uploaded.filename}`]
     const reads = async () =>

@@ -213,7 +213,7 @@ test('an order that is on can be turned off where none can be made', async () =>
   const { user, toggle } = setup(settled({ purchase_order: ORDER }), rounds(), false)
   await user.click(toggle)
   expect((await saved(1)).change.intent.purchase_order).toMatchObject({ enabled: false })
-  expect(await screen.findByText(/not yet available/)).toBeInTheDocument()
+  expect(await screen.findByText(/isn’t set up to make purchase orders/)).toBeInTheDocument()
 })
 
 test('each choice is saved as it is made', async () => {
@@ -337,15 +337,6 @@ test('a refused order field leaves the other choices as they were made', async (
     supplier: { absent: false },
     purchase_order: { draft_id: DRAFT, receiving: 'link' },
   })
-})
-
-test('a save the server can’t take an order in says so', async () => {
-  const { user, toggle } = setup()
-  await user.click(toggle)
-  await act(async () => (await saved(1)).refuse('purchase_order_unavailable'))
-  expect(
-    await screen.findByText(/Not saved · This server can’t make purchase orders/),
-  ).toBeVisible()
 })
 
 test('a number being typed when another window approves the round goes back', async () => {

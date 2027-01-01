@@ -16,9 +16,6 @@ export interface ApplyTargetView {
   purchaseOrders: boolean
 }
 
-/** Off until orders are qualified on a real server; Capture refuses the setting until then too. */
-const PURCHASE_ORDERS = false
-
 const NONE: ApplyTargetView = {
   writes: 'none',
   label: null,
@@ -50,7 +47,7 @@ export async function applyTarget(
       label: designation.label,
       writer: designation.writerUsername,
       stockDetails: true,
-      purchaseOrders: PURCHASE_ORDERS,
+      purchaseOrders: true,
     }
   }
   const [owned] = await selectTargetDeployment(client, deploymentId, targetId)
@@ -60,7 +57,7 @@ export async function applyTarget(
         label: null,
         writer: null,
         stockDetails: true,
-        purchaseOrders: PURCHASE_ORDERS,
+        purchaseOrders: true,
       }
     : NONE
 }

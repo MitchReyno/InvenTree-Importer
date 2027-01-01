@@ -1,3 +1,4 @@
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
@@ -46,10 +47,13 @@ describe('apply.service', () => {
       assert.strictEqual((await f.apply(runId)).state, 'settled_complete')
 
       const parameters = await f.fixture.db.pool.query(
-        "SELECT body->>'data' AS data FROM fake_supported WHERE family = 'parameter'",
+        'SELECT data FROM fake_parameter WHERE pk >= $1',
+        [FIRST_PKS.supported],
       )
       assert.deepEqual(parameters.rows, [{ data: 'True' }])
-      const parts = await f.fixture.db.pool.query("SELECT body->'tags' AS tags FROM fake_part")
+      const parts = await f.fixture.db.pool.query('SELECT tags FROM fake_part WHERE pk >= $1', [
+        FIRST_PKS.part,
+      ])
       assert.deepEqual(parts.rows, [{ tags: ['10\u03bcF'] }])
       await assertModelled(f, runId)
     })
@@ -185,9 +189,9 @@ describe('apply.service', () => {
 
     test('each catalogue record it made is found by its ID, and its Part is then made on it', async (t) => {
       for (const [name, records, table] of [
-        ['memory', SMALL.memory, 'fake_match_category'],
+        ['memory', SMALL.memory, 'fake_category'],
         ['resistance', SMALL.resistance, 'fake_template'],
-        ['resistanceLink', SMALL.resistance, 'fake_match_category_parameter'],
+        ['resistanceLink', SMALL.resistance, 'fake_category_parameter'],
         ['acme', SMALL.acme, 'fake_company'],
       ] as const) {
         const f = await catalogueRunFixture()

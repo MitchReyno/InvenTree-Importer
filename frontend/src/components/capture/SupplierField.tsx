@@ -71,7 +71,9 @@ export function SupplierField({
   async function choose(record: CatalogueRecordDto) {
     setProblem('')
     const ticket = intent.take()
-    const observation = await observe('company', record.pk)
+    const observation = await observe('company', record.pk, undefined, () =>
+      intent.isCurrent(ticket),
+    )
     if (!intent.isCurrent(ticket)) {
       return
     }

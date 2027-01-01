@@ -91,7 +91,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'intake/operator-lot-questions': 6,
     'intake/operator-identifiers': 3,
     'intake/operator-corrections': 40,
-    'intake/operator-identity': 400,
+    'intake/operator-identity': 250,
     'intake/kept-reads': 3000,
     'intake/dropped-finished-work': 4,
     'intake/finished-lot-notices': 4,
@@ -113,6 +113,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'frontend/identity-answer': 10,
     'frontend/refused-actions': 40,
     'frontend/processing-follows-batch': 20,
+    'frontend/picks-during-changes': 30,
     'frontend/typed-edits-survive-changes': 12,
     'frontend/lot-edit-fields': 15,
     'frontend/record-edits': 60,
@@ -138,6 +139,7 @@ test('deep overrides keep lowered harnesses at their original deep floor', () =>
     'intake/capture-stock-details': 3000,
     'intake/capture-catalogue-drafts': 3000,
     'intake/operator-corrections': 4000,
+    'intake/operator-identity': 4000,
   })
   assert.strictEqual(runs('intake/fresh-batch-start', { TEST_PROFILE: 'quick' }), 5)
   assert.strictEqual(runs('intake/fresh-batch-start', { TEST_PROFILE: 'ci' }), 5)

@@ -152,7 +152,7 @@ describe('record-files-archive-sequence', () => {
     /** What the order holds, by name. */
     async function onOrder() {
       const { rows } = await f.fixture.db.pool.query<{ filename: string; bytes: Buffer }>(
-        `SELECT filename, bytes FROM fake_part_attachment WHERE model_type='purchaseorder'`,
+        `SELECT filename, bytes FROM fake_attachment WHERE model_type='purchaseorder'`,
       )
       return rows
     }

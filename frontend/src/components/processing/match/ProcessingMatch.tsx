@@ -8,7 +8,7 @@ import type {
   MatchBatchAnswerDto,
   MatchQuestionDto,
 } from '@invimport/contracts'
-import { Banner, Button, onField, PageStack, Pill, ReadState } from '#/components/ui'
+import { Banner, Button, onField, PageStack, Pill, ReadState, StandingNote } from '#/components/ui'
 import { useRetainedPollInterval, useServerScope } from '#/context'
 import { batchHref } from '#/navigation/batch-route'
 import {
@@ -20,6 +20,7 @@ import {
 import { identitySource, matchSummary } from '#/processing/match-view'
 import type { ProcessingClient } from '#/processing/types'
 import { serverQueryKey } from '#/queries/scope'
+import { batchStanding } from '#/queries/standing'
 import { useFreshRead, type FreshReason } from '#/queries/useFreshRead'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import { MatchBatchAnswer } from './MatchBatchAnswer'
@@ -35,6 +36,10 @@ type Props = {
   /** The match question the address names, shown above the table. */
   questionId?: string
   retiredLotIds: ReadonlySet<string>
+  /** The newest read of the batch, whose lots are listed: a draft pins `batch` at an older one. */
+  shownBatch: CaptureSnapshotDto
+  /** That read failed and none has landed since. */
+  captureFailed: boolean
   /**
    * Whether the batch is archived, and why its Processing read isn't one made since the last live
    * hint, if it isn't; `settledNow` asks again at a press.
@@ -43,6 +48,8 @@ type Props = {
     archived: boolean
     unavailableReason?: FreshReason
     settledNow: () => boolean
+    /** The batch revision that read names. */
+    captureRevision?: string
   }
   /** Shown from restored snapshots: nothing can be sent. */
   displayOnly: boolean
@@ -67,6 +74,8 @@ export function ProcessingMatch({
   questionId,
   retiredLotIds,
   processing,
+  shownBatch,
+  captureFailed,
   displayOnly,
   dirty,
   onDirtyChange,
@@ -136,14 +145,22 @@ export function ProcessingMatch({
   }
 
   const lotLabel = (lotId: string) =>
-    batch.lots.find((lot) => lot.id === lotId)?.label ?? 'This lot'
+    shownBatch.lots.find((lot) => lot.id === lotId)?.label ?? 'This lot'
 
-  const liveLots = batch.lots.filter((lot) => !retiredLotIds.has(lot.id))
+  const liveLots = shownBatch.lots.filter((lot) => !retiredLotIds.has(lot.id))
   const rows: MatchRow[] = liveLots.map((lot) => ({
     lotId: lot.id,
     label: lot.label,
     match: match?.lots.find((item) => item.lot_id === lot.id),
   }))
+  // The lot count needs no match, so it has a standing before the first one is read.
+  const standing = batchStanding(
+    [
+      ...(match ? [{ revision: match.capture_revision, standing: fresh.standing }] : []),
+      { revision: shownBatch.revision, standing: captureFailed ? 'unavailable' : 'current' },
+    ],
+    [processing.captureRevision],
+  )
   const summary = matchSummary(rows.flatMap((row) => (row.match ? [row.match] : [])))
   const batchQuestions = batchAddStockQuestions(match?.questions ?? []).filter(
     (question) => !answeredHere.has(question.id),
@@ -326,6 +343,7 @@ export function ProcessingMatch({
             The app searches InvenTree and this app’s other batches with each lot’s identity ·{' '}
             {liveLots.length === 1 ? '1 lot' : `${liveLots.length} lots`}
           </FieldNote>
+          <StandingNote standing={standing} />
         </div>
         {client.checkMatches && (
           <Button
@@ -398,6 +416,7 @@ export function ProcessingMatch({
               <MatchTable
                 batchId={batch.id}
                 rows={rows}
+                standing={standing}
                 questions={match.questions}
                 unavailableReason={revisionlessReason}
                 busyLot={busy?.kind === 'lot' ? busy.lotId : null}

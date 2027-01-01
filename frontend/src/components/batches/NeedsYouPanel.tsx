@@ -1,25 +1,28 @@
 import { useState } from 'react'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import styled from 'styled-components'
+import type { Standing } from '#/queries/standing'
 import { color, radius, size, space, type } from '#/theme/generated/tokens'
-import { media, hoverTransition, Button, Count, Pill, Popover } from '#/components/ui'
+import { media, hoverTransition, Button, Count, Pill, Popover, StandingNote } from '#/components/ui'
 import { NeedsYouList } from './NeedsYouList'
 
 type NeedsYouPanelProps = {
   attention: BatchAttentionDto
+  /** How the items stand; the header says it beside the count. */
+  standing: Standing
   /** The sticky phone row's "?5": the count alone, and nothing when no item waits. */
   compact?: boolean
 }
 
 /** Every open item in the batch, grouped by the tab that owns it. */
-export function NeedsYouPanel({ attention, compact = false }: NeedsYouPanelProps) {
+export function NeedsYouPanel({ attention, standing, compact = false }: NeedsYouPanelProps) {
   const [open, setOpen] = useState(false)
   const total = attention.items.length
   const count = attention.items_truncated ? `${total}+` : String(total)
   const label = `${count} need you`
 
   if (total === 0) {
-    return compact ? null : <Pill tone="ok">Nothing needs you</Pill>
+    return compact || standing !== 'current' ? null : <Pill tone="ok">Nothing needs you</Pill>
   }
 
   return (
@@ -49,6 +52,7 @@ export function NeedsYouPanel({ attention, compact = false }: NeedsYouPanelProps
           <Title>
             Needs you
             <Count value={total} tone="warn" />
+            <StandingNote standing={standing} />
           </Title>
           <Button
             variant="ghost"

@@ -1,3 +1,4 @@
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { assert, describe, expect, test } from 'vitest'
 import {
   existingPartChangeKey,
@@ -72,10 +73,13 @@ describe('existing-part-changes', () => {
         'POST /api/barcode/',
       ])
       const { rows } = await f.fixture.db.pool.query(
-        "SELECT body->>'manufacturer_part' AS part FROM fake_supported WHERE family = 'supplier'",
+        'SELECT manufacturer_part AS part FROM fake_supplier_part WHERE pk >= $1',
+        [FIRST_PKS.supported],
       )
       const [made] = (
-        await f.fixture.db.pool.query("SELECT pk FROM fake_supported WHERE family = 'manufacturer'")
+        await f.fixture.db.pool.query('SELECT pk FROM fake_manufacturer_part WHERE pk >= $1', [
+          FIRST_PKS.supported,
+        ])
       ).rows
       assert.deepEqual(rows, [{ part: String(made.pk) }])
     })
@@ -503,7 +507,8 @@ describe('existing-part-changes', () => {
     test('is found by its ID, and its supplier part is then made on it', async () => {
       await withLost(async (f, runId, changes) => {
         const { rows } = await f.fixture.db.pool.query<{ pk: string }>(
-          "SELECT pk::text FROM fake_supported WHERE family = 'manufacturer'",
+          'SELECT pk::text FROM fake_manufacturer_part WHERE pk >= $1',
+          [FIRST_PKS.supported],
         )
         const { pk } = rows[0]!
 
@@ -518,7 +523,8 @@ describe('existing-part-changes', () => {
           ['confirmed', 'confirmed'],
         )
         const supplier = await f.fixture.db.pool.query(
-          "SELECT body->>'manufacturer_part' AS part FROM fake_supported WHERE family = 'supplier'",
+          'SELECT manufacturer_part AS part FROM fake_supplier_part WHERE pk >= $1',
+          [FIRST_PKS.supported],
         )
         assert.deepEqual(supplier.rows, [{ part: pk }])
       })
@@ -530,8 +536,8 @@ describe('existing-part-changes', () => {
           const key = existingPartChangeKey(changes[0]!)
           if (kept) {
             const { rows } = await f.fixture.db.pool.query<{ pk: string }>(
-              `UPDATE fake_supported SET body = body || '{"MPN":"OTHER"}'
-               WHERE family = 'manufacturer' RETURNING pk::text`,
+              `UPDATE fake_manufacturer_part SET mpn = 'OTHER' WHERE pk >= $1 RETURNING pk::text`,
+              [FIRST_PKS.supported],
             )
             const remotePk = rows[0]!.pk
             await answerEffect(f, runId, key, { kind: 'name_record', remotePk })

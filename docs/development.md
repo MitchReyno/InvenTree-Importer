@@ -124,7 +124,7 @@ The mock still refuses with a 501, once approved:
 - a drafted template whose units aren't ohm, V, A, W, F, H, Hz, m, s, MHz, mm, ns, pF, °C, °, %, ppm, ppm/K, V/µs, bit or cd;
 - a value in those units beyond a number, a unit and an SI prefix, such as `4k7`, `±5 %` or `3 to 5 V`.
 
-A mock namespace from before plan 5 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm dev:inventree:reset --write --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
+A mock namespace from before plan 5 is not migrated: setup fails with `invalid_dev_profile`. Nor is a mock inventory with older tables: it stops with `mock_inventory_outdated`. Start with a fresh `INTAKE_APP_STATE`. `pnpm dev:inventree:reset --write --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
 Reload any page left open across that change. A page from an earlier build refuses a round holding a step it doesn't know, and shows an error rather than part of the round.
 
 A direct API or worker defaults to the scripted profile on the host. `INTAKE_SYNTHETIC_ROUTE` has no other value than `local`; `bridge` is refused with `unsupported_synthetic_route`, and by `pnpm dev` with `synthetic_route_mismatch`.
@@ -208,7 +208,7 @@ It never reaches the API's environment, `app.json`, the logs or the browser. A d
 Approvals write real records to the instance, which other sessions may share; nothing in the app deletes them.
 
 Seeding first runs `invimport parameters --write` and `categories --write` with `--env-file /dev/null`, so the instance matches `backend/config/` and the root `.env` is never read. Both run as `admin`, since the first creates parameter templates; the fixtures below use the writer token.
-A dry-run check then fails seeding if anything is still pending. Finally it loads `tooling/inventree-dev/seed/fixtures.json` over REST: locations, companies, parts, manufacturer and supplier parts, and stock.
+A dry-run check fails seeding if anything is pending. Seeding turns off **Auto Complete Purchase Orders**, then loads `tooling/inventree-dev/seed/fixtures.json` over REST: locations, companies, parts, manufacturer and supplier parts, and stock.
 Each seeded record carries `metadata.bench_intake_seed`, so re-runs create nothing and records seeded under another key are left alone.
 An untagged record that matches a fixture's natural key (name, IPN, MPN, SKU, or part and location) is adopted and tagged, which recovers from a run interrupted between create and tag.
 

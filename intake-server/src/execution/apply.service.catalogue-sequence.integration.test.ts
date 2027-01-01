@@ -19,7 +19,7 @@ import { catalogueRunFixture, draftedRun } from '#test/support/catalogue-run.ts'
 import { generator } from '#test/support/continuation.ts'
 import { answerEffect, type AnswerOptions } from '#test/support/create-answers.ts'
 import type { InProcessApply } from '#test/support/in-process-apply.ts'
-import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { id } from '#test/support/effects-run-plan.ts'
 import type { Effects } from '#test/support/effects-fixture.ts'
 import { assertModelled, assertRefusalsSettled, laterRun } from '#test/support/part-effects.ts'
@@ -94,7 +94,7 @@ describe('catalogue-creates-sequence', () => {
     stock: ['createPart'],
     secondStock: ['secondPart'],
   }
-  /** What InvenTree deletes along with a record (`inventree-1.5.0-catalogue-delete.ts`). */
+  /** What InvenTree deletes along with a record (`mock-inventree/catalogue-delete.ts`). */
   const CASCADES: Partial<Record<RecordName, readonly RecordName[]>> = {
     eprom: ['resistanceLink'],
     resistance: ['resistanceLink', 'resistanceValue'],
@@ -553,10 +553,10 @@ describe('catalogue-creates-sequence', () => {
   }
 
   const TABLES: Partial<Record<RecordName, string>> = {
-    memory: 'fake_match_category',
-    eprom: 'fake_match_category',
+    memory: 'fake_category',
+    eprom: 'fake_category',
     resistance: 'fake_template',
-    resistanceLink: 'fake_match_category_parameter',
+    resistanceLink: 'fake_category_parameter',
     acme: 'fake_company',
   }
 

@@ -131,8 +131,10 @@ function overview(overrides: Partial<Parameters<typeof ProcessingOverview>[0]> =
       onOpenSession={vi.fn()}
       activity={[]}
       attention={attention}
+      attentionStanding="current"
       lots={lots}
       matchQuestions={0}
+      standing="current"
       {...overrides}
     />,
   )
@@ -220,7 +222,7 @@ describe('ProcessingOverview', () => {
   })
 
   it('says Needs you is partial when the attention read failed, keeping the agent questions', () => {
-    const { unmount } = overview({ attention: undefined, attentionUnavailable: true })
+    const { unmount } = overview({ attention: undefined, attentionStanding: 'unavailable' })
     const needs = screen.getByRole('region', { name: 'Needs you' })
     expect(needs).toHaveTextContent('Review and Changes items are not listed')
     expect(
@@ -231,7 +233,7 @@ describe('ProcessingOverview', () => {
 
     overview({
       attention: undefined,
-      attentionUnavailable: true,
+      attentionStanding: 'unavailable',
       source: { ...source, questions: [] },
     })
     const empty = screen.getByRole('region', { name: 'Needs you' })
@@ -676,4 +678,13 @@ describe('InstructionField', () => {
     expect(container.querySelector('[data-state="working"]')).not.toBeNull()
     expect(container.querySelectorAll('[data-animated="true"]')).toHaveLength(0)
   })
+})
+
+it.each([
+  ['current', 'No agents working'],
+  ['updating', 'Progress'],
+  ['unavailable', 'Progress'],
+] as const)('with no agent at work, a %s read’s headline is “%s”', (standing, headline) => {
+  overview({ standing, source: { ...source, sessions: [], steps: [step('examine', 'Examine')] } })
+  expect(screen.getByRole('heading', { name: headline })).toBeVisible()
 })

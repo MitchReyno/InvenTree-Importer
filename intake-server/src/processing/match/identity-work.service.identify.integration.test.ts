@@ -595,7 +595,7 @@ describe('merging what identify mode found', () => {
     assert.strictEqual(stockOf(shown), '5')
 
     // The stock changes to 7 and Check again runs before the operator answers.
-    await fixture.db.pool.query("UPDATE fake_match_stock SET quantity='7' WHERE pk=900")
+    await fixture.db.pool.query("UPDATE fake_stock SET quantity='7' WHERE pk=900")
     const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
     assert.strictEqual(check.status, 202, JSON.stringify(check.value))
     await settleMatch(fixture, reader)

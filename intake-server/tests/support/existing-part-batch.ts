@@ -68,7 +68,7 @@ export async function existingPartBatch(
 
   /** Someone sets one of the Part's values in InvenTree. */
   const setValue = ({ pk }: { pk: number }, data: string) =>
-    fixture.db.pool.query('UPDATE fake_match_parameter SET data = $2 WHERE pk = $1', [pk, data])
+    fixture.db.pool.query('UPDATE fake_parameter SET data = $2 WHERE pk = $1', [pk, data])
 
   /** Edits the batch at its current revision, and gives the answer. */
   const edit = async (change: object) =>

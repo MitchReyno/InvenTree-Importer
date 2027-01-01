@@ -130,10 +130,7 @@ describe('preparing a lot whose Part an earlier round made', () => {
 
   test('its Part renamed in InvenTree stops it, naming the lot', async (t) => {
     const { fixture, a, issues, pk } = await partMade(t)
-    await fixture.db.pool.query(
-      `UPDATE fake_part SET body = body || '{"name": "Renamed"}' WHERE pk = $1`,
-      [pk],
-    )
+    await fixture.db.pool.query("UPDATE fake_part SET name = 'Renamed' WHERE pk = $1", [pk])
 
     const [found, ...others] = await issues()
 

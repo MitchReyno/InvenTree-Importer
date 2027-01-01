@@ -382,13 +382,18 @@ it('on the Review Map, starts the shared Processing read and waits for one start
   const send = screen.getByRole('button', { name: 'Tell Examine' })
   await waitFor(() => expect(send).not.toHaveAttribute('aria-disabled'))
 
-  // A live hint: the lead session it would name may have changed.
+  // A live hint: the lead session it would name may have changed. Reads are held, so the box's
+  // own poll can't free the button before the press.
+  const running = await processing.read('b')
+  const reconciled = deferred<typeof running>()
+  vi.mocked(processing.read).mockReturnValue(reconciled.promise)
   act(() => freshReads(cache!).noteHint())
   expect(send).toHaveAttribute('aria-disabled', 'true')
   expect(send).toHaveAccessibleDescription('Updating…')
   await user.click(send)
   expect(processing.chat).not.toHaveBeenCalled()
 
+  reconciled.resolve(running)
   await act(async () => {
     await cache!.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'processing', 'b') })
   })

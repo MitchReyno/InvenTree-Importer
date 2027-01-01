@@ -717,7 +717,7 @@ describe('stage-preparation', () => {
     const run = await approveAndApply(stage, preview)
     assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
     const { rows } = await stage.db.pool.query(
-      "SELECT model_type, comment FROM fake_part_attachment WHERE model_type <> 'stockitem' ORDER BY model_type",
+      "SELECT model_type, comment FROM fake_attachment WHERE model_type <> 'stockitem' AND bytes IS NOT NULL ORDER BY model_type",
     )
     assert.deepEqual(
       rows.map((row) => [row.model_type, row.comment]),
@@ -761,7 +761,7 @@ describe('stage-preparation', () => {
     const run = await approveAndApply(stage, preview)
     assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
     const { rows } = await stage.db.pool.query(
-      "SELECT model_type, comment FROM fake_part_attachment WHERE model_type <> 'stockitem' ORDER BY model_type, comment",
+      "SELECT model_type, comment FROM fake_attachment WHERE model_type <> 'stockitem' AND bytes IS NOT NULL ORDER BY model_type, comment",
     )
     assert.deepEqual(
       rows.map((row) => [row.model_type, row.comment]),

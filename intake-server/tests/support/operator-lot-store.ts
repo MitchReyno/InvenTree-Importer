@@ -110,6 +110,8 @@ export function operatorLotStore(
   /** Examine's latest identity of the lot, by proposal. */
   let stable: string | undefined
   const requests: (MatchRequest & { core_keys?: MatchKeyDto[] })[] = []
+  /** Each request as it was written, which is what a read of it gives. */
+  const written = new Map<MatchRequest, Buffer>()
   const proposals = new Map<string, ResearchIdentityV1Dto | ExamineIdentityV2Dto>()
   const stale = new Set<string>()
   /** Every saved value of each draft, as `capture_selection` keeps them. */
@@ -128,10 +130,14 @@ export function operatorLotStore(
   /** Whether the decision in force has Research skip the lot, as the gate then refuses it. */
   let skipsResearch = false
 
+  const sealed = (request: MatchRequest | undefined) =>
+    request ? [{ request_bytes: written.get(request)! }] : []
+
   const addPart = (choice: Part['choice'] = { mode: 'unset' }) => {
     skipsResearch = false
     part = testId('9', parts.length + 1)
-    parts.push({ id: part, label: `Part ${parts.length + 1}`, revision: '1', choice } as Part)
+    const label = `Part ${parts.length + 1}`
+    parts = [...parts, { id: part, label, revision: '1', choice } as Part]
     versions.set(part, [choice])
   }
 
@@ -140,7 +146,7 @@ export function operatorLotStore(
     versions.get(part!)!.push(choice)
   }
 
-  const snapshot = () =>
+  const build = () =>
     captureSnapshot({
       revision: '2',
       parts,
@@ -167,6 +173,14 @@ export function operatorLotStore(
         }),
       ),
     })
+
+  /** Built once for each content: checking a snapshot is a large part of a step. */
+  const snapshot = () => {
+    const content = JSON.stringify([parts, part, [...makers], byExamine])
+    const shown = snapshots.get(content) ?? build()
+    snapshots.set(content, shown)
+    return shown
+  }
 
   /** `processing_match_binding` (migration 0054). */
   const binding = (): MatchBindingDto => {
@@ -260,8 +274,10 @@ export function operatorLotStore(
     {
       match: /^insert into "processing_match_search"/,
       reply: (values) => {
-        const sealed = values.find((value) => String(value).startsWith('{'))
-        requests.push(JSON.parse(String(sealed)) as MatchRequest)
+        const bytes = values.find((value) => String(value).startsWith('{')) as Buffer
+        const request = JSON.parse(String(bytes)) as MatchRequest
+        requests.push(request)
+        written.set(request, bytes)
         return []
       },
     },
@@ -281,16 +297,17 @@ export function operatorLotStore(
     // `selectRequestOf`: the latest for this identity that says what its own keys are
     {
       match: "(request.value->'identity')-'notes'-'amendments'=$2::jsonb",
-      reply: ([, wanted]) =>
-        sealed(
+      reply: ([, wanted]) => {
+        const searched = canonicalRecord(JSON.parse(String(wanted)))
+        return sealed(
           requests.findLast(({ identity, operator_keys }) => {
             const { notes: _notes, amendments, ...rest } = identity
             return (
-              (!amendments || operator_keys !== undefined) &&
-              canonicalRecord(rest) === canonicalRecord(JSON.parse(String(wanted)))
+              (!amendments || operator_keys !== undefined) && canonicalRecord(rest) === searched
             )
           }),
-        ),
+        )
+      },
     },
     // `staleReasons`
     {
@@ -398,6 +415,7 @@ export function operatorLotStore(
   }
 
   /** The operator decides the lot is the Part InvenTree has. Gives whether Match refused it. */
+  // TODO(#1899): adds a Part each time, where the server uses the batch's Part for it again.
   const ontoPart = async (decision: 'add_stock' | 'fill_gaps') => {
     if (byExamine) {
       match.decideAgain()
@@ -670,8 +688,7 @@ export function operatorLotStore(
   }
 }
 
-const sealed = (request: object | undefined) =>
-  request ? [{ request_bytes: Buffer.from(canonicalRecord(request)) }] : []
+const snapshots = new Map<string, CaptureSnapshotDto>()
 
 /** `processing_match_part_identifiers`: what a draft confirms, but for its name. */
 const identifiersOf = (spec: Spec) => {

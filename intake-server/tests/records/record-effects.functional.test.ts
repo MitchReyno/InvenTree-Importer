@@ -189,7 +189,9 @@ describe('record-effects', () => {
         assert.strictEqual(companies.length, 1)
         assert.match(companies[0].body.toString('latin1'), /name="image"; filename="bench-/)
         const stored = (
-          await fixture.db.pool.query("SELECT image_sha256 FROM fake_record WHERE family='company'")
+          await fixture.db.pool.query(
+            'SELECT image_sha256 FROM fake_company WHERE image IS NOT NULL',
+          )
         ).rows[0]
         assert.strictEqual(stored.image_sha256, createHash('sha256').update(png).digest('hex'))
         const state = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto

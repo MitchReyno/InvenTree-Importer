@@ -4,6 +4,7 @@ import styled from 'styled-components'
 import { sessionPageHref, batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource, SourceSession, StepProgress } from '#/processing/source'
 import type { LotSteps } from '#/processing/lot-steps'
+import { worstStanding, type Standing } from '#/queries/standing'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import {
   AiMark,
@@ -13,6 +14,7 @@ import {
   ProgressSegments,
   type ProgressStep,
   HelpButton,
+  StandingNote,
 } from '#/components/ui'
 import { PauseButton } from '#/components/agents/PauseButton'
 import { stageSegment } from '#/header/workSegments'
@@ -40,8 +42,8 @@ type Props = {
   queue?: ReactNode
   /** The batch attention read the header counts from; absent while it loads or has failed. */
   attention?: BatchAttentionDto
-  /** The attention read failed or paused, so Needs you cannot list everything. */
-  attentionUnavailable?: boolean
+  /** How the attention read stands; once it fails, Needs you cannot list everything. */
+  attentionStanding?: Standing
   /** Each live lot's Research and Images state. */
   lots: LotSteps[]
   /** When this batch's first agent session started. */
@@ -61,6 +63,8 @@ type Props = {
   }
   /** The batch is paused, as its read last said; its unfinished steps draw as paused. */
   paused?: boolean
+  /** How the headline, the steps and the lots stand. */
+  standing: Standing
   /** The bars stay still while the read they come from is not current. */
   still?: boolean
   onOpenSession: OpenSession
@@ -83,6 +87,15 @@ function segment(step: StepProgress, paused: boolean): ProgressStep {
   return { ...stageSegment(step.step, counts, step.lots, paused), label: step.label }
 }
 
+/** How many agents work; that none do is said only from a current read. */
+function headline(working: number, standing: Standing) {
+  if (working) {
+    return `${plural(working, 'agent')} working`
+  }
+
+  return standing === 'current' ? 'No agents working' : 'Progress'
+}
+
 /**
  * Processing at a glance, after the canvas: progress, questions and activity on the left, the
  * batch's sessions beside them. Review and Changes counts stay on their tabs.
@@ -94,7 +107,7 @@ export function ProcessingOverview({
   activity,
   queue,
   attention,
-  attentionUnavailable = false,
+  attentionStanding = 'updating',
   lots,
   matchQuestions,
   startedAt,
@@ -102,6 +115,7 @@ export function ProcessingOverview({
   sessionLimit,
   pause,
   paused = false,
+  standing,
   still = false,
   onOpenSession,
   sessionList,
@@ -120,9 +134,13 @@ export function ProcessingOverview({
       <Main>
         <Card aria-label="Progress">
           <TitleRow>
-            <CardTitle>
-              {working ? `${plural(working, 'agent')} working` : 'No agents working'}
-            </CardTitle>
+            <CardTitle>{headline(working, standing)}</CardTitle>
+            {/* Match's questions come from the attention read. */}
+            <StandingNote
+              standing={
+                matchQuestions > 0 ? worstStanding([standing, attentionStanding]) : standing
+              }
+            />
             <HelpButton
               label="About Processing"
               explanation="Agents work on the server. Closing this browser does not cancel saved work."
@@ -171,8 +189,9 @@ export function ProcessingOverview({
           <NeedsYouCard
             batchId={batchId}
             attention={attention}
-            unavailable={attentionUnavailable}
+            standing={attentionStanding}
             source={source}
+            sourceStanding={standing}
           />
         </Card>
 

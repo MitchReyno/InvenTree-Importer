@@ -1,3 +1,4 @@
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import type {
   BoughtAsBasisDto,
   BoughtAsDto,
@@ -93,7 +94,7 @@ describe('lot-bought-as.service', () => {
     await choose({ pk: CUT })
     const { purchaseOrder } = await plan(await prepared())
     assert.deepEqual(purchaseOrder!.lots[0]!.supplierPart, { pk: CUT })
-    await fixture.db.pool.query('DELETE FROM fake_match_supplier_part WHERE pk = $1', [CUT])
+    await fixture.db.pool.query('DELETE FROM fake_supplier_part WHERE pk = $1', [CUT])
     await sells([TWO[1]!])
     assert.deepInclude(await shown(), { outcome: 'gone', found: null })
     assert.strictEqual((await issues())[0]!.code, 'order_supplier_part_unclear')
@@ -156,7 +157,9 @@ describe('lot-bought-as.service', () => {
     await applyInProcess(fixture, value.run_id as string)
     const added = await shown()
     assert.deepEqual([added.outcome, added.options[0]?.from_other_lot], ['found', false])
-    await fixture.db.pool.query("DELETE FROM fake_supported WHERE family = 'supplier'")
+    await fixture.db.pool.query('DELETE FROM fake_supplier_part WHERE pk >= $1', [
+      FIRST_PKS.supported,
+    ])
     const deleted = await shown()
     assert.deepEqual([deleted.outcome, deleted.options], ['gone', []])
   })

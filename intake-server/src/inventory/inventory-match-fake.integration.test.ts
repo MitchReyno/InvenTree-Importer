@@ -192,13 +192,14 @@ describe('inventory-match-fake', () => {
     })
     const unrelated = await reader.list({ kind: 'list_category_parameters', category: '90' })
     assert.deepEqual(unrelated.kind === 'found' ? unrelated.rows.map((row) => row.pk) : [], ['313'])
-    // InvenTree skips an unknown category's filter, so the caller must filter locally.
+    // InvenTree skips an unknown category's filter, so the caller must filter locally. One below
+    // the generated PKs counts as known, though nobody seeded it.
     const unknown = await fetch(
-      `${fake.origin}/api/part/category/parameters/?category=999&limit=200&offset=0`,
+      `${fake.origin}/api/part/category/parameters/?category=14999&limit=200&offset=0`,
     )
     const all = (await unknown.json()) as { count: number }
     assert.strictEqual(all.count, 104)
-    assert.deepEqual(await reader.list({ kind: 'list_category_parameters', category: '999' }), {
+    assert.deepEqual(await reader.list({ kind: 'list_category_parameters', category: '14999' }), {
       kind: 'unavailable',
       reason: 'over_bound',
     })

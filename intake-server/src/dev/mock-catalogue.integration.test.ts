@@ -93,7 +93,7 @@ describe('mock-catalogue', () => {
       ['part_image', 'confirmed'],
       ['stock_attachment', 'confirmed'],
     ])
-    const [item] = await fixture.fake.stocks()
+    const [item] = await fixture.fake.items()
     const found = await listed({ part: '29' })
     assert.strictEqual(found.kind, 'found', JSON.stringify(found))
     assert.deepEqual(
