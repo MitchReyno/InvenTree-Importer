@@ -67,6 +67,10 @@ None.
 
 - **2027-01-01, round 7, own attempt to break it:** the draft renamed before the request, between the request and the settlement, and after it, in each combination, with InvenTree there and away, for a question asked first and one asked again. The old comparison fails the new regression and the sequence.
 
+- **2027-01-01, round 9, impact:** `sameBase` has one reader left, `droppedBy`, which compares one search's identity with the next, so nothing can come between them. Every identity Match stores is stored with a search (`requestSearch`), so the new query misses none.
+
+- **2027-01-01, round 9, own attempt to break it:** the same correction with amendments or notes added, another lot's search, Examine's identity in between, and a question asked after the change. The repository test covers each.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -100,3 +104,5 @@ None.
   - Introduced: the operator sequence answered the amendment's question before its random events began, so those never met one. They now start from a lot and a question of their own. The three orders that found a defect now run every time, as no seed is sure to draw them.
   - Introduced: the design said the first sweep releases every lot stuck today.
   - Introduced: round 6's finding above had the wrong origin.
+- **Round 8 (`7a94e014f`), Codex, none blocking, one other, fixed:**
+  - Introduced: a correction that lapsed and one made since can have the same revision, so a question asked under the first was told as dropped under the second. The notice now asks whether any search since was for another base, by the rule `selectSearchedAmendments` already had. Both use one SQL condition.

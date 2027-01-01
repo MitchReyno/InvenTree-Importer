@@ -1574,6 +1574,29 @@
     },
     {
       "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/searches.repository.ts",
+        "name": "BASE_REPLACED",
+        "fingerprint": "98d7adf295159762"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/searches.repository.ts",
+          "function": "selectSearchedAmendments",
+          "fingerprint": "7380ebf027ba5be5",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/searches.repository.ts",
+          "function": "baseReplacedSince",
+          "fingerprint": "74d1910b3e1fed46",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
         "owner": "processing",
         "file": "src/processing/proposal-links.repository.ts",
         "name": "builtOnSql",

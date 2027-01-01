@@ -27,7 +27,7 @@ import {
 } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { staleOpening } from './amendment-currentness.service.ts'
-import { sameBase, tellStaleAmendments } from './stale-amendments.service.ts'
+import { tellStaleAmendments } from './stale-amendments.service.ts'
 import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.service.ts'
 import {
   requestKeysDigest,
@@ -53,6 +53,7 @@ import {
 import { selectIdentityRevision, updateMatch } from './match.repository.ts'
 import { insertOutcome } from './outcomes.repository.ts'
 import {
+  baseReplacedSince,
   selectDepartedRequests,
   selectPendingRequests,
   selectRequestBytes,
@@ -200,8 +201,8 @@ async function tellStaleOpening(client: PoolClient, row: MatchRow, questionId: s
   if (!stale.length) {
     return
   }
-  const asked = (await selectOpenQuestionRequest(client, questionId)).rows[0]?.request_bytes
-  if (!asked || !sameBase(decodeRequest(asked).identity, decodeIdentity(row))) {
+  const [asked] = (await selectOpenQuestionRequest(client, questionId)).rows
+  if (!asked || (await baseReplacedSince(client, row.lotId, asked.generation))) {
     return
   }
   const { batchId, lotId, identityRevision: at } = row

@@ -22,7 +22,7 @@ A search that can't read InvenTree leaves the question open and the lot `unavail
 
 ### DA-3. The drop is told as before
 
-Closing a question whose amendment is stale (`closeQuestion`) tells Research and the Examine lead through the existing notice, and the brief lists what it said. It is told there, not where the search is requested, because the amendment can go stale while that search runs. It isn't told when the identity the question was about has been replaced, as for a merged amendment. Without that its finding would disappear, since the session that gave it isn't told when it goes stale. The notice says Match no longer uses the amendment, for the identity or for a question.
+Closing a question whose amendment is stale (`closeQuestion`) tells Research and the Examine lead through the existing notice, and the brief lists what it said. It is told there, not where the search is requested, because the amendment can go stale while that search runs. It isn't told when the identity the question was about has been replaced since its search, as for a merged amendment. `baseReplacedSince` asks that of every search since, because a correction made after another lapsed can have the same revision. Without that its finding would disappear, since the session that gave it isn't told when it goes stale. The notice says Match no longer uses the amendment, for the identity or for a question.
 
 ### DA-4. What a question rests on follows its search
 

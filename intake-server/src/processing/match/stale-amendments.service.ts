@@ -44,7 +44,7 @@ function baseOf(identity: MatchIdentityDto) {
 }
 
 /** Whether two identities start from the same proposal, or the same words of the operator's. */
-export function sameBase(before: MatchIdentityDto, after: MatchIdentityDto) {
+function sameBase(before: MatchIdentityDto, after: MatchIdentityDto) {
   return baseOf(before) === baseOf(after)
 }
 
