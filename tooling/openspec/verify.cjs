@@ -14,12 +14,13 @@ function git(args) {
 function revision(ref) {
   return git(['rev-parse', '--verify', ref]).trim()
 }
+// GitHub leaves `pr.base.sha` behind when it rebuilds the merge on a newer main, so the merge's own
+// first parent is the base. `verify` checks that it is a commit of main.
 function checkTarget(pr, base, head, merge, parents, liveMerge) {
   if (
     pr.state !== 'open' ||
     pr.base?.repo?.full_name !== repo ||
     pr.base.ref !== 'main' ||
-    pr.base.sha !== base ||
     pr.head?.sha !== head ||
     liveMerge !== merge ||
     parents !== base + ' ' + head
@@ -27,10 +28,17 @@ function checkTarget(pr, base, head, merge, parents, liveMerge) {
     throw Error('Stale or unrelated merge')
   }
 }
+/** The pull request has a newer commit than the CI run that asked. That commit's own run is checked. */
+class Superseded extends Error {
+  constructor(head) {
+    super('A newer commit replaced ' + head)
+  }
+}
 function confirmTarget(number, target, ciHead, get = api) {
   const { base, head, merge, parents } = target
-  if (ciHead !== undefined && ciHead !== head) throw Error('Stale CI head')
   const pr = get('pulls/' + number)
+  if (ciHead && pr.head?.sha !== ciHead) throw new Superseded(ciHead)
+  if (ciHead !== undefined && ciHead !== head) throw Error('Stale CI head')
   const live = get('git/ref/pull/' + number + '/merge')
   checkTarget(
     pr,
@@ -151,11 +159,11 @@ function compare(previous, rows, prove) {
     }
   }
 }
+const verifier = 'tooling/openspec/verify.cjs'
+// Must match the first import for good: what a number and its owner mean.
 const protectedPaths = [
   workflow,
-  entry,
   policy,
-  'tooling/openspec/verify.cjs',
   'tooling/openspec/allocation.cjs',
   'tooling/openspec/model.cjs',
   'tooling/openspec/planning.cjs',
@@ -186,6 +194,16 @@ function preserved(anchor, files) {
   for (const path of protectedPaths) {
     if (!anchor.has(path) || !isDeepStrictEqual(anchor.get(path), files.get(path))) {
       throw Error('Restore protected file ' + path)
+    }
+  }
+}
+// The verifier and its workflow may change through review. A pull request is still judged by main's
+// copy and a push by the copy before it, so neither can weaken its own check, only remove it.
+function keepsVerifier(files) {
+  for (const path of [entry, verifier]) {
+    const file = files.get(path)
+    if (file?.mode !== '100644' || file.type !== 'blob') {
+      throw Error('Restore ' + path)
     }
   }
 }
@@ -365,6 +383,7 @@ function verifyHistory(base, merge, get = api) {
   }
   const candidate = filesAt(merge)
   preserved(anchor, candidate)
+  keepsVerifier(candidate)
   const current = rows(candidate)
   for (const [id, name] of known) {
     if (!current.some((r) => r.id === id && r.name === name)) {
@@ -385,13 +404,18 @@ function verify(number) {
   ) {
     throw Error('Need PR number and full history')
   }
-  const base = revision('HEAD')
+  const trusted = revision('HEAD')
   const merge = revision('FETCH_HEAD')
+  const base = push ? trusted : revision('FETCH_HEAD^1')
   if (
     push &&
     (merge !== process.env.GITHUB_SHA || git(['merge-base', base, merge]).trim() !== base)
   ) {
     throw Error('Invalid push comparison')
+  }
+  // A merge can be behind main. What landed since is checked again by the push that merges it.
+  if (!push && git(['merge-base', trusted, base]).trim() !== base) {
+    throw Error('Merge base is not on main')
   }
   const head = push ? merge : revision('FETCH_HEAD^2')
   const ciHead =
@@ -414,6 +438,22 @@ function verify(number) {
   )
 }
 if (require.main === module) {
-  verify(process.env.PR_NUMBER)
+  try {
+    verify(process.env.PR_NUMBER)
+  } catch (error) {
+    if (!(error instanceof Superseded)) {
+      throw error
+    }
+    console.log('::notice::Nothing verified. ' + error.message)
+  }
 }
-module.exports = { checkTarget, confirmTarget, compare, inventoryAt, entry, verifyHistory, verify }
+module.exports = {
+  Superseded,
+  checkTarget,
+  confirmTarget,
+  compare,
+  inventoryAt,
+  entry,
+  verifyHistory,
+  verify,
+}

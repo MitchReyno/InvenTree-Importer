@@ -267,7 +267,7 @@ test('pinned OpenSpec lifecycle retains extension and comments', (t) => {
     bytes,
   )
 })
-const { checkTarget, confirmTarget, entry } = require('../openspec/verify.cjs')
+const { Superseded, checkTarget, confirmTarget, entry } = require('../openspec/verify.cjs')
 test('only an intact main invocation may verify a fresh merge', () => {
   const pr = {
     state: 'open',
@@ -286,15 +286,32 @@ test('only an intact main invocation may verify a fresh merge', () => {
   confirmTarget('1124', target, 'head', get)
   confirmTarget('1124', target, undefined, get)
   assert.equal(refs.length, 4)
-  assert.throws(() => confirmTarget('1124', target, 'wrong', get), /Stale/)
+  // GitHub leaves the base it reports behind main, and the merge's own parent counts.
+  pr.base.sha = 'older'
+  confirmTarget('1124', target, 'head', get)
+  // A CI run of an older commit is left to the newer one's run.
+  assert.throws(() => confirmTarget('1124', target, 'old', get), Superseded)
+  // With the pull request at that commit, it is the merge that is out of date, or the run is unknown.
+  const behind = { ...target, head: 'old', parents: 'base old' }
+  assert.throws(() => confirmTarget('1124', behind, 'head', get), /Stale CI head/)
+  assert.throws(() => confirmTarget('1124', target, '', get), /Stale CI head/)
   live = 'updated'
   assert.throws(() => confirmTarget('1124', target, 'head', get), /Stale/)
   assert.throws(
     () => confirmTarget('1124', target, 'head', (path) => (path === 'pulls/1124' ? pr : {})),
     /Stale/,
   )
+  for (const other of [
+    { state: 'closed' },
+    { base: { ...pr.base, ref: 'feature' } },
+    { base: { ...pr.base, repo: { full_name: 'other/repo' } } },
+  ]) {
+    assert.throws(() =>
+      checkTarget({ ...pr, ...other }, 'base', 'head', 'merge', 'base head', 'merge'),
+    )
+  }
   for (const values of [
-    ['old', 'head', 'merge', 'old head'],
+    ['old', 'head', 'merge', 'base head'],
     ['base', 'head', 'other', 'base head'],
     ['base', 'head', 'merge', 'head base'],
   ]) {
@@ -304,6 +321,11 @@ test('only an intact main invocation may verify a fresh merge', () => {
   assert.equal(yaml.on.pull_request_target, undefined)
   assert.deepEqual(yaml.on.workflow_run, { workflows: ['CI'], types: ['completed'] })
   assert.match(yaml.jobs.verify.if, /workflow_run.event == 'pull_request'/)
+  assert.match(yaml.jobs.verify.if, /workflow_run.conclusion != 'cancelled'/)
+  assert.match(
+    yaml.jobs.verify.if,
+    /\(!github\.event\.workflow_run\.pull_requests\[0\] \|\| \S+\.pull_requests\[0\]\.base\.ref == 'main'\)/,
+  )
   assert.match(yaml.jobs.verify.steps.at(-1).env.CI_HEAD, /workflow_run.head_sha/)
   assert.match(yaml.jobs.verify.steps[0].with.ref, /refs\/heads\/main/)
   assert.ok(yaml.on.workflow_dispatch.inputs.pr.required)

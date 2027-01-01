@@ -17,7 +17,15 @@ permissions:
   pull-requests: read
 jobs:
   verify:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.path == '.github/workflows/ci.yml')
+    # A newer push cancels a CI run, and gets a check of its own. A stacked pull request is checked
+    # once it targets main. A run with no pull request still reaches the step, which fails it.
+    if: >-
+      github.event_name != 'workflow_run'
+      || (github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.path == '.github/workflows/ci.yml'
+      && github.event.workflow_run.conclusion != 'cancelled'
+      && (!github.event.workflow_run.pull_requests[0]
+      || github.event.workflow_run.pull_requests[0].base.ref == 'main'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

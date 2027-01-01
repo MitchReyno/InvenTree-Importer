@@ -196,6 +196,18 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   write('tooling/openspec/planning.cjs', 'changed')
   const drift = commit()
   assert.throws(() => compareTree(restored, drift), /protected file/)
+  // The verifier may change through review, but not disappear.
+  git('switch', '-q', '--detach', restored)
+  write('tooling/openspec/verify.cjs', 'improved')
+  write('.github/workflows/verify-bi.yml', 'improved')
+  const improved = commit()
+  assert.equal(compareTree(restored, improved), 'Verified ownership')
+  write('unrelated', 'later')
+  const later = commit()
+  assert.equal(compareTree(improved, later), 'Verified ownership')
+  git('rm', '-q', 'tooling/openspec/verify.cjs')
+  const unverified = commit()
+  assert.throws(() => compareTree(later, unverified), /Restore tooling\/openspec\/verify/)
   git('switch', '-q', '--detach', restored)
   const claim = 'openspec/changes/bi-077-next/.openspec.yaml'
   write(
@@ -286,4 +298,41 @@ test('first-parent history rejects damaged ownership until restoration and suppo
     )
   assert.equal(JSON.parse(push(restored)).base, repaired)
   assert.throws(() => push(reset), /Invalid push/)
+
+  // A pull request branched from `repaired`, while main has moved on to `restored`.
+  const mergeOf = (target, head) =>
+    git(
+      ...['-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit-tree'],
+      ...[head + '^{tree}', '-p', target, '-p', head, '-m', 'merge'],
+    )
+  git('switch', '-q', '--detach', repaired)
+  write('feature', 'work')
+  const feature = commit()
+  git('switch', '-q', '--detach', restored)
+  const pullRequest = (merge, ciHead, prHead = feature) => {
+    git('fetch', '-q', '.', merge)
+    return run(
+      process.execPath,
+      [
+        '-e',
+        `const allocation=require(process.argv[1]);const proof=(${pushEvidence})(allocation.repo)
+        allocation.api=path=>path==='pulls/9'?{state:'open',base:{ref:'main',sha:'behind',repo:{full_name:allocation.repo}},head:{sha:process.argv[4]}}
+          :path==='git/ref/pull/9/merge'?{object:{type:'commit',sha:process.argv[3]}}:proof(path)
+        require(process.argv[2]).verify('9')`,
+        require.resolve('../openspec/allocation.cjs'),
+        script,
+        merge,
+        prHead,
+      ],
+      { GITHUB_EVENT_NAME: 'workflow_run', CI_HEAD: ciHead },
+    )
+  }
+  for (const target of [repaired, restored]) {
+    const report = JSON.parse(pullRequest(mergeOf(target, feature), feature))
+    assert.equal(report.base, target)
+    assert.equal(report.head, feature)
+  }
+  assert.throws(() => pullRequest(mergeOf(repaired, feature), feature, restored), /newer commit/)
+  // A base that main never had proves nothing about main.
+  assert.throws(() => pullRequest(mergeOf(drift, feature), feature), /not on main/)
 })
