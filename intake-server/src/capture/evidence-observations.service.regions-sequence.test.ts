@@ -27,8 +27,10 @@ function world(): RegionWorld {
   for (const [n, first] of STARTING_GROUPS.entries()) {
     const photo = n % 2 ? { evidence_version_id: OTHER_PHOTO } : {}
     const mark = n === first ? {} : { same_item_as: ids[first] }
-    ids.push(lead.observe(n + 1, FIRST, { ...photo, ...mark }))
+    ids.push(lead.observe(n + 1, FIRST, { operator_edited: true, ...photo, ...mark }))
   }
+  // As the operator's marks leave their lot.
+  Object.assign(lead.lot(FIRST), { operator_edited: true, reexamine: true })
   // What the whole batch showed at each revision, with the photo there or not: reading it is slow,
   // and a save answers with it.
   const wholes = new Map<string, CaptureEvidenceObservationDto[]>()
