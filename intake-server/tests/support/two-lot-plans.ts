@@ -18,7 +18,7 @@ import {
   parameterChange,
   suppliedBy,
 } from './existing-part-changes.ts'
-import { PAGES, BOOK } from './manufacturer-datasheets.ts'
+import { BOOK, ON, PAGES } from './manufacturer-datasheets.ts'
 
 /** Two lots of the same Part, which InvenTree already has. */
 export const [LOT_A, LOT_B] = [id(103), id(104)]
@@ -96,5 +96,14 @@ export const everyPartStep = () =>
         document: 'datasheet',
         version: SHEET,
       },
+    ],
+  })
+
+/** Pages and their whole document, for a manufacturer part the two lots' Part has. */
+export const heldSheets = () =>
+  twoLotPlan([], {
+    manufacturerDatasheets: [
+      { ...ON.held, ...TARGET, document: 'datasheet', version: PAGES },
+      { ...ON.held, ...TARGET, document: 'full_document', version: BOOK },
     ],
   })

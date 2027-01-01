@@ -15,9 +15,10 @@ A later round SHALL take a step up only when it was approved to write the same t
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
 - a parameter's value, or a manufacturer or supplier part, on a Part InvenTree has, only while it is the last the lot confirmed there, and the lot doesn't use another Part, a new one included. A lot with no Part for now still wants it;
-- a Part's image, only while it is the one the lot has chosen, and its datasheet, only while it is the file chosen for the Part as the batch has it. Two of the batch's Parts that are one in InvenTree each choose;
-- a datasheet for a manufacturer part this round was to add, and any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
-- anything else, always: a lot's stock and what goes with it, a new Part and its fields and attachments for each lot of the Part, and an order for each lot on it.
+- a file, only while it is chosen: a Part's image by the lot, its datasheet or other file for the Part as the batch has it, and a lot's own file or photo by that lot. A whole document sent beside its pages is wanted while the pages are chosen. Two of the batch's Parts that are one in InvenTree each choose;
+- a datasheet for a manufacturer part this round was to add, only while it also wants that part;
+- any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
+- anything else, always: a lot's stock and what goes with it, a new Part and its fields for each lot of the Part, and an order for each lot on it.
 
 The lots a lot was split or merged into SHALL want what it wanted, unless they chose otherwise, and hand on the same way what they want when they are split or merged themselves. A later round SHALL count as approved without a value or company part only when the lot hadn't confirmed it again since, and never as approved without a file, which the operator clears or replaces instead. A lot that was split or merged into and has chosen nothing there SHALL count as having gone in without it.
 
@@ -44,6 +45,18 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **GIVEN** a round that couldn't add the image a lot chose for its Part
 - **WHEN** a later round adds another lot with a different image for that Part
 - **THEN** the first round still asks, until its lot's image is cleared or replaced.
+
+#### Scenario: File cleared once its lot is added
+
+- **GIVEN** a round that added a lot but not the file chosen for its new Part
+- **WHEN** the operator chooses no file for that Part, or another one
+- **THEN** the round stops asking for the first file.
+
+#### Scenario: Photo chosen again
+
+- **GIVEN** a round that added neither a lot nor its photo, and a later round that added the lot with another photo
+- **WHEN** the operator chooses the first photo for the lot again
+- **THEN** the first round asks for it again.
 
 #### Scenario: Order left as it was
 

@@ -1,15 +1,24 @@
 import type { CompanyPartChoiceDto } from '@invimport/contracts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
 import { assert, describe, test } from 'vitest'
+import {
+  fullDocumentArtifactKey,
+  partTransferKey,
+  type PartTransfer,
+} from '#/execution/attachments/part-attachment-plan.ts'
+import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import { DRAFTS, cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { EXISTING_PART, id } from '#test/support/effects-run-plan.ts'
 import {
   manufacturerPartAddition,
   supplierPartAddition,
 } from '#test/support/existing-part-changes.ts'
+import { BOOK, PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { orderLot, orderOf, orderPlan, PLANNED_SUPPLIER_PART } from '#test/support/order-plan.ts'
 import {
   everyPartStep,
+  heldSheets,
   IMAGE,
   LOT_A,
   LOT_B,
@@ -20,7 +29,8 @@ import {
   SHEET,
   twoLotPlan,
 } from '#test/support/two-lot-plans.ts'
-import type { Planned, StepKind } from './same-change.ts'
+import { plannedWrite, type Planned, type StepKind } from './same-change.ts'
+import { stockImageKey } from './stage-plan.service.ts'
 import { everyLotOf, saidSince, wantedBy, type Choices } from './wanted-by.service.ts'
 
 const AT = new Date('2026-01-02T10:00:00.000Z')
@@ -64,9 +74,22 @@ function choices(fields: Partial<Choices> = {}): Choices {
       [LOT_B, OTHER_IMAGE.versionId],
     ]),
     subjects: new Map([LOT_A, LOT_B].map((lot) => [lot, PART_SUBJECT])),
-    files: new Map([[PART_SUBJECT, SHEET.blobDigest]]),
+    stockImages: new Map(),
+    files: new Map([[PART_SUBJECT, SHEET.blobDigest], ...newFiles()]),
     ...fields,
   }
+}
+
+/** The files `newRecords` sends to its new Part and to the lot. */
+function newFiles(): [string, string][] {
+  const { partAttachments, attachments } = newRecords.plan
+  return [
+    ...partAttachments.map((file): [string, string] => [
+      file.partSubjectId,
+      file.version.blobDigest,
+    ]),
+    ...attachments.map((file): [string, string] => [file.stockOperationKey, file.blobDigest]),
+  ]
 }
 
 const NONE = new Map<string, string[]>()
@@ -226,6 +249,96 @@ describe('wanted-by.service', () => {
       })
     }
   }
+
+  // Every kind of file against every state of what was chosen, for a lot and for its split half.
+  const NEW_PART = newRecords.plan.parts[0]!.subjectId
+  const photo = newRecords.plan.attachments[0]!
+  const imageKey = stockImageKey(NEW_PART_LOT, photo.versionId)
+  const ofImage: Planned = {
+    ...newRecords,
+    plan: {
+      ...newRecords.plan,
+      attachments: [{ ...photo, artifactKey: imageKey }],
+      effects: newRecords.plan.effects.map((effect) =>
+        effect.kind === 'stock_attachment'
+          ? { ...effect, operationKey: stockAttachmentKey(imageKey) }
+          : effect,
+      ),
+    },
+  }
+  const held = heldSheets()
+  const byFile = (of: string) => (digest: string | null) => ({ files: new Map([[of, digest]]) })
+  const FILES: [string, Planned, string, string, (chosen: string | null) => Partial<Choices>][] = [
+    ['datasheet_fill', partSteps, LOT_A, SHEET.blobDigest, byFile(PART_SUBJECT)],
+    ['part_attachment', newRecords, NEW_PART_LOT, photo.blobDigest, byFile(NEW_PART)],
+    ['stock_attachment', newRecords, NEW_PART_LOT, photo.blobDigest, byFile(NEW_PART_LOT)],
+    [
+      'stock_attachment',
+      ofImage,
+      NEW_PART_LOT,
+      photo.versionId,
+      (version) => ({ stockImages: new Map([[NEW_PART_LOT, version ? [id(9), version] : []]]) }),
+    ],
+    [
+      'part_image',
+      partSteps,
+      LOT_A,
+      IMAGE.versionId,
+      (version) => ({ images: new Map([[LOT_A, version]]) }),
+    ],
+    ['manufacturer_datasheet', held, LOT_A, PAGES.blobDigest, byFile(PART_SUBJECT)],
+  ]
+  for (const [index, [kind, planned, lot, file, given]] of FILES.entries()) {
+    test(`file ${index + 1}, a ${kind}, is wanted only while it is the one chosen`, () => {
+      const half = id(111)
+      const split = new Map([[lot, [half]]])
+      const steps = planned.plan.effects.filter((effect) => effect.kind === kind)
+      assert.isNotEmpty(steps)
+      for (const { operationKey } of steps) {
+        const wants = (chosen: string | null, successors = NONE) =>
+          wantedBy(planned, operationKey, choices(given(chosen)), successors)?.map(
+            ({ lotId }) => lotId,
+          )
+        assert.include(wants(file) ?? [], lot)
+        assert.include(wants(file, split) ?? [], half)
+        for (const other of [null, 'f'.repeat(64)]) {
+          assert.deepEqual(wants(other), [])
+          assert.deepEqual(wants(other, split), [])
+        }
+        const unread = { files: new Map(), images: new Map(), stockImages: new Map() }
+        assert.isNull(wantedBy(planned, operationKey, choices(unread), NONE))
+      }
+    })
+  }
+
+  test('a file for an added manufacturer part is wanted only with that part', () => {
+    const noFile = choices({ files: new Map([[PART_SUBJECT, null]]) })
+    assert.deepEqual(wanting(partSteps, 'manufacturer_datasheet', noFile), [])
+    assert.deepEqual(wanting(partSteps, 'add_manufacturer_part', noFile), [LOT_A])
+  })
+
+  test('a whole document beside a new Part’s pages is wanted while those are chosen', () => {
+    const pages = { ...newRecords.plan.partAttachments[0]!, version: PAGES, comment: 'Datasheet' }
+    const whole = {
+      ...pages,
+      artifactKey: fullDocumentArtifactKey(pages.artifactKey),
+      version: BOOK,
+      comment: FULL_DATASHEET_COMMENT,
+    }
+    const given = (partAttachments: PartTransfer[], digest: string) =>
+      plannedWrite(
+        { ...newRecords, plan: { ...newRecords.plan, partAttachments } },
+        { kind: 'part_attachment', operationKey: digest },
+      )!.want
+    const key = partTransferKey(whole)
+    assert.deepEqual(given([pages, whole], key), {
+      by: 'file',
+      partSubjectId: NEW_PART,
+      digest: PAGES.blobDigest,
+    })
+    // Without the pages in the plan nothing says what was chosen, so its lots keep wanting it.
+    assert.deepEqual(given([whole], key), { by: 'lots' })
+  })
 
   test('a drafted company and the record it became are one company', () => {
     const made = new Map([[ACME.draft_id, '71']])

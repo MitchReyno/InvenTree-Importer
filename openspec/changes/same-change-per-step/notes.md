@@ -51,6 +51,18 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Shared rule:** like round 3's datasheets, the first is a file compared otherwise than preparation does. Every kind of file is now its bytes, as in `plannedPartTransfers`, except the Part's image, which preparation compares by version. The design says so once.
   - **Pass over the fixes:** read every `versionId` left in `same-change.ts` and `wanted-by.service.ts`: only the image's. **Tried:** each file kind with a second upload of the same bytes and with other bytes, and an order left after its lots were received, and before.
 
+- **2027-01-02T02:00+11:00, round 5 (`b0628eed5`, same reviewer), two blocking and one not, all Introduced and fixed:**
+  - Clearing a Part's file never ended the asking, although the spec said it did.
+  - A later round with another photo settled the first one, although the operator had chosen it again.
+  - Not blocking: a test helper took its type from another function's parameters.
+  - **Departure, agreed with the coordinator:** the table first agreed had a Part's and a lot's file always wanted. Each is now wanted only while it is chosen, by the function that already served datasheets, and the design and spec say so.
+  - **Pass over the fixes:** searched every reader of what a file step wants (`git grep -nE "plannedWrite|standingOf|saidSince|chosenFiles"`) and every place a plan gets a file from (`selectedAttachments`, `selectedPartTransfers`, `stage-plan.service.ts`). **Tried:** every file kind chosen, cleared, replaced and unread, each for a split half too; a whole document beside its pages; a file whose manufacturer part was cleared; and a file replaced after its lot was added.
+  - **Found, Introduced in part:** in that last case no round can send the new file, as before, but now nothing asks either. Filed as #1842.
+  - The guidelines were once more read after the first of these edits, then the edits checked against them.
+
 ## Remaining limits
 
-The design lists them under risks. #1702 owns saying that a step was done by hand.
+- Introduced in part: #1842, a file chosen after its lot was added.
+- Pre-existing: #1702, no way to say a step was done by hand.
+
+The design lists the rest under risks.

@@ -24,7 +24,8 @@ import { chooseEffect, readRun, startRun } from '#test/support/manual-dispatch.t
 import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import type { manualFixture } from '#test/support/manual.ts'
 import { importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
-import { confirmImages, crops } from '#test/support/stage-images.ts'
+import { confirmImages, crops, seedOriginal } from '#test/support/stage-images.ts'
+import { selectDatasheet } from '#test/support/stage-preparation.ts'
 
 useSystemClock()
 
@@ -449,6 +450,52 @@ describe('when a round stops asking for somebody', () => {
     await confirmImages(fixture, batchId, a, second!, [photo!])
     assert.deepEqual((await image()).wanted_by, [])
     assert.isNull(roundNeed(await page.run(runId)))
+  })
+
+  test('a photo replaced before its lot went again is asked for only once chosen again', async (t) => {
+    const batch = await releasedBatch(t)
+    const { fixture, batchId, a, price, round } = batch
+    const page = pages(fixture, batchId, a)
+    const [first, second] = await crops(fixture, batchId, a, 2)
+    await confirmImages(fixture, batchId, a, null, [first!])
+    await price(REFUSED_PRICE)
+    const { runId } = await round()
+    const photo = async () =>
+      (await page.effects(runId)).find(({ kind }) => kind === 'stock_attachment')!
+    assert.deepEqual((await photo()).wanted_by, [a])
+
+    await confirmImages(fixture, batchId, a, null, [second!])
+    await price(TAKEN_PRICE)
+    await round()
+    assert.deepEqual((await photo()).wanted_by, [])
+    assert.isNull(roundNeed(await page.run(runId)))
+    await confirmImages(fixture, batchId, a, null, [first!])
+    assert.deepEqual((await photo()).wanted_by, [a])
+    assert.strictEqual(roundNeed(await page.run(runId)), 'not_made')
+  })
+
+  test('a new Part’s file is asked for only while it is chosen, also once the Part is made', async (t) => {
+    const batch = await catalogueBatch(t)
+    const { batch: snapshot, a } = batch.capture
+    const { fixture } = batch
+    const page = pages(fixture, snapshot.id, a.id)
+    const pdf = await seedOriginal(fixture, snapshot.id, 'application/pdf')
+    await selectDatasheet(fixture, snapshot.id, a.id, pdf)
+    const rounds = importRounds(fixture, batch)
+    const first = await rounds.approved(await batch.prepared([a.id]))
+    await loseSends(fixture.db.pool, rounds, first, (kind) => kind === 'create_part')
+    const file = async () =>
+      (await page.effects(first)).find(({ kind }) => kind === 'part_attachment')!
+    assert.deepEqual((await file()).wanted_by, [a.id])
+
+    await selectDatasheet(fixture, snapshot.id, a.id, 'declined')
+    await rounds.round([a.id])
+    assert.deepEqual((await file()).wanted_by, [])
+    assert.isTrue((await file()).needs_nobody)
+    assert.isNull(roundNeed(await page.run(first)))
+    await selectDatasheet(fixture, snapshot.id, a.id, pdf)
+    assert.deepEqual((await file()).wanted_by, [a.id])
+    assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
   })
 
   test('a change needs nobody once the lot that asked for it is excluded, whatever another is', async (t) => {

@@ -39,7 +39,6 @@ import {
   type MadeDrafts,
   type Planned,
   type PlannedWrite,
-  type Want,
 } from './same-change.ts'
 import {
   everyLotOf,
@@ -470,11 +469,13 @@ function canGoAgain(
 }
 
 /** Nothing says when a file was chosen, so a round without it may not have been asked for it. */
-const isFile = (kind: string, want: Want) =>
-  want.by === 'image' ||
-  want.by === 'datasheet' ||
-  kind === 'part_attachment' ||
-  kind === 'manufacturer_datasheet'
+const FILES: ReadonlySet<string> = new Set([
+  'part_image',
+  'datasheet_fill',
+  'part_attachment',
+  'manufacturer_datasheet',
+  'stock_attachment',
+])
 
 /** Where a lot that wants a step stands, with the later round that has it, if one does. */
 function stepLot(kind: string, item: Wanting, lots: LotsNow, later: Round | undefined): StepLot {
@@ -488,7 +489,7 @@ function stepLot(kind: string, item: Wanting, lots: LotsNow, later: Round | unde
   // A lot made by a split or merge that never chose this went in without it.
   const isLeftOut =
     item.standing === 'unsaid' ||
-    (!isFile(kind, item.want) && !saidSince(item, lots.choices, later.approvedAt))
+    (!FILES.has(kind) && !saidSince(item, lots.choices, later.approvedAt))
   return isLeftOut ? 'settled' : 'held'
 }
 

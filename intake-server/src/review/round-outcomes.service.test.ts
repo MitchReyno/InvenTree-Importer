@@ -16,7 +16,7 @@ import {
 import { journalRead, RUN } from '#test/support/fake-executor.ts'
 import { deletedReply } from '#test/support/fake-inventory.ts'
 import { caseNamed } from '#test/support/inventree-recordings.ts'
-import { PAGES } from '#test/support/manufacturer-datasheets.ts'
+import { ON, PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { orderRun } from '#test/support/order-run.ts'
 import {
@@ -39,7 +39,6 @@ const CHOICES = [
   /JOIN LATERAL/,
   /SELECT DISTINCT ON \(c\.lot_id, c\.part_pk, c\.role\)/,
   /media_image_selection/,
-  /attachment_selection/,
   /SELECT id, part_subject_id FROM public.capture_lot/,
 ]
 
@@ -49,6 +48,7 @@ function batchRoutes({
   split = [] as [from: string, to: string][],
   excluded = [] as string[],
   confirmed = {} as Record<string, Date>,
+  files = [] as [subject: string, digest: string][],
 } = {}): Route[] {
   return [
     {
@@ -69,6 +69,16 @@ function batchRoutes({
     {
       match: /from "capture_lot" where "capture_lot"\."batch_id" = \$1 order by/,
       reply: () => split.flat().map((id) => [id, id, ...Array(10).fill(null), '1']),
+    },
+    {
+      match: /attachment_selection/,
+      reply: () =>
+        files.map(([id, digest]) => [
+          id,
+          'selected',
+          'part_attachment',
+          Buffer.from(digest, 'hex'),
+        ]),
     },
     ...CHOICES.map((match) => ({ match, reply: () => [] })),
     {
@@ -203,7 +213,9 @@ describe('round-outcomes.service', () => {
   })
 
   test('a book whose pages were attached can’t go again, since no round adds one alone', async () => {
-    const run = await startDatasheets('held', PAGES, { routes: batchRoutes() })
+    const { partSubjectId } = ON.held
+    const files: [string, string][] = [[partSubjectId, PAGES.blobDigest]]
+    const run = await startDatasheets('held', PAGES, { routes: batchRoutes({ files }) })
     const line = run.plan.operations[0]!.operationKey
     run.answer(([method, kind]) => {
       if (method === 'sendSupported' && kind === 'create_stock') {

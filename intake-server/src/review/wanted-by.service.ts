@@ -6,7 +6,7 @@ import { allAnswered } from '#/db/database.ts'
 import { isBatchSupplier, linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { everyStep } from '#/execution/effects/state-rules.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
-import { chosenPartFiles } from '#/media/reads.service.ts'
+import { chosenFiles } from '#/media/reads.service.ts'
 import {
   plannedWrite,
   sameRecord,
@@ -34,9 +34,11 @@ export interface Choices {
   companies: ReadonlyMap<string, CompanyPartChoiceDto | null>
   /** The Part image each lot chose, null for none. A lot that chose no images isn't there. */
   images: ReadonlyMap<string, string | null>
+  /** The stock images each lot chose. A lot that chose no images isn't there. */
+  stockImages: ReadonlyMap<string, readonly string[]>
   /** The batch's Part each lot is of. Several can be of one Part in InvenTree. */
   subjects: ReadonlyMap<string, string | null>
-  /** The digest of the file each of those has, null for none. One never asked isn't there. */
+  /** The digest of the file each of those and each lot has, null for none. One never asked isn't there. */
   files: ReadonlyMap<string, string | null>
 }
 
@@ -52,7 +54,7 @@ export async function readChoices(
     lastCompanyPartChoices(client, batchId, lotIds),
     currentImageSelections(client, batchId),
     lotParts(client, batchId, lotIds),
-    chosenPartFiles(client, batchId),
+    chosenFiles(client, batchId),
   ])
   // A proposal gone stale was neither cleared nor replaced, so its value is still wanted.
   const values = new Map(
@@ -70,6 +72,12 @@ export async function readChoices(
       companies.map((item) => [`${item.lotId}:${item.partPk}:${item.role}`, item.choice]),
     ),
     images: new Map(chosen),
+    stockImages: new Map(
+      images.map(({ lotId, images: all }) => [
+        lotId,
+        all.filter(({ role }) => role === 'stock_image').map(({ derivationId }) => derivationId),
+      ]),
+    ),
     subjects: new Map(subjects.rows.map((row) => [row.id, row.part_subject_id])),
     files,
   }
@@ -97,12 +105,20 @@ function standingOf(want: Want, lotId: string, choices: Choices, made: MadeDraft
     }
     case 'image':
       return fileStanding(choices.images.get(lotId), want.versionId)
-    case 'datasheet': {
-      const own = choices.files.get(choices.subjects.get(lotId) ?? want.partSubjectId)
-      return fileStanding(
-        own === undefined ? choices.files.get(want.partSubjectId) : own,
-        want.digest,
-      )
+    case 'stock_image': {
+      const chosen = choices.stockImages.get(lotId)
+      return chosen
+        ? fileStanding(chosen.find((id) => id === want.versionId) ?? null, want.versionId)
+        : 'unsaid'
+    }
+    case 'file':
+      return fileStanding(chosenFile(want.partSubjectId, lotId, choices), want.digest)
+    case 'all': {
+      const all = want.wants.map((one) => standingOf(one, lotId, choices, made))
+      if (all.includes('declines')) {
+        return 'declines'
+      }
+      return all.includes('wants') ? 'wants' : 'unsaid'
     }
   }
 }
@@ -132,6 +148,16 @@ const chosenCompany = (company: CompanyPartChoiceDto['company'], made: MadeDraft
     ? { pk: made.get(company.draft_id) ?? null, draft: company.draft_id }
     : { pk: company.pk, draft: null }
 
+/** The lot's own file, or its Part's, which is the step's own Part while that one never had any. */
+function chosenFile(partSubjectId: string | null, lotId: string, { files, subjects }: Choices) {
+  if (partSubjectId === null) {
+    return files.get(lotId)
+  }
+  const own = files.get(subjects.get(lotId) ?? partSubjectId)
+  return own === undefined ? files.get(partSubjectId) : own
+}
+
+// TODO(#1842): a file chosen once its lot is added is never sent, and nothing asks for it.
 function fileStanding(chosen: string | null | undefined, file: string): Standing {
   if (chosen === undefined) {
     return 'unsaid'
@@ -253,11 +279,18 @@ export function everyLotOf(
 }
 
 /** Whether a lot said so since `approvedAt`, so a round approved then doesn't answer for it. */
-export function saidSince({ lotId, want }: Wanting, { times }: Choices, approvedAt: Date) {
+export function saidSince(
+  { lotId, want }: Pick<Wanting, 'lotId' | 'want'>,
+  choices: Choices,
+  approvedAt: Date,
+): boolean {
+  if (want.by === 'all') {
+    return want.wants.some((one) => saidSince({ lotId, want: one }, choices, approvedAt))
+  }
   if (want.by !== 'value' && want.by !== 'company') {
     return false
   }
   const field = want.by === 'value' ? want.template : want.role
-  const at = times.get(`${lotId}:${want.part}:${field}`)
+  const at = choices.times.get(`${lotId}:${want.part}:${field}`)
   return at !== undefined && at > approvedAt
 }

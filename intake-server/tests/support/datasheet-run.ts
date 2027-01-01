@@ -1,6 +1,7 @@
 import type { GivenAnswer } from '#/execution/effects/create-answers.ts'
 import { onceWaited } from './create-answers.ts'
 import { effectsRun } from './effects-run.ts'
+import type { FakeExecutor } from './fake-executor.ts'
 import type { Call, Fields, Instead } from './fake-inventory.ts'
 import {
   BOOK,
@@ -18,7 +19,7 @@ export const asks = ([method, asked]: Call, kind: string) =>
 export async function startDatasheets(
   on: DatasheetOn = 'held',
   version = BOOK,
-  state?: Parameters<typeof effectsRun>[2],
+  state?: FakeExecutor,
 ) {
   const { plan } = datasheetPlan(on, version)
   let instead: Instead = () => undefined
