@@ -1227,26 +1227,31 @@ describe('capture-catalogue-drafts', () => {
             assert.deepEqual(now.catalogue_drafts, before.catalogue_drafts)
             assert.deepEqual(nowSpec, specOf(before, partId))
           }
-          // A choice lands only when the field still held what its writer read.
+          // A choice changes a field only when it still held what its writer read (a no-op setting
+          // what is already saved replaces nothing; see requireBase in contracts/src/records.ts).
           const choice = event.kind.startsWith('choose') || event.kind.startsWith('unchoose')
           if (choice && outcome === 'accepted') {
             const field = event.kind.endsWith('maker') ? 'manufacturer' : 'category'
-            assert.strictEqual(
-              canon(specOf(before, partId)[field]),
-              canon(spec[field]),
-              `step ${index}: chose over a newer ${field}`,
-            )
+            if (canon(nowSpec[field]) !== canon(specOf(before, partId)[field])) {
+              assert.strictEqual(
+                canon(specOf(before, partId)[field]),
+                canon(spec[field]),
+                `step ${index}: chose over a newer ${field}`,
+              )
+            }
           }
           if (parameterTemplate && outcome === 'accepted') {
             const held = (part: CapturePartSpecDto) =>
               canon(
                 part.parameters.find((item) => canon(item.template) === canon(parameterTemplate)),
               )
-            assert.strictEqual(
-              held(specOf(before, partId)),
-              held(spec),
-              `step ${index}: wrote over a parameter its writer didn’t read`,
-            )
+            if (held(nowSpec) !== held(specOf(before, partId))) {
+              assert.strictEqual(
+                held(specOf(before, partId)),
+                held(spec),
+                `step ${index}: wrote over a parameter its writer didn’t read`,
+              )
+            }
           }
           // The Part names only drafts that are active.
           for (const draftId of partSpecDraftIds(nowSpec)) {

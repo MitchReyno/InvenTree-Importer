@@ -796,9 +796,7 @@ describe('capture-stock-details', () => {
       .filter(([, fields]) => Object.keys(fields).length)
       .sort(([left], [right]) => (left < right ? -1 : 1))
       .map(([lotId, fields]) => ({ lot_id: lotId, ...fields }))
-    return Object.keys(model.defaults).length || lots.length
-      ? { defaults: model.defaults, lots }
-      : undefined
+    return { defaults: model.defaults, lots }
   }
 
   type Refusal = { refusal: string; fields?: string[] }

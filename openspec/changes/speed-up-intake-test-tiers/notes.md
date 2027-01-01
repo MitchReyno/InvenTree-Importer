@@ -607,3 +607,9 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 ### Round 3 — Claude Opus 5.6 (`claude-opus-5-6`) on `c08a63eec` (2027-01-01)
 
 - **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 0`. Confirmed all 4 Round 2 polish fixes resolved with no regressions. Merged `origin/main` cleanly before CI and Deep runs.
+
+### Post-merge CI and Deep fixes (2027-01-01)
+
+- **`tooling/tests/intake-runners.test.mjs`:** Updated expected `deep.yml` `intake-pg` matrix entry count from `9` to `13` (4/4 passed locally).
+- **`capture-stock-details.integration.test.ts` (Deep seed `20261213`, step 0):** `stockDetailsFrom` always returns `{ defaults, lots }` (never `undefined`); fixed pre-existing `expectedDetails(model)` model bug that returned `undefined` when empty (only hit when step 0 sends no write). Verified `STOCK_SEQUENCE_SEED=20261213` (11/11 passed, 300/300 steps).
+- **`capture-catalogue-drafts.integration.test.ts` (Deep seed `10`, step 193):** `requireBase` in `contracts/src/records.ts` allows a no-op write setting a field to its already-saved value; fixed pre-existing assertion on choice/parameter writes to check `before === spec` only when the field actually changed. Verified `DRAFT_SEQUENCE_SEED=10` (7/7 passed, 300/300 steps).
