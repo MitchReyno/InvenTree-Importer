@@ -78,19 +78,20 @@ Shared helpers that are not particular to this server come from [`@invimport/tes
 
 ### Shared test helpers
 
-**Each helper has one definition.** Before writing one in a test or a support module, search `tests/support/` for the route, table or service it would use, not only for its name. Import what you find, or widen it to take your fixture.
+**Each helper has one definition.** Before writing one, search `tests/support/` for the route, table or service it would use, not only its name. Import what you find, or widen it to take your fixture.
 
-- **Never copy a helper**, even a three-line one, and even when splitting a test file. When a second file needs it, move it to the support module that owns its subject, delete the original and import it in both.
+- **Never copy a helper**, even a short one or when splitting a test file. When a second file needs it, move it to the support module that owns its subject.
 - **One name, one job.** Do not export a name another support module exports. If yours differs, name the difference: `processingOf` reads Processing, `snapshotOf` reads Capture.
   Some older exports still share a name but not a job, such as `observe`, and are listed in [#1555](https://github.com/MitchReyno/InvenTree-Importer/issues/1555). Check which module you import from.
 - **A name clash is a reason to share or rename**, never to split a suite or keep a private copy.
-- **Keep Vitest out of a module a `vm-mounted` test loads**, directly or through another: that image has none. Assert with `node:assert/strict` there.
+- **Keep Vitest out of a module a `vm-mounted` test loads**, even indirectly: that image has none. Assert with `node:assert/strict`.
 
 | For                                                             | Use                                |
 | --------------------------------------------------------------- | ---------------------------------- |
 | Reading, editing, observing, preparing or approving over HTTP   | `batch-routes.ts`                  |
 | A session's turn, sealed input, MCP client or tool call         | `stage-sessions.ts`                |
 | The session tools called in process, and what a stage publishes | `stage-outputs.ts`                 |
+| The one photo of a batch, and its removal                       | `batch-photo.ts`                   |
 | The Processing fixture; a formed batch, and both their types    | `processing.ts`; `lot-pipeline.ts` |
 | The Review fixture and its type                                 | `manual.ts`                        |
 | Part numbers and labels several fakes agree on                  | `known-parts.ts`                   |
@@ -149,7 +150,7 @@ Run selected files only. Check [database selection and sweep exclusions](test-in
 
 ### Which decoder a test uses
 
-For setup use the host child. For isolation or limits exercise the container. Read [decoder prerequisites](test-infrastructure.md#which-decoder-a-test-uses) first.
+In integration tests use SQL seeding, `installInProcessDispatcher()` or `fakeImageOperations()`. For functional setup use the host child; for isolation, limits or dispatch exercise the container. Read [decoder prerequisites](test-infrastructure.md#which-decoder-a-test-uses) first.
 
 ### The fake's InvenTree 1.5.0 behaviour
 

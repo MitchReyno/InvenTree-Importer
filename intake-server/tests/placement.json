@@ -18,18 +18,6 @@
     "why": "cases exercise the test-only host decoder: its launcher, bootstrap, supervisor and install/restore from tests/support/host-decoder.ts; the src media modules only carry decodes through it"
   },
   {
-    "file": "tests/processing/lot-groups-more.functional.test.ts",
-    "reason": "cross-area",
-    "areas": ["processing", "agents"],
-    "why": "cases assert claimLotGroups, finishLotWork, cancelProcessing, startFreshEligibility and lotGroupOf (processing), and claimGroupLots, read_inbox and runSessionTurn (agents)"
-  },
-  {
-    "file": "tests/processing/lot-groups.functional.test.ts",
-    "reason": "cross-area",
-    "areas": ["processing", "agents"],
-    "why": "cases assert claimLotGroups, queueLotWork, cancelProcessing, startFreshEligibility and headerWork (processing), and group session turns, session tools, read_inbox and deliverInstructions (agents)"
-  },
-  {
     "file": "tests/processing/stage-briefs.functional.test.ts",
     "reason": "cross-area",
     "areas": ["agents", "processing"],
