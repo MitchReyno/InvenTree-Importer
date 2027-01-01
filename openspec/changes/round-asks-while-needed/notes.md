@@ -138,3 +138,7 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
 - **2027-01-01, review round 19 (`e66cead8d`, Codex `gpt-6.3-astra`), one blocking and one not, both introduced:**
   - The header's Inventory step said "Waiting for you" while a queued recovery was all a round had left, though nobody was needed. Round 7's fix made the step read as unfinished, and unfinished reads as waiting. Round 10 settled that an import that needs somebody never reads otherwise; this is the other half. No step waits for the operator unless the import itself does or has failed (`segmentSteps`).
   - Not blocking, fixed: the two Added tests skipped round numbers and used a Part result without two required fields.
+
+- **2027-01-01, review round 20 (`085550079`, Codex `gpt-6.3-astra`), none blocking and one not, introduced and left:** a later round never counts as taking up an order that was left as it is, since that one was sent. So its round keeps asking. It is recorded on #1505, which owns what a later round left out.
+
+- **2027-01-01, review round 21 (`138b2b845`, `main` taken in, Codex `gpt-6.3-astra`), none blocking and one not, introduced and fixed:** the lots that were retired and those left out were read one after the other. `main` now pipelines reads that don't need each other (`allAnswered`), so they are sent together.

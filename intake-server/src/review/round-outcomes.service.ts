@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { LotRoundDto, PlannedRoundDto, RoundRefDto } from '@invimport/contracts'
 import { confirmationTimes, excludedLots, retiredLots } from '#/capture/reads.service.ts'
+import { allAnswered } from '#/db/database.ts'
 import {
   claimsReader,
   outcomeOf,
@@ -368,8 +369,12 @@ export async function preparedAgain(
     plan.targetId,
     plan.operations.map((line) => line.contributionKey),
   )
-  const retired = new Set((await retiredLots(client, batchId)).map((row) => row.lot_id))
-  const excluded = new Set((await excludedLots(client, batchId)).map((row) => row.lot_id))
+  const [retiredRows, excludedRows] = await allAnswered([
+    retiredLots(client, batchId),
+    excludedLots(client, batchId),
+  ])
+  const retired = new Set(retiredRows.map((row) => row.lot_id))
+  const excluded = new Set(excludedRows.map((row) => row.lot_id))
 
   const after = ({ claims: all }: ClaimChain) =>
     all.slice(all.findIndex((claim) => claim.runId === runId) + 1)
