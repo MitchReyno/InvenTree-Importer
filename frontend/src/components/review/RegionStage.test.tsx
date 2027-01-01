@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureEdit } from '#/capture/types'
 import { RegionStage } from './RegionStage'
 
 beforeEach(() => {
@@ -110,7 +112,47 @@ it('will not send a region that leaves the photo, and saves it once it fits', as
   await user.click(screen.getByRole('button', { name: 'Save region' }))
   expect(save).toHaveBeenCalledWith(
     expect.objectContaining({ region: expect.objectContaining({ x: 600, width: 200 }) }),
+    undefined,
+    undefined,
+    expect.any(Function),
   )
+})
+
+/** The batch with the region as `next` leaves it. */
+const batchWith = (next: object) =>
+  ({
+    evidence_observations: (observations as object[]).map((item) => ({ ...item, ...next })),
+  }) as unknown as CaptureSnapshotDto
+
+it.each([
+  {
+    name: 'an adjusted region is sent again only while it is where it was',
+    open: 'Adjust 1N4148',
+    moved: { problem: expect.stringMatching(/^The region changed since you began editing/) },
+    gone: { problem: expect.stringMatching(/no longer in the batch/) },
+  },
+  { name: 'an added region is sent again whatever changed', open: 'Add a region' },
+])('$name', async ({ open, moved, gone }) => {
+  const user = userEvent.setup()
+  const save = vi.fn<CaptureEdit>(async () => false)
+  render(
+    <RegionStage
+      batchId="b"
+      evidence={evidence([page(1)])}
+      label="Front"
+      observations={observations}
+      disabled={false}
+      save={save}
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: open }))
+  await user.click(screen.getByRole('button', { name: 'Save region' }))
+  const [change, , , replan] = save.mock.calls[0]
+  const { region } = (observations as { region: object }[])[0]
+
+  expect(replan?.(batchWith({ readings: { markings: ['1N4007'] } }))).toEqual({ change })
+  expect(replan?.(batchWith({ status: 'retired' }))).toEqual(gone ?? { change })
+  expect(replan?.(batchWith({ region: { ...region, x: 300 } }))).toEqual(moved ?? { change })
 })
 
 function renderDirty(save = vi.fn(async () => true as boolean)) {

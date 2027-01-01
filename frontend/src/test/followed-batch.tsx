@@ -15,6 +15,7 @@ import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
 import { WriteGateContext } from '#/context'
 import type { WriteGate } from '#/lifecycle/write-gate'
+import type { MediaClient } from '#/media/types'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
@@ -91,6 +92,7 @@ export function mountFollowed(
   start: CaptureSnapshotDto = splitBatch,
   firstReview?: Promise<OperatorReviewDto>,
   gate?: WriteGate,
+  media?: MediaClient,
 ) {
   history.replaceState(null, '', `#${batchId}/${tab}`)
   const cache = createServerQueryClient()
@@ -254,7 +256,7 @@ export function mountFollowed(
 
   const view = render(page(tab), {
     cache,
-    clients: { operator, processing: processing as unknown as ProcessingClient },
+    clients: { operator, processing: processing as unknown as ProcessingClient, media },
   })
 
   const readAgain = (resource: string) =>
@@ -318,6 +320,14 @@ export function applied(
             }
           : lot,
       ),
+    }
+  }
+  if (change.kind === 'lot_exclusion') {
+    const { reason } = change
+    const excluded = reason === null ? undefined : { reason, at: read.updated_at }
+    return {
+      ...read,
+      lots: read.lots.map((lot) => (lot.id === change.lot_id ? { ...lot, excluded } : lot)),
     }
   }
   if (change.kind === 'observation') {

@@ -1,4 +1,10 @@
-import { validate, type MediaEvidenceDto, type MediaVersionDto } from '@invimport/contracts'
+import type { MediaClient } from '#/media/types'
+import {
+  validate,
+  type MediaEvidenceDto,
+  type MediaSnapshotDto,
+  type MediaVersionDto,
+} from '@invimport/contracts'
 
 export const mediaId = (n: number) => `20000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
 
@@ -50,4 +56,19 @@ export function photoEvidence(
   })
 
   return evidence
+}
+
+/** A client that reads a batch's files and nothing else. */
+export function mediaClient(batchId: string, evidence: MediaEvidenceDto[]) {
+  const files: MediaSnapshotDto = {
+    batch_id: batchId,
+    revision: '1',
+    evidence,
+    attachments: [],
+    groups: [],
+    derivations: [],
+  }
+  validate('MediaSnapshot', files)
+
+  return { snapshot: async () => files } as unknown as MediaClient
 }

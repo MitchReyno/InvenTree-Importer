@@ -16,7 +16,7 @@ import {
   operatorClient,
 } from '#/test/operator-review'
 import { deferred } from '#/test/deferred'
-import { mountFollowed, observedBatch } from '#/test/followed-batch'
+import { applied, mountFollowed, observedBatch } from '#/test/followed-batch'
 import { render } from '#/test/render'
 
 installOperatorReviewTest()
@@ -111,31 +111,56 @@ test.each([
   }
 })
 
-test('an exclusion changed after another client saved first is sent as a new save', async () => {
-  let current = batch
-  // Any other revision is refused before anything is applied (`capture/capture.service.ts`).
-  const { sent, reason, type, exclude } = await openExclusion(
-    async (_id, edit) => {
-      if (edit.expected_revision !== current.revision) {
-        throw new IntakeRequestError(412, 'revision_conflict')
-      }
-      return current
-    },
-    async () => current,
-  )
-  await type('Damaged')
-  current = { ...batch, revision: String(BigInt(batch.revision) + 1n) }
-  await exclude()
-  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
+/** Review's first lot with why it is left out typed. */
+async function typeExclusion() {
+  const page = mountFollowed(`review/lots/${a}`)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Exclude…' }))
+  const reason = screen.getByLabelText(/^Why leave/)
+  await user.type(reason, 'Damaged')
 
-  // The draft keeps the revision it was opened on, so the server refuses it again as a conflict.
-  await type(' leads')
+  return {
+    page,
+    reason,
+    exclude: () => user.click(screen.getByRole('button', { name: 'Exclude this lot' })),
+  }
+}
+
+const excludedFor = (page: ReturnType<typeof mountFollowed>) =>
+  page.saved().lots.find((lot) => lot.id === a)?.excluded?.reason
+
+test('a typed exclusion is saved once another client has changed the batch', async () => {
+  const { page, reason, exclude } = await typeExclusion()
+  page.addLotUnread()
+  await page.readAgain('manual')
+  await page.readAgain('operator-review')
+  expect(reason).toBeEnabled()
   await exclude()
-  await waitFor(() => expect(sent).toHaveBeenCalledTimes(2))
-  expect(sent.mock.calls[1][2]).not.toBe(sent.mock.calls[0][2])
-  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
-  expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
-  expect(reason).toHaveValue('Damaged leads')
+  await waitFor(() => expect(excludedFor(page)).toBe('Damaged'))
+})
+
+test('an exclusion typed over another client’s says so, and replaces it on the next save', async () => {
+  const { page, reason, exclude } = await typeExclusion()
+  page.change((read) =>
+    applied(read, { kind: 'lot_exclusion', lot_id: a, reason: 'Counted twice' }),
+  )
+  await page.readAgain('manual')
+  await exclude()
+  expect(await screen.findByText(/The exclusion changed since you began editing/)).toBeVisible()
+  expect(excludedFor(page)).toBe('Counted twice')
+  expect(reason).toHaveValue('Damaged')
+
+  await exclude()
+  await waitFor(() => expect(excludedFor(page)).toBe('Damaged'))
+})
+
+test('an exclusion typed for a lot split since is kept, and says the lot is gone', async () => {
+  const { page, reason, exclude } = await typeExclusion()
+  page.splits(a)
+  await page.readAgain('manual')
+  await exclude()
+  expect(await screen.findByText(/no longer in the batch/)).toBeVisible()
+  expect(reason).toHaveValue('Damaged')
 })
 
 const theirQuantity = (page: ReturnType<typeof mountFollowed>, value: string) =>

@@ -739,21 +739,26 @@ describe('ReviewMapStage', () => {
     await user.clear(x)
     await user.type(x, '3')
     await user.click(within(stage).getByRole('button', { name: 'Save region' }))
-    expect(edit).toHaveBeenCalledWith({
-      kind: 'observation',
-      observation_id: 'o1',
-      evidence_version_id: 'v1',
-      page: 1,
-      region: {
-        kind: 'pixels',
-        x: 3,
-        y: 0,
-        width: 1,
-        height: 1,
-        source_width: 9,
-        source_height: 9,
+    expect(edit).toHaveBeenCalledWith(
+      {
+        kind: 'observation',
+        observation_id: 'o1',
+        evidence_version_id: 'v1',
+        page: 1,
+        region: {
+          kind: 'pixels',
+          x: 3,
+          y: 0,
+          width: 1,
+          height: 1,
+          source_width: 9,
+          source_height: 9,
+        },
       },
-    })
+      undefined,
+      undefined,
+      expect.any(Function),
+    )
   })
 
   it('keeps a region draft when its save is not confirmed', async () => {
@@ -859,20 +864,25 @@ describe('ReviewMapStage', () => {
     const stage = screen.getByRole('region', { name: 'Regions of Front label' })
     await user.click(within(stage).getByRole('button', { name: 'Add a region' }))
     await user.click(within(stage).getByRole('button', { name: 'Save region' }))
-    expect(edit).toHaveBeenCalledWith({
-      kind: 'observation',
-      evidence_version_id: 'v1',
-      page: 1,
-      region: {
-        kind: 'pixels',
-        x: 225,
-        y: 150,
-        width: 450,
-        height: 300,
-        source_width: 900,
-        source_height: 600,
+    expect(edit).toHaveBeenCalledWith(
+      {
+        kind: 'observation',
+        evidence_version_id: 'v1',
+        page: 1,
+        region: {
+          kind: 'pixels',
+          x: 225,
+          y: 150,
+          width: 450,
+          height: 300,
+          source_width: 900,
+          source_height: 600,
+        },
       },
-    })
+      undefined,
+      undefined,
+      expect.any(Function),
+    )
   })
 
   it('forgets a new lot that was not saved, so a later lot is never linked by mistake', async () => {
