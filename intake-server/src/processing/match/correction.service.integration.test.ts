@@ -42,6 +42,7 @@ import {
   readGroupPage,
 } from '#test/support/identify-lots.ts'
 import { answer } from '#test/support/match-lots.ts'
+import { applyPreviewed } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -927,6 +928,8 @@ describe('the operator correcting an identity in Records', () => {
     const refs = await catalogue(batch)
     const identified = (mpn: string) =>
       publishIdentity(batch, led, { mpn, manufacturer: 'Lite-On' })
+    const lotOf = async () =>
+      (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.id === led.lot.id)!
     const now = async () => revisionOf(await matchOf(fixture, batchId), led.lot.id)
     await identified('LTST-C191KGKT')
     await settleClear(fixture)
@@ -951,13 +954,30 @@ describe('the operator correcting an identity in Records', () => {
     await edit(fixture, batchId, { kind: 'add_part', label: 'Unrelated' })
     assert.deepEqual((await now()).identity, identity)
 
-    // Match bound the lot as on no Part, as that draft was its own, so nothing has drifted when it
-    // is taken off it: the edit itself withdraws the correction.
-    await edit(fixture, batchId, { kind: 'lot', id: led.lot.id, part_subject_id: null })
-    assert.isFalse((await matchBinding(fixture, led.lot.id)).drifted)
-    assert.isEmpty((await now()).keys)
-    await identified('LTST-C190KRKT')
-    assert.strictEqual((await now()).identity.kind, 'examine')
+    // Match bound the lot as on no Part, as that draft was its own, so nothing drifts when it
+    // leaves that draft or comes back: the edit, or Review's move, ends or makes the correction.
+    const draft = (await lotOf()).part_subject_id!
+    const move = async (destination: object) => {
+      const moved = await applyPreviewed(fixture.http, `/batches/${batchId}/restructures`, {
+        expected_revision: (await snapshotOf(fixture, batchId)).revision,
+        change: { kind: 'move_lots', lot_ids: [led.lot.id], destination },
+      })
+      assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
+    }
+    for (const takeOff of [
+      () => edit(fixture, batchId, { kind: 'lot', id: led.lot.id, part_subject_id: null }),
+      () => move({ kind: 'none' }),
+    ]) {
+      await takeOff()
+      assert.isFalse((await matchBinding(fixture, led.lot.id)).drifted)
+      assert.isEmpty((await now()).keys)
+      await identified('LTST-C190KRKT')
+      assert.strictEqual((await now()).identity.kind, 'examine')
+      await move({ kind: 'existing', part_subject_id: draft })
+      assert.isFalse((await matchBinding(fixture, led.lot.id)).drifted)
+      assert.include(JSON.stringify((await now()).keys), 'LTST-C191KGKT')
+      await settleClear(fixture)
+    }
   })
 
   test('a correction stands once its lot is on an existing Part, when checked again and when Examine republishes', async (t) => {

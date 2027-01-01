@@ -31,6 +31,7 @@ import {
   recordInstruction,
   type StructuralOutcome,
 } from '#/capture/operator-commands.service.ts'
+import { matchFollowsReview } from '#/processing/match/match.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { batchMaterials } from '#/review/media/media-material.service.ts'
 import { unresolvedWarnings, WARNING_CODES, type ReviewWarningCode } from '#/review/model.ts'
@@ -144,7 +145,10 @@ async function measuredCommand(
   }
 
   const outcome = await apply(scope)
-  const afterSnapshot = await scope.commit(input)
+  const afterSnapshot = await scope.commit(input, { publish: false })
+  // Takes Match and job locks, so it comes before the event takes the stream head.
+  await matchFollowsReview(client, afterSnapshot)
+  await scope.publish()
   const after = await dependencyState(client, config, afterSnapshot)
   const preparationsAfter = await preparationCurrency(client, config, afterSnapshot, preparations)
   const impact = operatorImpact({

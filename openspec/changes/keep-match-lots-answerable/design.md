@@ -81,7 +81,7 @@ A correction is an operator identity on a lot Examine identified. `correctionNow
 
 Nothing records that a correction was withdrawn. The last row used to be a state of its own, told by the digest of the last search's keys. It was searched again when Research added a key, and never when its lot moved.
 
-An edit follows the correction of every lot not on an existing Part, also when the whole draft is unset or the lot is taken off it. The sweep can't be left to find the last: Match binds a lot on its own confirmed draft as on no Part, so taking it off changes no binding.
+An edit follows the correction of every lot not on an existing Part, also when the whole draft is unset or the lot is taken off it. The sweep can't be left to find the last: Match binds a lot on its own confirmed draft as on no Part, so taking it off changes no binding. The same holds for putting it back. So whatever moves a lot, an edit or a Review command, runs the same two steps in its own transaction (`recordIdentityCorrections`, `followCorrections`). A Match decision moves lots too, but it binds the lot itself.
 
 #### When a correction begins
 

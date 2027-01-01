@@ -17,7 +17,18 @@ type Event =
   | { kind: 'examine'; mpn: string; maker?: string }
   | { kind: 'stale'; at: number }
   | { kind: 'settle'; finds: Finds }
-  | { kind: 'empty' | 'move' | 'unlink' | 'newPart' | 'addStock' | 'fillGaps' | 'edit' | 'check' }
+  | {
+      kind:
+        | 'empty'
+        | 'move'
+        | 'unlink'
+        | 'back'
+        | 'newPart'
+        | 'addStock'
+        | 'fillGaps'
+        | 'edit'
+        | 'check'
+    }
 
 const EVENTS: fc.Arbitrary<Event> = fc.oneof(
   {
@@ -45,14 +56,23 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
     weight: 4,
     arbitrary: fc.record({
       kind: fc.constant('settle' as const),
-      finds: fc.constantFrom('nothing' as const, 'part' as const, 'restocked' as const),
+      finds: fc.constantFrom('nothing' as const, 'part' as const, 'changed' as const),
     }),
   },
   {
     weight: 8,
     arbitrary: fc.record({
       kind: fc.constantFrom(
-        ...(['empty', 'move', 'unlink', 'newPart', 'addStock', 'fillGaps', 'edit'] as const),
+        ...([
+          'empty',
+          'move',
+          'unlink',
+          'back',
+          'newPart',
+          'addStock',
+          'fillGaps',
+          'edit',
+        ] as const),
         'check' as const,
       ),
     }),
@@ -72,8 +92,12 @@ async function run(events: readonly Event[]) {
   await lot.settle()
   const kinds = [lot.identity().kind]
   const reads: string[] = []
+  /** The decisions Match didn't take: it asks nothing now, or doesn't offer them. */
+  const refused: string[] = []
   /** What the operator's draft gives, or gave before a New Part decision. */
   let given: string[] = []
+  /** What each draft the operator filled in gives. */
+  const gave = new Map<string | null, string[]>()
   /** Whether a New Part decision's draft has yet to be given one, so those before it stand. */
   let kept = false
 
@@ -94,6 +118,7 @@ async function run(events: readonly Event[]) {
         given = gives.length || !kept ? gives : given
         kept &&= !gives.length
         await lot.draft(draft)
+        gave.set(lot.on(), given)
         break
       }
       case 'read':
@@ -125,6 +150,12 @@ async function run(events: readonly Event[]) {
       case 'settle':
         await lot.settle(event.finds)
         break
+      case 'back':
+        if (await lot.back()) {
+          given = gave.get(lot.on())!
+          kept = false
+        }
+        break
       case 'move':
       case 'unlink':
         given = []
@@ -133,8 +164,10 @@ async function run(events: readonly Event[]) {
         break
       default: {
         if ((await lot[event.kind]()) === 'refused') {
+          refused.push(event.kind)
           continue
         }
+        assert.strictEqual(lot.onExistingPart(), event.kind !== 'newPart', 'it decides the Part')
         // A draft left behind takes along what it only confirmed of Examine's identity.
         const leaves = event.kind !== 'newPart' || existing
         given = leaves && before.identity.kind === 'examine' ? [] : given
@@ -164,7 +197,7 @@ async function run(events: readonly Event[]) {
     assert.isFalse(await lot.sweep(), 'the sweep searches nothing again with nothing changed')
     assert.isFalse(await lot.follow(), 'nor does an edit of something else')
   }
-  return { kinds, reads }
+  return { kinds, reads, refused }
 }
 
 const draft = (given: Draft = {}): Event => ({ kind: 'draft', name: 'A resistor', ...given })
@@ -214,8 +247,9 @@ const ORDERS: Record<string, Event[]> = {
 describe('correction.service', () => {
   for (const [name, events] of Object.entries(ORDERS)) {
     test(`an operator’s correction of Examine’s lot, ${name}`, async () => {
-      const { kinds, reads } = await run(events)
+      const { kinds, reads, refused } = await run(events)
       assert.include(kinds, 'operator', 'the order makes a correction')
+      assert.isEmpty(refused, 'each decision is taken')
       assert.deepEqual([...new Set(reads)], reads.length ? ['merges'] : [], 'each reading acts')
     })
   }

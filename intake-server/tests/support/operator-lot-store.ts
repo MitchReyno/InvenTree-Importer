@@ -474,6 +474,21 @@ export function operatorLotStore(
       }
       await follow()
     },
+    /** The operator puts the lot back on the draft that is its own. Gives whether it has one. */
+    back: async () => {
+      const [draft] = own.keys()
+      if (!draft || draft === part) {
+        return false
+      }
+      part = draft
+      if (stable) {
+        stale.add(stable)
+      }
+      await follow()
+      return true
+    },
+    /** The Part the lot is on. */
+    on: () => part,
     /** The operator takes the lot off its Part. */
     unlink: async () => {
       part = null

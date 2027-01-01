@@ -357,6 +357,18 @@ async function undecidedChoices(
 }
 
 /**
+ * After a Review command that moved lots or edited them in bulk: corrections begin and end with it
+ * as with an edit, since a lot's own draft and no Part have the same binding, so no sweep finds a
+ * move between them. Runs in the command's transaction, before it publishes.
+ */
+export async function matchFollowsReview(client: PoolClient, after: CaptureSnapshotDto) {
+  if (await readsMatch(client)) {
+    await recordIdentityCorrections(client, after)
+    await followCorrections(client, after)
+  }
+}
+
+/**
  * After an operator's Capture edit: a lot they added without evidence enters Match from the
  * identifiers they confirmed, as a revisioned operator identity, whenever those change, and their
  * choice of an existing Part for it is Match's add stock decision for that Part. Any lot bound to

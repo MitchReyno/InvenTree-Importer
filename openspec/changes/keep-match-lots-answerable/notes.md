@@ -212,6 +212,10 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 3, round 25, own attempt to break it:** the store no longer imitates Match for a lot Examine identifies: what a search settles to, its questions and their options come from `nextStep`, `questionOptions` and `decisionModes`, and the lot's own draft is bound as migration 0054 binds it. The sequence adds taking the lot off its Part, Add stock, and searches that find the Part or new stock on it, and checks after every event that something moves the lot on, whoever's identity it has. Without the first fix it fails on its first order. 4,000 orders pass.
 
+- **2027-01-02, task 3, round 26, impact:** searched for every writer of a lot's Part (`setLotPart`) and of a draft (`setPartChoice`, `insertSelection` of `choice`). There are three: a Capture edit (its hook), Review's move and bulk edit (`measuredCommand`, which ran no Match step) and a Match decision (which adopts its own binding). Review's commands now run both steps an edit runs, before they publish, since those take Match and job locks. A preview rolls them back with the rest.
+
+- **2027-01-02, task 3, round 26, own attempt to break it:** listed the moves that leave a binding as it was: own draft to no Part, and back. Taking a lot off ends its correction. Putting it back after Examine read something else must make one, which a Review move would also have missed. Both are tested through an edit and through Review on PostgreSQL, and the sequence has the move back. 4,000 orders pass.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -341,3 +345,6 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced: a lot taken off the draft that first only confirmed Examine's identity kept its correction, since its binding doesn't change and the edit skipped a lot on no Part.
   - Pre-existing: a confirmed SKU that only a match note of Research's gave counted as searched, though the search left the note out once an amendment went stale.
   - Introduced, tests only: the store took Add stock and Fill what's missing where Match offers neither, the sequence checked answers only under the operator's identity, and a fixture's supplier was a manufacturer's draft. Rounds 20 to 24 each found a way the store differed from Match, so it now runs Match's own rules instead.
+- **Task 3, round 25 (`683aa02fb`), Codex, one blocking, four others, all fixed:**
+  - Introduced: Review's Move lots to no Part left the correction in force, as it runs no edit hook. The same class as round 24's first. The rule is now in the design: whatever moves a lot runs the same steps.
+  - Introduced, tests only: an amendment's question didn't keep the binding it was asked under, a search found stock with a batch code no key had, the fixed orders passed when a decision was refused, and two types were taken by argument position.

@@ -1,4 +1,9 @@
-import type { MatchIdentityDto, MatchKeyDto, MatchQuestionKindDto } from '@invimport/contracts'
+import type {
+  MatchIdentityDto,
+  MatchKeyDto,
+  MatchOutcomeDto,
+  MatchQuestionKindDto,
+} from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { searchable } from '#/processing/match/keys.ts'
 import {
@@ -26,8 +31,8 @@ import {
 } from '#/processing/match/state.service.ts'
 import { LOT, matchResult, partCandidate } from './match-results.ts'
 
-/** What InvenTree gives a search: nothing, its one Part, or that Part with stock since added. */
-export type Finds = 'nothing' | 'part' | 'restocked'
+/** What InvenTree gives a search: nothing, its one Part, or that Part since its image went. */
+export type Finds = 'nothing' | 'part' | 'changed'
 type Outcome = NonNullable<MatchStanding['outcome']>
 
 /** The lot as the store keeps it. */
@@ -58,8 +63,15 @@ const coreOf = ({ notes: _notes, ...core }: MatchIdentityDto) => canonicalRecord
 export function examinedLotMatch(lot: Kept) {
   /** The latest outcome, and the identity revision and keys it is pinned to. */
   let recorded: (Outcome & { revision: bigint; keys: string }) | undefined
+  /** The open question: an amendment's keeps the binding it was asked under. */
   let question:
-    { content: MatchQuestionContent; generation: bigint; amendment: boolean } | undefined
+    | {
+        content: MatchQuestionContent
+        generation: bigint
+        amendment: boolean
+        binding: MatchRow['binding']
+      }
+    | undefined
   let found: MatchResult | undefined
 
   const requestAt = (generation: bigint) =>
@@ -83,8 +95,8 @@ export function examinedLotMatch(lot: Kept) {
   }
 
   const record = (
-    basis: Parameters<typeof outcomeRecord>[2],
-    modes: Parameters<typeof outcomeRecord>[3],
+    basis: MatchOutcomeDto['basis'],
+    modes: Pick<MatchOutcomeDto, 'research' | 'images'>,
     covered: string,
     targetPartPk: string | null = null,
   ) => {
@@ -101,7 +113,8 @@ export function examinedLotMatch(lot: Kept) {
   const open = (kind: MatchQuestionKindDto, amendment = false) => {
     const { settledGeneration } = lot.row()
     const content = matchQuestion(kind, 'A resistor', found!)
-    question = { content, generation: settledGeneration, amendment }
+    const { binding } = lot.row()
+    question = { content, generation: settledGeneration, amendment, binding }
     lot.change({ state: 'question' })
   }
 
@@ -121,6 +134,7 @@ export function examinedLotMatch(lot: Kept) {
               covered: questionCoveredOf(question.content),
               identity: requestAt(question.generation).identity,
               pinned: pinned(question.generation, row.searchGeneration),
+              bindingHeld: !question.amendment || sameBinding(question.binding, row.binding),
               ...(question.amendment ? { amendment: 'current' as const } : {}),
             },
           }
@@ -130,14 +144,16 @@ export function examinedLotMatch(lot: Kept) {
 
   const resultOf = (keys: readonly MatchKeyDto[], finds: Finds): MatchResult => {
     const key = keys.find((item) => searchable([item]))
-    const stock = finds === 'restocked' ? [{ pk: '9', batch: 'B-1', quantity: '5' }] : []
+    const has_image = finds !== 'changed'
     const candidate =
       key && finds !== 'nothing'
         ? partCandidate({
-            part: { pk: lot.partPk, name: 'RES-0144', has_image: true },
+            part: { pk: lot.partPk, name: 'RES-0144', has_image },
             matched_by: [{ key, reason: key.kind === 'sku' ? 'sku' : 'mpn_and_manufacturer' }],
-            missing: [{ kind: 'datasheet' }],
-            stock,
+            missing: [
+              { kind: 'datasheet' },
+              ...(has_image ? [] : [{ kind: 'part_image' as const }]),
+            ],
           })
         : undefined
     return matchResult({
@@ -158,6 +174,7 @@ export function examinedLotMatch(lot: Kept) {
       !pending() &&
       lot.current() &&
       pinned(question.generation, settledGeneration) &&
+      (!question.amendment || sameBinding(question.binding, lot.binding())) &&
       bound()
     )
   }
