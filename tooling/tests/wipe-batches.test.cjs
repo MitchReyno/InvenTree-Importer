@@ -173,10 +173,16 @@ test('the report names the database, the batches and the settings that stay', ()
   assert.equal(text.includes('password'), false)
 })
 
-test('arguments are only write, yes and help', () => {
-  assert.deepEqual(parseWipeArgs([]), { write: false, yes: false, help: false })
-  assert.deepEqual(parseWipeArgs(['--write', '--yes']), { write: true, yes: true, help: false })
+test('arguments are only write and help', () => {
+  assert.deepEqual(parseWipeArgs([]), { write: false, help: false })
+  assert.deepEqual(parseWipeArgs(['--write']), { write: true, help: false })
   assert.throws(() => parseWipeArgs(['--database']), /unknown_wipe_argument/)
+})
+
+test('--yes, which applied migrations still print, is refused and names --write', () => {
+  for (const argv of [['--yes'], ['--write', '--yes'], ['--yes', '--write']]) {
+    assert.throws(() => parseWipeArgs(argv), /yes_was_removed_use_write_alone/)
+  }
 })
 
 test('a dry run prints the plan and writes nothing', async () => {
@@ -188,7 +194,6 @@ test('a dry run prints the plan and writes nothing', async () => {
     counts: new Map([['public.capture_batch', 1]]),
     blobFiles: 0,
     write: false,
-    yes: true,
     appRunning: false,
     log: (line) => lines.push(line),
     transact: async () => {
@@ -198,7 +203,12 @@ test('a dry run prints the plan and writes nothing', async () => {
   })
   assert.equal(result.wrote, false)
   assert.equal(transacted, false)
-  assert.match(lines.join(''), /Would remove 1 batch/)
+  const output = lines.join('')
+  assert.match(output, /Would remove 1 batch/)
+  assert.match(
+    output,
+    /\nNothing was changed\. To remove these batches, run: pnpm dev:wipe-batches --write\n$/,
+  )
 })
 
 function openWrite(catalog) {
@@ -208,7 +218,7 @@ function openWrite(catalog) {
   }
 }
 
-test('writing requires --yes and a stopped app, and does not take the lock to refuse', async () => {
+test('writing requires a stopped app, and does not take the lock to refuse', async () => {
   const catalog = sampleCatalog()
   let held = false
   const base = {
@@ -230,19 +240,11 @@ test('writing requires --yes and a stopped app, and does not take the lock to re
       throw new Error('blobs should not be removed')
     },
   }
-  await assert.rejects(
-    runBatchWipe({ ...base, yes: false, appRunning: false }),
-    /wipe_requires_yes/,
-  )
-  await assert.rejects(
-    runBatchWipe({ ...base, yes: true, appRunning: true }),
-    /development_app_running/,
-  )
+  await assert.rejects(runBatchWipe({ ...base, appRunning: true }), /development_app_running/)
   assert.equal(held, false)
   await assert.rejects(
     runBatchWipe({
       ...base,
-      yes: true,
       appRunning: false,
       holdApp: async () => {
         throw new Error('development_app_running')
@@ -263,7 +265,6 @@ test('a write truncates linked tables, rotates history, then removes media files
     counts: new Map([['public.capture_batch', 2]]),
     blobFiles: 1,
     write: true,
-    yes: true,
     appRunning: false,
     ...openWrite(sampleCatalog()),
     log: (line) => lines.push(line),
@@ -288,6 +289,7 @@ test('a write truncates linked tables, rotates history, then removes media files
   assert.equal(statements[1], HISTORY_SQL)
   assert.equal(blobsRemoved, true)
   assert.match(lines.join(''), /Removed the batches/)
+  assert.doesNotMatch(lines.join(''), /Nothing was changed/)
 })
 
 test('a failed history update removes no media files and releases the lock', async () => {
@@ -301,7 +303,6 @@ test('a failed history update removes no media files and releases the lock', asy
       counts: new Map(),
       blobFiles: 1,
       write: true,
-      yes: true,
       appRunning: false,
       log: () => {},
       ...openWrite(sampleCatalog()),
@@ -334,7 +335,6 @@ test('a write holds the supervisor lock until the media files are gone', async (
     counts: new Map([['public.capture_batch', 1]]),
     blobFiles: 1,
     write: true,
-    yes: true,
     appRunning: false,
     log: () => {},
     holdApp: () => holdDevelopmentApp(root),
@@ -371,7 +371,6 @@ test('a write refuses when the tables changed after the plan was printed', async
       counts: new Map([['public.capture_batch', 1]]),
       blobFiles: 0,
       write: true,
-      yes: true,
       appRunning: false,
       log: (line) => lines.push(line),
       holdApp: async () => async () => {
@@ -403,7 +402,6 @@ test('a write refuses when configuration starts pointing at a batch', async () =
       counts: new Map([['public.capture_batch', 1]]),
       blobFiles: 0,
       write: true,
-      yes: true,
       appRunning: false,
       log: () => {},
       holdApp: async () => async () => {
