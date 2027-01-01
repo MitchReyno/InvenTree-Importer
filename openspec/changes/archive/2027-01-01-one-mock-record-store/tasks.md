@@ -87,4 +87,4 @@ All branches target `main`. This session's branch is used for each PR in turn.
 
 - Verification: strict validation, no unchecked box in the PR head's `tasks.md`. After the merge, follow `openspec/schemas/bench-intake/guides/archive.md` for cleanup.
 
-- [ ] 3.1 Reconcile `tasks.md`, record final open items in `notes.md`, archive the change and repair links.
+- [x] 3.1 Reconcile `tasks.md`, record final open items in `notes.md`, archive the change and repair links.
