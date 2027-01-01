@@ -1106,271 +1106,294 @@ describe('capture-stock-details', () => {
    * refused, by revision or by field, and keeps nothing it didn't see.
    */
   test('seeded sequences of stock edits, Confirms, drafts, settings, notes, splits and merges never change a value their writer didn’t read', async () => {
-    const seed = Number(process.env.STOCK_SEQUENCE_SEED ?? 20261211)
-    const random = generator(seed)
-    const { db, binding, repo, batch, lots } = await setup()
-    const trace: unknown[] = []
-    let current = batch
-    let model: Model = { defaults: {}, lots: new Map(), active: [...lots], retired: new Set() }
-    // Earlier states, for writes whose fields were read before later saves.
-    const views: Model[] = [model]
-    const pending: Pending[] = []
+    const baseSeed = Number(process.env.STOCK_SEQUENCE_SEED ?? 20261211)
+    const totalSteps = Number(
+      process.env.STOCK_SEQUENCE_STEPS ?? runs('intake/capture-stock-details'),
+    )
+    // A single batch caps at 100 subjects (retired lots included), so Deep splits its 3000 steps
+    // across fresh batches of at most 300 steps each; explicit env overrides replay one sequence.
+    const MAX_BATCH_STEPS = 300
+    const replaySingle =
+      process.env.STOCK_SEQUENCE_SEED !== undefined ||
+      process.env.STOCK_SEQUENCE_STEPS !== undefined
+    const batchCount = replaySingle ? 1 : Math.max(1, Math.ceil(totalSteps / MAX_BATCH_STEPS))
     const accepted = { afterOthers: 0, refusedByField: 0, fullTags: 0, tooMany: 0 }
-    const steps = Number(process.env.STOCK_SEQUENCE_STEPS ?? runs('intake/capture-stock-details'))
     const executed = executedTuples('intake/capture-stock-details', 'stock')
-    let reached = 0
 
-    const viewFor = (stale: boolean) => (stale ? pick(random, views) : model)
+    const runBatch = async (seed: number, steps: number) => {
+      const random = generator(seed)
+      const { db, binding, repo, batch, lots } = await setup()
+      const trace: unknown[] = []
+      let current = batch
+      let model: Model = { defaults: {}, lots: new Map(), active: [...lots], retired: new Set() }
+      // Earlier states, for writes whose fields were read before later saves.
+      const views: Model[] = [model]
+      const pending: Pending[] = []
+      let reached = 0
 
-    /** Sends a stock write, then checks the outcome, the rows written and what changed. */
-    async function send(
-      change: CaptureEditDto['change'],
-      revision: string,
-      expected: Outcome,
-      check: (read: CaptureSnapshotDto) => void,
-    ) {
-      const outcome = 'refusal' in expected ? expected : 'ok'
-      trace.push({ change, revision, expected: outcome })
-      const rows = (await stockSelections(db.pool, current.id)).length
-      const attempt = repo.edit(current.id, randomUUID(), { expected_revision: revision, change })
-      if ('refusal' in expected) {
-        await expect(attempt).rejects.toSatisfy(
-          (value) =>
-            ((error) =>
-              error instanceof CaptureError &&
-              error.code === expected.refusal &&
-              same(error.fields, expected.fields))(value) === true,
+      const viewFor = (stale: boolean) => (stale ? pick(random, views) : model)
+
+      /** Sends a stock write, then checks the outcome, the rows written and what changed. */
+      async function send(
+        change: CaptureEditDto['change'],
+        revision: string,
+        expected: Outcome,
+        check: (read: CaptureSnapshotDto) => void,
+      ) {
+        const outcome = 'refusal' in expected ? expected : 'ok'
+        trace.push({ change, revision, expected: outcome })
+        const rows = (await stockSelections(db.pool, current.id)).length
+        const attempt = repo.edit(current.id, randomUUID(), { expected_revision: revision, change })
+        if ('refusal' in expected) {
+          await expect(attempt).rejects.toSatisfy(
+            (value) =>
+              ((error) =>
+                error instanceof CaptureError &&
+                error.code === expected.refusal &&
+                same(error.fields, expected.fields))(value) === true,
+          )
+          if (expected.refusal === 'stock_field_changed') {
+            accepted.refusedByField += 1
+          }
+          if (expected.refusal === 'tags_too_many') {
+            accepted.tooMany += 1
+          }
+          return false
+        }
+        const before = current
+        current = await checked(attempt)
+        model = expected.model
+        views.push(model)
+        if (views.length > 8) {
+          views.shift()
+        }
+        // An unchanged value writes nothing, so Batch settings sending every default costs no rows.
+        assert.strictEqual(
+          (await stockSelections(db.pool, current.id)).length,
+          rows + expected.written,
         )
-        if (expected.refusal === 'stock_field_changed') {
-          accepted.refusedByField += 1
-        }
-        if (expected.refusal === 'tags_too_many') {
-          accepted.tooMany += 1
-        }
-        return false
+        check(before)
+        return true
       }
-      const before = current
-      current = await checked(attempt)
-      model = expected.model
-      views.push(model)
-      if (views.length > 8) {
-        views.shift()
-      }
-      // An unchanged value writes nothing, so Batch settings sending every default costs no rows.
-      assert.strictEqual(
-        (await stockSelections(db.pool, current.id)).length,
-        rows + expected.written,
-      )
-      check(before)
-      return true
-    }
 
-    async function sendLot(write: Pending, revision: string) {
-      const expected: Outcome =
-        revision !== current.revision
-          ? { refusal: 'revision_conflict' }
-          : model.retired.has(write.lotId)
-            ? { refusal: 'lot_retired' }
-            : applyLotWrite(model, write.lotId, write.stock)
-      const change = {
-        kind: 'lot',
-        id: write.lotId,
-        ...(write.quantity ? { quantity: write.quantity } : {}),
-        stock: write.stock,
-      } as CaptureEditDto['change']
-      const sent = await send(change, revision, expected, (before) => {
-        const own = (snapshot: CaptureSnapshotDto) =>
-          lotStockSelections(snapshot.stock, write.lotId)
-        assertReadBeforeWrite(own(before), own(current), write.stock, LOT_FIELDS)
-      })
-      if (sent) {
-        // A stock edit is an operator edit of the lot, so the lead keeps to suggestions for it.
-        assert.strictEqual(await operatorEdited(db.pool, write.lotId), true)
-        const tags = lotStockSelections(current.stock, write.lotId).tags
-        if (tags.mode === 'set' && (tags.value as string[]).length === 32) {
-          accepted.fullTags += 1
+      async function sendLot(write: Pending, revision: string) {
+        const expected: Outcome =
+          revision !== current.revision
+            ? { refusal: 'revision_conflict' }
+            : model.retired.has(write.lotId)
+              ? { refusal: 'lot_retired' }
+              : applyLotWrite(model, write.lotId, write.stock)
+        const change = {
+          kind: 'lot',
+          id: write.lotId,
+          ...(write.quantity ? { quantity: write.quantity } : {}),
+          stock: write.stock,
+        } as CaptureEditDto['change']
+        const sent = await send(change, revision, expected, (before) => {
+          const own = (snapshot: CaptureSnapshotDto) =>
+            lotStockSelections(snapshot.stock, write.lotId)
+          assertReadBeforeWrite(own(before), own(current), write.stock, LOT_FIELDS)
+        })
+        if (sent) {
+          // A stock edit is an operator edit of the lot, so the lead keeps to suggestions for it.
+          assert.strictEqual(await operatorEdited(db.pool, write.lotId), true)
+          const tags = lotStockSelections(current.stock, write.lotId).tags
+          if (tags.mode === 'set' && (tags.value as string[]).length === 32) {
+            accepted.fullTags += 1
+          }
         }
+        return sent
       }
-      return sent
+
+      try {
+        for (let index = 0; index < steps; index += 1) {
+          reached = index + 1
+          const event = nextEvent(random)
+          const lotId = pick(random, model.active)
+          trace.push({ event, lotId })
+          if (event.kind === 'stale') {
+            const stale = { ...current, revision: (BigInt(current.revision) - 1n).toString() }
+            await refusedWith(
+              edit(repo, stale, { kind: 'note', subject_id: null, text: 'Too late' }),
+              'revision_conflict',
+            )
+          } else if (event.kind === 'lot' || event.kind === 'add') {
+            const sent: Selections = 'tags' in event ? { add_tags: event.tags } : { ...event.stock }
+            // Half the added tags go to the lot holding most, so the 32-tag limit is reached.
+            const target = 'tags' in event && random() < 0.5 ? fullest(model) : lotId
+            const stock = { ...sent, base: lotBase(viewFor(event.stale), target, sent) }
+            await sendLot(
+              { kind: 'editor', revision: current.revision, lotId: target, stock },
+              current.revision,
+            )
+          } else if (event.kind === 'editor') {
+            // The draft sends only the fields the operator changed, each with the value it read.
+            const stock = { ...event.stock, base: lotBase(model, lotId, event.stock) }
+            pending.push({ kind: 'editor', revision: current.revision, lotId, stock })
+          } else if (event.kind === 'settings') {
+            const stock = {
+              ...event.stock,
+              base: defaultsBase(viewFor(event.stale)),
+            }
+            const intent = emptySettingsIntent()
+            intent.shared_tags.manual = event.sharedTags
+            const change = { ...settingsSave(current, { intent }), stock_defaults: stock as never }
+            await send(change, current.revision, applyDefaultsWrite(model, stock), (before) =>
+              assertReadBeforeWrite(
+                stockDefaults(before.stock),
+                stockDefaults(current.stock),
+                stock,
+                DEFAULT_FIELDS,
+              ),
+            )
+          } else if (event.kind === 'note') {
+            current = await edit(repo, current, {
+              kind: 'note',
+              subject_id: event.lot ? lotId : null,
+              text: `Note ${index}`,
+            })
+          } else if (event.kind === 'confirm') {
+            const records = projectRecords({
+              settings: DEFAULT_DECISION_SETTINGS,
+              capture: current,
+              processing: examineRead(current, model.active),
+              lotGroups: null,
+            })
+            validate('BatchRecords', records)
+            const record = records.records.find((item) => item.key === `stock_item:${lotId}`)!
+            const singles = (record.proposed_values ?? []).flatMap((value) =>
+              value.confirm?.kind === 'lot' && 'stock' in value.confirm ? [value.confirm] : [],
+            )
+            const confirm = event.all ? record.confirm_all : pick(random, singles)
+            if (confirm?.kind === 'lot' && 'stock' in confirm) {
+              const write: Pending = {
+                kind: 'confirm',
+                revision: current.revision,
+                lotId,
+                stock: confirm.stock,
+                quantity: confirm.quantity,
+              }
+              if (event.later) {
+                pending.push(write)
+              } else {
+                await sendLot(write, write.revision)
+              }
+            }
+          } else if (event.kind === 'send') {
+            const write = pending.shift()
+            // A stale Confirm is never resent, as Review re-reads the record. After "Load current
+            // values, keep this draft" the editor shows each field changed since its read, and the
+            // operator keeps their value (from the value now saved) or takes the saved one.
+            const reload =
+              event.reload && write?.kind === 'editor' && !model.retired.has(write.lotId)
+            if (write && reload) {
+              const stock: Selections = { ...write.stock }
+              const base = { ...(stock.base as Fields) }
+              for (const field of Object.keys(base)) {
+                const now = ownOf(model, write.lotId, field)
+                if (same(base[field], now)) {
+                  continue
+                }
+                if (random() < 0.5) {
+                  base[field] = now
+                } else {
+                  delete stock[field]
+                  delete base[field]
+                }
+              }
+              if (Object.keys(base).length) {
+                const others = write.revision !== current.revision
+                const sent = await sendLot(
+                  { ...write, stock: { ...stock, base } },
+                  current.revision,
+                )
+                if (sent && others) {
+                  accepted.afterOthers += 1
+                }
+              }
+            } else if (write) {
+              await sendLot(write, write.revision)
+            }
+          } else if (event.kind === 'split' && model.active.length < 4) {
+            const before = current
+            current = await restructure(db.pool, binding, current, {
+              kind: 'split_lot',
+              lot_id: lotId,
+              children: [
+                { label: `Split ${index} A`, quantity: '2' },
+                { label: `Split ${index} B`, quantity: '3' },
+              ],
+            })
+            const children = current.lots
+              .filter((lot) => !before.lots.some((was) => was.id === lot.id))
+              .map((lot) => lot.id)
+            const next = structuredClone(model)
+            for (const child of children) {
+              next.lots.set(child, carried(model, [lotId]))
+            }
+            next.active = [...next.active.filter((id) => id !== lotId), ...children]
+            next.retired.add(lotId)
+            model = next
+            views.push(model)
+          } else if (event.kind === 'merge' && model.active.length >= 2) {
+            const sources = [
+              lotId,
+              pick(
+                random,
+                model.active.filter((id) => id !== lotId),
+              ),
+            ]
+            current = await restructure(db.pool, binding, current, {
+              kind: 'merge_lots',
+              lot_ids: sources,
+              label: `Merged ${index}`,
+              quantity: '5',
+              part_subject_id: null,
+              confirm_same_physical_contribution: true,
+            })
+            const mergedId = current.lots.find((lot) => lot.label === `Merged ${index}`)!.id
+            const next = structuredClone(model)
+            next.lots.set(mergedId, carried(model, sources))
+            next.active = [...next.active.filter((id) => !sources.includes(id)), mergedId]
+            for (const source of sources) {
+              next.retired.add(source)
+            }
+            model = next
+            views.push(model)
+          }
+          // A refused write changes nothing; an accepted one changes only what the model says.
+          const read = await checked(repo.read(current.id))
+          assert.strictEqual(read.revision, current.revision)
+          assert.deepEqual(read.stock, expectedDetails(model))
+          assert.strictEqual(currencyMissing(model), false)
+        }
+        process.stdout.write(`stock sequence seed ${seed}: ${JSON.stringify(accepted)}\n`)
+      } catch (error) {
+        console.error(`stock sequence seed ${seed}: ${JSON.stringify(trace)}`)
+        throw error
+      } finally {
+        executed.add(seed, reached)
+        await db.dispose()
+      }
     }
 
     try {
-      for (let index = 0; index < steps; index += 1) {
-        reached = index + 1
-        const event = nextEvent(random)
-        const lotId = pick(random, model.active)
-        trace.push({ event, lotId })
-        if (event.kind === 'stale') {
-          const stale = { ...current, revision: (BigInt(current.revision) - 1n).toString() }
-          await refusedWith(
-            edit(repo, stale, { kind: 'note', subject_id: null, text: 'Too late' }),
-            'revision_conflict',
-          )
-        } else if (event.kind === 'lot' || event.kind === 'add') {
-          const sent: Selections = 'tags' in event ? { add_tags: event.tags } : { ...event.stock }
-          // Half the added tags go to the lot holding most, so the 32-tag limit is reached.
-          const target = 'tags' in event && random() < 0.5 ? fullest(model) : lotId
-          const stock = { ...sent, base: lotBase(viewFor(event.stale), target, sent) }
-          await sendLot(
-            { kind: 'editor', revision: current.revision, lotId: target, stock },
-            current.revision,
-          )
-        } else if (event.kind === 'editor') {
-          // The draft sends only the fields the operator changed, each with the value it read.
-          const stock = { ...event.stock, base: lotBase(model, lotId, event.stock) }
-          pending.push({ kind: 'editor', revision: current.revision, lotId, stock })
-        } else if (event.kind === 'settings') {
-          const stock = {
-            ...event.stock,
-            base: defaultsBase(viewFor(event.stale)),
-          }
-          const intent = emptySettingsIntent()
-          intent.shared_tags.manual = event.sharedTags
-          const change = { ...settingsSave(current, { intent }), stock_defaults: stock as never }
-          await send(change, current.revision, applyDefaultsWrite(model, stock), (before) =>
-            assertReadBeforeWrite(
-              stockDefaults(before.stock),
-              stockDefaults(current.stock),
-              stock,
-              DEFAULT_FIELDS,
-            ),
-          )
-        } else if (event.kind === 'note') {
-          current = await edit(repo, current, {
-            kind: 'note',
-            subject_id: event.lot ? lotId : null,
-            text: `Note ${index}`,
-          })
-        } else if (event.kind === 'confirm') {
-          const records = projectRecords({
-            settings: DEFAULT_DECISION_SETTINGS,
-            capture: current,
-            processing: examineRead(current, model.active),
-            lotGroups: null,
-          })
-          validate('BatchRecords', records)
-          const record = records.records.find((item) => item.key === `stock_item:${lotId}`)!
-          const singles = (record.proposed_values ?? []).flatMap((value) =>
-            value.confirm?.kind === 'lot' && 'stock' in value.confirm ? [value.confirm] : [],
-          )
-          const confirm = event.all ? record.confirm_all : pick(random, singles)
-          if (confirm?.kind === 'lot' && 'stock' in confirm) {
-            const write: Pending = {
-              kind: 'confirm',
-              revision: current.revision,
-              lotId,
-              stock: confirm.stock,
-              quantity: confirm.quantity,
-            }
-            if (event.later) {
-              pending.push(write)
-            } else {
-              await sendLot(write, write.revision)
-            }
-          }
-        } else if (event.kind === 'send') {
-          const write = pending.shift()
-          // A stale Confirm is never resent, as Review re-reads the record. After "Load current
-          // values, keep this draft" the editor shows each field changed since its read, and the
-          // operator keeps their value (from the value now saved) or takes the saved one.
-          const reload = event.reload && write?.kind === 'editor' && !model.retired.has(write.lotId)
-          if (write && reload) {
-            const stock: Selections = { ...write.stock }
-            const base = { ...(stock.base as Fields) }
-            for (const field of Object.keys(base)) {
-              const now = ownOf(model, write.lotId, field)
-              if (same(base[field], now)) {
-                continue
-              }
-              if (random() < 0.5) {
-                base[field] = now
-              } else {
-                delete stock[field]
-                delete base[field]
-              }
-            }
-            if (Object.keys(base).length) {
-              const others = write.revision !== current.revision
-              const sent = await sendLot({ ...write, stock: { ...stock, base } }, current.revision)
-              if (sent && others) {
-                accepted.afterOthers += 1
-              }
-            }
-          } else if (write) {
-            await sendLot(write, write.revision)
-          }
-        } else if (event.kind === 'split' && model.active.length < 4) {
-          const before = current
-          current = await restructure(db.pool, binding, current, {
-            kind: 'split_lot',
-            lot_id: lotId,
-            children: [
-              { label: `Split ${index} A`, quantity: '2' },
-              { label: `Split ${index} B`, quantity: '3' },
-            ],
-          })
-          const children = current.lots
-            .filter((lot) => !before.lots.some((was) => was.id === lot.id))
-            .map((lot) => lot.id)
-          const next = structuredClone(model)
-          for (const child of children) {
-            next.lots.set(child, carried(model, [lotId]))
-          }
-          next.active = [...next.active.filter((id) => id !== lotId), ...children]
-          next.retired.add(lotId)
-          model = next
-          views.push(model)
-        } else if (event.kind === 'merge' && model.active.length >= 2) {
-          const sources = [
-            lotId,
-            pick(
-              random,
-              model.active.filter((id) => id !== lotId),
-            ),
-          ]
-          current = await restructure(db.pool, binding, current, {
-            kind: 'merge_lots',
-            lot_ids: sources,
-            label: `Merged ${index}`,
-            quantity: '5',
-            part_subject_id: null,
-            confirm_same_physical_contribution: true,
-          })
-          const mergedId = current.lots.find((lot) => lot.label === `Merged ${index}`)!.id
-          const next = structuredClone(model)
-          next.lots.set(mergedId, carried(model, sources))
-          next.active = [...next.active.filter((id) => !sources.includes(id)), mergedId]
-          for (const source of sources) {
-            next.retired.add(source)
-          }
-          model = next
-          views.push(model)
-        }
-        // A refused write changes nothing; an accepted one changes only what the model says.
-        const read = await checked(repo.read(current.id))
-        assert.strictEqual(read.revision, current.revision)
-        assert.deepEqual(read.stock, expectedDetails(model))
-        assert.strictEqual(currencyMissing(model), false)
+      for (let batchIndex = 0; batchIndex < batchCount; batchIndex += 1) {
+        const batchSteps = replaySingle
+          ? totalSteps
+          : Math.min(MAX_BATCH_STEPS, totalSteps - batchIndex * MAX_BATCH_STEPS)
+        await runBatch(baseSeed + batchIndex, batchSteps)
       }
-      process.stdout.write(`stock sequence seed ${seed}: ${JSON.stringify(accepted)}\n`)
       // The sequence must reach the cases it is for, not only stale refusals.
-      if (
-        fullCorpus() &&
-        process.env.STOCK_SEQUENCE_SEED === undefined &&
-        process.env.STOCK_SEQUENCE_STEPS === undefined
-      ) {
+      if (fullCorpus() && !replaySingle) {
         // Each case is reached more than once, so one lucky step doesn't stand for it.
         assert.ok(accepted.afterOthers > 1, 'no draft was accepted after other writes')
         assert.ok(accepted.refusedByField > 1, 'no write was refused by a changed field')
         assert.ok(accepted.fullTags > 1, 'no lot reached 32 tags')
         assert.ok(accepted.tooMany > 1, 'no write was refused past 32 tags')
       }
-    } catch (error) {
-      console.error(`stock sequence seed ${seed}: ${JSON.stringify(trace)}`)
-      throw error
     } finally {
-      executed.add(seed, reached).report()
-      await db.dispose()
+      executed.report()
     }
   })
 })

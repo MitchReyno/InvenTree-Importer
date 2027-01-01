@@ -120,14 +120,14 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects.
 Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
 
-| Profile | When                                                                                                                                                      | Counts                                               |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `quick` | Local default                                                                                                                                             | A tenth of `ci`, at least 5 and never more than `ci` |
-| `ci`    | `test.yml`'s Frontend and Packages and tooling jobs, and `intake-tests.yml`; `deep.yml` uses `deep`                                                       | The pinned table in `test-kit/src/profile.ts`        |
-| `deep`  | `deep.yml`: nightly, on demand, and on a ready pull request that changes the kit or the workflow. A draft skips it until the pull request is marked ready | Ten times `ci`                                       |
+| Profile | When                                                                                                                                                      | Counts                                                                               |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `quick` | Local default                                                                                                                                             | A tenth of `ci`, at least 5 and never more than `ci`                                 |
+| `ci`    | `test.yml`'s Frontend and Packages and tooling jobs, and `intake-tests.yml`; `deep.yml` uses `deep`                                                       | The pinned table in `test-kit/src/profile.ts`                                        |
+| `deep`  | `deep.yml`: nightly, on demand, and on a ready pull request that changes the kit or the workflow. A draft skips it until the pull request is marked ready | Ten times `ci`, or the harness's `DEEP_COUNTS` entry when its `ci` count was lowered |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
-- A seeded case does ten times its `ci` work in a `deep` run, so `deep.yml` gives the frontend and the intake unit run a longer case deadline than their projects set.
+- A seeded case runs at ten times its `ci` count (or its `DEEP_COUNTS` floor) in a `deep` run, so `deep.yml` gives the frontend and the intake unit run a longer case deadline than their projects set.
 - Checks that a run reached every case (the `saw…` flags, a required-reach set) run only outside `quick`, which has too few seeds to reach them all.
 - Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, naming exactly the tuples whose run started.
   CI logs carry these lines, and each `deep.yml` job tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.

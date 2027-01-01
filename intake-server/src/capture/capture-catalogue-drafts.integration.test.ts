@@ -782,15 +782,18 @@ describe('capture-catalogue-drafts', () => {
   }
 
   test('seeded sequences of draft edits, choices, Confirms, splits and merges never overwrite a value their writer didn’t read', async () => {
-    const seed = Number(process.env.DRAFT_SEQUENCE_SEED ?? 3)
-    const steps = Number(
+    const baseSeed = Number(process.env.DRAFT_SEQUENCE_SEED ?? 3)
+    const totalSteps = Number(
       process.env.DRAFT_SEQUENCE_STEPS ?? runs('intake/capture-catalogue-drafts'),
     )
+    // A single batch caps at 100 subjects and 200 active drafts, so Deep splits its 3000 steps
+    // across fresh batches of at most 300 steps each; explicit env overrides replay one sequence.
+    const MAX_BATCH_STEPS = 300
+    const replaySingle =
+      process.env.DRAFT_SEQUENCE_SEED !== undefined ||
+      process.env.DRAFT_SEQUENCE_STEPS !== undefined
+    const batchCount = replaySingle ? 1 : Math.max(1, Math.ceil(totalSteps / MAX_BATCH_STEPS))
     const executed = executedTuples('intake/capture-catalogue-drafts', 'drafts')
-    let reached = 0
-    const random = generator(seed)
-    const { db, binding, repo, batch, partId, refs } = await setup()
-    const trace: unknown[] = []
     const tally = new Map<string, number>()
     const seen = {
       refusedByField: 0,
@@ -804,447 +807,473 @@ describe('capture-catalogue-drafts', () => {
       draftParameterSet: 0,
       draftParameterRemoved: 0,
     }
-    try {
-      let current = batch
-      // Three editors, each holding the snapshot it last read; a write uses its editor's read.
-      const reads: Snapshot[] = [batch, batch, batch]
-      // A draft each editor has open: the draft as it read it, and what it has typed since.
-      const editing: ({ draft: Draft; edited: Record<string, unknown> } | null)[] = [
-        null,
-        null,
-        null,
-      ]
-      const retiredIds = new Set<string>()
-      const versions = new Map<string, bigint>()
-      for (let index = 0; index < steps; index += 1) {
-        reached = index + 1
-        const event = nextEvent(random)
-        const editor = Math.floor(random() * 3)
-        const read = reads[editor]
-        trace.push({ index, editor, event })
-        const drafts = read.catalogue_drafts
-        const ofKind = (kind: string) => drafts.filter((draft) => draft.kind === kind)
-        // Retiring a draft the Part uses is the case the in-use refusal is for.
-        const named = drafts.filter((draft) =>
-          partSpecDraftIds(specOf(read, partId)).includes(draft.draft_id),
-        )
-        // Each write is sent at the current revision with the bases of its editor's read.
-        const send = async (change: unknown) => {
-          try {
-            const saved = await edit(repo, current, change, current.revision)
-            if (read.revision !== current.revision) {
-              seen.acceptedFromOlderRead += 1
-            }
-            current = saved
-            reads[editor] = saved
-            return 'accepted' as const
-          } catch (error) {
-            if (!(error instanceof CaptureError)) {
-              throw error
-            }
-            trace.push({ refused: error.code, fields: error.fields })
-            if (error.code === 'catalogue_draft_changed' || error.code === 'record_field_changed') {
-              seen.refusedByField += 1
-            }
-            if (error.code === 'catalogue_draft_in_use') {
-              seen.refusedInUse += 1
-            }
-            if (error.code === 'category_draft_cycle') {
-              seen.cycle += 1
-            }
-            if (error.code === 'catalogue_draft_duplicate') {
-              seen.duplicate += 1
-            }
-            return error
-          }
-        }
-        const before = current
-        const spec = specOf(read, partId)
-        let outcome: 'accepted' | CaptureError | 'skipped' = 'skipped'
-        // The template of a parameter set or removed, to check it held what its writer read.
-        let parameterTemplate: CapturePartSpecDto['parameters'][number]['template'] | null = null
-        let checkUpdate: {
-          draft: Draft
-          set: Record<string, unknown>
-          base: Record<string, unknown>
-        } | null = null
 
-        if (event.kind === 'read') {
-          reads[editor] = current
-        } else if (event.kind === 'create') {
-          const draftId = pinnedId(index)
-          const repeated = random() < 0.4
-          const value =
-            event.draftKind === 'category'
-              ? {
-                  name: repeated ? pick(random, NAMES) : `${pick(random, NAMES)} ${index}`,
-                  parent:
-                    random() < 0.5 && ofKind('category').length
-                      ? draftRef(pick(random, ofKind('category')).draft_id, 'category')
-                      : refs.category,
-                }
-              : event.draftKind === 'parameter_template'
+    const runBatch = async (seed: number, steps: number) => {
+      let reached = 0
+      const random = generator(seed)
+      const { db, binding, repo, batch, partId, refs } = await setup()
+      const trace: unknown[] = []
+      try {
+        let current = batch
+        // Three editors, each holding the snapshot it last read; a write uses its editor's read.
+        const reads: Snapshot[] = [batch, batch, batch]
+        // A draft each editor has open: the draft as it read it, and what it has typed since.
+        const editing: ({ draft: Draft; edited: Record<string, unknown> } | null)[] = [
+          null,
+          null,
+          null,
+        ]
+        const retiredIds = new Set<string>()
+        const versions = new Map<string, bigint>()
+        for (let index = 0; index < steps; index += 1) {
+          reached = index + 1
+          const event = nextEvent(random)
+          const editor = Math.floor(random() * 3)
+          const read = reads[editor]
+          trace.push({ index, editor, event })
+          const drafts = read.catalogue_drafts
+          const ofKind = (kind: string) => drafts.filter((draft) => draft.kind === kind)
+          // Retiring a draft the Part uses is the case the in-use refusal is for.
+          const named = drafts.filter((draft) =>
+            partSpecDraftIds(specOf(read, partId)).includes(draft.draft_id),
+          )
+          // Each write is sent at the current revision with the bases of its editor's read.
+          const send = async (change: unknown) => {
+            try {
+              const saved = await edit(repo, current, change, current.revision)
+              if (read.revision !== current.revision) {
+                seen.acceptedFromOlderRead += 1
+              }
+              current = saved
+              reads[editor] = saved
+              return 'accepted' as const
+            } catch (error) {
+              if (!(error instanceof CaptureError)) {
+                throw error
+              }
+              trace.push({ refused: error.code, fields: error.fields })
+              if (
+                error.code === 'catalogue_draft_changed' ||
+                error.code === 'record_field_changed'
+              ) {
+                seen.refusedByField += 1
+              }
+              if (error.code === 'catalogue_draft_in_use') {
+                seen.refusedInUse += 1
+              }
+              if (error.code === 'category_draft_cycle') {
+                seen.cycle += 1
+              }
+              if (error.code === 'catalogue_draft_duplicate') {
+                seen.duplicate += 1
+              }
+              return error
+            }
+          }
+          const before = current
+          const spec = specOf(read, partId)
+          let outcome: 'accepted' | CaptureError | 'skipped' = 'skipped'
+          // The template of a parameter set or removed, to check it held what its writer read.
+          let parameterTemplate: CapturePartSpecDto['parameters'][number]['template'] | null = null
+          let checkUpdate: {
+            draft: Draft
+            set: Record<string, unknown>
+            base: Record<string, unknown>
+          } | null = null
+
+          if (event.kind === 'read') {
+            reads[editor] = current
+          } else if (event.kind === 'create') {
+            const draftId = pinnedId(index)
+            const repeated = random() < 0.4
+            const value =
+              event.draftKind === 'category'
                 ? {
-                    name: repeated ? pick(random, TEMPLATE_NAMES) : `Template ${index}`,
-                    units: pick(random, UNITS),
-                    choices: [],
-                    checkbox: false,
+                    name: repeated ? pick(random, NAMES) : `${pick(random, NAMES)} ${index}`,
+                    parent:
+                      random() < 0.5 && ofKind('category').length
+                        ? draftRef(pick(random, ofKind('category')).draft_id, 'category')
+                        : refs.category,
                   }
-                : { name: repeated ? pick(random, MAKER_NAMES) : `Maker ${index}` }
-          outcome = await send({
-            kind: 'catalogue_draft',
-            op: 'create',
-            drafts: [{ draft_id: draftId, kind: event.draftKind, value }],
-          })
-        } else if (
-          ['rename', 'units', 'reparent', 'checkbox', 'retire'].includes(event.kind) &&
-          drafts.length
-        ) {
-          const draft =
-            event.kind === 'units' || event.kind === 'checkbox'
-              ? ofKind('parameter_template')[0]
-              : event.kind === 'reparent'
-                ? pick(random, ofKind('category').length ? ofKind('category') : [undefined])
-                : event.kind === 'retire' && named.length && random() < 0.6
-                  ? pick(random, named)
-                  : // Both editors renaming the oldest draft is how one comes to rename from a stale read.
-                    event.kind === 'rename' && random() < 0.5
-                    ? drafts.find((item) => item.kind !== 'category_parameter')
-                    : pick(
-                        random,
-                        drafts.filter((item) => item.kind !== 'category_parameter'),
-                      )
-          if (draft) {
-            if (event.kind === 'retire') {
-              outcome = await send({
-                kind: 'catalogue_draft',
-                op: 'retire',
-                draft_id: draft.draft_id,
-                base: draft.version,
-              })
-            } else {
-              const edited: Record<string, unknown> =
-                event.kind === 'rename'
-                  ? { name: `${pick(random, NAMES)} ${index}` }
-                  : event.kind === 'units'
-                    ? { units: pick(random, UNITS) }
-                    : event.kind === 'checkbox'
-                      ? { checkbox: !(draft.value as { checkbox: boolean }).checkbox }
-                      : {
-                          parent:
-                            random() < 0.3
-                              ? refs.category
-                              : draftRef(pick(random, ofKind('category')).draft_id, 'category'),
-                        }
-              if (!editing[editor] && random() < 0.8) {
-                // The editor opens the draft now and saves at a later `save`, with events between.
-                editing[editor] = { draft, edited }
+                : event.draftKind === 'parameter_template'
+                  ? {
+                      name: repeated ? pick(random, TEMPLATE_NAMES) : `Template ${index}`,
+                      units: pick(random, UNITS),
+                      choices: [],
+                      checkbox: false,
+                    }
+                  : { name: repeated ? pick(random, MAKER_NAMES) : `Maker ${index}` }
+            outcome = await send({
+              kind: 'catalogue_draft',
+              op: 'create',
+              drafts: [{ draft_id: draftId, kind: event.draftKind, value }],
+            })
+          } else if (
+            ['rename', 'units', 'reparent', 'checkbox', 'retire'].includes(event.kind) &&
+            drafts.length
+          ) {
+            const draft =
+              event.kind === 'units' || event.kind === 'checkbox'
+                ? ofKind('parameter_template')[0]
+                : event.kind === 'reparent'
+                  ? pick(random, ofKind('category').length ? ofKind('category') : [undefined])
+                  : event.kind === 'retire' && named.length && random() < 0.6
+                    ? pick(random, named)
+                    : // Both editors renaming the oldest draft is how one comes to rename from a stale read.
+                      event.kind === 'rename' && random() < 0.5
+                      ? drafts.find((item) => item.kind !== 'category_parameter')
+                      : pick(
+                          random,
+                          drafts.filter((item) => item.kind !== 'category_parameter'),
+                        )
+            if (draft) {
+              if (event.kind === 'retire') {
+                outcome = await send({
+                  kind: 'catalogue_draft',
+                  op: 'retire',
+                  draft_id: draft.draft_id,
+                  base: draft.version,
+                })
               } else {
-                const update = catalogueDraftUpdate(draft, edited)
-                if (update) {
-                  checkUpdate = { draft, set: update.set as never, base: update.base as never }
-                  outcome = await send({
-                    kind: 'catalogue_draft',
-                    op: 'update',
-                    draft_id: draft.draft_id,
-                    update,
-                  })
+                const edited: Record<string, unknown> =
+                  event.kind === 'rename'
+                    ? { name: `${pick(random, NAMES)} ${index}` }
+                    : event.kind === 'units'
+                      ? { units: pick(random, UNITS) }
+                      : event.kind === 'checkbox'
+                        ? { checkbox: !(draft.value as { checkbox: boolean }).checkbox }
+                        : {
+                            parent:
+                              random() < 0.3
+                                ? refs.category
+                                : draftRef(pick(random, ofKind('category')).draft_id, 'category'),
+                          }
+                if (!editing[editor] && random() < 0.8) {
+                  // The editor opens the draft now and saves at a later `save`, with events between.
+                  editing[editor] = { draft, edited }
+                } else {
+                  const update = catalogueDraftUpdate(draft, edited)
+                  if (update) {
+                    checkUpdate = { draft, set: update.set as never, base: update.base as never }
+                    outcome = await send({
+                      kind: 'catalogue_draft',
+                      op: 'update',
+                      draft_id: draft.draft_id,
+                      update,
+                    })
+                  }
                 }
               }
             }
-          }
-        } else if (event.kind === 'save' && editing[editor]) {
-          const { draft, edited } = editing[editor]!
-          editing[editor] = null
-          const update = catalogueDraftUpdate(draft, edited)
-          if (update) {
-            checkUpdate = { draft, set: update.set as never, base: update.base as never }
-            outcome = await send({
-              kind: 'catalogue_draft',
-              op: 'update',
-              draft_id: draft.draft_id,
-              update,
-            })
-          }
-        } else if (event.kind === 'choose_maker' && ofKind('manufacturer').length) {
-          outcome = await send({
-            kind: 'record',
-            target: { kind: 'manufacturer_part', part_subject_id: partId },
-            operation: {
-              op: 'set_mpn',
-              company: draftRef(pick(random, ofKind('manufacturer')).draft_id, 'manufacturer'),
-              mpn: spec.manufacturer?.mpn ?? 'R-10',
-              base: spec.manufacturer,
-            },
-          })
-        } else if (event.kind === 'unchoose_maker') {
-          outcome = await send({
-            kind: 'record',
-            target: { kind: 'manufacturer_part', part_subject_id: partId },
-            operation: {
-              op: 'set_mpn',
-              company: refs.company,
-              mpn: `R-${index}`,
-              base: spec.manufacturer,
-            },
-          })
-        } else if (
-          (event.kind === 'choose_category' && ofKind('category').length) ||
-          event.kind === 'unchoose_category'
-        ) {
-          // A move drops every parameter, so no link has to be found in the new category.
-          const dropped = spec.parameters.flatMap((item) =>
-            'pk' in item.template ? [item.template.pk] : [],
-          )
-          const droppedDrafts = spec.parameters.flatMap((item) =>
-            'draft_id' in item.template ? [item.template.draft_id] : [],
-          )
-          outcome = await send({
-            kind: 'record',
-            target: { kind: 'part', part_subject_id: partId },
-            operation: {
-              op: 'set_category',
-              reference:
-                event.kind === 'choose_category'
-                  ? draftRef(pick(random, ofKind('category')).draft_id, 'category')
-                  : refs.category,
-              parameter_mappings: [],
-              drop_parameters: dropped,
-              ...(droppedDrafts.length ? { drop_draft_parameters: droppedDrafts } : {}),
-              base: spec.category,
-              base_dropped: spec.parameters,
-            },
-          })
-        } else if (event.kind === 'create_link') {
-          // A link in the Part's category as read, to an existing or drafted template.
-          const templates = [
-            refs.parameter_template,
-            ...ofKind('parameter_template').map((item) =>
-              draftRef(item.draft_id, 'parameter_template'),
-            ),
-          ]
-          outcome = await send({
-            kind: 'catalogue_draft',
-            op: 'create',
-            drafts: [
-              {
-                draft_id: pinnedId(index),
-                kind: 'category_parameter',
-                value: { category: spec.category, template: pick(random, templates) },
-              },
-            ],
-          })
-          if (outcome === 'accepted') {
-            seen.linkCreated += 1
-          }
-        } else if (event.kind === 'set_param') {
-          type Link = { category: unknown; template: { pk: string } | { draft_id: string } }
-          const links = ofKind('category_parameter').filter(
-            (item) => canon((item.value as Link).category) === canon(spec.category),
-          )
-          if (links.length) {
-            const link = pick(random, links)
-            const template = (link.value as Link).template
-            parameterTemplate = template as never
-            const existing = spec.parameters.find(
-              (item) => canon(item.template) === canon(template),
-            )
-            outcome = await send({
-              kind: 'record',
-              target: parameterTarget(partId, template),
-              operation: {
-                op: 'set_parameter',
-                template,
-                category_mapping: draftRef(link.draft_id, 'category_parameter'),
-                value: `V${index}`,
-                base: existing ?? null,
-              },
-            })
-            if (outcome === 'accepted') {
-              seen.draftParameterSet += 1
+          } else if (event.kind === 'save' && editing[editor]) {
+            const { draft, edited } = editing[editor]!
+            editing[editor] = null
+            const update = catalogueDraftUpdate(draft, edited)
+            if (update) {
+              checkUpdate = { draft, set: update.set as never, base: update.base as never }
+              outcome = await send({
+                kind: 'catalogue_draft',
+                op: 'update',
+                draft_id: draft.draft_id,
+                update,
+              })
             }
-          }
-        } else if (event.kind === 'remove_param') {
-          const drafted = spec.parameters.filter(
-            (item) => 'draft_id' in item.template || 'draft_id' in item.category_mapping,
-          )
-          if (drafted.length) {
-            const parameter = pick(random, drafted)
-            parameterTemplate = parameter.template
+          } else if (event.kind === 'choose_maker' && ofKind('manufacturer').length) {
             outcome = await send({
-              kind: 'record',
-              target: parameterTarget(partId, parameter.template as never),
-              operation: { op: 'remove_parameter', base: parameter },
-            })
-            if (outcome === 'accepted') {
-              seen.draftParameterRemoved += 1
-            }
-          }
-        } else if (event.kind === 'create_then') {
-          // A create applying a maker edit; one sent from a maker the Part never had is refused whole.
-          const draftId = pinnedId(index)
-          const stale = random() < 0.5
-          outcome = await send({
-            kind: 'catalogue_draft',
-            op: 'create',
-            drafts: [
-              { draft_id: draftId, kind: 'manufacturer', value: { name: `Maker ${index}` } },
-            ],
-            then: {
               kind: 'record',
               target: { kind: 'manufacturer_part', part_subject_id: partId },
               operation: {
                 op: 'set_mpn',
-                company: draftRef(draftId, 'manufacturer'),
-                mpn: 'R-10',
-                base: stale ? { company: refs.company, mpn: `Never ${index}` } : spec.manufacturer,
+                company: draftRef(pick(random, ofKind('manufacturer')).draft_id, 'manufacturer'),
+                mpn: spec.manufacturer?.mpn ?? 'R-10',
+                base: spec.manufacturer,
               },
-            },
-          })
-          if (stale) {
-            assert.ok(
-              outcome instanceof CaptureError && outcome.code === 'record_field_changed',
-              `step ${index}: a create applied an edit from a maker the Part never had`,
+            })
+          } else if (event.kind === 'unchoose_maker') {
+            outcome = await send({
+              kind: 'record',
+              target: { kind: 'manufacturer_part', part_subject_id: partId },
+              operation: {
+                op: 'set_mpn',
+                company: refs.company,
+                mpn: `R-${index}`,
+                base: spec.manufacturer,
+              },
+            })
+          } else if (
+            (event.kind === 'choose_category' && ofKind('category').length) ||
+            event.kind === 'unchoose_category'
+          ) {
+            // A move drops every parameter, so no link has to be found in the new category.
+            const dropped = spec.parameters.flatMap((item) =>
+              'pk' in item.template ? [item.template.pk] : [],
             )
-            seen.refusedThen += 1
-          }
-        } else if (event.kind === 'confirm') {
-          // Confirm sends the name it was shown beside, as Review's Confirm does.
-          outcome = await send({
-            kind: 'record',
-            target: { kind: 'part', part_subject_id: partId },
-            operation: { op: 'set_name', value: `Resistor ${index}`, base: spec.name },
-          })
-        } else if (event.kind === 'split') {
-          const lot = current.lots.find((item) => !item.retired)
-          if (lot) {
-            current = await restructure(db.pool, binding, current, {
-              kind: 'split_lot',
-              lot_id: lot.id,
-              children: [
-                { label: `Split ${index} A`, quantity: '1' },
-                { label: `Split ${index} B`, quantity: '1' },
+            const droppedDrafts = spec.parameters.flatMap((item) =>
+              'draft_id' in item.template ? [item.template.draft_id] : [],
+            )
+            outcome = await send({
+              kind: 'record',
+              target: { kind: 'part', part_subject_id: partId },
+              operation: {
+                op: 'set_category',
+                reference:
+                  event.kind === 'choose_category'
+                    ? draftRef(pick(random, ofKind('category')).draft_id, 'category')
+                    : refs.category,
+                parameter_mappings: [],
+                drop_parameters: dropped,
+                ...(droppedDrafts.length ? { drop_draft_parameters: droppedDrafts } : {}),
+                base: spec.category,
+                base_dropped: spec.parameters,
+              },
+            })
+          } else if (event.kind === 'create_link') {
+            // A link in the Part's category as read, to an existing or drafted template.
+            const templates = [
+              refs.parameter_template,
+              ...ofKind('parameter_template').map((item) =>
+                draftRef(item.draft_id, 'parameter_template'),
+              ),
+            ]
+            outcome = await send({
+              kind: 'catalogue_draft',
+              op: 'create',
+              drafts: [
+                {
+                  draft_id: pinnedId(index),
+                  kind: 'category_parameter',
+                  value: { category: spec.category, template: pick(random, templates) },
+                },
               ],
             })
-            outcome = 'accepted'
-          }
-        } else if (event.kind === 'merge') {
-          const live = current.lots.filter((item) => !item.retired)
-          if (live.length >= 2) {
-            current = await restructure(db.pool, binding, current, {
-              kind: 'merge_lots',
-              lot_ids: live.slice(0, 2).map((lot) => lot.id),
-              label: `Merged ${index}`,
-              quantity: '2',
-              part_subject_id: partId,
-              confirm_same_physical_contribution: true,
-            })
-            outcome = 'accepted'
-          }
-        }
-
-        // Invariants, checked against a fresh read after every step.
-        const now = await checked(repo.read(current.id))
-        assert.strictEqual(now.revision, current.revision)
-        const active = now.catalogue_drafts
-        checkCatalogueDrafts(
-          active,
-          now.target_context_id,
-          now.observations,
-          now.reference_drafts.flatMap((item) =>
-            item.kind === 'company' ? [item.value.name] : [],
-          ),
-        )
-        const nowSpec = specOf(now, partId)
-        checkPartSpecDrafts(nowSpec, active, now)
-        for (const draft of active) {
-          assert.ok(!retiredIds.has(draft.draft_id), 'a retired draft came back')
-          const was = versions.get(draft.draft_id) ?? 0n
-          assert.ok(BigInt(draft.version) >= was, 'a draft version went back')
-          versions.set(draft.draft_id, BigInt(draft.version))
-        }
-        for (const draft of before.catalogue_drafts) {
-          if (!active.some((item) => item.draft_id === draft.draft_id)) {
-            retiredIds.add(draft.draft_id)
-          }
-        }
-        tally.set(
-          `${event.kind}:${outcome instanceof CaptureError ? outcome.code : outcome}`,
-          (tally.get(`${event.kind}:${outcome instanceof CaptureError ? outcome.code : outcome}`) ??
-            0) + 1,
-        )
-        if (checkUpdate) {
-          const at = before.catalogue_drafts.find(
-            (item) => item.draft_id === checkUpdate!.draft.draft_id,
-          )
-          const stale = at
-            ? expectedUpdate(at.value as never, checkUpdate.set, checkUpdate.base)
-            : []
-          if (stale.length) {
-            seen.staleDraftUpdate += 1
-            assert.ok(
-              outcome instanceof CaptureError && outcome.code === 'catalogue_draft_changed',
-              `step ${index}`,
+            if (outcome === 'accepted') {
+              seen.linkCreated += 1
+            }
+          } else if (event.kind === 'set_param') {
+            type Link = { category: unknown; template: { pk: string } | { draft_id: string } }
+            const links = ofKind('category_parameter').filter(
+              (item) => canon((item.value as Link).category) === canon(spec.category),
             )
-            assert.deepEqual(outcome.fields, stale)
-            assert.deepEqual(
-              active.find((item) => item.draft_id === at!.draft_id)?.value,
-              at!.value,
-            )
-          } else if (outcome === 'accepted') {
-            const after = active.find((item) => item.draft_id === checkUpdate!.draft.draft_id)!
-            // Every field the writer didn't send keeps the value it had before the write.
-            const sent: Record<string, unknown> = checkUpdate.set
-            for (const [field, value] of Object.entries(at!.value)) {
-              const expected: unknown = field in sent ? sent[field] : value
-              assert.strictEqual(
-                canon((after.value as Record<string, unknown>)[field]),
-                canon(expected),
-                `step ${index} ${field}`,
+            if (links.length) {
+              const link = pick(random, links)
+              const template = (link.value as Link).template
+              parameterTemplate = template as never
+              const existing = spec.parameters.find(
+                (item) => canon(item.template) === canon(template),
               )
+              outcome = await send({
+                kind: 'record',
+                target: parameterTarget(partId, template),
+                operation: {
+                  op: 'set_parameter',
+                  template,
+                  category_mapping: draftRef(link.draft_id, 'category_parameter'),
+                  value: `V${index}`,
+                  base: existing ?? null,
+                },
+              })
+              if (outcome === 'accepted') {
+                seen.draftParameterSet += 1
+              }
+            }
+          } else if (event.kind === 'remove_param') {
+            const drafted = spec.parameters.filter(
+              (item) => 'draft_id' in item.template || 'draft_id' in item.category_mapping,
+            )
+            if (drafted.length) {
+              const parameter = pick(random, drafted)
+              parameterTemplate = parameter.template
+              outcome = await send({
+                kind: 'record',
+                target: parameterTarget(partId, parameter.template as never),
+                operation: { op: 'remove_parameter', base: parameter },
+              })
+              if (outcome === 'accepted') {
+                seen.draftParameterRemoved += 1
+              }
+            }
+          } else if (event.kind === 'create_then') {
+            // A create applying a maker edit; one sent from a maker the Part never had is refused whole.
+            const draftId = pinnedId(index)
+            const stale = random() < 0.5
+            outcome = await send({
+              kind: 'catalogue_draft',
+              op: 'create',
+              drafts: [
+                { draft_id: draftId, kind: 'manufacturer', value: { name: `Maker ${index}` } },
+              ],
+              then: {
+                kind: 'record',
+                target: { kind: 'manufacturer_part', part_subject_id: partId },
+                operation: {
+                  op: 'set_mpn',
+                  company: draftRef(draftId, 'manufacturer'),
+                  mpn: 'R-10',
+                  base: stale
+                    ? { company: refs.company, mpn: `Never ${index}` }
+                    : spec.manufacturer,
+                },
+              },
+            })
+            if (stale) {
+              assert.ok(
+                outcome instanceof CaptureError && outcome.code === 'record_field_changed',
+                `step ${index}: a create applied an edit from a maker the Part never had`,
+              )
+              seen.refusedThen += 1
+            }
+          } else if (event.kind === 'confirm') {
+            // Confirm sends the name it was shown beside, as Review's Confirm does.
+            outcome = await send({
+              kind: 'record',
+              target: { kind: 'part', part_subject_id: partId },
+              operation: { op: 'set_name', value: `Resistor ${index}`, base: spec.name },
+            })
+          } else if (event.kind === 'split') {
+            const lot = current.lots.find((item) => !item.retired)
+            if (lot) {
+              current = await restructure(db.pool, binding, current, {
+                kind: 'split_lot',
+                lot_id: lot.id,
+                children: [
+                  { label: `Split ${index} A`, quantity: '1' },
+                  { label: `Split ${index} B`, quantity: '1' },
+                ],
+              })
+              outcome = 'accepted'
+            }
+          } else if (event.kind === 'merge') {
+            const live = current.lots.filter((item) => !item.retired)
+            if (live.length >= 2) {
+              current = await restructure(db.pool, binding, current, {
+                kind: 'merge_lots',
+                lot_ids: live.slice(0, 2).map((lot) => lot.id),
+                label: `Merged ${index}`,
+                quantity: '2',
+                part_subject_id: partId,
+                confirm_same_physical_contribution: true,
+              })
+              outcome = 'accepted'
             }
           }
-        }
-        // A refused write changes nothing.
-        if (outcome instanceof CaptureError) {
-          assert.strictEqual(now.revision, before.revision)
-          assert.deepEqual(now.catalogue_drafts, before.catalogue_drafts)
-          assert.deepEqual(nowSpec, specOf(before, partId))
-        }
-        // A choice lands only when the field still held what its writer read.
-        const choice = event.kind.startsWith('choose') || event.kind.startsWith('unchoose')
-        if (choice && outcome === 'accepted') {
-          const field = event.kind.endsWith('maker') ? 'manufacturer' : 'category'
-          assert.strictEqual(
-            canon(specOf(before, partId)[field]),
-            canon(spec[field]),
-            `step ${index}: chose over a newer ${field}`,
+
+          // Invariants, checked against a fresh read after every step.
+          const now = await checked(repo.read(current.id))
+          assert.strictEqual(now.revision, current.revision)
+          const active = now.catalogue_drafts
+          checkCatalogueDrafts(
+            active,
+            now.target_context_id,
+            now.observations,
+            now.reference_drafts.flatMap((item) =>
+              item.kind === 'company' ? [item.value.name] : [],
+            ),
           )
-        }
-        if (parameterTemplate && outcome === 'accepted') {
-          const held = (part: CapturePartSpecDto) =>
-            canon(part.parameters.find((item) => canon(item.template) === canon(parameterTemplate)))
-          assert.strictEqual(
-            held(specOf(before, partId)),
-            held(spec),
-            `step ${index}: wrote over a parameter its writer didn’t read`,
+          const nowSpec = specOf(now, partId)
+          checkPartSpecDrafts(nowSpec, active, now)
+          for (const draft of active) {
+            assert.ok(!retiredIds.has(draft.draft_id), 'a retired draft came back')
+            const was = versions.get(draft.draft_id) ?? 0n
+            assert.ok(BigInt(draft.version) >= was, 'a draft version went back')
+            versions.set(draft.draft_id, BigInt(draft.version))
+          }
+          for (const draft of before.catalogue_drafts) {
+            if (!active.some((item) => item.draft_id === draft.draft_id)) {
+              retiredIds.add(draft.draft_id)
+            }
+          }
+          tally.set(
+            `${event.kind}:${outcome instanceof CaptureError ? outcome.code : outcome}`,
+            (tally.get(
+              `${event.kind}:${outcome instanceof CaptureError ? outcome.code : outcome}`,
+            ) ?? 0) + 1,
           )
+          if (checkUpdate) {
+            const at = before.catalogue_drafts.find(
+              (item) => item.draft_id === checkUpdate!.draft.draft_id,
+            )
+            const stale = at
+              ? expectedUpdate(at.value as never, checkUpdate.set, checkUpdate.base)
+              : []
+            if (stale.length) {
+              seen.staleDraftUpdate += 1
+              assert.ok(
+                outcome instanceof CaptureError && outcome.code === 'catalogue_draft_changed',
+                `step ${index}`,
+              )
+              assert.deepEqual(outcome.fields, stale)
+              assert.deepEqual(
+                active.find((item) => item.draft_id === at!.draft_id)?.value,
+                at!.value,
+              )
+            } else if (outcome === 'accepted') {
+              const after = active.find((item) => item.draft_id === checkUpdate!.draft.draft_id)!
+              // Every field the writer didn't send keeps the value it had before the write.
+              const sent: Record<string, unknown> = checkUpdate.set
+              for (const [field, value] of Object.entries(at!.value)) {
+                const expected: unknown = field in sent ? sent[field] : value
+                assert.strictEqual(
+                  canon((after.value as Record<string, unknown>)[field]),
+                  canon(expected),
+                  `step ${index} ${field}`,
+                )
+              }
+            }
+          }
+          // A refused write changes nothing.
+          if (outcome instanceof CaptureError) {
+            assert.strictEqual(now.revision, before.revision)
+            assert.deepEqual(now.catalogue_drafts, before.catalogue_drafts)
+            assert.deepEqual(nowSpec, specOf(before, partId))
+          }
+          // A choice lands only when the field still held what its writer read.
+          const choice = event.kind.startsWith('choose') || event.kind.startsWith('unchoose')
+          if (choice && outcome === 'accepted') {
+            const field = event.kind.endsWith('maker') ? 'manufacturer' : 'category'
+            assert.strictEqual(
+              canon(specOf(before, partId)[field]),
+              canon(spec[field]),
+              `step ${index}: chose over a newer ${field}`,
+            )
+          }
+          if (parameterTemplate && outcome === 'accepted') {
+            const held = (part: CapturePartSpecDto) =>
+              canon(
+                part.parameters.find((item) => canon(item.template) === canon(parameterTemplate)),
+              )
+            assert.strictEqual(
+              held(specOf(before, partId)),
+              held(spec),
+              `step ${index}: wrote over a parameter its writer didn’t read`,
+            )
+          }
+          // The Part names only drafts that are active.
+          for (const draftId of partSpecDraftIds(nowSpec)) {
+            assert.ok(
+              active.some((draft) => draft.draft_id === draftId),
+              'the Part names a retired draft',
+            )
+          }
         }
-        // The Part names only drafts that are active.
-        for (const draftId of partSpecDraftIds(nowSpec)) {
-          assert.ok(
-            active.some((draft) => draft.draft_id === draftId),
-            'the Part names a retired draft',
-          )
-        }
+        process.stdout.write(`draft sequence seed ${seed}: ${JSON.stringify(seen)}\n`)
+        process.stdout.write(`draft sequence outcomes: ${JSON.stringify([...tally].sort())}\n`)
+      } catch (error) {
+        console.error(`draft sequence seed ${seed}: ${JSON.stringify(trace)}`)
+        throw error
+      } finally {
+        executed.add(seed, reached)
+        await db.dispose()
       }
-      process.stdout.write(`draft sequence seed ${seed}: ${JSON.stringify(seen)}\n`)
-      process.stdout.write(`draft sequence outcomes: ${JSON.stringify([...tally].sort())}\n`)
-      if (
-        fullCorpus() &&
-        process.env.DRAFT_SEQUENCE_SEED === undefined &&
-        process.env.DRAFT_SEQUENCE_STEPS === undefined
-      ) {
+    }
+
+    try {
+      for (let batchIndex = 0; batchIndex < batchCount; batchIndex += 1) {
+        const batchSteps = replaySingle
+          ? totalSteps
+          : Math.min(MAX_BATCH_STEPS, totalSteps - batchIndex * MAX_BATCH_STEPS)
+        await runBatch(baseSeed + batchIndex, batchSteps)
+      }
+      if (fullCorpus() && !replaySingle) {
         assert.ok(seen.refusedByField > 1, 'no write was refused by a changed field')
         assert.ok(seen.staleDraftUpdate > 1, 'no draft update was sent from a stale base')
         assert.ok(seen.refusedInUse > 1, 'no retire was refused for a draft in use')
@@ -1256,12 +1285,8 @@ describe('capture-catalogue-drafts', () => {
         assert.ok(seen.draftParameterSet > 0, 'no parameter was put on a draft')
         assert.ok(seen.draftParameterRemoved > 0, 'no parameter on a draft was removed')
       }
-    } catch (error) {
-      console.error(`draft sequence seed ${seed}: ${JSON.stringify(trace)}`)
-      throw error
     } finally {
-      executed.add(seed, reached).report()
-      await db.dispose()
+      executed.report()
     }
   })
 })

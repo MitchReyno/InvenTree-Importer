@@ -137,6 +137,13 @@ test('deep overrides keep lowered harnesses at their original deep floor', () =>
   assert.strictEqual(runs('intake/capture-catalogue-drafts', { TEST_PROFILE: 'quick' }), 15)
   assert.strictEqual(runs('intake/capture-catalogue-drafts', { TEST_PROFILE: 'ci' }), 150)
   assert.strictEqual(runs('intake/capture-catalogue-drafts', { TEST_PROFILE: 'deep' }), 3000)
+  for (const [harness, deepCount] of Object.entries(DEEP_COUNTS)) {
+    const ciCount = CI_COUNTS[harness as keyof typeof CI_COUNTS]
+    assert.ok(
+      deepCount >= ciCount * 10,
+      `${harness}: deep floor ${deepCount} must be at least 10x ci (${ciCount * 10})`,
+    )
+  }
 })
 
 test('a pinned seed list is cut short in quick, kept in ci and extended in deep', () => {

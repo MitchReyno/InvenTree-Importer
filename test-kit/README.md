@@ -20,7 +20,7 @@ Test helpers that the intake server, the media decoder and the frontend share. I
 
 ## Run profiles
 
-`TEST_PROFILE` is `quick`, `ci` or `deep`. Unset, it is `ci` when `CI` is set and `quick` otherwise. A harness is named in `CI_COUNTS` as `<package>/<harness>` with the count it ran before profiles existed, or more where a new case needs seeds that reach it, or fewer where broken rules were still caught well within it.
+`TEST_PROFILE` is `quick`, `ci` or `deep`. Unset, it is `ci` when `CI` is set and `quick` otherwise. A harness is named in `CI_COUNTS` as `<package>/<harness>`; harnesses whose `ci` count was lowered because Deep carries the larger corpus keep their original `ci * 10` floor in `DEEP_COUNTS`.
 
 - `runs(harness)` gives the count for the selected profile: a tenth of `ci` (at least 5, at most `ci`) in `quick`, `ci` in `ci`, and ten times `ci` in `deep` — unless `DEEP_COUNTS` pins a higher `deep` floor for a harness whose `ci` count was lowered.
 - `seedsFrom(harness, pinned)` takes a harness's pinned seed list, whose length must equal its `ci` count. It cuts the list in `quick`, keeps it in `ci` and extends it with derived seeds in `deep`.

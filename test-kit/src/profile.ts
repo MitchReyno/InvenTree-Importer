@@ -4,11 +4,10 @@ export const PROFILES = ['quick', 'ci', 'deep'] as const
 export type Profile = (typeof PROFILES)[number]
 
 /**
- * Each harness's count in the `ci` profile: what it ran before profiles existed, or more where a
- * new case needs seeds that reach it, or fewer where broken rules were still caught well within it.
- * Pinned, not derived, so CI keeps today's corpus. The name is
- * `<package>/<harness>`; the unit is the count the harness scales (seeds, steps or cases), and
- * everything else about a run is fixed.
+ * Each harness's count in the `ci` profile. Pinned, not derived; harnesses whose `ci` count was
+ * lowered because Deep carries the larger corpus keep their original `ci * 10` floor in
+ * `DEEP_COUNTS`. The name is `<package>/<harness>`; the unit is the count the harness scales
+ * (seeds, steps or cases), and everything else about a run is fixed.
  */
 export const CI_COUNTS = {
   'intake/raw-output-property': 400,
@@ -121,10 +120,11 @@ export function scaled(ci: number, profile: Profile): number {
 /** The count a harness runs under the selected profile. */
 export function runs(harness: Harness, env: Env = process.env): number {
   const profile = selectedProfile(env)
+  const base = scaled(CI_COUNTS[harness], profile)
   if (profile === 'deep' && harness in DEEP_COUNTS) {
-    return DEEP_COUNTS[harness as keyof typeof DEEP_COUNTS]
+    return Math.max(base, DEEP_COUNTS[harness as keyof typeof DEEP_COUNTS])
   }
-  return scaled(CI_COUNTS[harness], profile)
+  return base
 }
 
 /**

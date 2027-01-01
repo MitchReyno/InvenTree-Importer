@@ -506,8 +506,8 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
   - `intake/continuation-groups`: `4 → 2` (Deep `40`) — 14/14 passed at `ci`.
   - `intake/fresh-batch-start`: `16 → 5` (Deep `160`) — 4/4 passed at `ci`.
   - `intake/fourth-effects-sequence`: `12 → 4` (Deep `120`) — 1/1 passed at `ci`, `FOURTH_SEQUENCE_SEEDS` still overrides.
-  - `intake/capture-catalogue-drafts`: `300 → 150` (Deep `3000`) — at `100` steps `staleDraftUpdate > 1` failed; `150` is the lowest CI count that passes all reach checks (`3@150`, 7/7 passed), `DRAFT_SEQUENCE_STEPS` still overrides.
-  - `intake/capture-stock-details`: `300 → 250` (Deep `3000`) — at `100`, `150`, and `200` steps `afterOthers > 1` failed (`afterOthers` was 1 at 200); `250` is the lowest CI count that passes all reach checks (`20261211@250`, 11/11 passed), `STOCK_SEQUENCE_STEPS` still overrides.
+  - `intake/capture-catalogue-drafts`: `300 → 150` (Deep `3000`, 10 fresh batches of 300 steps) — at `100` steps `staleDraftUpdate > 1` failed; `150` is the lowest tried (in steps of 50) that passes all reach checks (`3@150`, 7/7 passed), `DRAFT_SEQUENCE_STEPS` still overrides.
+  - `intake/capture-stock-details`: `300 → 250` (Deep `3000`, 10 fresh batches of 300 steps) — at `100`, `150`, and `200` steps `afterOthers > 1` failed (`afterOthers` was 1 at 200); `250` is the lowest tried (in steps of 50) that passes all reach checks (`20261211@250`, 11/11 passed), `STOCK_SEQUENCE_STEPS` still overrides.
 - **`session-runner.service.send-gate`:** Runs singles (`beforeChild === 'none' || beforeSend === 'none'`) in `quick`/`ci`, and all event pairs (`16` VM + `4` lead) in `deep` (`TEST_PROFILE=deep` verified locally: 6/6 passed in 24.8 s). Added to `.github/workflows/deep.yml`.
 - **Task 8.4 (nightly Deep `report` job):** Skipped for now per maintainer decision on 2027-01-01.
 - **`test-kit/src/profile.ts`:** Added `DEEP_COUNTS` overrides (exported from `test-kit/src/index.ts`, tested in `profile.test.ts`, documented in `test-kit/README.md`) so `runs(harness)` returns the original `ci * 10` Deep floor for all 6 lowered harnesses while keeping `scaled(CI_COUNTS[harness], profile)` for `quick` and `ci`.
@@ -517,3 +517,12 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **Readers & siblings:** Checked every caller of `runs()`, `CI_COUNTS`, and `seedsFrom()` across `test-kit/` and `intake-server/`. None of the 6 lowered harnesses uses `seedsFrom()`. Env-variable overrides (`FOURTH_SEQUENCE_SEEDS`, `STOCK_SEQUENCE_STEPS`, `DRAFT_SEQUENCE_STEPS`, `CONTINUATION_CASES`, `CONTINUATION_GROUP_CASES`) remain intact, and reach checks in `capture-stock-details` and `capture-catalogue-drafts` are gated on `fullCorpus()` and absence of explicit seed/step overrides.
 - **Executed tuples:** Added `executedTuples(...)` reporting in `finally` to `apply.service.fourth-effects-sequence.integration.test.ts`, `capture-stock-details.integration.test.ts`, and `capture-catalogue-drafts.integration.test.ts`.
 - **Local verification:** `pnpm --filter @invimport/test-kit test`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, `pnpm lint:tests`, all 7 harnesses at `TEST_PROFILE=ci`, and `send-gate` at `TEST_PROFILE=deep` passed.
+
+### Round 1 — Claude Opus 5.6 (`claude-opus-5-6`) on `6c9112148` (2027-01-01)
+
+- **Verdict:** `BLOCKING: 2 | NON-BLOCKING: 2`.
+- **B1 (`capture-stock-details` and `capture-catalogue-drafts` overfilling batch capacity at 3000 steps in Deep):** Split runs over `MAX_BATCH_STEPS = 300` across fresh batches (`baseSeed + batchIndex`), totalling reach counters across batches and recording one `executed.add(seed, reached)` per batch while keeping `*_SEED`/`*_STEPS` overrides replaying a single sequence.
+- **B2 (Run-profile docs):** Updated `docs/test-runners.md`, `.github/workflows/deep.yml`, `test-kit/src/profile.ts`, and `test-kit/README.md` to document `DEEP_COUNTS` floors and why the 6 CI counts were lowered.
+- **N1 (Enforce Deep floor):** Updated `runs()` to return `Math.max(scaled(ci, 'deep'), DEEP_COUNTS[harness])` and asserted `deepCount >= ciCount * 10` in `profile.test.ts`.
+- **N2 (Wording):** Clarified "lowest tried (in steps of 50)" in `notes.md` and PR `#1742` body.
+- **Pre-round-2 impact check:** Verified `pnpm --filter @invimport/test-kit test`, `capture-stock-details` and `capture-catalogue-drafts` at `TEST_PROFILE=ci`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, and `pnpm lint:tests`.
