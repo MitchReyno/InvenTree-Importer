@@ -136,6 +136,30 @@ describe('settling a search', () => {
     assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
   })
 
+  test('a question found again after its lot moves to another Part is kept, and answered', async (t) => {
+    const { fixture, reader } = await matchFixture(t, RES_0144)
+    const { capture, a, part } = await operatorLots(fixture, MPN)
+    const batchId = capture.batch.id
+    await settleMatch(fixture, reader)
+    const asked = openQuestion(await matchOf(fixture, batchId), a.id)!
+    const { choice } = capture.batch.parts.find((item) => item.id === part.id)!
+    await capture.edit({ kind: 'add_part', label: 'Other' })
+    const other = capture.batch.parts.find((item) => item.label === 'Other')!
+    await capture.edit({ kind: 'part', id: other.id, choice })
+    await capture.edit({ kind: 'lot', id: a.id, part_subject_id: other.id })
+    const take = () =>
+      fixture.http(
+        `/batches/${batchId}/match/questions/${asked.id}/answers`,
+        answer(asked, 'new_part'),
+      )
+
+    assert.strictEqual((await take()).status, 409)
+    await settleMatch(fixture, reader)
+    assert.strictEqual(openQuestion(await matchOf(fixture, batchId), a.id)?.id, asked.id)
+    const taken = await take()
+    assert.strictEqual(taken.status, 200, JSON.stringify(taken.value))
+  })
+
   test('another batch of the same actor with the same key is a competing lot, and add stock is not offered', async (t) => {
     const { fixture, reader } = await matchFixture(t)
     const first = await operatorLots(fixture, '1N4148W-7-F')

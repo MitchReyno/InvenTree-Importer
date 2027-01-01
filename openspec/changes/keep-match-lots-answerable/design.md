@@ -24,9 +24,16 @@ A search that can't read InvenTree leaves the question open and the lot `unavail
 
 Closing a question whose amendment is stale (`closeQuestion`) tells Research and the Examine lead through the existing notice, and the brief lists what it said. It is told there, not where the search is requested, because the amendment can go stale while that search runs. It isn't told when the identity the question was about has been replaced, as for a merged amendment. Without that its finding would disappear, since the session that gave it isn't told when it goes stale. The notice says Match no longer uses the amendment, for the identity or for a question.
 
-### DA-4. A question asked under another Capture binding is asked anew
+### DA-4. What a question rests on follows its search
 
-Answers are refused once Capture binds the lot elsewhere than the question was asked for. Settlement now keeps a question only under the binding it was asked for, whatever kind it is.
+A question is asked from one search, and everything it rests on is found through that search's generation: the identity, the keys, why it was asked and the amendment that opened it. The amendment was the exception. Its settlement names the question's id, and Decide again asks the same question from the same search under a new id, so nothing found the amendment any more. `selectQuestionProposals` and `AMENDMENTS_BEHIND` now go through the generation.
+
+A question also stops taking answers when Capture binds its lot elsewhere, until Match has searched for the new binding. What happens then depends on where the question came from:
+
+- One a search asked from what it found stays when the new search finds the same. Its candidates have just been checked for the new Part, so an answer to it is current, and the operator keeps the question they were reading.
+- One an amendment opened was never found by a search. It stores the binding it was asked under, and is asked anew or closed under another.
+
+**Rejected:** storing the binding for every question. Each edit of a draft's identifiers would replace a question whose candidates are the same. **Rejected:** copying the settlement to the new question, since a second record of the same fact can miss a later path that asks again.
 
 ### DA-5. An operator's identifiers outlive an empty draft
 

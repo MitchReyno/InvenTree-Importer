@@ -253,7 +253,7 @@ export function fakeMatchBatch() {
       },
       // `selectQuestionProposals`
       {
-        match: 'FROM public.processing_identity_work_settlement WHERE question_id=$1',
+        match: 's ON s.question_id=asked.id',
         reply: ([id]) => (state.opened.get(id) ?? []).map((proposal_id) => ({ proposal_id })),
       },
       // `selectReliesOnMovedOutcome`: no amendment relies on another lot's outcome

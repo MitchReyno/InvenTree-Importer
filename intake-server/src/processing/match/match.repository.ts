@@ -31,7 +31,10 @@ const AMENDMENTS_BEHIND = `(ARRAY(SELECT jsonb_array_elements_text(
     convert_from(m.identity_bytes,'UTF8')::jsonb->'amendments')::uuid)
   || ARRAY(SELECT w.proposal_id FROM public.processing_identity_work w
     JOIN public.processing_identity_work_settlement s ON s.proposal_id=w.proposal_id
-    WHERE m.state='question' AND w.lot_id=m.lot_id AND s.question_id=m.question_id))`
+    JOIN public.processing_match_question asked ON asked.id=s.question_id
+    JOIN public.processing_match_question q
+      ON q.lot_id=asked.lot_id AND q.generation=asked.generation
+    WHERE m.state='question' AND w.lot_id=m.lot_id AND q.id=m.question_id))`
 
 /** Whether an amendment behind Match row `m` no longer holds: `staleBehind` in SQL. */
 const STALE_AMENDMENT = `(cardinality(${AMENDMENTS_BEHIND}) > 0

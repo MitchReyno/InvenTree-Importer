@@ -27,7 +27,7 @@ describe('amendment-currentness.service', () => {
       },
       { match: 'AS moved', reply: ([ids]) => [{ moved: (ids as string[]).includes(MOVED) }] },
       {
-        match: 'processing_identity_work_settlement WHERE question_id=$1',
+        match: 's ON s.question_id=asked.id',
         reply: ([id]) => (id === question ? [{ proposal_id: MOVED }] : []),
       },
     ])

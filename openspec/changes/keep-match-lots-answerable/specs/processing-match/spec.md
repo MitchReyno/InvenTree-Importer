@@ -70,7 +70,7 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 
 ### Requirement: A question goes with the amendment that opened it
 
-When the amendment that opened a lot's match question goes stale, Match SHALL search the lot again with no action from the operator, and the question SHALL be replaced or closed by what that search finds. Until then an answer to it SHALL be refused. When the lot's base identity is stale too, Match SHALL wait for the next one instead.
+When the amendment that opened a lot's match question goes stale, Match SHALL search the lot again with no action from the operator, and the question SHALL be replaced or closed by what that search finds. Until then an answer to it SHALL be refused. The same SHALL hold when Decide again asks that question again. When the lot's base identity is stale too, Match SHALL wait for the next one instead.
 
 #### Scenario: A conflicting amendment goes stale
 
@@ -78,9 +78,15 @@ When the amendment that opened a lot's match question goes stale, Match SHALL se
 - **WHEN** the operator answers another question the second reading relied on, which makes it stale
 - **THEN** the lot is matched again as 1N4148W-7-F, the question is gone without an answer, and Research can go on.
 
+#### Scenario: Decided again, then stale
+
+- **GIVEN** that question answered as a new Part, and asked again by Decide again
+- **WHEN** the amendment behind it goes stale
+- **THEN** an answer is refused, and the lot is matched again without the amendment.
+
 ### Requirement: A question goes when what it asks about is over
 
-A question SHALL stop taking answers once the round that claimed its lot is over without adding it, or once Capture binds the lot to another Part than it was asked for. Match SHALL then search the lot again with no action from the operator, and ask what applies now or nothing.
+A question SHALL stop taking answers once the round that claimed its lot is over without adding it, or once Capture binds the lot to another Part. Match SHALL then search the lot again with no action from the operator. The question SHALL stay only when that search finds the same again, which a question opened by an amendment never is.
 
 #### Scenario: Answered after the round ended
 
