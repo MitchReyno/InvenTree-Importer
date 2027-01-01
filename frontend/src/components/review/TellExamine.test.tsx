@@ -295,6 +295,50 @@ it('forgets a message that arrives after its form was closed and opened again', 
   expect(screen.getByLabelText('Instruction for Examine')).toHaveValue('')
 })
 
+it('keeps an unconfirmed message recoverable once the batch is archived, and reads nothing for it', async () => {
+  const user = userEvent.setup()
+  const processing = client(true)
+  processing.chat.mockRejectedValueOnce(new Error('timeout'))
+
+  const form = (archived: boolean) => (
+    <ApiClientsProvider value={{ processing }}>
+      <TellExamine batchId="archived" archived={archived} />
+    </ApiClientsProvider>
+  )
+
+  const view = render(form(false))
+  await user.type(await screen.findByLabelText('Instruction for Examine'), 'Merge them')
+  await user.click(screen.getByRole('button', { name: 'Tell Examine' }))
+  await screen.findByText(/was not confirmed/)
+  const reads = vi.mocked(processing.read).mock.calls.length
+  view.rerender(form(true))
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  await waitFor(() => expect(processing.chat).toHaveBeenCalledTimes(2))
+  expect(processing.chat.mock.calls[1][4]).toEqual({ receipt_only: 'true' })
+  await waitFor(() => expect(screen.queryByLabelText('Instruction for Examine')).toBeNull())
+  expect(processing.read).toHaveBeenCalledTimes(reads)
+})
+
+it('says a retry refused for access leaves the first send unconfirmed', async () => {
+  const user = userEvent.setup()
+  const processing = client(true)
+  processing.chat
+    .mockRejectedValueOnce(new Error('timeout'))
+    .mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
+  render(
+    <ApiClientsProvider value={{ processing }}>
+      <TellExamine batchId="expired" />
+    </ApiClientsProvider>,
+  )
+  await user.type(await screen.findByLabelText('Instruction for Examine'), 'Merge them')
+  await user.click(screen.getByRole('button', { name: 'Tell Examine' }))
+  await user.click(await screen.findByRole('button', { name: 'Retry this message' }))
+  await screen.findByText(/The last try didn’t get through/)
+  expect(screen.getByRole('alert')).toHaveTextContent('It may already be queued')
+  expect(screen.getByRole('alert')).not.toHaveTextContent('wasn’t saved')
+  await user.click(screen.getByRole('button', { name: 'Discard' }))
+})
+
 it('says a message refused for access was not sent, and keeps it', async () => {
   const user = userEvent.setup()
   const processing = client(true)

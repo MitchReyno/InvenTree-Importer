@@ -455,3 +455,10 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A form closed and opened again during a send kept showing the sent text after it arrived, so Send would have queued it twice. Both forms now read their text from the store.
     - Records Ask could hold the navigation guard with nothing on screen.
   - Readers checked: every user of `pending-messages.ts` and `pending-sends.ts`, and every HTTP sender to the inbox route (searched `/inbox` across the repository); all name their session.
+  - Round 1 (`gpt-6.2-sol` on `9d5847485`): four blocking and two minor. One rule covers the four: an unresolved request stays reachable and is described correctly wherever it shows. All fixed but the second minor, which is PR-B4b's.
+    - Archiving the batch hid Tell Examine's recovery. The form now stays for a message already sent, and its Processing read stops.
+    - A Records Ask lost its control when its field stopped coming from a step. Searching for what else removes a control (`AskControl` in `RecordFields.tsx` and `ParameterMatrix.tsx`) found a settled conflict and a record that goes. `HiddenAsks.tsx` shows any unresolved Ask no control on screen shows. A sharper-photo request whose photo goes is kept the same way.
+    - A retry refused for access said the message "wasn't saved". It now says the first send is still unconfirmed, in Images redo too. Other commands keep the general wording, which is #1457.
+    - The update and restore banner listed sent messages as unsent drafts.
+    - Minor: an Ask's retry could insert after the record's revision moved. It now asks only for the receipt.
+  - Impact check before round 2: readers of `useHeldPendingMessages` (only the banner) and `hasPendingMessages` (unchanged). `useShowsRequest` is set and cleared by mounting, counted, so two controls for one message don't clear each other. A hidden Ask only looks up its receipt, so it can't queue anything.

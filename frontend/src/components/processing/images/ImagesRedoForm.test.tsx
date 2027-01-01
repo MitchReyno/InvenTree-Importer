@@ -111,6 +111,12 @@ test.each(['sign_in_required', 'setup_required', 'no_access'])(
   },
 )
 
+test('a retry refused for access says the first request is still unconfirmed', () => {
+  show({ pending: true, failure: { kind: 'rejected', code: 'sign_in_required' } })
+  expect(screen.getByRole('alert')).toHaveTextContent('This request is still unconfirmed')
+  expect(screen.getByRole('alert')).not.toHaveTextContent('wasn’t saved')
+})
+
 test('once the page has to be reloaded, nothing can be sent', () => {
   show({ failure: { kind: 'boundary', code: 'history_changed' } })
   expect(screen.getByRole('alert')).not.toHaveTextContent('the session didn’t accept it')

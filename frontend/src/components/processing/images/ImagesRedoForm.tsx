@@ -4,6 +4,7 @@ import type { ProcessingImagesProposalDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { Form, Label, Select, TextArea } from '#/forms'
 import { failureMessage, isAccessFailure, type CommandFailure } from '#/operator/command-failure'
+import { ACCESS_RETRY } from '#/processing/agent-requests'
 import { cropSourceLine, ROLE_LABEL } from '#/processing/images-review'
 import { color, radius, space } from '#/theme/generated/tokens'
 
@@ -43,7 +44,10 @@ type Props = {
 /** Matches the chat's message limit, less room for the sentence naming the crop. */
 const MAX_CHANGE_CHARACTERS = 3500
 
-function failureText(failure: CommandFailure) {
+function failureText(failure: CommandFailure, pending: boolean) {
+  if (pending && isAccessFailure(failure)) {
+    return `This request is still unconfirmed. ${ACCESS_RETRY}`
+  }
   if (failure.kind === 'uncertain') {
     return 'Couldn’t send for certain. Retry sends the same request, so Images gets it once.'
   }
@@ -120,7 +124,7 @@ export function ImagesRedoForm({
           onChange={(event) => onDraftChange({ ...draft, change: event.target.value })}
         />
       </Pair>
-      {failure && <Failure role="alert">{failureText(failure)}</Failure>}
+      {failure && <Failure role="alert">{failureText(failure, pending)}</Failure>}
       <Actions>
         <Button
           type="submit"

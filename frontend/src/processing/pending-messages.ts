@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import type { AgentRequest } from './agent-requests'
 
 /** A request in flight, or one whose send went unconfirmed and may be queued. */
@@ -9,7 +9,8 @@ export type HeldRequest = AgentRequest & { state: 'sending' | 'unconfirmed' }
  * text and the request it was sent as: sending that again cannot queue it twice.
  */
 export type PendingMessage = { text: string; request: HeldRequest | null }
-export type HeldPendingMessage = { id: string; text: string }
+/** A kept message; `sent` once it went out as a request, so it may be queued. */
+export type HeldPendingMessage = { id: string; text: string; sent: boolean }
 
 const NOTHING: PendingMessage = { text: '', request: null }
 const pending = new Map<string, PendingMessage>()
@@ -21,7 +22,7 @@ function refreshHeldSnapshot() {
   const next: HeldPendingMessage[] = []
   for (const [id, entry] of pending.entries()) {
     if (entry.text.trim() !== '') {
-      next.push({ id, text: entry.text })
+      next.push({ id, text: entry.text, sent: entry.request !== null })
     }
   }
   heldSnapshot = next.length ? next : NONE
@@ -89,6 +90,41 @@ export function usePendingRequest(storeKey: string): HeldRequest | null {
     subscribePendingMessages,
     () => pending.get(storeKey)?.request ?? null,
   )
+}
+
+/** The kept messages a mounted control shows, with how many show each. */
+const shown = new Map<string, number>()
+
+function changeShown(storeKey: string, by: 1 | -1) {
+  const count = (shown.get(storeKey) ?? 0) + by
+  if (count > 0) {
+    shown.set(storeKey, count)
+  } else {
+    shown.delete(storeKey)
+  }
+  refreshHeldSnapshot()
+}
+
+/** Says this control shows the kept message, so `useHiddenRequests` leaves it out. */
+export function useShowsRequest(storeKey: string) {
+  useEffect(() => {
+    changeShown(storeKey, 1)
+    return () => changeShown(storeKey, -1)
+  }, [storeKey])
+}
+
+/** The unconfirmed messages under `prefix` that no mounted control shows, by store key. */
+export function useHiddenRequests(prefix: string): string[] {
+  const held = useHeldPendingMessages()
+
+  return held
+    .filter(
+      ({ id }) =>
+        id.startsWith(prefix) &&
+        !shown.has(id) &&
+        pending.get(id)?.request?.state === 'unconfirmed',
+    )
+    .map(({ id }) => id)
 }
 
 /** Scope-owned unsent drafts kept readable even when their originating composer is unmounted. */

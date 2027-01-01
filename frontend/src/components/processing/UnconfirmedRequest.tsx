@@ -38,6 +38,30 @@ export function UnconfirmedRequest({
   )
 }
 
+/** A message that queued nothing and has no form of its own to go back to. */
+export function RefusedRequest({
+  text,
+  problem,
+  onDismiss,
+}: {
+  text: string
+  problem: string
+  onDismiss: () => void
+}) {
+  return (
+    <Notice role="alert">
+      <Small>
+        “{text}”: {problem}
+      </Small>
+      <Row>
+        <Button size="sm" variant="ghost" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </Row>
+    </Notice>
+  )
+}
+
 const Notice = styled.div`
   display: grid;
   gap: ${space[2]};

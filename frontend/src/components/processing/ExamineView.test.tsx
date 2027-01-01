@@ -498,6 +498,26 @@ it('keeps an unconfirmed request recoverable once the lead session ends, asking 
   expect(second).toEqual([first[0], true])
 })
 
+it('keeps an unconfirmed request recoverable once its photo has gone', async () => {
+  const user = userEvent.setup()
+  const send = vi.fn<SharperAsk['send']>().mockRejectedValueOnce(new Error('lost'))
+  const mounted = render(<ExamineView batch={batch} lead={lead} sharper={sharperAsk(send)} />)
+  await user.click(
+    within(screen.getByLabelText('Photo 2')).getByRole('button', {
+      name: 'Ask for a sharper photo',
+    }),
+  )
+  await screen.findByText(/was not confirmed/)
+  const empty = { ...batch, evidence_observations: [], lots: [] }
+  mounted.rerender(<ExamineView batch={empty} lead={undefined} sharper={sharperAsk(send)} />)
+  send.mockRejectedValueOnce(new IntakeRequestError(409, 'message_not_committed'))
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  expect(await screen.findByText(/It was never queued/)).toBeVisible()
+  expect(send.mock.calls[1]).toEqual([send.mock.calls[0][0], true])
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
 it('asks the newer lead session only for the receipt of a request sent to the last one', async () => {
   const user = userEvent.setup()
   const send = vi.fn<SharperAsk['send']>().mockRejectedValueOnce(new Error('lost'))

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { UnconfirmedRequest } from '#/components/processing/UnconfirmedRequest'
-import { sameRecipient, type RecordAsk } from '#/processing/agent-requests'
-import { editPending, usePendingMessage } from '#/processing/pending-messages'
+import { sameRecipient, sameSource, type RecordAsk } from '#/processing/agent-requests'
+import { editPending, usePendingMessage, useShowsRequest } from '#/processing/pending-messages'
 import { useAgentRequest } from '#/processing/useAgentRequest'
 import { space } from '#/theme/generated/tokens'
 import { Button, Small } from '#/components/ui'
@@ -39,6 +39,7 @@ export function AskControl({
   const text = kept || (emptied ? '' : prefill)
   const [asked, setAsked] = useState(false)
   const request = useAgentRequest(storeKey, ask.send)
+  useShowsRequest(storeKey)
   const { busy, unconfirmed, problem } = request
   // Asking waits quietly while the read naming the session is still landing.
   const waitReason = useAskReason()
@@ -87,7 +88,10 @@ export function AskControl({
 
   async function handleRetry() {
     const current =
-      !unavailableReason && ask.readyNow() && sameRecipient(request.held!, ask.recipient)
+      !unavailableReason &&
+      ask.readyNow() &&
+      sameRecipient(request.held!, ask.recipient) &&
+      sameSource(request.held!, ask.source)
     settle(await request.retry(!current))
   }
 

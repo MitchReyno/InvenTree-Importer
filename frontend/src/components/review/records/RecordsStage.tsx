@@ -56,6 +56,7 @@ import { useReportRefreshing } from '#/context'
 import { RecordsSkeleton } from './RecordsSkeleton'
 import { MappingReader } from '#/components/capture/MappingReader'
 import { RecordDetail } from './RecordDetail'
+import { HiddenAsks } from './HiddenAsks'
 import { ParameterMatrix } from './ParameterMatrix'
 import { type Save } from './draft'
 import {
@@ -351,6 +352,16 @@ export function RecordsStage({
     <ReloadContext.Provider value={reload}>
       <AskReasonContext.Provider value={askReason}>
         <SavingContext.Provider value={{ saving, setSaving }}>
+          {processing?.chat && (
+            <HiddenAsks
+              // A discard of the page's drafts also ends what is shown of them.
+              key={`${discarded}:${discards}`}
+              prefix={`${batch.id}:ask:`}
+              send={(request, receiptOnly) =>
+                sendRequest(processing.chat!, batch.id, request, receiptOnly)
+              }
+            />
+          )}
           <Header>
             <PageHeading>Every InvenTree record this batch touches</PageHeading>
             <FilterChips

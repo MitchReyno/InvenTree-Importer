@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { render } from '#/test/render'
-import { UnconfirmedRequest } from './UnconfirmedRequest'
+import { RefusedRequest, UnconfirmedRequest } from './UnconfirmedRequest'
 
 test('names the message, what stopped the last retry, and how to settle it', async () => {
   const onRetry = vi.fn()
@@ -22,6 +22,14 @@ test('names the message, what stopped the last retry, and how to settle it', asy
   await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
   expect(onRetry).toHaveBeenCalledOnce()
   expect(onDiscard).toHaveBeenCalledOnce()
+})
+
+test('a refused message says why and can be dismissed', async () => {
+  const onDismiss = vi.fn()
+  render(<RefusedRequest text="Count them" problem="It was never queued." onDismiss={onDismiss} />)
+  expect(screen.getByRole('alert')).toHaveTextContent('“Count them”: It was never queued.')
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(onDismiss).toHaveBeenCalledOnce()
 })
 
 test('offers neither while a retry is out', () => {

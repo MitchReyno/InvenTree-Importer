@@ -47,6 +47,14 @@ export function sameRecipient(request: AgentRecipient, recipient: AgentRecipient
   return request.jobId === recipient?.jobId && request.attemptId === recipient.attemptId
 }
 
+/** Whether a request names the record and revision the page shows now. */
+export function sameSource(request: AgentRequest, source: AskSource) {
+  return (
+    request.source?.recordKey === source.recordKey &&
+    request.source.captureRevision === source.captureRevision
+  )
+}
+
 /** The session a job's message goes to, while the job's current one still takes messages. */
 export function recipientOf(
   job: Pick<ProcessingJobDto, 'id' | 'attempt_id' | 'session_state'> | null | undefined,
@@ -81,6 +89,10 @@ const NOT_SENT: Record<string, string> = {
   ask_source_changed: 'It wasn’t sent: this record has changed since. Check it, then send again.',
 }
 
+/** What an access refusal means for a request already sent: nothing is known of the first send. */
+export const ACCESS_RETRY =
+  'The last try didn’t get through, because Bench Intake couldn’t confirm your access. Retry once you’re signed in.'
+
 /**
  * How a send ended. `refused` queued nothing, so its text may be edited and sent as a new message;
  * `unconfirmed` may have, so only the same request may be sent again.
@@ -111,7 +123,7 @@ export async function attemptSend<Receipt>(
     if (unknown || (answered && crossed()) || (sentBefore && leavesEarlierSendUnknown(error))) {
       return {
         outcome: 'unconfirmed',
-        ...(refusedForAccess(error) ? { problem: failureMessage(failure) } : {}),
+        ...(refusedForAccess(error) ? { problem: ACCESS_RETRY } : {}),
       }
     }
     const problem = (failure.code && NOT_SENT[failure.code]) ?? failureMessage(failure)

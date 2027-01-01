@@ -21,9 +21,12 @@ import { useApiClients, useServerScope, useRetainedPollInterval } from '#/contex
  */
 export function TellExamine({
   batchId,
+  archived = false,
   onDirtyChange,
 }: {
   batchId: string
+  /** An archived batch takes no messages, but one already sent can still be resolved. */
+  archived?: boolean
   /** Reports unsent text to the navigation guard. */
   onDirtyChange?: (dirty: boolean) => void
 }) {
@@ -38,12 +41,12 @@ export function TellExamine({
   const snapshot = useFreshRead({
     queryKey: serverQueryKey(scope, 'processing', batchId),
     queryFn: () => processing!.read(batchId),
-    enabled: Boolean(processing?.chat),
+    enabled: Boolean(processing?.chat) && !archived,
     refetchInterval: pollInterval,
   })
   const lead = snapshot.data ? examineLead(snapshot.data) : null
   const chat = processing?.chat
-  const recipient = recipientOf(lead)
+  const recipient = archived ? undefined : recipientOf(lead)
   const request = useAgentRequest(storeKey, (sent, receiptOnly) =>
     sendRequest(chat!, batchId, sent, receiptOnly),
   )

@@ -276,8 +276,12 @@ export function ReviewMapStage({
   const retired = unfinished !== null && retiredLotIds.has(unfinished.lotId)
   const disabled = busy || batch.archived || !media || !query.data || !fresh.commandsReady
 
-  const tellExamine = !batch.archived && (
-    <TellExamine batchId={batch.id} onDirtyChange={drafts.forSource('tell-examine')} />
+  const tellExamine = (
+    <TellExamine
+      batchId={batch.id}
+      archived={batch.archived}
+      onDirtyChange={drafts.forSource('tell-examine')}
+    />
   )
 
   return (

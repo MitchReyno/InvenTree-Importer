@@ -96,6 +96,20 @@ test('an unconfirmed ask keeps its session and record, whatever the page shows a
   expect(second).toEqual([first[0], true])
 })
 
+test('a retry asks only for the receipt once the record has moved to another revision', async () => {
+  const user = userEvent.setup()
+  const send = vi.fn<RecordAsk['send']>().mockRejectedValueOnce(new Error('lost'))
+  const { props, rerender } = renderAsk(send)
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  await user.click(screen.getByRole('button', { name: 'Send to Research' }))
+  await screen.findByText(/was not confirmed/)
+  const ask = recordAsk({ send, source: { recordKey: 'part:1', captureRevision: '9' } })
+  rerender(<AskControl {...props} ask={ask} value="Resistor" />)
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  expect(send.mock.calls[1]).toEqual([send.mock.calls[0][0], true])
+})
+
 test('a refused ask says why, and sends again as a new message', async () => {
   const user = userEvent.setup()
   const send = vi

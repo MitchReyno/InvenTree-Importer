@@ -7,7 +7,7 @@ import {
   type AgentRecipient,
   type AgentRequest,
 } from '#/processing/agent-requests'
-import { UnconfirmedRequest } from './UnconfirmedRequest'
+import { RefusedRequest, UnconfirmedRequest } from './UnconfirmedRequest'
 import type {
   BatchRecordDto,
   CaptureSnapshotDto,
@@ -258,8 +258,34 @@ export function ExamineView({
     (lot, index) => allLots || index < LOTS_SHOWN || sentLots.has(lot.id),
   )
   // Removed evidence takes its observations from the batch; their lots' records stay, now stale.
+  // A request outlives its photo here, so it can still be resolved.
+  const orphans = Object.entries(requests).filter(
+    ([version, { state }]) =>
+      !photos.includes(version) && (state === 'unconfirmed' || state === 'refused'),
+  )
+
+  const orphaned =
+    sharper &&
+    orphans.map(([version, { request, state, problem }]) =>
+      state === 'refused' ? (
+        <RefusedRequest
+          key={version}
+          text={request.text}
+          problem={problem ?? ''}
+          onDismiss={() => store.clear(version)}
+        />
+      ) : (
+        <UnconfirmedRequest
+          key={version}
+          text={request.text}
+          problem={problem}
+          onRetry={() => void sendSharper(version, request, true)}
+          onDiscard={() => store.clear(version)}
+        />
+      ),
+    )
   if (!observations.length && !formed.length) {
-    return null
+    return orphaned?.length ? <>{orphaned}</> : null
   }
   const capture = batchHref(batch.id, { tab: 'capture' })
 
@@ -310,6 +336,7 @@ export function ExamineView({
 
   return (
     <>
+      {orphaned}
       <Lens>
         <Muted>
           {plural(photos.length, 'file')} · {plural(observations.length, 'observation')} ·{' '}
