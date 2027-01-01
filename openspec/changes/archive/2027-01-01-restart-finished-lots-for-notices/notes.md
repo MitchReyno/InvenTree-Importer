@@ -215,3 +215,26 @@
 A PostgreSQL case covers the combination the round named.
 
 **Round 23 (Codex), on `d354242e7`:** asked for every remaining mismatch of that class at once, it found three, and two low points, all Introduced and fixed. Each text stated an outcome and left out a condition that the code checks. Every requirement, scenario, decision and risk was then reread against the code's conditions: a paused batch, Match's gate, sealing, size, the failure limit, Start fresh since, an unchanged outcome, and the output in force. That added the missing conditions to the first, the limit and the kept-lot requirements, DA-1, DA-2, the goals, two risks and the state table. Scenarios now say that the failed session was the lot's first.
+
+**Round 24 (Codex), on `cdc322cfd`, the commit that merged:** no fault in the code. Four points of wording, all Introduced and corrected in the archive PR before the specs were synced, as the manager of this work decided: a changed Capture binding lifts the limits as a new Match outcome does, a provisional output is in force too, a scenario left out that its session was the lot's first, and the sequence's outputs cite the growing note only while their session's input holds it.
+
+**Archive PR, round 1 (Codex), on `87215f25d`:** four points about the synced text and one about the tasks, all Introduced and fixed in both the archived deltas and the main specs. The output rule left out provisional outputs, the rule on confirmed fills left out that the confirmed output mustn't be stale, the failed-session rule left out the retry limit, and a scenario here said that a lot stays in its session, which the main specs will say only once `revalidate-stale-lots-in-session` is synced. The scenario now starts from a session that kept its lot. That change's own copy of the failed-session rule still leaves out the limit.
+
+**Archive PR, round 2 (Codex), on `4d359a2f0`:** two more rules said "current" where a provisional output counts too, the same class as round 1's. Every use of "current" for an output in both changes' deltas was then checked and reworded, in the archive and in the main specs.
+
+**Archive PR, round 3 (Codex), on `b5e2ddbfc`:** a scenario promised that an earlier output stays as it was beside a new amendment, though merging the amendment can make it stale. Introduced and fixed. The outcomes of the other scenarios were then checked against what can happen after them: none promises more than the read at that moment.
+
+**Archive PR, round 4 (Codex), on `8a7e554ca`:** the rule on confirmed fills called an output that was only replaced "not stale", though Processing shows it as stale. Introduced and fixed. Every other "stale" in both deltas was checked: one in the kept-output scenario had the same fault, and the rest mean what Processing shows.
+
+**Archive PR, round 5 (Codex), on `f43a977ce`:** the main spec's list of what a Research or Images output is pinned to left out the Capture binding (Pre-existing), which the synced rule on outputs in force names. Added there. `revalidate-stale-lots-in-session` has a copy of that requirement, which it copies again from the main specs when it is archived.
+
+## Final open items
+
+None belongs to this change. Each has its own issue, and all are Pre-existing:
+
+- [#1638](https://github.com/MitchReyno/InvenTree-Importer/issues/1638): nothing shows a notice that waits beside an output in force.
+- [#1639](https://github.com/MitchReyno/InvenTree-Importer/issues/1639): a lot over the media limit reads as superseded.
+- [#1644](https://github.com/MitchReyno/InvenTree-Importer/issues/1644): a queued lot that grows too large fails with no reason shown.
+- [#1652](https://github.com/MitchReyno/InvenTree-Importer/issues/1652): a lot whose photos couldn't be used when its outcome changed isn't always queued.
+- [#1637](https://github.com/MitchReyno/InvenTree-Importer/issues/1637): Match can start a lot once more past the limit.
+- [#1677](https://github.com/MitchReyno/InvenTree-Importer/issues/1677) and [#1684](https://github.com/MitchReyno/InvenTree-Importer/issues/1684): faults in tests only.

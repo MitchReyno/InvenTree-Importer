@@ -1,4 +1,6 @@
 import type { AgentSessionDto, AgentSessionListDto } from '@invimport/contracts'
+import { continuationFor } from '@invimport/contracts/testing'
+import { withContinuation, type Given } from './continuation'
 
 /** Fixed identities for session list fixtures, valid under the contract's ID patterns. */
 export const S = {
@@ -11,9 +13,12 @@ export const S = {
 
 const AT = '2026-11-06T01:00:00.000Z'
 
-/** One session row: a queued Research session with no earlier attempts. */
-export function sessionRow(partial: Partial<AgentSessionDto> = {}): AgentSessionDto {
-  return {
+/**
+ * One session row: a queued Research session with no earlier attempts. It and its lots continue as
+ * the server says for its states, unless given.
+ */
+export function sessionRow(partial: Partial<Given<AgentSessionDto>> = {}): AgentSessionDto {
+  const row = {
     attempt_id: S.attempt(1),
     batch_id: S.batch(1),
     job_id: S.job(1),
@@ -41,7 +46,16 @@ export function sessionRow(partial: Partial<AgentSessionDto> = {}): AgentSession
     earlier_attempts: [],
     earlier_attempt_count: 0,
     ...partial,
-  }
+  } satisfies Given<AgentSessionDto>
+  return withContinuation<AgentSessionDto>(row, () =>
+    continuationFor({
+      session_state: row.session_state,
+      attempt_state: row.state,
+      current: row.latest_on_job,
+      paused: row.paused === true,
+      archived: row.archived,
+    }),
+  )
 }
 
 /** A list read with nothing in it, overridden as a test needs. */
@@ -52,6 +66,7 @@ export function sessionList(partial: Partial<AgentSessionListDto> = {}): AgentSe
     counts: { needs_attention: 0, working: 0, waiting: 0, queued: 0, done_today: 0, all: 0 },
     totals: { slots_in_use: 0, queued: 0, waiting: 0 },
     batches: [],
+    paused_batch_ids: [],
     next_before: null,
     ...partial,
   }

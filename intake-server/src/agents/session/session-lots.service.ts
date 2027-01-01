@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { SessionGroupLotDto } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { readContinuations, viewKey } from './continuation.service.ts'
+import { continuationOf, readContinuations } from './continuation.service.ts'
 import { groupMembers } from './group/group-members.service.ts'
 import { selectHeldGroupLots } from './session-reads.repository.ts'
 
@@ -22,17 +22,14 @@ export async function readSessionLots(
   )
   const continuations = await readContinuations(client, config, views)
   for (const [attemptId, group] of members) {
-    const projected = group.map((member): SessionGroupLotDto => {
-      const continuation = continuations.get(viewKey({ attemptId, jobId: member.jobId }))
-      return {
-        job_id: member.jobId,
-        lot_id: member.lotId,
-        state: member.state,
-        membership: member.membership,
-        held: member.held,
-        ...(continuation ? { continuation } : {}),
-      }
-    })
+    const projected = group.map((member): SessionGroupLotDto => ({
+      job_id: member.jobId,
+      lot_id: member.lotId,
+      state: member.state,
+      membership: member.membership,
+      held: member.held,
+      continuation: continuationOf(continuations, { attemptId, jobId: member.jobId }),
+    }))
     lots.set(attemptId, projected)
   }
   return lots

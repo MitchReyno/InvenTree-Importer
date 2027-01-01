@@ -72,13 +72,13 @@ describe('settings.service', () => {
       assert.notMatch(texts[1]!, /for share/)
     })
 
-    test('a step has its saved instructions, and Inventory takes none', () => {
+    test('a step has its saved instructions, and a stage without sessions has none', () => {
       const settings = unsavedAgentSettings()
       settings.stage_instructions = { research: 'Prefer the maker’s site.' }
 
       assert.strictEqual(stepInstructionsFor(settings, 'research'), 'Prefer the maker’s site.')
       assert.isUndefined(stepInstructionsFor(settings, 'images'))
-      assert.isUndefined(stepInstructionsFor(settings, 'inventory'))
+      assert.isUndefined(stepInstructionsFor(settings, 'match'))
       assert.strictEqual(lotsPerSession(settings, 'images'), 8)
     })
   })

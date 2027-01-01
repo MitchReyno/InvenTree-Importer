@@ -1,14 +1,10 @@
 import { screen } from '@testing-library/react'
 import { expect, test } from 'vitest'
-import type { SessionHistoryAttemptDto } from '@invimport/contracts'
 import { render } from '#/test/render'
-import { at, attemptHeader, H, history } from '#/test/session-history'
+import { at, attemptHeader, H, history, type GivenAttempt } from '#/test/session-history'
 import { SessionDrawerHeader } from './SessionDrawerHeader'
 
-function show(
-  attempts: SessionHistoryAttemptDto[],
-  lots?: Parameters<typeof SessionDrawerHeader>[0]['lots'],
-) {
+function show(attempts: GivenAttempt[], lots?: Parameters<typeof SessionDrawerHeader>[0]['lots']) {
   const { session } = history([], { attempts })
   render(<SessionDrawerHeader session={session} fullSession="#full" lots={lots} />)
 

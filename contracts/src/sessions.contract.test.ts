@@ -317,6 +317,7 @@ test('command /5 binds the session handler', () => {
 })
 
 const emptyListFields = {
+  paused_batch_ids: [],
   filter: 'all',
   counts: { needs_attention: 0, working: 0, waiting: 0, queued: 0, all: 0 },
   totals: { slots_in_use: 0, queued: 0, waiting: 0 },
@@ -334,6 +335,7 @@ test('a lead job and its session have no subject', () => {
     input_sha256: digest('a'),
     attempt_number: '1',
     qualification: 'fixture_only',
+    can_cancel: true,
     proposals: [],
     questions: [],
   })
@@ -368,6 +370,7 @@ test('a lead job and its session have no subject', () => {
         runs_on: 'fixture',
         web: null,
         start_fresh: { allowed: false, reason: 'session_not_replaceable' },
+        continuation: { action: 'running', needs: [] },
         earlier_attempts: [],
         earlier_attempt_count: 0,
       },
@@ -576,6 +579,7 @@ const historyAttempt = {
   selection: { provider: 'claude', authentication: 'subscription', model: 'claude-opus-5-5' },
   actual_model: null,
   web: { public_pages: true, prefer_datasheets: true },
+  continuation: { action: 'message', needs: [] },
 }
 const historyPage = (entries: unknown[], extra: object = {}) => ({
   session: {
@@ -589,6 +593,7 @@ const historyPage = (entries: unknown[], extra: object = {}) => ({
     start_fresh: { allowed: true },
   },
   entries,
+  stream_cursor: { stream_id: id(43), sequence: '9' },
   ...extra,
 })
 

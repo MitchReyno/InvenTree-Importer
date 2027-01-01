@@ -59,6 +59,18 @@ test('a Part chosen for lots that have changed since says so, and is saved on th
   await waitFor(() => expect(chosen()).toBe('31'))
 })
 
+test('a Part choice told of a change can be discarded, and the dialog closed', async () => {
+  const { page, user, use, chosen } = await choosePart()
+  page.splits(b)
+  await use()
+  const dialog = within(screen.getByRole('dialog'))
+  expect(await dialog.findByText(/The lots sharing it changed since you began/)).toBeVisible()
+  await user.click(dialog.getByRole('button', { name: 'Discard Part choice' }))
+  await user.click(dialog.getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(chosen()).toBe('29')
+})
+
 test('a Part comparison stays as it was shown until the choice is saved or discarded', async () => {
   const { page, user, use, chosen } = await choosePart()
   page.readsPartAgain(otherPart, '100 Ω resistor, 5%')

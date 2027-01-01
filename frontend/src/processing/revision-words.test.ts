@@ -4,13 +4,13 @@ import { revisionWords } from './revision-words'
 
 const ID = '00000000-0000-4000-8000-000000000001'
 
-const told = (source?: RevisionSourceDto, kinds?: RevisionChangeKindDto[]) =>
+const told = (source: RevisionSourceDto, kinds: RevisionChangeKindDto[]) =>
   revisionWords({
     kind: 'revision',
     fields: ['identity', 'quantity'],
     reason: 'Check it.',
-    ...(source ? { revision_source: source } : {}),
-    ...(kinds ? { change_kinds: kinds } : {}),
+    revision_source: source,
+    change_kinds: kinds,
   })
 
 describe('revisionWords', () => {
@@ -25,10 +25,6 @@ describe('revisionWords', () => {
     expect(told(source, ['match'])).toBe(
       `The app told the session about ${whose} (Match outcome): Check it.`,
     )
-  })
-
-  it('credits no one when the item names no source', () => {
-    expect(told()).toBe('The app told the session about a change (identity, quantity): Check it.')
   })
 
   it.each<[RevisionChangeKindDto, string]>([

@@ -22,3 +22,7 @@
 - [x] 3.1 PostgreSQL regressions for a restart, a session that finishes without publishing a kind, a cancelled wait, a stale credit, and an amendment kept and dropped.
 - [x] 3.2 A seeded sequence over requeue, Start fresh, Cancel, regroup, publish, stale and retire that checks the design's table after each step.
 - [x] 3.3 Update the Processing architecture and records guides.
+
+## 4. Sync specs and archive
+
+- [x] 4.1 Run the overlap check, sync the delta specs and archive the change. Delivered in one PR with `restart-finished-lots-for-notices`, which was planned on top of this change, and not in a PR of its own.

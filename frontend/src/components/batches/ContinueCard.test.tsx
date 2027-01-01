@@ -18,6 +18,7 @@ function show(workflow?: Partial<InboxWorkflowDto> | null, pending = false) {
     active_jobs: 0,
     latest_round: null,
     thumbnail: null,
+    possible_duplicates: 0,
     ...workflow,
   }
   if (full) {

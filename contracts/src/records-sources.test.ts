@@ -19,7 +19,10 @@ const snapshot = {
   ],
   removed: [
     { id: id(11), removed_versions: [{ id: id(12), kind: 'original', media_type: 'image/png' }] },
-    { id: id(13) },
+    {
+      id: id(13),
+      removed_versions: [{ id: id(14), kind: 'original', media_type: 'application/pdf' }],
+    },
   ],
 } as unknown as MediaSnapshotDto
 const media = mediaKindsOf(snapshot)

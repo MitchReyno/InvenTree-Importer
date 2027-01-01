@@ -66,6 +66,7 @@ function snapshot(sessionState: SessionStateDto): ProcessingSnapshotDto {
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
     qualification: 'native_unverified' as const,
+    can_cancel: true,
     proposals: [],
     questions: [],
   })

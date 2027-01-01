@@ -254,7 +254,7 @@ export const InboxWorkflow = object({
   /** The batch's evidence files by what they hold. */
   evidence: Type.Optional(object({ photos: inboxCount, documents: inboxCount, other: inboxCount })),
   /** Observations a lot may count twice (`possibleDuplicates`). */
-  possible_duplicates: Type.Optional(inboxCount),
+  possible_duplicates: inboxCount,
 })
 export const CaptureSummary = object({
   id: Id,

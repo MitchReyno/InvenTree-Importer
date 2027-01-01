@@ -2,12 +2,12 @@ import { ownedResources, type Own } from '@invimport/test-kit/owned'
 import { deferred } from '@invimport/test-kit'
 import { captureLogs, failOnWarnings } from '#test/support/logs.ts'
 import { assert, test, describe } from 'vitest'
+import { MATCH_SWEEP_CONNECTIONS } from '#/db/web-connections.ts'
 import type { PartReader } from '#/inventory/match-reads.ts'
 import { matchSearch } from './search.service.ts'
 import type { MatchSearch } from './settle.service.ts'
 import {
   MATCH_SWEEP_APPLICATION,
-  MATCH_SWEEP_CONNECTIONS,
   matchSweepRuns,
   startMatchSweep,
   type SweepOptions,
