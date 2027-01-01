@@ -173,11 +173,17 @@ jobs:
         run: pnpm --filter @invimport/frontend check:request-targets
 
   frontend-component:
-    name: Frontend component
+    # A skipped matrix job shows this unexpanded, so the suite is spelled out.
+    name: Frontend component (${{ matrix.shard }}/2)
     # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
     if: ${{ inputs.frontend && !inputs.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.deep && 40 || 30 }}
+    strategy:
+      # Let both shards finish, so each leaves its timings and coverage.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
     steps:
@@ -198,7 +204,8 @@ jobs:
         shell: bash
         env:
           COVERAGE_KINDS: ${{ inputs.coverage-kinds }}
-        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS" --only component 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          SHARD: ${{ matrix.shard }}/2
+        run: node tooling/test-budgets/vitest-projects.cjs "$RUNNER_TEMP/test-reports" "$RUNNER_TEMP/test-reports/vitest-projects.json" coverage "$COVERAGE_KINDS" --only component --shard "$SHARD" 2>&1 | tee "$RUNNER_TEMP/tests.log"
       # The seeds and steps each harness ran, so a deep run's corpus can be compared with another's.
       - name: Executed tuples
         if: ${{ !cancelled() && inputs.deep }}
@@ -209,18 +216,18 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
-          name: executed-frontend-component
+          name: executed-frontend-component-${{ matrix.shard }}
           path: ${{ runner.temp }}/executed.jsonl
           if-no-files-found: warn
           overwrite: true
           retention-days: 14
       # Best effort, as is keeping them: only the Test speed job reads the timings, and it fails
-      # when a job left none.
+      # when a shard left none. Each shard has a runner of its own, so it is judged by itself.
       - name: Test timings
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: >-
-          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-frontend-component
+          node tooling/test-budgets/timings.cjs "$RUNNER_TEMP/test-reports/speed.json" --artifact test-speed-frontend-component-${{ matrix.shard }}
           --vitest "frontend=$RUNNER_TEMP/test-reports/vitest.json"
           --vitest-projects "frontend=$RUNNER_TEMP/test-reports/vitest-projects.json"
           --elapsed-file "$RUNNER_TEMP/test-reports/elapsed.json"
@@ -229,7 +236,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
-          name: test-speed-frontend-component
+          name: test-speed-frontend-component-${{ matrix.shard }}
           path: ${{ runner.temp }}/test-reports/
           if-no-files-found: warn
           overwrite: true
@@ -239,7 +246,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
-          name: coverage-part-frontend-component
+          name: coverage-part-frontend-component-${{ matrix.shard }}
           path: coverage/
           if-no-files-found: warn
           overwrite: true
@@ -247,7 +254,7 @@ jobs:
 
   # Require "Test / Frontend". A skipped required check counts as passed, so this job skips
   # only when the children skip; otherwise it runs whatever happened to them and fails unless
-  # both succeeded.
+  # both succeeded, every component shard included.
   frontend:
     name: Frontend
     needs: [frontend-other, frontend-component]
