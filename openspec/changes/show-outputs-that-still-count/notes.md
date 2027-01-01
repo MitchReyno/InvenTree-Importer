@@ -40,3 +40,5 @@ Round 14, on `49b59f47d`, found two. The datasheet queries, `finishedIn`, the de
 Round 15, on `2f9a27168`, found two, both from round 14's fix or a test. The shared check's own query used the alias `p`, which hid the datasheet queries' `p`, so any stale output in the database made every datasheet stale. Its aliases are now its own, and the test has an unrelated stale output beside the current one. The `keep_output` test marked an output stale by hand for a photo it didn't cite, so the operator now rewrites a note that only that output cites.
 
 Round 16, on `36a9d5014`, found no fault in the code. The spec said a fill confirmed from a replaced output always waits for the operator again. It stands again when the newest output gives the same value, which is what the operator confirmed, so the spec now says so. The fill tests' hand-written `research/1` rows are pre-existing and noted on #1169.
+
+Round 17, on `b79f02f41`, found nothing blocking. The design now says that Images still lets the operator confirm a stale crop.

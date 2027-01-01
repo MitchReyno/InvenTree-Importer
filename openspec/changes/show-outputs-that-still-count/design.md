@@ -13,6 +13,8 @@ An output belongs to its lot, not to its attempt. Its kind is its `schema_versio
 | Amendment, stale or dropped by Match      | Only from the current attempt, marked stale | No                                  |
 | Output of a retired lot                   | Only from the current attempt, marked stale | No                                  |
 
+Images is apart: it marks a stale crop as stale and still lets the operator confirm it, as before.
+
 Amendments (`research-identity/1`) add to each other, so a newer one doesn't replace an older one. The other kinds do replace.
 
 A kept output (`keep_output`) is a new output of its kind, whole or patched, so it is the newest and what it was kept from is replaced. Its source is never offered beside it.
