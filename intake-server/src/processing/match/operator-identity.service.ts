@@ -70,10 +70,9 @@ export async function operatorIdentity(
     if (current === identity) {
       return { identity, changed: false }
     }
-    // With a later reading gone, an earlier one can be the last to name the part.
-    const { amendments: _others, ...without } = current
-    const stand = amendmentsStand(await identityProposals(client, current), keys, keys)
-    return { identity: stand ? current : without, changed: true }
+    const exposed = await exposesEarlier(client, row!.lotId, identity, current, keys)
+    const { amendments: _earlier, ...without } = current
+    return { identity: exposed ? without : current, changed: true }
   }
   const revision = (BigInt(identity.revision) + 1n).toString()
   const held = await operatorKeysOf(client, row!.lotId, identity)
@@ -83,6 +82,24 @@ export async function operatorIdentity(
     return { identity: revised, changed: true, operatorKeys: keys }
   }
   return { identity: { kind: 'operator', revision }, changed: true }
+}
+
+/**
+ * Whether a stale reading was all that kept an earlier one's MPN or maker from overriding the
+ * operator's. The merge does that on every lot but those Examine ever identified.
+ */
+async function exposesEarlier(
+  client: PoolClient,
+  lotId: string,
+  before: MatchIdentityDto,
+  after: MatchIdentityDto,
+  keys: readonly MatchKeyDto[],
+) {
+  const stood = async (identity: MatchIdentityDto) =>
+    amendmentsStand(await identityProposals(client, identity), keys, keys)
+
+  // TODO(#1325): goes once the merge protects such a lot too.
+  return (await searchedForExamine(client, lotId)) && (await stood(before)) && !(await stood(after))
 }
 
 /**

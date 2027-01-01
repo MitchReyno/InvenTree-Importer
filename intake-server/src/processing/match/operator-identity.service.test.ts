@@ -159,21 +159,24 @@ const CELLS = {
   },
 } as const
 
-/** A lot decided as New Part whose identifiers have this holder. */
+/**
+ * A lot decided as New Part whose identifiers have this holder. Research read its earlier MPN
+ * before the one the operator then confirmed, as it is asked about a reading of any other.
+ */
 async function heldBy(holder: string, readEarlier: boolean) {
   const lot = operatorLotStore()
   await lot.start(MPN)
   const by = holder.includes('drafted maker') ? 'New Maker' : undefined
   const maker = by ?? 'Yageo'
+  const kept = holder.includes('kept from before')
   const onDraft = holder.includes('on the draft')
   const read = /^(both|Research)/.test(holder)
-  if (!holder.includes('kept from before')) {
+  const earlier = readEarlier && read
+  if (!kept || earlier) {
     await lot.move()
   }
-  if (readEarlier && read) {
-    await lot.research({ mpn: EARLIER, maker })
-  }
-  if (onDraft) {
+  const before = earlier ? await lot.research({ mpn: EARLIER, maker }) : undefined
+  if (onDraft && !earlier) {
     await lot.draft({ mpn: MPN, by })
   }
   let found: string | undefined
@@ -182,10 +185,20 @@ async function heldBy(holder: string, readEarlier: boolean) {
     assert.ok(applied.outcome === 'merges')
     found = applied.id
   }
+  if (earlier && (onDraft || kept)) {
+    await lot.draft({ mpn: MPN, by })
+  }
+  if (earlier && kept) {
+    await lot.addStock()
+  }
   if (holder.includes('with a name')) {
     await lot.draft({})
   }
   await lot.newPart()
+  if (before) {
+    assert.ok(before.outcome === 'merges')
+    assert.include(lot.amendments(), before.id, 'what was read earlier is still there')
+  }
   return { ...lot, by, maker, found, typed: onDraft ? MPN : undefined }
 }
 
@@ -339,14 +352,14 @@ describe('operator-identity.service', () => {
       await lot.move()
       await lot.draft({ mpn: EARLIER })
       await lot.research({ mpn: EARLIER, maker: 'Yageo' })
-      await lot.addStock()
+      await lot.fillGaps()
       const closer = await lot.research({ mpn: MPN, maker: 'Yageo' })
       assert.strictEqual(closer.outcome, examined ? 'merges' : 'asks')
       assert.strictEqual((await lot.part()).mpn, examined ? MPN : EARLIER)
     }
   })
 
-  test('a closer reading from before goes with the later one the operator confirmed', async () => {
+  test('no closer reading from before overrides the operator once the later one goes stale', async () => {
     for (const examined of [false, true]) {
       const lot = operatorLotStore(undefined, examined)
       await lot.move()
@@ -357,7 +370,23 @@ describe('operator-identity.service', () => {
       await lot.draft({ mpn: EARLIER })
       await lot.goesStale(again.id)
       assert.deepEqual(await lot.part(), { mpn: EARLIER, maker: 'Yageo' })
-      assert.isEmpty(lot.amendments())
+      // The merge protects a lot Examine never identified, so nothing else has to go.
+      assert.lengthOf(lot.amendments(), examined ? 0 : 2)
+    }
+  })
+
+  test('a reading that goes stale takes no current one with it, nor the decision', async () => {
+    for (const examined of [false, true]) {
+      const lot = operatorLotStore(undefined, examined)
+      await lot.move()
+      await lot.draft({ mpn: MPN, from: 'National Instruments' })
+      const reading = { mpn: MPN, maker: 'National Semiconductor', ipn: 'IPN-9' }
+      const [first, second] = [await lot.research(reading), await lot.research(reading)]
+      assert.ok(first.outcome === 'merges' && second.outcome === 'merges')
+      await lot.newPart()
+      await lot.goesStale(first.id)
+      assert.deepEqual(lot.amendments(), [second.id])
+      assert.isTrue(lot.stands())
     }
   })
 })

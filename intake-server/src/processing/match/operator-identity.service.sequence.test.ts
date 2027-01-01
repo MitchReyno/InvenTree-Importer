@@ -41,7 +41,7 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
     weight: 9,
     arbitrary: fc.record({
       kind: fc.constantFrom(
-        ...(['newPart', 'newPart', 'empty', 'move', 'addStock', 'edit'] as const),
+        ...(['newPart', 'newPart', 'empty', 'move', 'addStock', 'fillGaps', 'edit'] as const),
       ),
     }),
   },
@@ -50,7 +50,7 @@ type Event =
   | ({ kind: 'draft' } & Draft)
   | ({ kind: 'read' } & Reading)
   | { kind: 'stale'; at: number }
-  | { kind: 'newPart' | 'empty' | 'move' | 'addStock' | 'edit' }
+  | { kind: 'newPart' | 'empty' | 'move' | 'addStock' | 'fillGaps' | 'edit' }
 
 async function run([kept, events]: readonly [boolean, readonly Event[]]) {
   const lot = operatorLotStore()
@@ -84,7 +84,7 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
   const act = async (event: Event) => {
     if (event.kind === 'read') {
       const applied = await lot.research(event)
-      if (own.mpn && event.mpn !== own.mpn) {
+      if (applied.outcome !== 'refused' && own.mpn && event.mpn !== own.mpn) {
         assert.strictEqual(
           applied.outcome,
           'asks',
@@ -140,9 +140,9 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
 const draft = (given: Draft = {}): Event => ({ kind: 'draft', name: 'A resistor', ...given })
 const read = (given: Reading): Event => ({ kind: 'read', ...given })
 const stale = (at: number): Event => ({ kind: 'stale', at })
-const [addStock, newPart, empty, move, edit] = (
-  ['addStock', 'newPart', 'empty', 'move', 'edit'] as const
-).map((kind): Event => ({ kind })) as [Event, Event, Event, Event, Event]
+const [addStock, fillGaps, newPart, empty, move, edit] = (
+  ['addStock', 'fillGaps', 'newPart', 'empty', 'move', 'edit'] as const
+).map((kind): Event => ({ kind })) as [Event, Event, Event, Event, Event, Event]
 const [clear, madeUp] = [draft(), draft({ sku: MADE_UP })]
 const [supply, drafted] = [draft({ sku: 'S-1' }), { mpn: 'NM-10K', by: 'New Maker' }]
 const both = draft({ mpn: MPNS[0], sku: 'S-2' })
@@ -184,7 +184,7 @@ const ORDERS: Record<string, Event[]> = {
     ...[move, draft(drafted), read(reading), read({ ...reading, mpn: 'NM-10K-T5' })],
   ],
   'Research repeats an MPN, and closes in once the lot is on InvenTree’s Part': [
-    ...[read({ mpn: MPNS[0]!, maker: 'Yageo' }), addStock],
+    ...[read({ mpn: MPNS[0]!, maker: 'Yageo' }), fillGaps],
     read({ mpn: MPNS[1]!, maker: 'Yageo' }),
   ],
   'Research names a maker whose name only agrees with the operator’s': [

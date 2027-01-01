@@ -99,7 +99,11 @@ export function operatorLotStore(
   /** What the New Part decision in force is pinned to, as `outcomePinned` compares it. */
   let decidedFor: string | undefined
 
+  /** Whether the decision in force has Research skip the lot, as the gate then refuses it. */
+  let skipsResearch = false
+
   const addPart = (choice: Part['choice'] = { mode: 'unset' }) => {
+    skipsResearch = false
     part = testId('9', parts.length + 1)
     parts.push({ id: part, label: `Part ${parts.length + 1}`, revision: '1', choice } as Part)
     versions.set(part, [choice])
@@ -269,6 +273,14 @@ export function operatorLotStore(
     return next.changed || rebound
   }
 
+  /** The operator decides the lot is the Part InvenTree has. */
+  const ontoPart = async () => {
+    addPart({ mode: 'set', value: PART.reference } as Part['choice'])
+    row = { ...row!, binding: binding() }
+    decidedFor = undefined
+    await follow()
+  }
+
   const latestKeys = () => {
     const { core_keys, keys } = requests.at(-1)!
     return core_keys ?? keys
@@ -324,15 +336,17 @@ export function operatorLotStore(
       decidedFor = pins()
       await follow()
     },
-    /** The operator decides the lot is the Part InvenTree has. */
     addStock: async () => {
-      addPart({ mode: 'set', value: PART.reference } as Part['choice'])
-      row = { ...row!, binding: binding() }
-      decidedFor = undefined
-      await follow()
+      await ontoPart()
+      skipsResearch = true
     },
+    /** InvenTree's Part lacks parameters, which Research then looks for. */
+    fillGaps: () => ontoPart(),
     /** As `applyAmendment` does: one that names another part is asked about, and never merged. */
     research: async ({ mpn, maker, ipn, alias }: Reading) => {
+      if (skipsResearch) {
+        return { outcome: 'refused' as const }
+      }
       const evidence = { confidence: 'high' as const, sources: [source!] }
       const aliases = [
         ...(ipn ? [{ value: ipn, kind: 'ipn' as const, ...evidence }] : []),
