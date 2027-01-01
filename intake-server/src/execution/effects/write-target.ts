@@ -14,7 +14,7 @@ export function isUpdate(specification: unknown) {
 
 /**
  * The one record a write can have changed, whatever came back: the record an update was sent to
- * or the item a `/4` link names. Null for a create or upload, whose record only its reply names.
+ * or the item a link names. Null for a create or upload, whose record only its reply names.
  */
 export function writeTarget(specification: unknown): string | null {
   return named(specification, 'updatedPk') ?? named(specification, 'linkedPk')

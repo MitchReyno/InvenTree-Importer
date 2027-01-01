@@ -184,7 +184,7 @@ async function invariants(fixture: ManualFixture, runId: string, world: World, r
 async function sequence(seed: number, reached: Set<string>) {
   const random = generator(seed)
   const log: string[] = []
-  const fixture = await manualFixture({ media: true, fourth: true })
+  const fixture = await manualFixture({ media: true })
   const world: World = {
     databaseLost: false,
     stopping: false,

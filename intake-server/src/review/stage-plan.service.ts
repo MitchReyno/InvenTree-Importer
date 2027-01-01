@@ -90,9 +90,9 @@ export interface StageFacts {
 export interface StageScope {
   partImages: PartImageBinding[]
   gapsFills: GapsFill[]
-  /** The changes to what existing Parts already hold; only a `/5` plan has any. */
+  /** The changes to what existing Parts already hold. */
   existingPartChanges: ExistingPartChange[]
-  /** The lots' datasheets on their manufacturer parts; only a `/5` plan has any. */
+  /** The lots' datasheets on their manufacturer parts. */
   manufacturerDatasheets: ManufacturerDatasheet[]
   /** Each confirmed stock image as its own stock attachment, beside the lot's single selection. */
   attachments: AttachmentOperation[]
@@ -207,10 +207,6 @@ export function recordsConfirmedFills(binding: CaptureBinding): ConfirmedFillRea
 /** What a deployment and its caller give `stageScope` beyond the lots themselves. */
 export interface StageOptions {
   confirmedFills?: ConfirmedFillReader
-  /** Whether the deployment changes what existing Parts hold, as `/5` does. */
-  changesExistingParts?: boolean
-  /** Whether datasheets go on new Parts and manufacturer parts as such, as `/5` does. */
-  placesDatasheets?: boolean
   /** The drafts the lots need, with any an earlier run made. */
   drafts?: readonly DraftBinding[]
   /** What earlier rounds of each lot made of its changes to an existing Part. */
@@ -249,14 +245,12 @@ export async function stageScope(
   lots: ReadonlyMap<string, StageFacts>,
   {
     confirmedFills = noConfirmedFills,
-    changesExistingParts = false,
-    placesDatasheets = false,
     drafts = [],
     madeBefore = () => NOTHING_MADE,
     order,
   }: StageOptions = {},
 ): Promise<StageScope> {
-  const newParts = placesDatasheets ? newPartMakers(material, parts) : []
+  const newParts = newPartMakers(material, parts)
   if (!lots.size) {
     // Only Match's validation reads what a change expects.
     const issues = changesUnavailable(
@@ -420,7 +414,7 @@ export async function stageScope(
     }
 
     const created = existing ? undefined : parts.find((part) => part.subjectId === partSubjectId)
-    if (placesDatasheets && created?.prior === null) {
+    if (created?.prior === null) {
       issues.push(...(await awaitedDatasheet(created.subjectId)))
     }
     if (facts.decision === 'fill_gaps' && facts.target && partSubjectId) {
@@ -494,9 +488,7 @@ export async function stageScope(
           continue
         }
         if (missing) {
-          if (changesExistingParts) {
-            states.push(read)
-          }
+          states.push(read)
           parameters.push({
             lotId,
             partSubjectId,
@@ -611,39 +603,26 @@ export async function stageScope(
   for (const [lotId, templates] of disagreements) {
     issues.push(parameterChoiceIssue(lotId, templates, nameOf))
   }
-  let existingPartChanges: ExistingPartChange[] = []
-  let makers = newParts
-  if (changesExistingParts) {
-    const changed = effects.flatMap(({ lot_id: lotId }): LotChanges[] => {
-      const changes = material.partChanges.get(lotId)
-      const partSubjectId = snapshot.lots.find((item) => item.id === lotId)?.part_subject_id
-      return changes && partSubjectId
-        ? [
-            {
-              lotId,
-              partSubjectId,
-              changes,
-              facts: lots.get(lotId)?.changes,
-              made: madeBefore(lotId),
-              ...(order ? { orderedFrom: orderedFrom(order, lotId) } : {}),
-            },
-          ]
-        : []
-    })
-    const scope = existingPartScope(changed, parameters, drafts, nameOf)
-    existingPartChanges = scope.changes
-    makers = [...makers, ...(placesDatasheets ? scope.makers : [])]
-    issues.push(...scope.issues)
-  } else {
-    issues.push(
-      ...changesUnavailable(
-        material,
-        'This target can’t change what an existing Part already has: it isn’t set up to write those changes.',
-      ),
-    )
-  }
+  const changed = effects.flatMap(({ lot_id: lotId }): LotChanges[] => {
+    const changes = material.partChanges.get(lotId)
+    const partSubjectId = snapshot.lots.find((item) => item.id === lotId)?.part_subject_id
+    return changes && partSubjectId
+      ? [
+          {
+            lotId,
+            partSubjectId,
+            changes,
+            facts: lots.get(lotId)?.changes,
+            made: madeBefore(lotId),
+            ...(order ? { orderedFrom: orderedFrom(order, lotId) } : {}),
+          },
+        ]
+      : []
+  })
+  const changeScope = existingPartScope(changed, parameters, drafts, nameOf)
+  issues.push(...changeScope.issues)
   const placed = manufacturerDatasheetScope(
-    makers,
+    [...newParts, ...changeScope.makers],
     (subject) => selectedDatasheet(material, subject),
     madeBefore,
   )
@@ -660,7 +639,7 @@ export async function stageScope(
   return {
     partImages,
     gapsFills,
-    existingPartChanges,
+    existingPartChanges: changeScope.changes,
     manufacturerDatasheets: placed.manufacturerDatasheets,
     attachments: attachments.sort((a, b) => a.artifactKey.localeCompare(b.artifactKey)),
     versions,

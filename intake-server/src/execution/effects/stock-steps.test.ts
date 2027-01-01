@@ -24,7 +24,12 @@ const attachment = (index: number, stockOperationKey: string, byteSize = 1) =>
 describe('stock-steps', () => {
   test('each line is linked, then takes its own attachments once the link is made', () => {
     const effects = stockSteps(
-      LINES.map((operationKey) => ({ operationKey, barcode: `code ${operationKey}` })),
+      LINES.map((operationKey) => ({
+        operationKey,
+        barcode: `code ${operationKey}`,
+        details: {},
+        tags: [],
+      })),
       [attachment(1, LINES[1]), attachment(2, LINES[0]), attachment(3, LINES[1])],
     )
 
@@ -44,7 +49,7 @@ describe('stock-steps', () => {
   })
 
   test('a line’s tags follow its link and are named by digest, so any size fits the step', () => {
-    const line = { operationKey: LINES[0], barcode: 'code' }
+    const line = { operationKey: LINES[0], barcode: 'code', details: {} }
     const long = Array.from({ length: 32 }, (_, index) => `${index}`.padEnd(100, 'x'))
     const steps = stockSteps([{ ...line, tags: long }], [attachment(1, LINES[0])])
     const link = linkEffectKey(LINES[0])
@@ -70,7 +75,8 @@ describe('stock-steps', () => {
     const plan = (size: number) =>
       ({
         attachments: [attachment(1, LINES[0], size)],
-        partAttachments: [{ version: file(size) }],
+        partAttachments: [{ version: { ...file(size), versionId: testId('c', 1) } }],
+        manufacturerDatasheets: [{ version: { ...file(size), versionId: testId('c', 2) } }],
         partImages: [{ version: file(size) }],
         gapsFills: [{ kind: 'datasheet', version: file(size) }, { kind: 'parameter' }],
         companies: [{ spec: { logo: file(size) } }, { spec: { logo: null } }],
@@ -79,11 +85,7 @@ describe('stock-steps', () => {
     assert.deepEqual(uploadsOverServerLimit(plan(INVENTREE_UPLOAD_LIMIT_BYTES)), [])
     assert.deepEqual(
       uploadsOverServerLimit(plan(INVENTREE_UPLOAD_LIMIT_BYTES + 1)).map((item) => item.lotId),
-      [LINES[0], null, null, null, null],
-    )
-    assert.deepEqual(
-      uploadsOverServerLimit({ attachments: [], partAttachments: [] } as unknown as Files),
-      [],
+      [LINES[0], null, null, null, null, null],
     )
   })
 })

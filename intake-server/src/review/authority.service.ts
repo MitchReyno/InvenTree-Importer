@@ -1,9 +1,4 @@
 import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
-import {
-  catalogueCreationAdmitted,
-  existingPartChangesAdmitted,
-  stockDetailsAdmitted,
-} from '#/execution/effects/effects-capability.ts'
 import { selectSubjectReviews } from './reviews.repository.ts'
 import {
   effectsDeployment,
@@ -40,31 +35,9 @@ export async function deploymentBinding(
   })
 }
 
-/** Whether there is a deployment to apply Part images and gaps fills; every one can. */
-export function stageEffectsDeployed(config: ManualConfig) {
+/** Whether there is a deployment to apply what Review approves. */
+export function effectsDeployed(config: ManualConfig) {
   return async (client: PoolClient) => (await deploymentBinding(client, config)) !== null
-}
-
-/** Whether this deployment adds stock with its details and tags, as preparation decides. */
-export function stockDetailsDeployed(config: ManualConfig) {
-  return async (client: PoolClient) =>
-    stockDetailsAdmitted((await deploymentBinding(client, config))?.capability)
-}
-
-/** Whether this deployment can change what an existing Part has, as preparation decides. */
-export function existingPartChangesDeployed(config: ManualConfig) {
-  return async (client: PoolClient) =>
-    existingPartChangesAdmitted((await deploymentBinding(client, config))?.capability)
-}
-
-/** Whether this deployment can create catalogue drafts, as preparation decides. */
-export async function createsCatalogueDrafts(client: PoolClient, config: ManualConfig) {
-  return catalogueCreationAdmitted((await deploymentBinding(client, config))?.capability)
-}
-
-/** Whether Capture and Review offer catalogue drafts. */
-export function catalogueDraftsDeployed(config: ManualConfig) {
-  return (client: PoolClient) => createsCatalogueDrafts(client, config)
 }
 
 export async function lockedCapture(client: PoolClient, config: ManualConfig, batchId: string) {

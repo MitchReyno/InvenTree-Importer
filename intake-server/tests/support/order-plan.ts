@@ -71,7 +71,7 @@ export const PLANNED_SUPPLIER_PART = {
   operationKey: logicalEffectKey(id(401), 'supplier'),
 }
 
-/** A `/5` plan of a line on its new Part and one on a Part InvenTree has, with this order. */
+/** A plan of a line on its new Part and one on a Part InvenTree has, with this order. */
 export function orderPlan(
   purchaseOrder: PurchaseOrderPlan | undefined,
   lines: Partial<EffectsStockOperation> = {},

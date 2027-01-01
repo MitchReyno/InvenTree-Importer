@@ -8,7 +8,7 @@
 
 ## What a file is
 
-Each record a `/5` round wrote to gets one JSON file: Parts, companies, manufacturer parts, supplier parts, stock items and purchase orders. It says how each of the record's steps ended, who gave each value and what it rests on (`record-files/document.ts`).
+Each record a round wrote to gets one JSON file: Parts, companies, manufacturer parts, supplier parts, stock items and purchase orders. It says how each of the record's steps ended, who gave each value and what it rests on (`record-files/document.ts`).
 
 - **Who gave each value comes from the basis,** a copy preparation keeps of what it knew, bound to the plan by `recordFiles.basisDigest`. Later edits in Review can't change it.
 - **`review/record-basis-givers.ts` names the giver of each value a step sends.** Add an entry for a new kind or value. Its test builds real Records, so a name Records doesn't use fails.

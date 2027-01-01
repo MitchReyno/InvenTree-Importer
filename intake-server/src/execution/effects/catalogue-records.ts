@@ -31,7 +31,7 @@ const NAMING_KINDS: readonly string[] = [
 ]
 
 /**
- * Every record besides its Part a `/5` effect needs in InvenTree when it is sent, already there or
+ * Every record besides its Part an effect needs in InvenTree when it is sent, already there or
  * made by this run: what its input names and, for a Part, all its spec names, since its create
  * reads each.
  */
@@ -40,7 +40,7 @@ export function namedCatalogueRecords(
   effect: EffectOperation,
   created: CreatedPk,
 ): TargetRecord[] {
-  if (!plan.catalogue || !NAMING_KINDS.includes(effect.kind)) {
+  if (!NAMING_KINDS.includes(effect.kind)) {
     return []
   }
   const named = Object.entries(INPUT_MODELS).flatMap(([field, model]) => {

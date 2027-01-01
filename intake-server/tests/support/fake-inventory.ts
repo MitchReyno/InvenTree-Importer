@@ -140,7 +140,7 @@ export function fakeInventory(instead: Instead = () => undefined) {
     if (deletedParts.has(pk)) {
       return null
     }
-    const existing = { pk, name: `Existing Part ${pk}`, category: '81' }
+    const existing = { pk, name: `Existing Part ${pk}`, category: '81', locked: false }
     return records.get(`create_part:${pk}`) ?? (Number(pk) < FIRST.create_part ? existing : null)
   }
 
@@ -177,7 +177,7 @@ export function fakeInventory(instead: Instead = () => undefined) {
       const made = creates.flatMap((create) => records.get(`${create}:${pk}`) ?? [])
       return found(made[0] ?? CATALOGUE[kind]!(pk))
     },
-    // As `/4`'s and `/5`'s own fake lists it (`newestStock`), which has the source of each rule.
+    // As the owned fake lists it (`newestStock`), which has the source of each rule.
     listNewestStock: ({ part, createdAfter, offset }: StockListed) => {
       if (!partRow(part)) {
         return { status: 400, body: { part: [INVALID_CHOICE] } }

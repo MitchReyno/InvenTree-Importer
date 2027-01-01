@@ -8,7 +8,7 @@ import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 useSystemClock()
 
 const PLANNED = ['NOS', 'nsn:5961-00-123-4567']
-const { plan, keys } = newRecordsPlan({ version: 5, makes: 'stock', stockTags: PLANNED })
+const { plan, keys } = newRecordsPlan({ makes: 'stock', stockTags: PLANNED })
 const ITEM = '7101'
 const UNREADABLE = { status: 503, body: {} }
 const GONE: Partial<SupportedState> = {

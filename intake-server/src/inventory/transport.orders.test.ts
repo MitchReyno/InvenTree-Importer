@@ -17,12 +17,14 @@ const DESIGNATED = {
 }
 const binding = { targetId: 'target', contextId: 'context', originalSourceKey: SOURCE }
 
-function recording(effectsCapability: string) {
+const targetOf = (capability?: string) => (capability?.startsWith('inventree') ? DESIGNATED : OWNED)
+
+function recording(effectsCapability?: string, target = targetOf(effectsCapability)) {
   const calls: string[] = []
   const profile = {
     targetId: 'target',
     contextId: 'context',
-    ...(effectsCapability.startsWith('owned') ? OWNED : DESIGNATED),
+    ...target,
     protectedOrigins: ['https://protected.invalid'],
     credential: 'synthetic-writer',
     effectsCapability,
@@ -41,7 +43,7 @@ const receive = (item: object) => JSON.stringify({ items: [item] })
 
 describe('transport-orders', () => {
   test('an order, its lines and its settings are read at fixed paths', async () => {
-    const { calls, transport } = recording('inventree-effects/1')
+    const { calls, transport } = recording('inventree-effects/2')
     const page = { limit: 100, offset: 0 }
     await transport.readOrders(binding, { kind: 'get_order', pk: '7' })
     await transport.readOrders(binding, { kind: 'list_tagged_orders', tag: ORDER_TAG, ...page })
@@ -152,9 +154,13 @@ describe('transport-orders', () => {
     assert.isEmpty(calls)
   })
 
-  test('no version before the fifth sends or reads back any part of an order', async () => {
-    for (const capability of ['owned-fake-effects/4', 'inventree-effects/1']) {
-      const { calls, transport } = recording(capability)
+  test('no part of an order is sent or read back without the capability its profile’s kind holds', async () => {
+    for (const [capability, target] of [
+      [undefined, OWNED],
+      ['inventree-effects/2', OWNED],
+      ['owned-fake-effects/5', DESIGNATED],
+    ] as const) {
+      const { calls, transport } = recording(capability, target)
       const linked = { part: '1', quantity: '1', location: '3', purchase_order: '7' }
       const sends = {
         create_order: () => transport.sendSupported(binding, 'create_order', JSON.stringify(ORDER)),
@@ -168,7 +174,7 @@ describe('transport-orders', () => {
       }
       for (const [name, send] of Object.entries(sends)) {
         await expect(send(), `${capability} ${name}`).rejects.toThrow(
-          /effects_capability_refused|effects_read_refused|stock_create_fields_refused/,
+          /effects_capability_refused|effects_read_refused/,
         )
       }
       assert.isEmpty(calls)

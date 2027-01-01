@@ -14,7 +14,7 @@ import {
 import { loadRun } from '#/execution/authority.service.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 
 useSystemClock()
 
@@ -42,10 +42,7 @@ async function addTarget(pool: Pool): Promise<Ids> {
   return ids
 }
 
-const FIFTH = { build: 'bench-effects/5', capability: 'owned-fake-effects/5' }
-const FOURTH = { build: 'bench-effects/4', capability: 'owned-fake-effects/4' }
-
-function addDeployment(db: Pool | PoolClient, ids: Ids, origin: string, version = FIFTH) {
+function addDeployment(db: Pool | PoolClient, ids: Ids, origin: string) {
   return db.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
     randomUUID(),
     randomUUID(),
@@ -53,14 +50,14 @@ function addDeployment(db: Pool | PoolClient, ids: Ids, origin: string, version 
     ids.context,
     origin,
     'other',
-    version.build,
-    version.capability,
+    'bench-effects/5',
+    'owned-fake-effects/5',
   ])
 }
 
 describe('target-claims.repository', () => {
   test('the apply login binds its gate, and the other logins may only read it', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { fixture } = f
     const { runId } = await f.reserve()
@@ -98,11 +95,9 @@ describe('target-claims.repository', () => {
       insertDesignatedTargetClaim(client, { targetId: owner.target }, '/gate'),
     )
 
-    for (const version of [FIFTH, FOURTH]) {
-      await expect(addDeployment(db.pool, other, origin, version)).rejects.toThrow(
-        'deployment_origin_bound_to_another_target',
-      )
-    }
+    await expect(addDeployment(db.pool, other, origin)).rejects.toThrow(
+      'deployment_origin_bound_to_another_target',
+    )
     const claims = async (targetId: string, named: string, gate: string) =>
       (await selectOriginAndGateClaims(db.pool, { origin: named, targetId }, gate)).rows[0]
     assert.deepEqual(await claims(other.target, 'http://[::1]:4310', '/gate'), {

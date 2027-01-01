@@ -1,4 +1,4 @@
-/** The records InvenTree takes attachments on that a `/5` round can write to, by its model types. */
+/** The records InvenTree takes attachments on that a round can write to, by its model types. */
 export const RECORD_FILE_MODELS = [
   'part',
   'manufacturerpart',

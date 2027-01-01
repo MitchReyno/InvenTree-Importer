@@ -13,7 +13,7 @@ import { approvedTagNamesValid } from '#/inventory/tags.ts'
 import { planRecord } from './effects-keys.ts'
 
 /**
- * What a `/5` stock line holds besides Part, quantity and location, named as InvenTree names it.
+ * What a stock line holds besides Part, quantity and location, named as InvenTree names it.
  * The create sends all of it but the notes, which InvenTree 1.7 keeps as a record of their own. Only the details the lot has are present, each as text: plan bytes hold no numbers.
  */
 export interface StockLineDetails {

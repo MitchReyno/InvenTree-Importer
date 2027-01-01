@@ -50,7 +50,6 @@ export async function selectedPartTransfers(
   source: { targetId: string; originalSourceKey: string },
   material: ManualMaterial,
   parts: PartBinding[],
-  placesDatasheets: boolean,
   claims: ClaimsReader = claimsReader(client),
 ) {
   const evidence = retainedEvidence(material.mediaInputs ?? new Map())
@@ -81,9 +80,7 @@ export async function selectedPartTransfers(
       partOperationKey: part === null ? logicalEffectKey(subjectId, 'create_part') : null,
       prior: null,
     }
-    const files = placesDatasheets
-      ? placedFiles(selection.id, version, evidence, binding !== undefined)
-      : [{ artifactKey: selection.id, version }]
+    const files = placedFiles(selection.id, version, evidence, binding !== undefined)
     const transfers: PartTransfer[] = []
     selections.push(transfers)
     for (const file of files) {

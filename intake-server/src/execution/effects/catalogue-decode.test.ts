@@ -4,12 +4,7 @@ import { cataloguePlan, DRAFTS, type CatalogueRecords } from '#test/support/cata
 import { id } from '#test/support/effects-run-plan.ts'
 import { sha256 } from '#/digest.ts'
 import { catalogueSpecDigest, type CatalogueRecord } from './catalogue-plan.ts'
-import {
-  decodeEffectsPlan,
-  partSpecDigest,
-  type EffectOperation,
-  type EffectsPlan,
-} from './effects-plan.ts'
+import { decodeEffectsPlan, type EffectOperation } from './effects-plan.ts'
 
 const PRIOR = { runId: id(901), intentId: id(902), pk: '610' }
 
@@ -156,17 +151,5 @@ describe('catalogue-decode', () => {
     const parameters = plan.parts[0]!.spec.parameters.slice(0, 1)
     const spec = { parameters: [{ ...parameters[0]!, category_mapping: mapping }] }
     assert.throws(built({ spec }), 'catalogue_link_incompatible')
-  })
-
-  test('an earlier version’s Part can’t name a draft', () => {
-    const { plan } = cataloguePlan()
-    const part = plan.parts[0]!
-    const { catalogue: _catalogue, ...fields } = plan
-    const fourth = {
-      ...fields,
-      version: 'bench-effects-plan/4',
-      parts: [{ ...part, specDigest: partSpecDigest(part.spec) }],
-    } as unknown as EffectsPlan
-    assert.throws(() => decode(fourth))
   })
 })

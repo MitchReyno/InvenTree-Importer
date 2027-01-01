@@ -113,7 +113,7 @@ export const supportedRecoveries = pgTable('executor_supported_recovery', {
 })
 
 /**
- * Migration 0072 adds `resend_link`, a `/4` link's one selected resend; 0073 adds
+ * Migration 0072 adds `resend_link`, a link's one selected resend; 0073 adds
  * `settle_without_link`, which settles a stuck link without its barcode and sends nothing;
  * 0092 adds `resend_tags`, another send of a lost tags update; 0099 adds the operator's answers
  * for an effect nothing else can settle (`CreateAnswer`), which send nothing; 0117 adds those of a
@@ -183,8 +183,8 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
 // 0073 adds the run's own key found on an item it never linked, a link settled unlinked, a link
 // never sent whose item is gone, and an unknown attachment whose record is gone.
 // 0081 adds an unknown Part image or parameter fill whose Part is gone; 0089 an unknown create or
-// upload whose own record is gone, which `/5` tags use too; 0092 a `/5` stock item that held other
-// tags. 0098 adds what stops a `/5` change to an existing Part; 0099 a lost create the operator
+// upload whose own record is gone, which tags use too; 0092 a stock item that held other
+// tags. 0098 adds what stops a change to an existing Part; 0099 a lost create the operator
 // said made nothing, and a record they kept as it is; `released_claims` an item an earlier run of
 // the lot may have made.
 export type SupportedConflictReason =

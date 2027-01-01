@@ -3,10 +3,7 @@ import { assert, expect, describe, test } from 'vitest'
 import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  OWNED_FIFTH_EFFECTS_CAPABILITY,
-  OWNED_FOURTH_EFFECTS_CAPABILITY,
-} from '#/execution/effects/effects-plan.ts'
+import { OWNED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './fake-tokens.ts'
 import { loggedErrorLine } from '#test/support/logs.ts'
 import { parseDevState } from './state.ts'
@@ -41,7 +38,7 @@ describe('state', () => {
         origin: 'http://127.0.0.1:4351',
         protectedOrigins: ['https://protected.invalid'],
         credential: FAKE_WRITER_TOKEN,
-        effectsCapability: OWNED_FIFTH_EFFECTS_CAPABILITY as string,
+        effectsCapability: OWNED_EFFECTS_CAPABILITY as string,
       },
       mediaBlobRoot: join(root, 'retained/blobs'),
     }
@@ -122,7 +119,7 @@ describe('state', () => {
   test('a mock state on an earlier effects or media capability fails validation, not accepted', async () => {
     const root = await namespace()
     try {
-      for (const earlier of ['owned-fake-effects/3', OWNED_FOURTH_EFFECTS_CAPABILITY]) {
+      for (const earlier of ['owned-fake-effects/3', 'owned-fake-effects/4']) {
         const state = mockState(root)
         state.runnerConfig.profile.effectsCapability = earlier
         await expect(parseDevState(root, await withRunner(state)), earlier).rejects.toThrow(
@@ -148,10 +145,7 @@ describe('state', () => {
       if (read.version === 1) {
         assert.strictEqual(read.readKey, FAKE_READER_TOKEN)
         assert.strictEqual(read.runnerConfig.profile.credential, FAKE_WRITER_TOKEN)
-        assert.strictEqual(
-          read.runnerConfig.profile.effectsCapability,
-          OWNED_FIFTH_EFFECTS_CAPABILITY,
-        )
+        assert.strictEqual(read.runnerConfig.profile.effectsCapability, OWNED_EFFECTS_CAPABILITY)
       }
     } finally {
       await rm(root, { recursive: true, force: true })

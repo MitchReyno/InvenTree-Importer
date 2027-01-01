@@ -28,7 +28,7 @@ import { partAttachmentMultipart } from './part-attachment-wire.ts'
 type Transport = ReturnType<typeof inventoryTransport>
 
 /**
- * A `/5` datasheet on a manufacturer part: its attachments are listed just before the one upload,
+ * A datasheet on a manufacturer part: its attachments are listed just before the one upload,
  * and a datasheet this run didn't add is a conflict that sends nothing. InvenTree has no
  * conditional create, so one added between that list and the upload stays beside this one. As any
  * other file, it is confirmed only by its downloaded bytes and never uploaded again.

@@ -6,7 +6,7 @@ import { testCleanup } from '@invimport/test-kit'
 import { assert, describe, expect, onTestFinished, test } from 'vitest'
 import { reconcileWitnesses } from '#/execution/ownership.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { localGateRoot } from './writer-files.ts'
 
 useSystemClock()
@@ -16,7 +16,7 @@ const { wipeApp } = createRequire(import.meta.url)('../../../tooling/dev/wipe-ba
 describe('wipe-batches', () => {
   /** An app that has written once: its database, and its gate at the path `pnpm dev` uses. */
   async function writtenApp(t: Parameters<typeof testCleanup>[0]) {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { runId } = await f.reserve()
     assert.strictEqual((await f.apply(runId)).state, 'settled_complete')

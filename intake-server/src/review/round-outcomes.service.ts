@@ -306,7 +306,7 @@ function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan
       item.document === datasheet.document &&
       item.version.versionId === datasheet.version.versionId
 
-    return later.manufacturerDatasheets?.some(sameFile) ?? false
+    return later.manufacturerDatasheets.some(sameFile)
   }
   const upload = plan.effects.find(
     (item) => item.kind === 'part_attachment' && item.operationKey === operationKey,

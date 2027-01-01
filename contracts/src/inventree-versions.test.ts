@@ -21,21 +21,15 @@ describe('inventree-versions', () => {
     assert.strictEqual(inventreeSupported('inventree-effects/2', server), supported)
   })
 
-  test('the first designated capability supports 1.5 and not 1.7', () => {
-    assert.isTrue(inventreeSupported('inventree-effects/1', on(530, '1.5.0')))
-    assert.isFalse(inventreeSupported('inventree-effects/1', on(570, '1.7.8')))
-  })
-
   test('a capability that names no server supports none', () => {
-    assert.isFalse(inventreeSupported('owned-fake-effects/5', on(570, '1.7.8')))
-    assert.isNull(supportedInventreeText('owned-fake-effects/5'))
+    for (const capability of ['owned-fake-effects/5', 'inventree-effects/1']) {
+      assert.isFalse(inventreeSupported(capability, on(570, '1.7.8')))
+      assert.isFalse(inventreeSupported(capability, on(530, '1.5.0')))
+      assert.isNull(supportedInventreeText(capability))
+    }
   })
 
   test('the supported versions read as one phrase', () => {
-    assert.strictEqual(
-      supportedInventreeText('inventree-effects/1'),
-      'InvenTree 1.5.0 or later in 1.5 (API 530)',
-    )
     assert.strictEqual(
       supportedInventreeText('inventree-effects/2'),
       'InvenTree 1.7.8 or later in 1.7 (API 570)',

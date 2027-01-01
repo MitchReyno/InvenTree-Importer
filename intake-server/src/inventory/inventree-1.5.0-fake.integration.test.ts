@@ -2,10 +2,9 @@ import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
-import { isolatedDatabase, seedAuthority } from '#test/support/database.ts'
+import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
-import { manualFixture } from '#test/support/manual.ts'
 import { caseNamed, sequenceNamed, type RecordedStep } from '#test/support/inventree-recordings.ts'
 
 useSystemClock()
@@ -671,59 +670,6 @@ describe('inventree-1.5.0-fake', () => {
     } finally {
       await earlier.close()
       await other.dispose()
-    }
-  })
-
-  test('migration 0070 admits owned-fake-effects/4 only on build bench-effects/4', async () => {
-    const migrated = await isolatedDatabase()
-    try {
-      const identity = await seedAuthority(migrated.pool)
-      const insert = (build: string, origin: string) =>
-        migrated.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
-          randomUUID(),
-          randomUUID(),
-          identity.target,
-          identity.context,
-          origin,
-          'manual-owned-fake-1',
-          build,
-          'owned-fake-effects/4',
-        ])
-      await expect(insert('bench-effects/3', 'http://127.0.0.1:4398')).rejects.toThrow(
-        /executor_deployment_owned_fourth_build/,
-      )
-      await insert('bench-effects/4', 'http://127.0.0.1:4399')
-    } finally {
-      await migrated.dispose()
-    }
-  })
-
-  test("the manual fixture provisions a /4 deployment on the fake's 1.5.0 behaviour", async () => {
-    const fixture = await manualFixture({ fourth: true })
-    try {
-      const deployment = await fixture.db.pool.query(
-        'SELECT build, capability, origin FROM executor_deployment WHERE id = $1',
-        [fixture.runnerConfig.deploymentId],
-      )
-      assert.deepEqual(deployment.rows, [
-        {
-          build: 'bench-effects/4',
-          capability: 'owned-fake-effects/4',
-          origin: fixture.fake.origin,
-        },
-      ])
-      assert.strictEqual(fixture.runnerConfig.profile.effectsCapability, 'owned-fake-effects/4')
-      assert.strictEqual(fixture.runnerConfig.profile.credential, FAKE_WRITER_TOKEN)
-      assert.strictEqual(fixture.config.apiKey, FAKE_READER_TOKEN)
-      const root = await fetch(`${fixture.fake.origin}/api/`, {
-        headers: { authorization: `Token ${FAKE_READER_TOKEN}` },
-      })
-      assert.deepEqual(await root.json(), recordedCase('api_root').response.body)
-      // Capture's observations read the fake through the web's reader token.
-      const seeded = await fixture.seedCapture()
-      assert.strictEqual(seeded.batch.lots.length, 2)
-    } finally {
-      await fixture.dispose()
     }
   })
 })

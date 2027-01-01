@@ -6,7 +6,7 @@ import { deletedReply, type Reply } from '#test/support/fake-inventory.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { readMatchingStock, type LostStock } from './matching-stock.service.ts'
 
-const { plan } = newRecordsPlan({ version: 5, makes: 'stock' })
+const { plan } = newRecordsPlan({ makes: 'stock' })
 const STEP = plan.operations[0]!
 const LINE = { part: EXISTING_PART, location: '43', quantity: 2.5, batch: '' }
 const lost: LostStock = {

@@ -3,17 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, describe, expect, test, vi } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import {
-  fifthEffectsFixture,
-  fourthEffectsFixture,
-  type FourthEffects,
-} from '#test/support/fourth-effects.ts'
+import { effectsFixture, type Effects } from '#test/support/effects-fixture.ts'
 import { manualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
 /** The tables with a row that holds `text`, in a text column or in stored bytes. */
-async function tablesHolding(f: FourthEffects, text: string) {
+async function tablesHolding(f: Effects, text: string) {
   const { pool } = f.fixture.db
   const { rows } = await pool.query<{ name: string }>(
     `SELECT format('%I.%I', n.nspname, c.relname) AS name
@@ -35,58 +31,53 @@ async function tablesHolding(f: FourthEffects, text: string) {
 }
 
 describe('effects fixtures', () => {
-  for (const [version, open] of [
-    [4, fourthEffectsFixture],
-    [5, fifthEffectsFixture],
-  ] as const) {
-    test(`two /${version} fixtures start from one batch and share nothing they change`, async () => {
-      const first = await open()
-      let opened: FourthEffects | undefined
-      try {
-        const second = await open()
-        opened = second
-        assert.strictEqual(first.capture.batch.id, second.capture.batch.id)
-        assert.notStrictEqual(first.fixture.fake.origin, second.fixture.fake.origin)
-        assert.notStrictEqual(first.fixture.apply.name, second.fixture.apply.name)
-        assert.notStrictEqual(first.fixture.gateRoot, second.fixture.gateRoot)
+  test('two fixtures start from one batch and share nothing they change', async () => {
+    const first = await effectsFixture()
+    let opened: Effects | undefined
+    try {
+      const second = await effectsFixture()
+      opened = second
+      assert.strictEqual(first.capture.batch.id, second.capture.batch.id)
+      assert.notStrictEqual(first.fixture.fake.origin, second.fixture.fake.origin)
+      assert.notStrictEqual(first.fixture.apply.name, second.fixture.apply.name)
+      assert.notStrictEqual(first.fixture.gateRoot, second.fixture.gateRoot)
 
-        await first.capture.edit({
-          kind: 'lot',
-          id: first.capture.a.id,
-          quantity: { mode: 'set', value: '18' },
-        })
-        const evidence = await first.seedVersion('application/pdf', Buffer.from('%PDF-1.7\n'))
-        const { runId } = await first.reserve()
-        const seeded = (await second.requests()).length
-        assert.strictEqual((await first.apply(runId)).state, 'settled_complete')
+      await first.capture.edit({
+        kind: 'lot',
+        id: first.capture.a.id,
+        quantity: { mode: 'set', value: '18' },
+      })
+      const evidence = await first.seedVersion('application/pdf', Buffer.from('%PDF-1.7\n'))
+      const { runId } = await first.reserve()
+      const seeded = (await second.requests()).length
+      assert.strictEqual((await first.apply(runId)).state, 'settled_complete')
 
-        assert.strictEqual((await first.requests('POST', '/api/stock/')).length, 1)
-        assert.strictEqual((await second.requests()).length, seeded)
-        const count = (f: FourthEffects, table: string) =>
-          f.fixture.db.pool.query(`SELECT FROM ${table}`).then(({ rowCount }) => rowCount)
-        assert.deepEqual(
-          [await count(first, 'executor_run'), await count(second, 'executor_run')],
-          [1, 0],
-        )
-        assert.deepEqual([await count(second, 'media_version'), evidence.byteSize], [0, '9'])
+      assert.strictEqual((await first.requests('POST', '/api/stock/')).length, 1)
+      assert.strictEqual((await second.requests()).length, seeded)
+      const count = (f: Effects, table: string) =>
+        f.fixture.db.pool.query(`SELECT FROM ${table}`).then(({ rowCount }) => rowCount)
+      assert.deepEqual(
+        [await count(first, 'executor_run'), await count(second, 'executor_run')],
+        [1, 0],
+      )
+      assert.deepEqual([await count(second, 'media_version'), evidence.byteSize], [0, '9'])
 
-        // The second still edits from the seeded revision, and runs to the end on its own fake.
-        await second.capture.edit({
-          kind: 'lot',
-          id: second.capture.b.id,
-          quantity: { mode: 'set', value: '24' },
-        })
-        const later = await second.reserve()
-        assert.strictEqual((await second.apply(later.runId)).state, 'settled_complete')
-      } finally {
-        await first.dispose()
-        await opened?.dispose()
-      }
-    })
-  }
+      // The second still edits from the seeded revision, and runs to the end on its own fake.
+      await second.capture.edit({
+        kind: 'lot',
+        id: second.capture.b.id,
+        quantity: { mode: 'set', value: '24' },
+      })
+      const later = await second.reserve()
+      assert.strictEqual((await second.apply(later.runId)).state, 'settled_complete')
+    } finally {
+      await first.dispose()
+      await opened?.dispose()
+    }
+  })
 
   test('a clone names its own fake, and no other, wherever the database holds an address', async () => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const { origin } = f.fixture.fake
       const named = ['public.executor_deployment', 'public.executor_origin_target']
@@ -123,7 +114,7 @@ describe('effects fixtures', () => {
     const roles = made.filter((entry) => entry.startsWith('role ')).map((entry) => entry.slice(5))
     const databases = made.filter((entry) => !entry.startsWith('role '))
     assert.deepEqual([databases.length, roles.length], [1, 4])
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     try {
       const left = await f.fixture.db.pool.query(
         `SELECT datname FROM pg_database WHERE datname = ANY($1)

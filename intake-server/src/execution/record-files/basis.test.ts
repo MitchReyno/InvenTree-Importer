@@ -6,7 +6,7 @@ import { decodeRecordBasis, encodeRecordBasis, MAX_RECORD_BASIS_BYTES } from './
 
 describe('basis', () => {
   test('a basis is read only as the plan’s digest and this version name it', () => {
-    const basis = recordBasis(newRecordsPlan({ version: 5, makes: 'stock' }).plan)
+    const basis = recordBasis(newRecordsPlan({ makes: 'stock' }).plan)
     const { bytes, digest } = encodeRecordBasis(basis)
 
     assert.deepEqual(decodeRecordBasis(bytes, digest.toString('hex')), basis)
@@ -20,7 +20,7 @@ describe('basis', () => {
   })
 
   test('a basis as large as its table keeps is read back', () => {
-    const { plan } = newRecordsPlan({ version: 5, makes: 'stock' })
+    const { plan } = newRecordsPlan({ makes: 'stock' })
     const empty = encodeRecordBasis(recordBasis(plan, { names: { 'part:1': '' } })).bytes.length
     const names = { 'part:1': 'n'.repeat(MAX_RECORD_BASIS_BYTES - empty) }
     const { bytes, digest } = encodeRecordBasis(recordBasis(plan, { names }))

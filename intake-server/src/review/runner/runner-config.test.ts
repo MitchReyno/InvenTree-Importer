@@ -25,7 +25,7 @@ describe('runner-config', () => {
     kind: 'owned-disposable' as const,
     origin: 'http://127.0.0.1:4311',
     protectedOrigins: ['https://protected.invalid'],
-    effectsCapability: 'owned-fake-effects/4' as const,
+    effectsCapability: 'owned-fake-effects/5' as const,
   }
   const DESIGNATED = {
     kind: 'designated-inventree' as const,
@@ -76,16 +76,13 @@ describe('runner-config', () => {
   })
 
   test('a designated runner keeps the capability its configuration names', async () => {
-    const fourth = { ...DESIGNATED, effectsCapability: 'inventree-effects/1' }
-    const read = await withConfig(config(fourth), readRunnerConfig)
-    assert.strictEqual(read.profile.effectsCapability, 'inventree-effects/1')
-    assert.strictEqual(runnerBuild(read), 'bench-effects/4')
-    const fifth = await withConfig(config(DESIGNATED), readRunnerConfig)
-    assert.strictEqual(runnerBuild(fifth), 'bench-effects/5')
+    const read = await withConfig(config(DESIGNATED), readRunnerConfig)
+    assert.strictEqual(read.profile.effectsCapability, 'inventree-effects/2')
+    assert.strictEqual(runnerBuild(read), 'bench-effects/5')
   })
 
   test('an owned runner without a capability it can apply is refused', async () => {
-    for (const effectsCapability of [undefined, 'owned-fake-effects/3', 'owned-fake-stock/1']) {
+    for (const effectsCapability of [undefined, 'owned-fake-effects/4', 'owned-fake-stock/1']) {
       await expect(
         withConfig(config({ ...OWNED, effectsCapability }), readRunnerConfig),
         effectsCapability,
@@ -125,7 +122,7 @@ describe('runner-config', () => {
         'designated owned-fake capability',
         config({
           ...DESIGNATED,
-          effectsCapability: 'owned-fake-effects/4',
+          effectsCapability: 'owned-fake-effects/5',
         }),
       ],
       ['designated without a capability', config({ ...DESIGNATED, effectsCapability: undefined })],
@@ -138,7 +135,7 @@ describe('runner-config', () => {
       ],
       [
         'owned inventree capability',
-        config({ ...OWNED, effectsCapability: 'inventree-effects/1' }),
+        config({ ...OWNED, effectsCapability: 'inventree-effects/2' }),
       ],
     ]
     for (const [name, value] of refused) {

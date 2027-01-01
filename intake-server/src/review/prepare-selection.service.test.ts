@@ -168,9 +168,9 @@ describe('prepare-selection.service', () => {
     assert.strictEqual(code({ note: 'x'.repeat(262_144) }), 'effects_capacity')
   })
 
-  test('the effect limit is the plan version’s own, and the refusal names it', () => {
-    const over = (version: 4 | 5, effects: number) => {
-      const { plan } = newRecordsPlan({ version, lines: 1 })
+  test('a plan over the effect limit is refused, and the refusal names it', () => {
+    const over = (effects: number) => {
+      const { plan } = newRecordsPlan({ lines: 1 })
       const [effect] = plan.effects
       return planCapacityIssue({
         ...plan,
@@ -178,10 +178,8 @@ describe('prepare-selection.service', () => {
       } as EffectsPlan)
     }
 
-    assert.isNull(over(4, 100))
-    assert.include(over(4, 101)!.message, ' 100 inventory effects')
-    assert.isNull(over(5, 300))
-    assert.include(over(5, 301)!.message, ' 300 inventory effects')
+    assert.isNull(over(300))
+    assert.include(over(301)!.message, ' 300 inventory effects')
   })
 
   test('a preview larger than a preparation keeps is an issue, not a failed write', async () => {

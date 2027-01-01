@@ -34,7 +34,6 @@ describe('part-attachments-budgets', () => {
           partDestinations: new Map([[subject, null]]),
         } as unknown as ManualMaterial,
         [{ subjectId: subject, specDigest: 'digest', prior: null } as unknown as PartBinding],
-        true,
       )
       return transfers.map(({ comment, version }) => [comment, version.versionId])
     }
@@ -79,7 +78,6 @@ describe('part-attachments-budgets', () => {
           ({ subject }) =>
             ({ subjectId: subject, specDigest: 'digest', prior: null }) as unknown as PartBinding,
         ),
-        true,
       )
       const sheets = transfers.filter(({ comment }) => comment === 'Datasheet')
       assert.deepEqual(
@@ -117,6 +115,7 @@ describe('part-attachments-budgets', () => {
       originalDigest: fileDigest,
       recipeDigest: null,
     },
+    comment: null,
     prior: {
       pk: '77',
       artifactKey: '10000000-0000-4000-8000-000000000001',
