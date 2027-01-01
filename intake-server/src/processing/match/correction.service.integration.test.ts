@@ -1068,6 +1068,7 @@ describe('the operator correcting an identity in Records', () => {
     const alone = await settled()
     assert.strictEqual(alone.identity.kind, 'operator')
     assert.include(JSON.stringify(alone.keys), 'LTST-C191KRKT')
+    assert.notProperty(alone, 'merged', 'Examine’s identifiers aren’t shown as the operator’s')
 
     // It comes back, and Examine now reads another MPN.
     await publishIdentity(batch, await moveTo(added.id), {

@@ -37,7 +37,7 @@ import {
   withNote,
 } from './identity.service.ts'
 import { addsKey, noteKeys, searchable } from './keys.ts'
-import { judgedFields } from './operator-identity.service.ts'
+import { judgedFields, mergedIdentityOf } from './operator-identity.service.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.service.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
@@ -406,12 +406,10 @@ async function applyAmendment(
   if ((identity.amendments?.length ?? 0) >= MAX_AMENDMENTS) {
     return { settlement: 'ignored' as const, revision: row.identityRevision }
   }
-  const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
   const operator = await operatorKeysOf(client, row.lotId, identity)
   const judged = await judgedFields(client, snapshot, row)
   const kind = amendmentKind(judged, amendment)
   const amended = withAmendment(identity, work.proposalId)
-  const proposals = await identityProposals(client, amended)
   const { keys, coreKeys } = await searchKeysOf(client, amended, operator)
   if (kind === 'replacing') {
     // Not merged: the identity stands until the operator decides.
@@ -443,7 +441,7 @@ async function applyAmendment(
     reason: 'amendment',
     asker: await workJob(client, work),
   })
-  const label = identifiedLabel(mergeIdentity(proposals, baseId, operator))
+  const label = identifiedLabel(await mergedIdentityOf(client, row.lotId, amended, operator))
   return { settlement: 'merged' as const, revision: requested.identityRevision, label }
 }
 

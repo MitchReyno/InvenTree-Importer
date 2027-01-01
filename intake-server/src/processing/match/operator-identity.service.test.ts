@@ -332,4 +332,32 @@ describe('operator-identity.service', () => {
       ],
     )
   })
+
+  test('a lot Examine once identified is merged as before, as its keys may be Examine’s', async () => {
+    for (const examined of [false, true]) {
+      const lot = operatorLotStore(undefined, examined)
+      await lot.move()
+      await lot.draft({ mpn: EARLIER })
+      await lot.research({ mpn: EARLIER, maker: 'Yageo' })
+      await lot.addStock()
+      const closer = await lot.research({ mpn: MPN, maker: 'Yageo' })
+      assert.strictEqual(closer.outcome, examined ? 'merges' : 'asks')
+      assert.strictEqual((await lot.part()).mpn, examined ? MPN : EARLIER)
+    }
+  })
+
+  test('a closer reading from before goes with the later one the operator confirmed', async () => {
+    for (const examined of [false, true]) {
+      const lot = operatorLotStore(undefined, examined)
+      await lot.move()
+      await lot.research({ mpn: EARLIER, maker: 'Yageo' })
+      await lot.research({ mpn: MPN, maker: 'Yageo' })
+      const again = await lot.research({ mpn: EARLIER, maker: 'Yageo' })
+      assert.ok(again.outcome === 'merges')
+      await lot.draft({ mpn: EARLIER })
+      await lot.goesStale(again.id)
+      assert.deepEqual(await lot.part(), { mpn: EARLIER, maker: 'Yageo' })
+      assert.isEmpty(lot.amendments())
+    }
+  })
 })

@@ -25,7 +25,7 @@ import {
   withAmendment,
   withNote,
 } from './identity.service.ts'
-import { strongKey } from './keys.ts'
+import { namesCompany, strongKey } from './keys.ts'
 
 const AMENDMENT = testId('b', 2)
 const NOTED = testId('b', 3)
@@ -172,9 +172,12 @@ describe('identity.service', () => {
 
   test('no amendment puts another value over one the operator holds', () => {
     const said = (key: MatchKeyDto, ...values: ResearchIdentityV1Dto[]) =>
-      mergeIdentity(proposals(undefined, ...values), undefined, [key]).map(
-        ({ field, value, stage }) => `${field} ${value} ${stage}`,
-      )
+      mergeIdentity(
+        proposals(undefined, ...values),
+        undefined,
+        [key],
+        [key].filter(namesCompany),
+      ).map(({ field, value, stage }) => `${field} ${value} ${stage}`)
     const theirs: MatchKeyDto = { kind: 'mpn', mpn: 'NM-10K', manufacturer: 'National Instruments' }
     const closer = amendment({ mpn: 'NM-10K-T5', manufacturer: 'National Semiconductor' })
 

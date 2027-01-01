@@ -12,13 +12,7 @@ import { captureLot, captureSnapshot, examineIdentity, testId } from '@invimport
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { validatePartSpec } from '#/capture/part-spec.ts'
 import { sha256 } from '#/digest.ts'
-import {
-  amendmentKind,
-  identityProposals,
-  mergeIdentity,
-  searchKeysOf,
-  withAmendment,
-} from '#/processing/match/identity.service.ts'
+import { amendmentKind, searchKeysOf, withAmendment } from '#/processing/match/identity.service.ts'
 import * as operatorIdentity from '#/processing/match/operator-identity.service.ts'
 import {
   decodeIdentity,
@@ -80,7 +74,7 @@ export type Reading = {
 /** The rules a lot of the operator's follows, which a comparison can take from elsewhere. */
 export type Rules = Pick<
   typeof operatorIdentity,
-  'judgedFields' | 'operatorIdentity' | 'operatorKeysNow'
+  'judgedFields' | 'mergedIdentityOf' | 'operatorIdentity' | 'operatorKeysNow'
 > & { operatorKeysOf: typeof operatorKeysOf; requestSearch: typeof requestSearch }
 
 /**
@@ -90,6 +84,8 @@ export type Rules = Pick<
  */
 export function operatorLotStore(
   rules: Rules = { ...operatorIdentity, operatorKeysOf, requestSearch },
+  /** Whether Examine ever identified the lot. */
+  examined = false,
 ) {
   const requests: (MatchRequest & { core_keys?: MatchKeyDto[] })[] = []
   const proposals = new Map<string, ResearchIdentityV1Dto>()
@@ -168,7 +164,10 @@ export function operatorLotStore(
         }),
     },
     // `searchedForExamine`
-    { match: 'SELECT 1 FROM public.processing_match_search', reply: () => [] },
+    {
+      match: 'SELECT 1 FROM public.processing_match_search',
+      reply: () => (examined ? [{}] : []),
+    },
     // `selectProposalValueBytes`, and `tellStaleAmendments`' read of what was dropped
     {
       match: 'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
@@ -242,8 +241,6 @@ export function operatorLotStore(
     { match: 'FROM public.processing_job', reply: () => [] },
   ])
   const client = pool as unknown as PoolClient
-
-  const proposalsOf = (identity: MatchIdentityDto) => identityProposals(client, identity)
 
   const request = async (
     identity: MatchIdentityDto,
@@ -382,7 +379,7 @@ export function operatorLotStore(
     part: async () => {
       const identity = decodeIdentity(row!)
       const own = await rules.operatorKeysOf(client, LOT, identity)
-      const fields = mergeIdentity(await proposalsOf(identity), undefined, own)
+      const fields = await rules.mergedIdentityOf(client, LOT, identity, own)
       const value = (name: string) => fields.find(({ field }) => field === name)?.value
       return { mpn: value('mpn'), maker: value('manufacturer') }
     },

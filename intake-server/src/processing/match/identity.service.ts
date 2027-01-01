@@ -231,15 +231,16 @@ export function operatorFields(operatorKeys: readonly MatchKeyDto[]): MergedIden
 /**
  * A lot's merged identity: Examine's base (or the operator's identifiers), then each applied
  * amendment in order. An amendment's MPN or manufacturer takes that field over, keeping its own
- * source, but never puts another value over one the operator holds: another MPN is then an alias.
+ * source, but never puts another value over one `held` has: another MPN is then an alias.
  * Aliases accumulate. Each field names the stage and proposal it came from.
  */
 export function mergeIdentity(
   proposals: IdentityProposals,
   baseProposalId: string | undefined,
   operatorKeys: readonly MatchKeyDto[] = [],
+  held: readonly MatchKeyDto[] = [],
 ): MergedIdentityFieldDto[] {
-  return mergedFields(proposals, baseProposalId, operatorKeys).slice(0, MAX_MERGED_FIELDS)
+  return mergedFields(proposals, baseProposalId, operatorKeys, held).slice(0, MAX_MERGED_FIELDS)
 }
 
 /** Whether the operator holds no MPN, or this one. */
@@ -258,12 +259,12 @@ function mergedFields(
   proposals: IdentityProposals,
   baseProposalId: string | undefined,
   operatorKeys: readonly MatchKeyDto[],
+  held: readonly MatchKeyDto[] = [],
 ) {
   let fields =
     proposals.base && baseProposalId
       ? examineFields(proposals.base, baseProposalId)
       : operatorFields(operatorKeys)
-  const held = proposals.base ? [] : operatorKeys.filter(namesCompany)
   for (const amendment of proposals.amendments) {
     const value = amendment.value
     const source = { stage: 'research' as const, proposal_id: amendment.id }
@@ -305,11 +306,10 @@ export function identityContent(
   identity: MatchIdentityDto,
   proposals: IdentityProposals,
   coreKeys: readonly MatchKeyDto[],
-  own: readonly MatchKeyDto[] = coreKeys,
 ) {
   const { base } = proposals
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
-  const merged = mergedFields(proposals, baseId, own).map(({ field, value, ...rest }) =>
+  const merged = mergedFields(proposals, baseId, coreKeys).map(({ field, value, ...rest }) =>
     canonicalRecord({ field, value, ...('kind' in rest && rest.kind ? { kind: rest.kind } : {}) }),
   )
   // A house number comes from an amendment's alias, which `merged` has with its own kind.

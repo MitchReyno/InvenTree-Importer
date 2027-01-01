@@ -8,7 +8,7 @@ import {
 } from './identity.service.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
 import { namesCompany, operatorKeys } from './keys.ts'
-import { selectRequestBytes } from './searches.repository.ts'
+import { searchedForExamine, selectRequestBytes } from './searches.repository.ts'
 import { withoutStaleAmendments } from './stale-amendments.service.ts'
 import {
   decodeIdentity,
@@ -67,7 +67,13 @@ export async function operatorIdentity(
   }
   const current = await withoutStaleAmendments(client, identity)
   if (await madeFromOperatorKeys(client, row!.lotId, identity, keys)) {
-    return { identity: current, changed: current !== identity }
+    if (current === identity) {
+      return { identity, changed: false }
+    }
+    // With a later reading gone, an earlier one can be the last to name the part.
+    const { amendments: _others, ...without } = current
+    const stand = amendmentsStand(await identityProposals(client, current), keys, keys)
+    return { identity: stand ? current : without, changed: true }
   }
   const revision = (BigInt(identity.revision) + 1n).toString()
   const held = await operatorKeysOf(client, row!.lotId, identity)
@@ -77,6 +83,42 @@ export async function operatorIdentity(
     return { identity: revised, changed: true, operatorKeys: keys }
   }
   return { identity: { kind: 'operator', revision }, changed: true }
+}
+
+/**
+ * The operator's keys no amendment may put another value over. None on a lot Examine ever
+ * identified, as those Match stores can then be Examine's or ones the operator took back.
+ */
+async function heldKeys(client: PoolClient, lotId: string, own: readonly MatchKeyDto[]) {
+  const held = own.filter(namesCompany)
+  // TODO(#1325): Examine's, taken when the lot's photos left.
+  // TODO(#1829): a correction's that the operator withdrew, while an amendment gives the same.
+  return held.length && (await searchedForExamine(client, lotId)) ? [] : held
+}
+
+/** A lot's merged identity, with the operator's own keys. */
+export async function mergedIdentityOf(
+  client: PoolClient,
+  lotId: string,
+  identity: MatchIdentityDto,
+  own: readonly MatchKeyDto[],
+) {
+  const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
+  const held = await heldKeys(client, lotId, own)
+  return mergeIdentity(await identityProposals(client, identity), baseId, own, held)
+}
+
+/** The merged identity the operator is shown: their own identifiers are those naming a company. */
+export async function shownIdentity(client: PoolClient, row: MatchRow) {
+  const identity = decodeIdentity(row)
+  const own = (await operatorKeysOf(client, row.lotId, identity)).filter(namesCompany)
+  // TODO(#1325): keys from a lot whose photos left can be Examine's, which have no InvenTree ID.
+  const inherited = own.length > 0 && row.binding.operator
+  const examined = inherited && (await searchedForExamine(client, row.lotId))
+  const theirs = own.filter(
+    (key) => !examined || (key.kind === 'mpn' && key.manufacturer_pk !== undefined),
+  )
+  return mergedIdentityOf(client, row.lotId, identity, theirs)
 }
 
 /**
@@ -90,11 +132,13 @@ export async function judgedFields(
   row: MatchRow,
 ) {
   const identity = decodeIdentity(row)
-  const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
-  const operator = await operatorKeysOf(client, row.lotId, identity)
-  const merged = mergeIdentity(await identityProposals(client, identity), baseId, operator)
+  const own = await operatorKeysOf(client, row.lotId, identity)
+  const merged = await mergedIdentityOf(client, row.lotId, identity, own)
   // A lot Examine identified has the operator's on its draft alone. A bare name isn't confirmed.
   const lot = snapshot.lots.find((candidate) => candidate.id === row.lotId)
-  const theirs = [...operator, ...(lot ? operatorKeys(snapshot, lot) : [])]
+  const theirs = [
+    ...(await heldKeys(client, row.lotId, own)),
+    ...(lot ? operatorKeys(snapshot, lot) : []),
+  ]
   return [...merged, ...operatorFields(theirs.filter(namesCompany))]
 }

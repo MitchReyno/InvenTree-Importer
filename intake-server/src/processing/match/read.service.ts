@@ -13,15 +13,14 @@ import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { identityProposals, mergeIdentity } from './identity.service.ts'
-import { namesCompany, searchable } from './keys.ts'
+import { searchable } from './keys.ts'
 import type { DecidedPart } from '#/processing/value-notices.ts'
+import { shownIdentity } from './operator-identity.service.ts'
 import {
   currentBinding,
   currentOutcome,
   decodeIdentity,
   decodeRequest,
-  operatorKeysOf,
   outcomePinned,
   readMatch,
   sameBinding,
@@ -105,11 +104,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
       : undefined
   const identity = decodeIdentity(row)
   const suggestion = identityCurrent ? await labelSuggestion(client, row, identity) : undefined
-  const merged = mergeIdentity(
-    await identityProposals(client, identity),
-    identity.kind === 'examine' ? identity.proposal_id : undefined,
-    (await operatorKeysOf(client, row.lotId, identity)).filter(namesCompany),
-  )
+  const merged = await shownIdentity(client, row)
   return {
     lot_id: row.lotId,
     identity,

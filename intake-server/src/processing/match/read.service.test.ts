@@ -307,7 +307,7 @@ describe('match read.service', () => {
   })
 
   test('an MPN the operator gave is theirs, also by a maker they drafted', async () => {
-    const { first, row } = world()
+    const { first, row, tables } = world()
     const keys: MatchKeyDto[] = [{ kind: 'mpn', mpn: 'NM-10K', manufacturer: 'New Maker' }]
     const search = row('processing_match_search')
     const request = JSON.parse(String(search['request_bytes'])) as object
@@ -318,6 +318,16 @@ describe('match read.service', () => {
       { field: 'mpn', value: 'NM-10K', stage: 'operator' },
       { field: 'manufacturer', value: 'New Maker', stage: 'operator' },
     ])
+
+    // Once its photos have left, those of a lot Examine identified can be Examine's.
+    Object.assign(row('processing_match'), { binding: { ...UNBOUND, operator: true } })
+    const identity = { kind: 'examine', proposal_id: testId('b', 1) }
+    const earlier = bytesOf({ ...request, keys, identity, generation: '0' })
+    tables.processing_match_search!.push({
+      ...search,
+      ...{ generation: '0', request_bytes: earlier, request_digest: sha256(earlier) },
+    })
+    assert.notProperty(await first(), 'merged')
   })
 
   test('an identity nobody has settled a search for shows its keys alone', async () => {
