@@ -27,14 +27,7 @@ import {
   twoLotPlan,
 } from '#test/support/two-lot-plans.ts'
 import { plannedWrite, type Planned, type StepKind } from './same-change.ts'
-import {
-  everyLotOf,
-  saidSince,
-  surelySends,
-  wantedBy,
-  wouldSend,
-  type Choices,
-} from './wanted-by.service.ts'
+import { everyLotOf, saidSince, wantedBy, wouldSend, type Choices } from './wanted-by.service.ts'
 
 const AT = new Date('2026-01-02T10:00:00.000Z')
 const LATER = new Date(AT.getTime() + 60_000)
@@ -380,15 +373,6 @@ describe('wanted-by.service', () => {
       assert.deepEqual(split({}), [half], kind)
       assert.deepEqual(split(chosen[kind]), [half], kind)
     }
-    // Without the manufacturer part it was of, a round would add another supplier part.
-    const supplierStep = { kind: 'supplier', operationKey: keyOf(planned, 'supplier') } as const
-    const alone = choices({
-      companies: new Map([
-        chose(lot, 'supplier', { company: company(supplier!.company), number: supplier!.sku }),
-      ]),
-      parts: new Map([[lot, EXISTING_PART]]),
-    })
-    assert.isFalse(wouldSend(plannedWrite(planned, supplierStep)!, lot, alone, made))
     const create = plannedWrite(planned, {
       kind: 'create_part',
       operationKey: keyOf(planned, 'create_part'),
@@ -398,53 +382,28 @@ describe('wanted-by.service', () => {
   })
 
   test('a round sends a supplier part only with the manufacturer part it was planned with', () => {
-    const maker = { company: ACME, number: 'MPN-1' }
-    const offered = (planned: Planned, kind: StepKind, lot: string, chosen: typeof maker | null) =>
+    const offered = (planned: Planned, number: string | null) =>
       wouldSend(
-        plannedWrite(planned, { kind, operationKey: keyOf(planned, kind) })!,
-        lot,
+        plannedWrite(planned, {
+          kind: 'add_supplier_part',
+          operationKey: keyOf(planned, 'add_supplier_part'),
+        })!,
+        LOT_A,
         choices({
-          parts: new Map([[lot, EXISTING_PART]]),
+          parts: new Map([[LOT_A, EXISTING_PART]]),
           companies: new Map([
-            chose(lot, 'supplier', { company: SUPPLIER, number: 'SKU-1' }),
-            chose(lot, 'manufacturer', chosen),
+            chose(LOT_A, 'supplier', { company: SUPPLIER, number: 'SKU-1' }),
+            chose(LOT_A, 'manufacturer', number === null ? null : { company: ACME, number }),
           ]),
         }),
         planned.made,
       )
-    const parts = newRecords.plan.parts.map((item) => ({
-      ...item,
-      spec: {
-        ...item.spec,
-        manufacturer: null,
-        supplier: { company: { pk: SUPPLIER.pk }, sku: 'SKU-1' },
-      },
-    }))
-    const alone = {
-      ...newRecords,
-      plan: { ...newRecords.plan, parts },
-      made: new Map([[NEW_PART, EXISTING_PART]]),
-    } as unknown as Planned
-    assert.isTrue(offered(alone, 'supplier', NEW_PART_LOT, null))
-    assert.isFalse(offered(alone, 'supplier', NEW_PART_LOT, maker))
-  })
-
-  test('a round surely sends a lot what it chose itself, and the records that needs', () => {
-    const sure = (planned: Planned, kind: StepKind, lot: string, given = choices()) =>
-      surelySends(planned, keyOf(planned, kind), lot, given)
-    for (const kind of ['parameter_change', 'add_supplier_part', 'create_manufacturer'] as const) {
-      assert.isTrue(sure(partSteps, kind, LOT_A), kind)
-      assert.isFalse(sure(partSteps, kind, LOT_B), kind)
-    }
-    // Match's answer decides a fill too, and the plan has only the number of this manufacturer part.
-    assert.isFalse(sure(partSteps, 'parameter_fill', LOT_A))
-    const ofHeld = twoLotPlan([supplierPartAddition({ manufacturerPart: { pk: '88' } })])
-    assert.isFalse(sure(ofHeld, 'add_supplier_part', LOT_A))
-    // A new Part goes with its fields or not at all, and no choice of a lot says which.
-    const using = choices({ parts: new Map([[NEW_PART_LOT, EXISTING_PART]]) })
-    for (const kind of ['create_part', 'parameter', 'create_stock'] as const) {
-      assert.isFalse(sure(newRecords, kind, NEW_PART_LOT, using), kind)
-    }
+    const alone = twoLotPlan([supplierPartAddition()])
+    assert.isTrue(offered(alone, null))
+    assert.isFalse(offered(alone, 'MPN-1'))
+    assert.isTrue(offered(partSteps, 'MPN-1'))
+    assert.isFalse(offered(partSteps, 'MPN-2'))
+    assert.isFalse(offered(partSteps, null))
   })
 
   test('a lot with no Part for now still wants a change, and no round sends it', () => {

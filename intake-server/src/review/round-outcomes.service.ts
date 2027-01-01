@@ -38,7 +38,6 @@ import {
   plannedWrite,
   plannedWrites,
   sameChange,
-  sameRecord,
   type MadeDrafts,
   type PlannedWrite,
 } from './same-change.ts'
@@ -46,7 +45,6 @@ import {
   everyLotOf,
   readChoices,
   saidSince,
-  surelySends,
   wantedBy,
   wouldSend,
   type Choices,
@@ -441,17 +439,6 @@ async function madeDrafts(
   )
 }
 
-/** Whether one of these rounds gave a Part its image. Preparation sends no Part a second one. */
-function gaveImage(rounds: readonly Claim[], { on: [part] }: PlannedWrite, made: MadeDrafts) {
-  return rounds.some((round) =>
-    round.states.some((state) => {
-      const isMade = state.kind === 'part_image' && state.certainty === 'confirmed'
-      const image = isMade && plannedWrite({ ...round, made }, stepOf(state))
-      return image && part && sameRecord(image.on[0]!, part)
-    }),
-  )
-}
-
 const stepOf = ({ kind, operationKey }: SupportedState) => ({
   kind: kind as EffectKind,
   operationKey,
@@ -475,14 +462,9 @@ function laterRuns(
     .map((claim) => claim.runId)
 }
 
-/** Steps of one lot, which the lots it was split or merged into have their own of. */
-const ofOneLot = (kind: string) =>
-  kind === 'create_stock' || kind === 'create_order_line' || isStockStepKind(kind)
-
 /**
- * The lots that could take a step into another round, those left out included: the round's own, or
- * one made of those since that chose the same for itself. While nothing says who asked for it, any
- * of its lots can take it along.
+ * The round's own lots that could take a step into another round, those left out included. While
+ * nothing says who asked for it, any of its lots can take it along.
  */
 function lotsToSend(
   run: OwnRound,
@@ -491,20 +473,13 @@ function lotsToSend(
   wanting: Wanting[] | null,
 ) {
   const own = new Set(run.plan.operations.map(({ operationKey }) => operationKey))
-
   const askers =
-    wanting ??
-    everyLotOf(run, neededKey(run.plan, state), lots.successors).map((lotId) => ({
-      lotId,
-      standing: 'unsaid' as const,
-    }))
-
-  const canSend = ({ lotId, standing }: Pick<Wanting, 'lotId' | 'standing'>) =>
-    !lots.successors.has(lotId) &&
-    !lots.chainOf(lotId)?.live &&
-    (own.has(lotId) || (standing === 'wants' && !ofOneLot(state.kind)))
-
-  return askers.filter(canSend).map(({ lotId }) => lotId)
+    wanting?.map(({ lotId }) => lotId) ??
+    everyLotOf(run, neededKey(run.plan, state), lots.successors)
+  // TODO(#1874): a lot split from one of these, or on a new Part made since, may send it too.
+  return askers.filter(
+    (lotId) => own.has(lotId) && !lots.successors.has(lotId) && !lots.chainOf(lotId)?.live,
+  )
 }
 
 /** Nothing says when a file was chosen, so a round without it may not have been asked for it. */
@@ -574,26 +549,15 @@ export async function preparedAgain(
     const own = await ownClaims(claims, plan, state)
     const ofLots = everyLotOf(run, key, lots.successors).flatMap((id) => lots.chainOf(id) ?? [])
     const write = plannedWrite(planned, stepOf(state))
-    const isTaken =
-      besideMadePages(plan, states, state) ||
-      // Another round has the very record this makes.
-      (own?.live && !write?.on.length) ||
-      (own?.live && state.kind === 'part_image' && write && gaveImage(lots.rounds, write, made))
+    const isTaken = besideMadePages(plan, states, state) || Boolean(own?.live)
     const lotsLeft = isTaken ? [] : lotsToSend(run, state, lots, wanting)
-
-    const canSend = (lotId: string) => {
-      const isOfRound = plan.operations.some((line) => line.operationKey === lotId)
-      // A lot the step wasn't planned for, or one on a Part a round has made, has to be sure to.
-      return isOfRound && !own?.live
-        ? ((write && wouldSend(write, lotId, lots.choices, made)) ?? true)
-        : surelySends(planned, key, lotId, lots.choices)
-    }
-
     found.push({
       state,
       wanting,
       later: write ? laterRuns(runId, write, own ? [own, ...ofLots] : ofLots, writesOf) : [],
-      sendable: lotsLeft.filter(canSend),
+      sendable: lotsLeft.filter(
+        (lotId) => (write && wouldSend(write, lotId, lots.choices, made)) ?? true,
+      ),
     })
   }
 

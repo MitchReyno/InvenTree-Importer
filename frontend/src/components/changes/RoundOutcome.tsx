@@ -332,7 +332,6 @@ const roundOver = (run: ManualRunDto) =>
 function fixPlace(
   batch: CaptureSnapshotDto,
   effect: SupportedEffectResultDto,
-  effects: readonly SupportedEffectResultDto[],
   way: WayOn | null,
   claimed: ReadonlySet<string>,
   titleOf: (effect: SupportedEffectResultDto) => string,
@@ -356,7 +355,7 @@ function fixPlace(
   const place = way?.place ?? placeOf(step)
   const lot =
     openLots(effect, batch, claimed)[0] ?? lotsOf(effect, batch).find(({ retired }) => !retired)
-  const subject = subjectFor(step, lot, effects)
+  const subject = subjectFor(step, lot)
   const href = place && placeHref(batch, place, { kind: step.kind, subject }, lot?.id)
   return href ? { place, href, title: titleOf(step) } : undefined
 }
@@ -413,7 +412,7 @@ export function RoundOutcome({
 
   const steps = effects.map((effect) => {
     const way = wayOnNow(effect, run, batch, claimed, over)
-    return { effect, way, fix: fixPlace(batch, effect, effects, way, claimed, titleOf, targetUrl) }
+    return { effect, way, fix: fixPlace(batch, effect, way, claimed, titleOf, targetUrl) }
   })
 
   /** What can be done about a line whose create made nothing, which its step's own row leaves out. */

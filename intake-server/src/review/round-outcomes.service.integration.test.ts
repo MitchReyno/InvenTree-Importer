@@ -618,7 +618,8 @@ describe('when a round stops asking for somebody', () => {
       [[a], true],
       [[a], false],
     ]
-    assert.deepEqual(await files('manufacturer_datasheet', 'may_prepare_again'), both)
+    // Another round has the new Part, so only a file of its own claim is offered.
+    assert.notProperty(await sheet(), 'may_prepare_again')
     assert.sameDeepMembers(await files('part_attachment', 'may_prepare_again'), pagesOnly)
     assert.notProperty(await step('part_image'), 'may_prepare_again')
     const { states: last } = await rounds.round([a])
@@ -747,16 +748,12 @@ describe('when a round stops asking for somebody', () => {
     await confirmImages(fixture, batchId, half, null, await crops(fixture, batchId, half, 1))
     const held = { ...tolerance, data: '2%' }
     await batch.accepted(batch.valueChange(held, '1%', { lot_id: half }))
-    // The half chose it for itself, so it can bring it into a round. The stock is another lot's.
-    assert.isTrue((await change()).may_prepare_again)
-    // The other half only inherits it, so leaving this one out leaves no lot to send it.
-    for (const reason of ['Counted twice', null]) {
-      await batch.accepted({ kind: 'lot_exclusion', lot_id: half, reason })
-      assert.deepEqual((await change()).wanted_by, [half])
-      assert.notProperty(await change(), 'needs_nobody')
+    // Only a lot the round had is offered a step, though this half's round takes the change up.
+    assert.include((await change()).wanted_by!, half)
+    assert.notProperty(await change(), 'needs_nobody')
+    for (const step of await page.effects(first)) {
+      assert.notProperty(step, 'may_prepare_again', step.kind)
     }
-    const stock = (await page.effects(first)).find(({ kind }) => kind === 'create_stock')!
-    assert.notProperty(stock, 'may_prepare_again')
     await batch.price(REFUSED_PRICE, half)
     await batch.decide(half)
     const { runId } = await batch.round([half])

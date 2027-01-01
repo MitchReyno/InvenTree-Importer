@@ -148,9 +148,17 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Shared rule for the last two:** both come from offering steps to lots that were never offered any, which round 15's fix only narrowed. So `surelySends` turns it round: such a lot is offered a step only when its own choices show its round would send it, and with it the records that step needs. Nothing shows that for a new Part, so neither it nor its fields are offered, as before this change.
   - **Pass over the fixes:** searched `git grep -nE "surelySends|hasChoice|lotsToSend\(|FOR_OTHERS"` and read every match. **Found and fixed:** a company another round is making could have been offered again. **Tried:** each kind of step for a lot that chose it and one that chose otherwise, and round 15's comparison with the old rule again, with the same result. Putting back the datasheet and new Part defects failed their tests.
 
+- **2027-01-02T09:15+11:00, round 17 (`0b69d2f6e`, same reviewer), three blocking, all Introduced, all fixed by one change:**
+  - A half of a split lot was offered a supplier part that the other half had since added with a manufacturer part.
+  - A lot on a new Part made since was offered a datasheet, although that Part's manufacturer part had another by then.
+  - A half was offered a Part's image after the other half had given the Part one.
+  - **Not converging, so the design changed:** rounds 15 to 17 found one class, offers to lots that were offered nothing before this change. Their choices don't say what other rounds have made since. So `surelySends`, `gaveImage`, the sending half of `onceMade` and the page's link for such a lot are gone, and those lots are offered nothing, as before (DR-4). This gives up what round 3 and round 12 added for them, which is now part of #1874. Who wants a step, and which later round took it up, still count them.
+  - **Also fixed:** two tests read the mock's old tables, which main had replaced.
+  - **Pass over the fixes:** searched `git grep -nE "lotsToSend|wouldSend\(|hasChoice|ownClaims\(|may_prepare_again" -- intake-server/src frontend/src` and read every match. **Tried:** each finding's events against the new rule, a half that chose the change and then sent it, a lot on a Part made since with its own file unsent, and round 15's comparison with the old rule again: no offer was false where the old rule made none, and it offered every step that was sent and that the old rule offered.
+
 ## Remaining limits
 
-- Pre-existing: #1874, Added can offer a step again after the lot's Match answer or manufacturer part changed.
+- Pre-existing: #1874, what Added offers again can differ from what a lot's next round sends, either way.
 - Pre-existing: #1859, a whole document still wanted once a picture cropped from it is chosen instead.
 - Introduced in part: #1842, a file chosen after its lot was added.
 - Pre-existing: #1702, no way to say a step was done by hand.

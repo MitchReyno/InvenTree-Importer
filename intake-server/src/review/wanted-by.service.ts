@@ -15,7 +15,6 @@ import {
   type PlannedWrite,
   type RecordRef,
   type OneWant,
-  type StepKind,
   type Want,
 } from './same-change.ts'
 
@@ -146,7 +145,7 @@ function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDr
  * or the step is on no Part: what it chose doesn't decide those.
  */
 export function wouldSend(
-  { on: [part], want, sentFor, onceMade }: PlannedWrite,
+  { on: [part], want, sentFor }: PlannedWrite,
   lotId: string,
   choices: Choices,
   made: MadeDrafts,
@@ -168,46 +167,12 @@ export function wouldSend(
   if (inUse !== part.pk) {
     return false
   }
-  // TODO(#1874): a round may not send what `isSettledByChoices` leaves open, and this says it would.
-  return eachOf(onceMade?.want ?? sentFor ?? want).every((one) =>
+  // TODO(#1874): a round also goes by Match's answer and by which manufacturer part InvenTree has.
+  return eachOf(sentFor ?? want).every((one) =>
     one.by === 'file'
       ? isFileSent(one, lotId, choices)
       : standingOf(one, lotId, choices, made) === 'wants',
   )
-}
-
-/**
- * Whether what a lot chose settles by itself that its round sends a step. It doesn't for an empty
- * parameter, which Match's answer decides too, or for a manufacturer part InvenTree has, which the
- * plan has only the number of.
- */
-function isSettledByChoices(kind: StepKind, { want, sentFor }: PlannedWrite) {
-  const isFill = kind === 'parameter' || kind === 'parameter_fill'
-  return !isFill && eachOf(sentFor ?? want).every(({ by }) => by !== 'maker')
-}
-
-/**
- * Whether what a lot chose shows by itself that its round would send a step, or one that needs the
- * record it makes. Nothing shows it for a new Part, its fields, or a lot's own stock.
- */
-export function surelySends(
-  planned: Planned,
-  operationKey: string,
-  lotId: string,
-  choices: Choices,
-): boolean {
-  const step = planned.plan.effects.find((item) => item.operationKey === operationKey)
-  const write = step && plannedWrite(planned, step)
-  if (!write) {
-    return false
-  }
-  if (FOR_OTHERS.has(step.kind)) {
-    return everyStep(planned.plan).some(
-      ({ key, needs }) => needs.includes(operationKey) && surelySends(planned, key, lotId, choices),
-    )
-  }
-  const sends = wouldSend(write, lotId, choices, planned.made)
-  return sends === true && isSettledByChoices(step.kind, write)
 }
 
 /** Preparation reads the file of the lot's own Part in the batch, and of no other. */
@@ -336,8 +301,6 @@ const asLot = ({ operationKey }: { operationKey: string }) => ({
 export interface Wanting {
   lotId: string
   want: Want
-  /** `unsaid` for a lot that only inherits it, and so has no choice of its own to clear. */
-  standing: Exclude<Standing, 'declines'>
   /** Whether it chose any of what the step was for, and so has something to clear. */
   hasChoice: boolean
 }
@@ -370,8 +333,7 @@ function wantingNow(
     if (next) {
       next.forEach((lot) => follow(lot, standings))
     } else if (together(want, standings) === 'wants') {
-      const standing = together(want, own) === 'wants' ? 'wants' : 'unsaid'
-      found.push({ lotId: id, want, standing, hasChoice: own.includes('wants') })
+      found.push({ lotId: id, want, hasChoice: own.includes('wants') })
     }
   }
 

@@ -1,4 +1,4 @@
-import type { CaptureSnapshotDto, SupportedEffectResultDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { batchHref, lotFocusHref } from '#/navigation/batch-route'
 import { draftHref } from '#/records/catalogue-drafts'
 import type { Place } from './promises'
@@ -46,34 +46,12 @@ const ON_EXISTING_PART: ReadonlySet<StepKind> = new Set([
   'manufacturer_datasheet',
 ])
 
-/** What a new Part is made with, which its lots choose on the Part itself once it is made. */
-const ON_NEW_PART: ReadonlySet<StepKind> = new Set(['parameter', 'manufacturer', 'supplier'])
-
-type PlacedStep = Pick<
-  SupportedEffectResultDto,
-  'kind' | 'part_subject_id' | 'certainty' | 'prepared_again' | 'may_prepare_again'
->
-
 /** The subject a step is set on in Records: of the lot's own Part, when it is on an existing one. */
 export function subjectFor(
-  {
-    kind,
-    part_subject_id: planned,
-    may_prepare_again: again,
-  }: Pick<PlacedStep, 'kind' | 'part_subject_id' | 'may_prepare_again'>,
+  { kind, part_subject_id: planned }: { kind: StepKind; part_subject_id: string },
   lot: Pick<CaptureSnapshotDto['lots'][number], 'part_subject_id'> | undefined,
-  effects: readonly PlacedStep[],
 ) {
-  const isMade = effects.some(
-    (step) =>
-      step.kind === 'create_part' &&
-      step.part_subject_id === planned &&
-      (step.certainty === 'confirmed' || step.prepared_again),
-  )
-  // Only a lot that uses the made Part can send one of these again, so its Part is that one.
-  const isOnMade = ON_NEW_PART.has(kind) && isMade && again
-  const isOnExisting = ON_EXISTING_PART.has(kind) || isOnMade
-  return isOnExisting ? (lot?.part_subject_id ?? planned) : planned
+  return ON_EXISTING_PART.has(kind) ? (lot?.part_subject_id ?? planned) : planned
 }
 
 interface Step {

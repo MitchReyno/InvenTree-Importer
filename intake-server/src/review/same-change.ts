@@ -78,15 +78,8 @@ export interface PlannedWrite extends Write {
   want: Want
   /** What a lot has to have chosen for a round to send it, where that is more than wanting it. */
   sentFor?: Want
-  /** The same step of a new Part for a lot that uses it as an existing one, once it is made. */
-  onceMade?: OnceMade
-}
-
-interface OnceMade {
-  /** What a round writes then, where that is another kind of step. */
-  writes: Write[]
-  /** What the lot has to have chosen for a round to send all of it. */
-  want: Want
+  /** What a round writes in its place for a lot that uses the new Part once it is made. */
+  onceMade?: Write
 }
 
 type SupplierChange = Extract<CompanyPartAddition, { kind: 'add_supplier_part' }>
@@ -123,7 +116,9 @@ const sameWrite = (left: Write, right: Write) =>
  * is normalised. A value is sent only as it was approved, so `1%` and `1 %` are two changes.
  */
 export function sameChange(earlier: PlannedWrite, later: PlannedWrite) {
-  return [earlier, ...(earlier.onceMade?.writes ?? [])].some((write) => sameWrite(write, later))
+  return (
+    sameWrite(earlier, later) || Boolean(earlier.onceMade && sameWrite(earlier.onceMade, later))
+  )
 }
 
 function madePk(states: States, operationKey: string) {
@@ -317,9 +312,9 @@ const fileOn = (part: RecordRef, digest: string): Write => ({
 })
 
 /** A new Part's field, by the Part alone, and what a lot that uses the made Part chose for it. */
-function newPartField(field: string, on: RecordRef[], there: OneWant, onceMade: OnceMade) {
+function newPartField(field: string, on: RecordRef[], there: OneWant, onceMade?: Write) {
   const want = { by: 'field' as const, part: on[0]!.pk, there }
-  return { place: `new_part:${field}`, on, value: '', want, onceMade }
+  return { place: `new_part:${field}`, on, value: '', want, ...(onceMade ? { onceMade } : {}) }
 }
 
 /** The lots that, using a Part once it is made, chose a company part it was to have. */
@@ -367,22 +362,13 @@ function newCompanyPart(
   const company = catalogueRef(planned, reference)
   const number = 'mpn' in spec ? spec.mpn : spec.sku
   const there = companyThere(part, role, company, number)
-  const write = { place: `${role}_part`, on: [part, company], value: number }
-  const ofMaker = role === 'supplier' ? newMakerThere(planned, binding.subjectId) : null
-  if (!ofMaker) {
-    const isAlone = role === 'supplier' && part.pk !== null
-    const want: Want = isAlone
-      ? { by: 'all', wants: [there, { by: 'no_maker', part: part.pk! }] }
-      : there
-    return newPartField(role, [part], there, { writes: [write], want })
+  const on = [part, company]
+  if (role === 'supplier' && newMakerThere(planned, binding.subjectId)) {
+    // It is made as the supplier part of the manufacturer part the Part is to have.
+    const makerKey = logicalEffectKey(binding.subjectId, 'manufacturer')
+    on.push(makerRef(planned, { operationKey: makerKey }))
   }
-  // It is made as the supplier part of the manufacturer part the Part is to have.
-  const makerKey = logicalEffectKey(binding.subjectId, 'manufacturer')
-  const on = [part, company, makerRef(planned, { operationKey: makerKey })]
-  return newPartField(role, [part], there, {
-    writes: [{ ...write, on }],
-    want: { by: 'all', wants: [there, ofMaker] },
-  })
+  return newPartField(role, [part], there, { place: `${role}_part`, on, value: number })
 }
 
 /**
@@ -443,12 +429,12 @@ export function plannedWrite(
             const part = partRef(planned, null, subjectId)
             const held = catalogueRef(planned, reference)
             if (part.pk === null || held.pk === null) {
-              return newPartField(kind, [part, held], LOTS, { writes: [], want: LOTS })
+              return newPartField(kind, [part, held], LOTS)
             }
             const field = { part: part.pk, template: held.pk, value }
             const write = parameterWrite(part, field)
             const there = { by: 'value' as const, ...field }
-            return newPartField(kind, [part, held], there, { writes: [write], want: there })
+            return newPartField(kind, [part, held], there, write)
           }
         }
       }
@@ -488,8 +474,7 @@ export function plannedWrite(
       const part = partRef(planned, image.part, image.partSubjectId)
       const { versionId } = image.version
       const want = { by: 'image' as const, versionId }
-      const onceMade = image.part === null ? { onceMade: { writes: [], want } } : {}
-      return { place: 'image', on: [part], value: versionId, want, ...onceMade }
+      return { place: 'image', on: [part], value: versionId, want }
     }
     case 'part_attachment': {
       const file = plan.partAttachments.find((item) => partTransferKey(item) === operationKey)
@@ -503,10 +488,7 @@ export function plannedWrite(
       const sentAs = file.comment ? 'either' : 'chosen'
       const want = { by: 'file', partSubjectId, part: part.pk, digest, sentAs } as const
       // A Part InvenTree has gets only the file itself.
-      const there = { ...want, sentAs: 'chosen' as const }
-      const isOfNewPart = file.part === null || file.comment
-      const onceMade = isOfNewPart ? { onceMade: { writes: [], want: there } } : {}
-      return { ...fileOn(part, digest), want, ...onceMade }
+      return { ...fileOn(part, digest), want, sentFor: { ...want, sentAs: 'chosen' } }
     }
     case 'manufacturer_datasheet': {
       const sheet = datasheetStep(plan, { kind, operationKey })
@@ -539,7 +521,6 @@ export function plannedWrite(
       return {
         ...place,
         want: { by: 'all', wants: [...wants, { by: 'field', part: part.pk, there }] },
-        onceMade: { writes: [], want: { by: 'all', wants: [...wants, there] } },
       }
     }
     case 'stock_attachment': {

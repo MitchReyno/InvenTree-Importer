@@ -57,8 +57,7 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
   - A file has one place on a Part, because preparation sends one copy of it, whether as the datasheet or as an attachment.
   - A new Part's supplier part is made as one of the manufacturer part the Part is to have, if any. So it matches only an added one that names the same manufacturer part, or none when the Part was to have none.
   - What a lot chose on the made Part replaces what the new Part was to have. A lot of the round that chose nothing there still wants that, and a lot split or merged from another takes over what that one wanted.
-  - Added offers a step again for a lot that uses the made Part only if it chose there all that a round would then send (DR-4). A whole document never goes to such a Part, only the file chosen, so no lot can send that one.
-  - Added links such a step to the Part record of the lot that can send it again, because that is where it is chosen.
+  - Once another round has the Part, Added offers none of its steps again, apart from a file of the Part that no round has (DR-4). A whole document never goes to such a Part, only the file chosen, so no lot can send that one.
 
 Rejected: matching by operation key, which is #1717. Also rejected: matching by key and then comparing approved bytes, which would call a fill and a change of one value different.
 
@@ -96,20 +95,22 @@ A later round counts as going without a value or company part only if it was app
 
 "InvenTree had one already" isn't an end of its own. What it has may not be what the operator chose, so the choice is theirs to clear.
 
-A lot made by a split or merge counts as one that can be prepared again only for what it chose itself (DR-4). A lot that only inherits the want doesn't until it chooses it too. Its stock, tags, note, barcode, files and order line are its own, and never those of the lot it came from.
+A lot made by a split or merge is never offered a step of the round it came from (DR-4). Its stock, tags, note, barcode, files and order line are its own, and never those of the lot it came from.
 
 ### DR-4. The page reads the lots and guesses nothing
 
-`wanted_by` carries the lots on each step that was never made, was kept as found or was left as it is, even when it is empty. Added names and links only those. Once a lot can take the step into another round, the list has only the lots that could, excluded ones too. It leaves out a lot a round has, and one that only inherits the want. The same list decides `may_prepare_again`, so the two can't disagree. Wanting a step and being able to send it are two questions. Wanting falls back on what a lot had before, so that a round goes on asking. Sending has no fallback (`wouldSend`): for a step on a Part InvenTree has, the lot must use that Part now and have chosen for it all the step would write. A file must be the one of the lot's own Part in the batch. A supplier part needs the manufacturer part it was planned with, or none when it had none. A lot that wants a step it can't send is still asked for, and told to do it in InvenTree.
+`wanted_by` carries the lots on each step that was never made, was kept as found or was left as it is, even when it is empty. Added names and links only those. Once a lot can take the step into another round, the list has only the lots that could, excluded ones too. It leaves out a lot a round has, and one made by a split or merge. The same list decides `may_prepare_again`, so the two can't disagree. Wanting a step and being able to send it are two questions. Wanting falls back on what a lot had before, so that a round goes on asking. Sending has no fallback (`wouldSend`): for a step on a Part InvenTree has, the lot must use that Part now and have chosen for it all the step would write. A file must be the one of the lot's own Part in the batch. A supplier part needs the manufacturer part it was planned with, or none when it had none. A lot that wants a step it can't send is still asked for, and told to do it in InvenTree.
 
 `wouldSend` reads only what the lots chose. Preparation reads two more things, so they can be offered when no round would send them ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)):
 
 - Match's answer. A round fills an empty parameter only for a lot answered Fill gaps.
 - Which manufacturer part InvenTree has. The plan keeps its number, so any the lot chose on that Part counts.
 
-Added made those offers before this change too, for the lots a step was planned for. It never offered a step to a lot made by a split or merge, or to one that uses a new Part a round has made. Such a lot is now offered a step only when its choices alone show that its round would send it (`surelySends`), and with that step the company or other record it needs. So it isn't offered a fill, or a new Part and its fields, which go together or not at all. Reading the two here was rejected, because it would be another copy of preparation's rules. #1874 is to have both ask one function.
+Added made those offers before this change too. Reading the two here was rejected, because it would be another copy of preparation's rules. #1874 is to have both ask one function.
 
-Once a round has a new Part, what it was made with can be sent by no lot still to get that Part. A Part that one of these rounds gave an image gets no second one. When all of them are excluded, Added says so of the lots that could still send it, never of every lot. When one Part in InvenTree is two of the batch's, a change to it links to the Part record of the lot that wants it, not to the one the step was planned from. The field is optional in the contract because the other steps of a run don't have it.
+Only a lot the round had is offered a step, and only while no other round has the new Part, record or file it is for, as before this change. Offering more was tried: a lot made by a split or merge, or on a Part made since, was offered what it chose itself. But whether its round sends that also depends on what other rounds have made by then, and three reviews in a row found another case. Such a lot can still send the step, and a round that does is noticed.
+
+When every lot that could still send a step is excluded, Added says so of those, never of every lot. When one Part in InvenTree is two of the batch's, a change to it links to the Part record of the lot that wants it, not to the one the step was planned from. The field is optional in the contract because the other steps of a run don't have it.
 
 ## State, authority and failure behavior
 
@@ -131,7 +132,7 @@ All but the last two, and the three about what Added offers, ask for longer than
 - The batch's own supplier can't be cleared from one round, so a round that added its lots without it asks even after another supplier is chosen. It did before this change too.
 - Added can offer a step again for a lot whose Match answer or manufacturer part has changed since, and its round then leaves it out ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)). It did before this change too, and the preview shows what will be sent.
 - A lot with no Part for now is still offered its stock and what goes on that, such as its photos. It needs a Part before it can be prepared.
-- A lot made by a split or merge isn't offered a fill, or its new Part, even when its round would send it. The step asks, and says it won't be sent. It did before this change too, and a round that sends it is still noticed ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)).
+- A lot made by a split or merge, or on a new Part made since, isn't offered a step even when its round would send it. The step asks, and may say it won't be sent or to do it by hand. It did before this change too, and a round that sends it is still noticed ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)).
 - A lot outside the round that makes the same change in its own round isn't noticed. Nor is the number of a manufacturer part it added to an existing Part, so a datasheet sent there later isn't seen as this round's.
 - A lot moved to another Part, existing or new, still wants the files it was to send to this one. The file can be cleared.
 - A new Part's manufacturer part can be made by a round that had no file. Preparation adds no datasheet to it while the lot still has the new Part, so the first round asks until the file is cleared. Once the lot uses that Part as an existing one and confirms its manufacturer part, a round can add the datasheet, and takes the step up.
