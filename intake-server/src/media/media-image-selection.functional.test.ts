@@ -411,6 +411,8 @@ describe('media-image-selection', () => {
         [lotC],
       )
 
+      const impact = await fixture.media.impact([removedPhoto.evidence])
+      assert.deepEqual(impact.cleared_image_lot_ids, [lotA, lotB].sort())
       const removed = await fixture.media.applied({
         kind: 'remove',
         evidence_ids: [removedPhoto.evidence],

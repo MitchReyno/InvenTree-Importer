@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { edit, snapshotOf } from '#test/support/batch-routes.ts'
@@ -325,7 +325,7 @@ describe('what a group is told while its lot’s identity changes', () => {
        JOIN media_version v ON v.batch_id=b.batch_id WHERE v.id=$1`,
       [version.evidence_version_id],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })

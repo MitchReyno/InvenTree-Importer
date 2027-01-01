@@ -13530,6 +13530,15 @@ export interface components {
                 /** @constant */
                 kind: "remove";
                 evidence_ids: string[];
+                confirmed_impact: {
+                    lot_ids: string[];
+                    sole_evidence_lot_ids: string[];
+                    selected_attachment_of: {
+                        subject_id: string;
+                        destination: "lot_attachment" | "part_attachment";
+                    }[];
+                    cleared_image_lot_ids: string[];
+                };
             } | {
                 /** @constant */
                 kind: "restore";
@@ -13628,6 +13637,7 @@ export interface components {
                 subject_id: string;
                 destination: "lot_attachment" | "part_attachment";
             }[];
+            cleared_image_lot_ids: string[];
         };
         LiveCursor: {
             stream_id: string;

@@ -1,4 +1,8 @@
-import type { MediaEditDto, RotatedMediaRecipeDto } from '@invimport/contracts'
+import type {
+  MediaEditDto,
+  MediaLitViewRecipeDto,
+  RotatedMediaRecipeDto,
+} from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { MediaEvidence } from '@invimport/contracts/media'
 import { randomUUID } from 'node:crypto'
@@ -30,6 +34,13 @@ const BATCH: FakeMediaBatch = {
     { id: BAG, label: 'Bag' },
     { id: GONE, label: 'Gone', retired: true },
   ],
+}
+
+const NO_IMPACT: Extract<MediaEditDto['change'], { kind: 'remove' }>['confirmed_impact'] = {
+  lot_ids: [],
+  sole_evidence_lot_ids: [],
+  cleared_image_lot_ids: [],
+  selected_attachment_of: [],
 }
 
 async function edit(change: MediaEditDto['change'], batch: FakeMediaBatch = {}) {
@@ -81,13 +92,81 @@ describe('edit.service', () => {
       (await edit(change)).written('ui_event')[0]!.kind
 
     assert.strictEqual(
-      await kind({ kind: 'remove', evidence_ids: [first.evidence] }),
+      await kind({ kind: 'remove', evidence_ids: [first.evidence], confirmed_impact: NO_IMPACT }),
       'media_removed',
     )
     assert.strictEqual(
       await kind({ kind: 'restore', evidence_ids: [second.evidence] }),
       'media_restored',
     )
+  })
+
+  test('a delete that would do anything but what was confirmed is refused, removing nothing', async () => {
+    const db = fakeMediaBatch({ ...BATCH, photos: [{ n: 1, lots: [LOT] }] })
+    const remove = (confirmed_impact: typeof NO_IMPACT) =>
+      editMedia(db.pool, db.binding, FAKE_BATCH, randomUUID(), {
+        expected_revision: '4',
+        change: { kind: 'remove', evidence_ids: [first.evidence], confirmed_impact },
+      })
+
+    await expect(remove(NO_IMPACT)).rejects.toMatchObject({
+      code: 'impact_changed',
+      statusCode: 409,
+    })
+    assert.isEmpty(db.written('media_evidence_removal'))
+
+    await remove({
+      lot_ids: [LOT],
+      sole_evidence_lot_ids: [LOT],
+      cleared_image_lot_ids: [],
+      selected_attachment_of: [],
+    })
+    assert.lengthOf(db.written('media_evidence_removal'), 1)
+  })
+
+  test('a delete must say which lots lose a confirmed image cropped from it', async () => {
+    const crop: MediaLitViewRecipeDto = {
+      version: 'bench-intake-view/2',
+      source_version_id: first.original,
+      source_digest: photoDigest(1),
+      page: 1,
+      page_width: PAGE.width,
+      page_height: PAGE.height,
+      view: {
+        region: { x: 0, y: 0, width: 100, height: 100 },
+        quarter_turns: 0,
+        straighten_millidegrees: 0,
+      },
+      light: {
+        white_balance: false,
+        contrast_clip_permille: null,
+        gamma_thousandths: null,
+        sharpen: false,
+      },
+    }
+    const db = fakeMediaBatch({
+      ...BATCH,
+      photos: [{ n: 1 }],
+      crops: [{ id: testId('c', 11), of: 1, recipe: crop, state: 'ready' }],
+      images: [
+        { lot: LOT, stock: [testId('c', 11)] },
+        { lot: RETIRED, stock: [testId('c', 11)] },
+      ],
+    })
+    const remove = (cleared_image_lot_ids: string[]) =>
+      editMedia(db.pool, db.binding, FAKE_BATCH, randomUUID(), {
+        expected_revision: '4',
+        change: {
+          kind: 'remove',
+          evidence_ids: [first.evidence],
+          confirmed_impact: { ...NO_IMPACT, cleared_image_lot_ids },
+        },
+      })
+
+    await expect(remove([])).rejects.toMatchObject({ code: 'impact_changed' })
+    // The retired lot's images are cleared too, but no page shows that lot.
+    await remove([LOT])
+    assert.lengthOf(db.written('media_evidence_removal'), 1)
   })
 
   describe('groups', () => {
