@@ -135,7 +135,7 @@ export function fakeLotWork({
 }: FakeLotWorkOptions = {}) {
   /** The lots whose output this attempt published is still in force. */
   const finished = new Set<unknown>()
-  /** The jobs whose previous group failed too, with no Start fresh since. */
+  /** The jobs whose previous group failed before finishing them, with no Start fresh since. */
   const failedBefore = new Set<unknown>()
   /** Each lot's outputs its session must decide on. */
   const undecided = new Map<unknown, readonly { id: string; kind: string; reason: string }[]>()
@@ -180,7 +180,7 @@ export function fakeLotWork({
         match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text",
         reply: () => [],
       },
-      // `selectPreviousMembershipFailed`
+      // `selectPreviousGroupFailed`, whether or not it asks about finished lots too
       {
         match: 'm.joined_at = (SELECT max(x.joined_at)',
         reply: ([id]) => (failedBefore.has(id) ? [{}] : []),

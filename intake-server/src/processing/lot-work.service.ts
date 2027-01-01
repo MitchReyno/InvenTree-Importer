@@ -226,8 +226,8 @@ export async function finishLotWork(client: PoolClient, jobId: string) {
  * After a group's session failed (Mitch's decision, 2026-11-30): a lot it finished (a current
  * output of its stage published by this attempt, under the lot's Match outcome and identity
  * now) keeps it and is Done; each other lot is requeued once, unless its previous group failed
- * too, when it stays Failed until Start fresh. Bounded, so a session that keeps failing never
- * starts new billable sessions without end.
+ * before finishing it too, when it stays Failed until the operator starts it. Bounded, so a
+ * session that keeps failing never starts new billable sessions without end.
  */
 export async function settleFailedGroup(
   client: PoolClient,

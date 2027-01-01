@@ -200,3 +200,5 @@
 **#1703's last round left one point for here:** its fake Processing read took a kept output's identity revision when it was read, not when the output was published. Fixed, and the test now changes the revision in between. The copied-helper check then found that two PostgreSQL tests read a lot's first observation with the same code, so they share `observedOf`.
 
 **Round 19 (Codex), on `5cd833bde`:** nothing blocking. Two low points, both Introduced and fixed: a unit test used a session state that doesn't exist, and comments said only Start fresh restarts a lot left Failed, though Start does too.
+
+**Round 20 (Codex), on `9156147d1`:** one blocking point in the text and one low, both Introduced and fixed. The guide and a comment said an unfinished lot stays Failed when its previous group failed, but only a failure before finishing it counts, so a lot started again for a notice gets its one retry. A fake named a query by its old name. Searched the package, the main specs and this change for every other statement of the limit: the rest agree with the code.
