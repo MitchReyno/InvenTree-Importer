@@ -10,10 +10,12 @@ const {
   rm,
   access,
 } = require('node:fs/promises')
-const { join } = require('node:path')
+const { spawnSync } = require('node:child_process')
+const { basename, join } = require('node:path')
 const { createHmac } = require('node:crypto')
 const { tmpdir } = require('node:os')
 const lib = require('../inventree-dev/lib.cjs')
+const { processStartedAt } = require('../dev/supervisor-lock.cjs')
 
 const COMPOSE_DIR = join(__dirname, '../inventree-dev')
 const serverState = {
@@ -75,6 +77,8 @@ async function harness(options = {}) {
       return { rowCount: exists ? 1 : 0, rows: [] }
     },
     seed: async () => calls.push(['seed']),
+    // No app can be paused unless a test says so.
+    pauseApps: options.pauseApps ?? (async () => async () => {}),
     docker: async (args, dockerOptions) => {
       calls.push(args)
       seen.push({ args, options: dockerOptions })
@@ -297,7 +301,7 @@ test('a held lock refuses up, seed and reset', async () => {
     await writeFile(join(h.stateDir, 'inventree-dev.lock'), held, { mode: 0o600 })
     await assert.rejects(lib.up(h.ctx), /inventree_dev_lock_held/)
     await assert.rejects(lib.seedCommand(h.ctx), /inventree_dev_lock_held/)
-    await assert.rejects(lib.reset(h.ctx, { yes: true }), /inventree_dev_lock_held/)
+    await assert.rejects(lib.reset(h.ctx, { write: true }), /inventree_dev_lock_held/)
     assert.equal(h.calls.length, 0)
     assert.equal(await readFile(join(h.stateDir, 'inventree-dev.lock'), 'utf8'), held)
   } finally {
@@ -321,7 +325,7 @@ test('unsafe state and a data volume without state are refused', async () => {
   }
 })
 
-test('reset needs --yes and by default resets InvenTree only, in order', async () => {
+test('reset needs --write and by default resets InvenTree only, in order', async () => {
   const h = await harness({
     volumes: [
       { Name: 'bench-inventree-dev-db', Labels: 'bench-intake.owner=inventree-dev' },
@@ -329,12 +333,12 @@ test('reset needs --yes and by default resets InvenTree only, in order', async (
     ],
   })
   try {
-    await assert.rejects(lib.reset(h.ctx, {}), /reset_requires_yes/)
+    await assert.rejects(lib.reset(h.ctx, {}), /reset_requires_write/)
     assert.equal(h.calls.length, 0)
     await writeFile(join(h.stateDir, 'inventree-dev.json'), JSON.stringify(validState), {
       mode: 0o600,
     })
-    await lib.reset(h.ctx, { yes: true, restart: false })
+    await lib.reset(h.ctx, { write: true, restart: false })
     const stopAt = h.calls.findIndex(
       (call) => call[0] === 'compose' && call.includes('rm') && call.includes('inventree-server'),
     )
@@ -359,6 +363,68 @@ test('reset needs --yes and by default resets InvenTree only, in order', async (
   }
 })
 
+test('the reset command only prints its plan without --write, and refuses flags it does not know', () => {
+  const cli = join(__dirname, '../inventree-dev/cli.cjs')
+  const run = (...flags) =>
+    spawnSync(process.execPath, [cli, 'reset', ...flags], {
+      encoding: 'utf8',
+      // No Docker and no settings: a plan, or a refusal, needs neither.
+      env: { PATH: '', HOME: '/nonexistent', INTAKE_ENV_FILE: '' },
+    })
+  const plans = [
+    [[], /starts a new app, without the settings/],
+    [['--keep-app'], /The app and its settings stay/],
+    [['--database-server'], /every intake development database/],
+  ]
+  for (const [flags, expected] of plans) {
+    const plan = run(...flags)
+    assert.equal(plan.status, 0, plan.stderr)
+    assert.match(plan.stdout, expected)
+    assert.match(plan.stdout, /Nothing was changed\. To do this, add --write\.\n$/)
+  }
+  assert.match(run('--write', '--help').stdout, /^pnpm dev:inventree <command>/)
+  for (const [flags, code] of [
+    [['--yes'], 'yes_was_removed_use_write'],
+    [['--write', '--database'], 'invalid_reset_arguments'],
+    [['--write', '--keep-app', '--database-server'], 'invalid_reset_arguments'],
+  ]) {
+    const refused = run(...flags)
+    assert.equal(refused.status, 1)
+    assert.equal(refused.stderr, `${code}\n`)
+  }
+})
+
+test('reset --keep-app keeps the instance ID with new secrets, and needs an instance', async () => {
+  const h = await harness({
+    volumes: [
+      { Name: 'bench-inventree-dev-db', Labels: 'bench-intake.owner=inventree-dev' },
+      { Name: 'bench-inventree-dev-data', Labels: 'bench-intake.owner=inventree-dev' },
+    ],
+  })
+  try {
+    const keep = { write: true, keepApp: true, restart: false }
+    await assert.rejects(lib.reset(h.ctx, keep), /inventree_dev_not_ready_run_up/)
+    assert(!h.calls.some((call) => call.includes('rm')), 'nothing is removed')
+    const before = { ...validState, tokens }
+    await writeFile(join(h.stateDir, 'inventree-dev.json'), JSON.stringify(before), { mode: 0o600 })
+    await lib.reset(h.ctx, keep)
+    const after = await lib.readState(h.ctx)
+    assert.equal(after.instance_id, before.instance_id)
+    assert.equal(after.initialized, false)
+    assert.equal(after.tokens, null)
+    for (const secret of ['db_password', 'secret_key', 'admin_password']) {
+      assert.notEqual(after[secret], before[secret], secret)
+    }
+    // The next start sets this instance up instead of making another.
+    await lib.up(h.ctx)
+    const started = await lib.readState(h.ctx)
+    assert.equal(started.instance_id, before.instance_id)
+    assert.deepEqual(started.tokens, tokens)
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
 test('reset --database-server refuses while an app may use it, otherwise removes the server too', async () => {
   const h = await harness({
     volumes: [
@@ -371,19 +437,19 @@ test('reset --database-server refuses while an app may use it, otherwise removes
     await mkdir(app, { recursive: true })
     await writeFile(join(app, 'supervisor.lock'), '{}')
     await assert.rejects(
-      lib.reset(h.ctx, { yes: true, databaseServer: true, restart: false }),
+      lib.reset(h.ctx, { write: true, databaseServer: true, restart: false }),
       /reset_refused_supervisor_running/,
     )
     await rm(join(app, 'supervisor.lock'))
     await assert.rejects(
       lib.reset(
         { ...h.ctx, env: { ...h.ctx.env, INTAKE_APP_STATE: '/explicit' } },
-        { yes: true, databaseServer: true, restart: false },
+        { write: true, databaseServer: true, restart: false },
       ),
       /reset_refused_explicit_app_state/,
     )
     assert.equal(h.calls.length, 0)
-    await lib.reset(h.ctx, { yes: true, databaseServer: true, restart: false })
+    await lib.reset(h.ctx, { write: true, databaseServer: true, restart: false })
     const db = h.calls.findIndex(
       (call) => call[0] === 'compose' && call.includes('rm') && call.includes('inventree-db'),
     )
@@ -408,7 +474,7 @@ test('reset refuses an unlabelled volume with a reserved name', async () => {
     ],
   })
   try {
-    await assert.rejects(lib.reset(h.ctx, { yes: true, restart: false }), /service_not_owned/)
+    await assert.rejects(lib.reset(h.ctx, { write: true, restart: false }), /service_not_owned/)
     assert(!h.calls.some((call) => call[0] === 'volume' && call[1] === 'rm'))
   } finally {
     await rm(h.root, { recursive: true })
@@ -555,6 +621,30 @@ test('up refuses an unlabelled data volume even when state exists', async () => 
   }
 })
 
+test('locks left by a process whose pid another one now has are taken over', async () => {
+  const h = await harness({})
+  try {
+    const reused = { pid: process.pid, nonce: 'x', startedAt: 'Thu Jan  1 00:00:00 1998' }
+    const app = join(h.ctx.home, '.local/state/bench-intake/local-inventree-abc')
+    await mkdir(app, { recursive: true })
+    await writeFile(join(app, 'supervisor.lock'), JSON.stringify(reused))
+    await mkdir(h.stateDir, { recursive: true, mode: 0o700 })
+    await writeFile(join(h.stateDir, lib.FILES.lock), JSON.stringify(reused))
+    const { docker } = h.ctx
+    let written
+    h.ctx.docker = async (...args) => {
+      written ??= JSON.parse(await readFile(join(h.stateDir, lib.FILES.lock), 'utf8'))
+      return docker(...args)
+    }
+    await lib.reset(h.ctx, { write: true, restart: false })
+    assert(h.calls.some((call) => call[0] === 'compose' && call.includes('rm')))
+    // What the next run needs to tell this one from another process with its pid.
+    assert.equal(written.startedAt, processStartedAt(process.pid))
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
 test('the database reset ignores supervisor locks of dead processes and names live ones', async () => {
   const h = await harness({
     volumes: [{ Name: 'bench-inventree-dev-db', Labels: 'bench-intake.owner=inventree-dev' }],
@@ -572,13 +662,13 @@ test('the database reset ignores supervisor locks of dead processes and names li
       JSON.stringify({ pid: process.pid, nonce: 'y' }),
     )
     await assert.rejects(
-      lib.reset(h.ctx, { yes: true, databaseServer: true, restart: false }),
+      lib.reset(h.ctx, { write: true, databaseServer: true, restart: false }),
       /reset_refused_supervisor_running/,
     )
     assert(h.log.some((line) => line.includes('app-live')))
     assert(!h.log.some((line) => line.endsWith('/app')))
     await rm(join(base, 'app-live'), { recursive: true })
-    await lib.reset(h.ctx, { yes: true, databaseServer: true, restart: false })
+    await lib.reset(h.ctx, { write: true, databaseServer: true, restart: false })
   } finally {
     await rm(h.root, { recursive: true })
   }
@@ -623,7 +713,7 @@ test('a plain reset refuses while a live local-inventree app uses the instance',
       JSON.stringify({ pid: process.pid, nonce: 'z' }),
     )
     await assert.rejects(
-      lib.reset(h.ctx, { yes: true, restart: false }),
+      lib.reset(h.ctx, { write: true, restart: false }),
       /reset_refused_supervisor_running/,
     )
     assert(h.log.some((line) => line.includes('local-inventree-abc')))
@@ -632,7 +722,46 @@ test('a plain reset refuses while a live local-inventree app uses the instance',
       'a fake-profile app does not use InvenTree',
     )
     await rm(join(base, 'local-inventree-abc'), { recursive: true })
-    await lib.reset(h.ctx, { yes: true, restart: false })
+    await lib.reset(h.ctx, { write: true, restart: false })
+  } finally {
+    await rm(h.root, { recursive: true })
+  }
+})
+
+test('reset pauses a running app, and starts it again once the lock is released', async () => {
+  const steps = []
+  let lock
+  const h = await harness({
+    pauseApps: async (roots) => {
+      steps.push(['pause', ...roots.map((root) => basename(root))])
+      await rm(join(roots[0], 'supervisor.lock'))
+      return async () => {
+        const held = await access(join(h.stateDir, lib.FILES.lock)).then(
+          () => 'lock held',
+          () => 'lock free',
+        )
+        steps.push(['resume', held])
+      }
+    },
+  })
+  try {
+    const app = join(h.ctx.home, '.local/state/bench-intake/local-inventree-abc')
+    lock = join(app, 'supervisor.lock')
+    await mkdir(app, { recursive: true })
+    await writeFile(lock, JSON.stringify({ pid: process.pid, nonce: 'y' }))
+    await lib.reset(h.ctx, { write: true, restart: false })
+    const expected = [
+      ['pause', 'local-inventree-abc'],
+      ['resume', 'lock free'],
+    ]
+    assert.deepEqual(steps, expected)
+    assert(h.calls.some((call) => call[0] === 'compose' && call.includes('rm')))
+    // A reset that fails starts it again too.
+    steps.length = 0
+    await writeFile(lock, JSON.stringify({ pid: process.pid, nonce: 'y' }))
+    h.ctx.docker = async () => ({ status: 1, stdout: '', stderr: 'failed' })
+    await assert.rejects(lib.reset(h.ctx, { write: true, restart: false }))
+    assert.deepEqual(steps, expected)
   } finally {
     await rm(h.root, { recursive: true })
   }
@@ -827,7 +956,7 @@ test('an instance made before 1.7 is left as it is, and up names the reset', asy
     assert.equal(await readFile(file, 'utf8'), earlier)
     assert.deepEqual(composeCalls(h.calls), [], 'nothing is stopped or migrated')
     assert.deepEqual(h.queries, [])
-    assert(h.warnings.some((line) => line.includes('pnpm inventree:dev reset --yes')))
+    assert(h.warnings.some((line) => line.includes('pnpm dev:inventree:reset --write')))
 
     // The guide has a shell evaluate what `env` prints, so the reset it names must not be there.
     await assert.rejects(lib.envCommand(h.ctx), /inventree_dev_reset_required/)
@@ -838,7 +967,7 @@ test('an instance made before 1.7 is left as it is, and up names the reset', asy
     assert.match(h.log.at(-1), /needs a reset/)
     assert.match(h.log.at(-1), /inventree-server-1: Up 3 hours/)
 
-    await lib.reset(h.ctx, { yes: true })
+    await lib.reset(h.ctx, { write: true })
     assert.equal(JSON.parse(await readFile(file, 'utf8')).image, lib.IMAGE)
   } finally {
     await rm(h.root, { recursive: true })

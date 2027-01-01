@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto'
 import { INVENTREE_UPLOAD_LIMIT_BYTES, MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
-import { Digest, Id, PositivePk, validParameterFillValue } from '@invimport/contracts'
+import { Id, PositivePk, validParameterFillValue } from '@invimport/contracts'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { Readable } from 'node:stream'
@@ -50,8 +49,7 @@ export interface TargetProfile extends TargetBinding {
   designatedOrigin?: string
   protectedOrigins: readonly string[]
   credential: string
-  attachmentCapability?: 'owned-fake-media/1'
-  effectsCapability?: Exclude<GatedCapability, 'owned-fake-media/1'>
+  effectsCapability?: GatedCapability
 }
 
 /** The local development InvenTree, the one plain-HTTP origin a designation may name. */
@@ -856,14 +854,6 @@ export function inventoryTransport(
     }
   }
 
-  /** The stock and media plans predate capability gating and write only to the owned fake. */
-  function requireOwnedTarget() {
-    requireWritableTarget()
-    if (profile.kind !== 'owned-disposable') {
-      throw new Error('mutation_target_refused')
-    }
-  }
-
   /** A stock create names only fields the capability admits; its tags are never among them. */
   function requireAdmittedStock(bytes: string) {
     const body = JSON.parse(bytes) as Record<string, unknown>
@@ -886,14 +876,6 @@ export function inventoryTransport(
     requireWritableTarget()
     if (!effectsAllowed(profile, profile.effectsCapability, 'purchase_order')) {
       throw new Error('effects_capability_refused')
-    }
-  }
-
-  function requireOwnedMedia(binding: TargetBinding) {
-    assertBinding(binding)
-    requireOwnedTarget()
-    if (!effectsAllowed(profile, profile.attachmentCapability, 'stock_attachment')) {
-      throw new Error('attachment_capability_refused')
     }
   }
 
@@ -990,12 +972,6 @@ export function inventoryTransport(
       }
       return request(orderReadPath(operation, READ_CHECKS), 'GET', undefined, {}, timeoutMs)
     },
-    async sendStock(binding: TargetBinding, retainedRequestBytes: string) {
-      assertBinding(binding)
-      requireOwnedTarget()
-      return request('/api/stock/', 'POST', retainedRequestBytes)
-    },
-
     async readPartAttachmentMetadata(binding: TargetBinding, pk: string) {
       assertBinding(binding)
       if (!new RegExp(PositivePk.pattern!).test(pk) || BigInt(pk) > 9223372036854775807n) {
@@ -1296,72 +1272,7 @@ export function inventoryTransport(
         'GET',
       )
     },
-    async sendAttachment(binding: TargetBinding, metadata: AttachmentWire, bytes: Buffer) {
-      requireOwnedMedia(binding)
-      checkedAttachmentWire(metadata, bytes)
-      return request('/api/stock/attachment/', 'POST', new Uint8Array(bytes), {
-        'content-type': 'application/octet-stream',
-        'x-bench-artifact': metadata.artifactKey,
-        'x-bench-stock': metadata.stockPk,
-        'x-bench-sha256': metadata.digest,
-        'x-bench-byte-size': metadata.byteSize,
-        'x-bench-media-type': metadata.mediaType,
-      })
-    },
-
-    async readAttachment(binding: TargetBinding, operation: AttachmentRead) {
-      requireOwnedMedia(binding)
-      if (operation.kind === 'lookup_attachment') {
-        if (!new RegExp(Id.pattern!).test(operation.artifactKey)) {
-          throw new Error('attachment_read_refused')
-        }
-        return request(`/api/stock/attachment/artifact/${operation.artifactKey}/`, 'GET')
-      }
-      if (
-        !new RegExp(PositivePk.pattern!).test(operation.pk) ||
-        BigInt(operation.pk) > 9223372036854775807n
-      ) {
-        throw new Error('attachment_read_refused')
-      }
-      const suffix = operation.kind === 'download_attachment' ? 'download/' : ''
-      if (!['get_attachment', 'download_attachment'].includes(operation.kind)) {
-        throw new Error('attachment_read_refused')
-      }
-      return request(`/api/stock/attachment/${operation.pk}/${suffix}`, 'GET')
-    },
   })
-}
-
-export interface AttachmentWire {
-  artifactKey: string
-  stockPk: string
-  digest: string
-  byteSize: string
-  mediaType: 'image/jpeg' | 'image/png' | 'application/pdf'
-}
-
-export type AttachmentRead =
-  | { kind: 'lookup_attachment'; artifactKey: string }
-  | { kind: 'get_attachment' | 'download_attachment'; pk: string }
-
-function checkedAttachmentWire(metadata: AttachmentWire, bytes: Buffer) {
-  const validIdentity =
-    new RegExp(Id.pattern!).test(metadata.artifactKey) &&
-    new RegExp(PositivePk.pattern!).test(metadata.stockPk) &&
-    BigInt(metadata.stockPk) <= 9223372036854775807n
-  const validBytes =
-    bytes.length > 0 &&
-    bytes.length <= MEDIA_SOURCE_MAX_BYTES &&
-    metadata.byteSize === String(bytes.length) &&
-    new RegExp(Digest.pattern!).test(metadata.digest) &&
-    createHash('sha256').update(bytes).digest('hex') === metadata.digest
-  if (
-    !validIdentity ||
-    !validBytes ||
-    !['image/jpeg', 'image/png', 'application/pdf'].includes(metadata.mediaType)
-  ) {
-    throw new Error('attachment_request_refused')
-  }
 }
 
 /** A binding that names the run's source, whose `bi1:` keys are the only barcodes it may send. */

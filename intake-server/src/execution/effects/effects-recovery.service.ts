@@ -1,4 +1,4 @@
-import { isEffectsPlan, type EffectsPlan } from './effects-plan.ts'
+import { type EffectsPlan } from './effects-plan.ts'
 import { cancellationVersion } from '#/execution/cancellation.service.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
@@ -25,6 +25,7 @@ import {
   insertSupportedRecovery,
   selectSupportedRecoveryKinds,
 } from './supported-recoveries.repository.ts'
+import { Refusal } from '#/errors/refusal.ts'
 
 const NOT_OFFERED: Record<StepChoice, string> = {
   resend_link: 'link_not_resendable',
@@ -50,7 +51,7 @@ export async function selectSupportedRecovery(
 ) {
   const kind = typeof selection === 'string' ? selection : selection.kind
   const authority = await lockRun(client, runId)
-  if (authority.actorId !== actorId || !isEffectsPlan(authority.plan)) {
+  if (authority.actorId !== actorId) {
     throw new Error('recovery_scope_mismatch')
   }
   const states = await supportedStates(client, runId, authority.plan)
@@ -83,7 +84,7 @@ export async function selectSupportedRecovery(
   for (const row of prior) {
     const state = await snapshot(client, row.id)
     if (state.state === 'recovery_required' || state.state === 'queued') {
-      throw new Error('source_history_unsettled')
+      throw new Refusal(409, 'source_history_unsettled')
     }
   }
   const version = await cancellationVersion(client, runId)

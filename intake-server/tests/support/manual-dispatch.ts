@@ -114,7 +114,7 @@ export async function recoveryDispatch(fixture: ManualFixture) {
 export async function selectRecovery(fixture: ManualFixture, runId: string, lotId: string) {
   const resumed = await fixture.http(`/runs/${runId}/recover`, {
     expected_run_revision: (await readRun(fixture, runId)).revision,
-    operation_keys: [lotId],
+    effect_keys: [lotId],
   })
   assert.strictEqual(resumed.status, 200, JSON.stringify(resumed.value))
   return newestDispatch(fixture, runId)

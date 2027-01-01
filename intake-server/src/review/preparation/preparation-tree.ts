@@ -1,13 +1,13 @@
 import { shownSku, type ManualPreviewDto, type PreparationNodeDto } from '@invimport/contracts'
 import {
-  isEffectsPlan,
   locationCreateKey,
   logicalEffectKey,
+  type EffectsPlan,
 } from '#/execution/effects/effects-plan.ts'
 import { canonical } from '@invimport/contracts/json'
 import { plannedStockDetails } from '#/review/stock-details.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
-import type { ExecutablePlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
+import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import {
   isPlaceholderEffect,
   orderLineNodeKey,
@@ -61,22 +61,14 @@ const joined = (parts: (string | false | null | undefined)[]) => {
   return text ? clip(text) : null
 }
 
-const KNOWN = new Set([
-  'bench-stock-plan/1',
-  'bench-media-plan/1',
-  'bench-effects-plan/1',
-  'bench-effects-plan/2',
-  'bench-effects-plan/3',
-  'bench-effects-plan/4',
-  'bench-effects-plan/5',
-])
+const KNOWN = new Set(['bench-effects-plan/4', 'bench-effects-plan/5'])
 
 /**
  * Every record a stored plan creates or uses, read without changing the plan or its preview.
  * Catalogue names come from the batch's retained observations; the plan keeps only their keys.
  */
 export function preparationTree(
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
   preview: ManualPreviewDto,
   label: Label,
   unticked: readonly UntickedLot[] = [],
@@ -107,7 +99,7 @@ export function preparationTree(
     })
   }
 
-  const bindings = isEffectsPlan(plan) ? plan.parts : []
+  const bindings = plan.parts
 
   const effectOf = (lotId: string) => preview.effects.find((effect) => effect.lot_id === lotId)
 
@@ -120,7 +112,7 @@ export function preparationTree(
     add({ ...node, detail: detail && clip(detail) })
   }
   // A record made by an earlier run is used by its pk, so it is keyed by that pk.
-  for (const company of (isEffectsPlan(plan) && plan.companies) || []) {
+  for (const company of plan.companies) {
     add({
       key: company.prior ? `company:${company.prior.pk}` : `company:new:${company.draftId}`,
       kind: 'company',
@@ -146,13 +138,13 @@ export function preparationTree(
       }
     }
   }
-  const newLocations = (isEffectsPlan(plan) && plan.locations) || []
+  const newLocations = plan.locations
 
-  const locationKey = (operation: ExecutablePlan['operations'][number]) => {
+  const locationKey = (operation: EffectsPlan['operations'][number]) => {
     if (operation.location !== null) {
       return `location:${operation.location}`
     }
-    const pending = 'locationOperationKey' in operation ? operation.locationOperationKey : null
+    const pending = operation.locationOperationKey
     const draft = pending
       ? newLocations.find((binding) => locationCreateKey(binding.draftId) === pending)
       : undefined
@@ -188,7 +180,7 @@ export function preparationTree(
   }
 
   // A Part made by an earlier run is used by pk; it still belongs to its batch Part.
-  const subjectOf = (operation: ExecutablePlan['operations'][number]) => {
+  const subjectOf = (operation: EffectsPlan['operations'][number]) => {
     if (operation.part !== null) {
       return bindings.find((binding) => binding.prior?.pk === operation.part)?.subjectId ?? null
     }
@@ -199,7 +191,7 @@ export function preparationTree(
     )
   }
 
-  const partKey = (operation: ExecutablePlan['operations'][number]) => {
+  const partKey = (operation: EffectsPlan['operations'][number]) => {
     const subject = subjectOf(operation)
     return subject ? `part:${subject}` : `part:pk:${operation.part}`
   }
@@ -294,12 +286,12 @@ export function preparationTree(
       part_subject_id: operation ? subjectOf(operation) : null,
     })
   }
-  const versions = isEffectsPlan(plan) ? plan.evidence : []
+  const versions = plan.evidence
   const fileName = fileNamer(names)
   for (const attachment of preview.part_attachments ?? []) {
-    const transfer = isEffectsPlan(plan)
-      ? plan.partAttachments.find((item) => item.artifactKey === attachment.artifact_key)
-      : undefined
+    const transfer = plan.partAttachments.find(
+      (item) => item.artifactKey === attachment.artifact_key,
+    )
     const role = transfer?.comment
     const kind = role || (attachment.media_type === 'application/pdf' ? 'PDF' : 'Image')
     const file = fileName(
@@ -331,7 +323,7 @@ export function preparationTree(
     template: (pk) => names.template?.(pk) || `Parameter ${pk}`,
     company: (company) => tree.namedBy('manufacturer', company).label,
   })
-  const datasheets = (isEffectsPlan(plan) && plan.manufacturerDatasheets) || []
+  const datasheets = plan.manufacturerDatasheets ?? []
   for (const { parent_key: parent, gains, ...node } of manufacturerDatasheetNodes(datasheets, {
     fileName: (version) => fileName(version, 'Datasheet PDF'),
     versions,
@@ -362,7 +354,7 @@ type AddNode = (
   node: Omit<Node, 'parent_key' | 'location_key' | 'lot_id' | 'part_subject_id' | 'detail'> &
     Partial<Node>,
 ) => void
-type Operation = ExecutablePlan['operations'][number]
+type Operation = EffectsPlan['operations'][number]
 
 /** The node key each kind of plan effect is shown under; a kind with none cannot be shown. */
 function effectNodeKey(effect: {
@@ -442,12 +434,12 @@ function showsDetails(operation: Operation, node: Node) {
  * Whether the nodes show every write the stored plan makes: each effect, stock line and stock
  * attachment. Approval waits for this, so a plan the UI cannot fully show is never approved.
  */
-export function accountsForPlan(plan: ExecutablePlan, nodes: readonly Node[] | null) {
+export function accountsForPlan(plan: EffectsPlan, nodes: readonly Node[] | null) {
   if (nodes === null) {
     return false
   }
   const shown = new Set(nodes.map((node) => node.key))
-  const effects = isEffectsPlan(plan) ? plan.effects : []
+  const effects = plan.effects
   const effectsShown = effects.every((effect) => {
     const key = effectNodeKey(effect)
     return key !== null && shown.has(key)
@@ -456,8 +448,7 @@ export function accountsForPlan(plan: ExecutablePlan, nodes: readonly Node[] | n
     const node = nodes.find((item) => item.key === `stock:${operation.operationKey}`)
     return node !== undefined && showsDetails(operation, node)
   })
-  const attachments = 'attachments' in plan ? plan.attachments : []
-  const attachmentsShown = attachments.every((attachment) =>
+  const attachmentsShown = plan.attachments.every((attachment) =>
     shown.has(`attachment:${attachment.artifactKey}`),
   )
   return effectsShown && stockShown && attachmentsShown
@@ -476,27 +467,25 @@ function partGains(nodes: Node[], partKey: string, field: string, after: string)
 
 /** The Part node a write goes under: the one its stock line is on. */
 function targetKey(
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
   partKey: (operation: Operation) => string,
   part: string | null,
   partOperationKey: string | null,
 ) {
   const operation = plan.operations.find((value) =>
-    part === null
-      ? 'partOperationKey' in value && value.partOperationKey === partOperationKey
-      : value.part === part,
+    part === null ? value.partOperationKey === partOperationKey : value.part === part,
   )
   return operation ? partKey(operation) : `part:pk:${part}`
 }
 
 /** `/5`'s changes to an existing Part, each under the Part. */
 function addExistingPartChanges(
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
   add: AddNode,
   partKey: (operation: Operation) => string,
   names: ChangeNames,
 ) {
-  const changes = (isEffectsPlan(plan) && plan.existingPartChanges) || []
+  const changes = plan.existingPartChanges ?? []
   for (const { part, node } of existingPartNodes(changes, names)) {
     const parent = targetKey(plan, partKey, part, null)
     const shown = node.changes?.map(({ field, before, after }) => ({
@@ -509,20 +498,16 @@ function addExistingPartChanges(
 }
 
 /**
- * `/3`'s Part images and gaps fills, each under the Part it writes to with its artifact or value.
+ * The plan's Part images and gaps fills, each under the Part it writes to with its artifact or value.
  * An existing Part gaining a field is an update; filling an existing empty row updates that row.
  */
 function addStageEffects(
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
   nodes: Node[],
   add: AddNode,
   partKey: (operation: Operation) => string,
   names: TreeNames,
 ) {
-  if (!isEffectsPlan(plan)) {
-    return
-  }
-
   const targetOf = (part: string | null, partOperationKey: string | null) =>
     targetKey(plan, partKey, part, partOperationKey)
 

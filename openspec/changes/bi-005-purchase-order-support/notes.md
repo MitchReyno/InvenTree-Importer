@@ -436,3 +436,9 @@ My own pass read each page against the server's rules for the same setting, look
 - **Nits:** a second proxy that Docker reports as failed is stopped in case it did start, and two sentences in these notes and the PR were corrected.
 
 **PR-H, review round 3 (`f0a69c9e4`, Claude Opus 5.6).** Nothing blocking or minor. One wording nit in the qualification's guide, fixed.
+
+**PR-H, merge of `main` after round 3.** `main` made plan 5 the fixtures' default, renamed the local InvenTree's commands and changed its proxy.
+
+- **Three files conflicted:** the development guide and two test helpers. `main`'s fixture options are kept, so the end-to-end server no longer asks for plan 5.
+- **The stack's proxy now also sends people back to the app after they sign in.** The qualification's second proxy doesn't, because nothing signs in through it.
+- **The deep contract comparison timed out once in this PR's CI.** `main` already has the fix (#1727).

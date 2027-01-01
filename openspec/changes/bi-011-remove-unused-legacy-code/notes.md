@@ -811,7 +811,7 @@ Made each field required in the contract, regenerated the clients and followed t
 | A lot's `formed_at`                                                                                                                | Always written. A trigger sets it on every insert; only lots from before migration `0027` lack it |
 | Part `location`; a lot's `excluded`, `estimated_quantity`, `quantity_basis`; an observation's `mapping`, `path`, `structural`      | Stay optional: absence means something (D2), or the read did not learn it                         |
 
-- **What it changes in stored data.** A sealed Processing input and a lot's review both hold the whole lot, so inputs sealed before this fail their contract when read, and lot reviews and dismissals made before this go stale. No migration refuses them (D6): batches from before this need `pnpm dev:wipe-batches --write --yes`.
+- **What it changes in stored data.** A sealed Processing input and a lot's review both hold the whole lot, so inputs sealed before this fail their contract when read, and lot reviews and dismissals made before this go stale. No migration refuses them (D6): batches from before this need `pnpm dev:wipe-batches --write`.
 
 - **Client level.** The capture writes answer with the snapshot, so the write level moves to 8 (D9). A tab left open across the upgrade shows failed reads until it reloads.
 
@@ -864,7 +864,7 @@ Each field the two kinds write, and what writes it now:
 
 - **What else that leaves dead.** The mapping from context to intent and the merge that kept a field's earlier mode (only the old kinds wrote context without intent), `complete: false` for stock defaults, the title-only and lot-origin queries, the `default_cannot_inherit`, `note_text_required` and `settings_intent_superseded` refusals, the `defaults` branches of two Capture fields, and approval's "accept or replace the estimate" refusal, which only a set default could reach. `default_cannot_inherit` had no other cause: the settings contract has no such mode for a default.
 
-- **What it changes in stored data.** A sealed Processing input holds the default quantity, so inputs sealed before this fail their contract when read: batches from before this need `pnpm dev:wipe-batches --write --yes`. No migration refuses them (D6). Every Processing input's digest changes, because it seals the defaults whole; a Review digest does not, for a batch that never had a default quantity.
+- **What it changes in stored data.** A sealed Processing input holds the default quantity, so inputs sealed before this fail their contract when read: batches from before this need `pnpm dev:wipe-batches --write`. No migration refuses them (D6). Every Processing input's digest changes, because it seals the defaults whole; a Review digest does not, for a batch that never had a default quantity.
 
 - **Client level.** The edit no longer accepts the two kinds and its answer has no default quantity, so the write level moves. A tab left open across the upgrade shows failed reads until it reloads.
 
@@ -972,7 +972,85 @@ On `726796ca`, by Claude Opus 5.6. One blocking and three non-blocking findings,
 
 On `ff800fa1`, by Claude Opus 5.6. Nothing blocking. One Introduced finding, fixed: the proposal's list of modified capabilities missed the new delta.
 
+## PR-L derivation (task 12.1)
+
+BI-042 and BI-043 are archived, so the specs they held are free for this change to write.
+
+- **Goes.** The stock and media plans, effects `/1` to `/3`, their builds, capabilities, manifests and sends, the executor's own stock loop, the `attachments/` folder, `operation_keys` and `attachment_keys` in the recover command, `recovery_allowed` and `attachments` on a run, the Changes lines that showed them, and the fake's stock attachment route.
+
+- **Stays.** `media-plan.ts` keeps the evidence and attachment shapes an effects plan holds, and `plan.ts` its scalar checks. `stage-effects-*` names the kinds lots' stages add, which `/4` and `/5` plans hold.
+
+- **Departure: fixtures default to `/5`, not `/4`.** `/5` is what the app deploys, so tests now run what a user runs. A test that needs `/4` asks for it.
+
+- **Departure: eleven journal tables go too.** With the stock loop and `attachments/` gone nothing reads or writes them. Each of their rows belongs to a run approved on a retired deployment, and that approval's foreign key refuses the migration first, so none can be dropped with data in it. A reserved effects run never wrote one.
+
+- **Open tabs.** The recover command loses two forms, so the client write level moves to 19. A tab open from before can't read a round until it reloads, as with PR-E's reads (D9).
+
+- **Dev profile.** `dev/state.ts` refuses a namespace whose saved profile names any `attachmentCapability`, or a capability before `/5` on the mock. The developer starts a fresh one.
+
+- **Witnesses.** The gate's restore check read create intents from the old journal as well. It now reads the effects and record-file journals only. A witness of a retired run has no intent left, so a gate that holds one refuses, as a restored database does. A wiped database with an unwiped gate refused before too.
+
+- **Tests that went, and what covers the behaviour now.**
+  - `executor.functional` ran thirteen cases on the stock plan. One needs a real process and stays, now on `/4`. Eight became integration tests on `/4`, folding in the ones about what blocks a sibling line and a malformed primary key's neighbours. The two for `verifyKnownStock` went with that function, since `verify_effect` is how a run is checked. Redirects and malformed replies are covered by the transport and effects evidence tests.
+  - `apply.service.test` keeps only what `executeRun` decides itself. The effects apply tests cover sending.
+  - `executor-dbos` lost its `verifyKnownStock` checks for the same reason.
+  - The `attachments/` tests went with their code. The stock attachment tests of `/4` cover the same rules.
+
+- **RED.** Before the removal a `bench-effects-plan/3` decoded and two deployments of one target were accepted. `effects-plan.test` and `earlier-plans-migration.integration` now check that both are refused.
+
+- **Fixes [#1345](https://github.com/MitchReyno/InvenTree-Importer/issues/1345)** (Pre-existing): a stock plan stopped before its first request offered no recovery. No such plan can exist now.
+
+- **Spec search.** By version, capability and value, and by behaviour: `record_creation_unavailable`, `unsupported_part_attachment`, "import reference", "switch" and "older capability". Nine requirements are changed here. Three are held by BI-005 and are in the design's deferred rows.
+
+- **Wipe.** The development database held no batch, run, deployment or claim on 2027-01-01, so none was needed.
+
+- **Merged `main`** up to #1741. #1723 and #1728 changed how refusals are thrown in files this change had rewritten. Each conflict keeps this change's code with their error types, and their policy test passes.
+
+### Before round 1
+
+- **Readers.** Searched each dropped table, column, field, error code and key across server, contracts, frontend, tooling and docs. Three fakes still matched the old table in their SQL, and were fixed.
+
+- **Siblings.** All recovery kinds now go through the effects selection, so the batch-wide "needs somebody" rule, the offered actions and the recover command read one list.
+
+- **Migration.** Ran it on a database with a retired and a kept deployment, on one named by an approval, on one named by a prepare command, and on an empty one. A refusal leaves every deployment, claim, origin and table as it was.
+
+- **Tried to break it.** Two deployments on a target or an origin, a retired capability after the migration, a plan with a retired version or with its build and capability mixed, a recover command with no key, a witness without an intent, and a round with a resumable step or a changed record still counted as needing attention.
+
+- **Found and fixed.** Two messages told the operator a "separately configured owned fake" was needed to add stock, which a designated server disproves. They now say the target has no deployment.
+
+- **Round 1** (Opus 5.6, `4c69727ff`): nothing blocking, seven non-blocking. Six fixed:
+  - Records' reason for a confirmed image or fill no deployment can apply named "the third effects version". It now says the target has no deployment that can apply it.
+  - A stray comment in `transport.ts`, two guides naming the removed `fifth` option, and `media.md` describing the media plan.
+  - `docs/development.md` and the PR body say what to do if `0130` refuses.
+  - Four entries of main's new copied-helper list have fewer copies here.
+  - Declined: requiring `mediaBlobRoot` in every runner config. An owned `/4` or `/5` config without it was accepted on `main` too, and a plan with files is refused before any request.
+
+- **CI on `1a7b54c6f`** found four failures, all in tests moved to `/5` or naming removed code:
+  - The create body names its location and Part as text.
+  - A recovery that chose the stock alone settles the run with its barcode link still to resume.
+  - The runner still works on a round's files after its dispatch has finished, so a read to compare with is taken once it has stopped. Both tests that do this now wait.
+  - `refusals.policy.test.ts` listed `create_not_recoverable`, which only Review raises now.
+
+- **Before round 2.**
+  - Searched for readers of the old Records reason, the removed refusal and the removed fixture option: none left.
+  - Ran the corrected executor flows in process, as functional tests run only in CI, and the image tools suite on its shared helpers.
+  - Merged `main` up to #1739. It failed `lint:tests` on its own: #1405 and #1744 had left three helpers copied between the image tools' tests. They are shared here, in the same files and words as #1758, which makes the fix on `main`.
+
+- **Round 2** (`1fe70cdd5`): nothing blocking, two non-blocking, both fixed. The second restart comparison in `manual-runner.functional` still started the runner before its read. `media.md` said an unknown upload can only be checked, but one with no known ID waits for the operator's answer.
+
+- **Before round 3.** Read every stop, start and run comparison in `manual-runner.functional`: both comparisons now read while the runner is stopped. Checked the `media.md` sentence against `isCheckable` and the "Apply attachment confirmation" requirement.
+
+- **Round 3** (`26da460e3`): no findings. CI on it found one: `run-media-pg.cjs` still named the deleted `media-executor` suite. Searched for the name of every file this change deletes outside plans and timing data: nothing else names one.
+
+- **Round 4** (`02bfc8463`): nothing blocking. It expected the copied-helper list to conflict with #1758. Merging `main` after that kept both removals, and adds only #1758's fix of a preview test's timing (#1749).
+
+- **CI on `8f00687cf`** found one more case of the runner's file work moving a round's revision, in `manual-runner.functional`: a refused recovery named the older revision. It now goes through the helper that reads the revision again. Searched every functional test's `expected_run_revision`: each other one is sent to a round not yet started, or with no runner process.
+
+- **Round 5** (`143229df0`): nothing blocking. One more count in the same file could include a file the runner sends after a round settles. It now counts only the chosen attachment.
+
 ## Open items
+
+- [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.
 
 - [#1656](https://github.com/MitchReyno/InvenTree-Importer/issues/1656) (Pre-existing): a sign-in imported from an older image can't be deleted once it is replaced.
 

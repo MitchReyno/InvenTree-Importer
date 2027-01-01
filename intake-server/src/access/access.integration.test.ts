@@ -4,6 +4,7 @@ import { afterAll, assert, beforeAll, beforeEach, describe, test } from 'vitest'
 import WebSocket from 'ws'
 import { LIVE_PROTOCOL, type ManualPreviewDto } from '@invimport/contracts'
 import { deferred, testCleanup, type TestHooks } from '@invimport/test-kit'
+import { transaction } from '#/db/database.ts'
 import { systemClock } from '#/time/clock.ts'
 import { useClock, useSystemClock } from '#test/support/clocks.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -185,12 +186,30 @@ describe('the app in sign-in mode', () => {
     assert.strictEqual((await counts()).dispatches, before.dispatches + 1)
   })
 
+  test('a start that finds its run damaged can’t say what became of an earlier one', async () => {
+    const { command, path } = await approved()
+    const before = await counts()
+    await transaction(fixture.db.pool, async (client) => {
+      await client.query('SET LOCAL session_replication_role = replica')
+      const { rowCount } = await client.query(
+        `UPDATE executor_approval SET plan_digest=sha256('other')
+          WHERE id=(SELECT approval_id FROM executor_run WHERE id=$1)`,
+        [path.split('/').at(-1)],
+      )
+      assert.strictEqual(rowCount, 1)
+    })
+
+    // Permissions are checked first, which reads the run before the command looks for its receipt.
+    assert.deepStrictEqual(refusal(await command('start')), [500, 'internal_error'])
+    assert.deepStrictEqual(await counts(), before)
+  })
+
   test('during a short outage a run can be cancelled but not recovered', async (t) => {
     const { command } = await approved()
     stopInvenTree()
     later(t, 5 * MINUTE_MS)
     const recovery = await command('recover', randomUUID(), {
-      operation_keys: [randomUUID()],
+      effect_keys: [randomUUID()],
     })
     assert.deepStrictEqual(refusal(recovery), [403, 'access_unverified'])
     assert.strictEqual((await command('cancel')).status, 200)

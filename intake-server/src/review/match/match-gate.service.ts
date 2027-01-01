@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { sha256, verifyBytes } from '#/db/authority.ts'
-import { fail } from '#/capture/model.ts'
+import { fail, failDamaged } from '#/capture/model.ts'
 import type { MatchListResult, MatchReader, MatchRowsByKind } from '#/inventory/match-reads.ts'
 import type { OrderReader } from '#/inventory/order-reads.ts'
 import type { MatchRecordResult } from '#/inventory/read-replies.ts'
@@ -102,13 +102,13 @@ export async function answeredReads(
   const reads = await selectSubjectListReads(client, batchId, commandId, subjectKind)
   for (const read of reads) {
     if (read.outcome === null || read.outcome === 'unavailable') {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     verifyBytes(read.intentBytes, read.intentDigest)
     verifyBytes(read.receiptBytes!, read.receiptDigest!)
     const receipt = strictJson(read.receiptBytes!.toString('utf8')) as { outcome?: unknown }
     if (receipt.outcome !== read.outcome) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
   }
   return reads

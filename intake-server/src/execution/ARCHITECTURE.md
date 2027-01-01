@@ -10,10 +10,10 @@ The [server architecture](../../ARCHITECTURE.md) describes the manual approval b
 
 ## Scope and capability
 
-The original stock plan (`owned-fake-stock/1`) accepts existing Part references and new stock with exact positive canonical decimal quantity, an explicit existing location or null and the frozen `bi1:<originalSourceKey>:<contributionKey>` barcode.
-`plan.ts` checks canonical bytes, build, scalar patterns, fields and capability before reservation or transport.
+A plan adds stock with an exact positive canonical decimal quantity, an explicit location or null, and the `bi1:<originalSourceKey>:<contributionKey>` barcode of its contribution.
+`effects/effects-plan.ts` checks canonical bytes, build, scalar patterns, fields and capability before reservation or transport, with the primitives in `plan.ts`.
 
-Never send that fake payload to a real server. InvenTree 1.5.0/API530 lacks a writable stock serializer barcode and `barcode_hash` is read-only.
+InvenTree's stock serializer has no writable barcode and its `barcode_hash` is read-only, so a barcode is linked after its item is created.
 Deterministic barcodes attribute contributions and cannot make creates idempotent. See [plan 4](effects.md#effects-plan-4-barcode-attribution-real-replies-and-stock-attachments) for scan, link and read-back.
 Check [target designation](#designated-targets) and the exact capability before any send. A new real profile needs reviewed endpoint and effect rules and observed disposable HTTP evidence.
 
@@ -30,7 +30,7 @@ Reenrollment with a changed original key conflicts. It is not an approval shortc
 
 After its own current review/dependency/access checks, the manual API calls `reserveApprovedStock(client, reservation)` inside its caller-owned transaction.
 A reservation includes `approvalId`, stable `preparationId`, proposed `runId`/`commandId`, authenticated `actorId`, and **the exact retained** canonical `bytes`/SHA-256 `digest`.
-The bytes decode as `StockPlan` in `plan.ts`. Do not regenerate an approved plan from a mutable projection or use `encodePlan` to hide changed retained bytes.
+The bytes decode as an `EffectsPlan`. Do not regenerate an approved plan from a mutable projection or re-encode it to hide changed retained bytes.
 Caller commit atomically includes its domain approval/events/idempotency and this module's approval/run/operation/command/outbox/source reservation.
 Changed bytes or actor under the same preparation conflict; exact replay adopts the original run/command/approval, never a new run.
 `executorTransaction` is the qualified no-retry pg transaction wrapper, including borrowed-client socket-error handling and uncertain COMMIT propagation.
@@ -74,10 +74,10 @@ Guard-establishing upserts, exact cancellation/attempt aggregates and compare-an
 Nullable left joins retain unresolved attempts, and cancellation versions stay BigInt internally with exact decimal text at the original attachment/recovery interfaces.
 No transaction, retry, checkout, dispatch order or authority rule is added by this mapping layer.
 
-Every statement on the executor tables lives in a repository named for its aggregate: `deployments`, `target-claims` (the claim location, and what already uses an origin or gate), `sources`, `guards`, `approvals`, `runs`, `operations`, `claims`, `recoveries`, `stock-journal`, `attachments/attachments` and `attachments/attachment-recoveries`, `record-files/record-files` and `record-files/record-file-requests`, and `effects/identities`, `effects/lost-creates`, `effects/supported-journal`, `effects/supported-assessments` and `effects/supported-recoveries`.
+Every statement on the executor tables lives in a repository named for its aggregate: `deployments`, `target-claims` (the claim location, and what already uses an origin or gate), `sources`, `guards`, `approvals`, `runs`, `operations`, `claims`, `recoveries`, `witnessed-intents`, `record-files/record-files` and `record-files/record-file-requests`, and `effects/identities`, `effects/lost-creates`, `effects/supported-journal`, `effects/supported-assessments` and `effects/supported-recoveries`.
 The writer's advisory lock and ping are in `writer-lock.repository.ts` and still run on the dedicated writer connection.
 Use cases are the `*.service.ts` files, which call those repositories on the caller's pool or client in the order the statements ran before.
-Records both use, such as a run's reservation and authority or a journal's context, are in `model.ts`, `attachments/model.ts` and `effects/model.ts`, since a repository imports no service.
+Records both use, such as a run's reservation and authority or a journal's context, are in `model.ts` and `effects/model.ts`, since a repository imports no service.
 Other modules reach the executor tables through `deployments.service.ts`, `target-claims.service.ts`, `runs.service.ts`, `claims.service.ts` and `effects/identities.service.ts`.
 Statements that also name `target`, `command` or `outbox` stay in these repositories until `db`'s own move, as the [ownership map](../../table-ownership.json) lists.
 
@@ -93,7 +93,7 @@ Only complete HTTP201 stock identity, Part, exact quantity, location and barcode
 Lost/malformed/redirected create outcomes remain unknown. An error status alone is not a no-effect proof, except an effects plan's create or update [InvenTree refused](effects.md#a-refused-write-and-a-create-with-no-retained-record).
 
 `snapshot` reports original run, per-operation certainty, `confirmedStockIds` and all trustworthy `attributedStockIds`.
-It is a journal summary, never retry permission. `verifyKnownStock` is an explicit original confirmed-output GET, retaining a committed intent/result/receipt and using only a read closure.
+It is a journal summary, never retry permission. Checking a known record is an explicit `verify_effect` recovery, which journals its read and sends no write.
 Matching, consumed/changed, missing or unavailable receipts never authorize replacement and never rewrite the original effect.
 Unknown creates cannot be adopted merely by finding matching-looking stock. The manual API owns actor/object access before calling these internal seams and public safe DTO/error mapping.
 The executor exposes no browser API.
@@ -118,8 +118,8 @@ Checking an effect or attachment again is a request of its run. It goes through 
 A target is writable through one of two profiles. An **owned-disposable** target is a loopback fake this project runs; its origin check groups the loopback spellings of one listener.
 A **designated-inventree** target is a real InvenTree server an operator has designated; the transport compares its origin exactly (`requireWritableTarget`) and refuses one that is also a protected origin.
 Which kinds of send each capability admits, and which profile may hold it, is the gate table in `effects/effects-capability.ts` (`CAPABILITY_GATES`), kept beside the effects manifests because their digests are sealed in retained approvals.
-`inventree-effects/1` and `inventree-effects/2` are held only by a designated profile and admit the same kinds as `owned-fake-effects/4` and `owned-fake-effects/5`; the legacy stock and media sends stay owned-only.
-Only `bench-effects-plan/4` and `/5` run on a designated deployment, each on its own capability: reservation refuses an earlier plan version there with `unsupported_capability` before any other deployment check.
+`inventree-effects/1` and `inventree-effects/2` are held only by a designated profile and admit the same kinds as `owned-fake-effects/4` and `owned-fake-effects/5`.
+Only `bench-effects-plan/4` and `/5` run on a designated deployment, each on its own capability: an earlier plan version is refused when it is decoded (`unsupported_effects_plan`).
 
 Designation is the trusted provisioning step for a designated target (`operations/designate.service.ts`, run as `pnpm apply:designate`).
 It reads identity only: `GET /api/` first and alone (each capability's supported API version, series and oldest patch are in `contracts/src/inventree-versions.ts`), then `GET /api/user/me/` with the writer and read tokens, which must name different users, and `GET /api/user/me/roles/` for the writer's add and change rulesets; a reply that echoes its token is refused (`designation_token_echoed`).
@@ -169,7 +169,7 @@ The queue runs one dispatch at a time (`workerConcurrency: 1`), so a waiting dis
 An attempt checks the runner's stop in its claim's transaction just before it writes the claim: a stop seen there means nothing is claimed (`runner_stopping`) and the dispatch stays queued, but a claim already under way may still commit and launch. The runner stops DBOS with a 30 s drain, then waits for every attempt still running (`drainRunner` in `review/runner/runner-lifecycle.ts`), so an apply child launched before the stop is reaped and its host claim released before the runner exits (`exitOnceStopped`). DBOS resumes a pending wait at the next start; the workflow's recovery limit is raised so a long wait is never dead-lettered.
 
 Migration `0070` admits the owned fake's `owned-fake-effects/4` on build `bench-effects/4` only (`executor_deployment_owned_fourth_build`), the build a designated server runs, so the fake exercises the same executor code.
-It is held by an owned-disposable target like the earlier owned-fake capabilities. Only tests provision it, with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
+It is held by an owned-disposable target. Only tests provision it, with `manualFixture({ fourth: true })`, which runs the fake's InvenTree 1.5.0 behaviour ([testing](../../tests/fixtures/README.md#the-fakes-inventree-150-behaviour)).
 
 ### Effects plan 5
 
@@ -178,7 +178,7 @@ Migration `0097` admits the four catalogue creates, and the identities that carr
 Migration `0098` admits the three changes to an existing Part and their conflicts.
 Migration `0117` admits how a purchase order's steps settle, and a provenance file on the order.
 The `record_files` migration adds the tables for a round's provenance files, their requests and what the preparation knew, and `evidence_archive` those for an order's archive.
-Designation makes the designated one. `pnpm dev`'s mock and `manualFixture({ fifth: true })` make the owned one, each in a new namespace. A mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
+Designation makes the designated one. `pnpm dev`'s mock and `manualFixture()` make the owned one, each in a new namespace. A mock namespace on an earlier build fails setup's normal validation ([development](../../../docs/development.md#choosing-what-the-app-runs)).
 Execution effects describes what the version adds: [stock details, tags and notes](effects.md#effects-plan-5-stock-details-tags-and-notes) and [catalogue creates](effects.md#effects-plan-5-catalogue-creates). [Changes to an existing Part](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md) have their own guides.
 
 ## Qualification on a real server

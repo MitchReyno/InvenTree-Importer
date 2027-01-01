@@ -27,6 +27,18 @@ async function requireSameKind(root, target) {
   }
 }
 
+/** The server `pnpm dev` would read with these settings, and the settings as setup takes them. */
+async function developmentTargetFor(settings) {
+  const [targetModule, identity] = await Promise.all(['target.ts', 'pg-identity.ts'].map(load))
+  const { targetSettings } = resolveDevelopmentSettings(settings, {
+    stateDirectory: identity.stateDirectory(settings),
+    repository,
+  })
+  const values = targetEnvironment(settings, targetSettings)
+  const target = withTargetSettingNames(() => targetModule.developmentTarget(values), settings)
+  return { target, values }
+}
+
 /**
  * The app directory `pnpm dev` retains for these settings, including an explicit
  * INTAKE_APP_STATE, for the commands that work on it without starting the app.
@@ -35,12 +47,7 @@ async function appStateRoot(settings) {
   const [targetModule, identity, localInventree] = await Promise.all(
     ['target.ts', 'pg-identity.ts', 'local-inventree.ts'].map(load),
   )
-  const { targetSettings } = resolveDevelopmentSettings(settings, {
-    stateDirectory: identity.stateDirectory(settings),
-    repository,
-  })
-  const values = targetEnvironment(settings, targetSettings)
-  const target = withTargetSettingNames(() => targetModule.developmentTarget(values), settings)
+  const { target, values } = await developmentTargetFor(settings)
   // The same credential check as `pnpm dev`, so nothing goes to a namespace dev refuses.
   withTargetSettingNames(() => targetModule.developmentCredential(values, target), settings)
   const scope = { serverId: '' }
@@ -55,4 +62,4 @@ async function appStateRoot(settings) {
   return root
 }
 
-module.exports = { appStateRoot }
+module.exports = { appStateRoot, developmentTargetFor }

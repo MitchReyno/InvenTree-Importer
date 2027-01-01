@@ -5,12 +5,8 @@ import { validate } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
-import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
 import {
-  RECORD_EFFECTS_BUILD,
-  RECORD_EFFECTS_CAPABILITY,
-  STAGE_EFFECTS_BUILD,
-  STAGE_EFFECTS_CAPABILITY,
+  FIFTH_EFFECTS_BUILD,
   decodeEffectsPlan,
   locationCreateKey,
   logicalEffectKey,
@@ -19,7 +15,7 @@ import {
 } from '#/execution/effects/effects-plan.ts'
 import {
   MAX_STOCK_ATTACHMENTS_PER_STOCK,
-  buildStageEffectsPlan,
+  buildRealServerPlan,
   gapsFillKey,
   partImageKey,
   type DatasheetFill,
@@ -133,27 +129,28 @@ describe('stage-effects-plan', () => {
     return decodeEffectsPlan(bytes, sha256(bytes))
   }
 
-  test('a /3 plan binds its own build, capability and manifest and round-trips its bytes', () => {
-    const built = buildStageEffectsPlan(input())
-    assert.strictEqual(built.plan.version, 'bench-effects-plan/3')
-    assert.strictEqual(built.plan.build, STAGE_EFFECTS_BUILD)
-    assert.strictEqual(built.plan.capability, STAGE_EFFECTS_CAPABILITY)
-    assert.strictEqual(built.plan.manifestDigest, effectsManifestDigestFor('bench-effects-plan/3'))
-    assert.notStrictEqual(
-      effectsManifestDigestFor('bench-effects-plan/3'),
-      effectsManifestDigestFor('bench-effects-plan/2'),
-    )
+  const build = (value: StageEffectsPlanInput) => buildRealServerPlan(value, 'owned-fake-effects/4')
+
+  test('a plan’s bytes are its canonical text, and read back as it', () => {
+    const built = build(input())
     assert.strictEqual(built.bytes.toString('utf8'), canonical(built.plan))
     assert.deepEqual(built.digest, sha256(built.bytes))
     assert.deepEqual(decodeEffectsPlan(built.bytes, built.digest), built.plan)
   })
 
   test('the new effects carry the value they expect to be missing and the Part they change', () => {
-    const plan = buildStageEffectsPlan(input()).plan
+    const plan = build(input()).plan
     const [image, datasheet, create, update] = plan.effects
     assert.deepEqual(
       plan.effects.map((effect) => effect.kind),
-      ['part_image', 'datasheet_fill', 'parameter_fill', 'parameter_fill'],
+      [
+        'part_image',
+        'datasheet_fill',
+        'parameter_fill',
+        'parameter_fill',
+        'link_stock_barcode',
+        'stock_attachment',
+      ],
     )
     assert.strictEqual(image.operationKey, partImageKey(plan.partImages![0]))
     assert.strictEqual(image.input.part, '144')
@@ -168,7 +165,7 @@ describe('stage-effects-plan', () => {
     assert.strictEqual(update.input.mode, 'update')
     assert.strictEqual(update.input.parameter, '5501')
     assert.strictEqual(update.input.expected, 'empty_value')
-    for (const effect of plan.effects) {
+    for (const effect of plan.effects.slice(0, 4)) {
       assert.deepEqual(effect.dependencies, [], 'fills on an existing Part need no earlier effect')
     }
   })
@@ -191,7 +188,7 @@ describe('stage-effects-plan', () => {
       tags: [],
     }
     const createKey = logicalEffectKey(subject, 'create_part')
-    const plan = buildStageEffectsPlan({
+    const plan = build({
       ...base,
       parts: [{ subjectId: subject, spec, specDigest: partSpecDigest(spec), prior: null }],
       operations: [{ ...base.operations[0], part: null, partOperationKey: createKey }],
@@ -206,11 +203,11 @@ describe('stage-effects-plan', () => {
     assert.strictEqual(plan.effects[0].kind, 'create_part', 'the create comes before its image')
   })
 
-  test('a /3 plan keeps the /2 record effects and a new location consumed by stock', () => {
+  test('a new location is made before the stock that goes in it', () => {
     const base = input()
     const draft = randomUUID()
     const spec = { name: 'Shelf C', description: '', parent: '12' }
-    const plan = buildStageEffectsPlan({
+    const plan = build({
       ...base,
       locations: [{ draftId: draft, spec, specDigest: recordSpecDigest(spec), prior: null }],
       operations: [
@@ -221,7 +218,7 @@ describe('stage-effects-plan', () => {
     }).plan
     assert.deepEqual(
       plan.effects.map((effect) => effect.kind),
-      ['create_location'],
+      ['create_location', 'link_stock_barcode', 'stock_attachment'],
     )
   })
 
@@ -237,10 +234,10 @@ describe('stage-effects-plan', () => {
       attachments: images.slice(0, 8).map((image) => stockAttachment(image, stockKey)),
     }
     assert.strictEqual(MAX_STOCK_ATTACHMENTS_PER_STOCK, 8)
-    assert.strictEqual(buildStageEffectsPlan(eight).plan.attachments.length, 8)
+    assert.strictEqual(build(eight).plan.attachments.length, 8)
     assert.throws(
       () =>
-        buildStageEffectsPlan({
+        build({
           ...eight,
           evidence: [...eight.evidence, images[8]],
           attachments: [...eight.attachments, stockAttachment(images[8], stockKey)],
@@ -249,7 +246,7 @@ describe('stage-effects-plan', () => {
     )
   })
 
-  test('a /3 plan holds more than ten stock attachments across its stock and keeps the 64-version cap', () => {
+  test('a plan holds more than ten stock attachments across its stock and keeps the 64-version cap', () => {
     const base = input()
     const operations = [0, 1].map(() => {
       const contribution = randomUUID()
@@ -264,7 +261,7 @@ describe('stage-effects-plan', () => {
     const attachments = operations.flatMap((operation) =>
       images.map((image) => stockAttachment(image, operation.operationKey)),
     )
-    const plan = buildStageEffectsPlan({
+    const plan = build({
       ...base,
       operations,
       evidence: [...base.evidence.slice(0, 2), ...images],
@@ -281,12 +278,12 @@ describe('stage-effects-plan', () => {
       item.originalDigest = item.blobDigest
     }
     assert.throws(
-      () => buildStageEffectsPlan({ ...base, evidence: [...base.evidence, ...tooMany] }),
+      () => build({ ...base, evidence: [...base.evidence, ...tooMany] }),
       /invalid_effects_media/,
     )
   })
 
-  test('a /3 plan refuses a second image or fill for one Part field and fills on unconsumed Parts', () => {
+  test('a plan refuses a second image or fill for one Part field and fills on unconsumed Parts', () => {
     const base = input()
     const [image] = base.partImages
     const datasheet = base.gapsFills[0] as DatasheetFill
@@ -320,31 +317,13 @@ describe('stage-effects-plan', () => {
       [{ ...base, mediaConfigured: false }, /unconfigured_approved_media/],
     ]
     for (const [value, error] of cases) {
-      assert.throws(() => buildStageEffectsPlan(value), error)
+      assert.throws(() => build(value), error)
     }
   })
 
-  test('earlier readers refuse /3 bytes and /2 plans cannot carry the new fields', () => {
-    const plan = buildStageEffectsPlan(input()).plan
-    assert.throws(
-      () => decode({ ...plan, version: 'bench-effects-plan/2' }),
-      /invalid_effects_plan|unsupported_effects_plan/,
-    )
-    assert.throws(
-      () =>
-        decode({
-          ...plan,
-          version: 'bench-effects-plan/2',
-          build: RECORD_EFFECTS_BUILD,
-          capability: RECORD_EFFECTS_CAPABILITY,
-          manifestDigest: effectsManifestDigestFor('bench-effects-plan/2'),
-        }),
-      /invalid_effects_plan/,
-    )
-    assert.throws(
-      () => decode({ ...plan, build: RECORD_EFFECTS_BUILD }),
-      /unsupported_effects_plan/,
-    )
+  test('a plan under another build, or with a changed effect, is refused', () => {
+    const plan = build(input()).plan
+    assert.throws(() => decode({ ...plan, build: FIFTH_EFFECTS_BUILD }), /unsupported_effects_plan/)
     assert.throws(
       () => decode({ ...plan, effects: plan.effects.slice(1) }),
       /effect_index_mismatch/,
@@ -362,20 +341,7 @@ describe('stage-effects-plan', () => {
     )
   })
 
-  test('manual preview, run and workspace contracts represent the third capability and more than ten attachments', () => {
-    const attachment = {
-      artifact_key: randomUUID(),
-      lot_id: randomUUID(),
-      lot_label: 'Packet A',
-      version_id: randomUUID(),
-      blob_sha256: 'a'.repeat(64),
-      byte_size: '68',
-      kind: 'original',
-      certainty: 'confirmed',
-      remote_pk: '14001',
-      verification: null,
-      recovery_action: null,
-    }
+  test('a run’s contract holds a fill refused by a conflict and one still to be answered', () => {
     const run = {
       run_id: randomUUID(),
       approval_id: randomUUID(),
@@ -390,10 +356,6 @@ describe('stage-effects-plan', () => {
       cancellation_requested: false,
       dispatch_state: 'finished',
       operations: [],
-      attachments: Array.from({ length: 16 }, () => ({
-        ...attachment,
-        artifact_key: randomUUID(),
-      })),
       supported_effects: [
         {
           operation_key: randomUUID(),
@@ -433,14 +395,6 @@ describe('stage-effects-plan', () => {
       cursor: { stream_id: randomUUID(), sequence: '9' },
     }
     validate('ManualRun', run)
-    assert.throws(
-      () =>
-        validate('ManualRun', {
-          ...run,
-          attachments: Array.from({ length: 81 }, () => attachment),
-        }),
-      /invalid_contract/,
-    )
     validate('ManualActivity', {
       runs: [{ batch_id: run.batch_id, run_id: run.run_id, state: run.state }],
       truncated: false,

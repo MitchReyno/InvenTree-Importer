@@ -1,3 +1,4 @@
+import { Refusal } from '#/errors/refusal.ts'
 import { assert, chai, describe, test } from 'vitest'
 import { lotStockSelections } from '@invimport/contracts'
 import { sha256 } from '#/digest.ts'
@@ -169,7 +170,7 @@ describe('record-files-sequence', () => {
       world.rounds.push({ ...round, lot: 'b', applied: false, tried: false })
       return true
     } catch (error) {
-      if ((error as Error).message === 'source_reserved') {
+      if (error instanceof Refusal && error.code === 'source_reserved') {
         return false
       }
       throw error
@@ -600,7 +601,7 @@ describe('record-files-sequence', () => {
     try {
       const photo = await f.seedVersion('image/png', PART_ATTACHMENT_PNG)
       // A file on the Part too, so the round has two records to tell of.
-      const { plan } = await partEffect(f, 5, 'part_attachment')
+      const { plan } = await partEffect(f, 'part_attachment')
       const first = await reserveWithFiles(f, {
         ...plan,
         operations: [f.stock('a', { details: STOCK_DETAILS, tags: TAGS })],

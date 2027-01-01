@@ -174,7 +174,7 @@ export function useIdentityAnswer({
         setProblem(next.problem)
         return false
       }
-      return send(next.change, next.field_basis, after, plan)
+      return send(next.change, next.field_basis, after, plan, JSON.stringify(draft))
     }
 
     // A retry can be answered for an edit planned earlier, so the saved batch says what was done.

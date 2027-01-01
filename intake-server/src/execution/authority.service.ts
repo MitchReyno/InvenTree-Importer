@@ -1,53 +1,37 @@
-import { isEffectsPlan } from './effects/effects-plan.ts'
-import { isRealServerVersion } from './effects/effects-version.ts'
 import { sha256 } from '#/digest.ts'
 import { insertCommand } from '#/db/command.repository.ts'
 import { insertOutbox } from '#/db/outbox.repository.ts'
 import { lockTarget } from '#/db/targets.repository.ts'
 import { capabilityHeldBy } from './effects/effects-capability.ts'
 import { claimsReader } from './claims.service.ts'
-import { cancellationVersion } from './cancellation.service.ts'
-import { stockIndexBytes } from './effects/effects-output.service.ts'
 import { supportedStates } from './effects/effects-state.service.ts'
 import { retainSupportedIndex, requireSupportedIndex } from './effects/effects-index.service.ts'
-import { canonical as canonicalStock, DecodeError } from '@invimport/contracts/json'
-import { randomUUID } from 'node:crypto'
 import type { PoolClient, Pool } from 'pg'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
-import { stockBytes, id } from './plan.ts'
-import { decodeExecutablePlan, type ExecutablePlan } from './media-plan.ts'
-import { attachmentStates, type AttachmentState } from './attachments/attachment-state.service.ts'
+import { id } from './plan.ts'
+import { decodeEffectsPlan, type EffectsPlan } from './effects/effects-plan.ts'
 import {
   lockApprovedMedia,
   retainApprovedMediaPins,
   requireApprovedMediaPins,
 } from '#/media/execution-pins.service.ts'
-import {
-  retainAttachmentIndex,
-  requireAttachmentIndex,
-} from './attachments/attachment-index.service.ts'
 import { insertApproval, selectPreparedApproval } from './approvals.repository.ts'
-import { selectDeploymentBinding, selectDeploymentCapability } from './deployments.repository.ts'
-import {
-  claimGuardForRun,
-  insertPlanGuard,
-  lockPlanGuard,
-  lockRunGuard,
-  reserveGuard,
-} from './guards.repository.ts'
+import { selectDeploymentBinding } from './deployments.repository.ts'
+import { insertPlanGuard, lockPlanGuard, lockRunGuard, reserveGuard } from './guards.repository.ts'
 import { insertOperation, selectRunOperations } from './operations.repository.ts'
-import { insertCancel, insertStockRecovery, selectCancels } from './recoveries.repository.ts'
+import { insertCancel, selectCancels } from './recoveries.repository.ts'
 import { insertRun, lockRunRow, selectRunAuthority, selectSourceRuns } from './runs.repository.ts'
 import {
   insertOriginalSource,
   selectApprovedSource,
   selectOriginalSourceKey,
 } from './sources.repository.ts'
-import { selectFirstStockIntent, selectStockCreates } from './stock-journal.repository.ts'
-import { journalledStock, stockOf, type StockOutcome } from './stock-outcome.service.ts'
+import { stockOf, type StockOutcome } from './stock-outcome.service.ts'
 import { selectFirstSupportedIntent } from './effects/supported-journal.repository.ts'
 import type { Reservation, RunAuthority } from './model.ts'
+import { Refusal } from '#/errors/refusal.ts'
+import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 /** The command an approved run queues, as the worker checks it. */
 const APPLY_KIND = 'apply'
 const APPLY_QUEUE = 'bench-apply'
@@ -76,7 +60,7 @@ export async function retainOriginalSource(
   }
 }
 
-export async function checkDeployment(client: Pick<PoolClient, 'query'>, plan: ExecutablePlan) {
+export async function checkDeployment(client: Pick<PoolClient, 'query'>, plan: EffectsPlan) {
   const result = await selectDeploymentBinding(client, plan)
   const row = result.rows[0]
   if (
@@ -90,7 +74,7 @@ export async function checkDeployment(client: Pick<PoolClient, 'query'>, plan: E
     row.continuity !== plan.continuity ||
     row.capability !== plan.capability
   ) {
-    throw new Error('deployment_binding_mismatch')
+    throw new Refusal(409, 'deployment_binding_mismatch')
   }
   return row as { origin: string; epoch: string; id: string; profile: string }
 }
@@ -100,18 +84,6 @@ function deploymentProfile(capability: string) {
   return capabilityHeldBy(capability, 'designated-inventree')
     ? 'designated-inventree'
     : 'owned-disposable'
-}
-
-/** A designated server runs only real-server versions: an earlier plan naming its deployment is unsupported. */
-async function refuseEarlierPlanOnDesignated(client: PoolClient, plan: ExecutablePlan) {
-  const row = (await selectDeploymentCapability(client, plan)).rows[0]
-  if (
-    row &&
-    capabilityHeldBy(row.capability, 'designated-inventree') &&
-    !isRealServerVersion(plan.version)
-  ) {
-    throw new Error('unsupported_capability')
-  }
 }
 
 /** T04 calls inside its approval transaction AFTER current draft/review/actor checks.
@@ -124,13 +96,12 @@ export async function reserveApprovedStock(
   for (const key of ['approvalId', 'preparationId', 'runId', 'commandId', 'actorId'] as const) {
     id(input[key])
   }
-  const plan = decodeExecutablePlan(input.bytes, input.digest)
+  const plan = decodeEffectsPlan(input.bytes, input.digest)
   await lockTarget(client, plan.targetId)
-  await refuseEarlierPlanOnDesignated(client, plan)
   await checkDeployment(client, plan)
   const source = await selectApprovedSource(client, plan)
   if (!source.length) {
-    throw new Error('original_source_authority_missing')
+    throw new StoredDataDamaged('original_source_authority_missing')
   }
   await insertPlanGuard(client, plan)
   const guardRows = await lockPlanGuard(client, plan)
@@ -146,14 +117,14 @@ export async function reserveApprovedStock(
     return { runId: row.run_id, commandId: row.command_id, approvalId: row.id }
   }
   if (guard.active_run) {
-    throw new Error('source_reserved')
+    throw new Refusal(409, 'source_reserved')
   }
   // Never infer a clean source merely from its current guard pointer.
   const previousRuns = await selectSourceRuns(client, plan)
   for (const previous of previousRuns) {
     const state = (await snapshot(client, previous.id)).state
     if (state === 'recovery_required' || state === 'queued') {
-      throw new Error('source_history_unsettled')
+      throw new Refusal(409, 'source_history_unsettled')
     }
   }
   // An approved contribution blocks even when its stock no longer exists, until its run is over
@@ -164,12 +135,11 @@ export async function reserveApprovedStock(
     plan.operations.map((operation) => operation.contributionKey),
   )
   if ([...lots.values()].some((chain) => chain.live)) {
-    throw new Error('original_contribution_already_approved')
+    throw new Refusal(409, 'original_contribution_already_approved')
   }
-  const mediaBatchId =
-    plan.version === 'bench-media-plan/1' || (isEffectsPlan(plan) && plan.mediaConfigured)
-      ? await lockApprovedMedia(client, input.actorId, plan)
-      : null
+  const mediaBatchId = plan.mediaConfigured
+    ? await lockApprovedMedia(client, input.actorId, plan)
+    : null
   await insertApproval(client, input, plan)
   const payload = Buffer.from(
     canonical({
@@ -193,21 +163,16 @@ export async function reserveApprovedStock(
   await insertOutbox(client, { commandId: input.commandId })
   await insertRun(client, input, plan)
   for (const operation of plan.operations) {
-    const bytes = stockIndexBytes(operation, stockBytes, canonicalStock)
+    const bytes = Buffer.from(canonical(operation))
     const replaces = lots.get(operation.contributionKey)?.last.runId ?? null
     await insertOperation(client, input, operation, plan, bytes, replaces)
   }
-  if (isEffectsPlan(plan)) {
-    await retainSupportedIndex(client, input.runId, plan, claims)
-  }
-  if (plan.version !== 'bench-stock-plan/1') {
-    await retainAttachmentIndex(client, input.runId, plan)
-    if (!mediaBatchId && (plan.version === 'bench-media-plan/1' || plan.mediaConfigured)) {
+  await retainSupportedIndex(client, input.runId, plan, claims)
+  if (plan.mediaConfigured) {
+    if (!mediaBatchId) {
       throw new Error('media_source_authority_missing')
     }
-    if (mediaBatchId) {
-      await retainApprovedMediaPins(client, input.approvalId, mediaBatchId, plan)
-    }
+    await retainApprovedMediaPins(client, input.approvalId, mediaBatchId, plan)
   }
   await reserveGuard(client, input, plan)
   return { runId: input.runId, commandId: input.commandId, approvalId: input.approvalId }
@@ -219,9 +184,9 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
   const result = await selectRunAuthority(client, runId)
   const row = result[0]
   if (!row) {
-    throw new Error('run_authority_missing')
+    throw new StoredDataDamaged('run_authority_missing')
   }
-  const plan = decodeExecutablePlan(row.plan_bytes, row.plan_digest)
+  const plan = decodeEffectsPlan(row.plan_bytes, row.plan_digest)
   await checkDeployment(client, plan)
   verifyBytes(row.payload_bytes, row.payload_digest)
   const expected = Buffer.from(
@@ -259,17 +224,12 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
       throw new DecodeError('operation_binding_mismatch')
     }
     verifyBytes(stored.request_bytes, stored.request_digest)
-    if (!stored.request_bytes.equals(stockIndexBytes(operation, stockBytes, canonicalStock))) {
+    if (!stored.request_bytes.equals(Buffer.from(canonical(operation)))) {
       throw new DecodeError('operation_bytes_mismatch')
     }
   }
-  if (isEffectsPlan(plan)) {
-    await requireSupportedIndex(client, runId, plan)
-  }
-  await requireAttachmentIndex(client, runId, plan)
-  if (plan.version !== 'bench-stock-plan/1') {
-    await requireApprovedMediaPins(client, row.id, plan)
-  }
+  await requireSupportedIndex(client, runId, plan)
+  await requireApprovedMediaPins(client, row.id, plan)
   return {
     runId,
     approvalId: row.id,
@@ -289,7 +249,7 @@ export async function lockRun(client: PoolClient, runId: string): Promise<RunAut
     throw new Error('source_guard_missing')
   }
   if (guard.active_run && guard.active_run !== runId) {
-    throw new Error('source_reserved')
+    throw new Refusal(409, 'source_reserved')
   }
   await lockRunRow(client, runId)
   await loadRun(client, runId)
@@ -304,101 +264,37 @@ export async function cancelRun(client: PoolClient, runId: string, actorId: stri
   await insertCancel(client, runId, actorId)
 }
 
-export async function selectRecovery(
-  client: PoolClient,
-  runId: string,
-  operationKey: string,
-  actorId: string,
-): Promise<string> {
-  const authority = await lockRun(client, runId)
-  if (
-    authority.actorId !== actorId ||
-    !authority.plan.operations.some((value) => value.operationKey === operationKey)
-  ) {
-    throw new Error('recovery_scope_mismatch')
-  }
-  // Unknown sibling creates retain the SAME guard too; selecting another untouched
-  // operation cannot be used to sneak additional creates past unresolved history.
-  if ((await snapshot(client, runId)).state === 'recovery_required') {
-    throw new Error('create_not_recoverable')
-  }
-  const intents = await selectStockCreates(client, runId, operationKey)
-  if (intents.some((row) => row.outcome !== 'proven_not_sent' || row.certainty !== 'none')) {
-    throw new Error('create_not_recoverable')
-  }
-  const recoveryId = randomUUID()
-  const cancelVersion = await cancellationVersion(client, runId)
-  await insertStockRecovery(
-    client,
-    recoveryId,
-    runId,
-    operationKey,
-    actorId,
-    cancelVersion,
-    intents.length ? 'resume_no_effect' : 'resume_pending',
-  )
-  await claimGuardForRun(client, runId, authority)
-  return recoveryId
-}
-
 export interface StockSnapshot {
   runId: string
   state: 'queued' | 'settled_complete' | 'settled_incomplete' | 'recovery_required'
   confirmedStockIds: string[]
   attributedStockIds: string[]
   cancellationRequested: boolean
-  attachments: AttachmentState[]
   operations: StockOutcome[]
 }
 
 export async function snapshot(client: Pool | PoolClient, runId: string): Promise<StockSnapshot> {
   const authority = await loadRun(client, runId)
-  if (isEffectsPlan(authority.plan)) {
-    const states = await supportedStates(client, runId, authority.plan)
-    const operations = stockOf(states)
-    const attachments = await attachmentStates(client, runId, authority.plan, operations)
-    const supportedRequests = await selectFirstSupportedIntent(client, runId)
-    const hasRequests = supportedRequests.length
-    const cancelled = (await selectCancels(client, runId)).length
-    return {
-      runId,
-      cancellationRequested: Boolean(cancelled),
-      attachments,
-      operations,
-      state: [...states, ...attachments].some((state) => state.certainty === 'unknown')
-        ? 'recovery_required'
-        : [...states, ...attachments].every((state) => state.certainty === 'confirmed')
-          ? 'settled_complete'
-          : hasRequests || cancelled
-            ? 'settled_incomplete'
-            : 'queued',
-      confirmedStockIds: operations.flatMap((state) =>
-        state.certainty === 'confirmed' && state.remotePk ? [state.remotePk] : [],
-      ),
-      attributedStockIds: states
-        .filter((state) => state.kind === 'create_stock')
-        .flatMap((state) => state.remotePks),
-    }
-  }
-  const operations = await journalledStock(client, runId, authority.plan)
-  const attachments = await attachmentStates(client, runId, authority.plan, operations)
+  const states = await supportedStates(client, runId, authority.plan)
+  const operations = stockOf(states)
+  const hasRequests = (await selectFirstSupportedIntent(client, runId)).length
   const cancelled = (await selectCancels(client, runId)).length
-  const hasRequests = (await selectFirstStockIntent(client, runId)).length
   return {
     runId,
     cancellationRequested: Boolean(cancelled),
-    attachments,
-    state: [...operations, ...attachments].some((value) => value.certainty === 'unknown')
+    operations,
+    state: states.some((state) => state.certainty === 'unknown')
       ? 'recovery_required'
-      : [...operations, ...attachments].every((value) => value.certainty === 'confirmed')
+      : states.every((state) => state.certainty === 'confirmed')
         ? 'settled_complete'
-        : cancelled || hasRequests
+        : hasRequests || cancelled
           ? 'settled_incomplete'
           : 'queued',
-    confirmedStockIds: operations.flatMap((value) =>
-      value.certainty === 'confirmed' && value.remotePk ? [value.remotePk] : [],
+    confirmedStockIds: operations.flatMap((state) =>
+      state.certainty === 'confirmed' && state.remotePk ? [state.remotePk] : [],
     ),
-    attributedStockIds: operations.flatMap((value) => (value.remotePk ? [value.remotePk] : [])),
-    operations,
+    attributedStockIds: states
+      .filter((state) => state.kind === 'create_stock')
+      .flatMap((state) => state.remotePks),
   }
 }

@@ -1,3 +1,4 @@
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
@@ -27,8 +28,6 @@ import {
   type UntickedLot,
 } from './preparation/preparation-tree.ts'
 import { operatorReview } from '#/operator-review/projection.service.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { readLotBoughtAs } from './purchase-order/lot-bought-as.service.ts'
 import { approvePreparation } from './approve-preparation.service.ts'
 import type { MatchGateDeps } from './match/match-gate.service.ts'
@@ -58,11 +57,10 @@ async function draftNames(
   client: PoolClient,
   config: ManualConfig,
   batchId: string,
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
 ): Promise<TreeNames> {
   const named =
-    isEffectsPlan(plan) &&
-    (plan.existingPartChanges?.length || plan.parts.some(({ spec }) => !mappedPartSpec(spec)))
+    plan.existingPartChanges?.length || plan.parts.some(({ spec }) => !mappedPartSpec(spec))
   if (!named) {
     return {}
   }
@@ -85,21 +83,18 @@ async function draftNames(
 async function stageNames(
   client: PoolClient,
   batchId: string,
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
 ): Promise<TreeNames> {
-  if (!isEffectsPlan(plan)) {
-    return {}
-  }
   const evidenceIds = [
     ...plan.partAttachments.map((transfer) => transfer.version.evidenceId),
-    ...(plan.partImages ?? []).map((image) => image.version.evidenceId),
-    ...(plan.gapsFills ?? []).flatMap((fill) =>
+    ...plan.partImages.map((image) => image.version.evidenceId),
+    ...plan.gapsFills.flatMap((fill) =>
       fill.kind === 'datasheet' ? [fill.version.evidenceId] : [],
     ),
     ...(plan.manufacturerDatasheets ?? []).map((item) => item.version.evidenceId),
   ]
-  const templates = [...(plan.gapsFills ?? []), ...(plan.existingPartChanges ?? [])].flatMap(
-    (item) => ('template' in item ? [item.template] : []),
+  const templates = [...plan.gapsFills, ...(plan.existingPartChanges ?? [])].flatMap((item) =>
+    'template' in item ? [item.template] : [],
   )
   const evidenceRows = evidenceIds.length
     ? await labelBatchEvidence(client, batchId, [...new Set(evidenceIds)])
@@ -175,11 +170,9 @@ export function manualService(
       return transaction(pool, async (client) => {
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         const { row, plan, preview } = await retainedPreparation(client, config, preparationId)
-        const ids = isEffectsPlan(plan)
-          ? plan.parts.flatMap(({ spec }) =>
-              partSpecReferences(spec).map((reference) => reference.observation_id),
-            )
-          : []
+        const ids = plan.parts.flatMap(({ spec }) =>
+          partSpecReferences(spec).map((reference) => reference.observation_id),
+        )
         const rows = ids.length ? await observationLabels(client, row.batch_id, ids) : []
         const labels = new Map(rows.map((value) => [value.id, value.label]))
         const review = await operatorReview(client, config, row.batch_id)
@@ -272,7 +265,7 @@ export async function manualWorkspace(
       issues.push(
         issue(
           'unsupported_capability',
-          'Only a separately configured owned fake can execute stock.',
+          'This target has no deployment that can add stock.',
           lot.id,
         ),
       )

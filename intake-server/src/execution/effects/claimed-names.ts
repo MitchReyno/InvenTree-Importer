@@ -3,7 +3,6 @@ import { saidNotMade, type ClaimChain } from '#/execution/claims.service.ts'
 import type { PartClaimRow, RecordClaimRow } from '#/execution/claims.repository.ts'
 import type { CatalogueRecord } from './catalogue-plan.ts'
 import {
-  isEffectsPlan,
   type CompanyBinding,
   type EffectsPlan,
   type LocationBinding,
@@ -67,7 +66,7 @@ export function claimNameChanged(
 ) {
   const rounds = chain ? saidNotMade<PartClaimRow | RecordClaimRow>(chain) : []
   return rounds.some(({ plan }) => {
-    const sent = isEffectsPlan(plan) ? plannedRecord(plan, id) : undefined
+    const sent = plannedRecord(plan, id)
     return !sent || claimedName(sent) !== claimedName(record)
   })
 }

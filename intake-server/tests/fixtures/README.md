@@ -10,7 +10,7 @@ Keep fixture replies inside contract bounds. Cite the server implementation besi
 
 ## The fake's InvenTree 1.5.0 behaviour
 
-The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviours. `owned-fake`, the default, is the one `/1`–`/3` runs and their tests use.
+The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviours. `owned-fake`, the default, serves tests that only read, such as Match's. No run can write to it, since each has a `/4` or `/5` deployment.
 `inventree-1.5.0` answers as the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` adds or changes: token authentication with a writer and a reader token, the API root and identity reads, stock creates and reads, barcode scan, link and unlink, and `/api/attachment/`.
 `manualFixture({ fourth: true })` provisions a `/4` deployment on it.
 
@@ -20,14 +20,14 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviou
   Attachment and Part image downloads follow the local stack's media proxy as task 7 recorded it (`sequence_media_proxy_download.json`, `sequence_part_image_proxy_download.json`): any known token, writer or reader, gets the uploaded bytes with `Content-Disposition: attachment`, no token or an unknown one gets the recorded 401, and a missing file gets the recorded empty 404 (`sequence_deleted_attachment_file.json`).
 - **The pickers** (`PICKER_ROUTES`, `inventree-1.5.0-pickers.ts`) list seeded and created categories over the whole tree, as `CategoryFilter` in InvenTree's source does and not as recorded, and list and read locations and suppliers as recorded (`location_*.json`, `supplier_list*.json`, `company_read*.json`), for the app's own queries only. They also list the companies of one name (`company_list_by_name.json`).
   The lists hold locations 43 and 48, suppliers 602 and 603, and what runs created. Any other PK below the generated range still reads as a record but isn't listed, unless a run made a location in it. These reads don't wait under the `hold_reads` fault.
-- **The `/3` scope's other routes** (`OWNED_FAKE_ROUTES`: Match's reads, Part and catalogue reads, Part, parameter, company and location creates, Part image and parameter `PATCH`) keep the owned fake's answers, each noted with what is unrecorded or differs.
+- **The other routes** (`OWNED_FAKE_ROUTES`: Match's reads, Part and catalogue reads, Part, parameter, company and location creates, Part image and parameter `PATCH`) keep the owned fake's answers, each noted with what is unrecorded or differs.
   A Part create stores its tags as recorded. A created Part reads with numeric PKs and every field Match reads.
   Match's stock list holds the stock runs created beside the seeds. Its other lists leave out the Parts and company parts runs created ([#1357](https://github.com/MitchReyno/InvenTree-Importer/issues/1357)).
 - **Every other route** gets 501 `fake_unmodelled`.
 
 ### The `/5` behaviour
 
-`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture({ fifth: true })` runs an `owned-fake-effects/5` deployment on it, and `pnpm dev`'s mock runs it too (`src/dev/fake-main.ts`).
+`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture()` runs an `owned-fake-effects/5` deployment on it, and `pnpm dev`'s mock runs it too (`src/dev/fake-main.ts`).
 `src/inventory/inventree-1.5.0-fifth-fake.integration.test.ts` replays the recordings against it. `/4`'s behaviour is unchanged and answers 501 on the routes only `/5` has.
 
 It answers as InvenTree 1.7.8, and its replay test reads `inventree-1.7.8/`. Its files keep `1.5.0` in their names because `/4` shares most of them, and most replies are the same on both. The differences are the version, a company's fields, the `notes` and `tracking_items` that stock no longer has, and notes as records of their own.
@@ -147,7 +147,7 @@ A reply that only repeats what was sent hides a comparison that is too strict. W
 ### Faults and changes by others
 
 Faults on the `fake_control` row exercise the `/4` steps: `drop_response`, `stock_two_rows`, `scan_unreadable`, `scan_lost`, `key_taken`, `link_lost`, `link_deferred` (the link's reply is lost and it commits only when `fake.commitDeferredLinks()` runs, as InvenTree would on arrival, or never when `fake.dropDeferredLinks()` drops it), `attachment_drop`, `attachment_wrong_bytes` (a download serves other bytes), `attachment_redirect` (a download redirects to another host), `attachment_large_404` (a download answers 404 with a page over 64 KiB, which is not recorded and stands for another proxy's error page), `read_unavailable` and `endpoint_not_found` (a stock item or Part read answers the recorded unknown-route 404).
-`fake.keyItem(pk, data)` puts another writer's barcode on an item, `fake.tagItem(pk, tags)` gives it another writer's tags, `fake.itemTags(pk)` reads the tags it holds, `fake.takeFromItem(pk)` changes its quantity and `fake.deleteItem(pk)` and `fake.deletePart(pk)` delete a record with its attachments and, under `/5`, its notes; a Part also takes its parameters, stock items and manufacturer and supplier Parts, under the `owned-fake` behaviour too. The owned fake's `/3` stock attachments, a protocol InvenTree doesn't have, go with their items.
+`fake.keyItem(pk, data)` puts another writer's barcode on an item, `fake.tagItem(pk, tags)` gives it another writer's tags, `fake.itemTags(pk)` reads the tags it holds, `fake.takeFromItem(pk)` changes its quantity and `fake.deleteItem(pk)` and `fake.deletePart(pk)` delete a record with its attachments and, under `/5`, its notes; a Part also takes its parameters, stock items and manufacturer and supplier Parts, under the `owned-fake` behaviour too.
 `reject_parameter` refuses a parameter's create or `PATCH`, and `reject_part_image` a Part image's `PATCH`, under every behaviour. Each stores nothing and answers 400 naming the field.
 A link to a deleted item is refused with DRF's 400 `Invalid pk`, read from the source.
 The `part_read_*` and `own_read_*` faults (`detailReadFault`) answer a Part read, or a read of any other record, with something that doesn't say whether the record exists.
@@ -156,7 +156,7 @@ An attachment or parameter whose create names a deleted Part is stored all the s
 A read of a missing stock item, Part or attachment answers the recorded 404 with DRF's "No <model> matches the given query." detail (`stock_read_deleted.json`, `part_read_deleted.json`, `attachment_read_deleted.json`); any other missing record's names its model the same way, read from the source, not recorded.
 A manufacturer or supplier Part create that names a deleted record is refused with DRF's 400 `Invalid pk`, also read from the source.
 `src/execution/apply.service.fourth-effects-sequence.integration.test.ts` injects these between every pair of calls a `/4` attempt makes, including after a send and before its result is retained (the `response_received` checkpoint), and between attempts, along with a supervisor stop that proves a committed intent unsent, a late link landing between a settle's scan and its record, and changed or deleted items and Parts.
-`src/execution/deleted-part-effects-sequence.integration.test.ts` does the same for `/3` and `/4` Part attachments, Part images and gaps fills whose Part is deleted, along with their own records being deleted, edited or left on no Part (`DELETED_PART_SEEDS`, `DELETED_PART_FIRST_SEED`, `DELETED_PART_TRACE`).
+`src/execution/deleted-part-effects-sequence.integration.test.ts` does the same for `/4` Part attachments, Part images and gaps fills whose Part is deleted, along with their own records being deleted, edited or left on no Part (`DELETED_PART_SEEDS`, `DELETED_PART_FIRST_SEED`, `DELETED_PART_TRACE`).
 `src/execution/deleted-created-records-sequence.integration.test.ts` does it for the records a run creates, deleting any of them between two calls (`CREATED_RECORD_SEEDS`, `CREATED_RECORD_FIRST_SEED`, `CREATED_RECORD_TRACE`).
 `src/execution/apply.service.existing-parts-sequence.integration.test.ts` does it for `/5` changes to an existing Part, whose values, lock, purchaseable flag, templates, company parts and companies others change (`EXISTING_PART_SEQUENCE_SEEDS`, `EXISTING_PART_SEQUENCE_FIRST_SEED`, `EXISTING_PART_SEQUENCE_TRACE`).
 `src/review/prepare-selection.service.released-sequence.integration.test.ts` does it across rounds: it prepares and approves again what a run never made, with a second approval racing a settle (five fixed openings, then `runs('intake/released-rounds')` seeds).

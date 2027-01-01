@@ -20,15 +20,17 @@ All of them run in the `local` tier. A source file with logic has a unit test be
 
 The tests run on Vitest, in one project per kind: `unit`, `policy`, `contract` and `integration`, listed in `tooling/test-placement/node-projects.cjs`. The placement guard is on in `unit` and `policy`.
 
-The slow cases have a file of their own: `src/validation-equivalence.deep.test.ts` compares `validate` with validators compiled from the inlined schemas over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list.
-A second case there compiles the validators that list every fault, for every contract.
+The slow cases have a file of their own: `src/validation-equivalence.deep.test.ts` compares `validate` with validators compiled from the inlined schemas over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list. Each contract is a case of its own.
+The `deep` [profile](../docs/test-runners.md#run-profiles-and-the-test-kit) compares the whole corpus. The others, CI's pull request run included, compare every sample, so every union branch, every edit of a contract's first sample and one in 101 of the other edits.
+Run it with `TEST_PROFILE=deep` after changing the schema rewriter. CI's `Test / Contracts deep` job does so nightly, and on a ready pull request that changes the rewriter, the corpus or the contracts' `package.json`. `Packages and tooling` then leaves the sample out.
+A last case there compiles the validators that list every fault, for every contract.
 It is the `deep` project, which has an 18-minute deadline in place of the others' two minutes and runs its worker with `--max-opt=1`.
-`test` and `test:unit` leave it out. `test:deep` runs it, and the required `Test / Packages and tooling` job runs it after the two level commands.
+`test` and `test:unit` leave it out. `test:deep` runs it, and the required `Test / Packages and tooling` job runs it after the two level commands, except when `Test / Contracts deep` runs it instead.
 A `*.deep.test.ts` file is a contract test: the suffix takes the place of `.contract`, so no other kind can be deep. The corpus helpers it shares with `validation-schemas.contract.test.ts` are in `tests/support/schema-corpus.ts`.
 
 - `pnpm --filter @invimport/contracts test` runs every test but the deep one. `pnpm test:intake` runs it with the media decoder and the intake server's unit and policy tests.
 - `pnpm --filter @invimport/contracts test:unit` runs the unit level, the `unit` and `contract` projects, and `test:other` the other level, `policy` and `integration`. CI runs these two in place of `test`, so that each level's [coverage](../TESTING.md#coverage) is its own.
-- `pnpm --filter @invimport/contracts test:deep` runs the deep tests, which take about 11 minutes.
+- `pnpm --filter @invimport/contracts test:deep` runs the deep tests, which take about a minute and a half, or about 11 minutes with `TEST_PROFILE=deep`.
 - `pnpm --filter @invimport/contracts test:policy` passes with no file, since the package has no policy test yet.
 - `pnpm contracts:check` checks that the generated files in `generated/` match the schemas. `pnpm --filter @invimport/contracts generate` regenerates them after a schema change.
 - `pnpm typecheck:intake` type-checks `src`, `tests` and `scripts`, which includes the compile-only cases below.

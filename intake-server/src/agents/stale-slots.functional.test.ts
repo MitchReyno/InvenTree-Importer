@@ -431,30 +431,22 @@ describe('stale-slots', () => {
       assert.strictEqual(kept[0].attempt_id, attemptId)
       assert.strictEqual((await session(fixture)).session_state, 'running')
 
-      // `pnpm agents:reap`'s mode: the check alone, through a guest that confirms the removal.
-      const check = startWorker(own, fixture, root, port, { INTAKE_AGENT_RECOVER_ONLY: '1' })
+      const next = startWorker(own, fixture, root, port)
       const prober = await guestPeer(t, root, port)
       assertSameCommand(await prober.frames.read(), command)
       await prober.frames.send({ terminalOutcome: 'worker_removed' })
-      const [checked] = await check.exited
-      assert.strictEqual(checked, 0, check.output())
-      assert.match(
-        check.output(),
-        new RegExp(
-          `"event":"held_capacity_released","holds":"slot","attempt_id":"${attemptId}","reason":"vm_worker_removed"`,
-        ),
-      )
-      assert.match(check.output(), /"event":"held_capacity_checked","released":1/)
-      assert.deepEqual(await heldSlot(fixture), [])
-      // The check interrupts the session it released, in the release's transaction.
-      assert.strictEqual((await session(fixture)).session_state, 'interrupted')
-
-      const next = startWorker(own, fixture, root, port)
       await until(
         async () => next.output(),
         (text) => text.includes('session supervisor ready'),
         'next start ready',
       )
+      assert.match(
+        next.output(),
+        new RegExp(
+          `"event":"held_capacity_released","holds":"slot","attempt_id":"${attemptId}","reason":"vm_worker_removed"`,
+        ),
+      )
+      assert.deepEqual(await heldSlot(fixture), [])
       assert.deepEqual(await session(fixture), {
         attempt_id: attemptId,
         session_state: 'interrupted',

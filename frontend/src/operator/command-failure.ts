@@ -33,6 +33,11 @@ export function refusedForAccess(error: unknown) {
     : error instanceof IntakeRequestError && ACCESS_REFUSALS.has(error.code)
 }
 
+/** Whether a command met saved data that can't be read, which every page words the same way. */
+export function refusedForDamage(error: unknown) {
+  return error instanceof IntakeRequestError && error.code === 'stored_data_damaged'
+}
+
 /** Refusals a server gives before it looks for an earlier send of the same command. */
 const BEFORE_LOOKUP: ReadonlySet<string> = new Set([
   ...ACCESS_REFUSALS,
@@ -123,6 +128,8 @@ const REJECTION_MESSAGES: Record<string, string> = {
     'This was already settled, by the agent or in another window, so nothing was changed.',
   flag_not_found: 'This is no longer flagged on the lot, so nothing was changed.',
   batch_archived: 'Resume this batch before changing it.',
+  stored_data_damaged:
+    'This needs saved data that can’t be read, so this attempt saved nothing. Trying again won’t help until it is repaired; the server’s log says what is wrong. If an earlier attempt got no answer, check whether it was saved.',
   history_changed:
     'The database was restored before this could be applied here, so its outcome in the restored data is unknown. Your input is kept; compare it with the restored data before sending it again.',
   update_required:

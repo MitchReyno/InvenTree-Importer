@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
@@ -68,6 +69,39 @@ test('the four shards of each project list every file once', () => {
     assert.deepEqual([...listed].sort(), expected)
     assert.equal(new Set(listed).size, listed.length)
   }
+})
+
+test('a deep run’s shards leave out exactly the files the Deep jobs run', () => {
+  const packageRoot = join(root, 'intake-server')
+  const deep = JSON.parse(readFileSync(join(packageRoot, 'tests/deep-files.json'), 'utf8'))
+  const left = []
+  for (const project of ['integration', 'functional']) {
+    const all = projectFiles(project, packageRoot)
+    const shards = [1, 2, 3, 4].flatMap((index) =>
+      selectedFiles(
+        project,
+        { INTAKE_TEST_SHARD: `${index}/4`, INTAKE_TEST_DEEP_ELSEWHERE: '1' },
+        packageRoot,
+      ),
+    )
+    assert.deepEqual(
+      shards.sort(),
+      all.filter((file) => !deep.includes(file)),
+    )
+    left.push(...all.filter((file) => deep.includes(file)))
+    assert.deepEqual(
+      selectedFiles(project, { INTAKE_TEST_DEEP_ELSEWHERE: '1' }, packageRoot),
+      shards,
+    )
+    // Empty is how the workflow spells off.
+    assert.deepEqual(selectedFiles(project, { INTAKE_TEST_DEEP_ELSEWHERE: '' }, packageRoot), all)
+  }
+  // Every listed file is one of these tiers', so none is dropped from a job that has no Deep one.
+  assert.deepEqual(left.sort(), [...deep].sort())
+  assert.throws(
+    () => selectedFiles('integration', { INTAKE_TEST_DEEP_ELSEWHERE: 'true' }, packageRoot),
+    /must be 1 or unset/,
+  )
 })
 
 test('an unset shard lists every file of the project', () => {

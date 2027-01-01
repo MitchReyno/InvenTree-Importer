@@ -17,6 +17,7 @@ import {
   records,
 } from '#test/support/records-proposed.ts'
 import { snapshotOf, matchOf, edit, approve, prepared } from '#test/support/batch-routes.ts'
+import { requeueLot } from '#test/support/lot-jobs.ts'
 import { REEL } from '#test/support/known-parts.ts'
 
 useSystemClock()
@@ -169,19 +170,32 @@ describe('the plan prepared from proposed records', () => {
       ?.fields.find((field) => field.name === 'description')
     assert.ok(shown?.origin.kind === 'step', JSON.stringify(shown))
     assert.deepEqual([shown.value, shown.origin.used], [description, 'accepted'])
-    const preview = await prepared(fixture, batchId, [lotId])
-    const stored = await fixture.db.pool.query<{ plan_bytes: Buffer }>(
-      'SELECT plan_bytes FROM manual_preparation WHERE id=$1',
-      [preview.id],
-    )
-    const { effects } = JSON.parse(stored.rows[0].plan_bytes.toString('utf8')) as {
-      effects: { kind: string; input: { description?: string } }[]
+    const planned = async () => {
+      const preview = await prepared(fixture, batchId, [lotId])
+      const stored = await fixture.db.pool.query<{ plan_bytes: Buffer }>(
+        'SELECT plan_bytes FROM manual_preparation WHERE id=$1',
+        [preview.id],
+      )
+      const { effects } = JSON.parse(stored.rows[0].plan_bytes.toString('utf8')) as {
+        effects: { kind: string; input: { description?: string } }[]
+      }
+      const created = effects.filter((effect) => effect.kind === 'create_part')
+      assert.deepEqual(
+        created.map((effect) => effect.input.description),
+        [description],
+      )
+      return preview
     }
-    const created = effects.filter((effect) => effect.kind === 'create_part')
-    assert.deepEqual(
-      created.map((effect) => effect.input.description),
-      [description],
+    await planned()
+    // The values still count while every lot waits for a session again.
+    const jobs = await fixture.db.pool.query<{ id: string }>(
+      'SELECT id FROM processing_job WHERE batch_id=$1 AND current_attempt_id IS NOT NULL',
+      [batchId],
     )
+    for (const { id } of jobs.rows) {
+      await requeueLot(fixture, batchId, id)
+    }
+    const preview = await planned()
     // Approval works the plan out again, so it reads the values too.
     const approved = await approve(fixture, preview)
     assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))

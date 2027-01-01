@@ -478,7 +478,7 @@ describe('deleted-created-records-sequence', () => {
     }
   }
 
-  for (const version of [3, 4, 5] as const) {
+  for (const version of [4, 5] as const) {
     test(
       `seeded /${version} sequences send each create once, on records InvenTree still held at its last check`,
       { timeout: 900000 },

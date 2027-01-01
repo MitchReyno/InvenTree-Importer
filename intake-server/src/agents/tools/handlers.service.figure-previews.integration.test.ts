@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import sharp from 'sharp'
 import pg, { type PoolClient } from 'pg'
-import { sha256Hex } from '@invimport/test-kit'
+import { deferred, sha256Hex } from '@invimport/test-kit'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { fakeRenderer, figureQuestion, storedFigures } from '#test/support/question-figures.ts'
 import { lockBlob } from '#/media/blobs/blob-locks.service.ts'
@@ -229,9 +229,14 @@ describe('previewing a question’s figures', () => {
           let stateCheckoutAt = 0
           let discardedAt = 0
           let stateReadsDone = false
+          let resolveStateReadsDone: (() => void) | undefined
+          const stateReadsFinished = new Promise<void>((resolve) => {
+            resolveStateReadsDone = resolve
+          })
           let sleepingBackend = 0
           let atLimit = false
           let sleepSeen = false
+          const slowGate = deferred<void>()
           const lateStatements: string[] = []
           // Checkouts after the ask's own transaction are the preview's state reads.
           const slowPool = new Proxy(context.pool, {
@@ -242,8 +247,9 @@ describe('previewing a question’s figures', () => {
                   checkedOut += 1
                   const readsState = checkedOut > 1
                   if (readsState && slow === 'checkout') {
-                    await new Promise((resolve) => setTimeout(resolve, 1_500))
+                    await slowGate.promise
                     stateReadsDone = true
+                    resolveStateReadsDone?.()
                   }
                   if (readsState && !stateCheckoutAt) {
                     stateCheckoutAt = Date.now()
@@ -305,7 +311,7 @@ describe('previewing a question’s figures', () => {
                             throw failure
                           }
                         } else {
-                          await new Promise((resolve) => setTimeout(resolve, 1_500))
+                          await slowGate.promise
                           await fixture.db.pool.query(
                             `DELETE FROM processing_figure_render WHERE id = ANY($1::uuid[])`,
                             [(args[1] as unknown[])[0]],
@@ -314,6 +320,7 @@ describe('previewing a question’s figures', () => {
                         return await query(...args)
                       } finally {
                         stateReadsDone = true
+                        resolveStateReadsDone?.()
                       }
                     }
                   }
@@ -340,10 +347,20 @@ describe('previewing a question’s figures', () => {
           }
           const tools = sessionTools({ ...context, pool: slowPool, figurePreviewWaitMs: waitMs })
           const started = Date.now()
-          const late = await tools.ask(
-            token,
-            figureQuestion(lot, [photoFigure({ label: `Slow ${slow}` })], true),
-          )
+          let late: Awaited<ReturnType<typeof tools.ask>>
+          try {
+            late = await tools.ask(
+              token,
+              figureQuestion(lot, [photoFigure({ label: `Slow ${slow}` })], true),
+            )
+            if (slow !== 'blocked') {
+              assert.strictEqual(stateReadsDone, false, `${slow}: waited for the slow step`)
+            }
+          } finally {
+            // A timer can fire just before the clock reaches its deadline, so let that pass first.
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            slowGate.resolve()
+          }
           const elapsed = Date.now() - started
           assert.strictEqual(refusal(late).error, 'preview_not_ready', slow)
           assert.strictEqual(late.images, undefined)
@@ -363,7 +380,8 @@ describe('previewing a question’s figures', () => {
             await releaseHeld()
           }
           // The slow step ends on its own; nothing more is sent and every connection is returned.
-          await new Promise((resolve) => setTimeout(resolve, 2_500))
+          await stateReadsFinished
+          await new Promise((resolve) => setTimeout(resolve, 50))
           assert.ok(stateReadsDone, `${slow}: the slow step finished`)
           assert.deepEqual(lateStatements, [], `${slow}: no statement after the wait`)
           assert.strictEqual(released, checkedOut, `${slow}: every connection returned`)

@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { AgentSessionFilter } from '@invimport/contracts'
 import { createServerQueryClient } from '#/queries/client'
 import { S, sessionList, sessionRow } from '#/test/agent-sessions'
@@ -79,6 +79,27 @@ describe('useSessionList', () => {
     next.resolve(page([5]))
     await waitFor(() => expect(result.current.rows).toHaveLength(1))
     expect(result.current.loadedMore).toBe(false)
+  })
+
+  it('tries an added page that failed again within 15 s with routine polling off, then stops', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const read = vi
+      .fn<SessionListRead>()
+      .mockResolvedValueOnce(page([1], 'after-1'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(page([2]))
+    const { result } = list(read)
+    await waitFor(() => expect(result.current.canLoadMore).toBe(true))
+    act(() => result.current.loadMore())
+    await waitFor(() => expect(result.current.moreFailed).toBe(true))
+
+    await act(() => vi.advanceTimersByTimeAsync(15_100))
+    await waitFor(() => expect(result.current.rows).toHaveLength(2))
+    await act(() => vi.advanceTimersByTimeAsync(31_000))
+    expect(read).toHaveBeenCalledTimes(3)
   })
 
   it('says when an added page could not be read, and reads that one again', async () => {

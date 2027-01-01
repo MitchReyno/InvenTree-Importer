@@ -37,6 +37,8 @@ export type CaptureEdit = (
   /** The identity question the change answers, refused as changed once its basis moves. */
   fieldBasis?: CaptureEditDto['field_basis'],
   replan?: Replan,
+  /** All the operator answered, when the change may hold only part of it, so a retry is known. */
+  given?: string,
 ) => Promise<CaptureSnapshotDto | boolean | void>
 export type FieldAnswerCommand = (
   answer: Omit<FieldAnswerDto, 'expected_capture_revision'>,

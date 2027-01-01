@@ -4,7 +4,7 @@ import { log } from '#/events/log.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
 import { clock } from '#/time/clock.ts'
 import { stored, randomValue, type AccessContext } from './context.ts'
-import type { IdentityBinding } from './identities.repository.ts'
+import type { ServerBinding } from './identities.repository.ts'
 import { ProviderError, type IssuedTokens, type RefreshOutcome } from './provider.ts'
 import type { IdentityRow, SessionRow } from './schema.ts'
 import {
@@ -41,25 +41,24 @@ function cutoffs() {
   }
 }
 
-function sameBinding(row: IdentityRow, owner: IdentityBinding) {
+function sameServer(row: IdentityRow, binding: ServerBinding) {
   return (
-    row.operatorId === owner.operatorId &&
-    row.issuer === owner.issuer &&
-    row.clientId === owner.clientId &&
-    row.subject === owner.subject &&
-    row.targetId === owner.targetId &&
-    row.targetContextId === owner.targetContextId
+    row.operatorId === binding.operatorId &&
+    row.issuer === binding.issuer &&
+    row.clientId === binding.clientId &&
+    row.targetId === binding.targetId &&
+    row.targetContextId === binding.targetContextId
   )
 }
 
-function isLive({ keys, owner }: AccessContext, session: SessionRow, identity: IdentityRow) {
+function isLive({ keys, binding }: AccessContext, session: SessionRow, identity: IdentityRow) {
   const { usedAfter, createdAfter } = cutoffs()
   const inTime = session.lastUsedAt > usedAfter && session.createdAt > createdAfter
-  return inTime && session.keyId.equals(keys.id) && sameBinding(identity, owner)
+  return inTime && session.keyId.equals(keys.id) && sameServer(identity, binding)
 }
 
 /**
- * The stored session while it counts. One that has expired, or belongs to another owner, server or
+ * The stored session while it counts. One that has expired, or belongs to another operator, server or
  * key, is deleted before its tokens are opened, so they are never sent anywhere.
  */
 export async function liveSession(context: AccessContext, idHash: Buffer) {
@@ -75,8 +74,8 @@ export async function liveSession(context: AccessContext, idHash: Buffer) {
 }
 
 /** Ends sessions this process will never accept. */
-export async function endUnusableSessions({ pool, keys, owner }: AccessContext) {
-  await deleteUnusableSessions(pool, cutoffs(), keys.id, owner)
+export async function endUnusableSessions({ pool, keys, binding }: AccessContext) {
+  await deleteUnusableSessions(pool, cutoffs(), keys.id, binding)
 }
 
 /** Stores a new session and returns its ID, which only the browser's cookie keeps. */

@@ -371,7 +371,7 @@ describe('stage-preparation', () => {
         ...res0144('/media/part_images/r.png'),
         categoryParameters: [{ pk: 311, category: 90, template: 201 }],
       },
-      'stage',
+      'fifth',
       wrap,
     )
     const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
@@ -493,7 +493,7 @@ describe('stage-preparation', () => {
         ...res0144('/media/part_images/r.png'),
         categoryParameters: [{ pk: 311, category: 90, template: 201 }],
       },
-      'stage',
+      'fifth',
       wrap,
     )
     const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
@@ -660,7 +660,7 @@ describe('stage-preparation', () => {
     assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['image_derivation_failed'])
   })
 
-  test('a new Part’s confirmed photo becomes its image, and an earlier effects version refuses it by name', async (t) => {
+  test('a new Part’s confirmed photo becomes its image', async (t) => {
     const stage = await stageFixture(t)
     const { batchId, lots } = await draftLots(stage)
     await settle(stage)
@@ -674,24 +674,13 @@ describe('stage-preparation', () => {
     )
     assert.deepEqual(
       stored.effects.map((effect) => effect.kind),
-      ['create_part', 'manufacturer', 'part_image'],
+      ['create_part', 'manufacturer', 'part_image', 'link_stock_barcode', 'stock_attachment'],
     )
-
-    const older = await stageFixture(t, {}, 'records')
-    const batch = await draftLots(older)
-    await settle(older)
-    const [lot] = batch.lots
-    const [olderPart, olderStock] = await crops(older, batch.batchId, lot, 2)
-    await confirmImages(older, batch.batchId, lot, olderPart, [olderStock])
-    assert.deepEqual(await blockedCodes(older, batch.batchId, [lot]), [
-      'part_image_unavailable',
-      'stock_images_unavailable',
-    ])
   })
 
   /** A `/5` lot on a new Part with a manufacturer, ready but for its datasheet. */
   async function newPartLot(t: TestHooks) {
-    const stage = await stageFixture(t, {}, 'fifth')
+    const stage = await stageFixture(t)
     const yageo = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }
     await stage.fake.seedCatalogue({ companies: [yageo] })
     const { batchId, lots } = await draftLots(stage)
@@ -904,29 +893,6 @@ describe('stage-preparation', () => {
     assert.match(limit[0].message, new RegExp(`^${label} is 12.0 MiB`))
     const rows = await fixture.db.pool.query('SELECT count(*)::int AS n FROM manual_preparation')
     assert.strictEqual(rows.rows[0].n, 0, 'no plan is stored')
-  })
-
-  test('a /3 lot with a 12 MiB photo still plans, as /3 has no upload limit check', async (t) => {
-    const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
-    const { batchId, lots } = await decided(fixture, 'add_stock_1')
-    const [a] = lots
-    const [stock] = await crops(fixture, batchId, a, 1)
-    await confirmImages(fixture, batchId, a, null, [stock])
-    const large = await seedOriginal(
-      fixture,
-      batchId,
-      'image/png',
-      [a],
-      Buffer.alloc(12 * 1024 * 1024, 7),
-    )
-    await fixture.db.pool.query(
-      `INSERT INTO media_attachment_selection(id,batch_id,subject_id,mode,version_id,destination,revision,actor_id)
-     VALUES($1,$2,$3,'selected',$4,'lot_attachment',1,$5)`,
-      [randomUUID(), batchId, a, large.version, fixture.identity.actor],
-    )
-    const stored = await plan(fixture, await prepared(fixture, batchId, [a]))
-    assert.strictEqual(stored.version, 'bench-effects-plan/3')
-    assert.ok(stored.attachments.some((item) => item.versionId === large.version))
   })
 
   test('a /4 new supplier with a 12 MiB logo is blocked naming it', async (t) => {

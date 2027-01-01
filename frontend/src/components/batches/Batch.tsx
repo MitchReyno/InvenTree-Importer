@@ -41,6 +41,7 @@ import type {
 import type { Client } from '#/capture/client'
 import type { Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
+import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import styled from 'styled-components'
@@ -200,11 +201,14 @@ export function Batch({
   const gate = useWriteGate()
   const queryKey = serverQueryKey(scope, 'capture', id)
   // Through the fresh-read registry, so a cache write is told from a network read.
-  const captureQuery = useFreshRead({
+  const captureFresh = useFreshRead({
     queryKey,
     queryFn: () => client.read(id),
-    refetchInterval: updateHealth.truncated ? pollInterval : false,
-  }).query
+    // While coverage is lost or truncated, a clean view adopts a newer snapshot and a dirty
+    // draft compares against it.
+    refetchInterval: pollInterval,
+  })
+  const captureQuery = captureFresh.query
   const registry = freshReads(queryClient)
   const mountSignal = useMountSignal()
   const processingKey = serverQueryKey(scope, 'processing', id)
@@ -244,7 +248,7 @@ export function Batch({
   const editIntent = useRef<{
     command: 'edit' | 'answer'
     /** What the operator's press asked for, which a retry asks again. */
-    asked: CaptureEditDto | FieldAnswerDto
+    asked: string
     /** What was last sent for it: the same, or as planned again on a newer batch. */
     request: CaptureEditDto | FieldAnswerDto
     key: string
@@ -255,13 +259,9 @@ export function Batch({
   // On a return, this tab's cached Capture read shows the open tab read-only the same way.
   const cachedBatch = captureQuery.data
   const shownBeforeRead = cachedBatch ?? restoredBatch
-  // The first fresh read becomes the retained snapshot; later reads never replace it silently.
-  if (
-    !batch &&
-    captureQuery.isFetchedAfterMount &&
-    captureQuery.isSuccess &&
-    !captureQuery.isFetching
-  ) {
+  // The first verified read becomes the retained snapshot; one a hint overtook stays read-only.
+  // Later reads never replace it silently.
+  if (!batch && captureFresh.commandsReady && captureQuery.isSuccess && !captureQuery.isFetching) {
     setAccepted({
       batch: captureQuery.data,
       shownAt: captureQuery.dataUpdatedAt,
@@ -271,11 +271,19 @@ export function Batch({
 
   useSnapshotWriter('batch', id, batch ?? undefined)
 
-  /** The reply can land after a newer read, which the cache keeps for the page to take next. */
+  /**
+   * Caches a saved value, unless the reply landed after a newer read, which the cache keeps for the
+   * page to take next. Rewriting what a read already cached would drop its proof.
+   */
+  function publishSaved(value: CaptureSnapshotDto) {
+    const held = queryClient.getQueryData<CaptureSnapshotDto>(queryKey)
+    if (held !== value && !isNewer(held, value)) {
+      queryClient.setQueryData(queryKey, value)
+    }
+  }
+
   function acceptSavedBatch(value: CaptureSnapshotDto) {
-    queryClient.setQueryData<CaptureSnapshotDto>(queryKey, (read) =>
-      isNewer(read, value) ? read : value,
-    )
+    publishSaved(value)
     setAccepted({ batch: value, shownAt: Date.now(), loaded: value.revision })
   }
 
@@ -284,14 +292,16 @@ export function Batch({
     setAccepted((current) => current && { ...current, batch: value, shownAt })
   }
 
-  // Capture's autosave replies and reads may land out of order, or after a move to Processing,
-  // which takes the newest from the cache once nothing is unsaved there.
+  // A reply that landed on Processing, which takes it once nothing is unsaved there. The cache
+  // can't hand it over: a saved value written there is no verified read.
+  const [landed, setLanded] = useState<CaptureSnapshotDto>()
+
+  // Capture's autosave replies and reads may land out of order, or after a move to Processing.
   function acceptNewerBatch(value: CaptureSnapshotDto) {
     const shownAt = Date.now()
-    queryClient.setQueryData<CaptureSnapshotDto>(queryKey, (read) =>
-      isNewer(read, value) ? read : value,
-    )
+    publishSaved(value)
     if (onProcessing.current) {
+      setLanded((held) => (isNewer(held, value) ? held : value))
       return
     }
     setAccepted((current) =>
@@ -302,6 +312,13 @@ export function Batch({
   // Archive stays disabled while any screen holds an unsaved draft; the notice names its changes.
   const [draftDirty, setDraftDirty] = useState(false)
   const [unsaved, setUnsaved] = useState<readonly UnsavedChange[]>(NO_CHANGES)
+  // What a refused draft was told goes with the draft; any other error stays.
+  const draftRefusal = useRef('')
+  useEffect(() => {
+    if (!draftDirty) {
+      setError((shown) => (shown === draftRefusal.current ? '' : shown))
+    }
+  }, [draftDirty])
   // The same, as handlers read it right after a discard.
   const dirtyNow = useRef(false)
   const reportDirty = useCallback<DirtyReport>(
@@ -349,19 +366,23 @@ export function Batch({
   // Lots the Examine lead session forms appear live on Capture, Processing and Review. A screen
   // holding an unsaved draft keeps its revision, and says the batch changed.
   const reviewing = batchRoute?.tab === 'review'
+  // Only a verified GET becomes the editable snapshot; an overtaken read shown as retained data
+  // doesn't. Receipts take their own acceptance path.
+  const verifiedCapture = captureFresh.verifiedData
   useEffect(() => {
-    const latest = captureQuery.data
+    const latest = !verifiedCapture || isNewer(landed, verifiedCapture) ? landed : verifiedCapture
     // A save awaiting its answer, or unconfirmed, can only be retried on the batch it was sent for.
     const unanswered = busy || editIntent.current !== null
     const clean = processingSelected
       ? !draftDirty && !unanswered
       : (stage === 'capture' && !captureDirty.current) || (reviewing && !draftDirty)
-    if (clean && batch && isNewer(latest, batch)) {
+    if (clean && batch && latest && isNewer(latest, batch)) {
       followBatch(latest, captureQuery.dataUpdatedAt)
     }
   }, [
     batch,
-    captureQuery.data,
+    landed,
+    verifiedCapture,
     captureQuery.dataUpdatedAt,
     processingSelected,
     stage,
@@ -375,6 +396,7 @@ export function Batch({
     expectedRevision?: string,
     fieldBasis?: CaptureEditDto['field_basis'],
     replan?: Replan,
+    given?: string,
   ): Promise<CaptureSnapshotDto | false> {
     if (!batch) {
       return false
@@ -394,6 +416,7 @@ export function Batch({
           const planned = replan(latest)
           return 'problem' in planned ? planned : { expected_revision: latest.revision, ...planned }
         }),
+      given,
     )
   }
 
@@ -426,6 +449,7 @@ export function Batch({
     first: T,
     send: (request: T, key: string) => Promise<CaptureSnapshotDto>,
     rebase?: (latest: CaptureSnapshotDto) => T | { problem: string },
+    given?: string,
   ): Promise<CaptureSnapshotDto | false> {
     let request = first
     try {
@@ -439,11 +463,10 @@ export function Batch({
     if (editPending.current) {
       return false
     }
-    // TODO(#1317): an unchanged answer can differ here, by its draft's new ID or a newer revision.
+    const asked = askedFor(request, given)
     if (
       editIntent.current &&
-      JSON.stringify([editIntent.current.command, editIntent.current.asked]) !==
-        JSON.stringify([command, request])
+      (editIntent.current.command !== command || editIntent.current.asked !== asked)
     ) {
       setError(
         'An earlier save is unconfirmed. Retry its unchanged input or reload saved values deliberately before submitting different changes.',
@@ -454,7 +477,7 @@ export function Batch({
     const accessHeld = gate?.watchAccess()
     // An earlier send of this intent got no answer, so it may have applied.
     let unanswered = editIntent.current !== null
-    editIntent.current ??= { command, asked: first, request, key: crypto.randomUUID() }
+    editIntent.current ??= { command, asked, request, key: crypto.randomUUID() }
     request = editIntent.current.request as T
     editPending.current = true
     setBusy(true)
@@ -477,21 +500,23 @@ export function Batch({
           // Without the latest batch there is nothing to send again, and still nothing was applied.
           const latest =
             rebased < REBASES ? await client.read(id).catch(() => undefined) : undefined
-          const next = latest && rebase(latest)
+          // Before planning, which counts on what it says being shown.
           if (accessHeld?.() === false) {
             throw new WritesBlocked('no_access')
           }
+          const next = latest && rebase(latest)
           if (!next || 'problem' in next) {
-            setError(
-              `The batch changed while your answer was being saved, so it was not applied. Your answer is kept. ${next?.problem ?? 'Check it and save again.'}`,
-            )
+            draftRefusal.current = `The batch changed while this was being saved, so it was not applied. What you entered is kept. ${next?.problem ?? 'Check it and save again.'}`
+            setError(draftRefusal.current)
             if (latest) {
               takeObservations(latest)
             }
+            // Read for the page too, so discarding shows what changed without waiting for a hint.
+            void queryClient.invalidateQueries({ queryKey })
             return false
           }
           request = next
-          editIntent.current = { command, asked: first, request, key: crypto.randomUUID() }
+          editIntent.current = { command, asked, request, key: crypto.randomUUID() }
         }
       }
     } catch (error) {
@@ -597,6 +622,7 @@ export function Batch({
     return readReplacingCancels({
       client: queryClient,
       queryKey,
+      after: joinRunning ? undefined : freshReads(queryClient).nextOrder(),
       read: async () => {
         const result = await captureQuery.refetch({
           throwOnError: true,

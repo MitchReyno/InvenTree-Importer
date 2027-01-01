@@ -9,10 +9,10 @@
 ## Live server updates
 
 `components/operations/LiveUpdates.tsx` owns one scoped WebSocket lifetime beneath `ServerStateProvider`, kept open across list, batch, Agents and Settings navigation within the same scope and history without sending a `batch_id` filter.
-Validated ready/change frames record a live hint time, then cancel older read publication through `cancelVerified` before refreshing retained queries.
-An `agent_settings` frame, sent when the agent settings are saved, is a hint of the same kind: it has no batch or cursor to check, and it refreshes the same reads, so a page learns of a save made in another tab.
+Each validated frame stamps the reads [it affects](../queries/README.md#which-reads-a-hint-affects) as it arrives, so an older read already out can't verify a command, then refreshes only those.
+An `agent_settings` frame, sent when the agent settings are saved, has no batch or cursor to check and affects every read, so a page learns of a save made in another tab.
 Each query key is refreshed on its own, so a slow read never holds back another; a hint arriving while a key's refresh runs queues one more fresh read of that key.
-A query whose request has a server-side effect (provider status, the Codex sign-in poll, contact recovery's forced connection check) sets `meta: { liveReconcile: false }` and is refreshed only by its owner.
+A query whose request has a server-side effect (provider status, contact recovery's forced connection check) is classified `effectful`, sets `meta: { liveReconcile: false }` and is refreshed only by its owner.
 The agent readiness read, which on a VM asks the guest for a key's status, sets `'agent-settings'`: besides its owner, only an `agent_settings` frame and a `ready` refresh it (every `ready`, since the server sends no settings frame on a pass that sends one), and the frame cancels a read already out as it arrives, so an answer from before the change is never shown; the reconciled `header-connection` read is GET-only.
 No socket payload owns edits or executes a command. Exact cursor strings survive reconnect. Healthy channels suspend routine polling, disconnections restore the existing two-second fallback and truncated stream windows retain a slower safety poll.
 Returning to the foreground (focus, reconnect or the tab becoming visible, through `browser/useOnForeground`) reconciles retained reads.

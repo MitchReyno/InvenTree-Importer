@@ -15,7 +15,7 @@ import { manualFixture } from './manual.ts'
  * it. `startAgain` seeds it as its next start does.
  */
 export async function devMock(t: TestHooks) {
-  const fixture = await manualFixture({ media: true, fifth: true, match: true })
+  const fixture = await manualFixture({ media: true, match: true })
   // Last made, first undone: the role can go only while its database is there.
   const undo: (() => Promise<unknown>)[] = [() => fixture.dispose()]
   testCleanup(t).after(async () => {
@@ -45,7 +45,7 @@ export async function devMock(t: TestHooks) {
   await fixture.fake.close()
 
   const serve = (at: number) =>
-    inventoryFake(own.pool, at, true, true, true, false, 'inventree-1.5.0-fifth')
+    inventoryFake(own.pool, at, true, true, false, 'inventree-1.5.0-fifth')
 
   let mock = await serve(port)
   undo.unshift(() => mock.close())

@@ -17,7 +17,7 @@ const {
 } = require('../dev/vm-setup.cjs')
 const { GUEST_LOAD } = require('../dev/vm-provision.cjs')
 const { sourceDigest } = require('../dev/runner-digest.cjs')
-const { keeperConfig, keeperMarker } = require('../dev/vm-keeper.cjs')
+const { claimVmLock, keeperConfig, keeperMarker } = require('../dev/vm-keeper.cjs')
 
 const REPOSITORY = resolve(__dirname, '../..')
 /** The checkout's digest, read once: other test files add and remove files under its inputs. */
@@ -1608,6 +1608,21 @@ test('a reserved runner tag is refused before any build or boot', async () => {
     })
   }
   assert.deepEqual(order, [])
+})
+
+test('the VM side starts again in one launcher, which keeps the real VM lock', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'lima-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const env = { PATH: process.env.PATH, LIMA_HOME: home }
+  const { steps } = launcherSteps(async () => true)
+  delete steps.serialise
+  // Its own name: the real lock also looks for running relays, and other tests start some.
+  const plan = { ...LAUNCH_PLAN, name: 'bench-agent-restart-test' }
+  for (let run = 0; run < 2; run += 1) {
+    const vm = await startManagedVm(plan, { steps, env })
+    await vm.confirmed
+  }
+  await assert.rejects(claimVmLock(plan.name, { env }), { code: 'vm_refresh_lock_held' })
 })
 
 test('the refresh is told whether this run booted the VM', async () => {

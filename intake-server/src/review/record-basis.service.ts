@@ -1,8 +1,7 @@
 import type { Pool, PoolClient } from 'pg'
 import { proposalsBySubject, type CaptureSnapshotDto } from '@invimport/contracts'
-import { fail } from '#/capture/model.ts'
-import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import { failDamaged } from '#/capture/model.ts'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { decodeRecordBasis, type RecordBasis } from '#/execution/record-files/basis.ts'
 import { selectPreparationBasis } from './preparation/preparations.repository.ts'
 import { FIFTH_EFFECTS_VERSION } from '#/execution/effects/effects-version.ts'
@@ -74,15 +73,15 @@ export function namingFiles(plan: EffectsPlan, recordFiles: RecordFilesPlan): Ef
 export async function preparationBasis(
   client: Pool | PoolClient,
   preparationId: string,
-  plan: ExecutablePlan,
+  plan: EffectsPlan,
 ): Promise<RecordBasis | null> {
-  const named = isEffectsPlan(plan) ? plan.recordFiles : undefined
+  const named = plan.recordFiles
   if (!named) {
     return null
   }
   const [kept] = await selectPreparationBasis(client, preparationId)
   if (!kept) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   return decodeRecordBasis(kept.basis_bytes, named.basisDigest)
 }

@@ -25208,26 +25208,6 @@
           "capability": {
             "anyOf": [
               {
-                "const": "owned-fake-stock/1",
-                "type": "string"
-              },
-              {
-                "const": "owned-fake-media/1",
-                "type": "string"
-              },
-              {
-                "const": "owned-fake-effects/1",
-                "type": "string"
-              },
-              {
-                "const": "owned-fake-effects/2",
-                "type": "string"
-              },
-              {
-                "const": "owned-fake-effects/3",
-                "type": "string"
-              },
-              {
                 "const": "owned-fake-effects/4",
                 "type": "string"
               },
@@ -26102,56 +26082,6 @@
             "type": "object",
             "required": [
               "expected_run_revision",
-              "operation_keys"
-            ],
-            "properties": {
-              "expected_run_revision": {
-                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                "format": "int64",
-                "type": "string"
-              },
-              "operation_keys": {
-                "minItems": 1,
-                "maxItems": 10,
-                "uniqueItems": true,
-                "type": "array",
-                "items": {
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                  "type": "string"
-                }
-              }
-            }
-          },
-          {
-            "additionalProperties": false,
-            "type": "object",
-            "required": [
-              "expected_run_revision",
-              "attachment_keys"
-            ],
-            "properties": {
-              "expected_run_revision": {
-                "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                "format": "int64",
-                "type": "string"
-              },
-              "attachment_keys": {
-                "minItems": 1,
-                "maxItems": 10,
-                "uniqueItems": true,
-                "type": "array",
-                "items": {
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                  "type": "string"
-                }
-              }
-            }
-          },
-          {
-            "additionalProperties": false,
-            "type": "object",
-            "required": [
-              "expected_run_revision",
               "effect_keys"
             ],
             "properties": {
@@ -26275,26 +26205,6 @@
           },
           "capability": {
             "anyOf": [
-              {
-                "const": "owned-fake-stock/1",
-                "type": "string"
-              },
-              {
-                "const": "owned-fake-media/1",
-                "type": "string"
-              },
-              {
-                "const": "owned-fake-effects/1",
-                "type": "string"
-              },
-              {
-                "const": "owned-fake-effects/2",
-                "type": "string"
-              },
-              {
-                "const": "owned-fake-effects/3",
-                "type": "string"
-              },
               {
                 "const": "owned-fake-effects/4",
                 "type": "string"
@@ -26833,127 +26743,6 @@
               }
             ]
           },
-          "attachments": {
-            "maxItems": 80,
-            "type": "array",
-            "items": {
-              "additionalProperties": false,
-              "type": "object",
-              "required": [
-                "artifact_key",
-                "lot_id",
-                "lot_label",
-                "version_id",
-                "blob_sha256",
-                "byte_size",
-                "kind",
-                "certainty",
-                "remote_pk",
-                "verification",
-                "recovery_action"
-              ],
-              "properties": {
-                "artifact_key": {
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                  "type": "string"
-                },
-                "lot_id": {
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                  "type": "string"
-                },
-                "lot_label": {
-                  "maxLength": 256,
-                  "type": "string"
-                },
-                "version_id": {
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                  "type": "string"
-                },
-                "blob_sha256": {
-                  "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
-                  "type": "string"
-                },
-                "byte_size": {
-                  "pattern": "^[1-9][0-9]{0,7}$",
-                  "type": "string"
-                },
-                "kind": {
-                  "anyOf": [
-                    {
-                      "const": "original",
-                      "type": "string"
-                    },
-                    {
-                      "const": "derived",
-                      "type": "string"
-                    }
-                  ]
-                },
-                "certainty": {
-                  "anyOf": [
-                    {
-                      "const": "none",
-                      "type": "string"
-                    },
-                    {
-                      "const": "unknown",
-                      "type": "string"
-                    },
-                    {
-                      "const": "confirmed",
-                      "type": "string"
-                    }
-                  ]
-                },
-                "remote_pk": {
-                  "anyOf": [
-                    {
-                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
-                      "format": "int64",
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "verification": {
-                  "anyOf": [
-                    {
-                      "const": "matches",
-                      "type": "string"
-                    },
-                    {
-                      "const": "missing_or_changed",
-                      "type": "string"
-                    },
-                    {
-                      "const": "unavailable",
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "recovery_action": {
-                  "anyOf": [
-                    {
-                      "const": "repair_attachment",
-                      "type": "string"
-                    },
-                    {
-                      "const": "verify_attachment",
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              }
-            }
-          },
           "operations": {
             "type": "array",
             "items": {
@@ -26965,8 +26754,7 @@
                 "lot_label",
                 "quantity",
                 "certainty",
-                "remote_pk",
-                "recovery_allowed"
+                "remote_pk"
               ],
               "properties": {
                 "operation_key": {
@@ -27012,9 +26800,6 @@
                       "type": "null"
                     }
                   ]
-                },
-                "recovery_allowed": {
-                  "type": "boolean"
                 },
                 "part_label": {
                   "maxLength": 256,
@@ -27084,26 +26869,6 @@
             "anyOf": [
               {
                 "anyOf": [
-                  {
-                    "const": "owned-fake-stock/1",
-                    "type": "string"
-                  },
-                  {
-                    "const": "owned-fake-media/1",
-                    "type": "string"
-                  },
-                  {
-                    "const": "owned-fake-effects/1",
-                    "type": "string"
-                  },
-                  {
-                    "const": "owned-fake-effects/2",
-                    "type": "string"
-                  },
-                  {
-                    "const": "owned-fake-effects/3",
-                    "type": "string"
-                  },
                   {
                     "const": "owned-fake-effects/4",
                     "type": "string"
@@ -40415,7 +40180,7 @@
             "type": "boolean"
           },
           "proposals": {
-            "maxItems": 100,
+            "maxItems": 300,
             "type": "array",
             "items": {
               "additionalProperties": false,

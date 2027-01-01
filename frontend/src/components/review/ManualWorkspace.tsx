@@ -25,7 +25,12 @@ import {
   type RunAction,
   type RunRecoverySelection,
 } from '#/manual/types'
-import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
+import {
+  classifyFailure,
+  failureMessage,
+  refusedForAccess,
+  refusedForDamage,
+} from '#/operator/command-failure'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { ApprovalCheck } from './ApprovalCheck'
 import { PreparationIssues } from './PreparationIssues'
@@ -69,25 +74,20 @@ interface Props {
 }
 
 /** What a recovery asks for, in the command's own fields. */
-function recoveryOf(selection?: RunRecoverySelection) {
-  switch (selection?.kind) {
+function recoveryOf(selection: RunRecoverySelection) {
+  switch (selection.kind) {
     case 'answer':
       return { effect_key: selection.key, answer: selection.answer }
     case 'effect':
       return { effect_keys: selection.keys }
     case 'assessment':
       return { assessment_keys: selection.keys }
-    case 'attachment':
-      return { attachment_keys: selection.keys }
-    case 'stock':
-    case undefined:
-      return { operation_keys: selection?.keys ?? [] }
   }
 }
 
 function commandMessage(error: unknown) {
-  // Refused before anything was recorded, here or by the server.
-  if (refusedForAccess(error)) {
+  // Refused before anything was recorded, here or by the server, or for damaged saved data.
+  if (refusedForAccess(error) || refusedForDamage(error)) {
     return failureMessage(classifyFailure(error))
   }
   if (error instanceof IntakeRequestError) {
@@ -211,6 +211,7 @@ export function ManualWorkspace({
     return readReplacingCancels({
       client: queryClient,
       queryKey: workspaceKey,
+      after: freshReads(queryClient).nextOrder(),
       read: async () => {
         const result = await workspaceQuery.refetch({ throwOnError: true })
         if (!result.data) {
@@ -456,6 +457,9 @@ export function ManualWorkspace({
     void perform('Retaining original-run command…', async () => {
       const input = { expected_run_revision: run.revision }
       if (action === 'recover') {
+        if (!selection) {
+          throw new Error('recovery_without_selection')
+        }
         await client.recover(
           run.run_id,
           { ...input, ...recoveryOf(selection) },
@@ -494,6 +498,7 @@ export function ManualWorkspace({
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}
         processing={processingFresh.data}
+        agentLinesCurrent={processingFresh.displayCurrent}
         fieldQuestions={fieldQuestions}
         displayOnly={displayOnly}
         waitReason={waitReason}

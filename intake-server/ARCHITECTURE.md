@@ -11,13 +11,15 @@
 `api/server.ts` assembles the API. The web process never starts an apply worker, decoder or provider. Review the [development launcher](../docs/development.md) before changing supervision. Keep migrations explicit and separate from restricted runtime credentials.
 Use configured actor, target and context. Validate Host, Origin, CSRF, content and exact scalars before commands. Never let request input select an origin, role, credential or deployment.
 
+A request the app declines is a `Refusal` (`errors/refusal.ts`), whichever module declines it, and every route module answers one through `api/errors.ts`. Any other error is left to `api/server.ts`: a request Fastify rejects keeps its 4xx, and anything else is a logged 500.
+
 ## Signing in with InvenTree
 
 `access` owns who is asking. The server has one access mode, fixed at startup: the development key, or sign-in through the configured InvenTree. The [setup guide](../docs/sign-in.md) covers registration and settings.
 
 `access/gate.ts` decides every request in sign-in mode, inside the same hook as the Host and Origin checks. A new API route is refused until a rule there lets it through. Only status, bootstrap and the sign-in callback are open to a signed-out browser.
 
-- **Sessions.** The browser holds a random ID in a cookie, and the database holds its hash. Every use compares the session's owner, issuer, client, target, context and key with the current configuration. A session that doesn't match is deleted before its tokens are opened.
+- **Sessions.** The browser holds a random ID in a cookie, and the database holds its hash. Every use compares the session's operator, issuer, client, target, context and key with the current configuration. Anyone in InvenTree can get a session, which gives no access until their permissions have been checked. They all act as the one operator. A session that doesn't match is deleted before its tokens are opened.
 - **InvenTree tokens** are encrypted with keys made from `session-key` in the secrets directory. They are sent only to the issuer's own origin, and only to read who the user is. Inventory reads keep their configured token.
 - **Refresh.** A refresh token works once. The session is marked in the database before a refresh is sent, and while the mark stands that token is never sent again.
 - **Permissions.** `access/manifest.ts` lists the InvenTree roles the running release needs, and designation holds the writer to the same list. `access/access-rule.ts` decides how long a stored check may be used. Only a granting answer widens access. A denial or an unusable answer takes effect at once, and an unreachable InvenTree leaves a grant usable for 15 minutes.
@@ -52,6 +54,7 @@ The runner records migrations by file name, so never rename an applied one. Two 
 `db/authority.ts` exposes payload-bound idempotency inside the caller-owned transaction, byte verification and commit-ordered event allocation.
 Media edits, warning dismissals and instructions are answered with a state that can be larger than the 256 KiB a retained answer holds, so they retain only the revision they made (`db/answered-by-read.ts`). A replay of one changes nothing and is answered with the state as it is by then. Other commands, such as Capture edits, replay their first answer.
 Idempotency serializes absent as well as present keys using a transaction advisory lock; exact canonical bytes are compared as well as their digest.
+Damaged stored data that the command's own work meets is refused as `stored_data_damaged`, since that attempt saved nothing; in a retained answer, or after an effect, it stays a failure.
 Different property order is equivalent; changed semantic payload conflicts. Domain writes and dedup result must commit together.
 A lost commit acknowledgement is **not automatically retried**; consuming features must inspect stable keys read-only and retain uncertainty.
 No network call belongs inside a retried database transaction.

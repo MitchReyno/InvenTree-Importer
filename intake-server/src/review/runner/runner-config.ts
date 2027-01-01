@@ -1,16 +1,11 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { strictJson } from '@invimport/contracts/json'
-import {
-  effectsBuildFor,
-  effectsCapable,
-  type EffectsCapability,
-} from '#/execution/effects/effects-plan.ts'
+import { effectsBuildFor, effectsCapable } from '#/execution/effects/effects-plan.ts'
 import { isDesignatedOrigin } from '#/inventory/transport.ts'
 import { registerConfigSecrets } from '#/redaction/secrets.ts'
-import { capabilityAdmits, capabilityHeldBy } from '#/execution/effects/effects-capability.ts'
-import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'
-import { EXECUTOR_BUILD, id } from '#/execution/plan.ts'
+import { capabilityHeldBy } from '#/execution/effects/effects-capability.ts'
+import { id } from '#/execution/plan.ts'
 import type { ManualRunnerConfig } from './runner.service.ts'
 
 /** Development setup and the process tests wait for "manual runner ready" in this line. */
@@ -18,13 +13,13 @@ export function runnerReadyLine(profile: Pick<ManualRunnerConfig['profile'], 'ki
   return `Bench Intake manual runner ready (${profile.kind}).`
 }
 
-/** A runner serves one build: its effects version's, else media or stock. */
+/** A runner serves its capability's build. */
 export function runnerBuild({ profile }: Pick<ManualRunnerConfig, 'profile'>) {
-  const effectsBuild = effectsBuildFor(profile.effectsCapability)
-  if (effectsBuild) {
-    return effectsBuild
+  const build = effectsBuildFor(profile.effectsCapability)
+  if (!build) {
+    throw new Error('unsupported_effects_capability')
   }
-  return profile.attachmentCapability === MEDIA_CAPABILITY ? MEDIA_EXECUTOR_BUILD : EXECUTOR_BUILD
+  return build
 }
 
 /** Reads a manual runner's private config. Only a separately provisioned config contains an
@@ -110,25 +105,11 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
     throw new Error('apply_runner_profile_refused')
   }
   const capability = profile.effectsCapability as string | undefined
-  const effects =
-    effectsCapable(capability) &&
-    capabilityHeldBy(capability, designated ? 'designated-inventree' : 'owned-disposable')
-      ? (capability as EffectsCapability)
-      : null
-  if (profile.effectsCapability !== undefined && !effects) {
+  if (
+    !effectsCapable(capability) ||
+    !capabilityHeldBy(capability, designated ? 'designated-inventree' : 'owned-disposable')
+  ) {
     throw new Error('unsupported_effects_capability')
-  }
-  const media = profile.attachmentCapability === MEDIA_CAPABILITY
-  if (profile.attachmentCapability !== undefined && !media) {
-    throw new Error('unsupported_attachment_capability')
-  }
-  if (media && (typeof value.mediaBlobRoot !== 'string' || !value.mediaBlobRoot.trim())) {
-    throw new Error('media_storage_configuration_required')
-  }
-  // `/4` uploads approved bytes through `/api/attachment/`, so it reads them without owned media.
-  const blobs = media || capabilityAdmits(capability, 'stock_attachment')
-  if (!blobs && value.mediaBlobRoot !== undefined) {
-    throw new Error('media_capability_required')
   }
   if (
     value.mediaBlobRoot !== undefined &&
@@ -155,7 +136,7 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
           origin: profile.origin,
           credential: profile.credential,
           protectedOrigins,
-          ...(effects ? { effectsCapability: effects } : {}),
+          effectsCapability: capability,
         }
       : {
           kind: 'owned-disposable',
@@ -164,8 +145,7 @@ export function parseRunnerConfig(text: string): ManualRunnerConfig {
           origin: profile.origin,
           credential: profile.credential,
           protectedOrigins,
-          ...(media ? { attachmentCapability: MEDIA_CAPABILITY } : {}),
-          ...(effects ? { effectsCapability: effects } : {}),
+          effectsCapability: capability,
         },
   }
 }
@@ -176,7 +156,7 @@ function ownedLoopbackOrigin(value: string) {
 }
 
 /**
- * A designated runner names its effects capability and no owned media, and protects other origins
+ * A designated runner names its effects capability, and protects other origins
  * but never its own. At start the runner checks it against the deployment's designation.
  */
 function requireDesignatedRunnerProfile(
@@ -185,12 +165,7 @@ function requireDesignatedRunnerProfile(
   profile: Record<string, unknown>,
 ) {
   const protectsItself = protectedOrigins.some((entry) => new URL(entry).origin === origin)
-  if (
-    !isDesignatedOrigin(origin) ||
-    protectsItself ||
-    profile.effectsCapability === undefined ||
-    profile.attachmentCapability !== undefined
-  ) {
+  if (!isDesignatedOrigin(origin) || protectsItself || profile.effectsCapability === undefined) {
     throw new Error('apply_runner_profile_refused')
   }
 }

@@ -1,18 +1,9 @@
-import { effectsCapable } from '#/execution/effects/effects-plan.ts'
 import { canonical, DecodeError } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import type { MediaInputVersion, MediaInputs } from '#/media/inputs.service.ts'
-import { CAPABILITY, EXECUTOR_BUILD } from '#/execution/plan.ts'
-import {
-  MEDIA_CAPABILITY,
-  MEDIA_EXECUTOR_BUILD,
-  type ExecutablePlan,
-  type MediaPlanEvidence,
-  type AttachmentOperation,
-} from '#/execution/media-plan.ts'
+import type { MediaPlanEvidence, AttachmentOperation } from '#/execution/media-plan.ts'
 import type { ManualMaterial } from '#/review/model.ts'
-import { stockPlan, type DeploymentBinding } from '#/review/authority.service.ts'
 
 export function evidenceVersion(
   version: MediaInputVersion,
@@ -92,39 +83,4 @@ export function mediaManifestDigest(inputsBySubject: ReadonlyMap<string, MediaIn
       digest: input.digest.toString('hex'),
     }))
   return sha256(canonical(manifest)).toString('hex')
-}
-
-/** New media authority is additive; stock-only deployments retain their original v1 bytes. */
-export function preparedPlan(
-  binding: DeploymentBinding,
-  sourceId: string,
-  originalSourceKey: string,
-  material: ManualMaterial,
-): ExecutablePlan {
-  if (effectsCapable(binding.capability)) {
-    throw new Error('effects_preparation_requires_retained_bindings')
-  }
-  if (binding.capability === CAPABILITY) {
-    if (material.mediaInputs?.size) {
-      throw new Error('unsupported_media_capability')
-    }
-    return stockPlan(binding, sourceId, originalSourceKey, material)
-  }
-  const stock = stockPlan(
-    { ...binding, build: EXECUTOR_BUILD, capability: CAPABILITY },
-    sourceId,
-    originalSourceKey,
-    material,
-  )
-  const inputs = material.mediaInputs ?? new Map<string, MediaInputs>()
-  const evidence = retainedEvidence(inputs)
-  return {
-    ...stock,
-    version: 'bench-media-plan/1',
-    build: MEDIA_EXECUTOR_BUILD,
-    capability: MEDIA_CAPABILITY,
-    attachments: selectedAttachments(material, evidence),
-    evidence,
-    mediaInputsDigest: mediaManifestDigest(inputs),
-  }
 }

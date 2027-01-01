@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { captureClient, manualClient } from '@invimport/contracts/client'
 import { Batch } from './components/batches/Batch'
@@ -32,7 +32,7 @@ import {
 import { agentSettings } from './test/agent-settings'
 import { sessionList } from './test/agent-sessions'
 import { builtinModelCatalog } from './test/model-catalog'
-import { fail } from './test/fake-intake'
+import { fail, type FakeRequest } from './test/fake-intake'
 import { pickOption } from './test/picker'
 import { captureFrom } from './test/capture-history'
 import {
@@ -480,6 +480,8 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   )
   const answers: unknown[] = []
   const refused: unknown[] = []
+  /** The key of every answer sent. */
+  const keys: (string | null)[] = []
 
   /** Agents publishing faster than an answer can be sent. */
   const moving = { on: false }
@@ -537,8 +539,8 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
               answer: {
                 kind: 'choice',
                 options: [
-                  { id: 'opt-0', label: '50' },
-                  { id: 'opt-1', label: '45' },
+                  { id: '0', label: '50' },
+                  { id: '1', label: '45' },
                 ],
                 other: true,
               },
@@ -549,6 +551,7 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   }))
   server.on('POST /api/v1/batches/{id}/field-answers', (request) => {
     const answer = request.body as FieldAnswerDto
+    keys.push(request.headers.get('Idempotency-Key'))
     // An older revision is refused before anything is applied (`capture/capture.service.ts`).
     if (moving.on || answer.expected_capture_revision !== server.batch.revision) {
       refused.push(answer)
@@ -560,13 +563,17 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
       return fail(500, 'internal_error', 'none')
     }
     answers.push(answer)
-    server.batch = editedRead(server.batch, (read) => ({
-      ...read,
-      lots: [{ ...read.lots[0], quantity: { mode: 'set' as const, value: '45' } }],
-    }))
+    server.batch = nextCapture(
+      server.batch,
+      { events: 1, batch: 1, lots: { [lotId]: 1 } },
+      (read) => ({
+        ...read,
+        lots: [{ ...read.lots[0], quantity: { mode: 'set' as const, value: '45' } }],
+      }),
+    )
     return server.batch
   })
-  return { server, answers, refused, moving, lost }
+  return { server, answers, refused, keys, moving, lost }
 }
 
 test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {
@@ -586,7 +593,7 @@ test('an unsure quantity is asked in Changes, answered on its record, and is the
   expect(within(quantity).getByRole('button', { name: /You/ })).toBeVisible()
   expect(screen.queryByText('Holds approval')).not.toBeInTheDocument()
   expect(answers).toEqual([
-    expect.objectContaining({ field: 'quantity', answer: { kind: 'choice', option_id: 'opt-1' } }),
+    expect.objectContaining({ field: 'quantity', answer: { kind: 'choice', option_id: '1' } }),
   ])
 })
 
@@ -598,6 +605,84 @@ test('Review’s questions filter keeps a lot whose only question is about a fie
   expect(await screen.findByRole('checkbox', { name: 'Select Packet A' })).toBeVisible()
 })
 
+/** Gives the batch's new Part a category and no manufacturer, and asks who made it until it has one. */
+function askIdentity(server: ReturnType<typeof batchServer>) {
+  const reference = <M extends 'category' | 'company'>(n: number, model: M, pk: string) => ({
+    observation_id: testId('e', n),
+    target_context_id: fixture.target_context_id,
+    model,
+    pk,
+  })
+
+  const read = (
+    n: number,
+    model: 'category' | 'company',
+    pk: string,
+    label: string,
+  ): CaptureSnapshotDto['observations'][number] => ({
+    id: testId('e', n),
+    model,
+    pk,
+    label,
+    target_context_id: fixture.target_context_id,
+    observed_at: '2026-11-02T00:00:00.000Z',
+    mapping:
+      model === 'company' ? { kind: model, manufacturer: true, supplier: false } : { kind: model },
+  })
+
+  const spec = {
+    name: 'Red LED',
+    category: reference(1, 'category', '5'),
+    parameters: [],
+    manufacturer: null,
+    supplier: null,
+    tags: [],
+  }
+  // Two reads and the Part's spec.
+  server.batch = nextCapture(
+    server.batch,
+    { events: 3, batch: 1, parts: { [partId]: 1 } },
+    (batch) => ({
+      ...batch,
+      parts: batch.parts.map((part) => ({
+        ...part,
+        choice: {
+          mode: 'create' as const,
+          spec,
+        },
+      })),
+      observations: [read(1, 'category', '5', 'LEDs'), read(2, 'company', '61', 'Lite-On')],
+    }),
+  )
+  const basis = 'a'.repeat(64)
+
+  const saved = () => makerOf(server.batch)
+
+  server.on('GET /api/v1/batches/{id}/field-questions', () => ({
+    batch_id: batchId,
+    capture_revision: server.batch.revision,
+    questions: saved()
+      ? []
+      : [
+          {
+            lot_id: lotId,
+            field: 'manufacturer',
+            prompt: 'Who made it?',
+            step: {
+              id: 'manufacturer',
+              prompt: 'Who made it?',
+              assumption: 'Held until answered.',
+              answer: { kind: 'text' },
+            },
+            identity: { options: [], mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' },
+            basis,
+          },
+        ],
+  }))
+
+  return { read, reference, spec, basis, saved }
+}
+
 test.each([
   ['', false],
   [', and moved the batch on,', true],
@@ -607,80 +692,7 @@ test.each([
     const user = userEvent.setup()
     const { server } = examinedServer('manufacturer')
 
-    const reference = <M extends 'category' | 'company'>(n: number, model: M, pk: string) => ({
-      observation_id: testId('e', n),
-      target_context_id: fixture.target_context_id,
-      model,
-      pk,
-    })
-
-    const read = (
-      n: number,
-      model: 'category' | 'company',
-      pk: string,
-      label: string,
-    ): CaptureSnapshotDto['observations'][number] => ({
-      id: testId('e', n),
-      model,
-      pk,
-      label,
-      target_context_id: fixture.target_context_id,
-      observed_at: '2026-11-02T00:00:00.000Z',
-      mapping:
-        model === 'company'
-          ? { kind: model, manufacturer: true, supplier: false }
-          : { kind: model },
-    })
-
-    const spec = {
-      name: 'Red LED',
-      category: reference(1, 'category', '5'),
-      parameters: [],
-      manufacturer: null,
-      supplier: null,
-      tags: [],
-    }
-    // Two reads and the Part's spec.
-    server.batch = nextCapture(
-      server.batch,
-      { events: 3, batch: 1, parts: { [partId]: 1 } },
-      (batch) => ({
-        ...batch,
-        parts: batch.parts.map((part) => ({
-          ...part,
-          choice: {
-            mode: 'create' as const,
-            spec,
-          },
-        })),
-        observations: [read(1, 'category', '5', 'LEDs'), read(2, 'company', '61', 'Lite-On')],
-      }),
-    )
-    const basis = 'a'.repeat(64)
-
-    const saved = () => makerOf(server.batch)
-
-    server.on('GET /api/v1/batches/{id}/field-questions', () => ({
-      batch_id: batchId,
-      capture_revision: server.batch.revision,
-      questions: saved()
-        ? []
-        : [
-            {
-              lot_id: lotId,
-              field: 'manufacturer',
-              prompt: 'Who made it?',
-              step: {
-                id: 'manufacturer',
-                prompt: 'Who made it?',
-                assumption: 'Held until answered.',
-                answer: { kind: 'text' },
-              },
-              identity: { options: [], mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' },
-              basis,
-            },
-          ],
-    }))
+    const { read, reference, spec, basis, saved } = askIdentity(server)
     const sent: CaptureEditDto[] = []
     // As `lockCaptureForEdit` and `checkNamedCompany` take or refuse it
     // (intake-server/src/capture/capture.service.ts).
@@ -859,7 +871,7 @@ test('an answer the batch keeps outrunning is kept, and saves on another try', a
   await user.click(await screen.findByRole('button', { name: /^Answer Quantity/ }))
   await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
-  expect(await screen.findByText(/Your answer is kept/)).toBeVisible()
+  expect(await screen.findByText(/What you entered is kept/)).toBeVisible()
   expect(refused).toHaveLength(4)
   expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
 
@@ -883,7 +895,7 @@ test('an answer the batch outran isn’t called unconfirmed when the batch can�
   server.on('GET /api/v1/batches/{id}', () => fail(500, 'internal_error', 'none'))
   await user.type(screen.getByRole('textbox', { name: 'Something else' }), '4')
   await user.click(screen.getByRole('button', { name: 'Save answer' }))
-  expect(await screen.findByText(/so it was not applied. Your answer is kept/)).toBeVisible()
+  expect(await screen.findByText(/so it was not applied. What you entered is kept/)).toBeVisible()
   expect(screen.queryByText(/Save not confirmed/)).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Something else' })).toHaveValue('4')
 })
@@ -905,4 +917,75 @@ test('an answer sent again on a newer batch, then left unconfirmed, is retried a
   expect(lost.sends).toHaveLength(1)
   expect(answers[0]).toEqual(lost.sends[0])
   expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
+})
+
+test('a choice left unconfirmed is retried once a live update has brought a newer batch', async () => {
+  const user = userEvent.setup()
+  const { server, answers, refused, keys, lost } = askedQuantityServer()
+
+  location.hash = `${batchId}/changes`
+  render(<App />)
+  await user.click(
+    within(await screen.findByRole('region', { name: 'Packet A' })).getByRole('link', {
+      name: 'Answer',
+    }),
+  )
+  await user.click(await screen.findByRole('button', { name: /^Answer Quantity\. Holds approval/ }))
+  lost.next = true
+  await user.click(screen.getByRole('button', { name: '45' }))
+  expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
+
+  server.batch = nextCapture(
+    server.batch,
+    { events: 1, batch: 1, lots: { [lotId]: 1 } },
+    (read) => ({ ...read, lots: [{ ...read.lots[0], label: 'Packet A, renamed' }] }),
+  )
+  act(() => void window.dispatchEvent(new Event('focus')))
+  expect((await screen.findAllByText(/Packet A, renamed/)).length).toBeGreaterThan(0)
+
+  await user.click(await screen.findByRole('button', { name: '45' }))
+  await waitFor(() => expect(answers).toHaveLength(1))
+  // Sent first as it was, in case that one was saved after all.
+  expect(refused).toEqual(lost.sends)
+  // Under the same key, then a new one once it is known not to have been saved.
+  expect(keys).toEqual([expect.any(String), keys[0], expect.any(String)])
+  expect(keys[2]).not.toBe(keys[0])
+  expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
+})
+
+test('an identity left unconfirmed is retried unchanged, though its new manufacturer is planned again', async () => {
+  const user = userEvent.setup()
+  const { server } = examinedServer('manufacturer')
+  askIdentity(server)
+  const sent: FakeRequest[] = []
+  server.on('POST /api/v1/batches/{id}/edits', (request) => {
+    sent.push(request)
+    return fail(500, 'internal_error', 'none')
+  })
+
+  location.hash = `${batchId}/processing/examine`
+  render(<App />)
+  await user.click(await screen.findByRole('button', { name: /^Answer Manufacturer/ }))
+  await user.click(await screen.findByRole('button', { name: 'Check and answer' }))
+  const maker = screen.getByRole('textbox', { name: 'Manufacturer' })
+  await user.clear(maker)
+  await user.type(maker, 'Kingbright')
+
+  const confirm = () => user.click(screen.getByRole('button', { name: 'Confirm identity' }))
+
+  await confirm()
+  expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
+  await confirm()
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent[1].body).toEqual(sent[0].body)
+  const key = sent[0].headers.get('Idempotency-Key')
+  expect(key).toEqual(expect.any(String))
+  expect(sent[1].headers.get('Idempotency-Key')).toBe(key)
+
+  // Another answer is not a retry of that one.
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'MPN' })).toBeEnabled())
+  await user.type(screen.getByRole('textbox', { name: 'MPN' }), 'X')
+  await confirm()
+  expect(await screen.findByText(/An earlier save is unconfirmed/)).toBeVisible()
+  expect(sent).toHaveLength(2)
 })

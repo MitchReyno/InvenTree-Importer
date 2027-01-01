@@ -13,7 +13,7 @@ import {
 } from '#/processing/media.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { selectAttemptedJobs } from '#/processing/attempts/attempt-state.repository.ts'
-import { selectUnclaimedJobs } from './jobs.repository.ts'
+import { selectEndedJobs, selectUnclaimedJobs } from './jobs.repository.ts'
 
 /**
  * Whether a job waits for the operator while its attempt doesn't: a lot group member left waiting
@@ -33,6 +33,19 @@ export type SelectedJob = Awaited<ReturnType<typeof selectedJobs>>[number]
 /** Lot jobs waiting for a session: queued, with no attempt until a claim takes them. */
 export async function unclaimedJobs(client: PoolClient, batchId: string) {
   return selectUnclaimedJobs(client, batchId)
+}
+
+/**
+ * Lot jobs whose wait ended before a session took them, such as by Cancel, and that had a session
+ * before. One that never had a session has nothing to show and isn't among them.
+ */
+export async function endedJobs(client: PoolClient, batchId: string) {
+  const rows = await selectEndedJobs(client, batchId)
+  return rows.rows.map(({ subject_id: subjectId, revision, ...job }) => ({
+    ...job,
+    subjectId,
+    revision: BigInt(revision),
+  }))
 }
 
 export interface InputCurrency {

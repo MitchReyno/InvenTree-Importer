@@ -7,7 +7,6 @@ describe('access settings', () => {
     INTAKE_ACCESS_MODE: 'inventree-login',
     INTAKE_SIGN_IN_ISSUER: 'https://inventree.example/o',
     INTAKE_SIGN_IN_CLIENT_ID: 'bench-intake',
-    INTAKE_OWNER_USER_ID: '7',
     INTAKE_SECRETS_DIR: '/var/lib/bench-intake/secrets',
     INTAKE_DATABASE_URL: 'postgresql://db.example/intake',
     INTAKE_DEV_API_KEY: 'read-token',
@@ -24,14 +23,13 @@ describe('access settings', () => {
     assert.throws(() => settings({ INTAKE_ACCESS_MODE: 'open' }), 'invalid_access_mode')
   })
 
-  test('complete settings give the issuer, client, owner and public origins', () => {
+  test('complete settings give the issuer, client and public origins', () => {
     const origins = 'https://bench.tailnet.example, http://127.0.0.1:4310'
     assert.deepStrictEqual(settings({ INTAKE_PUBLIC_ORIGINS: origins }), {
       mode: 'inventree-login',
       signIn: {
         issuer: 'https://inventree.example/o',
         clientId: 'bench-intake',
-        ownerUserId: '7',
         publicOrigins: ['http://127.0.0.1:4310', 'https://bench.tailnet.example'],
       },
       missing: [],
@@ -53,7 +51,7 @@ describe('access settings', () => {
     assert.deepInclude(other, { signIn: undefined, missing: ['INTAKE_READ_ORIGIN'] })
   })
 
-  test('a malformed setting refuses to start', () => {
+  test('a malformed or retired setting refuses to start', () => {
     const refused: [NodeJS.ProcessEnv, string][] = [
       ...[
         'http://inventree.example/o',
@@ -65,10 +63,11 @@ describe('access settings', () => {
         'invalid_sign_in_issuer',
       ]),
       [{ INTAKE_SIGN_IN_CLIENT_ID: 'two words' }, 'invalid_sign_in_client'],
-      ...['0', 'admin', '7.0', '-1'].map((id): [NodeJS.ProcessEnv, string] => [
-        { INTAKE_OWNER_USER_ID: id },
-        'invalid_owner_user',
-      ]),
+      [{ INTAKE_OWNER_USER_ID: '7' }, 'retired_setting_INTAKE_OWNER_USER_ID'],
+      [
+        { INTAKE_OWNER_USER_ID: '7', INTAKE_ACCESS_MODE: 'development-key' },
+        'retired_setting_INTAKE_OWNER_USER_ID',
+      ],
       ...['http://bench.example', 'https://bench.example/', 'bench.example', 'null'].map(
         (origin): [NodeJS.ProcessEnv, string] => [
           { INTAKE_PUBLIC_ORIGINS: origin },

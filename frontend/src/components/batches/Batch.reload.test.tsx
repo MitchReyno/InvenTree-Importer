@@ -24,7 +24,7 @@ import type { MediaClient } from '#/media/types'
 import type { ProcessingClient } from '#/processing/types'
 import type { RecordsClient } from '#/records/useBatchRecords'
 import { createServerQueryClient } from '#/queries/client'
-import { cancelVerified } from '#/queries/fresh-reads'
+import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { RetainedPollIntervalContext, UpdateHealthContext } from '#/context'
 import { deferred } from '#/test/deferred'
@@ -160,11 +160,18 @@ function mount(read: Client['read'], route = `${batchId}/processing/examine/${qu
     />
   )
 
-  const view = render(ui(route), { cache, clients: { processing: processingRead } })
+  // A connected live channel: Capture reads on hints and recovery, not on a poll.
+  const live = (at: string) => (
+    <RetainedPollIntervalContext.Provider value={false}>
+      {ui(at)}
+    </RetainedPollIntervalContext.Provider>
+  )
+
+  const view = render(live(route), { cache, clients: { processing: processingRead } })
   return {
     client,
     processing: processingRead,
-    show: (at: string) => view.rerender(ui(at)),
+    show: (at: string) => view.rerender(live(at)),
   }
 }
 
@@ -433,6 +440,20 @@ test('the reload after an answer reads afresh rather than joining a read from be
   noReloadMessage()
 })
 
+test('the reload after an answer keeps its read verified for commands', async () => {
+  const reads: (() => Promise<CaptureSnapshotDto>)[] = [async () => saved]
+  mount(() => (reads.shift() ?? (async () => answered))())
+  expect(await screen.findByRole('heading', { name: 'Packet questions' })).toBeInTheDocument()
+
+  await answerFirstQuestion()
+  expect(
+    await screen.findByRole('heading', { name: 'Packet questions, answered' }),
+  ).toBeInTheDocument()
+  const key = serverQueryKey(fixtureScope, 'capture', batchId)
+  expect(cache.getQueryData(key)).toEqual(answered)
+  expect(freshReads(cache).verified(key, 0)).toBe(true)
+})
+
 test('a read that works at the revision shown clears the notice without remounting the page', async () => {
   const user = userEvent.setup()
   let failing = false
@@ -650,6 +671,81 @@ test('an untracked older batch keeps the Map badge fresh across Map -> Records o
   } finally {
     vi.useRealTimers()
   }
+})
+
+test('a cold Capture mount whose first read a hint overtook stays read-only until a verified read lands', async () => {
+  const captureKey = serverQueryKey(fixtureScope, 'capture', batchId)
+  const reads = [
+    deferred<CaptureSnapshotDto>(),
+    deferred<CaptureSnapshotDto>(),
+    deferred<CaptureSnapshotDto>(),
+  ]
+  const read = vi.fn()
+  for (const next of reads) {
+    read.mockReturnValueOnce(next.promise)
+  }
+  mount(read, `${batchId}/capture`)
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+
+  // A hint cancels the cold read; its replacement starts, and a second hint overtakes that.
+  act(() => freshReads(cache).noteHint())
+  act(() => {
+    void cache.invalidateQueries({ queryKey: captureKey })
+  })
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  act(() => freshReads(cache).noteHint())
+  await act(async () => reads[1].resolve(saved))
+
+  // Cached, but not accepted as the editable snapshot.
+  expect(cache.getQueryData(captureKey)).toEqual(saved)
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  })
+  expect(screen.getByText('Showing saved data while it updates')).toBeInTheDocument()
+
+  act(() => {
+    void cache.invalidateQueries({ queryKey: captureKey })
+  })
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3))
+  await act(async () => reads[2].resolve(saved))
+  await waitFor(() =>
+    expect(screen.queryByText('Showing saved data while it updates')).not.toBeInTheDocument(),
+  )
+})
+
+test('after the first load, a newer read a hint overtook is shown but never becomes the editable snapshot', async () => {
+  const captureKey = serverQueryKey(fixtureScope, 'capture', batchId)
+  const reads = [deferred<CaptureSnapshotDto>(), deferred<CaptureSnapshotDto>()]
+  const read = vi.fn().mockResolvedValueOnce(saved)
+  for (const next of reads) {
+    read.mockReturnValueOnce(next.promise)
+  }
+  mount(read, `${batchId}/capture`)
+  expect(await screen.findByLabelText('Batch title')).toHaveValue('Packet questions')
+
+  // A hint's replacement reads revision 9, but a second hint overtakes it before it lands.
+  act(() => freshReads(cache).noteHint())
+  act(() => {
+    void cache.invalidateQueries({ queryKey: captureKey })
+  })
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  act(() => freshReads(cache).noteHint())
+  await act(async () => reads[0].resolve(answered))
+  expect(cache.getQueryData(captureKey)).toEqual(answered)
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  })
+  expect(screen.getByLabelText('Batch title')).toHaveValue('Packet questions')
+
+  // The verified follow-up is adopted.
+  act(() => {
+    void cache.invalidateQueries({ queryKey: captureKey })
+  })
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3))
+  await act(async () => reads[1].resolve(answered))
+  await waitFor(() =>
+    expect(screen.getByLabelText('Batch title')).toHaveValue('Packet questions, answered'),
+  )
 })
 
 test('choosing a record without access says why, not that the inventory is unavailable', async () => {

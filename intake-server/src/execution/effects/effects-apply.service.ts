@@ -2,8 +2,6 @@ import type { Pool } from 'pg'
 import { canonical } from '@invimport/contracts/json'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import type { ApplyDependencies } from '#/execution/apply.service.ts'
-import { applyAttachments } from '#/execution/attachments/attachment-apply.service.ts'
-import { selectSelectedAttachmentRecoveries } from '#/execution/attachments/attachment-recoveries.repository.ts'
 import { releaseEffectsGuard } from '#/execution/guards.repository.ts'
 import { selectSupportedRecoveries } from './supported-recoveries.repository.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
@@ -32,7 +30,6 @@ import { orderReadyForStock } from './order-gate.service.ts'
 import { isKeyedCreate, isOrderAction, isReceivedLot, orderLotOf } from './order-steps.ts'
 import { isOrderStepKind } from './purchase-order-plan.ts'
 import { recoverReceive, sendReceive } from './receive-apply.service.ts'
-import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, type StockStepKind } from './stock-steps.ts'
 import { applyStockTags } from './stock-tags.service.ts'
 import { stockCreateWire } from './stock-line-details.ts'
@@ -64,8 +61,6 @@ function hasOwnStep(kind: string): kind is keyof typeof OWN_STEPS {
   return Object.hasOwn(OWN_STEPS, kind)
 }
 
-export { attributedPks, supportedResponseEvidence } from './effects-evidence.ts'
-
 export async function applySupportedEffects(
   deps: ApplyDependencies,
   runId: string,
@@ -78,15 +73,7 @@ export async function applySupportedEffects(
     throw new Error('effects_apply_capability_unavailable')
   }
   const selected = await selectedRecoveries(deps, recoveryIds)
-  const attachmentRecoveries = await selectSelectedAttachmentRecoveries(deps.pool, recoveryIds)
-  const selectedRunIds = [
-    ...selected.map((row) => row.runId),
-    ...attachmentRecoveries.map((row) => row.run_id),
-  ]
-  if (
-    selectedRunIds.length !== recoveryIds.length ||
-    selectedRunIds.some((selectedRunId) => selectedRunId !== runId)
-  ) {
+  if (selected.length !== recoveryIds.length || selected.some((row) => row.runId !== runId)) {
     throw new Error('recovery_scope_mismatch')
   }
   const context: SupportedJournalContext = { pool: deps.pool, runId, plan, health }
@@ -217,7 +204,7 @@ export async function applySupportedEffects(
     }
     const logo =
       'kind' in step && step.kind === 'create_company'
-        ? plan.companies!.find((item) => item.draftId === step.partSubjectId)!.spec.logo
+        ? plan.companies.find((item) => item.draftId === step.partSubjectId)!.spec.logo
         : null
     if (logo) {
       if (!deps.mediaStore) {
@@ -248,7 +235,7 @@ export async function applySupportedEffects(
       )
       continue
     }
-    if (isRealServerVersion(plan.version) && !('kind' in step)) {
+    if (!('kind' in step)) {
       const scanned = await scanBeforeCreate(deps, context, transport, step, recovery)
       if (scanned === 'stop') {
         break
@@ -256,8 +243,6 @@ export async function applySupportedEffects(
       if (scanned === 'skip') {
         continue
       }
-    }
-    if (!('kind' in step)) {
       const next = await earlierStockAbsent(deps, context, transport, step, recovery, earlierClaims)
       if (next === 'stop') {
         break
@@ -296,14 +281,6 @@ export async function applySupportedEffects(
       recovery,
     )
   }
-  await applyAttachments(
-    deps,
-    runId,
-    transport,
-    attachmentRecoveries,
-    recoveryIds.length > 0,
-    health,
-  )
   return executorTransaction(deps.pool, async (client) => {
     await lockRun(client, runId)
     const result = await snapshot(client, runId)
@@ -322,15 +299,10 @@ function wireBody(kind: ReturnType<typeof effectStepKind>, body: SupportedCreate
 }
 
 /**
- * `/1`–`/3` run their effects, then their stock. Later ones run the catalogue effects, then each
- * stock line followed by its own link, tags, note and attachments, so a line is attributed before the
- * next starts. An order is completed last, once all its stock is received.
+ * The catalogue effects, then each stock line followed by its own link, tags, note and
+ * attachments, so a line is attributed before the next starts. An order is completed last, once all its stock is received.
  */
 function orderedSteps(plan: EffectsPlan): EffectStep[] {
-  if (!isRealServerVersion(plan.version)) {
-    return [...plan.effects, ...plan.operations]
-  }
-
   const completes = (effect: EffectOperation) => effect.kind === 'complete_order'
 
   return [
@@ -395,11 +367,7 @@ async function inspectKnownEffect(
     outcome =
       result.status === 200 &&
       responsePk(responseObject(result.bytes).pk) === remotePk &&
-      fieldsMatch(
-        responseObject(result.bytes),
-        body,
-        replyRules(context.plan.version, kind, current),
-      ) &&
+      fieldsMatch(responseObject(result.bytes), body, replyRules(kind, current)) &&
       !older(responseObject(result.bytes))
         ? 'matches'
         : result.status === 404 || result.status === 200

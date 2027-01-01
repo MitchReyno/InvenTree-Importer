@@ -111,6 +111,7 @@ export function changesPlanInput(
         part: EXISTING_PART,
         partOperationKey: null,
         location: null,
+        locationOperationKey: null,
         quantity: '2.5',
         barcode: contributionBarcode(SOURCE, id(203)),
       },

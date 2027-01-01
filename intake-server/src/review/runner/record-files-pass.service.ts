@@ -5,7 +5,6 @@ import { log } from '#/events/log.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import { cancellationVersion } from '#/execution/cancellation.service.ts'
 import { requireDesignatedWriter } from '#/execution/designation.service.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { roundFiles } from '#/execution/record-files/due-files.service.ts'
 import {
@@ -282,9 +281,6 @@ async function endsUnsent(
 /** Whether a round is settled, and nothing more can be done for any file it has or owes. */
 async function filesOf(client: PoolClient, runId: string) {
   const { plan } = await loadRun(client, runId)
-  if (!isEffectsPlan(plan)) {
-    return { settled: true, over: true }
-  }
   const states = await supportedStates(client, runId, plan)
   const { settled, files } = await roundFiles(client, runId, plan, states)
   return { settled, over: files.every((file) => file.over) }

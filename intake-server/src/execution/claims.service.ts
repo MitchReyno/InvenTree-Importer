@@ -1,12 +1,10 @@
 import type { Pool, PoolClient } from 'pg'
 import { canonical, DecodeError } from '@invimport/contracts/json'
-import { decodeExecutablePlan, type ExecutablePlan } from './media-plan.ts'
-import { isEffectsPlan } from './effects/effects-plan.ts'
+import { decodeEffectsPlan, type EffectsPlan } from './effects/effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects/effects-state.service.ts'
 import { neverMade, receivedNothing } from './effects/state-rules.ts'
 import { selectSourceGuardOwner } from './guards.repository.ts'
 import { selectRunPlan } from './runs.repository.ts'
-import { journalledStock } from './stock-outcome.service.ts'
 import {
   selectLotClaims,
   selectPartClaims,
@@ -20,6 +18,7 @@ import {
   type RecordClaimRow,
   type UploadClaimRow,
 } from './claims.repository.ts'
+import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 
 export type { ClaimSource } from './claims.repository.ts'
 
@@ -36,10 +35,10 @@ export interface Claim<Row extends ClaimRow = ClaimRow> {
   /** Whether no other run may make what this one claims. */
   live: boolean
   outcome: ClaimOutcome
-  /** The step as its run's journal has it, or null for a plan from before effects plans. */
-  state: SupportedState | null
-  plan: ExecutablePlan
-  /** Every step of its run, empty for a plan from before effects plans. */
+  /** The step as its run's journal has it. */
+  state: SupportedState
+  plan: EffectsPlan
+  /** Every step of its run. */
   states: readonly SupportedState[]
 }
 
@@ -51,9 +50,8 @@ export interface ClaimChain<Row extends ClaimRow = ClaimRow> {
 }
 
 interface ClaimedRun {
-  plan: ExecutablePlan
-  /** Null for a plan from before effects plans, whose claims are never released. */
-  states: SupportedState[] | null
+  plan: EffectsPlan
+  states: SupportedState[]
   /** The run may still write: it holds its source, or it doesn't know what became of a step. */
   held: boolean
 }
@@ -110,38 +108,24 @@ export function claimsReader(client: Pool | PoolClient) {
     }
     const [approved] = await selectRunPlan(client, row.runId)
     if (!approved) {
-      throw new Error('run_authority_missing')
+      throw new StoredDataDamaged('run_authority_missing')
     }
-    const plan = decodeExecutablePlan(approved.bytes, approved.digest)
-    const states = isEffectsPlan(plan) ? await supportedStates(client, row.runId, plan) : null
+    const plan = decodeEffectsPlan(approved.bytes, approved.digest)
+    const states = await supportedStates(client, row.runId, plan)
     const [guard] = await selectSourceGuardOwner(client, row)
     const run = {
       plan,
       states,
-      held:
-        guard?.activeRun === row.runId ||
-        Boolean(states?.some((state) => state.certainty === 'unknown')),
+      held: guard?.activeRun === row.runId || states.some((state) => state.certainty === 'unknown'),
     }
     runs.set(row.runId, run)
     return run
   }
 
-  async function earlierOutcome(row: ClaimRow, plan: ExecutablePlan): Promise<ClaimOutcome> {
-    const lines = await journalledStock(client, row.runId, plan)
-    const line = lines.find((item) => item.operationKey === row.operationKey)
-    if (line?.certainty === 'confirmed') {
-      return 'made'
-    }
-    return line?.certainty === 'unknown' ? 'unknown' : 'waiting'
-  }
-
   async function readClaim<Row extends ClaimRow>(row: Row, isLast: boolean): Promise<Claim<Row>> {
     const run = await readRun(row)
     const { runId, operationKey } = row
-    const named = { row, runId, operationKey, plan: run.plan, states: run.states ?? [] }
-    if (!run.states) {
-      return { ...named, live: true, state: null, outcome: await earlierOutcome(row, run.plan) }
-    }
+    const named = { row, runId, operationKey, plan: run.plan, states: run.states }
     const state = run.states.find((item) => item.operationKey === row.operationKey)
     if (!state) {
       throw new DecodeError('claim_history_invalid')
@@ -224,8 +208,8 @@ export function claimsReader(client: Pool | PoolClient) {
 export function saidNotMade<Row extends ClaimRow>({ claims }: ClaimChain<Row>) {
   return claims.filter(
     ({ state }) =>
-      state?.conflict === 'create_not_made' ||
-      (state !== null && state.createIntentId !== null && receivedNothing(state)),
+      state.conflict === 'create_not_made' ||
+      (state.createIntentId !== null && receivedNothing(state)),
   )
 }
 

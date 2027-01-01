@@ -22,7 +22,7 @@ useSystemClock()
  */
 async function partMade(t: TestContext, found = false) {
   const records = found ? res0144() : { categories: [{ pk: 81, name: 'Components' }] }
-  const fixture = await stageFixture(t, records, 'fifth')
+  const fixture = await stageFixture(t, records)
   const maker = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }
   await fixture.fake.seedCatalogue({ companies: [maker] })
   const { capture, batchId, lots } = await draftLots(fixture)

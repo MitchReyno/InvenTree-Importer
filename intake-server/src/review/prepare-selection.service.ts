@@ -1,25 +1,24 @@
+import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
 import { smallerFileAdvice, TOO_LARGE_FOR_INVENTREE } from '@invimport/contracts'
 import { claimsReader } from '#/execution/claims.service.ts'
 import { clock } from '#/time/clock.ts'
 import { labelBatchEvidence, labelEvidence } from '#/media/reads.service.ts'
 import {
   catalogueEffects,
-  effectsCapable,
-  isEffectsPlan,
   MAX_PLAN_BYTES,
   MAX_PLAN_OPERATIONS,
   MAX_PLAN_PARTS,
   maxCatalogueEffects,
   type CompanyBinding,
   type PartBinding,
+  encodeEffectsPlan,
+  type EffectsPlan,
 } from '#/execution/effects/effects-plan.ts'
 import {
   datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
-  stageEffectsAdmitted,
   templateCreationAdmitted,
 } from '#/execution/effects/effects-capability.ts'
-import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import { uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
 import { transaction } from '#/db/database.ts'
 import {
@@ -104,12 +103,10 @@ import {
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { idempotent, appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
-import { fail } from '#/capture/model.ts'
+import { fail, failDamaged } from '#/capture/model.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
-import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
 import { mediaPreview } from './media/media-preview.ts'
 import { retainPreparationMedia } from './media/media-preparation.service.ts'
-import { preparedPlan } from './media/media-plan.ts'
 import { quotedLabel } from './issue.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import {
@@ -119,8 +116,6 @@ import {
   currentReviews,
   requireReviews,
   type ManualConfig,
-  isEffectsBinding,
-  type DeploymentBinding,
   type ReviewBinding,
 } from './authority.service.ts'
 import {
@@ -159,25 +154,21 @@ import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
 import { log } from '#/events/log.ts'
 
 /** Report an oversized selection as a typed issue before the plan decoder refuses it. */
-export function planCapacityIssue(plan: ExecutablePlan) {
+export function planCapacityIssue(plan: EffectsPlan) {
   const effectsExceeded =
-    isEffectsPlan(plan) &&
-    (plan.parts.length > MAX_PLAN_PARTS ||
-      catalogueEffects(plan).length > maxCatalogueEffects(plan.version) ||
-      plan.operations.length > MAX_PLAN_OPERATIONS)
-  const effectLimit = maxCatalogueEffects(
-    isEffectsPlan(plan) ? plan.version : 'bench-effects-plan/1',
-  )
-  const fills = isEffectsPlan(plan) ? (plan.gapsFills?.length ?? 0) : 0
-  if (fills > MAX_GAPS_FILLS) {
+    plan.parts.length > MAX_PLAN_PARTS ||
+    catalogueEffects(plan).length > maxCatalogueEffects(plan.version) ||
+    plan.operations.length > MAX_PLAN_OPERATIONS
+  const effectLimit = maxCatalogueEffects(plan.version)
+  if (plan.gapsFills.length > MAX_GAPS_FILLS) {
     return issue(
       'gaps_fill_capacity',
       `Choose fewer lots, or confirm fewer key parameters: one preparation fills at most ${MAX_GAPS_FILLS} missing fields of existing Parts.`,
     )
   }
-  // The logo, the lots' own media and `/3`'s crops are bounded separately before the plan
+  // The logo, the lots' own media and its crops are bounded separately before the plan
   // combines them; the plan that will be approved must fit too.
-  if (plan.version !== 'bench-stock-plan/1' && !evidenceWithinBounds(plan.evidence)) {
+  if (!evidenceWithinBounds(plan.evidence)) {
     return issue(
       'media_scope_limit',
       'Choose a smaller scope: one preparation supports at most 64 media versions, each crop and its photo and a new supplier’s logo counted, and 256 MiB of exact retained bytes.',
@@ -209,7 +200,7 @@ interface PreparationContext {
   commandId: string
   capture: Awaited<ReturnType<typeof lockedCapture>>
   material: ManualMaterial
-  binding: DeploymentBinding
+  binding: EffectsDeployment
   reviews: ReviewBinding[]
   reviewBytes: Buffer
   parts: PartBinding[]
@@ -466,14 +457,11 @@ async function observePreparation(
 }
 
 /**
- * A plan for a real server blocks each file InvenTree 1.5.0 would refuse as too large, naming it
+ * A plan blocks each file InvenTree 1.5.0 would refuse as too large, naming it
  * (design D6). A reused Part file or logo may come from another batch, so its label is looked up
  * wherever it is.
  */
-async function oversizedUploadIssues(client: PoolClient, plan: ExecutablePlan) {
-  if (!isEffectsPlan(plan) || !isRealServerVersion(plan.version)) {
-    return []
-  }
+async function oversizedUploadIssues(client: PoolClient, plan: EffectsPlan) {
   const oversized = uploadsOverServerLimit(plan)
   if (!oversized.length) {
     return []
@@ -521,6 +509,7 @@ async function replayPreparation(
         commandScope(config, 'manual_prepare_issue_pages', batchId, key),
         { digest: sha256(Buffer.from(canonical(issues))).toString('hex') },
         async () => blockedPreparation(client, batchId, await redactRuns(client, config, issues)),
+        { afterEffect: true },
       ),
     )
   }
@@ -530,7 +519,7 @@ async function replayPreparation(
     return transaction(pool, async (client) => {
       const verified = await retainedPreparation(client, config, result.preparation.id)
       if (verified.row.prepare_command_id !== commandId || verified.row.batch_id !== batchId) {
-        fail('retained_preparation_corrupt', 409)
+        failDamaged('retained_preparation_corrupt')
       }
       return { status: 'prepared', preparation: verified.preview }
     })
@@ -580,9 +569,12 @@ export async function prepareSelection(
         // A lot with an open question, a pending search or identity work, no settled
         // outcome, or a target its outcome didn't decide is blocked without a validation search.
         const binding = selected.binding!
-        const parts = effectsCapable(binding.capability)
-          ? await knownPartBindings(client, selected.capture.source, selected.material, claims)
-          : []
+        const parts = await knownPartBindings(
+          client,
+          selected.capture.source,
+          selected.material,
+          claims,
+        )
         const { catalogue, refused } = await knownCatalogueBindings(
           client,
           selected.capture.source,
@@ -645,17 +637,14 @@ export async function prepareSelection(
           selected.material,
           new Map(gate.standings.map((standing) => [standing.lotId, decisionOf(standing)])),
         )
-        const selectedTransfers = effectsCapable(binding.capability)
-          ? await selectedPartTransfers(
-              client,
-              selected.capture.source,
-              selected.material,
-              parts,
-              stageEffectsAdmitted(binding.capability),
-              datasheetPlacementAdmitted(binding.capability),
-              claims,
-            )
-          : { transfers: [], issue: null }
+        const selectedTransfers = await selectedPartTransfers(
+          client,
+          selected.capture.source,
+          selected.material,
+          parts,
+          datasheetPlacementAdmitted(binding.capability),
+          claims,
+        )
         if (selectedTransfers.issue) {
           return blockedPreparation(client, batchId, [selectedTransfers.issue])
         }
@@ -837,7 +826,6 @@ export async function prepareSelection(
               validation.stage ? [[validation.standing.lotId, validation.stage] as const] : [],
             ),
           ),
-          stageEffectsAdmitted(binding.capability),
           {
             confirmedFills: match.confirmedFills,
             changesExistingParts: existingPartChangesAdmitted(binding.capability),
@@ -888,12 +876,12 @@ export async function prepareSelection(
         ),
       )
     }
-    let plan: ExecutablePlan | null = null
+    let plan: EffectsPlan | null = null
     let basis: EncodedRecordBasis | null = null
     let archived: Awaited<ReturnType<typeof planWithArchive>> | null = null
     let ordered: OrderOutcome | null = null
     let orderBytes: Buffer | null = null
-    if (!issues.length && isEffectsBinding(binding)) {
+    if (!issues.length && binding) {
       const records = {
         ...(await knownRecordBindings(client, capture.source, material, retained.parts, claims)),
         // Those the reads were made for: approval refuses a plan whose drafts a round made since.
@@ -931,22 +919,18 @@ export async function prepareSelection(
           ordered ?? undefined,
         )
       }
-    } else if (!issues.length) {
-      plan = preparedPlan(binding!, capture.sourceId, capture.originalSourceKey, material)
     }
     if (plan) {
       requireReviews(material, reviews)
-      if (isEffectsPlan(plan)) {
-        const named = await planWithBasis(client, config, match.processing, capture.snapshot, plan)
-        basis = named.basis
-        archived = await planWithArchive(
-          client,
-          named.plan,
-          named.evidence,
-          input.attaches_archive !== false,
-        )
-        plan = archived.plan
-      }
+      const named = await planWithBasis(client, config, match.processing, capture.snapshot, plan)
+      basis = named.basis
+      archived = await planWithArchive(
+        client,
+        named.plan,
+        named.evidence,
+        input.attaches_archive !== false,
+      )
+      plan = archived.plan
       const capacity = planCapacityIssue(plan)
       if (capacity) {
         issues.push(capacity)
@@ -957,10 +941,10 @@ export async function prepareSelection(
     if (issues.length || !plan) {
       response = await blockedPreparation(client, batchId, issues)
     } else {
-      const encoded = encodeExecutablePlan(plan)
+      const encoded = encodeEffectsPlan(plan)
       const preparationId = randomUUID()
       const evidenceLabels = new Map<string, string>()
-      if (plan.version !== 'bench-stock-plan/1' && plan.attachments.length) {
+      if (plan.attachments.length) {
         const labels = await labelBatchEvidence(
           client,
           batchId,
@@ -970,7 +954,7 @@ export async function prepareSelection(
           evidenceLabels.set(evidence.id, evidence.label)
         }
       }
-      const fileCounts = isEffectsPlan(plan) ? recordFileCountsPreview(plan) : undefined
+      const fileCounts = recordFileCountsPreview(plan)
       const preview: ManualPreviewDto = {
         id: preparationId,
         batch_id: batchId,
@@ -983,34 +967,28 @@ export async function prepareSelection(
         review_fingerprint: sha256(retained.reviewBytes).toString('hex'),
         target_revision: binding!.targetRevision,
         capability: plan.capability,
-        effects: isEffectsPlan(plan)
-          ? material.effects.map((effect) => {
-              const operation = plan.operations.find(
-                (operation) => operation.operationKey === effect.lot_id,
-              )!
-              // A reused Part or new-location output is shown as the exact PK the plan binds.
-              let shown: ManualEffectDto = effect
-              if (operation.part !== null && shown.part_id === null) {
-                const { part_operation_key: _key, ...fields } = shown
-                shown = { ...fields, part_id: operation.part }
-              }
-              if (operation.location !== null && shown.location_operation_key) {
-                const { location_operation_key: _location, ...fields } = shown
-                shown = { ...fields, location_id: operation.location } as ManualEffectDto
-              }
-              return shown
-            })
-          : material.effects,
-        ...(isEffectsPlan(plan)
-          ? {
-              supported_effects: supportedEffectsPreview(plan),
-              part_attachments: partAttachmentsPreview(plan, material.effects),
-              ...(notes.length ? { catalogue_notes: notes } : {}),
-              ...(fileCounts ? { record_file_counts: fileCounts } : {}),
-              ...(ordered?.preview ? { order_plan: ordered.preview } : {}),
-              ...(archived?.preview ? { evidence_archive: archived.preview } : {}),
-            }
-          : {}),
+        effects: material.effects.map((effect) => {
+          const operation = plan.operations.find(
+            (operation) => operation.operationKey === effect.lot_id,
+          )!
+          // A reused Part or new-location output is shown as the exact PK the plan binds.
+          let shown: ManualEffectDto = effect
+          if (operation.part !== null && shown.part_id === null) {
+            const { part_operation_key: _key, ...fields } = shown
+            shown = { ...fields, part_id: operation.part }
+          }
+          if (operation.location !== null && shown.location_operation_key) {
+            const { location_operation_key: _location, ...fields } = shown
+            shown = { ...fields, location_id: operation.location } as ManualEffectDto
+          }
+          return shown
+        }),
+        supported_effects: supportedEffectsPreview(plan),
+        part_attachments: partAttachmentsPreview(plan, material.effects),
+        ...(notes.length ? { catalogue_notes: notes } : {}),
+        ...(fileCounts ? { record_file_counts: fileCounts } : {}),
+        ...(ordered?.preview ? { order_plan: ordered.preview } : {}),
+        ...(archived?.preview ? { evidence_archive: archived.preview } : {}),
         ...mediaPreview(plan, capture.snapshot, evidenceLabels),
       }
       validate('ManualPreview', preview)
@@ -1042,9 +1020,7 @@ export async function prepareSelection(
         if (orderBytes) {
           await keepOrderReading(client, retained.commandId, orderBytes)
         }
-        if (plan.version !== 'bench-stock-plan/1') {
-          await retainPreparationMedia(client, batchId, preparationId, config.actorId, material)
-        }
+        await retainPreparationMedia(client, batchId, preparationId, config.actorId, material)
         for (const review of reviews) {
           await insertPreparationReview(client, batchId, preparationId, review)
         }

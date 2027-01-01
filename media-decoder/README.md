@@ -38,7 +38,7 @@ The program that runs inside the pinned, network-less media container. It decode
   `qpdf` never renders. It is told to drop annotations, actions, forms and everything else a page doesn't need to draw, so no script or link comes along. It keeps which layers are off by default, since a layer the source hides would otherwise show. The result is then opened with `pdfjs-dist`, its pages counted and rendered as previews.
   It refuses an encrypted source, even one that opens without a password, one `qpdf` can't read, one over 5,000 pages, a range past the last page, and a result over 20 MiB or the preview limits. Each has its own reason in the result.
   The image pins `qpdf`'s official release by digest (`Dockerfile`), because Debian's is older and has known faults.
-- `src/decoder-protocol.ts` holds the request and result types and the limits. It is the only module the intake server imports, as `@invimport/media-decoder/protocol`.
+- `src/decoder-protocol.ts` holds the request and result types and the limits. Production intake-server code imports only `@invimport/media-decoder/protocol`; tests may also import `@invimport/media-decoder/decode` for in-process stand-ins.
 
 The intake server builds the image (`intake-server/scripts/build-media-image.cjs`), runs it (`intake-server/src/media/decoder-runner.ts`) and parses its output (`intake-server/src/media/decoder-output.ts`).
 See the [retained media boundary](../intake-server/ARCHITECTURE.md#retained-media-and-additive-attachment-execution) for the container limits and the worker.

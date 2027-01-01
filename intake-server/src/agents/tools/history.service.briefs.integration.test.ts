@@ -481,7 +481,7 @@ describe('session-history-brief', () => {
     )
     assert.deepEqual(
       [broken.status, (broken.value as { code?: string }).code],
-      [409, 'processing_input_page_missing'],
+      [500, 'internal_error'],
     )
     const page = await history(fixture, batchId, row.job_id)
     assert.ok(page.briefs!.some((item) => item.attempt_id === attemptId))

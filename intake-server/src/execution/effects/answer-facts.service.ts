@@ -182,7 +182,7 @@ function differences(
     }
     return fileSeen ? ['attachment'] : null
   }
-  return differingFields(row, sentBody(request), replyRules(plan.version, state.kind, state))
+  return differingFields(row, sentBody(request), replyRules(state.kind, state))
 }
 
 /**
@@ -211,7 +211,7 @@ async function contradictingStock(
       const row = pk === null || ruledOut.includes(pk) ? null : repliedRecord(read, pk)
       return row === null || typeof row === 'string' ? [] : [{ pk: pk!, row }]
     })
-    .filter(({ pk, row }) => mayBeSent(plan, request, { pk, row }, facts))
+    .filter(({ pk, row }) => mayBeSent(request, { pk, row }, facts))
 
   const taken = await takenRecords(
     client,
@@ -238,13 +238,12 @@ function itemRead(request: Buffer) {
  * A list's row can lack a field that was sent; only an item's own read must hold them all.
  */
 export function mayBeSent(
-  plan: Pick<EffectsPlan, 'version'>,
   request: Buffer,
   { pk, row }: { pk: string; row: Record<string, unknown> },
   facts: Pick<AnswerFacts, 'sentAt' | 'heldBefore'>,
   from: 'item' | 'list' = 'item',
 ) {
-  const rules = replyRules(plan.version, 'create_stock', { certainty: 'unknown' })
+  const rules = replyRules('create_stock', { certainty: 'unknown' })
   const differing = differingFields(row, sentBody(request), rules)
   return (
     !provenOlder({ pk, created: row.creation_date }, facts.sentAt, facts.heldBefore) &&

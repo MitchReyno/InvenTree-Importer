@@ -5,7 +5,6 @@ import { strictJson } from '@invimport/contracts/json'
 import { forReadLevel } from '#/api/read-level.ts'
 import { SESSION_ROUTES, type SignInGate } from '#/access/gate.ts'
 import { bootstrap, signInBootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
-import { log } from '#/events/log.ts'
 import { installRequestRecorder } from '#/events/request-recorder.ts'
 import { requestLogging } from '#/events/log-controller.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
@@ -17,6 +16,8 @@ import {
   replaysReceipts,
   writeCurrent,
 } from './client-level.ts'
+import { logRequestFailure } from '#/api/errors.ts'
+import { isStoredDataFault } from '#/errors/stored-data-fault.ts'
 
 interface LiveAuthority {
   /** Whether a subscription's token belongs to whoever opened the connection. */
@@ -123,18 +124,24 @@ const QUIET_ROUTES: ReadonlySet<string> = new Set([
 const apiMiss = (request: FastifyRequest) =>
   request.routeOptions.url === '/*' && request.url.startsWith('/api/')
 
+export interface ServerTimeouts {
+  requestTimeout?: number
+  connectionTimeout?: number
+}
+
 /** No DB connections, workers or target requests are started by constructing the web API. */
 export function createServer(
   config: DevConfig,
   features: RuntimeFeatures = { mediaEnabled: false },
   /** Sign-in mode. Its sessions replace the development key's per-start token. */
   signIn?: SignInGate,
+  timeouts?: ServerTimeouts,
 ) {
   const app = Fastify({
     ...requestLogging(),
     bodyLimit: 262144,
-    requestTimeout: 10000,
-    connectionTimeout: 10000,
+    requestTimeout: timeouts?.requestTimeout ?? 10000,
+    connectionTimeout: timeouts?.connectionTimeout ?? 10000,
     routerOptions: { maxParamLength: 128 },
   })
   // Registered, so a logged request's headers never carry it.
@@ -223,17 +230,15 @@ export function createServer(
     }
   })
   app.setErrorHandler((error, req, reply) => {
-    const candidate = error instanceof Error && 'statusCode' in error ? error.statusCode : 500
+    // A damaged-data fault can carry a refusal's status, which it isn't.
+    const candidate =
+      error instanceof Error && 'statusCode' in error && !isStoredDataFault(error)
+        ? error.statusCode
+        : 500
     const status =
       typeof candidate === 'number' && candidate >= 400 && candidate < 500 ? candidate : 500
     if (status === 500) {
-      log.error({
-        event: 'request_failed',
-        request_id: req.id,
-        method: req.method,
-        route: req.routeOptions.url ?? null,
-        error,
-      })
+      logRequestFailure(error, req)
     }
     reply.code(status).send({
       code: status === 500 ? 'internal_error' : 'invalid_request',

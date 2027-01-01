@@ -2,11 +2,14 @@ import type { PoolClient } from 'pg'
 import { sessionStatesOf } from '#/agents/reads.service.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import {
+  JOB_OUTPUTS_MAX,
   validate,
   type CaptureSnapshotDto,
   type CategoryCheckDto,
+  type ProcessingInputV7Dto,
   type ProcessingJobDto,
   type SessionContinuationDto,
+  type StageProposalDto,
   type StartFreshEligibilityDto,
   type ProcessingQuestionDto,
   type ProcessingQuestionV2Dto,
@@ -19,7 +22,7 @@ import {
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './media.service.ts'
-import { fail, waitingInputBlocker } from './model.ts'
+import { fail, failDamaged, unseal, waitingInputBlocker } from './model.ts'
 import {
   MAX_JOB_RESULTS,
   MAX_JOBS_PER_BATCH,
@@ -51,9 +54,17 @@ import {
   questionFigureStatesForQuestions,
   type FigureStates,
 } from './questions/question-figures.service.ts'
+import {
+  outputKinds,
+  shownOutputs,
+  type PublishedOutput,
+  type ShownOutput,
+} from './counting-outputs.ts'
+import { heldAmendments } from './match/reads.service.ts'
 import { onBrokenBasis } from './identity-basis.service.ts'
 import {
   currentJobState,
+  endedJobs,
   inputCurrency,
   jobMedia,
   jobParked,
@@ -68,20 +79,22 @@ import {
   selectProposalsMovedOnMatch,
   selectActiveBatchIds,
   selectProposalCurrentnessFacts,
-  selectCurrentProposalsByJob,
+  selectProposalsByJob,
   selectQuestionsByJob,
 } from './attempts/attempts.repository.ts'
+import { selectInputManifests } from './inputs.repository.ts'
 import { selectAnyBatchJob } from './jobs/jobs.repository.ts'
 import { selectEarlierSessionCounts } from './attempts/attempt-lots.repository.ts'
 import { selectAttemptOpenCounts } from './questions/questions.repository.ts'
 import { Currentness, ProposalCurrentnessFacts } from './model.ts'
-import { keptFields } from './kept-outputs.service.ts'
+import { keptFields, type KeptColumns } from './kept-outputs.service.ts'
 
 const JOB_BATCH_CHUNK_SIZE = 50
 
 type RetainedProposalRow = {
   id: string
   attemptId: string
+  inputId: string
   messageId: string
   valueBytes: Buffer
   valueDigest: Buffer
@@ -93,7 +106,7 @@ type RetainedProposalRow = {
   envelopeBytes: Buffer
   envelopeDigest: Buffer
   disposition: string
-  kept: ReturnType<typeof keptFields>
+  kept: KeptColumns
 }
 
 type RetainedQuestionRow = {
@@ -117,23 +130,70 @@ type RetainedQuestionRow = {
   disposition: string
 }
 
+/** A published output with what it is about and why it is stale, as `shownOutputs` chose it. */
+type ShownProposal = ShownOutput<PublishedOutput & { row: RetainedProposalRow }>
+
+/** Each job's outputs that it shows, newest first (`shownOutputs`). */
+async function shownProposals(
+  client: PoolClient,
+  capture: CaptureSnapshotDto,
+  jobs: readonly { id: string; attemptId: string | null }[],
+  currentness: ReadonlyMap<string, Currentness>,
+): Promise<Map<string, ShownProposal[]>> {
+  const shown = new Map<string, ShownProposal[]>()
+  if (!jobs.length) {
+    return shown
+  }
+  const retired = retiredLotIds(capture)
+  const held = await heldAmendments(client, capture.id)
+  const published = await proposalsByJob(
+    client,
+    jobs.map((job) => job.id),
+  )
+  for (const job of jobs) {
+    const outputs = (published.get(job.id) ?? []).map((row) => {
+      const retained = unseal(row.valueBytes, row.valueDigest)
+      validate('StageProposal', retained)
+      const value = retained as StageProposalDto
+      return {
+        id: row.id,
+        attemptId: row.attemptId,
+        subjectId: value.subject_id,
+        kinds: outputKinds(value),
+        row,
+      }
+    })
+    const chosen = shownOutputs(outputs, {
+      currentAttemptId: job.attemptId,
+      staleReason: (id) => {
+        const known = currentness.get(id)
+        return known?.state === 'stale' ? known.reason : null
+      },
+      amendmentHeld: (id) => held.has(id),
+      retired: (subjectId) => retired.has(subjectId),
+    })
+    if (chosen.length > JOB_OUTPUTS_MAX) {
+      fail('processing_capacity')
+    }
+    shown.set(job.id, chosen)
+  }
+  return shown
+}
+
 async function proposalsByJob(
   client: PoolClient,
   jobIds: readonly string[],
 ): Promise<Map<string, RetainedProposalRow[]>> {
   const grouped = new Map<string, RetainedProposalRow[]>()
-  if (!jobIds.length) {
-    return grouped
-  }
-  const perJobCap = MAX_JOB_RESULTS + 1
   for (let start = 0; start < jobIds.length; start += JOB_BATCH_CHUNK_SIZE) {
     const chunk = jobIds.slice(start, start + JOB_BATCH_CHUNK_SIZE)
-    const rows = await selectCurrentProposalsByJob(client, chunk, perJobCap)
+    const rows = await selectProposalsByJob(client, chunk)
     for (const row of rows.rows) {
       const list = grouped.get(row.job_id) ?? []
       list.push({
         id: row.id,
         attemptId: row.attempt_id,
+        inputId: row.input_id,
         messageId: row.message_id,
         valueBytes: row.value_bytes,
         valueDigest: row.value_digest,
@@ -145,12 +205,24 @@ async function proposalsByJob(
         envelopeBytes: row.envelope_bytes,
         envelopeDigest: row.envelope_digest,
         disposition: row.disposition,
-        kept: keptFields(row),
+        kept: row,
       })
       grouped.set(row.job_id, list)
     }
   }
   return grouped
+}
+
+/** The input each shown output's session was given, which its citations are checked against. */
+async function outputManifests(client: PoolClient, shown: Iterable<readonly ShownProposal[]>) {
+  const ids = new Set([...shown].flat().map(({ row }) => row.inputId))
+  if (!ids.size) {
+    return new Map<string, ProcessingInputV7Dto>()
+  }
+  const rows = await selectInputManifests(client, [...ids])
+  return new Map(
+    rows.rows.map((row) => [row.id, decodeSessionInput(row.manifest_bytes, row.manifest_digest)]),
+  )
 }
 
 async function questionsByJob(
@@ -194,36 +266,31 @@ async function questionsByJob(
 }
 
 async function projectProposalsForJob(
-  job: SelectedJob,
-  proposals: readonly RetainedProposalRow[],
+  job: { subjectId: string | null },
+  proposals: readonly ShownProposal[],
+  manifests: ReadonlyMap<string, ProcessingInputV7Dto>,
+  currentness: ReadonlyMap<string, Currentness>,
   batchLots: ReadonlySet<string>,
   loadBatchVersions: (batchId: string) => Promise<readonly BatchMediaVersion[]>,
 ): Promise<ProcessingJobDto['proposals']> {
-  const manifest = decodeSessionInput(job.inputBytes, job.inputDigest)
-  if (proposals.length > MAX_JOB_RESULTS) {
-    fail('processing_capacity')
-  }
   const projected: ProcessingJobDto['proposals'] = []
-  for (const proposal of proposals) {
-    if (!isSessionMessage(proposal)) {
-      fail('retained_proposal_binding_invalid')
+  for (const { row, stale } of proposals) {
+    const manifest = manifests.get(row.inputId)
+    if (!manifest || !isSessionMessage(row)) {
+      return failDamaged('retained_proposal_binding_invalid')
     }
     // The propose tool checked delivery; a citation still names a real version of this batch.
     const batchVersions = await loadBatchVersions(manifest.batch_id)
-    const value = retainedSessionProposal(
-      proposal,
-      job.subjectId,
-      manifest,
-      batchLots,
-      batchVersions,
-    )
+    const value = retainedSessionProposal(row, job.subjectId, manifest, batchLots, batchVersions)
+    const state = stale ? { state: 'stale' as const, reason: stale } : currentness.get(row.id)
     projected.push({
-      id: proposal.id,
-      message_id: proposal.messageId,
+      id: row.id,
+      message_id: row.messageId,
       value,
-      ...(proposal.categoryCheck ? { category_check: proposal.categoryCheck } : {}),
-      ...(proposal.tagChecks ? { tag_checks: proposal.tagChecks } : {}),
-      ...proposal.kept,
+      ...(row.categoryCheck ? { category_check: row.categoryCheck } : {}),
+      ...(row.tagChecks ? { tag_checks: row.tagChecks } : {}),
+      ...(state ? { currentness: state } : {}),
+      ...keptFields(row.kept),
     })
   }
   return projected
@@ -311,6 +378,9 @@ export async function processingSnapshot(
 ): Promise<ProcessingSnapshotDto> {
   const retainedJobs = await selectedJobs(client, capture.id)
   const waiting = await unclaimedJobs(client, capture.id)
+  const retired = retiredLotIds(capture)
+  const ended = (await endedJobs(client, capture.id)).filter((job) => !retired.has(job.subjectId))
+  const unattached = [...waiting, ...ended]
   const media = await readProcessingMediaScopes(
     client,
     config,
@@ -357,19 +427,22 @@ export async function processingSnapshot(
       )
     : new Map<string, SessionContinuationDto>()
 
-  const groupedProposals = await proposalsByJob(
+  const shown = await shownProposals(
     client,
-    retainedJobs.map((job) => job.id),
+    capture,
+    [...retainedJobs, ...unattached.map((job) => ({ id: job.id, attemptId: null }))],
+    currentness,
   )
-  // A lot back in the queue keeps the questions its earlier sessions asked, for their Answered folds.
+  const manifests = await outputManifests(client, shown.values())
+  // A lot with no attempt keeps the questions its earlier sessions asked, for their Answered folds.
   const groupedQuestions = sessions
     ? await questionsByJob(
         client,
-        [...retainedJobs, ...waiting].map((job) => job.id),
+        [...retainedJobs, ...unattached].map((job) => job.id),
       )
     : new Map<string, RetainedQuestionRow[]>()
   const allQuestionIds: string[] = []
-  for (const job of [...retainedJobs, ...waiting]) {
+  for (const job of [...retainedJobs, ...unattached]) {
     const jobQuestions = groupedQuestions.get(job.id)
     if (!jobQuestions) {
       continue
@@ -398,6 +471,16 @@ export async function processingSnapshot(
     return existing
   }
 
+  const outputsOf = (job: { id: string; subjectId: string | null }) =>
+    projectProposalsForJob(
+      job,
+      shown.get(job.id) ?? [],
+      manifests,
+      currentness,
+      batchLots,
+      loadBatchVersions,
+    )
+
   const jobs: ProcessingJobDto[] = []
   for (const job of retainedJobs) {
     const sessionState = sessionStates.get(job.attemptId)
@@ -405,17 +488,7 @@ export async function processingSnapshot(
     const latestStatus = statuses.get(job.attemptId)
     const currency = inputCurrency(config, job, capture, jobMedia(media, job))
     const state = currentJobState(job, currency)
-    const proposals = (
-      await projectProposalsForJob(
-        job,
-        groupedProposals.get(job.id) ?? [],
-        batchLots,
-        loadBatchVersions,
-      )
-    ).map((proposal) => {
-      const currentnessState = currentness.get(proposal.id)
-      return currentnessState ? { ...proposal, currentness: currentnessState } : proposal
-    })
+    const proposals = await outputsOf(job)
     const questions = projectQuestionsForJob(
       job,
       groupedQuestions.get(job.id) ?? [],
@@ -450,27 +523,38 @@ export async function processingSnapshot(
       questions,
     })
   }
-  // TODO(#454): a lot whose queue entry was cancelled before a claim is in neither list.
+
+  const detached = async (
+    job: Pick<SelectedJob, 'id' | 'subjectId' | 'stage' | 'revision'>,
+    state: ProcessingStateDto,
+  ) => ({
+    id: job.id,
+    subject_id: job.subjectId,
+    stage: job.stage,
+    revision: job.revision.toString(),
+    state,
+    can_cancel: false,
+    proposals: await outputsOf(job),
+    questions: projectQuestionsForJob(
+      { attemptId: null, subjectId: job.subjectId },
+      groupedQuestions.get(job.id) ?? [],
+      state,
+      batchSubjects,
+      figureStates,
+    ),
+  })
+
   for (const job of waiting) {
     const blocker = waitingBlocker(capture, media, job)
     jobs.push({
-      id: job.id,
-      subject_id: job.subjectId,
-      stage: job.stage,
-      revision: job.revision.toString(),
-      state: 'unclaimed',
+      ...(await detached(job, 'unclaimed')),
       // Cancel takes an unclaimed lot by its job and revision.
       can_cancel: !capture.archived,
       ...(blocker ? { blocked_code: blocker } : {}),
-      proposals: [],
-      questions: projectQuestionsForJob(
-        { attemptId: null, subjectId: job.subjectId },
-        groupedQuestions.get(job.id) ?? [],
-        'unclaimed',
-        batchSubjects,
-        figureStates,
-      ),
     })
+  }
+  for (const job of ended) {
+    jobs.push(await detached(job, capture.archived ? 'superseded' : job.state))
   }
   const configured = Buffer.byteLength(config.channelSecret) >= MIN_CHANNEL_SECRET_BYTES
   const snapshot: ProcessingSnapshotDto = {
@@ -675,6 +759,7 @@ export async function inboxProcessing(
     return { open_questions: 0, active_jobs: 0 }
   }
   const summary = await processingSummary(client, config, capture)
+  // TODO(#1715): lots with no attempt, waiting or ended, aren't counted here as the header does.
   const jobs = activeSubjectJobs(summary.jobs, retiredLotIds(capture))
   return {
     open_questions: jobs.reduce((sum, job) => sum + job.open_questions, 0),
@@ -706,12 +791,12 @@ function questionContent(
   figureStates: FigureStates,
 ): QuestionContent {
   if (!isSessionMessage(question)) {
-    return fail('retained_question_binding_invalid')
+    return failDamaged('retained_question_binding_invalid')
   }
   const ask = retainedSessionQuestion(question, subjectId, batchSubjects)
   // Only the lead session may ask about the whole batch.
   const askedSubject =
-    ask.subject_id ?? (subjectId === null ? null : fail('retained_question_binding_invalid'))
+    ask.subject_id ?? (subjectId === null ? null : failDamaged('retained_question_binding_invalid'))
   return {
     subject_id: askedSubject,
     schema_version: ask.schema_version,
@@ -732,7 +817,7 @@ function shownFigures(
   return figures.map((figure, index) => {
     const state = states.get(questionId)?.get(index + 1)
     if (!state) {
-      fail('retained_question_figure_missing')
+      failDamaged('retained_question_figure_missing')
     }
     return { ...figure, ...state! }
   })

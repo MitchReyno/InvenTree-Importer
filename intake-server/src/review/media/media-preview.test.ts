@@ -1,7 +1,7 @@
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { originalVersion } from '#test/support/media-inputs.ts'
 import { evidenceVersion } from './media-plan.ts'
 import { mediaPreview } from './media-preview.ts'
@@ -15,20 +15,13 @@ const labels = new Map([[photo.evidenceId, 'Front']])
 function plan(stockOperationKey = LOT) {
   const attachment = { ...evidence, artifactKey: 'artifact', stockOperationKey }
   return {
-    version: 'bench-media-plan/1',
     attachments: [{ ...attachment, destination: 'stock_attachment' }],
     evidence: [evidence],
     mediaInputsDigest: 'digest',
-  } as unknown as ExecutablePlan
+  } as unknown as EffectsPlan
 }
 
 describe('media-preview', () => {
-  test('a stock plan has no media to show', () => {
-    const stock = { version: 'bench-stock-plan/1' } as ExecutablePlan
-
-    assert.deepEqual(mediaPreview(stock, capture, labels), {})
-  })
-
   test('each attachment is shown with its lot, its file and the exact bytes', () => {
     const preview = mediaPreview(plan(), capture, labels)
 

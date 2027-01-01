@@ -35,7 +35,6 @@ describe('part-attachments-budgets', () => {
         } as unknown as ManualMaterial,
         [{ subjectId: subject, specDigest: 'digest', prior: null } as unknown as PartBinding],
         true,
-        true,
       )
       return transfers.map(({ comment, version }) => [comment, version.versionId])
     }
@@ -80,7 +79,6 @@ describe('part-attachments-budgets', () => {
           ({ subject }) =>
             ({ subjectId: subject, specDigest: 'digest', prior: null }) as unknown as PartBinding,
         ),
-        true,
         true,
       )
       const sheets = transfers.filter(({ comment }) => comment === 'Datasheet')

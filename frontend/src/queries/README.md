@@ -12,9 +12,19 @@
 A manual cache write, failure, pause, removal or scope change loses proof. Even an equal receipt written through `setQueryData` requires another read. A failed or paused read leaves the unavailable indicator until a request started after the failure succeeds.
 
 - Use `commandsReady` for revisioned changes. A background refresh alone need not block them.
-- Pause, resume, instruction delivery and session sends without a revision require `settledAfterHint`. Wait for a read started after the last hint with no newer request in flight. Recheck through the corresponding Now function before sending.
+- Pause, resume, instruction delivery and session sends without a revision require `settledAfterHint`. Wait for a read started after the last hint relevant to that read's commands. A refresh no such hint asked for doesn't hold them. Recheck through the corresponding Now function before sending.
 - Record hints before reconciliation. Cancel through `cancelVerified` to prevent late verification while preserving the last adopted result. When awaiting a read, use `readReplacingCancels` to wait for the replacement. Cancellation alone proves neither failure nor success.
 - Keep pending instruction delivery above Processing remounts. Request its own read even off-page and send once after the required fresh result. Preserve the saved instruction when delivery fails.
+
+## Which reads a hint affects
+
+[`live-relevance.ts`](live-relevance.ts) classifies every query family. Add a new family there, or its key doesn't typecheck. Each frame gives a read two answers:
+
+- **Command relevance** moves the cutoff commands wait on, and stops a read already out from verifying.
+- **Display relevance** marks what is shown as updating. Status lines are display-only, so agent progress never holds a command.
+
+A `ready`, a reset, lost coverage or saved agent settings affect every read except those whose request has a server-side effect. A read whose stream cursor covers a hint is current for display, never for commands.
+A shown read that no qualifying read replaces within 10 seconds becomes unavailable and retries every 15 seconds. Each awaited reload has its own 10-second limit.
 
 ### Session snapshots
 

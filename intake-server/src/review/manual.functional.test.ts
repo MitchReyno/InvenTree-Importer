@@ -5,6 +5,7 @@ import type { ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
 import { executeManualDispatch } from './runner/runner.service.ts'
 import { approval } from '#test/support/batch-routes.ts'
+import { barcodeLinks, stockCreates } from '#test/support/stock-requests.ts'
 
 useSystemClock()
 
@@ -29,6 +30,11 @@ describe('manual', () => {
       expected_run_revision: before.revision,
     })
     assert.strictEqual(requested.status, 200, JSON.stringify(requested.value))
+    return applyNewest(fixture, runId)
+  }
+
+  /** Runs the run's newest dispatch, as the runner does. */
+  async function applyNewest(fixture: Awaited<ReturnType<typeof manualFixture>>, runId: string) {
     const command = (
       await fixture.db.pool.query(
         'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
@@ -41,6 +47,10 @@ describe('manual', () => {
       command.workflow_id,
       JSON.parse(command.payload_bytes.toString('utf8')),
     )
+  }
+
+  function effectOf(run: ManualRunDto, kind: string) {
+    return run.supported_effects!.find((effect) => effect.kind === kind)!
   }
 
   test('manual HTTP/PG approval selects only A, retains original authority through restart and later B, never replenishes deleted stock', async () => {
@@ -97,10 +107,7 @@ describe('manual', () => {
         ).status,
         409,
       )
-      assert.strictEqual(
-        (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
-        0,
-      )
+      assert.strictEqual((await stockCreates(fixture)).length, 0)
       const preparedReads = (
         await fixture.db.pool.query(
           'SELECT i.model,i.pk,r.outcome FROM manual_read_intent i JOIN manual_read_result r ON r.intent_id=i.id ORDER BY i.model',
@@ -113,13 +120,13 @@ describe('manual', () => {
       const result = await applyRequested(fixture, accepted.value.run_id)
       assert.strictEqual(result.state, 'settled_complete')
       assert.deepEqual(result.confirmedStockIds, ['7101'])
-      let posts = (await fixture.fake.records()).filter((value) => value.method === 'POST')
-      assert.strictEqual(posts.length, 1)
-      assert.strictEqual(posts[0].path, '/api/stock/')
-      assert.strictEqual(
-        posts[0].body.toString(),
-        `{"barcode":"bi1:${capture.batch.source_id}:${capture.a.contribution_key}","location":"43","part":"29","quantity":"17"}`,
-      )
+      const itemA = { location: '43', part: '29', quantity: '17' }
+      assert.deepEqual(await stockCreates(fixture), [itemA])
+      const linkA = {
+        barcode: `bi1:${capture.batch.source_id}:${capture.a.contribution_key}`,
+        stockitem: 7101,
+      }
+      assert.deepEqual(await barcodeLinks(fixture), [linkA])
       const completed = (await fixture.http(`/runs/${accepted.value.run_id}`)).value as ManualRunDto
       assert.strictEqual(completed.state, 'settled_complete')
       const approvedAt = (
@@ -159,13 +166,18 @@ describe('manual', () => {
       const acceptedB = await fixture.http(`/preparations/${second.id}/approvals`, approval(second))
       assert.strictEqual(acceptedB.status, 200, JSON.stringify(acceptedB.value))
       await applyRequested(fixture, acceptedB.value.run_id)
-      posts = (await fixture.fake.records()).filter((value) => value.method === 'POST')
-      assert.strictEqual(posts.length, 2)
-      assert.strictEqual(
-        posts[1].body.toString(),
-        `{"barcode":"bi1:${capture.batch.source_id}:${capture.b.contribution_key}","location":"48","part":"29","quantity":"23"}`,
-      )
-      await fixture.db.pool.query('DELETE FROM fake_stock WHERE pk=7101')
+      assert.deepEqual(await stockCreates(fixture), [
+        itemA,
+        { location: '48', part: '29', quantity: '23' },
+      ])
+      assert.deepEqual(await barcodeLinks(fixture), [
+        linkA,
+        {
+          barcode: `bi1:${capture.batch.source_id}:${capture.b.contribution_key}`,
+          stockitem: 7102,
+        },
+      ])
+      await fixture.fake.deleteItem('7101')
       const selectedAgain = await fixture.http(`/batches/${batchId}/preparations`, {
         expected_batch_revision: capture.batch.revision,
         selected_lot_ids: [capture.a.id],
@@ -181,10 +193,7 @@ describe('manual', () => {
         (await fixture.http(`/preparations/${first.id}/approvals`, approval(first))).value,
         accepted.value,
       )
-      assert.strictEqual(
-        (await fixture.fake.records()).filter((value) => value.method === 'POST').length,
-        2,
-      )
+      assert.strictEqual((await stockCreates(fixture)).length, 2)
       assert.deepEqual(
         (await fixture.fake.stocks()).map((value) => value.pk),
         ['7102'],
@@ -223,10 +232,10 @@ describe('manual', () => {
       )
       const state = (await unknown.http(`/runs/${accepted.value.run_id}`)).value as ManualRunDto
       assert.strictEqual(state.state, 'recovery_required')
-      assert.strictEqual(state.operations[0].recovery_allowed, false)
+      assert.isNull(effectOf(state, 'create_stock').recovery_action)
       const recovery = await unknown.http(`/runs/${state.run_id}/recover`, {
         expected_run_revision: state.revision,
-        operation_keys: [capture.a.id],
+        effect_keys: [capture.a.id],
       })
       assert.strictEqual(recovery.status, 409)
       const blocked = await unknown.http(`/batches/${capture.batch.id}/preparations`, {
@@ -240,10 +249,7 @@ describe('manual', () => {
         ),
         true,
       )
-      assert.strictEqual(
-        (await unknown.fake.records()).filter((value) => value.method === 'POST').length,
-        1,
-      )
+      assert.strictEqual((await stockCreates(unknown)).length, 1)
     } finally {
       await unknown.dispose()
     }
@@ -267,30 +273,23 @@ describe('manual', () => {
       assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
       state = (await pending.http(`/runs/${state.run_id}`)).value as ManualRunDto
       assert.strictEqual(state.state, 'settled_incomplete')
-      assert.strictEqual(state.operations[0].recovery_allowed, true)
-      const resumed = await pending.http(`/runs/${state.run_id}/recover`, {
-        expected_run_revision: state.revision,
-        operation_keys: [capture.a.id],
-      })
-      assert.strictEqual(resumed.status, 200, JSON.stringify(resumed.value))
-      assert.strictEqual(resumed.value.run_id, accepted.value.run_id)
-      const command = (
-        await pending.db.pool.query(
-          'SELECT c.workflow_id,c.payload_bytes FROM manual_dispatch d JOIN command c ON c.id=d.command_id WHERE d.run_id=$1 ORDER BY d.sequence DESC LIMIT 1',
-          [state.run_id],
-        )
-      ).rows[0]
-      const result = await executeManualDispatch(
-        pending.runner.pool,
-        pending.runnerConfig,
-        command.workflow_id,
-        JSON.parse(command.payload_bytes.toString()),
-      )
-      assert.strictEqual(result.state, 'settled_complete')
-      assert.strictEqual(
-        (await pending.fake.records()).filter((value) => value.method === 'POST').length,
-        1,
-      )
+      // The stock item first, then its barcode link, which is offered once the item is made.
+      for (const [kind, settled] of [
+        ['create_stock', 'settled_incomplete'],
+        ['link_stock_barcode', 'settled_complete'],
+      ] as const) {
+        const step = effectOf(state, kind)
+        assert.strictEqual(step.recovery_action, 'resume_effect')
+        const resumed = await pending.http(`/runs/${state.run_id}/recover`, {
+          expected_run_revision: state.revision,
+          effect_keys: [step.operation_key],
+        })
+        assert.strictEqual(resumed.status, 200, JSON.stringify(resumed.value))
+        assert.strictEqual(resumed.value.run_id, accepted.value.run_id)
+        assert.strictEqual((await applyNewest(pending, state.run_id)).state, settled)
+        state = (await pending.http(`/runs/${state.run_id}`)).value as ManualRunDto
+      }
+      assert.strictEqual((await stockCreates(pending)).length, 1)
       assert.strictEqual(
         (await pending.db.pool.query('SELECT count(*)::int AS n FROM manual_approval')).rows[0].n,
         1,

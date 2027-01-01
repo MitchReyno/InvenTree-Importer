@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 // Clears batches from the development database `pnpm dev` is using.
 // Settings, agent configuration, batch defaults and the inventory designation stay.
-// A run with no flags only prints the plan. Removal needs --write --yes.
-// The write holds the development supervisor lock, and stops if the tables changed after the plan.
+// A run with no flags only prints the plan. Removal needs --write.
+// The write pauses a running `pnpm dev`, holds the development supervisor lock, and stops if the tables changed after the plan.
 
 const { lstat, readdir, readFile, realpath, rmdir, unlink } = require('node:fs/promises')
 const { createRequire } = require('node:module')
 const { join, resolve, sep } = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { developmentEnvironment } = require('./environment.cjs')
+const { savedServerEnvironment } = require('./saved-servers.cjs')
 const { settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
 const { appStateRoot } = require('./app-state.cjs')
-const { claimSupervisorLock, inspectProcess } = require('./supervisor-lock.cjs')
+const { refusalLines } = require('./live-app.cjs')
+const { pauseApps, pauseSocket } = require('./pause.cjs')
+const { claimSupervisorLock, supervisorRunning } = require('./supervisor-lock.cjs')
 
 const repository = resolve(__dirname, '../..')
 const intake = join(repository, 'intake-server')
@@ -64,10 +66,17 @@ const RESIDUE_TABLES = [
 
 const HISTORY_SQL = 'UPDATE public.history_identity SET id = gen_random_uuid() WHERE singleton'
 
+/** The last thing a run without --write prints. */
+const NOTHING_CHANGED =
+  '\nNothing was changed. To remove these batches, run: pnpm dev:wipe-batches --write\n'
+
+const CANNOT_PAUSE =
+  'cannot pause, because it is a live app, still starting or from an older version. Stop it before passing --write.'
+
 const USAGE = `pnpm dev:wipe-batches
     Print the batches and linked rows the current development database would lose.
-pnpm dev:wipe-batches --write --yes
-    Remove them. Stop pnpm dev first. Settings and the InvenTree server stay.
+pnpm dev:wipe-batches --write
+    Remove them. A running pnpm dev pauses meanwhile. Settings and the InvenTree server stay.
 `
 
 function tableId(schema, name) {
@@ -207,7 +216,15 @@ function bare(id) {
   return id.startsWith('public.') ? id.slice('public.'.length) : id
 }
 
-function formatReport({ databaseName, targetKind, plan, counts, blobFiles, appRunning }) {
+function formatReport({
+  databaseName,
+  targetKind,
+  plan,
+  counts,
+  blobFiles,
+  appRunning,
+  appPauses = false,
+}) {
   const batches = counts.get('public.capture_batch') ?? 0
   const where = targetKind ? `${databaseName} (${targetKind})` : databaseName
   const lines = [
@@ -243,27 +260,32 @@ function formatReport({ databaseName, targetKind, plan, counts, blobFiles, appRu
     lines.push('', `Would remove ${blobFiles} stored media files.`)
   }
   if (appRunning) {
-    lines.push('', 'pnpm dev is running. Stop it before passing --write.')
+    lines.push(
+      '',
+      appPauses
+        ? 'pnpm dev is running. With --write it pauses, then starts again.'
+        : `pnpm dev is running and ${CANNOT_PAUSE}`,
+    )
   }
   return `${lines.join('\n')}\n`
 }
 
 function parseWipeArgs(argv) {
   let write = false
-  let yes = false
   let help = false
   for (const arg of argv) {
     if (arg === '--write') {
       write = true
     } else if (arg === '--yes') {
-      yes = true
+      // Applied migrations still print the command with --yes, so say what to run instead.
+      throw new Error('yes_was_removed_use_write_alone')
     } else if (arg === '--help') {
       help = true
     } else {
       throw new Error('unknown_wipe_argument')
     }
   }
-  return { write, yes, help }
+  return { write, help }
 }
 
 function assertBlobRoot(blobRoot) {
@@ -345,8 +367,8 @@ async function runBatchWipe({
   counts,
   blobFiles: storedFiles,
   write,
-  yes,
   appRunning,
+  appPauses = false,
   holdApp,
   readCatalog,
   log,
@@ -368,16 +390,15 @@ async function runBatchWipe({
       counts,
       blobFiles: storedFiles,
       appRunning,
+      appPauses,
     }),
   )
   if (!write) {
+    log(NOTHING_CHANGED)
     return { wrote: false, plan }
   }
-  if (appRunning) {
+  if (appRunning && !appPauses) {
     throw new Error('development_app_running')
-  }
-  if (!yes) {
-    throw new Error('wipe_requires_yes')
   }
   // The plan above was read before this lock. Hold it so pnpm dev cannot start, then read the tables again.
   const release = await holdApp()
@@ -403,6 +424,7 @@ async function runBatchWipe({
         throw new Error('history_identity_missing')
       }
     })
+    // TODO(#1734): the app's witness files stay, so an app that has written can't write again.
     log('Removed the batches and their linked rows.\n')
     const removedFiles = blobRoot ? await removeBlobs(blobRoot) : 0
     log(`Removed ${removedFiles} stored media files.\n`)
@@ -476,33 +498,28 @@ async function transact(client, work) {
   }
 }
 
-function lockPid(text) {
-  try {
-    const parsed = JSON.parse(text)
-    if (parsed && Number.isInteger(parsed.pid) && parsed.pid > 0) {
-      return parsed.pid
-    }
-  } catch {
-    return undefined
-  }
-  return undefined
+/** Pauses the app running at `root`, if one is, and returns what starts it again. */
+async function pauseRunningApp(root) {
+  const roots = (await supervisorRunning(root)) ? [root] : []
+  return pauseApps(roots, { log: (text) => process.stdout.write(text) })
 }
 
-async function appIsRunning(root) {
-  let text
+/** Holds the lock with the app paused. Releasing it starts the app again. */
+async function pauseAndHold(root) {
+  const resume = await pauseRunningApp(root)
   try {
-    text = await readFile(join(root, 'supervisor.lock'), 'utf8')
-  } catch (error) {
-    if (error && error.code === 'ENOENT') {
-      return false
+    const release = await holdDevelopmentApp(root)
+    return async () => {
+      try {
+        await release()
+      } finally {
+        await resume()
+      }
     }
+  } catch (error) {
+    await resume()
     throw error
   }
-  const pid = lockPid(text)
-  if (pid === undefined) {
-    return true
-  }
-  return inspectProcess(pid) !== null
 }
 
 /** The same exclusive lock `pnpm dev` takes, held until the caller releases it. */
@@ -589,10 +606,10 @@ async function main() {
     process.stdout.write(USAGE)
     return
   }
-  const settings = await developmentEnvironment(repository)
+  const settings = await savedServerEnvironment()
   const root = await appStateRoot(settings)
   const state = await readAppRecord(root)
-  const running = await appIsRunning(root)
+  const running = await supervisorRunning(root)
   const client = await connectAdmin(settings, state.databaseName)
   try {
     const catalog = await loadCatalog(client)
@@ -607,9 +624,9 @@ async function main() {
       counts,
       blobFiles: storedFiles,
       write: args.write,
-      yes: args.yes,
       appRunning: running,
-      holdApp: () => holdDevelopmentApp(root),
+      appPauses: running && (await pauseSocket(root)) !== undefined,
+      holdApp: () => pauseAndHold(root),
       readCatalog: () => loadCatalog(client),
       log: (line) => process.stdout.write(line),
       transact: (work) => transact(client, work),
@@ -627,7 +644,7 @@ if (require.main === module) {
       process.exitCode = 1
       return
     }
-    process.stderr.write(`${publicError(error)}\n`)
+    process.stderr.write(`${refusalLines(error, publicError(error)).join('\n')}\n`)
     process.exitCode = 1
   })
 }
@@ -642,6 +659,7 @@ module.exports = {
   formatReport,
   holdDevelopmentApp,
   parseWipeArgs,
+  pauseRunningApp,
   readAppRecord,
   removeBlobResidue,
   runBatchWipe,

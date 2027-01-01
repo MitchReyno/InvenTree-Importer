@@ -5,7 +5,6 @@ import { sha256, verifyBytes } from '#/db/authority.ts'
 import { requireRunProfile, type ApplyDependencies } from '#/execution/apply.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
 import { selectDeploymentOrigin } from '#/execution/deployments.repository.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { journalResponse } from '#/execution/journal-response.ts'
 import { inventoryBody, recordGone, responseObject, responsePk } from '#/execution/response.ts'
 import type { RecordFileRequestKind } from '#/execution/schema.ts'
@@ -31,6 +30,7 @@ import {
   selectFileBytes,
 } from './record-files.repository.ts'
 import { latestFiles, runFiles, sendOrder, type JournalledFile } from './record-files.service.ts'
+import { Refusal } from '#/errors/refusal.ts'
 
 /** What the runner gives the child beside the run: facts only Review's tables hold. */
 export interface RecordFilesInput {
@@ -51,13 +51,8 @@ export interface RecordFilesResult {
   ended: 'sent' | 'gave_way' | 'not_settled' | 'unavailable'
 }
 
-/** The refusals that say this deployment isn't the one the plan was approved for. */
-const UNAVAILABLE = [
-  'apply_disabled',
-  'apply_profile_mismatch',
-  'deployment_binding_mismatch',
-  'external_epoch_mismatch',
-]
+/** The failures that say this deployment isn't the one the plan was approved for. */
+const UNAVAILABLE = ['apply_disabled', 'apply_profile_mismatch', 'external_epoch_mismatch']
 
 export type RecordFilesDependencies = Omit<ApplyDependencies, 'mediaStore'> & {
   /** Opens the stored photos and documents. Only an archive needs them. */
@@ -85,7 +80,8 @@ export async function sendRecordFiles(
     if (code === 'apply_stopping') {
       return { ended: 'gave_way' }
     }
-    if (UNAVAILABLE.includes(code)) {
+    const otherDeployment = error instanceof Refusal && error.code === 'deployment_binding_mismatch'
+    if (otherDeployment || UNAVAILABLE.includes(code)) {
       return { ended: 'unavailable' }
     }
     throw error
@@ -100,7 +96,7 @@ async function sendAll(
 ): Promise<RecordFilesResult> {
   const { pool, profile, gate, writer } = deps
   const { plan, planDigest, approvalId } = await loadRun(pool, runId)
-  if (!isEffectsPlan(plan) || !plan.recordFiles) {
+  if (!plan.recordFiles) {
     throw new Error('record_files_not_planned')
   }
   const [deployment] = await selectDeploymentOrigin(pool, { plan })

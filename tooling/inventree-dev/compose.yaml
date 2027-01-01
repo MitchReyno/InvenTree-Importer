@@ -1,4 +1,4 @@
-# Local development InvenTree. Drive it with `pnpm inventree:dev`, not plain
+# Local development InvenTree. Drive it with `pnpm dev:inventree`, not plain
 # `docker compose`: the CLI owns secrets, ordering and ownership checks.
 name: bench-inventree-dev
 
@@ -92,6 +92,7 @@ services:
       - 127.0.0.1:4320:80
     volumes:
       - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./proxy/sign-in:/srv/sign-in:ro
       - bench-inventree-dev-data:/var/www:ro
     cpus: 0.5
     mem_limit: 128m

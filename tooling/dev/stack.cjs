@@ -1,4 +1,4 @@
-const { join } = require('node:path')
+const { join, resolve } = require('node:path')
 const { agentWorkerSettings } = require('./settings.cjs')
 
 /**
@@ -8,7 +8,7 @@ const { agentWorkerSettings } = require('./settings.cjs')
  */
 async function prepareDevelopment(settings, target, deps) {
   if (target.kind === 'local-inventree') {
-    // `inventree:dev up` starts the shared database itself, then InvenTree.
+    // `dev:inventree up` starts the shared database itself, then InvenTree.
     await deps.startLocalInventree()
   } else if (!settings.INTAKE_DEV_ADMIN_URL) {
     await deps.startServices()
@@ -81,24 +81,16 @@ function agentChildEnvironment({
       state.version === 1 ? state.runnerConfig.schedulerDatabaseUrl : state.schedulerUrl,
     ...(writerUrl ? { INTAKE_AGENT_WRITER_DATABASE_URL: writerUrl } : {}),
     // The image tools take their decoder slots from the host's shared local owner.
-    ...(decoderImage
-      ? { INTAKE_MEDIA_DECODER_IMAGE: decoderImage, INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared' }
-      : {}),
+    INTAKE_MEDIA_DECODER_IMAGE: decoderImage,
+    INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared',
   }
 }
 
 /**
  * What setup is told besides the target. Only a start that writes, or a designation, gets what
- * leads to the writer token; a check of held agent slots writes nothing.
+ * leads to the writer token.
  */
-function setupWriterEnvironment({
-  target,
-  resolved,
-  publicOrigin,
-  readKey,
-  designation,
-  reapAgents,
-}) {
+function setupWriterEnvironment({ target, resolved, publicOrigin, readKey, designation }) {
   const live = target.kind === 'read-only' && target.live === true
   const tokenFile = live
     ? { INTAKE_INVENTREE_WRITER_TOKEN_FILE: resolved.live.writerTokenFile }
@@ -111,7 +103,7 @@ function setupWriterEnvironment({
       INTAKE_DESIGNATE_LABEL: designation.label,
     }
   }
-  const writes = (live || target.kind === 'local-inventree') && !resolved.readOnly && !reapAgents
+  const writes = (live || target.kind === 'local-inventree') && !resolved.readOnly
   return writes ? { ...tokenFile, INTAKE_INVENTREE_WRITABLE: '1', INTAKE_ORIGIN: publicOrigin } : {}
 }
 
@@ -125,7 +117,6 @@ function signInEnvironment(access, inventoryOrigin, tailnet) {
     // Sign-in must use the server the app reads, so its usual address is the default.
     INTAKE_SIGN_IN_ISSUER: access.issuer ?? `${inventoryOrigin}/o`,
     ...(access.clientId ? { INTAKE_SIGN_IN_CLIENT_ID: access.clientId } : {}),
-    ...(access.ownerUserId ? { INTAKE_OWNER_USER_ID: access.ownerUserId } : {}),
     ...(tailnet ? { INTAKE_PUBLIC_ORIGINS: tailnet.origin } : {}),
   }
 }
@@ -171,6 +162,17 @@ function applyRunnerConfigPath(state) {
   return state.version === 1 ? state.runnerConfigPath : state.writer.runnerConfigPath
 }
 
+/** What every child gets of the operator's shell. */
+function hostEnvironment(env) {
+  const names = ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG']
+  const host = Object.fromEntries(
+    names.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]),
+  )
+  // Lets Node trust a private certificate authority. In full, since children run in other folders.
+  const authority = env.NODE_EXTRA_CA_CERTS
+  return authority ? { ...host, NODE_EXTRA_CA_CERTS: resolve(authority) } : host
+}
+
 /** Children share the supervisor's resolved state directory and never re-read an env file. */
 function serviceEnvironment(baseEnv, settings, stateDirectory) {
   return {
@@ -190,24 +192,6 @@ async function confirmLocalInventree(settings, target, prepared, readLocalInvent
   if (current.instanceId !== prepared.scope.instanceId || current.readToken !== prepared.key) {
     throw new Error('local_inventree_changed_during_startup')
   }
-}
-
-/**
- * Whether this run talks to a Docker engine. The reap check with an external database does not:
- * it starts no media worker and no shared server. Every other run does, including one that
- * already has a decoder image, because the media worker still launches that image.
- */
-function developmentNeedsDocker(settings, target, options) {
-  if (target.kind === 'local-inventree') {
-    return true
-  }
-  if (options.managedVm) {
-    return true
-  }
-  if (!settings.INTAKE_DEV_ADMIN_URL) {
-    return true
-  }
-  return !options.reapAgents
 }
 
 /**
@@ -242,14 +226,8 @@ function supervisedEnv(shared, scope, extra) {
   return { ...rest, ...scope, ...extra }
 }
 
-/** The recover-only check's environment (`pnpm agents:reap`): the worker's, in its check mode. */
-function recoverOnlyEnv(shared, scope, agentEnv) {
-  return { ...supervisedEnv(shared, scope, agentEnv), INTAKE_AGENT_RECOVER_ONLY: '1' }
-}
-
 module.exports = {
   agentChildEnvironment,
-  recoverOnlyEnv,
   apiChildEnvironment,
   supervisedEnv,
   prepareDevelopment,
@@ -257,8 +235,8 @@ module.exports = {
   setupWriterEnvironment,
   startsApplyRunner,
   applyRunnerConfigPath,
+  hostEnvironment,
   serviceEnvironment,
-  developmentNeedsDocker,
   confirmLocalInventree,
   startSupervision,
 }

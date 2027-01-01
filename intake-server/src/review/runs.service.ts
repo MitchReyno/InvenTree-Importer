@@ -1,4 +1,3 @@
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
   selectPreparation,
   selectPreparationLots,
@@ -24,11 +23,10 @@ import { roundOrder } from './purchase-order/round-order.service.ts'
 import { matchValidationDigest } from './match/match-receipts.service.ts'
 import { requirePartTransferReads } from './part-attachments.service.ts'
 import { provenDeleted, supportedStates } from '#/execution/effects/effects-state.service.ts'
-import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import { placedStock } from '#/execution/effects/placed-stock.service.ts'
 import { deletedNeed, recordUsable } from '#/execution/effects/state-rules.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
-import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
+import { logicalEffectKey, decodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
 import {
   validate,
@@ -41,7 +39,7 @@ import {
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import { fail } from '#/capture/model.ts'
+import { fail, failDamaged } from '#/capture/model.ts'
 import { selectionRevoked } from '#/execution/cancellation.service.ts'
 import { usesLocationDraft } from './model.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
@@ -55,7 +53,6 @@ import {
   requireCatalogueReads,
 } from './catalogue-reads.service.ts'
 import { requireParameterValueReads } from './parameter-value-reads.service.ts'
-import { decodeExecutablePlan } from '#/execution/media-plan.ts'
 import { requirePreparationMedia } from './media/media-preparation.service.ts'
 import { evidencePreview } from './media/media-preview.ts'
 import { snapshot } from '#/execution/authority.service.ts'
@@ -111,7 +108,7 @@ export async function retainedPreparation(
   if (!row) {
     fail('not_found', 404)
   }
-  const plan = decodeExecutablePlan(row.plan_bytes, row.plan_digest)
+  const plan = decodeEffectsPlan(row.plan_bytes, row.plan_digest)
   if (plan.targetId !== config.targetId || plan.contextId !== config.targetContextId) {
     fail('not_found', 404)
   }
@@ -120,7 +117,7 @@ export async function retainedPreparation(
   const outcomeResult = await selectPreparationOutcome(client, row)
   const outcome = outcomeResult[0]
   if (!outcome || outcome.command_id !== row.prepare_command_id) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   verifyBytes(outcome.response_bytes, outcome.response_digest)
   const sealed: unknown = strictJson(outcome.response_bytes.toString('utf8'))
@@ -131,57 +128,52 @@ export async function retainedPreparation(
     canonical(response) !== outcome.response_bytes.toString('utf8') ||
     canonical(response.preparation) !== row.preview_bytes.toString('utf8')
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   const checked = response.preparation
   if (
-    isEffectsPlan(plan) &&
-    (canonical(checked.supported_effects) !== canonical(supportedEffectsPreview(plan)) ||
-      canonical(checked.part_attachments) !==
-        canonical(partAttachmentsPreview(plan, checked.effects)) ||
-      canonical(checked.record_file_counts ?? null) !==
-        canonical(recordFileCountsPreview(plan) ?? null))
+    canonical(checked.supported_effects) !== canonical(supportedEffectsPreview(plan)) ||
+    canonical(checked.part_attachments) !==
+      canonical(partAttachmentsPreview(plan, checked.effects)) ||
+    canonical(checked.record_file_counts ?? null) !==
+      canonical(recordFileCountsPreview(plan) ?? null)
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   if (checked.capability !== plan.capability) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
-  if (plan.version !== 'bench-stock-plan/1') {
-    const evidence = plan.evidence.map(evidencePreview)
-    if (
-      checked.media_inputs_sha256 !== plan.mediaInputsDigest ||
-      canonical(checked.evidence) !== canonical(evidence) ||
-      !checked.attachments ||
-      checked.attachments.length !== plan.attachments.length
-    ) {
-      fail('retained_preparation_corrupt', 409)
-    }
-    const labels = await labelBatchEvidence(
-      client,
-      row.batch_id,
-      plan.attachments.map((attachment) => attachment.evidenceId),
+  const evidence = plan.evidence.map(evidencePreview)
+  if (
+    checked.media_inputs_sha256 !== plan.mediaInputsDigest ||
+    canonical(checked.evidence) !== canonical(evidence) ||
+    !checked.attachments ||
+    checked.attachments.length !== plan.attachments.length
+  ) {
+    failDamaged('retained_preparation_corrupt')
+  }
+  const labels = await labelBatchEvidence(
+    client,
+    row.batch_id,
+    plan.attachments.map((attachment) => attachment.evidenceId),
+  )
+  const evidenceLabels = new Map(labels.map((evidence) => [evidence.id, evidence.label]))
+  for (const attachment of plan.attachments) {
+    const shown = checked.attachments.find(
+      (candidate) => candidate.artifact_key === attachment.artifactKey,
     )
-    const evidenceLabels = new Map(labels.map((evidence) => [evidence.id, evidence.label]))
-    for (const attachment of plan.attachments) {
-      const shown = checked.attachments.find(
-        (candidate) => candidate.artifact_key === attachment.artifactKey,
-      )
-      const lot = checked.effects.find((effect) => effect.lot_id === attachment.stockOperationKey)
-      const expected = {
-        ...evidencePreview(attachment),
-        artifact_key: attachment.artifactKey,
-        lot_id: attachment.stockOperationKey,
-        lot_label: lot?.lot_label,
-        evidence_label: evidenceLabels.get(attachment.evidenceId),
-        destination: attachment.destination,
-      }
-      if (!shown || !lot || canonical(shown) !== canonical(expected)) {
-        fail('retained_preparation_corrupt', 409)
-      }
+    const lot = checked.effects.find((effect) => effect.lot_id === attachment.stockOperationKey)
+    const expected = {
+      ...evidencePreview(attachment),
+      artifact_key: attachment.artifactKey,
+      lot_id: attachment.stockOperationKey,
+      lot_label: lot?.lot_label,
+      evidence_label: evidenceLabels.get(attachment.evidenceId),
+      destination: attachment.destination,
     }
-  } else if (checked.attachments || checked.evidence || checked.media_inputs_sha256) {
-    fail('retained_preparation_corrupt', 409)
+    if (!shown || !lot || canonical(shown) !== canonical(expected)) {
+      failDamaged('retained_preparation_corrupt')
+    }
   }
   if (
     checked.id !== row.id ||
@@ -191,7 +183,7 @@ export async function retainedPreparation(
     checked.target_revision !== row.target_revision ||
     checked.effects.length !== plan.operations.length
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   for (const effect of checked.effects) {
     const operation = plan.operations.find((value) => value.operationKey === effect.lot_id)
@@ -200,17 +192,14 @@ export async function retainedPreparation(
       operation.contributionKey !== effect.contribution_key ||
       operation.quantity !== effect.quantity ||
       operation.part !== effect.part_id ||
-      (isEffectsPlan(plan) &&
-        operation.part === null &&
+      (operation.part === null &&
         (!('part_operation_key' in effect) ||
-          !('partOperationKey' in operation) ||
           operation.partOperationKey !== effect.part_operation_key)) ||
       operation.location !== effect.location_id ||
-      (('locationOperationKey' in operation ? operation.locationOperationKey : null) ??
-        undefined) !== effect.location_operation_key ||
+      (operation.locationOperationKey ?? undefined) !== effect.location_operation_key ||
       operation.barcode !== effect.barcode
     ) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
   }
   const operationIds = plan.operations.map((value) => value.operationKey).sort()
@@ -218,7 +207,7 @@ export async function retainedPreparation(
     canonical([...checked.selected_lot_ids].sort()) !== canonical(operationIds) ||
     canonical(checked.effects.map((value) => value.lot_id).sort()) !== canonical(operationIds)
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   const parsedReviews = strictJson(row.review_bytes.toString('utf8'))
   if (
@@ -228,21 +217,20 @@ export async function retainedPreparation(
     !parsedReviews.every(isReviewBinding) ||
     new Set(parsedReviews.map((value) => value.subjectId)).size !== parsedReviews.length
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   const reviews = parsedReviews
   if (
-    isEffectsPlan(plan) &&
-    (plan.parts.some((part) => !reviews.some((review) => review.subjectId === part.subjectId)) ||
-      plan.partAttachments.some(
-        (transfer) => !reviews.some((review) => review.subjectId === transfer.partSubjectId),
-      ))
+    plan.parts.some((part) => !reviews.some((review) => review.subjectId === part.subjectId)) ||
+    plan.partAttachments.some(
+      (transfer) => !reviews.some((review) => review.subjectId === transfer.partSubjectId),
+    )
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   const indexedReviews = await selectPreparationReviews(client, row)
   if (indexedReviews.length !== reviews.length) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   // Lots whose reviewed facts inherit a new-location draft; explicit selections never do.
   const draftLocationLots = new Set<string>()
@@ -251,11 +239,11 @@ export async function retainedPreparation(
       (value) => value.subject_id === binding.subjectId && value.review_id === binding.reviewId,
     )
     if (!indexed || indexed.actor_id !== config.actorId) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     verifyBytes(indexed.dependency_bytes, indexed.dependency_digest)
     if (indexed.dependency_digest.toString('hex') !== binding.digest) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     if (usesLocationDraft(indexed.dependency_bytes)) {
       draftLocationLots.add(binding.subjectId)
@@ -277,7 +265,7 @@ export async function retainedPreparation(
         ),
     )
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   await requirePreparationMedia(
     client,
@@ -296,7 +284,7 @@ export async function retainedPreparation(
     !command.dependency_bytes.equals(row.dependency_bytes) ||
     !command.review_bytes.equals(row.review_bytes)
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   verifyBytes(command.dependency_bytes, command.dependency_digest)
   verifyBytes(command.review_bytes, command.review_digest)
@@ -312,11 +300,9 @@ export async function retainedPreparation(
       made?: MadeBinding
     }
   >()
-  const catalogue = isEffectsPlan(plan) ? (plan.catalogue ?? []) : []
+  const catalogue = plan.catalogue ?? []
   // The lot's own validation reads a manufacturer only a change names.
-  const partDrafts = isEffectsPlan(plan)
-    ? draftsOfParts(catalogue, plan.companies ?? [], plan.parts)
-    : []
+  const partDrafts = draftsOfParts(catalogue, plan.companies, plan.parts)
   for (const read of madeCatalogueReads(partDrafts)) {
     expectedReads.set(`${read.model}:${read.pk}`, { ...read, outcome: 'found', label: '' })
   }
@@ -331,9 +317,8 @@ export async function retainedPreparation(
     }
     // A reused new-location output is read before the stock create, not at preparation.
     const reusedRecord =
-      isEffectsPlan(plan) &&
       draftLocationLots.has(effect.lot_id) &&
-      plan.locations?.some((location) => location.prior?.pk === effect.location_id)
+      plan.locations.some((location) => location.prior?.pk === effect.location_id)
     if (effect.location_id && !reusedRecord) {
       expectedReads.set(`location:${effect.location_id}`, {
         model: 'location',
@@ -344,63 +329,61 @@ export async function retainedPreparation(
     }
   }
   const reads = await selectPreparationReads(client, row)
-  if (isEffectsPlan(plan)) {
-    const capture = await captureInTransaction(client, config, row.batch_id)
-    for (const location of plan.locations ?? []) {
-      const parent = location.spec.parent
-      if (parent) {
-        const observation = capture.snapshot.observations.find(
-          (item) => item.model === 'location' && item.pk === parent,
-        )
-        expectedReads.set(`location:${parent}`, {
-          model: 'location',
-          pk: parent,
-          outcome: 'found',
-          label: observation?.label ?? location.spec.name,
-        })
-      }
+  const capture = await captureInTransaction(client, config, row.batch_id)
+  for (const location of plan.locations) {
+    const parent = location.spec.parent
+    if (parent) {
+      const observation = capture.snapshot.observations.find(
+        (item) => item.model === 'location' && item.pk === parent,
+      )
+      expectedReads.set(`location:${parent}`, {
+        model: 'location',
+        pk: parent,
+        outcome: 'found',
+        label: observation?.label ?? location.spec.name,
+      })
     }
-    for (const read of catalogueDetailReads(catalogue, (model, pk) =>
-      readObservation(capture.snapshot.observations, reads, model, pk),
-    )) {
-      expectedReads.set(`${read.model}:${read.pk}`, { ...read, outcome: 'found' })
+  }
+  for (const read of catalogueDetailReads(catalogue, (model, pk) =>
+    readObservation(capture.snapshot.observations, reads, model, pk),
+  )) {
+    expectedReads.set(`${read.model}:${read.pk}`, { ...read, outcome: 'found' })
+  }
+  for (const part of plan.parts) {
+    for (const reference of partSpecReferences(part.spec)) {
+      const observation = capture.snapshot.observations.find(
+        (item) =>
+          item.id === reference.observation_id &&
+          item.pk === reference.pk &&
+          item.model === reference.model &&
+          item.target_context_id === plan.contextId,
+      )
+      if (!observation?.mapping) {
+        failDamaged('retained_preparation_corrupt')
+      }
+      expectedReads.set(`${reference.model}:${reference.pk}`, {
+        model: reference.model,
+        pk: reference.pk,
+        outcome: 'found',
+        label: observation.label,
+        mapping: observation.mapping,
+      })
     }
-    for (const part of plan.parts) {
-      for (const reference of partSpecReferences(part.spec)) {
-        const observation = capture.snapshot.observations.find(
-          (item) =>
-            item.id === reference.observation_id &&
-            item.pk === reference.pk &&
-            item.model === reference.model &&
-            item.target_context_id === plan.contextId,
-        )
-        if (!observation?.mapping) {
-          fail('retained_preparation_corrupt', 409)
-        }
-        expectedReads.set(`${reference.model}:${reference.pk}`, {
-          model: reference.model,
-          pk: reference.pk,
-          outcome: 'found',
-          label: observation.label,
-          mapping: observation.mapping,
-        })
-      }
-      if (part.prior) {
-        expectedReads.set(`part:${part.prior.pk}`, {
-          model: 'part',
-          pk: part.prior.pk,
-          outcome: 'found',
-          label: part.spec.name,
-          partIdentity: {
-            category_id: partCategoryPk(part, catalogue),
-            tags: part.spec.tags,
-          },
-        })
-      }
+    if (part.prior) {
+      expectedReads.set(`part:${part.prior.pk}`, {
+        model: 'part',
+        pk: part.prior.pk,
+        outcome: 'found',
+        label: part.spec.name,
+        partIdentity: {
+          category_id: partCategoryPk(part, catalogue),
+          tags: part.spec.tags,
+        },
+      })
     }
   }
   if (reads.length !== expectedReads.size) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   for (const receipt of reads) {
     const expected = expectedReads.get(`${receipt.model}:${receipt.pk}`)
@@ -410,7 +393,7 @@ export async function retainedPreparation(
       !receipt.receipt_bytes ||
       !receipt.receipt_digest
     ) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     verifyBytes(receipt.receipt_bytes, receipt.receipt_digest)
     let expectedReceipt: unknown = expected
@@ -425,35 +408,33 @@ export async function retainedPreparation(
         !('partIdentity' in value) ||
         !partIdentitySatisfies(value.partIdentity, expected.partIdentity)
       ) {
-        fail('retained_preparation_corrupt', 409)
+        failDamaged('retained_preparation_corrupt')
       }
       expectedReceipt = { ...expected, partIdentity: value.partIdentity }
     }
     if (receipt.receipt_bytes.toString('utf8') !== canonical(expectedReceipt)) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
   }
-  if (isEffectsPlan(plan)) {
-    await requirePartTransferReads(client, row.batch_id, row.prepare_command_id, plan)
-    await requireCatalogueReads(
-      client,
-      { batchId: row.batch_id, commandId: row.prepare_command_id },
-      catalogue,
-      plan.companies ?? [],
-    )
-    await requireParameterValueReads(
-      client,
-      { batchId: row.batch_id, commandId: row.prepare_command_id },
-      plan.parts,
-    )
-  }
+  await requirePartTransferReads(client, row.batch_id, row.prepare_command_id, plan)
+  await requireCatalogueReads(
+    client,
+    { batchId: row.batch_id, commandId: row.prepare_command_id },
+    catalogue,
+    plan.companies,
+  )
+  await requireParameterValueReads(
+    client,
+    { batchId: row.batch_id, commandId: row.prepare_command_id },
+    plan.parts,
+  )
   if (
     row.match_validation_digest &&
     !row.match_validation_digest.equals(
       await matchValidationDigest(client, row.batch_id, row.prepare_command_id),
     )
   ) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   return { row, plan, preview: checked }
 }
@@ -482,7 +463,7 @@ async function revokedDispatch(
   }
   const recovery: unknown = strictJson(latest.recoveryBytes.toString('utf8'))
   if (!Array.isArray(recovery) || recovery.some((value) => typeof value !== 'string')) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   return selectionRevoked(client, runId, recovery as string[])
 }
@@ -503,20 +484,15 @@ export async function manualRunSnapshot(
   }
   const waiting = dispatchWaiting(dispatch)
   const state = reportedRunState(journal.state, dispatch)
-  const supported = isEffectsPlan(preparation.plan)
-    ? await supportedStates(client, runId, preparation.plan)
-    : null
+  const supported = await supportedStates(client, runId, preparation.plan)
   // What the real server does with a line that gives no location (`placedStock`).
-  const placed =
-    isEffectsPlan(preparation.plan) && isRealServerVersion(preparation.plan.version) && supported
-      ? await placedStock(client, runId, preparation.plan, supported)
-      : new Map<string, string | null>()
+  const placed = await placedStock(client, runId, preparation.plan, supported)
   const operations = journal.operations.map((operation) => {
     const effect = preparation.preview.effects.find(
       (value) => value.lot_id === operation.operationKey,
     )
     if (!effect) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     const location = placed.get(operation.operationKey)
     return {
@@ -529,79 +505,34 @@ export async function manualRunSnapshot(
       part_label: effect.part_label,
       location_label: effect.location_label,
       ...(location === undefined ? {} : { unplaced: { location_pk: location } }),
-      // TODO(#1345): a stock plan interrupted before its first request is offered nothing here.
-      // From the journal, not the projection: an interrupted dispatch whose create was never sent
-      // is recovered by an explicit original-run selection, like an effect's.
-      recovery_allowed:
-        !isEffectsPlan(preparation.plan) &&
-        journal.state === 'settled_incomplete' &&
-        dispatchState !== 'running' &&
-        dispatchState !== 'queued' &&
-        operation.certainty === 'none',
     }
   })
-  const attachments = journal.attachments.map((attachment) => {
-    const effect = preparation.preview.effects.find(
-      (value) => value.lot_id === attachment.stockOperationKey,
-    )
-    if (!effect) {
-      fail('retained_preparation_corrupt', 409)
-    }
-    const stock = journal.operations.find(
-      (value) => value.operationKey === attachment.stockOperationKey,
-    )
-    const inactive = dispatchState !== 'running' && dispatchState !== 'queued'
-    let recoveryAction: 'repair_attachment' | 'verify_attachment' | null = null
-    if (inactive && stock?.certainty === 'confirmed') {
-      if (attachment.certainty !== 'none') {
-        recoveryAction = 'verify_attachment'
-      } else if (journal.state !== 'recovery_required') {
-        recoveryAction = 'repair_attachment'
-      }
-    }
-    return {
-      artifact_key: attachment.artifactKey,
-      lot_id: effect.lot_id,
-      lot_label: effect.lot_label,
-      version_id: attachment.versionId,
-      blob_sha256: attachment.blobDigest,
-      byte_size: attachment.byteSize,
-      kind: attachment.kind,
-      certainty: attachment.certainty,
-      remote_pk: attachment.remotePk,
-      verification: attachment.verification,
-      recovery_action: recoveryAction,
-    }
-  })
-  const certainties = new Set([...operations, ...attachments].map((value) => value.certainty))
+  const certainties = new Set(operations.map((value) => value.certainty))
   const effectCertainty = certainties.size > 1 ? 'mixed' : (operations[0]?.certainty ?? 'none')
   const streamResult = await selectStreamHeadText(client, row.stream_id)
-  const deleted = supported ? await provenDeleted(client, runId) : null
+  const deleted = await provenDeleted(client, runId)
   const inactive = dispatchState !== 'running' && dispatchState !== 'queued'
-  const partOutputs = isEffectsPlan(preparation.plan)
-    ? preparation.plan.parts.map((part) => {
-        const output = supported!.find(
-          (item) => item.operationKey === logicalEffectKey(part.subjectId, 'create_part'),
-        )
-        const priorDeleted =
-          part.prior !== null && deleted!.has({ model: 'Part', pk: part.prior.pk })
-        return {
-          label: part.spec.name,
-          operation_key: logicalEffectKey(part.subjectId, 'create_part'),
-          part_subject_id: part.subjectId,
-          spec_sha256: part.specDigest,
-          certainty: part.prior ? ('confirmed' as const) : output!.certainty,
-          remote_pks: part.prior ? [part.prior.pk] : output!.remotePks,
-          usable: part.prior ? !priorDeleted : recordUsable(output),
-          ...(priorDeleted || output?.recordDeleted ? { deleted: true as const } : {}),
-          verification: output?.verification ?? null,
-        }
-      })
-    : null
+  const partOutputs = preparation.plan.parts.map((part) => {
+    const output = supported.find(
+      (item) => item.operationKey === logicalEffectKey(part.subjectId, 'create_part'),
+    )
+    const priorDeleted = part.prior !== null && deleted.has({ model: 'Part', pk: part.prior.pk })
+    return {
+      label: part.spec.name,
+      operation_key: logicalEffectKey(part.subjectId, 'create_part'),
+      part_subject_id: part.subjectId,
+      spec_sha256: part.specDigest,
+      certainty: part.prior ? ('confirmed' as const) : output!.certainty,
+      remote_pks: part.prior ? [part.prior.pk] : output!.remotePks,
+      usable: part.prior ? !priorDeleted : recordUsable(output),
+      ...(priorDeleted || output?.recordDeleted ? { deleted: true as const } : {}),
+      verification: output?.verification ?? null,
+    }
+  })
 
   // A stock step names the confirmed item of the stock line it depends on.
   const lineItem = (item: { kind: string }, stockKey: string | undefined) => {
-    const line = supported?.find((state) => state.operationKey === stockKey)
+    const line = supported.find((state) => state.operationKey === stockKey)
     const lineCreatedOneItem = line?.certainty === 'confirmed' && line.remotePks.length === 1
     if (!isStockStepKind(item.kind) || !lineCreatedOneItem) {
       return {}
@@ -609,22 +540,17 @@ export async function manualRunSnapshot(
     return { stock_item: line.remotePks[0] }
   }
 
-  const again =
-    isEffectsPlan(preparation.plan) && supported
-      ? await preparedAgain(client, config, {
-          runId,
-          batchId: row.batch_id,
-          plan: preparation.plan,
-          states: supported,
-        })
-      : null
-  const supportedEffects = supported?.map((item) => {
-    const effect = isEffectsPlan(preparation.plan)
-      ? preparation.plan.effects.find((effect) => effect.operationKey === item.operationKey)
-      : undefined
-    const need = isEffectsPlan(preparation.plan)
-      ? deletedNeed(preparation.plan, supported, item)
-      : undefined
+  const again = await preparedAgain(client, config, {
+    runId,
+    batchId: row.batch_id,
+    plan: preparation.plan,
+    states: supported,
+  })
+  const supportedEffects = supported.map((item) => {
+    const effect = preparation.plan.effects.find(
+      (effect) => effect.operationKey === item.operationKey,
+    )
+    const need = deletedNeed(preparation.plan, supported, item)
     const stock = preparation.preview.effects.find((stock) => stock.lot_id === item.operationKey)
     return {
       operation_key: item.operationKey,
@@ -650,26 +576,22 @@ export async function manualRunSnapshot(
         supported,
       ),
       ...(need ? { deleted_need: need.operationKey } : {}),
-      ...again?.get(item.operationKey),
+      ...again.get(item.operationKey),
     }
   })
-  const recordFiles =
-    isEffectsPlan(preparation.plan) &&
-    (await recordFilesRead(client, config, {
-      runId,
-      plan: preparation.plan,
-      states: supported!,
-      dispatch: dispatchResult[0],
-      cancelled: journal.cancellationRequested,
-      archive: preparation.preview.evidence_archive,
-    }))
-  const order =
-    isEffectsPlan(preparation.plan) &&
-    (await roundOrder(
-      client,
-      { runId, plan: preparation.plan, states: supported! },
-      preparation.preview.order_plan,
-    ))
+  const recordFiles = await recordFilesRead(client, config, {
+    runId,
+    plan: preparation.plan,
+    states: supported,
+    dispatch: dispatchResult[0],
+    cancelled: journal.cancellationRequested,
+    archive: preparation.preview.evidence_archive,
+  })
+  const order = await roundOrder(
+    client,
+    { runId, plan: preparation.plan, states: supported },
+    preparation.preview.order_plan,
+  )
   const result: ManualRunDto = {
     run_id: runId,
     batch_id: row.batch_id,
@@ -687,13 +609,9 @@ export async function manualRunSnapshot(
     dispatch_state: dispatchState,
     ...(waiting ? { dispatch_waiting: waiting } : {}),
     operations,
-    ...(isEffectsPlan(preparation.plan)
-      ? { part_attachments: preparation.preview.part_attachments }
-      : {}),
-    ...(partOutputs && supportedEffects
-      ? { part_outputs: partOutputs, supported_effects: supportedEffects }
-      : {}),
-    ...(preparation.plan.version !== 'bench-stock-plan/1' ? { attachments } : {}),
+    part_attachments: preparation.preview.part_attachments,
+    part_outputs: partOutputs,
+    supported_effects: supportedEffects,
     ...(recordFiles ? { record_files: recordFiles } : {}),
     ...(order ? { round_order: order } : {}),
     cursor: { stream_id: row.stream_id, sequence: streamResult[0].head },

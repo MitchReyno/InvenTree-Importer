@@ -7,7 +7,7 @@ import {
   type SupportedJournalContext,
   type SupportedRecovery,
 } from './effects-journal.service.ts'
-import { isEffectsPlan, type EffectsStockOperation } from './effects-plan.ts'
+import type { EffectsStockOperation } from './effects-plan.ts'
 import { selectRuledOutStock } from './lost-creates.repository.ts'
 import { isReceivedLot } from './order-steps.ts'
 import { readMatchingStock, stockReader, type LostStock } from './matching-stock.service.ts'
@@ -28,14 +28,14 @@ async function earlierSends(
   const chain = await claims.lotOfOthers(plan.targetId, contributionKey, runId)
   const sends: LostStock[] = []
   for (const claim of chain ? saidNotMade(chain) : []) {
-    if (claim.runId === runId || !isEffectsPlan(claim.plan)) {
+    if (claim.runId === runId) {
       continue
     }
     // A receive's item carries the lot's key, so the scan before the create has looked for it.
     if (isReceivedLot(claim.plan, claim.operationKey)) {
       continue
     }
-    const [sent] = (await selectSentCreateIntent(pool, claim.state!, claim.runId)).rows
+    const [sent] = (await selectSentCreateIntent(pool, claim.state, claim.runId)).rows
     if (!sent) {
       throw new Error('verification_binding_unavailable')
     }

@@ -5,12 +5,12 @@ import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimp
 import { randomUUID } from 'node:crypto'
 import { manualFixture } from '#test/support/manual.ts'
 import { inProcessDispatchApply } from '#test/support/in-process-apply.ts'
-import { seedReadyVersion } from '#test/support/stage-effects.ts'
+import { seedReadyVersion } from '#test/support/ready-version.ts'
 import { loadRun } from '#/execution/authority.service.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { sentCreateBody } from '#/execution/effects/effects-sent-body.service.ts'
 import { supportedStates } from '#/execution/effects/effects-state.service.ts'
 import { effectStepKey } from '#/execution/effects/effects-step.ts'
+import { linkEffectKey } from '#/execution/effects/stock-steps.ts'
 import { priorPartTransfer } from '#/execution/attachments/part-attachment-index.service.ts'
 import {
   attemptManualDispatch,
@@ -62,6 +62,7 @@ describe('supported-effects', () => {
   async function createChoice(fixture: Fixture, description?: string) {
     const captured = await fixture.seedCapture()
     let batch = captured.batch
+    await fixture.fake.seedCatalogue({ templates: [{ pk: 201, name: 'Resistance' }] })
     const observe = <M extends 'category' | 'parameter_template' | 'category_parameter'>(
       model: M,
       pk: string,
@@ -126,7 +127,7 @@ describe('supported-effects', () => {
   }
 
   test('a Part description is sent with the create and confirmed from the target', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const capture = await createChoice(fixture, 'Through-hole, 1/4 W')
       const runId = await approve(fixture, capture.batch, capture.a.id)
@@ -153,7 +154,7 @@ describe('supported-effects', () => {
   })
 
   test('a value InvenTree refuses is reported as rejected with nothing made, and only that one', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const capture = await createChoice(fixture)
       await fixture.fake.fault('reject_parameter')
@@ -178,7 +179,7 @@ describe('supported-effects', () => {
   })
 
   test('a permission error is not a refused value', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const capture = await createChoice(fixture)
       await fixture.fake.fault('forbid_parameter')
@@ -199,7 +200,7 @@ describe('supported-effects', () => {
   })
 
   test('one new shared Part survives dependent failure, restart, selected repair and later lot without duplicate stock', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const capture = await createChoice(fixture)
       const a = await approve(fixture, capture.batch, capture.a.id)
@@ -235,6 +236,7 @@ describe('supported-effects', () => {
       current = await run(fixture, a)
       const stock = current.supported_effects!.find((effect) => effect.kind === 'create_stock')!
       await recover(fixture, a, [stock.operation_key])
+      await recover(fixture, a, [linkEffectKey(capture.a.id)])
       assert.strictEqual((await run(fixture, a)).state, 'settled_complete')
       const b = await approve(fixture, capture.batch, capture.b.id)
       assert.strictEqual(
@@ -277,7 +279,7 @@ describe('supported-effects', () => {
   })
 
   test('malformed attributable Part output needs explicit original-run assessment and never another create', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const capture = await createChoice(fixture)
       const id = await approve(fixture, capture.batch, capture.a.id)
@@ -330,7 +332,7 @@ describe('supported-effects', () => {
   })
 
   test('a check waiting for the writer can be cancelled, and once settled it is offered again', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const capture = await createChoice(fixture)
       const id = await approve(fixture, capture.batch, capture.a.id)
@@ -394,7 +396,7 @@ describe('supported-effects', () => {
 
   test('unattributed or multiple Part creates retain all evidence and block recovery and later rounds', async () => {
     for (const fault of ['part_drop_response', 'part_multiple']) {
-      const fixture = await manualFixture({ effects: true })
+      const fixture = await manualFixture()
       try {
         const capture = await createChoice(fixture)
         const id = await approve(fixture, capture.batch, capture.a.id)
@@ -439,7 +441,7 @@ describe('supported-effects', () => {
   })
 
   test('incomplete mapped catalogue reads retain failed preparation receipts and publish no executable plan', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const capture = await createChoice(fixture)
       const scope = {
@@ -480,7 +482,7 @@ describe('supported-effects', () => {
   })
 
   test('original selected repair reacquires source guard after a later round and refuses overlap', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const capture = await createChoice(fixture)
       const a = await approve(fixture, capture.batch, capture.a.id)
@@ -530,7 +532,7 @@ describe('supported-effects', () => {
   })
 
   test('consumed and deleted historical stock verification never authorizes replacement creates', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const capture = await createChoice(fixture)
       const id = await approve(fixture, capture.batch, capture.a.id)
@@ -623,177 +625,155 @@ describe('supported-effects', () => {
     return current.supported_effects!.find((value) => value.kind === kind)!
   }
 
-  for (const stage of [false, true]) {
-    test(`created Part attachment on ${stage ? '/3' : '/2'} with a later independent Capture subject`, async () => {
-      const fixture = await manualFixture({ media: true, records: true, stage })
-      try {
-        const capture = await createChoice(fixture)
-        await selectPartAttachment(fixture, capture.batch.id, capture.batch.parts[0].id)
-        const a = await approve(fixture, capture.batch, capture.a.id)
-        await startRun(fixture, a)
-        await fixture.fake.fault('part_attachment_incomplete')
-        await dispatch(fixture, a)
-        let current = await run(fixture, a)
-        assert.strictEqual(current.state, 'recovery_required')
-        let attachment = effect(current, 'part_attachment')
-        assert.deepEqual(
-          [attachment.certainty, attachment.remote_pks, attachment.verification],
-          ['unknown', ['13001'], 'missing_or_changed'],
-        )
-        assert.strictEqual(attachment.recovery_action, 'verify_effect')
-        assert.strictEqual(effect(current, 'create_stock').certainty, 'none')
+  test('a created Part’s attachment is reused by a later independent Capture subject', async () => {
+    const fixture = await manualFixture({ media: true })
+    try {
+      const capture = await createChoice(fixture)
+      await selectPartAttachment(fixture, capture.batch.id, capture.batch.parts[0].id)
+      const a = await approve(fixture, capture.batch, capture.a.id)
+      await startRun(fixture, a)
+      await fixture.fake.fault('attachment_wrong_bytes')
+      await dispatch(fixture, a)
+      let current = await run(fixture, a)
+      assert.strictEqual(current.state, 'recovery_required')
+      let attachment = effect(current, 'part_attachment')
+      assert.deepEqual(
+        [attachment.certainty, attachment.remote_pks, attachment.verification],
+        ['unknown', ['13001'], 'missing_or_changed'],
+      )
+      assert.strictEqual(attachment.recovery_action, 'verify_effect')
+      assert.strictEqual(effect(current, 'create_stock').certainty, 'none')
 
-        const selected = await fixture.http(`/runs/${a}/recover`, {
-          expected_run_revision: current.revision,
-          assessment_keys: [attachment.operation_key],
-        })
-        assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
-        await fixture.fake.fault('none')
-        await dispatch(fixture, a)
-        current = await run(fixture, a)
-        attachment = effect(current, 'part_attachment')
-        assert.deepEqual(
-          [attachment.certainty, attachment.remote_pks, attachment.verification],
-          ['confirmed', ['13001'], 'matches'],
-        )
-        await recover(fixture, a, [effect(current, 'create_stock').operation_key])
-        assert.strictEqual((await run(fixture, a)).state, 'settled_complete')
+      const selected = await fixture.http(`/runs/${a}/recover`, {
+        expected_run_revision: current.revision,
+        assessment_keys: [attachment.operation_key],
+      })
+      assert.strictEqual(selected.status, 200, JSON.stringify(selected.value))
+      await fixture.fake.fault('none')
+      await dispatch(fixture, a)
+      current = await run(fixture, a)
+      attachment = effect(current, 'part_attachment')
+      assert.deepEqual(
+        [attachment.certainty, attachment.remote_pks, attachment.verification],
+        ['confirmed', ['13001'], 'matches'],
+      )
+      await recover(fixture, a, [effect(current, 'create_stock').operation_key])
+      await recover(fixture, a, [linkEffectKey(capture.a.id)])
+      assert.strictEqual((await run(fixture, a)).state, 'settled_complete')
 
-        await fixture.stop()
-        await fixture.restartFake()
-        await fixture.start()
-        await fixture.fake.fault('none')
-        const { plan } = await loadRun(fixture.db.pool, a)
-        assert.ok(isEffectsPlan(plan))
-        const original = plan.partAttachments[0]
-        let batch = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
-        const edit = async (change: Record<string, unknown>) => {
-          const result = await fixture.http(`/batches/${batch.id}/edits`, {
-            expected_revision: batch.revision,
-            change,
-          })
-          assert.strictEqual(result.status, 200, JSON.stringify(result.value))
-          batch = result.value as CaptureSnapshotDto
-        }
-        await edit({ kind: 'add_part', label: 'Existing Part from the first run' })
-        const alias = batch.parts.find((part) => part.id !== original.partSubjectId)!
-        const observed = await fixture.http(`/batches/${batch.id}/observations`, {
-          model: 'part',
-          pk: '8101',
+      await fixture.stop()
+      await fixture.restartFake()
+      await fixture.start()
+      await fixture.fake.fault('none')
+      const { plan } = await loadRun(fixture.db.pool, a)
+      const original = plan.partAttachments[0]
+      let batch = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
+      const edit = async (change: Record<string, unknown>) => {
+        const result = await fixture.http(`/batches/${batch.id}/edits`, {
+          expected_revision: batch.revision,
+          change,
         })
-        assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
-        await edit({
-          kind: 'part',
-          id: alias.id,
-          choice: {
-            mode: 'set',
-            value: {
-              observation_id: observed.value.id,
-              target_context_id: observed.value.target_context_id,
-              model: 'part',
-              pk: '8101',
-            },
-          },
-        })
-        await edit({ kind: 'lot', id: capture.b.id, part_subject_id: alias.id })
-        const media = mediaService(fixture.api.pool, fixture.config, fixture.store!)
-        await editMedia(fixture.api.pool, fixture.config, batch.id, randomUUID(), {
-          expected_revision: (await media.snapshot(batch.id)).revision,
-          change: {
-            kind: 'select_attachment',
-            subject_id: alias.id,
-            mode: 'selected',
-            version_id: original.version.versionId,
-            destination: 'part_attachment',
-          },
-        })
-        if (!stage) {
-          const scope = {
-            expected_batch_revision: batch.revision,
-            selected_lot_ids: [capture.b.id],
-          }
-          assert.strictEqual(
-            (await fixture.http(`/batches/${batch.id}/reviews`, scope)).status,
-            200,
-          )
-          const result = await fixture.http(`/batches/${batch.id}/preparations`, scope)
-          assert.strictEqual(result.value.status, 'blocked', JSON.stringify(result.value))
-          assert.deepEqual(
-            result.value.issues.map((item: { code: string }) => item.code),
-            ['part_transfer_upgrade_required'],
-          )
-          assert.strictEqual(await posts(fixture, '/api/attachment/'), 1)
-          await edit({ kind: 'lot', id: capture.b.id, part_subject_id: original.partSubjectId })
-        }
-        const verifiedReads = async () =>
-          (await fixture.fake.records())
-            .filter(
-              (row) =>
-                row.method === 'GET' &&
-                (row.path === '/api/attachment/13001/' ||
-                  row.path === `/media/attachments/part/8101/bench-${original.artifactKey}.png`),
-            )
-            .map((row) => row.path)
-        const beforeReview = (await verifiedReads()).length
-        const b = await approve(fixture, batch, capture.b.id)
-        const expectedReads = [
-          '/api/attachment/13001/',
-          `/media/attachments/part/8101/bench-${original.artifactKey}.png`,
-        ]
-        assert.deepEqual((await verifiedReads()).slice(beforeReview), expectedReads)
-        const next = (await loadRun(fixture.db.pool, b)).plan
-        assert.ok(isEffectsPlan(next))
-        const prior = next.partAttachments[0].prior
-        assert.ok(prior)
-        assert.deepEqual(Object.keys(prior).sort(), [
-          'artifactKey',
-          'intentId',
-          'operationKey',
-          'pk',
-          'runId',
-        ])
-        assert.strictEqual(prior.runId, a)
-        await startRun(fixture, b)
-        await dispatch(fixture, b)
-        assert.deepEqual((await verifiedReads()).slice(beforeReview + 2), expectedReads)
-        current = await run(fixture, b)
-        assert.strictEqual(current.state, 'settled_complete')
-        assert.deepEqual(
-          current.supported_effects!.map((value) => value.kind),
-          ['create_stock'],
-        )
-        assert.strictEqual(await posts(fixture, '/api/attachment/'), 1)
-        assert.strictEqual(await posts(fixture, '/api/part/?tags=true'), 1)
-        assert.strictEqual(await posts(fixture, '/api/stock/'), 2)
-        const stored = await fixture.db.pool.query<{ part: string; bytes: Buffer }>(
-          'SELECT part,bytes FROM fake_part_attachment',
-        )
-        assert.strictEqual(stored.rows.length, 1)
-        assert.strictEqual(stored.rows[0].part, '8101')
-        assert.ok(stored.rows[0].bytes.equals(png))
-        // A separate Capture subject can now select the created Part by its resolved inventory PK.
-        assert.deepEqual(
-          (await fixture.db.pool.query('SELECT DISTINCT part FROM fake_stock')).rows,
-          [{ part: '8101' }],
-        )
-        const lookup = (part: string) =>
-          priorPartTransfer(fixture.db.pool, plan, {
-            ...plan.partAttachments[0],
-            partSubjectId: randomUUID(),
-            destinationKey: `existing:${part}`,
-            part,
-            partOperationKey: null,
-          })
-        assert.strictEqual((await lookup('8101'))?.runId, a)
-        assert.strictEqual(await lookup('8102'), null)
-      } finally {
-        await fixture.dispose()
+        assert.strictEqual(result.status, 200, JSON.stringify(result.value))
+        batch = result.value as CaptureSnapshotDto
       }
-    })
-  }
+      await edit({ kind: 'add_part', label: 'Existing Part from the first run' })
+      const alias = batch.parts.find((part) => part.id !== original.partSubjectId)!
+      const observed = await fixture.http(`/batches/${batch.id}/observations`, {
+        model: 'part',
+        pk: '8101',
+      })
+      assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
+      await edit({
+        kind: 'part',
+        id: alias.id,
+        choice: {
+          mode: 'set',
+          value: {
+            observation_id: observed.value.id,
+            target_context_id: observed.value.target_context_id,
+            model: 'part',
+            pk: '8101',
+          },
+        },
+      })
+      await edit({ kind: 'lot', id: capture.b.id, part_subject_id: alias.id })
+      const media = mediaService(fixture.api.pool, fixture.config, fixture.store!)
+      await editMedia(fixture.api.pool, fixture.config, batch.id, randomUUID(), {
+        expected_revision: (await media.snapshot(batch.id)).revision,
+        change: {
+          kind: 'select_attachment',
+          subject_id: alias.id,
+          mode: 'selected',
+          version_id: original.version.versionId,
+          destination: 'part_attachment',
+        },
+      })
+      const verifiedReads = async () =>
+        (await fixture.fake.records())
+          .filter(
+            (row) =>
+              row.method === 'GET' &&
+              (row.path === '/api/attachment/13001/' ||
+                row.path === `/media/attachments/part/8101/bench-${original.artifactKey}.png`),
+          )
+          .map((row) => row.path)
+      const beforeReview = (await verifiedReads()).length
+      const b = await approve(fixture, batch, capture.b.id)
+      const expectedReads = [
+        '/api/attachment/13001/',
+        `/media/attachments/part/8101/bench-${original.artifactKey}.png`,
+      ]
+      assert.deepEqual((await verifiedReads()).slice(beforeReview), expectedReads)
+      const next = (await loadRun(fixture.db.pool, b)).plan
+      const prior = next.partAttachments[0].prior
+      assert.ok(prior)
+      assert.deepEqual(Object.keys(prior).sort(), [
+        'artifactKey',
+        'intentId',
+        'operationKey',
+        'pk',
+        'runId',
+      ])
+      assert.strictEqual(prior.runId, a)
+      await startRun(fixture, b)
+      await dispatch(fixture, b)
+      assert.deepEqual((await verifiedReads()).slice(beforeReview + 2), expectedReads)
+      current = await run(fixture, b)
+      assert.strictEqual(current.state, 'settled_complete')
+      assert.deepEqual(
+        current.supported_effects!.map((value) => value.kind),
+        ['link_stock_barcode', 'create_stock'],
+      )
+      assert.strictEqual(await posts(fixture, '/api/attachment/'), 1)
+      assert.strictEqual(await posts(fixture, '/api/part/?tags=true'), 1)
+      assert.strictEqual(await posts(fixture, '/api/stock/'), 2)
+      const stored = await fixture.db.pool.query<{ part: string; bytes: Buffer }>(
+        'SELECT part,bytes FROM fake_part_attachment',
+      )
+      assert.strictEqual(stored.rows.length, 1)
+      assert.strictEqual(stored.rows[0].part, '8101')
+      assert.ok(stored.rows[0].bytes.equals(png))
+      // A separate Capture subject can now select the created Part by its resolved inventory PK.
+      assert.deepEqual((await fixture.db.pool.query('SELECT DISTINCT part FROM fake_stock')).rows, [
+        { part: '8101' },
+      ])
+      const lookup = (part: string) =>
+        priorPartTransfer(fixture.db.pool, plan, {
+          ...plan.partAttachments[0],
+          partSubjectId: randomUUID(),
+          destinationKey: `existing:${part}`,
+          part,
+          partOperationKey: null,
+        })
+      assert.strictEqual((await lookup('8101'))?.runId, a)
+      assert.strictEqual(await lookup('8102'), null)
+    } finally {
+      await fixture.dispose()
+    }
+  })
 
   test('a missing prior Part attachment blocks a later round without another upload', async () => {
-    const fixture = await manualFixture({ media: true, effects: true })
+    const fixture = await manualFixture({ media: true })
     try {
       const capture = await createChoice(fixture)
       await selectPartAttachment(fixture, capture.batch.id, capture.batch.parts[0].id)
@@ -822,35 +802,8 @@ describe('supported-effects', () => {
     }
   })
 
-  test('a Part attachment on a media-only deployment is a typed issue, never a silent omission', async () => {
-    const fixture = await manualFixture({ media: true })
-    try {
-      const capture = await fixture.seedCapture()
-      await selectPartAttachment(fixture, capture.batch.id, capture.batch.parts[0].id)
-      const scope = {
-        expected_batch_revision: capture.batch.revision,
-        selected_lot_ids: [capture.a.id],
-      }
-      const reviewed = await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)
-      assert.strictEqual(reviewed.status, 409, JSON.stringify(reviewed.value))
-      assert.strictEqual(reviewed.value.code, 'unsupported_part_attachment')
-      const prepared = await fixture.http(`/batches/${capture.batch.id}/preparations`, scope)
-      assert.strictEqual(prepared.status, 200, JSON.stringify(prepared.value))
-      assert.strictEqual(prepared.value.status, 'blocked')
-      assert.ok(
-        prepared.value.issues.some(
-          (value: { code: string }) => value.code === 'unsupported_part_attachment',
-        ),
-        JSON.stringify(prepared.value.issues),
-      )
-      assert.strictEqual(await posts(fixture, '/api/attachment/'), 0)
-    } finally {
-      await fixture.dispose()
-    }
-  })
-
   test('verifying a parameter checks it against its own create, even after its Part was found missing', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const capture = await createChoice(fixture)
       const runId = await approve(fixture, capture.batch, capture.a.id)
@@ -894,7 +847,7 @@ describe('supported-effects', () => {
 
   test('verification refuses a create intent whose bytes fail their digest, lack the approved values or name another record', async () => {
     for (const damage of ['digest', 'empty body', 'another Part'] as const) {
-      const fixture = await manualFixture({ effects: true })
+      const fixture = await manualFixture()
       try {
         const capture = await createChoice(fixture)
         const runId = await approve(fixture, capture.batch, capture.a.id)
@@ -907,7 +860,6 @@ describe('supported-effects', () => {
           (effect) => effect.kind === 'parameter',
         )!
         const plan = (await loadRun(fixture.db.pool, runId)).plan
-        assert.ok(isEffectsPlan(plan))
         const step = [...plan.effects, ...plan.operations].find(
           (item) => effectStepKey(item) === parameter.operation_key,
         )!

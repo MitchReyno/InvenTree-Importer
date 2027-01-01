@@ -157,8 +157,7 @@ async function start() {
     }
     const made = await manualProcess(
       appPort,
-      // As `pnpm dev`'s mock is, so a batch can ask for a purchase order.
-      { media: true, fifth: true, separateGroup: true },
+      { media: true, separateGroup: true },
       faulty,
       CHILD_GRACE_MS,
     )

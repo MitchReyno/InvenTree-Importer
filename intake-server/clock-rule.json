@@ -29,7 +29,6 @@
     "tests/fixtures/log-child.ts",
     "tests/fixtures/manual-browser.ts",
     "tests/fixtures/media-browser.ts",
-    "tests/fixtures/part-attachment-browser.ts",
     "tests/fixtures/session-browser.ts",
     "tests/fixtures/stalled-restore.ts",
     "tests/fixtures/web-without-match.ts",

@@ -54,7 +54,7 @@ When that field is missing or unknown, the one issue names it and the values it 
 One of each fault comes before its repeats along a list. A reason may name schema-owned fields, types and fixed values, never what the value holds.
 A caller can pass `unavailable` names its sender cannot use, such as `web_page` for a session with no web access: no reason offers them, one given as a discriminator is answered as unknown, and a fault in the value of an optional field so named is answered with leaving it out.
 `conforms` answers with the shared validator alone, so a caller inside a database transaction can refuse a value there and list its issues once the transaction has ended.
-`src/validation-equivalence.deep.test.ts` checks `validate` against the inlined validators over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list. It also compiles every contract's listing validator.
+`src/validation-equivalence.deep.test.ts` checks `validate` against the inlined validators over every contract's generated corpus (a sample of it outside the `deep` profile), and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list. It also compiles every contract's listing validator.
 The exported `schemas` are unchanged, so Fastify route schemas and issue paths still use the original objects, and the OpenAPI references resolve to them.
 Keep the walker's keyword lists current if a contract starts using another schema keyword.
 

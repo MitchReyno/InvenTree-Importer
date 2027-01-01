@@ -108,6 +108,25 @@ Write records through `log`, the process's logger in `src/events/log.ts`. It is 
 - **A process that wants `rawOutputEvents` written calls `rawOutputEvents.enable()` at start.** The events are off until then and one emitted earlier is dropped. A process that wants them discarded does not call `enable()`.
 - **A test that reads records captures them.** `captureLogs(t)` from `tests/support/logs.ts` returns what the process's logger wrote during the test; `failOnWarnings(t)` fails the test on a `warn` or `error` record.
 
+## Refusals
+
+A refusal is a request the app understood and declined. Throw a `Refusal` (`src/errors/refusal.ts`) with its status and code. `fail` in `capture/model.ts` and `processing/model.ts` throws that module's own kind; Review uses Capture's.
+
+- **Every route answers a refusal the same way**, whichever module threw it. A route module's error handler is `answerRefusals` (`src/api/errors.ts`), which it gives only its wording and what the page should do next. `src/api/errors.policy.test.ts` checks that each module has one handler and builds it this way; review checks what a wrapper around it does.
+- **Put what the answer carries beside the code in `details`**, not in the handler. `ErrorDto` publishes each detail.
+- **Compare `error.code`, never `error.message`.** Any other error is left to the root handler: a request Fastify rejects keeps its 4xx, and anything else is a logged 500.
+
+### Damaged stored data
+
+A stored record that contradicts another, fails its digest or is gone is a fault, not a refusal. `isStoredDataFault` (`src/errors/stored-data-fault.ts`) recognises one.
+
+- **Throw it with `failDamaged`** from the module's `model.ts`, or as `StoredDataDamaged` where there is none. Checks of stored bytes throw `DecodeError`, which counts too. Never use `fail`, which hides the damage from the log.
+- **Check a command's input before `idempotent`.** `validate` throws a `DecodeError`, which inside the command's work means stored data. Where input must be checked there, use `conforms` and throw an error of the module's own. Refuse a result that goes over a limit before `validate` sees it.
+- **A route answers it 500 and logs it,** unless a command's own work met it. `idempotent` turns that into 409 `stored_data_damaged`, also logged, because the attempt saved nothing.
+- **Pass `afterEffect` to `idempotent`** when the caller has already saved or done something, so the answer never says otherwise. The credential commands don't, because `credentialReceipt` gives every fault an answer of its own.
+- **A refusal given in place of a `StoredDataRefusal` keeps it as its `cause`,** and `answerRefusals` logs it. Credential commands answer 503 this way.
+- **A read that goes on without the damaged part logs it** with `keyedFailureRun`.
+
 ## Read queries and formatted code
 
 Separate awaited query results from selection/projection when combining them obscures behavior. Use descriptive row/operation names across substantial scopes.
