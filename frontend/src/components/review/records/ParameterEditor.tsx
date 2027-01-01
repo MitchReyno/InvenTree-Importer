@@ -12,7 +12,7 @@ import { ChoicePicker, Input, Label } from '#/forms'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import { RecordPicker } from '#/components/capture/RecordPicker'
-import { SaveRow, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
+import { SaveRow, sendNoted, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
 
 type Parameter = CapturePartSpecDto['parameters'][number]
@@ -142,7 +142,7 @@ export function NewParameter({
     }
   }
 
-  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<NewDraft>(
+  const [draft, setDraft, , reset, { reading, setReading, amend }] = useDraft<NewDraft>(
     { template: '', mapping: '', value: '' },
     report,
     (value) => {
@@ -174,12 +174,13 @@ export function NewParameter({
     if (!wanted) {
       return
     }
-    setDraft({ ...draft, sent: wanted })
-    void send({
-      kind: 'record',
-      target: parameterTarget(partId, wanted.template),
-      operation: { op: 'set_parameter', ...wanted, base: added ?? null },
-    })
+    void sendNoted(amend, wanted, draft.sent, () =>
+      send({
+        kind: 'record',
+        target: parameterTarget(partId, wanted.template),
+        operation: { op: 'set_parameter', ...wanted, base: added ?? null },
+      }),
+    )
   }
 
   return (

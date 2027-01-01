@@ -92,7 +92,13 @@ function Stage({
   }
 
   return (
-    <BatchCommandsProvider value={batchCommands({ edit, observe: vi.fn(async () => null) })}>
+    <BatchCommandsProvider
+      value={batchCommands({
+        edit,
+        editOrUnknown: async (change) => (await edit(change)) || (lost && !loaded ? null : false),
+        observe: vi.fn(async () => null),
+      })}
+    >
       <button onClick={() => setCurrent((value) => later.reduce(applied, value))}>
         Another tab saves
       </button>
@@ -285,6 +291,21 @@ describe('a value saved elsewhere while the operator had a draft over it', () =>
       base: 'Mine',
     })
   })
+
+  it('asks about a value the server refused here, once someone else saves it', async () => {
+    const user = userEvent.setup()
+    stage({
+      elsewhere: [change(part, { op: 'set_name', value: 'Mine', base: 'Carbon film resistor' })],
+    })
+    await open(user, /^Parts/, 'Carbon film resistor')
+    await retype(user, 'Name', 'Mine')
+    await user.click(screen.getByRole('button', { name: 'Save name' }))
+    await screen.findByRole('button', { name: 'Load current values, keep this draft' })
+    await user.type(screen.getByLabelText('Name'), ' too')
+    await load(user)
+    expect(await changed('Name')).toHaveTextContent('now Mine')
+    expect(screen.getByRole('button', { name: 'Save name' })).toBeDisabled()
+  })
 })
 
 describe('a new parameter added elsewhere first', () => {
@@ -304,7 +325,7 @@ describe('a new parameter added elsewhere first', () => {
     })
     await open(user, /^Parts/, 'Carbon film resistor')
     await pickOption(user, 'Add a parameter', 'Resistor type')
-    await pickOption(user, 'Mapping in this category', 'Resistors · Resistor type')
+    await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
     await user.type(screen.getByLabelText('Value'), 'Axial')
     await user.click(screen.getByRole('button', { name: 'Add parameter' }))
     await load(user)
@@ -423,7 +444,7 @@ describe('a save that was stored though its answer was lost', () => {
     stage({ lost: true })
     await open(user, /^Parts/, 'Carbon film resistor')
     await pickOption(user, 'Add a parameter', 'Resistor type')
-    await pickOption(user, 'Mapping in this category', 'Resistors · Resistor type')
+    await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
     await user.type(screen.getByLabelText('Value'), 'Axial')
     await user.click(screen.getByRole('button', { name: 'Add parameter' }))
     await load(user)
@@ -437,7 +458,7 @@ describe('a save that was stored though its answer was lost', () => {
     const sent = stage({ lost: true })
     await open(user, /^Parts/, 'Carbon film resistor')
     await pickOption(user, 'Add a parameter', 'Resistor type')
-    await pickOption(user, 'Mapping in this category', 'Resistors · Resistor type')
+    await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
     await user.type(screen.getByLabelText('Value'), 'Axial')
     await user.click(screen.getByRole('button', { name: 'Add parameter' }))
     await screen.findByRole('button', { name: 'Load current values, keep this draft' })
@@ -471,7 +492,7 @@ describe('a new parameter kept over another tab’s', () => {
     })
     await open(user, /^Parts/, 'Carbon film resistor')
     await pickOption(user, 'Add a parameter', 'Resistor type')
-    await pickOption(user, 'Mapping in this category', 'Resistors · Resistor type')
+    await pickOption(user, 'Mapping in this category', 'Category 81 / template 202')
     await user.type(screen.getByLabelText('Value'), 'Axial')
     await user.click(screen.getByRole('button', { name: 'Add parameter' }))
     await load(user)
@@ -542,7 +563,7 @@ describe('an edit across Parts another Part joined', () => {
     })
     await open(user, /^Parameter templates/, 'Composition')
     await pickOption(user, 'Use another template', 'Resistor type')
-    await pickOption(user, 'Mapping in Resistors', 'Resistors · Resistor type')
+    await pickOption(user, 'Mapping in Resistors', 'Category 81 / template 202')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await load(user)
     const choice = await changed('Parts using this template')
@@ -550,7 +571,7 @@ describe('an edit across Parts another Part joined', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
 
     await user.click(within(choice).getByRole('button', { name: 'Keep mine' }))
-    await pickOption(user, 'Mapping in Capacitors', 'Capacitors · Resistor type')
+    await pickOption(user, 'Mapping in Capacitors', 'Category 82 / template 202')
     sent.mockClear()
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(sent).toHaveBeenCalledExactlyOnceWith(
@@ -590,7 +611,7 @@ describe('a Part a template map left out', () => {
     await open(user, /^Parameter templates/, 'Composition')
     expect(screen.getByText(/^Left out: Ceramic capacitor/)).toBeVisible()
     await pickOption(user, 'Use another template', 'Resistor type')
-    await pickOption(user, 'Mapping in Resistors', 'Resistors · Resistor type')
+    await pickOption(user, 'Mapping in Resistors', 'Category 81 / template 202')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(sent).toHaveBeenLastCalledWith(
       expect.objectContaining({ exclude_parts: [partB], base_parts: [partA] }),

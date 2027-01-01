@@ -1,9 +1,16 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CaptureSnapshotDto, InventoryPartSpecDto } from '@invimport/contracts'
-import { listedOptions, picker, pickOption } from '#/test/picker'
-import { batch, id, partA, partB, partC, ref } from '#/test/records-stage'
+import type {
+  CaptureObservationDto,
+  CaptureSnapshotDto,
+  InventoryPartSpecDto,
+} from '@invimport/contracts'
+import { deferred } from '#/test/deferred'
+import { observationOf, readId, renderGaining, template, unanswered } from '#/test/inventree-picks'
+import { listedOptions, picker, pickerText, pickOption, searchAndPick } from '#/test/picker'
+import { nextCapture } from '@invimport/contracts/testing'
+import { batch, chooses, id, partA, partB, partC, readBatch, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { TemplateEditor } from './TemplateEditor'
@@ -59,8 +66,8 @@ test('a template is mapped to another in every category its Parts use', async ()
   await userEvent.keyboard('{Escape}')
   await pickOption(user(), 'Use another template', 'Resistor type')
   expect(report).toHaveBeenLastCalledWith(true)
-  await pickOption(user(), 'Mapping in Resistors', 'Resistors · Resistor type')
-  await pickOption(user(), 'Mapping in Capacitors', 'Capacitors · Resistor type')
+  await pickOption(user(), 'Mapping in Resistors', 'Category 81 / template 202')
+  await pickOption(user(), 'Mapping in Capacitors', 'Category 82 / template 202')
   await userEvent.click(saveButton())
 
   expect(save.mock.calls).toEqual([
@@ -78,7 +85,7 @@ test('a template is mapped to another in every category its Parts use', async ()
 test('a Part left out keeps its template, and so needs no mapping', async () => {
   const { save } = show()
   await pickOption(user(), 'Use another template', 'Resistor type')
-  await pickOption(user(), 'Mapping in Resistors', 'Resistors · Resistor type')
+  await pickOption(user(), 'Mapping in Resistors', 'Category 81 / template 202')
   await userEvent.click(leaveOut('Ceramic capacitor'))
   await userEvent.click(saveButton())
   expect(save.mock.calls).toEqual([
@@ -103,8 +110,8 @@ test('ticking a Part and unticking it leaves nothing unsaved', async () => {
 test('a Part that starts using it meanwhile is not changed unseen', async () => {
   const { save, update } = show()
   await pickOption(user(), 'Use another template', 'Resistor type')
-  await pickOption(user(), 'Mapping in Resistors', 'Resistors · Resistor type')
-  await pickOption(user(), 'Mapping in Capacitors', 'Capacitors · Resistor type')
+  await pickOption(user(), 'Mapping in Resistors', 'Category 81 / template 202')
+  await pickOption(user(), 'Mapping in Capacitors', 'Category 82 / template 202')
   update(withPartC())
   expect(saveButton()).toBeDisabled()
   const joined = screen.getByRole('group', { name: /Parts using this template/ })
@@ -154,4 +161,81 @@ test('so is one whose parameter uses a new link', () => {
   expect(leaveOut('Film 47R')).toBeDisabled()
   expect(screen.getByText(/^Left out: Film 47R\. Its parameter uses a new link/)).toBeVisible()
   expect(screen.queryByText(/A new category/)).toBeNull()
+})
+
+test('a template found in InvenTree is read first, and a Part that joins meanwhile is asked about', async () => {
+  const save = vi.fn<Save>(async () => true)
+  const tolerance = template('700', 'Tolerance', '%')
+  const inResistors: CaptureObservationDto = {
+    ...readBatch.observations.find((item) => item.model === 'category_parameter')!,
+    id: id(990),
+    pk: '399',
+    label: 'Category 81 / template 700',
+    mapping: { kind: 'category_parameter', category_id: '81', template_id: '700' },
+  }
+  const slow = deferred<CaptureObservationDto | null>()
+  const { user, change } = renderGaining(
+    (shown) => (
+      <TemplateEditor
+        batch={shown}
+        pk={COMPOSITION}
+        save={save}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    {
+      batch: nextCapture(readBatch, { events: 1 }, (read) => ({
+        ...read,
+        observations: [...read.observations, inResistors],
+      })),
+      inventree: [template(COMPOSITION, 'Composition'), tolerance],
+      read: () => slow.promise,
+    },
+  )
+  await user.click(picker('Use another template'))
+  await screen.findByRole('option', { name: /Tolerance/ })
+  expect(listedOptions()).toEqual(['Not chosen', 'Resistor type', 'Tolerance · % (#700)'])
+  await user.keyboard('{Escape}')
+  await searchAndPick(user, 'Use another template', 'toler', /Tolerance/)
+  expect(saveButton()).toBeDisabled()
+  const { choice } = withPartC().parts.find((part) => part.id === partC)!
+  change((now) => chooses(now, partC, choice))
+  await act(async () => slow.resolve(observationOf(tolerance, readBatch)))
+  expect(pickerText('Use another template')).toMatch(/^Tolerance/)
+  await pickOption(user, 'Mapping in Resistors', 'Category 81 / template 700')
+  expect(screen.getByRole('group', { name: /Parts using this template/ })).toHaveTextContent(
+    'Film 47R',
+  )
+  expect(saveButton()).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: /^Keep/ }))
+  await user.click(leaveOut('Ceramic capacitor'))
+  await user.click(saveButton())
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    operation: {
+      template: { observation_id: readId('700'), pk: '700' },
+      exclude_parts: [partB],
+      base_parts: [partA, partB, partC],
+    },
+  })
+})
+
+test('leaving no Part out after all still counts as unsaved while a template is read', async () => {
+  const report = vi.fn()
+  const { user } = renderGaining(
+    (shown) => (
+      <TemplateEditor
+        batch={shown}
+        pk={COMPOSITION}
+        save={vi.fn()}
+        disabled={false}
+        report={report}
+      />
+    ),
+    { batch: readBatch, inventree: [template('700', 'Tolerance')], read: unanswered },
+  )
+  await searchAndPick(user, 'Use another template', 'toler', /Tolerance/)
+  await user.click(leaveOut('Ceramic capacitor'))
+  await user.click(leaveOut('Ceramic capacitor'))
+  expect(report).toHaveBeenLastCalledWith(true)
 })

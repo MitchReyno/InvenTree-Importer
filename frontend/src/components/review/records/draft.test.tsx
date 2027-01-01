@@ -105,7 +105,7 @@ test('a save sends the normalised draft over the saved value it replaces, then r
 test('the operator’s own save whose answer was lost is not someone else’s change', async () => {
   const { result, rerender } = renderField('Resistor')
   act(() => result.current.setValue('Metal film'))
-  await act(() => result.current.save(async () => false))
+  await act(() => result.current.save(async () => null))
   act(() => result.current.setValue('Metal film 1%'))
   rerender({ value: 'Metal film' })
   expect(result.current.changed).toBe(false)

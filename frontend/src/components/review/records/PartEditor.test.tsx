@@ -1,11 +1,18 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { BatchRecordDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type {
+  BatchRecordDto,
+  CaptureObservationDto,
+  CapturePartSpecDto,
+  CaptureSnapshotDto,
+} from '@invimport/contracts'
+import { specOf } from '#/records/model'
+import { deferred } from '#/test/deferred'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
-import { batch, partA, ref } from '#/test/records-stage'
+import { batch, chooses, partA, readBatch, ref } from '#/test/records-stage'
 import { category } from '#/components/capture/fixtures/category-catalogue'
-import { renderGaining, unanswered } from '#/test/inventree-picks'
+import { observationOf, renderGaining, unanswered } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { PartEditor } from './PartEditor'
@@ -156,7 +163,7 @@ test('a move offers the other categories, and maps or drops each parameter', asy
 
   await moveToCapacitors()
   expect(reports.category).toBe(true)
-  await pickOption(userEvent.setup(), mapping('Composition'), 'Capacitors · Composition')
+  await pickOption(userEvent.setup(), mapping('Composition'), 'Category 82 / template 201')
   await userEvent.click(screen.getByRole('checkbox', { name: 'Drop Resistor type' }))
   expect(picker(mapping('Resistor type'))).toBeDisabled()
   await press('Save category')
@@ -191,7 +198,7 @@ test('a parameter neither mapped nor dropped is never guessed', async () => {
 test('a dropped parameter can be picked up again', async () => {
   const { save } = show()
   await moveToCapacitors()
-  await pickOption(userEvent.setup(), mapping('Composition'), 'Capacitors · Composition')
+  await pickOption(userEvent.setup(), mapping('Composition'), 'Category 82 / template 201')
   const drop = screen.getByRole('checkbox', { name: 'Drop Composition' })
   await userEvent.click(drop)
   await userEvent.click(drop)
@@ -333,4 +340,87 @@ test('the rest of a move waits while another category is being read', async () =
   await pickOption(user, 'Move to category', /Fuses/)
   expect(screen.getByRole('checkbox', { name: 'Drop Composition' })).toBeDisabled()
   expect(picker('Composition in Capacitors')).toBeDisabled()
+})
+
+/** Part A moved by another operator, its parameter dropped. */
+const movedElsewhere = (now: CaptureSnapshotDto) =>
+  chooses(now, partA, {
+    mode: 'create',
+    spec: { ...specOf(now, partA)!, category: ref(902, 'category'), parameters: [] },
+  })
+
+/** A pick of Fuses, with the Part moved elsewhere before the read of it ends. */
+async function movedDuringRead() {
+  const save = vi.fn<Save>(async () => true)
+  const fuses = category('77', 'Fuses')
+  const slow = deferred<CaptureObservationDto | null>()
+  const { user, change: saved } = renderGaining(
+    (shown) => (
+      <PartEditor
+        batch={shown}
+        partId={partA}
+        spec={specOf(shown, partA)!}
+        save={save}
+        disabled={false}
+        reportFor={() => noReport}
+      />
+    ),
+    { batch: readBatch, inventree: [fuses], read: () => slow.promise },
+  )
+  await pickOption(user, MOVE, /Fuses/)
+  saved(movedElsewhere)
+  return { user, save, slow, found: observationOf(fuses, readBatch) }
+}
+
+const moved = () =>
+  screen.queryByRole('group', { name: 'Category changed since you started editing' })
+
+test('a category saved elsewhere while one is read is never replaced unasked', async () => {
+  const { user, save, slow, found } = await movedDuringRead()
+  await act(async () => slow.resolve(found))
+  expect(moved()).toHaveTextContent('now Capacitors')
+  expect(button('Save category')).toBeDisabled()
+  await user.click(button('Keep mine'))
+  await user.click(button('Save category'))
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    operation: {
+      op: 'set_category',
+      reference: { observation_id: found.id, pk: '77' },
+      base: ref(902, 'category'),
+    },
+  })
+})
+
+test('a move given up by a failed read asks nothing about the category saved elsewhere', async () => {
+  const { slow } = await movedDuringRead()
+  await act(async () => slow.resolve(null))
+  expect(moved()).toBeNull()
+  expect(pickerText(MOVE)).toBe('Keep Capacitors')
+})
+
+test('a move refused before it was sent is asked about once someone else makes it', async () => {
+  const save = vi.fn<Save>(async () => true)
+  const fuses = category('77', 'Fuses')
+  const { user, change: saved } = renderGaining(
+    (shown) => (
+      <PartEditor
+        batch={shown}
+        partId={partA}
+        spec={specOf(shown, partA)!}
+        save={save}
+        disabled={false}
+        reportFor={() => noReport}
+      />
+    ),
+    { batch: readBatch, inventree: [fuses], read: async () => observationOf(fuses, readBatch) },
+  )
+  await pickOption(user, MOVE, /Capacitors/)
+  await user.click(button('Save category'))
+  expect(screen.getByRole('alert')).toBeVisible()
+  expect(save).not.toHaveBeenCalled()
+  await pickOption(user, MOVE, /Fuses/)
+  await waitFor(() => expect(pickerText(MOVE)).toContain('Fuses'))
+  saved(movedElsewhere)
+  expect(moved()).toHaveTextContent('now Capacitors')
+  expect(button('Save category')).toBeDisabled()
 })

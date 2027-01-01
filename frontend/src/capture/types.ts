@@ -44,6 +44,9 @@ export type CaptureEdit = (
   /** All the operator answered, when the change may hold only part of it, so a retry is known. */
   given?: string,
 ) => Promise<CaptureSnapshotDto | boolean | void>
+export type CaptureEditOrUnknown = (
+  ...edit: Parameters<CaptureEdit>
+) => Promise<Awaited<ReturnType<CaptureEdit>> | null>
 export type FieldAnswerCommand = (
   answer: Omit<FieldAnswerDto, 'expected_capture_revision'>,
 ) => Promise<CaptureSnapshotDto | false>
