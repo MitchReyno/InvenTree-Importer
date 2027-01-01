@@ -46,6 +46,8 @@ jobs:
       # validators are compared over their whole corpus.
       deep: ${{ steps.paths.outputs.deep }}
       deep-contracts: ${{ steps.paths.outputs.deep_contracts }}
+      # Whether the seeded tests search new random cases, in place of the same ones each time.
+      new-seeds: ${{ steps.paths.outputs.new_seeds }}
       coverage-kinds: ${{ steps.kinds.outputs.coverage-kinds }}
       coverage-kinds-unknown: ${{ steps.kinds.outputs.coverage-kinds-unknown }}
       draft: ${{ steps.draft.outputs.draft }}
@@ -100,6 +102,7 @@ jobs:
       e2e: ${{ needs.changes.outputs.e2e == 'true' }}
       deep: ${{ needs.changes.outputs.deep == 'true' }}
       deep-contracts: ${{ needs.changes.outputs.deep-contracts == 'true' }}
+      new-seeds: ${{ needs.changes.outputs.new-seeds == 'true' }}
       draft: ${{ needs.changes.outputs.draft == 'true' }}
       coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}
 
@@ -116,6 +119,7 @@ jobs:
     with:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
       deep: ${{ needs.changes.outputs.deep == 'true' }}
+      new-seeds: ${{ needs.changes.outputs.new-seeds == 'true' }}
       draft: ${{ needs.changes.outputs.draft == 'true' }}
       coverage-kinds: ${{ needs.changes.outputs.coverage-kinds }}
 

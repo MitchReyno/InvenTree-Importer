@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import fc from 'fast-check'
 
 import { executedTuples } from './executed.ts'
@@ -7,6 +9,29 @@ type Env = Record<string, string | undefined>
 
 /** The environment variable that replays one failure, as the failure's `replay:` line gives it. */
 export const REPLAY_VARIABLE = 'SEQUENCE_REPLAY'
+
+/** `1` makes each check search new cases, as CI's nightly and manual runs do. */
+export const NEW_SEEDS_VARIABLE = 'SEQUENCE_NEW_SEEDS'
+
+/**
+ * The seed a search starts from: always the same one for a harness and variant, so a change is
+ * never failed by a case another run didn't have. Undefined lets fast-check choose a new one.
+ */
+function searchSeed(env: Env, harness: Harness, variant: string): number | undefined {
+  const asked = env[NEW_SEEDS_VARIABLE]
+  if (asked === '1') {
+    return undefined
+  }
+  if (asked) {
+    throw new Error(
+      `sequence_new_seeds_invalid: ${NEW_SEEDS_VARIABLE} is "${asked}", not 1 or unset`,
+    )
+  }
+  return createHash('sha256')
+    .update(JSON.stringify([harness, variant]))
+    .digest()
+    .readInt32BE()
+}
 
 type Replay = { harness: string; variant: string; seed: number; path: string }
 
@@ -83,7 +108,8 @@ function propertyOf<Ts extends [unknown, ...unknown[]]>(
 
 /**
  * Checks `predicate` over the arbitraries as many times as the profile gives the harness, and
- * prints and returns the executed line. A failure shrinks for at most `shrinkLimitMs`, then throws
+ * prints and returns the executed line. The cases are the same on every run, unless
+ * `SEQUENCE_NEW_SEEDS` asks for new ones. A failure shrinks for at most `shrinkLimitMs`, then throws
  * `failureReport`. When `SEQUENCE_REPLAY` names this harness and variant, the predicate runs on
  * that one case alone. Any fast-check arbitrary works, including `fc.commands` and `fc.scheduler`.
  */
@@ -123,7 +149,12 @@ export async function check<Ts extends [unknown, ...unknown[]]>(
     throw new Error(failureReport(harness, variant, 1, replayed as fc.RunDetails<unknown>))
   }
   const property = propertyOf(arbitraries, predicate)
-  const found = await fc.check(property, { numRuns: runs(harness, env), endOnFailure: true })
+  const seed = searchSeed(env, harness, variant)
+  const found = await fc.check(property, {
+    numRuns: runs(harness, env),
+    endOnFailure: true,
+    ...(seed === undefined ? {} : { seed }),
+  })
   const executed = executedTuples(harness, variant, env).add(found.seed, found.numRuns).report()
   if (!found.failed) {
     return executed
