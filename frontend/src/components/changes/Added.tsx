@@ -110,7 +110,9 @@ export function Added({
   const ordered = [...shown].sort(
     (first, second) => Number(needsSomebody(second)) - Number(needsSomebody(first)),
   )
-  const rounds = filter === 'attention' ? ordered.filter(needsSomebody) : ordered
+  // A filter is of every round, so it never hides the one this page is open on.
+  const isFiltered = filter === 'attention' && !focusedRunId
+  const rounds = isFiltered ? ordered.filter(needsSomebody) : ordered
   const reasons = new Map(leftOutLots(workspace).map((lot) => [lot.lotId, lot.reason]))
   const ready = readyLotIds(workspace)
 
@@ -143,7 +145,15 @@ export function Added({
       </Strip>
       <Columns>
         <Main>
-          {runs.length > 1 && (
+          {focused && runs.length > 1 && (
+            <Small>
+              <Link href={batchHref(batch.id, { tab: 'changes', view: 'added' })}>
+                Show every round
+              </Link>
+              {attention > 0 && ` · ${attention} need${attention === 1 ? 's' : ''} attention`}
+            </Small>
+          )}
+          {!focusedRunId && runs.length > 1 && (
             <FilterChips
               label="Filter rounds"
               value={filter}

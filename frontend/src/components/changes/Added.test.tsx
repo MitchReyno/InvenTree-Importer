@@ -229,12 +229,11 @@ function setup(
   runs: ManualRunDto[],
   preparations: ManualPreviewDto[] = [],
   writesTo: ApprovalTarget = OWNED,
-  captured: CaptureSnapshotDto = batch,
 ) {
   const command = vi.fn()
   const view = render(
     <Added
-      batch={captured}
+      batch={batch}
       workspace={workspace(runs, preparations)}
       busy={false}
       command={command}
@@ -1236,7 +1235,25 @@ describe('Added', () => {
     }
     const excluded = { reason: 'Damaged', at: '2026-12-27T00:00:00Z' }
     const lots = batch.lots.map((lot) => (lot.id === lotD ? { ...lot, excluded } : lot))
-    setup([confirmed, settled], [], OWNED, { ...batch, lots })
+    const read = workspace([confirmed, settled])
+    const issue = {
+      code: 'lot_excluded',
+      message: 'Excluded: Damaged. Include it again to add it.',
+      lot_id: lotD,
+      run_id: null,
+    }
+    render(
+      <Added
+        batch={{ ...batch, lots }}
+        workspace={{
+          ...read,
+          lots: [...read.lots, { lot_id: lotD, reviewed: true, issues: [issue] }],
+        }}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+      />,
+    )
 
     const strip = screen.getByRole('region', { name: 'Outcome' })
     expect(strip).toHaveTextContent('1 refused by InvenTree')
@@ -1244,6 +1261,35 @@ describe('Added', () => {
     expect(screen.getByRole('button', { name: 'Needs attention, 0' })).toBeVisible()
     const round = screen.getByRole('region', { name: 'Round 4' })
     expect(within(round).getByRole('heading', { name: /weren’t made/ })).toBeVisible()
+  })
+
+  it('a page open on one round links to every round instead of filtering it away', async () => {
+    const user = userEvent.setup()
+
+    const page = (focusedRunId?: string) => (
+      <Added
+        batch={batch}
+        workspace={workspace([confirmed, uncertain])}
+        focusedRunId={focusedRunId}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+      />
+    )
+
+    const { rerender } = render(page())
+    await user.click(screen.getByRole('button', { name: 'Needs attention, 1' }))
+    expect(screen.queryByRole('region', { name: 'Round 1' })).toBeNull()
+
+    rerender(page(confirmed.run_id))
+
+    expect(screen.getByRole('region', { name: 'Round 1' })).toBeVisible()
+    expect(screen.queryByRole('group', { name: 'Filter rounds' })).toBeNull()
+    expect(screen.getByText(/· 1 needs attention/)).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Show every round' })).toHaveAttribute(
+      'href',
+      `#${batch.id}/changes/added`,
+    )
   })
 
   it('a refused barcode link leads nowhere, since no page sets it, and its item is still added', () => {
