@@ -171,7 +171,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
       }
     },
     async save() {
-      const save = typed === null ? null : button('Save instructions')
+      const save = button('Save instructions')
       if (typed !== null && usable(save)) {
         const text = typed
         const before = page.review()
