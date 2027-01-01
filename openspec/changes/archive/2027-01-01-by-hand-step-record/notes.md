@@ -13,6 +13,7 @@
 - Before the archive, each sentence of the delta was read against the code. The rule for a step to do by hand was wider than what Added does: it now lists the steps and reasons that get no advice. The code didn't change.
 - Archive review round 1 (`733e8af34`, Codex gpt-6.3-astra): three places where the spec said more than the code does, all fixed in the wording. A link needs InvenTree's address. A shared value is done by hand only once no lot of its Part can go again. And a refused template names its units only when InvenTree did; that one was there before.
 - Archive review round 2 (`30315c1db`): two more of the same class, both there before: where a refused value is set isn't always the page the spec named, and a retired draft has no link. The shared rule is that a fix or a link is offered only while it can be used. The requirement now says that once, and every sentence of it was read against the code again.
+- Archive review round 3 (`de17d3bbf`): two sentences of the new rule were too wide. Only the link of a step to do by hand goes once its record is found deleted, as DR-2 says. And a step nobody needs gets no advice only when the server has worked that out, which #1505 still limits.
 
 ## Final open items
 

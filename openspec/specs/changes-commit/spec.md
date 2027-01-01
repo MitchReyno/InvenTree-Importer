@@ -115,7 +115,7 @@ Added SHALL offer a fix or a link only while it can be used. Whatever else this 
 
 - a retry needs a round that can still send the step;
 - a link to where a value is set needs a page that still sets it, and a step no later round took up;
-- a link into InvenTree needs its address, and a record that wasn't last found deleted;
+- a link into InvenTree needs its address, and one to the record of a step to do by hand also needs that record not to have been last found deleted;
 - a record to look for needs a create that isn't being sent or checked now.
 
 An archived batch SHALL say and link the same about a step to do by hand.
@@ -123,7 +123,7 @@ An archived batch SHALL say and link the same about a step to do by hand.
 A step to do by hand SHALL get that advice only once its round is over and the record it goes on is known, and never when:
 
 - it was to create a Part, stock item, location, company, category, parameter template, a template's link to a category, an order or an order line, or to issue an order;
-- InvenTree already had what it was to add, or nobody needs it any more;
+- InvenTree already had what it was to add, or the server has worked out that nobody needs it any more;
 - what stopped it was a deleted record, other than the value it was to change, a barcode already on an item or left off on purpose, or an order or order setting that wasn't as planned. The step's reason says that already.
 
 #### Scenario: Refused value
