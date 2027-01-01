@@ -255,9 +255,9 @@ An unknown create SHALL block its sibling operations, earlier recovery selection
 
 #### Scenario: Exact keys a run may look up
 
-- **GIVEN** a `/4` link, or an owned-fake stock attachment of a media or `/1`–`/3` plan
+- **GIVEN** a stock barcode link whose result is unknown
 - **WHEN** its result is checked
-- **THEN** the link is confirmed by scanning its `bi1:` key as "Apply real stock attribution" describes, the attachment is found by its artifact key, and nothing else is looked up.
+- **THEN** the link is confirmed by scanning its `bi1:` key as "Apply real stock attribution" describes, and nothing else is looked up.
 
 ### Requirement: Apply effect certainty
 

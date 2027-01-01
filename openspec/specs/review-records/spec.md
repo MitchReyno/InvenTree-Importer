@@ -215,7 +215,7 @@ Capability-gated effects SHALL show as supported only when the deployment's capa
 
 ### Requirement: Steering routed to the proposing step
 
-Each record SHALL show which step proposed each field. When agent sessions exist, an “Ask” control SHALL send a message to that step's session; when they don't, Ask SHALL be hidden. Direct edits SHALL apply immediately, independently of the message.
+Each record SHALL show which step proposed each field. When the proposing step has an open session for the record, an “Ask” control SHALL send a message to that session; when it has none, Ask SHALL be hidden. Direct edits SHALL apply immediately, independently of the message.
 
 #### Scenario: Ask about a proposed value
 
@@ -225,9 +225,9 @@ Each record SHALL show which step proposed each field. When agent sessions exist
 
 #### Scenario: No agent sessions yet
 
-- **GIVEN** a profile without agent sessions
-- **WHEN** a Part record opens
-- **THEN** each field still shows its proposing step, no Ask control appears, and direct edits work.
+- **GIVEN** a Part field whose proposing step's session for that Part was cancelled
+- **WHEN** the Part record opens
+- **THEN** the field still shows its proposing step, no Ask control appears, and direct edits work.
 
 ### Requirement: Descriptions on records
 
@@ -246,9 +246,9 @@ Review › Records SHALL show each record's description as described in the desi
 
 ### Requirement: Locations view
 
-Records SHALL include Locations, listing the stock locations the batch's stock goes into, with each location's path, why it is used (batch default or lot override) and its stock count. Selecting one SHALL show its name, path, description, location type and the stock going there, plus an ask box for the Inventory step. Changing the mapping SHALL follow the existing unsupported-change rule where the app can't yet store it.
+Records SHALL include Locations, listing the stock locations the batch's stock goes into, with each location's path, why it is used (batch default or lot override) and its stock count. Selecting one SHALL show its name, path, description, location type and the stock going there. Changing the mapping SHALL follow the existing unsupported-change rule where the app can't yet store it.
 
-For a batch whose Examine lead input is `bench-intake-input/7`, or with no lead under a configuration that seals `/7`, which has no Inventory step, the ask box SHALL NOT be shown. Its locations SHALL instead be proposed by the app from the batch defaults and the matched Part's existing stock locations, each shown as proposed with its reason until the operator confirms it in Review; confirming one not yet in Capture first retains its location observation through a scoped read in the current target context. Other batches SHALL keep the ask box for the Inventory step.
+No ask box SHALL be shown, because no batch has an Inventory step. A batch's locations SHALL instead be proposed by the app from the batch defaults and the matched Part's existing stock locations, each shown as proposed with its reason until the operator confirms it in Review; confirming one not yet in Capture first retains its location observation through a scoped read in the current target context.
 
 #### Scenario: Override location
 
@@ -258,13 +258,13 @@ For a batch whose Examine lead input is `bench-intake-input/7`, or with no lead 
 
 #### Scenario: Location proposed for a matched Part
 
-- **GIVEN** a `/7` batch whose lot was decided as add stock to RES-0144, which has stock in Drawer 4
+- **GIVEN** a batch whose lot was decided as add stock to RES-0144, which has stock in Drawer 4
 - **WHEN** the operator opens Records › Locations
 - **THEN** Drawer 4 is listed as proposed "from RES-0144's existing stock" with no ask box, and confirming it sets that lot's location
 
 ### Requirement: Agent values fill records by their outcome
 
-Values from `/7` typed outputs, Examine's identity and facts and Research's output, SHALL fill an agent-made Part's spec and a lot's stock record by their outcome, each showing its stage, its confidence level and a summary of its sources. An accepted value SHALL fill its field without the operator confirming it. A provisional value SHALL fill its field marked unconfirmed until the operator confirms or replaces it. A held value SHALL NOT fill its field until it is settled, and a value shown only SHALL NOT fill it. Whether a field is asked about SHALL NOT change how its value fills. The summary SHALL be worked out by the app: the number of sources and their kinds, a warning when the value has none, and a warning when they conflict. Sources conflict when the value has an alternative that is not the same value as it, or when a later stage's current output replaces the value an earlier stage gave for the field with a different one. A later value that only extends the earlier one SHALL NOT count as a conflict. Examine's lower-ranked identity candidates SHALL be shown with their levels but SHALL NOT count as alternatives, so they SHALL NOT make the value conflict. The conflict SHALL list each different value once, with every stage or alternative that gave it. A value the operator entered SHALL show neither a level nor a no-sources warning. They SHALL NOT overwrite operator values. Each field SHALL come from the stage that owns it.
+Values from typed outputs, Examine's identity and facts and Research's output, SHALL fill an agent-made Part's spec and a lot's stock record by their outcome, each showing its stage, its confidence level and a summary of its sources. An accepted value SHALL fill its field without the operator confirming it. A provisional value SHALL fill its field marked unconfirmed until the operator confirms or replaces it. A held value SHALL NOT fill its field until it is settled, and a value shown only SHALL NOT fill it. Whether a field is asked about SHALL NOT change how its value fills. The summary SHALL be worked out by the app: the number of sources and their kinds, a warning when the value has none, and a warning when they conflict. Sources conflict when the value has an alternative that is not the same value as it, or when a later stage's current output replaces the value an earlier stage gave for the field with a different one. A later value that only extends the earlier one SHALL NOT count as a conflict. Examine's lower-ranked identity candidates SHALL be shown with their levels but SHALL NOT count as alternatives, so they SHALL NOT make the value conflict. The conflict SHALL list each different value once, with every stage or alternative that gave it. A value the operator entered SHALL show neither a level nor a no-sources warning. They SHALL NOT overwrite operator values. Each field SHALL come from the stage that owns it.
 
 #### Scenario: Confirm a proposed parameter
 
@@ -286,9 +286,9 @@ Values from `/7` typed outputs, Examine's identity and facts and Research's outp
 
 #### Scenario: Retained earlier proposal
 
-- **GIVEN** a retained `/6` Research proposal with a frequency
+- **GIVEN** a Research output that gave a frequency of 16 MHz, replaced by a later one that gives 8 MHz
 - **WHEN** the operator opens the Part in Review › Records
-- **THEN** the value shows only as an attribution, as before, and fills no proposed value.
+- **THEN** the frequency comes from the later output, and the replaced one fills nothing.
 
 #### Scenario: A value with no sources
 
