@@ -105,13 +105,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: design D3.
 
-- [ ] 3.1 Check every use of `pg` internals, and DBOS's own `pg`, against 8.23.1.
+- [x] 3.1 Check every use of `pg` internals, and DBOS's own `pg`, against 8.23.1.
 
-- [ ] 3.2 RED: the statements are sent together, and a failure inside reports itself.
+- [x] 3.2 RED: the statements are sent together, and a failure inside reports itself.
 
-- [ ] 3.3 GREEN: upgrade, turn pipelining on and issue the statements together.
+- [x] 3.3 GREEN: upgrade, turn pipelining on and issue the statements together.
 
-- [ ] 3.4 Measure and run the affected files.
+- [x] 3.4 Measure and run the affected files.
 
 ## 4. Decide on more HTTP connections
 

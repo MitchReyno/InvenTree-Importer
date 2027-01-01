@@ -329,6 +329,7 @@ describe('runner.service', () => {
         failed: (key: string) => failed.push(key),
         succeeded: () => {},
         gone: () => {},
+        keep: () => {},
       }
       assert.strictEqual(
         await settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig, failures),

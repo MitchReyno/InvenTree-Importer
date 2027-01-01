@@ -27,7 +27,7 @@ describe('attention', () => {
   }
 
   test('the attention read agrees with the review and manual reads it is built from', async () => {
-    const fixture = await manualFixture({ processing: true })
+    const fixture = await manualFixture({ match: true })
     try {
       const seeded = await fixture.seedCapture()
       const batchId = seeded.batch.id
@@ -89,7 +89,7 @@ describe('attention', () => {
   })
 
   test('question items carry their title, kind or step count and assumptions, for every question version', async () => {
-    const fixture = await manualFixture({ processing: true })
+    const fixture = await manualFixture({ match: true })
     const runnerPool = fixture.processingRunner!.pool
     const config = fixture.config as unknown as ProcessingConfig
     const server = await startSessionToolServer({
@@ -209,7 +209,7 @@ describe('attention', () => {
   })
 
   test('attention reuses one Processing snapshot read per request and stays isolated across concurrent batches', async () => {
-    const fixture = await manualFixture({ processing: true })
+    const fixture = await manualFixture({ match: true })
     try {
       const first = await fixture.seedCapture()
       const second = await fixture.seedCapture()

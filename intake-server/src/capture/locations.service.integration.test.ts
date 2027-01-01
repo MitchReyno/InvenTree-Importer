@@ -170,6 +170,17 @@ describe('capture locations', () => {
       assert.deepEqual(s.batch.group_locations, [
         { group_id: groupId, version: s.batch.revision, location: drawer },
       ])
+
+      // The groups are read after the assignments; that read must not hide another's failure.
+      const columns = (from: string, to: string) =>
+        s.fixture.pool.query(`ALTER TABLE capture_evidence_observation RENAME ${from} TO ${to}`)
+      await columns('readings', 'moved')
+      await expect(
+        captureService(s.fixture.pool, s.fixture.binding).read(s.batch.id),
+      ).rejects.toMatchObject({ code: '42703' })
+      await columns('moved', 'readings')
+      assert.lengthOf(s.batch.group_locations, 1)
+
       await s.edit({ kind: 'group_location', group_id: groupId, location: { mode: 'unset' } })
       assert.deepEqual(s.batch.group_locations, [])
 

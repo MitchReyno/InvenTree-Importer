@@ -36,7 +36,7 @@ export async function manualSignIn(config: DevConfig, pool: Pool) {
     const checks = accessChecks(context, neededRoles(true))
     const gate = signInGate(context, checks)
     const register = (app: FastifyInstance) => registerAccess(app, context, gate, checks)
-    return { gate, register }
+    return { gate, ready: true, register }
   }
 
   async function signIn() {

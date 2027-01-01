@@ -140,8 +140,8 @@ export async function fakeProcessingRead({
     sources: [{ kind: 'web_page', url: 'https://example.com/sheet', title: 'Datasheet' }],
     relies_on: { fields, sources: [{ kind: 'proposal', proposal_id: IDENTITY }] },
   })
-  /** The lot's Match row, whose revisions an output is published under (`recordPublishedUnder`). */
-  const matchOf = (lot: string) => fake.tables.processing_match!.find((row) => row.lot_id === lot)!
+  /** Each lot's identity revision when its output was published (`recordPublishedUnder`). */
+  const publishedUnder = new Map<unknown, unknown>()
   /** Each job's work when the session spoke, by job: a lot may have moved on since. */
   const asked = new Map<string, NonNullable<ReturnType<typeof workOf>>>()
   const questionState = new Map(questions.map(({ id, state: kept = 'open' }) => [id, kept]))
@@ -243,7 +243,7 @@ export async function fakeProcessingRead({
                 ...(proposal.kept
                   ? {
                       kept_from: proposal.kept.from,
-                      kept_under: matchOf(proposal.lot).identity_revision,
+                      kept_under: publishedUnder.get(proposal.lot),
                       patch_bytes: Buffer.from(proposal.kept.patch),
                     }
                   : {}),
@@ -397,5 +397,8 @@ export async function fakeProcessingRead({
   }
   const client = await fake.pool.connect()
   const { snapshot } = await captureInTransaction(client, fake.config, BATCH)
+  for (const { lot_id, identity_revision } of fake.tables.processing_match!) {
+    publishedUnder.set(lot_id, identity_revision)
+  }
   return { ...fake, attempt, client, facts: state, questionState, snapshot }
 }
