@@ -1,10 +1,21 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type {
+  BatchRecordDto,
+  CaptureObservationDto,
+  CaptureSnapshotDto,
+} from '@invimport/contracts'
+import { deferred } from '#/test/deferred'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, entry, id, partA, partB, ref } from '#/test/records-stage'
 import { DRAFT_SUPPLIER, withNewSupplier } from '#/test/existing-part'
+import {
+  maker as inInvenTree,
+  observationOf,
+  renderGaining,
+  unanswered,
+} from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
@@ -46,7 +57,19 @@ function show(
   partIds = [proposed.role === 'supplier' ? partA : partB],
 ) {
   const save = vi.fn<Save>(async () => true)
-  render(
+  render(editor(proposed, shown, partIds, save))
+
+  return save
+}
+
+function editor(
+  proposed: Proposed,
+  shown: CaptureSnapshotDto,
+  partIds: string[],
+  save: Save,
+  report: (dirty: boolean) => void = vi.fn(),
+) {
+  return (
     <ProposedCompanyEditor
       batch={shown}
       record={entry({
@@ -59,10 +82,9 @@ function show(
       proposed={proposed}
       save={save}
       disabled={false}
-    />,
+      report={report}
+    />
   )
-
-  return save
 }
 
 const button = (name: string | RegExp) => screen.queryByRole('button', { name })
@@ -192,4 +214,66 @@ test('a Part no longer being created takes nothing', () => {
   show(supplier, open, [id(12)])
   expect(screen.getByText('The Part it was proposed for is no longer being created.')).toBeVisible()
   expect(useDigiKey()).toBeDisabled()
+})
+
+test('a manufacturer found in InvenTree becomes the Part’s, with the proposed number', async () => {
+  const save = vi.fn<Save>(async () => true)
+  const { user } = renderGaining((shown) => editor(maker, shown, [partB], save), {
+    batch: open,
+    inventree: [inInvenTree('701', 'KEMET Electronics')],
+  })
+  await pickOption(user, 'Use another manufacturer', 'KEMET Electronics (#701)')
+  await user.click(button('Use this manufacturer')!)
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    operation: { op: 'set_mpn', company: { model: 'company', pk: '701' }, mpn: 'C0805' },
+  })
+})
+
+test('the likely match and a new company wait while another is being read', async () => {
+  const proposed: Proposed = {
+    ...maker,
+    name: 'Vishay Dale',
+    can_create: true,
+    likely: {
+      reference: ref(910, 'company'),
+      label: 'Vishay',
+      why: 'One name contains the other',
+    },
+  }
+  const { user } = renderGaining((shown) => editor(proposed, shown, [partB], vi.fn()), {
+    batch: open,
+    inventree: [inInvenTree('701', 'KEMET Electronics')],
+    read: unanswered,
+  })
+  expect(button('Use Vishay (#601)')).toBeEnabled()
+  await pickOption(user, 'Use another manufacturer', 'KEMET Electronics (#701)')
+  expect(button('Use Vishay (#601)')).toBeDisabled()
+  expect(button('Create Vishay Dale as a new manufacturer')).toBeDisabled()
+  expect(button('Use this manufacturer')).toBeDisabled()
+})
+
+test('another company is unsaved from the pick until it is used, or can’t be read', async () => {
+  const report = vi.fn()
+  const answers = [
+    deferred<CaptureObservationDto | null>(),
+    deferred<CaptureObservationDto | null>(),
+  ]
+  const reads = [...answers]
+  const kemet = inInvenTree('701', 'KEMET Electronics')
+  const { user } = renderGaining(
+    (shown) => editor(maker, shown, [partB], async () => true, report),
+    { batch: open, inventree: [kemet], read: () => reads.shift()!.promise },
+  )
+
+  const pick = () => pickOption(user, 'Use another manufacturer', 'KEMET Electronics (#701)')
+
+  await pick()
+  expect(report).toHaveBeenLastCalledWith(true)
+  await act(async () => answers[0]!.resolve(null))
+  expect(report).toHaveBeenLastCalledWith(false)
+  await pick()
+  await act(async () => answers[1]!.resolve(observationOf(kemet, open)))
+  expect(report).toHaveBeenLastCalledWith(true)
+  await user.click(button('Use this manufacturer')!)
+  expect(report).toHaveBeenLastCalledWith(false)
 })

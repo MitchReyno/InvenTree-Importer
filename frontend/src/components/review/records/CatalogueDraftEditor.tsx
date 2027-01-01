@@ -56,18 +56,21 @@ function useDraftEdits(saved: Draft | undefined, report: (dirty: boolean) => voi
     setEdits(settled)
   }
   const dirty = isDirty(settled)
+  // A pick still being read is unsaved, as in `useFieldDraft`.
+  const [reading, setReading] = useState(false)
+  const unsaved = dirty || reading
   // A saved draft that catches up with the edits makes them clean with no event here.
   useEffect(() => {
-    report(dirty)
-  }, [dirty, report])
-  useReportDirty(dirty, report)
+    report(unsaved)
+  }, [unsaved, report])
+  useReportDirty(unsaved, report)
 
   function update(next: DraftEdits) {
     setEdits(next)
-    report(isDirty(next))
+    report(isDirty(next) || reading)
   }
 
-  return { edits: settled, dirty, update }
+  return { edits: settled, dirty, update, reading, setReading }
 }
 
 /**
@@ -77,10 +80,9 @@ function useDraftEdits(saved: Draft | undefined, report: (dirty: boolean) => voi
  */
 export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled, report }: Props) {
   const saved = draftOf(batch, draftId)
-  const { edits, dirty, update } = useDraftEdits(saved, report)
+  const { edits, dirty, update, reading, setReading } = useDraftEdits(saved, report)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const [invalid, setInvalid] = useState('')
-  const [reading, setReading] = useState(false)
   if (!saved) {
     return <Small>This draft was retired.</Small>
   }
@@ -144,7 +146,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
         <FieldChanged
           label={FIELD_NAMES[field]}
           now={conflict.now}
-          disabled={off}
+          disabled={off || reading}
           onKeep={() => update(keepDraftEdit(edits, saved, field))}
           onTake={() => update(takeSavedDraft(edits, field))}
         />
@@ -178,6 +180,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
             value={shown.parent}
             disabled={off}
             onReading={setReading}
+            // TODO(#1863): made over the parent saved once it was read, not the one picked over.
             onChange={(value) => type({ parent: value })}
           />
           {changed('parent')}

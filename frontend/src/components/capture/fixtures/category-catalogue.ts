@@ -1,5 +1,5 @@
 import type { CatalogueRecordDto } from '@invimport/contracts'
-import type { CatalogueClient } from '#/catalogue/types'
+import { recordCatalogue } from './record-catalogue'
 
 type Category = Extract<CatalogueRecordDto, { kind: 'category' }>
 
@@ -9,30 +9,5 @@ export function category(pk: string, path: string, structural = false): Category
 }
 
 /** InvenTree's categories as the server's catalogue routes answer them. */
-export function categoryCatalogue(categories: readonly Category[], targetContextId: string) {
-  const answer = { model: 'category' as const, target_context_id: targetContextId }
-  const coverage = { loaded: categories.length, total: categories.length, truncated: false }
-  return {
-    candidates: async () => ({
-      ...answer,
-      candidates: [...categories],
-      coverage,
-    }),
-    search: async (_batch: string, _model: string, query: string) => {
-      const words = query.toLowerCase().split(/\s+/)
-      const results = categories.filter(({ path, description }) =>
-        words.every((word) => `${path} ${description}`.toLowerCase().includes(word)),
-      )
-      const record = categories.find(({ pk }) => pk === query)
-      return {
-        ...answer,
-        query,
-        results,
-        coverage: { loaded: results.length, total: results.length, truncated: false },
-        exact_id: record
-          ? { status: 'found' as const, record }
-          : { status: 'not_requested' as const },
-      }
-    },
-  } as unknown as CatalogueClient
-}
+export const categoryCatalogue = (categories: readonly Category[], targetContextId: string) =>
+  recordCatalogue(categories, targetContextId)

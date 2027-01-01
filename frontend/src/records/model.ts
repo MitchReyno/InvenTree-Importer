@@ -110,20 +110,23 @@ export function observed<M extends CaptureObservationDto['model']>(
   )
 }
 
-/** Templates a Part parameter can use: enabled, and for Parts or any model. */
+/** Whether a Part parameter can use it: a template that is enabled, and for Parts or any model. */
+export const isPartTemplate = ({ mapping }: CaptureObservationDto) =>
+  mapping?.kind === 'parameter_template' &&
+  mapping.enabled &&
+  (mapping.model_type === null || mapping.model_type === 'part.part')
+
 export function partTemplates(batch: CaptureSnapshotDto) {
-  return observed(batch, 'parameter_template').filter(
-    (item) =>
-      item.mapping?.kind === 'parameter_template' &&
-      item.mapping.enabled &&
-      (item.mapping.model_type === null || item.mapping.model_type === 'part.part'),
-  )
+  return observed(batch, 'parameter_template').filter(isPartTemplate)
 }
 
+export const isCompanyFor = (
+  { mapping }: CaptureObservationDto,
+  role: 'manufacturer' | 'supplier',
+) => mapping?.kind === 'company' && mapping[role]
+
 export function companiesFor(batch: CaptureSnapshotDto, role: 'manufacturer' | 'supplier') {
-  return observed(batch, 'company').filter(
-    (item) => item.mapping?.kind === 'company' && item.mapping[role],
-  )
+  return observed(batch, 'company').filter((item) => isCompanyFor(item, role))
 }
 
 /** Category mappings for `category` and `template` among the batch's observations. */

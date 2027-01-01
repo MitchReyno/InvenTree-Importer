@@ -1,6 +1,12 @@
 // Fixtures shared by the RecordsStage component tests.
 
-import { OPERATOR_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
+import {
+  captureNote,
+  captureSnapshot,
+  EMPTY_CAPTURE,
+  OPERATOR_LOT,
+  TEST_IDS,
+} from '@invimport/contracts/testing'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type {
@@ -10,7 +16,10 @@ import type {
   InventoryPartSpecDto,
 } from '@invimport/contracts'
 
-export const context = '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
+import { fixtureScope } from './render'
+
+/** The target the page is connected to. */
+export const context = fixtureScope.targetContextId
 
 export const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
 
@@ -133,6 +142,7 @@ const lot = (n: number, part: string | null) => ({
 export const batch = {
   ...EMPTY_CAPTURE,
   id: id(1),
+  target_context_id: context,
   revision: '7',
   archived: false,
   parts: [
@@ -150,6 +160,23 @@ export const batch = {
   observations,
   notes: [],
 } as unknown as CaptureSnapshotDto
+
+const { notes: _notes, ...whole } = batch
+
+/** The batch's own note, and one for each lot an operator added (`note`, capture/capture.service.ts). */
+const notes = [null, ...batch.lots.map((item) => item.id)].map((subject_id, n) =>
+  captureNote({ id: id(960 + n), subject_id, actor_id: fixtureScope.actorId }),
+)
+
+/** The same batch as the server reads it out whole, to the operator signed in on the page. */
+export const readBatch = captureSnapshot({
+  ...whole,
+  actor_id: fixtureScope.actorId,
+  notes,
+  defaults: { location: { mode: 'unset' } },
+  // One event for its creation, one for each revision since, and one for each record read.
+  cursor: { stream_id: TEST_IDS.stream, sequence: String(7 + batch.observations.length) },
+})
 
 export const operatorOrigin = { kind: 'operator' as const }
 export const research = { kind: 'step' as const, step: 'research' as const, proposal_id: id(710) }

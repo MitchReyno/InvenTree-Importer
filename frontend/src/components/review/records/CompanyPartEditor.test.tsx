@@ -1,7 +1,7 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { CaptureSnapshotDto, LotRoundDto } from '@invimport/contracts'
+import type { CaptureObservationDto, CaptureSnapshotDto, LotRoundDto } from '@invimport/contracts'
 import { SavingContext } from '#/context'
 import {
   DIGIKEY,
@@ -16,7 +16,9 @@ import {
   withNewSupplier,
   type PartChange,
 } from '#/test/existing-part'
-import { pickerText } from '#/test/picker'
+import { deferred } from '#/test/deferred'
+import { maker, observationOf, renderGaining } from '#/test/inventree-picks'
+import { pickerText, pickOption } from '#/test/picker'
 import { render } from '#/test/render'
 import type { HeldCompanyPart, PartRole } from '#/records/part-holdings'
 import { CompanyPartEditor } from './CompanyPartEditor'
@@ -138,10 +140,8 @@ describe('CompanyPartEditor', () => {
     rerender(editor({ change, save, batch: yageoReadAgain({}) }))
     expect(add()).toBeEnabled()
     expect(pickerText('Manufacturer')).toBe(`Yageo (#${YAGEO.pk})`)
-    // The batch keeps both reads, so the one company is listed twice.
-    await userEvent.click(screen.getByRole('combobox', { name: 'Manufacturer' }))
-    const [same] = screen.getAllByRole('option', { name: `Yageo (#${YAGEO.pk})` })
-    await userEvent.click(same!)
+    // The batch keeps both reads, and the one chosen is listed.
+    await pick('Manufacturer', `Yageo (#${YAGEO.pk})`)
     await userEvent.click(add())
     expect(save).toHaveBeenCalledExactlyOnceWith({
       ...picked,
@@ -161,6 +161,100 @@ describe('CompanyPartEditor', () => {
     expect(screen.getByText(/Intel isn’t one of this batch’s manufacturers/)).toBeVisible()
     expect(add()).toBeDisabled()
   })
+
+  it('takes a manufacturer found in InvenTree, once it is read', async () => {
+    const save = vi.fn(async () => true)
+    const nexperia = maker('701', 'Nexperia')
+    const slow = deferred<CaptureObservationDto | null>()
+    const { user } = renderGaining((batch) => editor({ batch, change: makerPart(), save }), {
+      batch: partBatch,
+      inventree: [nexperia],
+      read: () => slow.promise,
+    })
+    await user.type(screen.getByLabelText('MPN'), 'BC847')
+    await pickOption(user, 'Manufacturer', 'Nexperia (#701)')
+    expect(add()).toBeDisabled()
+    // What is being read would replace Research’s company.
+    expect(screen.getByRole('button', { name: 'Use Research’s part' })).toBeDisabled()
+    await act(async () => slow.resolve(observationOf(nexperia, partBatch)))
+    await user.click(add())
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      ...picked,
+      role: 'manufacturer',
+      choice: {
+        company: expect.objectContaining({ model: 'company', pk: '701' }),
+        number: 'BC847',
+      },
+      base: null,
+    })
+  })
+
+  it('shows a part saved elsewhere while a company is read, and never saves over it unasked', async () => {
+    const nexperia = maker('701', 'Nexperia')
+    const slow = deferred<CaptureObservationDto | null>()
+    let change = chosen(YAGEO, 'RC0603')
+    const { user, change: refresh } = renderGaining((batch) => editor({ batch, change }), {
+      batch: partBatch,
+      inventree: [nexperia],
+      read: () => slow.promise,
+    })
+    await pickOption(user, 'Manufacturer', 'Nexperia (#701)')
+    change = chosen(YAGEO, 'THEIRS-1')
+    refresh((now) => ({ ...now }))
+    expect(screen.getByLabelText('MPN')).toHaveValue('RC0603')
+    await act(async () => slow.resolve(observationOf(nexperia, partBatch)))
+    expect(screen.getByLabelText('MPN')).toHaveValue('RC0603')
+    expect(screen.getByRole('group', { name: /changed since you started/ })).toHaveTextContent(
+      'THEIRS-1 from Yageo',
+    )
+    expect(screen.getByRole('button', { name: 'Save manufacturer part' })).toBeDisabled()
+  })
+
+  it('keeps a company being read while InvenTree’s list becomes unknown', async () => {
+    const nexperia = maker('701', 'Nexperia')
+    const slow = deferred<CaptureObservationDto | null>()
+    let rows: View['rows'] = makers
+    const { user, change: refresh } = renderGaining((batch) => editor({ batch, rows }), {
+      batch: partBatch,
+      inventree: [nexperia],
+      read: () => slow.promise,
+    })
+    await pickOption(user, 'Manufacturer', 'Nexperia (#701)')
+    rows = null
+    refresh((now) => ({ ...now }))
+    await act(async () => slow.resolve(observationOf(nexperia, partBatch)))
+    expect(pickerText('Manufacturer')).toBe('Nexperia (#701)')
+  })
+
+  it.each(['before', 'after'])(
+    'still says why a company couldn’t be read when InvenTree’s list becomes unknown %s it',
+    async (when) => {
+      const slow = deferred<CaptureObservationDto | null>()
+      let rows: View['rows'] = makers
+      const { user, change: refresh } = renderGaining((batch) => editor({ batch, rows }), {
+        batch: partBatch,
+        inventree: [maker('701', 'Nexperia')],
+        read: () => slow.promise,
+      })
+
+      const lose = () => {
+        rows = null
+        refresh((now) => ({ ...now }))
+      }
+
+      await pickOption(user, 'Manufacturer', 'Nexperia (#701)')
+      if (when === 'before') {
+        lose()
+      }
+      await act(async () => slow.resolve(null))
+      if (when === 'after') {
+        lose()
+      }
+      expect(screen.getByRole('alert')).toHaveTextContent(/“Nexperia” could not be read/)
+      await user.click(screen.getByRole('button', { name: 'Discard manufacturer part' }))
+      expect(screen.queryByRole('alert')).toBeNull()
+    },
+  )
 
   it('takes a manufacturer the batch drafted, and never offers one as a supplier', async () => {
     const save = vi.fn(async () => true)

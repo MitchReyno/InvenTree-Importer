@@ -86,6 +86,8 @@ const records: Record<CatalogueModelDto, CatalogueRecordDto[]> = {
   ],
   supplier: [supplier('7', 'Mouser Electronics'), supplier('8', 'Digi-Key')],
   category: [],
+  manufacturer: [],
+  parameter_template: [],
 }
 
 const coverage = (model: CatalogueModelDto) => ({
