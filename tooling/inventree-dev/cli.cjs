@@ -5,6 +5,7 @@ const { homedir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { developmentEnvironment } = require('../dev/environment.cjs')
+const { pauseApps } = require('../dev/pause.cjs')
 const lib = require('./lib.cjs')
 const seeding = require('./seed.cjs')
 const { checkSignIn } = require('./sign-in-check.cjs')
@@ -112,6 +113,7 @@ async function context(settings) {
       return pool.query(text)
     },
     seed: (state) => seeding.seed(ctx, state),
+    pauseApps: (roots) => pauseApps(roots, { log: (text) => process.stdout.write(text) }),
     close: async () => {
       await Promise.all([...pools.values()].map((pool) => pool.end()))
     },
@@ -152,6 +154,7 @@ function resetPlan({ databaseServer, keepApp }) {
     : 'The next pnpm dev starts a new app, without the settings of the one you have now.'
   return `Would wipe the local InvenTree at ${lib.ORIGIN}: every part, stock item, order and user.
 It is then started and seeded again, with new passwords, API tokens and sign-in client.
+A running pnpm dev pauses meanwhile.
 ${databaseServer ? 'Would also wipe the shared database server, with every intake development database on it.' : app}
 
 Nothing was changed. To do this, add --write.

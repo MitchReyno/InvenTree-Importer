@@ -27,8 +27,8 @@ assert.ok(process.env.INTAKE_TEST_ADMIN_URL, 'INTAKE_TEST_ADMIN_URL is required'
 const runs = [
   {
     checkout: fileURLToPath(new URL('../../../', import.meta.url)),
-    stem: 'inbox',
-    name: 'inbox publishes only a ready retained original preview and never sends an inventory request',
+    stem: 'batch-settings-journey',
+    name: 'one connected journey: autosave conflict and reconnect, location resolution, a counted lot and supervised record creation',
   },
   {
     checkout: resolve(otherCheckout),

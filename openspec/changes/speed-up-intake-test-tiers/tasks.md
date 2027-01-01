@@ -263,11 +263,11 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: #956's slow-runner interruption is in `media-backfill`. Note whether the move changes it, and update the issue.
 
-- [ ] 6.1 Add the media-decoder export, the in-process dispatcher mode and its unit test.
+- [x] 6.1 Add the media-decoder export, the in-process dispatcher mode and its unit test.
 
-- [ ] 6.2 Add the `SessionImageOperations` fake and its unit test.
+- [x] 6.2 Add the `SessionImageOperations` fake and its unit test.
 
-- [ ] 6.3 Move the lot-groups, image-tools, media-backfill and media-renditions cases, confirming each; update the register.
+- [x] 6.3 Move the lot-groups, image-tools, media-backfill and media-renditions cases, confirming each; update the register.
 
 - [ ] 6.4 Run the shared verification and record the speed comparison.
 

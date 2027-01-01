@@ -14,32 +14,29 @@ function git(args) {
 function revision(ref) {
   return git(['rev-parse', '--verify', ref]).trim()
 }
-function checkTarget(pr, base, head, merge, parents, liveMerge) {
+// Neither `pr.base.sha`, which GitHub leaves behind, nor the live merge, which it rebuilds whenever
+// main moves, is compared. The base is the merge's own parent, and `verify` requires it on main.
+function checkTarget(pr, { base, head, parents }) {
   if (
     pr.state !== 'open' ||
     pr.base?.repo?.full_name !== repo ||
     pr.base.ref !== 'main' ||
-    pr.base.sha !== base ||
     pr.head?.sha !== head ||
-    liveMerge !== merge ||
     parents !== base + ' ' + head
   ) {
     throw Error('Stale or unrelated merge')
   }
 }
+/** The CI run that asked is out of date. A newer commit's own run, or the push that merged it, is checked. */
+class Superseded extends Error {}
 function confirmTarget(number, target, ciHead, get = api) {
-  const { base, head, merge, parents } = target
-  if (ciHead !== undefined && ciHead !== head) throw Error('Stale CI head')
   const pr = get('pulls/' + number)
-  const live = get('git/ref/pull/' + number + '/merge')
-  checkTarget(
-    pr,
-    base,
-    head,
-    merge,
-    parents,
-    live.object?.type === 'commit' ? live.object.sha : undefined,
-  )
+  if (ciHead && pr.head?.sha !== ciHead) {
+    throw new Superseded('A newer commit replaced ' + ciHead)
+  }
+  if (ciHead && pr.state === 'closed') throw new Superseded('The pull request is closed.')
+  if (ciHead !== undefined && ciHead !== target.head) throw Error('Stale CI head')
+  checkTarget(pr, target)
 }
 function filesAt(ref) {
   const files = new Map()
@@ -151,11 +148,11 @@ function compare(previous, rows, prove) {
     }
   }
 }
+const verifier = 'tooling/openspec/verify.cjs'
+// Must match the first import for good: what a number and its owner mean.
 const protectedPaths = [
   workflow,
-  entry,
   policy,
-  'tooling/openspec/verify.cjs',
   'tooling/openspec/allocation.cjs',
   'tooling/openspec/model.cjs',
   'tooling/openspec/planning.cjs',
@@ -187,6 +184,27 @@ function preserved(anchor, files) {
     if (!anchor.has(path) || !isDeepStrictEqual(anchor.get(path), files.get(path))) {
       throw Error('Restore protected file ' + path)
     }
+  }
+}
+// The verifier may change through review. Main's copy judges a pull request and the previous copy a
+// push. A push runs its own workflow though, and its success is later taken as proof, so only these
+// exact versions count, newest last. Add one only after checking that it runs the previous verifier.
+const invocations = [
+  '921aaf32ef1f8bd508cefc9401c88f2ab95694ad',
+  '9356ca0b1bac546ff65e7dad0f6b73d3c44422cf',
+]
+function keepsVerifier(before, files) {
+  for (const path of [entry, verifier]) {
+    const file = files.get(path)
+    if (file?.mode !== '100644' || file.type !== 'blob') {
+      throw Error('Restore ' + path)
+    }
+  }
+  // A merge built on an older main still holds that main's version, which it must not change.
+  const { oid } = files.get(entry)
+  const allowed = oid === invocations.at(-1) || oid === before.get(entry)?.oid
+  if (!allowed || !invocations.includes(oid)) {
+    throw Error('Unlisted version of ' + entry)
   }
 }
 class MissingEvidence extends Error {}
@@ -223,7 +241,8 @@ function checkAdvance(base, revisionToCheck, files) {
 }
 // A successful PR check alone does not identify what actually landed. Pin the
 // installed workflow and require its verification step on the integrated SHA.
-function verifiedPush(sha, get) {
+function verifiedPush(sha, get, accepted) {
+  if (!accepted.includes(filesAt(sha).get(entry)?.oid)) return false
   const { workflow_runs: runs } = get(
     'actions/workflows/verify-bi.yml/runs?event=push&head_sha=' + sha,
   )
@@ -282,9 +301,11 @@ function replayStart(first, base, anchor, get) {
       !prs.some((pr) => pr.merged_at && pr.base?.ref === 'main' && pr.base.repo?.full_name === repo)
     )
       continue
-    if (verifiedPush(commit, get)) return commit
+    // The first version could succeed without a verifier, so it proves the import only.
+    // TODO(#1747): a push still being verified counts as unproven.
+    if (verifiedPush(commit, get, invocations.slice(1))) return commit
   }
-  if (!verifiedPush(first, get)) throw Error('Missing verified import push')
+  if (!verifiedPush(first, get, invocations)) throw Error('Missing verified import push')
   return first
 }
 function verifyHistory(base, merge, get = api) {
@@ -363,8 +384,10 @@ function verifyHistory(base, merge, get = api) {
       console.warn('Checking repair after ' + commit + ': ' + error.message)
     }
   }
+  // TODO(#1745): commits between `base` and a push's tip are not replayed.
   const candidate = filesAt(merge)
   preserved(anchor, candidate)
+  keepsVerifier(filesAt(base), candidate)
   const current = rows(candidate)
   for (const [id, name] of known) {
     if (!current.some((r) => r.id === id && r.name === name)) {
@@ -385,13 +408,19 @@ function verify(number) {
   ) {
     throw Error('Need PR number and full history')
   }
-  const base = revision('HEAD')
+  // Fetched with the merge, so a main that moved after the checkout is still ahead of its base.
+  const main = revision(push ? 'HEAD' : 'refs/remotes/origin/main')
   const merge = revision('FETCH_HEAD')
+  const base = push ? main : revision('FETCH_HEAD^1')
   if (
     push &&
     (merge !== process.env.GITHUB_SHA || git(['merge-base', base, merge]).trim() !== base)
   ) {
     throw Error('Invalid push comparison')
+  }
+  // A merge can be behind main. What landed since is checked again by the push that merges it.
+  if (!push && git(['merge-base', main, base]).trim() !== base) {
+    throw Error('Merge base is not on main')
   }
   const head = push ? merge : revision('FETCH_HEAD^2')
   const ciHead =
@@ -399,21 +428,55 @@ function verify(number) {
   const confirm = () =>
     confirmTarget(
       number,
-      { base, head, merge, parents: git(['show', '-s', '--format=%P', merge]).trim() },
+      { base, head, parents: git(['show', '-s', '--format=%P', merge]).trim() },
       ciHead,
     )
   if (!push) {
     confirm()
   }
-  const result = verifyHistory(base, merge)
+  let result
+  try {
+    result = verifyHistory(base, merge)
+  } catch (error) {
+    // A commit replaced meanwhile is not a failure of the pull request.
+    if (!push) {
+      console.warn(error.message)
+      confirm()
+    }
+    throw error
+  }
   if (!push) {
     confirm()
+    // The push compares a checkpoint with main as it is then, and a stale one has to be restored.
+    // Only an advance names its own base. A repair puts back an older one.
+    const files = filesAt(merge)
+    const advances = files.has(checkpoint) && JSON.parse(blob(files, checkpoint)).revision === base
+    if (advances && api('git/ref/heads/main').object.sha !== base) {
+      throw Error('Refresh the checkpoint from main')
+    }
   }
   console.log(
     JSON.stringify({ number, base, head, merge, tree: revision('FETCH_HEAD^{tree}'), result }),
   )
 }
 if (require.main === module) {
-  verify(process.env.PR_NUMBER)
+  try {
+    verify(process.env.PR_NUMBER)
+  } catch (error) {
+    if (!(error instanceof Superseded)) {
+      throw error
+    }
+    console.log('::notice::Nothing verified. ' + error.message)
+  }
 }
-module.exports = { checkTarget, confirmTarget, compare, inventoryAt, entry, verifyHistory, verify }
+module.exports = {
+  Superseded,
+  checkTarget,
+  confirmTarget,
+  compare,
+  inventoryAt,
+  entry,
+  invocations,
+  verifyHistory,
+  verify,
+}
