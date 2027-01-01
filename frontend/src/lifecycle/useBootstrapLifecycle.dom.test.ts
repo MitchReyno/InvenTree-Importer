@@ -210,15 +210,27 @@ test('in sign-in mode, a refused read and a check for access each ask bootstrap 
   await waitFor(() => expect(now().accessControl).not.toBeNull())
 
   intake.on('GET /api/v1/batches', () =>
-    fail(403, 'access_denied', 'none', 'InvenTree refused access.'),
+    fail(
+      403,
+      'access_denied',
+      'none',
+      'Your InvenTree account does not have the permissions required to use Bench Intake.',
+    ),
   )
   const before = bootstraps()
   const refused = await act(() => now().writeGate.fetch('/api/v1/batches'))
   expect(refused.status).toBe(403)
   expect(bootstraps()).toBe(before + 1)
 
-  intake.on('POST /api/v1/session/check', () => ({ status: 'checked' }))
+  const checked = deferred<void>()
+  intake.on('POST /api/v1/session/check', async () => {
+    await checked.promise
+    return { status: 'checked' }
+  })
   act(() => now().accessControl!.checkAgain())
+  await waitFor(() => expect(intake.requests.at(-1)?.path).toBe('/api/v1/session/check'))
+  expect(bootstraps()).toBe(before + 1)
+  checked.resolve()
   await waitFor(() => expect(bootstraps()).toBe(before + 2))
   await waitFor(() => expect(now().accessControl?.checking).toBe(false))
 })
