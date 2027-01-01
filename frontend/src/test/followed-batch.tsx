@@ -190,7 +190,7 @@ export function mountFollowed(
         current,
         current.lots.find((lot) => lot.id === id)!,
       ),
-      ...issues,
+      ...issues.filter((issue) => issue.disposition === null),
     ]
     if (inTheWay.length) {
       throw new Error(`${id} can't be reviewed: ${inTheWay[0].code}`)
@@ -317,7 +317,7 @@ export function mountFollowed(
   const outcomes = new Map<string, { request: string; outcome: OperatorOutcomeDto }>()
 
   /**
-   * An operator command: refused off the batch's revision, for a retired lot, or when it would undo a
+   * An operator command, whose key belongs to its action: refused off the batch's revision, for a retired lot, or when it would undo a
    * review its preview didn't name. A preview saves nothing (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
    * `requireActiveLots` in `capture/operator-commands.service.ts`).
    */
@@ -356,11 +356,16 @@ export function mountFollowed(
     if (!same(effects, input.previewed)) {
       throw new IntakeRequestError(409, 'impact_changed')
     }
+    const before = new Set(current.lots.map((lot) => lot.id))
     apply()
+    const madeIds = current.lots.filter((lot) => !before.has(lot.id)).map((lot) => lot.id)
     const outcome: OperatorOutcomeDto = {
       status: 'applied',
       revision: current.revision,
-      impact: effects,
+      impact: {
+        ...effects,
+        created_lots: effects.created_lots.map((lot, at) => ({ ...lot, lot_id: madeIds[at] })),
+      },
     }
     outcomes.set(key, { request, outcome })
     return outcome
@@ -369,7 +374,7 @@ export function mountFollowed(
   async function bulkEdits(_id: string, input: BulkEditDto, key: string) {
     validate('BulkEdit', input)
     const { lot_ids: ids, change: values } = input
-    return commanded(input, key, ids, () => {
+    return commanded(input, `bulk_edit:${key}`, ids, () => {
       change(
         (read) => ({
           ...read,
@@ -380,11 +385,12 @@ export function mountFollowed(
     })
   }
 
-  async function restructures(_id: string, input: RestructureDto, key: string) {
+  async function restructures(_id: string, input: RestructureDto, sentKey: string) {
     validate('Restructure', input)
+    const key = `restructure:${sentKey}`
     const asked = input.change
     if (asked.kind === 'split_lot') {
-      // A preview's lots have no identity yet; what applying answers isn't read by the page.
+      // A preview's lots have no identity yet.
       const made = asked.children.map(({ label }) => ({ lot_id: null, label }))
       return commanded(input, key, [asked.lot_id], () => splits(asked.lot_id, asked.children), {
         retired_lot_ids: [asked.lot_id],

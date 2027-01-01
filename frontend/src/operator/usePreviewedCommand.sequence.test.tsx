@@ -45,10 +45,11 @@ const call = fc.oneof(
 )
 
 /**
- * The server's commands: an apply's key answers as it first did, before the revision is checked, and refuses
- * another payload. A preview
- * saves nothing, and an apply is refused when it would do anything else than its preview said (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
- * `idempotent` in `intake-server/src/db/authority.ts`).
+ * The server's commands. An apply's key answers as it first did, before the revision is checked, and
+ * refuses another payload. A preview saves nothing, and an apply is refused when it would do anything
+ * else than its preview said (`measuredCommand` in
+ * `intake-server/src/operator-review/operator-review.service.ts`, `idempotent` in
+ * `intake-server/src/db/authority.ts`).
  */
 function server(calls: readonly string[], discard: () => void) {
   let current: CaptureSnapshotDto = batch
@@ -120,7 +121,11 @@ function server(calls: readonly string[], discard: () => void) {
         if (sent.expected_revision !== current.revision) {
           throw new IntakeRequestError(412, 'revision_conflict')
         }
-        const does = { ...impact, invalidated_review_subject_ids: reviewed ? [a] : [] }
+        const does = {
+          ...impact,
+          affected_lot_ids: [a],
+          invalidated_review_subject_ids: reviewed ? [a] : [],
+        }
         if (sent.preview) {
           return { status: 'previewed', revision: current.revision, impact: does }
         }
