@@ -6,7 +6,6 @@
     "node": ">=24.15.0 <25"
   },
   "scripts": {
-    "agents:reap": "node tooling/dev.cjs --reap-agents",
     "apply:designate": "pnpm --filter @invimport/intake-server apply:designate",
     "backend": "uv run --project backend invimport",
     "build": "pnpm --filter @invimport/frontend build",
@@ -54,7 +53,6 @@
     "test:backend": "uv run --directory backend pytest -m \"not tui\"",
     "test:deployment": "python3 -I -m unittest discover -s tooling/deployment/tests -p 'test_*.py'",
     "test:deployment:smoke": "node tooling/deployment/smoke-check.cjs",
-    "test:dev": "node --test tooling/tests/dev.test.cjs tooling/tests/dev-docker.test.cjs tooling/tests/dev-log-format.test.cjs tooling/tests/dev-saved-logs.test.cjs tooling/tests/dev-environment.test.cjs tooling/tests/dev-stack.test.cjs tooling/tests/dev-supervisor.test.cjs tooling/tests/dev-settings.test.cjs tooling/tests/dev-live-source.test.cjs tooling/tests/dev-live-app.test.cjs tooling/tests/dev-vm.test.cjs tooling/tests/dev-vm-setup.test.cjs tooling/tests/dev-vm-pairing.test.cjs tooling/tests/relay-turns.test.cjs tooling/tests/relay-child.test.mjs tooling/tests/check-launches.test.cjs tooling/tests/smoke-guard.test.cjs tooling/tests/dev-runner-digest.test.cjs tooling/tests/dev-tailnet.test.cjs tooling/tests/wipe-batches.test.cjs tooling/tests/dev-clean.test.cjs tooling/tests/codex-login.test.cjs tooling/tests/inventree-dev.test.cjs tooling/tests/inventree-dev-seed.test.cjs tooling/tests/inventree-dev-contract.test.cjs tooling/tests/vite-secrets.test.cjs tooling/tests/dev-ui-no-database.test.cjs tooling/tests/turn-keeper.test.cjs tooling/tests/turn-keeper-specs.test.cjs tooling/tests/turn-keeper-install.test.cjs tooling/tests/turn-keeper-sequence.test.cjs tooling/tests/dev-vm-keeper.test.cjs tooling/tests/bridge-mounts.test.cjs",
     "test:formatting": "node --test tooling/tests/formatting.test.mjs",
     "test:frontend": "pnpm --filter @invimport/frontend test",
     "test:intake": "pnpm --filter @invimport/contracts test && pnpm --filter @invimport/test-kit test && pnpm --filter @invimport/media-decoder test && pnpm --filter @invimport/intake-server test",

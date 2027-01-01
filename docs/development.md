@@ -290,14 +290,7 @@ A slot it can't confirm stays held and startup stops with `agent_reap_confirmati
 | `turn_child_unrecorded`   | The slot was claimed by a build that recorded no turn.                                                                     |
 | `held_by_other_scope`     | The turn belongs to another target or context; its own app releases it.                                                    |
 
-To run the same check without starting the app, stop `pnpm dev` and run:
-
-```bash
-pnpm agents:reap
-```
-
-It prepares the database and VM side as `pnpm dev` does, starts only the agent worker in its check mode, prints each released and kept slot, and stops what it started.
-It exits with status 0 when nothing stays held and 1 with `agent_reap_confirmation_required` otherwise. It never stops a process to free a slot.
+Startup never stops a process to free a slot.
 For a slot it can't confirm, inspect the attempt's session and, for a VM turn, the guest's journal and `.reaped` receipt for that attempt before releasing it by hand.
 
 A partial first setup without `app.json` fails closed; inspect its retained `initializing` marker and database before recovery. Do not delete retained data to bypass a failure.
@@ -340,7 +333,7 @@ It sends real provider requests on your subscription, so run it only with explic
 
 ## Verification
 
-`pnpm test:dev` checks source-byte filtering and owned-child shutdown. The functional tier includes the actual `pnpm dev` launcher boundary: public HTTP/WS, decoding, synthetic DBOS Processing, source restart/error recovery, no-op/runtime-state exclusions, retained restart and shutdown.
+`pnpm test:tooling` covers the launcher, including source-byte filtering and owned-child shutdown. The functional tier includes the actual `pnpm dev` launcher boundary: public HTTP/WS, decoding, synthetic DBOS Processing, source restart/error recovery, no-op/runtime-state exclusions, retained restart and shutdown.
 For local checks, select [individual database or functional test files](../intake-server/TESTING.md) and respect the shared service allocation. Stop the full-stack app first. CI runs the full tiers.
 
 ## Connection status and Capture uploads

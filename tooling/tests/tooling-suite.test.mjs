@@ -63,7 +63,6 @@ test('no suite file also runs in a CI step of its own', () => {
   for (const name of suiteFiles()) {
     assert.equal(workflowRuns(`tooling/tests/${name}`), 0, name)
   }
-  assert.equal(workflowRuns('pnpm test:dev'), 0, 'test:dev is a local alias; CI runs test:tooling')
 })
 
 test('every own-step entry names a tooling test that exists', () => {

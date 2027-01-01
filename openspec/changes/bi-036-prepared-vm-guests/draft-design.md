@@ -187,7 +187,7 @@ Moved unchanged from `bi-038-faster-vm-agent-turns` tasks 3 and 4. Task, PR and 
     - The option is read from `INTAKE_VM_PREPARED_GUESTS`.
   - **Memory reserve.** Raise `ALWAYS_ON_MIB` in `turn-capacity.ts` by the measured reserve.
   - **Settings.** `tooling/dev/environment.cjs` passes `INTAKE_VM_PREPARED_GUESTS` and `INTAKE_VM_GENERATION_FILE` to the worker, and `settings.cjs` validates them.
-  - **Generation stamp.** `vm-provision.cjs` writes the stamp, VM file first and then the host file, whenever `ensureBrowserPolicy` changes the profile or the runner is loaded or retagged. `pnpm test:dev` covers the write order.
+  - **Generation stamp.** `vm-provision.cjs` writes the stamp, VM file first and then the host file, whenever `ensureBrowserPolicy` changes the profile or the runner is loaded or retagged. `pnpm test:tooling` covers the write order.
   - **Docs.** Update the agents architecture's lane and capacity paragraphs and the deployment README.
 
 - **Prerequisites:** task 3.
@@ -208,7 +208,7 @@ Moved unchanged from `bi-038-faster-vm-agent-turns` tasks 3 and 4. Task, PR and 
   - `pnpm --filter @invimport/intake-server test`
   - `pnpm typecheck:intake`
   - `pnpm lint:readability`
-  - `pnpm test:dev`
+  - `pnpm test:tooling`
   - `guest-bundle-smoke.sh` on a rebuilt runner.
   - A live run through `pnpm dev` with prepared connections on and off, on both routes. The fake-Lima process tests (`concurrent-relay-turns.functional.test.ts`) run as regressions only.
   - **Manual VM evidence on the PR:**

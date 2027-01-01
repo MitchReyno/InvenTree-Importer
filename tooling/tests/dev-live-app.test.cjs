@@ -116,7 +116,6 @@ test('designating asks for a state that is not designated yet', async () => {
 
 test('a designation needs live settings, the address retyped and a name', () => {
   assert.equal(designationRequest([], LIVE), null)
-  assert.equal(designationRequest(['--reap-agents'], LIVE), null)
   const { live: _live, ...reading } = LIVE
   const cases = [
     [['--designate'], LIVE, 'explicit_designation_arguments_required'],
