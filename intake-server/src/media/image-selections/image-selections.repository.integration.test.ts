@@ -3,7 +3,7 @@ import { transaction } from '#/db/database.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { existingPartBatch } from '#test/support/existing-part-batch.ts'
 import { confirmImages, crops, seedCrop, seedOriginal } from '#test/support/stage-images.ts'
-import { selectChosenImages, selectCurrentImageSelections } from './image-selections.repository.ts'
+import { selectCurrentImageSelections } from './image-selections.repository.ts'
 
 useSystemClock()
 
@@ -17,14 +17,13 @@ describe('image-selections.repository', () => {
     await confirmImages(fixture, batchId, a, part!, [photo!, waiting])
     await confirmImages(fixture, batchId, b, null, [])
 
-    const [chosen, current] = await transaction(fixture.db.pool, async (client) => [
-      (await selectChosenImages(client, batchId)).rows,
-      (await selectCurrentImageSelections(client, batchId)).rows,
-    ])
+    const { rows: chosen } = await transaction(fixture.db.pool, (client) =>
+      selectCurrentImageSelections(client, batchId),
+    )
 
     const ofA = chosen.filter(({ lot_id }) => lot_id === a)
     assert.deepEqual(
-      ofA.map(({ role, version_id }) => [role, version_id]),
+      ofA.map(({ role, derivation_id }) => [role, derivation_id]),
       [
         ['part_image', part],
         ['stock_image', photo],
@@ -36,16 +35,11 @@ describe('image-selections.repository', () => {
       [[part, photo]],
     )
     for (const { id, blob_digest } of rows) {
-      assert.deepEqual(ofA.find(({ version_id }) => version_id === id)!.digest, blob_digest)
+      assert.deepEqual(ofA.find(({ derivation_id }) => derivation_id === id)!.digest, blob_digest)
     }
     assert.lengthOf(rows, 2)
-    assert.deepEqual(
-      chosen.filter(({ lot_id }) => lot_id === b),
-      [{ lot_id: b, role: null, version_id: null, digest: null }],
-    )
-    assert.deepEqual(
-      current.map(({ lot_id, derivation_id }) => [lot_id, derivation_id]),
-      chosen.map(({ lot_id, version_id }) => [lot_id, version_id]),
-    )
+    const ofB = chosen.filter(({ lot_id }) => lot_id === b)
+    assert.lengthOf(ofB, 1)
+    assert.deepInclude(ofB[0], { role: null, derivation_id: null, digest: null })
   })
 })

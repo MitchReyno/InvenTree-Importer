@@ -25,6 +25,7 @@ import {
   valueFill,
 } from '#test/support/two-lot-plans.ts'
 import {
+  madeBy,
   plannedWrite,
   plannedWrites,
   sameChange,
@@ -87,6 +88,43 @@ const PLANS: Partial<Record<StepKind, [Planned, ...Planned[]]>> = {
 }
 
 describe('same-change', () => {
+  const confirmed = ({ operationKey }: { operationKey: string }, pk: string) =>
+    supportedState({ operationKey, certainty: 'confirmed', remotePks: [pk] })
+
+  test('a record made in a round between is the same one before and after it', () => {
+    const { plan } = newRecordsPlan({ version: 5 })
+    const { subjectId } = plan.parts[0]!
+    const create = plan.effects.find(({ kind }) => kind === 'create_part')!
+    const between = { plan, states: [confirmed(create, '900')] }
+    const later = structuredClone(plan)
+    later.parts[0]!.prior = { pk: '900' } as never
+    later.partAttachments[0]!.part = '900'
+    const file = (from: EffectsPlan, made: Planned['made']) =>
+      plannedWrite(
+        { plan: from, states: [], made },
+        {
+          kind: 'part_attachment',
+          operationKey: partTransferKey(from.partAttachments[0]!),
+        },
+      )!
+    const made = madeBy([between], new Map())
+    assert.strictEqual(made.get(subjectId), '900')
+    assert.isTrue(sameChange(file(plan, made), file(later, made)))
+    assert.isFalse(sameChange(file(plan, new Map([[subjectId, '901']])), file(later, made)))
+
+    // A manufacturer part that round added is only a number in the next.
+    const adds = twoLotPlan([manufacturerPartAddition()], {
+      manufacturerDatasheets: [{ ...ON.added, document: 'datasheet', version: SHEET }],
+    })
+    const has = twoLotPlan([], { manufacturerDatasheets: [{ ...held, version: SHEET }] })
+    const step = adds.plan.effects.find(({ kind }) => kind === 'add_manufacturer_part')!
+    const pk = 'pk' in held.manufacturerPart ? held.manufacturerPart.pk : ''
+    const added = madeBy([{ plan: adds.plan, states: [confirmed(step, pk)] }], new Map())
+    const sheet = (planned: Planned) => write({ ...planned, made: added }, 'manufacturer_datasheet')
+    assert.isTrue(sameChange(sheet(adds), sheet(has)))
+    assert.isFalse(sameChange(write(adds, 'manufacturer_datasheet'), sheet(has)))
+  })
+
   for (const [kind, [step, ...others]] of Object.entries(PLANS)) {
     test(`a ${kind} is the same change only when it writes the same thing to the same place`, () => {
       const one = write(step, kind as StepKind)

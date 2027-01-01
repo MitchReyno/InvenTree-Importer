@@ -8,7 +8,6 @@ import {
 } from '@invimport/contracts'
 import { retainedDerivedRecipe } from '#/media/projection.ts'
 import {
-  selectChosenImages,
   selectCurrentImageSelections,
   type CurrentImageRow,
 } from './image-selections.repository.ts'
@@ -24,6 +23,8 @@ export interface CurrentImage {
   recipeDigest: Buffer
   /** Null while the derivation's decode command has no result. */
   state: DecodeState | null
+  /** The crop's bytes, null while it isn't made. */
+  digest: string | null
 }
 
 /** A lot's latest selection row; one with no items has cleared the lot's images. */
@@ -48,6 +49,7 @@ function currentImage(row: CurrentImageRow): CurrentImage {
     recipeBytes: row.recipe_bytes,
     recipeDigest: row.recipe_digest,
     state: row.state,
+    digest: row.digest?.toString('hex') ?? null,
   }
 }
 
@@ -70,29 +72,6 @@ export async function currentImageSelections(
     }
   }
   return [...selections.values()]
-}
-
-export interface ChosenImages {
-  /** The version of the image chosen for the lot's Part, null for none. */
-  part: string | null
-  /** The digest of each stock photo, null while its crop isn't made. */
-  stock: (string | null)[]
-}
-
-/** The images each lot chose. One that never chose any isn't there. */
-export async function chosenImages(client: PoolClient, batchId: string) {
-  const { rows } = await selectChosenImages(client, batchId)
-  const lots = new Map<string, ChosenImages>()
-  for (const row of rows) {
-    const chosen = lots.get(row.lot_id) ?? { part: null, stock: [] }
-    lots.set(row.lot_id, chosen)
-    if (row.role === 'part_image') {
-      chosen.part = row.version_id
-    } else if (row.role === 'stock_image') {
-      chosen.stock.push(row.digest?.toString('hex') ?? null)
-    }
-  }
-  return lots
 }
 
 function selectedRecipe(image: CurrentImage): MediaLitViewRecipeDto {

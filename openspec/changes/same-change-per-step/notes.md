@@ -81,6 +81,14 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Not covered by the seeded test:** new Parts, moves and splits, which the unit tests cover.
   - The guidelines were read only after these edits had begun, for the fourth time. Editing then stopped until all were read, and the edits were checked against them: the seed count moved to the run profile.
 
+- **2027-01-02T03:26+11:00, round 9 (`274334e29`, same reviewer), two blocking and one not, all Introduced and fixed:**
+  - A PDF replaced by a picture cropped from it stayed wanted as the picture's whole document.
+  - A new Part's file was asked for after a later round attached it, when a round between had made the Part.
+  - Not blocking: the seeded test cut the same pages twice with different bytes, and had no cropped picture.
+  - **Design changed, agreed with the coordinator:** the first is the class of rounds 6 and 8. What preparation sends is no longer worked out again here. It comes from preparation's own functions, and DR-1 lists the four things that can't. If the class comes back, a document will count as wanted while any file cut from it is chosen, filed as a known limit.
+  - **Shared rule for the second:** a record has the number any round gave it. That held for companies only, and a manufacturer part added in a round between had the same gap.
+  - **Pass over the fixes:** searched `git grep -nE "wholeDocument\(|currentImageSelections\(|partRef\(|makerRef\(|companyRef\("`. Each `plannedWrite` of a round and of a later one now gets the same made records. Every reader of `currentImageSelections` ignores the added digest. A new supplier's logo goes in the request that creates it, and that step is compared by the company's draft, so nothing here works the logo out. **Tried:** a picture, pages, other pages, the whole PDF and one too large; a crop not made; a Part and a manufacturer part made in the first, a middle and the last round. Each defect put back fails its test.
+
 ## Remaining limits
 
 - Introduced in part: #1842, a file chosen after its lot was added.

@@ -1,5 +1,4 @@
 import { canonical } from '@invimport/contracts/json'
-import { overInvenTreeLimit } from '@invimport/contracts/media'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import {
   draftCreateKey,
@@ -44,7 +43,7 @@ export type OneWant =
   | { by: 'photo'; digest: string }
   /**
    * The one file chosen for a Part of the batch, or for the lot itself when that is null.
-   * `source` is for the document the chosen pages were cut from, which is sent beside them.
+   * `brought` is for the document sent beside the chosen pages.
    */
   | {
       by: 'file'
@@ -52,7 +51,7 @@ export type OneWant =
       /** The Part's number in InvenTree, once it has one. */
       part: string | null
       digest: string
-      sentAs: 'chosen' | 'source' | 'either'
+      sentAs: 'chosen' | 'brought' | 'either'
     }
   /** Any manufacturer part on a Part. Which one a record already in InvenTree is isn't planned. */
   | { by: 'maker'; part: string }
@@ -72,7 +71,10 @@ export interface PlannedWrite {
 type States = readonly Pick<SupportedState, 'operationKey' | 'certainty' | 'remotePks'>[]
 export type StepKind = EffectKind | 'create_stock'
 
-/** The records drafts became, in any round, by draft. */
+/**
+ * The records that drafts, new Parts and added manufacturer parts became in any round, by draft,
+ * by the batch's Part and by `makerName`. A later plan names these only by their number.
+ */
 export type MadeDrafts = ReadonlyMap<string, string>
 
 export interface Planned {
@@ -106,13 +108,17 @@ function madePk(states: States, operationKey: string) {
 }
 
 /** An existing Part by its number, or a Part of the plan by its draft and the number it got. */
-function partRef({ plan, states }: Planned, pk: string | null, subject: string): RecordRef {
+function partRef({ plan, states, made }: Planned, pk: string | null, subject: string): RecordRef {
   if (pk !== null) {
     return { pk, draft: null }
   }
   const prior = plan.parts.find((part) => part.subjectId === subject)?.prior?.pk
   return {
-    pk: prior ?? madePk(states, logicalEffectKey(subject, 'create_part')),
+    pk:
+      prior ??
+      madePk(states, logicalEffectKey(subject, 'create_part')) ??
+      made.get(subject) ??
+      null,
     draft: subject,
   }
 }
@@ -133,19 +139,49 @@ function companyName(planned: Planned, company: CatalogueRef) {
   return pk === null ? { draft } : { pk }
 }
 
+type MakerAddition = Extract<CompanyPartAddition, { kind: 'add_manufacturer_part' }>
+
+/** What an added manufacturer part is called until InvenTree numbers it. */
+const makerName = (planned: Planned, { part, company, mpn }: MakerAddition) =>
+  canonical([part, companyName(planned, company), mpn])
+
+/** The records made by these rounds, added to what drafts became. */
+export function madeBy(
+  rounds: readonly Pick<Planned, 'plan' | 'states'>[],
+  drafts: MadeDrafts,
+): MadeDrafts {
+  const made = new Map(drafts)
+  for (const { plan, states } of rounds) {
+    for (const { subjectId, prior } of plan.parts) {
+      const pk = prior?.pk ?? madePk(states, logicalEffectKey(subjectId, 'create_part'))
+      if (pk) {
+        made.set(subjectId, pk)
+      }
+    }
+    for (const change of plan.existingPartChanges ?? []) {
+      const pk = madePk(states, existingPartChangeKey(change))
+      if (pk && change.kind === 'add_manufacturer_part') {
+        made.set(makerName({ plan, states, made: drafts }, change), pk)
+      }
+    }
+  }
+  return made
+}
+
 /** A manufacturer part: one InvenTree has, or what the step that adds it is to add. */
 function makerRef(planned: Planned, target: CatalogueTarget): RecordRef {
   if ('pk' in target) {
     return { pk: target.pk, draft: null }
   }
-  const { plan, states } = planned
+  const { plan, states, made } = planned
   const { operationKey } = target
   const pk = madePk(states, operationKey)
   const added = plan.existingPartChanges?.find(
     (change) => existingPartChangeKey(change) === operationKey,
   )
   if (added?.kind === 'add_manufacturer_part') {
-    return { pk, draft: canonical([added.part, companyName(planned, added.company), added.mpn]) }
+    const draft = makerName(planned, added)
+    return { pk: pk ?? made.get(draft) ?? null, draft }
   }
   const part = plan.parts.find(
     ({ subjectId }) => logicalEffectKey(subjectId, 'manufacturer') === operationKey,
@@ -277,8 +313,7 @@ export function plannedWrite(
       const { blobDigest: digest } = file.version
       const { partSubjectId } = file
       // Only a new Part's PDF has a comment, and only that one takes its whole document along.
-      const canGoBeside = file.comment && !overInvenTreeLimit(file.version.byteSize)
-      const sentAs = canGoBeside ? 'either' : 'chosen'
+      const sentAs = file.comment ? 'either' : 'chosen'
       const want = { by: 'file', partSubjectId, part: part.pk, digest, sentAs } as const
       return { place: `attachment:${digest}`, on: [part], value: '', want }
     }
@@ -297,7 +332,7 @@ export function plannedWrite(
       )
       const { blobDigest: digest } = sheet.version
       const { partSubjectId } = sheet
-      const sentAs = sheet.document === 'full_document' ? 'source' : 'chosen'
+      const sentAs = sheet.document === 'full_document' ? 'brought' : 'chosen'
       const file = { by: 'file', partSubjectId, part: part.pk, digest, sentAs } as const
       const wants: OneWant[] = [file]
       if (maker) {

@@ -498,6 +498,43 @@ describe('when a round stops asking for somebody', () => {
     assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
   })
 
+  test('a new Part’s file is taken up by the round that sends it, though another made the Part', async (t) => {
+    const batch = await catalogueBatch(t)
+    const { batch: snapshot, a } = batch.capture
+    const { fixture } = batch
+    const { pool } = fixture.db
+    const page = pages(fixture, snapshot.id, a.id)
+    const pdf = await seedOriginal(fixture, snapshot.id, 'application/pdf')
+    const choose = (choice: typeof pdf | 'declined') =>
+      selectDatasheet(fixture, snapshot.id, a.id, choice)
+    const rounds = importRounds(fixture, batch)
+    const losing = async (lost: string) => {
+      const runId = await rounds.approved(await batch.prepared([a.id]))
+      await loseSends(pool, rounds, runId, (kind) => kind === lost)
+      return runId
+    }
+
+    await choose(pdf)
+    const first = await losing('create_part')
+    await choose('declined')
+    await losing('create_stock')
+    await choose(pdf)
+    assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
+    await rounds.round([a.id])
+
+    const open = async () =>
+      (await page.effects(first))
+        .filter((step) => step.certainty === 'none' && !step.prepared_again && !step.needs_nobody)
+        .map(({ kind }) => kind)
+    const file = (await page.effects(first)).find(({ kind }) => kind === 'part_attachment')!
+    assert.strictEqual(file.prepared_again?.round_number, '3')
+    // No round adds a datasheet to a manufacturer part made before, so that one is still missing.
+    assert.deepEqual(await open(), ['manufacturer_datasheet'])
+    await choose('declined')
+    assert.deepEqual(await open(), [])
+    assert.isNull(roundNeed(await page.run(first)))
+  })
+
   test('a change needs nobody once the lot that asked for it is excluded, whatever another is', async (t) => {
     const batch = await releasedBatch(t)
     const page = pages(batch.fixture, batch.batchId, batch.a)

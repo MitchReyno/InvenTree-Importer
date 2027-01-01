@@ -4,6 +4,7 @@ import { alias } from 'drizzle-orm/pg-core'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import {
   mediaAttachmentSelections,
+  mediaBlobs,
   mediaGroupHistory,
   mediaGroups,
   mediaLinks,
@@ -155,12 +156,18 @@ export function selectChosenFileDigests(client: PoolClient, batchId: string) {
         subjectId: mediaAttachmentSelections.subjectId,
         mode: mediaAttachmentSelections.mode,
         destination: mediaAttachmentSelections.destination,
+        versionId: mediaVersions.id,
+        kind: mediaVersions.kind,
+        mediaType: mediaVersions.mediaType,
         digest: mediaVersions.blobDigest,
+        sourceId: sources.id,
         sourceDigest: sources.blobDigest,
+        sourceSize: mediaBlobs.byteSize,
       })
       .from(mediaAttachmentSelections)
       .leftJoin(mediaVersions, eq(mediaVersions.id, mediaAttachmentSelections.versionId))
       .leftJoin(sources, eq(sources.id, mediaVersions.sourceVersionId))
+      .leftJoin(mediaBlobs, eq(mediaBlobs.digest, sources.blobDigest))
       .where(eq(mediaAttachmentSelections.batchId, batchId))
       .orderBy(asc(mediaAttachmentSelections.subjectId), desc(mediaAttachmentSelections.revision)),
   )

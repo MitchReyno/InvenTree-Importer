@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import type { MediaVersionDto } from '@invimport/contracts'
 import { selectMediaBatch } from './batches.repository.ts'
 import { selectBlobPage } from './blobs/blobs.repository.ts'
 import {
@@ -55,22 +56,40 @@ export function mediaBatch(client: PoolClient, batchId: string) {
   return selectMediaBatch(client, batchId)
 }
 
+/** A file as chosen, with the original it was cut or cropped from, if it was. */
 export interface ChosenFile {
-  digest: string
-  /** The digest of the document it was cut from, null for a file that wasn't. */
-  source: string | null
+  blobDigest: string
+  kind: MediaVersionDto['kind']
+  mediaType: MediaVersionDto['media_type']
+  originalVersionId: string
+  source: { versionId: string; blobDigest: string; byteSize: string } | null
+}
+
+type ChosenFileRow = Awaited<ReturnType<typeof selectChosenFileDigests>>[number]
+
+function chosenFile(row: ChosenFileRow): ChosenFile | null {
+  const { versionId, kind, mediaType, digest, sourceId, sourceDigest, sourceSize } = row
+  if (!versionId || !kind || !mediaType || !digest) {
+    return null
+  }
+  const source =
+    sourceId && sourceDigest && sourceSize !== null
+      ? { versionId: sourceId, blobDigest: sourceDigest.toString('hex'), byteSize: sourceSize }
+      : null
+  return {
+    blobDigest: digest.toString('hex'),
+    kind,
+    mediaType,
+    originalVersionId: sourceId ?? versionId,
+    source,
+  }
 }
 
 /** The file each Part and lot has as its attachment, by its ID; null for none. */
 export async function chosenFiles(client: PoolClient, batchId: string) {
   const latest = await selectChosenFileDigests(client, batchId)
   return new Map<string, ChosenFile | null>(
-    latest.map(({ mode, subjectId, digest, sourceDigest }) => [
-      subjectId,
-      mode === 'selected' && digest
-        ? { digest: digest.toString('hex'), source: sourceDigest?.toString('hex') ?? null }
-        : null,
-    ]),
+    latest.map((row) => [row.subjectId, row.mode === 'selected' ? chosenFile(row) : null]),
   )
 }
 

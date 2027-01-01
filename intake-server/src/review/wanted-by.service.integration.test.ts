@@ -9,7 +9,13 @@ import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { loseSends } from '#test/support/losing-rounds.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { REFUSED_PRICE } from '#test/support/rounds.ts'
-import { confirmImages, crops, seedOriginal, seedPages } from '#test/support/stage-images.ts'
+import {
+  confirmImages,
+  crops,
+  seedCrop,
+  seedOriginal,
+  seedPages,
+} from '#test/support/stage-images.ts'
 import { selectAttachment, selectDatasheet } from '#test/support/stage-preparation.ts'
 
 useSystemClock()
@@ -42,7 +48,8 @@ async function filesBatch(t: TestContext) {
   const book = await seedOriginal(fixture, batchId, 'application/pdf')
   const pdfs = {
     pages: await seedPages(fixture, batchId, book),
-    'other pages': await seedPages(fixture, batchId, book),
+    'other pages': await seedPages(fixture, batchId, book, 7),
+    'a picture of a page': { version: await seedCrop(fixture, batchId, book) },
     book,
     'another book': await seedOriginal(fixture, batchId, 'application/pdf'),
     none: 'unset' as const,
@@ -81,15 +88,18 @@ async function filesBatch(t: TestContext) {
   await maker(a, yageo)
 
   const names = Object.keys(pdfs) as (keyof typeof pdfs)[]
+  const choosePdf = async (name: keyof typeof pdfs) => {
+    await selectDatasheet(fixture, batchId, a, pdfs[name])
+    return `Part has ${name}`
+  }
+
   /** One change of mind, by its name. */
   const change = async (random: ReturnType<typeof generator>) => {
     const lot = random.pick([a, b])!
     const who = lot === a ? 'A' : 'B'
     switch (random.pick(['pdf', 'maker', 'photos', 'file'] as const)!) {
       case 'pdf': {
-        const name = random.pick(names)!
-        await selectDatasheet(fixture, batchId, a, pdfs[name])
-        return `Part has ${name}`
+        return choosePdf(random.pick(names)!)
       }
       case 'maker': {
         const chosen = makers.get(lot) ? null : yageo
@@ -108,7 +118,7 @@ async function filesBatch(t: TestContext) {
       }
     }
   }
-  return { ...batch, change }
+  return { ...batch, change, choosePdf }
 }
 
 describe('wanted-by.service', () => {
@@ -116,7 +126,7 @@ describe('wanted-by.service', () => {
   for (let seed = 1; seed <= runs('intake/wanted-files'); seed += 1) {
     test(`a lot wants a file just when preparing it would send that one, seed ${seed}`, async (t) => {
       const batch = await filesBatch(t)
-      const { fixture, a, b, change, plan, prepared } = batch
+      const { fixture, a, b, change, choosePdf, plan, prepared } = batch
       const random = generator(seed)
       const lose = async () => {
         const preview = await prepared([a, b])
@@ -133,7 +143,8 @@ describe('wanted-by.service', () => {
       assert.sameMembers([...new Set([...steps.values()].map((name) => name.split(' ')[0]))], FILES)
       const history: string[] = []
       for (let step = 0; step < 5; step += 1) {
-        history.push(await change(random))
+        // Each seed first swaps the pages for a picture of one, which brings no document.
+        history.push(step ? await change(random) : await choosePdf('a picture of a page'))
         const { value } = await fixture.http(`/runs/${runId}`)
         const results = (value as ManualRunDto).supported_effects!
         for (const lot of [a, b]) {

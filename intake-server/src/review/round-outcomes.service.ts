@@ -33,6 +33,7 @@ import { goesOnMade, isLeftWithOrder, nothingLeft, type StepLot } from './nothin
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 import {
+  madeBy,
   plannedWrite,
   plannedWrites,
   sameChange,
@@ -358,6 +359,8 @@ interface LotsNow {
   excluded: ReadonlySet<string>
   choices: Choices
   chainOf: (lotId: string) => ClaimChain | undefined
+  /** Every round that had any of these lots. */
+  rounds: readonly Claim[]
 }
 
 async function readLotsNow(
@@ -386,6 +389,7 @@ async function readLotsNow(
     excluded: new Set(excludedRows.map((row) => row.lot_id)),
     choices: await readChoices(client, batchId, lotIds),
     chainOf: (lotId) => chains.get(keys.get(lotId) ?? ''),
+    rounds: [...chains.values()].flatMap((chain) => chain.claims),
   }
 }
 
@@ -514,7 +518,8 @@ export async function preparedAgain(
   }
   const claims = claimsReader(client)
   const lots = await readLotsNow(client, claims, run, steps)
-  const made = await madeDrafts(claims, run, lots.choices)
+  const drafts = await madeDrafts(claims, run, lots.choices)
+  const made = madeBy([run, ...lots.rounds], drafts)
   const planned = { ...run, made }
   const writesOf = writesByRound(made)
 

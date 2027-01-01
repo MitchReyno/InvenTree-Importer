@@ -5,10 +5,8 @@ import { confirmationTimes, latestFillConfirmations, lotParts } from '#/capture/
 import { allAnswered } from '#/db/database.ts'
 import { isBatchSupplier, linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { everyStep } from '#/execution/effects/state-rules.ts'
-import {
-  chosenImages,
-  type ChosenImages,
-} from '#/media/image-selections/image-selections.service.ts'
+import { wholeDocument } from '#/execution/effects/manufacturer-datasheets.ts'
+import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { chosenFiles, type ChosenFile } from '#/media/reads.service.ts'
 import {
   plannedWrite,
@@ -26,6 +24,18 @@ import {
  */
 export type Standing = 'wants' | 'unsaid' | 'declines'
 
+/** A chosen file's bytes, and those of the document preparation sends beside it, if any. */
+export interface SentFile {
+  digest: string
+  brings: string | null
+}
+
+/** The images a lot chose: its Part's by version, and its stock photos' bytes, null until made. */
+export interface ChosenImages {
+  part: string | null
+  stock: (string | null)[]
+}
+
 /** What the lots of a batch have chosen for their Parts, as it is now. */
 export interface Choices {
   /** The Part each lot uses, null for a new one. A lot with none for now isn't there. */
@@ -41,7 +51,14 @@ export interface Choices {
   /** The batch's Part each lot is of. Several can be of one Part in InvenTree. */
   subjects: ReadonlyMap<string, string | null>
   /** The file each of those and each lot has, null for none. One never asked isn't there. */
-  files: ReadonlyMap<string, ChosenFile | null>
+  files: ReadonlyMap<string, SentFile | null>
+}
+
+/** What choosing a file sends, as `wholeDocument` decides it for preparation. */
+export function sentFile(file: ChosenFile): SentFile {
+  const { source } = file
+  const isBeside = source !== null && wholeDocument(file, [source]) === 'beside'
+  return { digest: file.blobDigest, brings: isBeside ? source.blobDigest : null }
 }
 
 export async function readChoices(
@@ -49,12 +66,12 @@ export async function readChoices(
   batchId: string,
   lotIds: string[],
 ): Promise<Choices> {
-  const [parts, times, latest, companies, images, subjects, files] = await allAnswered([
+  const [parts, times, latest, companies, selections, subjects, files] = await allAnswered([
     partsInUse(client, batchId, lotIds),
     confirmationTimes(client, batchId, lotIds),
     latestFillConfirmations(client, batchId, lotIds),
     lastCompanyPartChoices(client, batchId, lotIds),
-    chosenImages(client, batchId),
+    currentImageSelections(client, batchId),
     lotParts(client, batchId, lotIds),
     chosenFiles(client, batchId),
   ])
@@ -69,9 +86,17 @@ export async function readChoices(
     companies: new Map(
       companies.map((item) => [`${item.lotId}:${item.partPk}:${item.role}`, item.choice]),
     ),
-    images,
+    images: new Map(
+      selections.map(({ lotId, images }) => [
+        lotId,
+        {
+          part: images.find(({ role }) => role === 'part_image')?.derivationId ?? null,
+          stock: images.filter(({ role }) => role === 'stock_image').map(({ digest }) => digest),
+        },
+      ]),
+    ),
     subjects: new Map(subjects.rows.map((row) => [row.id, row.part_subject_id])),
-    files,
+    files: new Map([...files].map(([id, file]) => [id, file && sentFile(file)])),
   }
 }
 
@@ -113,9 +138,9 @@ function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDr
     case 'file': {
       const answers = filesFor(want, lotId, choices).filter((file) => file !== undefined)
 
-      const sends = (file: ChosenFile | null) =>
-        (want.sentAs !== 'source' && file?.digest === want.digest) ||
-        (want.sentAs !== 'chosen' && file?.source === want.digest)
+      const sends = (file: SentFile | null) =>
+        (want.sentAs !== 'brought' && file?.digest === want.digest) ||
+        (want.sentAs !== 'chosen' && file?.brings === want.digest)
 
       return chosenStanding(answers.length ? answers.some(sends) : undefined)
     }
@@ -172,7 +197,7 @@ function filesFor(
   { partSubjectId, part }: Extract<OneWant, { by: 'file' }>,
   lotId: string,
   { files, parts, subjects }: Choices,
-): (ChosenFile | null | undefined)[] {
+): (SentFile | null | undefined)[] {
   if (partSubjectId === null) {
     return [files.get(lotId)]
   }

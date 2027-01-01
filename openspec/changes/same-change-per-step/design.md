@@ -31,18 +31,25 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 | `create_order`, `order_note`, `issue_order`, `complete_order`                                                            | The order's draft                                                    | Every lot on the order                                                                       |
 | `create_order_line`                                                                                                      | The order's draft and the lot                                        | That lot                                                                                     |
 
-- **Records are compared by InvenTree's number once both have one**, and by draft otherwise. A drafted company has the number of the record any round made from it, in the plan and in a lot's choice alike. A manufacturer part that isn't made yet is compared by its Part, company and number.
+- **Records are compared by InvenTree's number once both have one**, and by draft otherwise. A later plan may name a record only by its number. So a drafted company, a new Part and a manufacturer part a round adds each have the number that any round of these lots gave them (`madeBy`). A manufacturer part that isn't made yet is compared by its Part, company and number.
 - **Values are compared character for character.** A value is sent exactly as it was approved, and what InvenTree would store for another spelling can't be known. So `1%` and `1 %` are two changes.
 - **A file is its bytes**, as preparation has it, so another upload of the same one is the same file. Only a Part's image is compared by version, because preparation takes two crops for two images.
 - **Two of the batch's Parts can be one Part in InvenTree.** A round sends their datasheet once when they chose the same bytes. Each lot is then asked by the Part it is of in the batch, and by the one the step was planned from while its own never chose a file. A lot on another Part in InvenTree, or on a new one, goes by the one the step was planned from, whatever its own has. A lot with no Part for now may come back to either, so either file counts.
 - **A Part has one image and one datasheet.** Choosing another picture replaces the first, as another value does. Attachments aren't slots in InvenTree, so each file is a change of its own there. The app still keeps one chosen file for a Part and one for a lot, beside the lot's photos.
 - **Every file is wanted only while it is chosen**, and asks while the choice can't be read. This replaces the first agreed row, where a Part's or lot's file was always wanted. That gave it no way to end, which is #1505 again.
-- **What a choice asks for is what preparation would send for it.** That is the one rule for files:
+- **What a choice asks for is what preparation would send for it.** That is the one rule for files. Where preparation decides something in a function, this asks the same one: `wholeDocument` for the document that goes beside a file's pages, and `currentImageSelections` for a lot's images and photos.
 
   - A lot's file and its photos can be the same bytes, as one version, which is attached once, or as two, which are attached twice. Either choice keeps every such step wanted, because a file is its bytes. A photo whose crop isn't made yet may be that file, so it counts as wanted.
-  - Pages bring the whole document they were cut from to a new Part, and beside a manufacturer part's datasheet, unless InvenTree would refuse its size (over 10 MiB). So that document is wanted while pages of it are chosen. On a new Part it is also wanted while it is chosen itself. On a manufacturer part it then goes as the datasheet, which is another place.
+  - A PDF's pages bring the whole document they were cut from to a new Part, and beside a manufacturer part's datasheet, unless InvenTree would refuse its size (over 10 MiB). So that document is wanted while pages of it are chosen. On a new Part it is also wanted while it is chosen itself. On a manufacturer part it then goes as the datasheet, which is another place.
   - A datasheet for a manufacturer part on an existing Part needs two choices, the file and the part. If the round adds the part, the lot must have chosen that one. If InvenTree has it, the plan keeps only its number there, which can't be matched to a company and number, so any manufacturer part the lot chose on that Part counts. A lot that never chose one didn't ask for its datasheet.
   - A lot made by a split or merge takes over each of these choices by itself.
+
+  Four things can't come from preparation, so they are decided here:
+
+  - Which manufacturer part an existing one is, because the plan keeps only its number.
+  - Whether InvenTree already has the image or datasheet, because that needs a new read of InvenTree. The step then asks until its choice is cleared.
+  - The bytes of a crop that isn't made yet.
+  - Whose file counts for a lot that moved to another Part, because preparation only plans for the Part a lot is on now.
 - **A new Part's field leaves its value out**, because a draft has one value at a time and the field goes again only with its Part.
 
 Rejected: matching by operation key, which is #1717. Also rejected: matching by key and then comparing approved bytes, which would call a fill and a change of one value different.
@@ -105,6 +112,7 @@ All but the last two ask for longer than they must:
 - The batch's own supplier can't be cleared from one round, so a round that added its lots without it asks even after another supplier is chosen. It did before this change too.
 - A lot outside the round that makes the same change in its own round isn't noticed.
 - A lot moved to another Part, existing or new, still wants the files it was to send to this one. The file can be cleared.
+- A new Part's manufacturer part can be made by a round that had no file. Preparation never adds a datasheet to it later, so the first round asks for that one until the file is cleared.
 - A company the operator retired can't be compared, so a part chosen for it counts as no longer chosen. This ends the step, since no round can add a part for a retired company.
 - A file chosen after its lot was added is never sent, and the round stops asking for the first one ([#1842](https://github.com/MitchReyno/InvenTree-Importer/issues/1842)). No round could send it before this change either. Going on asking would have no end until a step can be said to be done by hand (#1702).
 

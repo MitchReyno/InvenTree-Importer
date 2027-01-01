@@ -3,7 +3,6 @@ import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
 import { assert, describe, test } from 'vitest'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
-import type { ChosenFile } from '#/media/reads.service.ts'
 import { DRAFTS, cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { EXISTING_PART, id } from '#test/support/effects-run-plan.ts'
 import {
@@ -27,7 +26,14 @@ import {
   twoLotPlan,
 } from '#test/support/two-lot-plans.ts'
 import type { Planned, StepKind } from './same-change.ts'
-import { everyLotOf, saidSince, wantedBy, type Choices } from './wanted-by.service.ts'
+import {
+  everyLotOf,
+  saidSince,
+  sentFile,
+  wantedBy,
+  type Choices,
+  type SentFile,
+} from './wanted-by.service.ts'
 
 const AT = new Date('2026-01-02T10:00:00.000Z')
 const LATER = new Date(AT.getTime() + 60_000)
@@ -75,19 +81,19 @@ function choices(fields: Partial<Choices> = {}): Choices {
   }
 }
 
-const chosenFile = (digest: string, source: string | null = null): ChosenFile => ({
+const chosenFile = (digest: string, brings: string | null = null): SentFile => ({
   digest,
-  source,
+  brings,
 })
 
 /** The files `newRecords` sends to its new Part and to the lot. */
-function newFiles(): [string, ChosenFile][] {
+function newFiles(): [string, SentFile][] {
   const { partAttachments, attachments } = newRecords.plan
   const ofParts = partAttachments.map(
-    (file) => [file.partSubjectId, chosenFile(file.version.blobDigest)] as [string, ChosenFile],
+    (file) => [file.partSubjectId, chosenFile(file.version.blobDigest)] as [string, SentFile],
   )
   const ofLots = attachments.map(
-    (file) => [file.stockOperationKey, chosenFile(file.blobDigest)] as [string, ChosenFile],
+    (file) => [file.stockOperationKey, chosenFile(file.blobDigest)] as [string, SentFile],
   )
   return [...ofParts, ...ofLots]
 }
@@ -346,14 +352,14 @@ describe('wanted-by.service', () => {
   test('a lot moved to another Part leaves the file with the one it was for', () => {
     const second = id(406)
     const sheet = chosenFile(SHEET.blobDigest)
-    const moved = (to: string | null | undefined, own: ChosenFile | null, planned = sheet) =>
+    const moved = (to: string | null | undefined, own: SentFile | null, planned = sheet) =>
       wanting(
         partSteps,
         'datasheet_fill',
         choices({
           subjects: new Map([[LOT_A, second]]),
           parts: new Map<string, string | null>(to === undefined ? [] : [[LOT_A, to]]),
-          files: new Map<string, ChosenFile | null>([
+          files: new Map<string, SentFile | null>([
             [PART_SUBJECT, planned],
             [second, own],
           ]),
@@ -368,6 +374,15 @@ describe('wanted-by.service', () => {
     }
     // With no Part for now it may come back to either.
     assert.include(moved(undefined, sheet, chosenFile(OTHER_SHEET.blobDigest)) ?? [], LOT_A)
+  })
+
+  test('only a PDF’s pages bring the whole document, and only one InvenTree takes', () => {
+    const sent = (file: typeof PAGES, source: typeof BOOK | null = BOOK) =>
+      sentFile({ ...file, source }).brings
+    assert.strictEqual(sent(PAGES), BOOK.blobDigest)
+    assert.isNull(sent({ ...PAGES, mediaType: 'image/png' }))
+    assert.isNull(sent(PAGES, LARGE_BOOK))
+    assert.isNull(sent(BOOK, null))
   })
 
   test('a file chosen for a lot and as its photo is wanted while either has it', () => {
@@ -391,7 +406,7 @@ describe('wanted-by.service', () => {
 
   test('a new Part’s whole document is wanted with its pages and when chosen itself', () => {
     const [file] = newRecords.plan.partAttachments
-    const wants = (version: typeof BOOK, comment: string | null, chosen: ChosenFile) => {
+    const wants = (version: typeof BOOK, comment: string | null, chosen: SentFile) => {
       const partAttachments = [{ ...file!, version, comment }]
       const planned = { ...newRecords, plan: { ...newRecords.plan, partAttachments } }
       const operationKey = partTransferKey(partAttachments[0]!)
@@ -410,9 +425,6 @@ describe('wanted-by.service', () => {
     assert.isTrue(wants(BOOK, FULL_DATASHEET_COMMENT, pages))
     assert.isTrue(wants(BOOK, FULL_DATASHEET_COMMENT, book))
     assert.isTrue(wants(BOOK, DATASHEET_COMMENT, pages))
-    // InvenTree takes no document this large, so its pages go alone.
-    const large = chosenFile(PAGES.blobDigest, LARGE_BOOK.blobDigest)
-    assert.isFalse(wants(LARGE_BOOK, DATASHEET_COMMENT, large))
     assert.isFalse(wants(PAGES, DATASHEET_COMMENT, book))
     // A file of no such kind goes alone, so its source isn't sent.
     assert.isFalse(wants(BOOK, null, pages))
@@ -506,7 +518,7 @@ describe('wanted-by.service', () => {
       [LOT_A, PART_SUBJECT],
       [LOT_B, second],
     ])
-    const after = (...files: [string, ChosenFile | null][]) =>
+    const after = (...files: [string, SentFile | null][]) =>
       wanting(partSteps, 'datasheet_fill', choices({ subjects, files: new Map(files) }))
     const sheet = chosenFile(SHEET.blobDigest)
     assert.deepEqual(after([PART_SUBJECT, null], [second, sheet]), [LOT_B])

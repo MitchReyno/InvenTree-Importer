@@ -169,19 +169,20 @@ export async function seedDecodedCrop(
   return { derivation: await seedDerived(fixture, batchId, original, file, state), recipe }
 }
 
-/** Pages 3 and 4 of the original PDF, as the media worker leaves them once cut. */
+/** Two pages of the original PDF, as the media worker leaves them once cut. */
 export async function seedPages(
   fixture: Fixture,
   batchId: string,
   original: { evidence: string; version: string; digest: string },
+  firstPage = 3,
 ) {
   unique += 1
   const recipe: PdfExtractRecipeDto = {
     version: 'pdf-page-extract/1',
     source_version_id: original.version,
     source_digest: original.digest,
-    first_page: 3,
-    last_page: 4,
+    first_page: firstPage,
+    last_page: firstPage + 1,
   }
   const bytes = Buffer.from(`%PDF-1.7\n% pages ${unique}`)
   const file = { recipe, bytes, mediaType: 'application/pdf' as const }
