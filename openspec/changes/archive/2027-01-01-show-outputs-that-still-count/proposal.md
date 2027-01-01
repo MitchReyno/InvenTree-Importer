@@ -15,8 +15,8 @@ What a lot's outputs are should not depend on which attempt is current.
 
 - Canonical change name: `show-outputs-that-still-count`.
 - Related changes: `restart-finished-lots-for-notices` ([#1635](https://github.com/MitchReyno/InvenTree-Importer/pull/1635)) queues a finished lot again for a notice, one more way to meet all four faults. It waits for this change.
-- [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/) plans to refuse accepting an output whose attempt is no longer current. It must refuse one that no longer counts instead.
-- [`bi-073-read-proposals-per-lot`](../bi-073-read-proposals-per-lot/) would move this read to one lot at a time. The rule here holds there too.
+- [`bi-028-push-agent-activity-live`](../../bi-028-push-agent-activity-live/) plans to refuse accepting an output whose attempt is no longer current. It must refuse one that no longer counts instead.
+- [`bi-073-read-proposals-per-lot`](../../bi-073-read-proposals-per-lot/) would move this read to one lot at a time. The rule here holds there too.
 
 ## Current behavior and evidence
 
