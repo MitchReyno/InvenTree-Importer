@@ -301,3 +301,38 @@ it('a lot that leaves the selection behind the dialog is still shown in the chan
   expect(preview).toHaveTextContent('Lots in this changeReels, Tubes')
   expect(restructure.mock.calls[0][1].change.lot_ids).toEqual(['l1', 'l2'])
 })
+
+it('an observation whose new lot was removed moves to the first one when another is found', async () => {
+  const user = userEvent.setup()
+  const found = {
+    ...batch,
+    revision: '8',
+    lots: [{ ...batch.lots[0], evidence_observation_ids: ['o1', 'o2', 'o3'] }],
+    evidence_observations: [...batch.evidence_observations, observation('o3', 'Tube')],
+  } as unknown as CaptureSnapshotDto
+  const restructure = previewOnly().mockRejectedValueOnce(
+    new IntakeRequestError(412, 'revision_conflict'),
+  )
+  render(
+    <RestructureDialog
+      kind="split"
+      batch={batch}
+      lotIds={['l1']}
+      client={{ restructure } as unknown as OperatorReviewClient}
+      disabled={false}
+      read={async () => found}
+      reload={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: 'Add another new lot' }))
+  await user.type(screen.getByLabelText('New lot 3 label'), 'Third')
+  await user.click(screen.getByRole('button', { name: 'Remove new lot 1' }))
+  await user.type(screen.getByLabelText('New lot 1 quantity'), '1')
+  await user.type(screen.getByLabelText('New lot 2 quantity'), '2')
+  await user.click(screen.getByRole('button', { name: 'Preview impact' }))
+  await screen.findByText(/observations changed since you began/)
+  for (const name of ['Reel', 'Reel (2)', 'Tube']) {
+    expect(screen.getByLabelText(`Observation: ${name}`)).toHaveDisplayValue('New lot 1: Reels · 2')
+  }
+})

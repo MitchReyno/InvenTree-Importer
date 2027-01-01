@@ -215,16 +215,16 @@ export function RestructureDialog({
       return ''
     }
     const held = getValues('observations')
-    const [first] = getValues('children')
-    const now = defaults(on, lotIds).observations.map(({ id }) => ({ id, child: first.key }))
+    const offered = getValues('children').map(({ key }) => key)
+    // One with no new lot of its own, or whose was removed, shows the first, as the split sends it.
+    const now = defaults(on, lotIds).observations.map(({ id }) => {
+      const child = held.find((item) => item.id === id)?.child
+      return { id, child: child && offered.includes(child) ? child : offered[0] }
+    })
     if (now.length === held.length && now.every(({ id }) => held.some((item) => item.id === id))) {
       return ''
     }
-    setValue(
-      'observations',
-      now.map((item) => held.find(({ id }) => id === item.id) ?? item),
-      { shouldDirty: true },
-    )
+    setValue('observations', now, { shouldDirty: true })
     reportDraft()
     return 'This lot’s observations changed since you began. Check which new lot each goes to, then preview again.'
   }

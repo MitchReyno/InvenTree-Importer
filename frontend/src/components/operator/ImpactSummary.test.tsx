@@ -8,7 +8,7 @@ import { ImpactSummary } from './ImpactSummary'
 
 const GONE = '3f000000-0000-4000-8000-00000000000f'
 
-function show(changes: Partial<OperatorImpactDto> = {}, selected = [a, GONE]) {
+function show(changes: Partial<OperatorImpactDto> = {}, selected = [a]) {
   render(
     <ImpactSummary
       batch={splitBatch}
@@ -24,16 +24,16 @@ function show(changes: Partial<OperatorImpactDto> = {}, selected = [a, GONE]) {
   )
 }
 
-test('everything the change touches is named, by number once its name is gone', () => {
+test('a split names the lot it retires, the lots it makes and everything else it touches', () => {
   const facts = show({
-    affected_part_ids: [partId, GONE],
+    affected_part_ids: [partId],
     invalidated_review_subject_ids: [partId, a],
     affected_lot_ids: [a, b],
-    retired_lot_ids: [b],
-    created_lots: [{ lot_id: GONE, label: 'New half' }] as OperatorImpactDto['created_lots'],
-    created_part: { part_subject_id: GONE, label: 'New Part' } as unknown as NonNullable<
-      OperatorImpactDto['created_part']
-    >,
+    retired_lot_ids: [a],
+    created_lots: [
+      { lot_id: null, label: 'Packet A · 1' },
+      { lot_id: null, label: 'Packet A · 2' },
+    ],
     stale_preparation_ids: [GONE],
   })
 
@@ -41,15 +41,27 @@ test('everything the change touches is named, by number once its name is gone', 
     'Nothing has been saved.',
   )
   expect(facts).toEqual({
-    'Lots in this change': 'Packet A, Lot 3f000000',
+    'Lots in this change': 'Packet A',
     'Not included': 'Packet B, Bag half',
-    'Shared Parts affected': 'Shared resistor, Part proposal 3f000000',
+    'Shared Parts affected': 'Shared resistor',
     'Reviews invalidated': 'Shared resistor (shared Part), Packet A',
     'Lots whose review facts change': 'Packet A, Packet B',
-    'Lots retired': 'Packet B',
-    'Lots created': 'New half',
-    'Part proposal created': 'New Part',
+    'Lots retired': 'Packet A',
+    'Lots created': 'Packet A · 1, Packet A · 2',
     'Unapproved preparations made stale': '1',
+  })
+})
+
+test('a move to a new Part proposal names it', () => {
+  const facts = show({ created_part: { part_id: null, label: 'New Part' } })
+  expect(facts).toMatchObject({ 'Part proposal created': 'New Part', 'Lots retired': 'None' })
+})
+
+test('a lot or Part the batch doesn’t name is given by its number', () => {
+  const facts = show({ affected_part_ids: [GONE], affected_lot_ids: [GONE] })
+  expect(facts).toMatchObject({
+    'Shared Parts affected': 'Part proposal 3f000000',
+    'Lots whose review facts change': 'Lot 3f000000',
   })
 })
 
