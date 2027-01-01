@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import type { BatchMatchDto, SealedMatchDto, SessionRevisionV2Dto } from '@invimport/contracts'
 import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { triggerExamine } from './examine-trigger.service.ts'
@@ -150,7 +150,7 @@ describe('what an edit makes stale', () => {
      JOIN media_version v ON v.batch_id=b.batch_id WHERE b.batch_id=$1 AND v.id=$2`,
       [batchId, observation.evidence_version_id],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
@@ -397,7 +397,7 @@ describe('what an edit makes stale', () => {
      JOIN media_version v ON v.batch_id=b.batch_id WHERE b.batch_id=$1 AND v.id=$2`,
       [batchId, reelVersion],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })

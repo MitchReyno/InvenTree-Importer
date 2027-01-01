@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
 import { requeueLot, running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { previewedCommands } from '#test/support/previewed-commands.ts'
@@ -543,7 +543,7 @@ describe('publishing a stage’s outputs', () => {
      JOIN media_version v ON v.batch_id=b.batch_id WHERE b.batch_id=$1 AND v.id=$2`,
       [batchId, observation.evidence_version_id],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })

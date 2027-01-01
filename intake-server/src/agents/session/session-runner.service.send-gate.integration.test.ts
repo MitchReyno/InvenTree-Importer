@@ -14,7 +14,7 @@ import {
   type SessionDriverContext,
 } from '#/agents/session/session-runner.service.ts'
 import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { transaction } from '#/db/database.ts'
@@ -235,7 +235,7 @@ describe('send-gate-sequence', () => {
         'SELECT revision::text FROM media_batch WHERE batch_id=$1',
         [batchId],
       )
-      await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+      await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
         expected_revision: revision.rows[0].revision,
         change: {
           kind: 'evidence_note',
@@ -303,7 +303,7 @@ describe('send-gate-sequence', () => {
               'SELECT revision::text FROM media_batch WHERE batch_id=$1',
               [batchId],
             )
-            await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+            await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
               expected_revision: revision.rows[0].revision,
               change: { kind: 'remove', evidence_ids: [removed.evidence] },
             })

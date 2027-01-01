@@ -3,7 +3,7 @@ import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { pageToken } from './brief-pages.service.ts'
 import { withoutRemovedMedia } from './brief-removal.service.ts'
@@ -62,7 +62,7 @@ describe('a brief after evidence is removed', () => {
       'SELECT revision::text FROM media_batch WHERE batch_id=$1',
       [batchId],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: revision.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [shown.evidence_id] },
     })
@@ -134,7 +134,7 @@ describe('a brief after evidence is removed', () => {
       'SELECT revision::text FROM media_batch WHERE batch_id=$1',
       [batchId],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: revision.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [evidence.evidence_id] },
     })

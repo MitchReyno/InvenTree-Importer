@@ -21,13 +21,14 @@
  * level 21 names the session every message is for, and the record an Ask was written about;
  * level 22 applies a bulk edit, split, merge or move with the impact its preview gave, which the server
  * checks;
- * level 23 reads up to eleven readings in each question a changed answer's refusal gives, not eight.
+ * level 23 reads up to eleven readings in each question a changed answer's refusal gives, not eight;
+ * level 24 deletes files with the impact the dialog showed, which the server checks.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 23
+export const CLIENT_LEVEL = 24
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back
