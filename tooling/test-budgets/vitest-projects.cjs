@@ -11,8 +11,10 @@
 //
 // Usage: node tooling/test-budgets/vitest-projects.cjs <output directory> <collection list>
 //   [<coverage directory> [<kinds, a JSON list>]] [--only <project>]... [--except <project>]...
+//   [--shard <index>/<count>]
 // `--only` runs just those projects; `--except` runs every project but those. A CI job that
-// owns one subset still plans from the full collection list.
+// owns one subset still plans from the full collection list. `--shard` runs that part of each
+// project's files.
 
 const { spawnSync } = require('node:child_process')
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
@@ -28,37 +30,43 @@ const RUNS = [['unit'], ['unit-dom'], ['policy'], ['scripts'], ['component'], ['
 
 const FRONTEND = join(__dirname, '../../frontend')
 
-/** The Vitest arguments for one run of one or more projects. */
-function projectArguments(projects, reportFile) {
+/** The Vitest arguments for one run of one or more projects, or of one shard of their files. */
+function projectArguments(projects, reportFile, shard = null) {
   const args = ['run']
   for (const project of projects) {
     args.push('--project', project)
   }
   args.push('--reporter=dot', '--reporter=json', `--outputFile.json=${reportFile}`)
+  if (shard) {
+    args.push(`--shard=${shard}`)
+  }
   return args
 }
 
 /** The level and part a run belongs to: a run is one part of one level, or it is not measured. */
-function measuredRun(projects) {
+function measuredRun(projects, shard = null) {
   for (const [level, { runs }] of Object.entries(MEASURED.frontend)) {
-    const run = runs.find(({ project }) => project === projects[0])
+    const run = runs.find(
+      (candidate) => candidate.project === projects[0] && (candidate.shard ?? null) === shard,
+    )
     if (run && projects.length === 1) {
       return { level, part: run.part }
     }
   }
-  throw new Error(`frontend ${projects.join(' and ')} is not one measured run`)
+  const named = `frontend ${projects.join(' and ')}${shard ? ` ${shard}` : ''}`
+  throw new Error(`${named} is not one measured run`)
 }
 
 /** Where a run's coverage report goes. */
-function coveragePart(coverage, projects) {
-  const { level, part } = measuredRun(projects)
+function coveragePart(coverage, projects, shard = null) {
+  const { level, part } = measuredRun(projects, shard)
 
   return partDirectory(coverage, 'frontend', level, part)
 }
 
 /** Whether a run measures: it has a directory to report to and its level's kind is switched on. */
-function isMeasured(coverage, kinds, projects) {
-  return Boolean(coverage) && (kinds === null || kinds.includes(measuredRun(projects).level))
+function isMeasured(coverage, kinds, projects, shard = null) {
+  return Boolean(coverage) && (kinds === null || kinds.includes(measuredRun(projects, shard).level))
 }
 
 /**
@@ -122,13 +130,23 @@ function selectedRuns({ only = [], except = [], runs = RUNS } = {}) {
 }
 
 const USAGE =
-  'usage: node tooling/test-budgets/vitest-projects.cjs <output directory> <collection list> [<coverage directory> [<kinds>]] [--only <project>]... [--except <project>]...'
+  'usage: node tooling/test-budgets/vitest-projects.cjs <output directory> <collection list> [<coverage directory> [<kinds>]] [--only <project>]... [--except <project>]... [--shard <index>/<count>]'
 
-/** Positional runner arguments, then optional `--only` or `--except` project names. */
+/** `<index>/<count>` as it was given, once it names a shard that exists. */
+function readShard(value) {
+  const [, index, count] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(value ?? '') ?? []
+  if (!index || Number(index) > Number(count)) {
+    throw new Error('--shard needs <index>/<count>')
+  }
+  return value
+}
+
+/** Positional runner arguments, then optional project names and a shard. */
 function parseCli(argv) {
   const positional = []
   const only = []
   const except = []
+  let shard = null
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === '--only' || argument === '--except') {
@@ -141,6 +159,9 @@ function parseCli(argv) {
       } else {
         except.push(project)
       }
+      index += 1
+    } else if (argument === '--shard') {
+      shard = readShard(argv[index + 1])
       index += 1
     } else if (argument.startsWith('-')) {
       throw new Error(`unknown option ${argument}`)
@@ -158,6 +179,7 @@ function parseCli(argv) {
     coverage,
     kinds,
     runs: selectedRuns({ only, except }),
+    shard,
   }
 }
 
@@ -196,7 +218,7 @@ function timeProjects(outputDirectory, planned, start) {
   return failed
 }
 
-function main(outputDirectory, collectionList, coverage, kinds = null, runs = RUNS) {
+function main(outputDirectory, collectionList, coverage, kinds = null, runs = RUNS, shard = null) {
   const { planned, notes, problems } = planRuns(JSON.parse(readFileSync(collectionList, 'utf8')), {
     runs,
   })
@@ -214,11 +236,11 @@ function main(outputDirectory, collectionList, coverage, kinds = null, runs = RU
   const vitest = join(FRONTEND, 'node_modules/.bin/vitest')
   const failed = timeProjects(outputDirectory, planned, (projects) => {
     const reportFile = join(outputDirectory, `vitest-${projects.join('-')}.json`)
-    const measured = isMeasured(coverage, kinds, projects)
+    const measured = isMeasured(coverage, kinds, projects, shard)
     const env = measured
-      ? { ...process.env, [COVERAGE_DIRECTORY]: coveragePart(coverage, projects) }
+      ? { ...process.env, [COVERAGE_DIRECTORY]: coveragePart(coverage, projects, shard) }
       : process.env
-    const { status } = spawnSync(vitest, projectArguments(projects, reportFile), {
+    const { status } = spawnSync(vitest, projectArguments(projects, reportFile, shard), {
       cwd: FRONTEND,
       env,
       stdio: 'inherit',
@@ -251,6 +273,7 @@ if (require.main === module) {
       options.coverage && resolve(options.coverage),
       options.kinds === undefined ? null : readKindList(options.kinds, 'kinds'),
       options.runs,
+      options.shard,
     )
   } catch (error) {
     console.error(error.message)

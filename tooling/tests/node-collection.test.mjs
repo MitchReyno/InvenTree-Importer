@@ -457,7 +457,7 @@ test("a workflow call may be followed by the shell's words, not by arguments", (
   ])
 })
 
-test('a workflow may give one Vitest run a case deadline, and nothing else', () => {
+test('a workflow may give one Vitest run a case deadline or its matrix’s shard, and nothing else', () => {
   const scripts = { test: `vitest run && ${KEPT_RUN}`, 'test:unit': 'vitest run --project unit' }
   const unit = 'pnpm --filter @invimport/test-kit test:unit'
   const problems = (line) => problemsOf(scripts, { workflows: [{ name: 'test.yml', text: line }] })
@@ -473,6 +473,10 @@ test('a workflow may give one Vitest run a case deadline, and nothing else', () 
   }
   assert.deepEqual(problems(`run: ${unit} --testTimeout=300000 "cleanup.test.ts" 2>&1\n`), [
     'test.yml passes test-kit test:unit an argument this check cannot read: --testTimeout=300000 "cleanup.test.ts" 2>&1',
+  ])
+  assert.deepEqual(problems(`run: time "a=${unit} --shard=$SHARD" 2>&1\n`), [])
+  assert.deepEqual(problems(`run: ${unit} --shard=1/2\n`), [
+    'test.yml passes test-kit test:unit an argument this check cannot read: --shard=1/2',
   ])
   // pnpm would hand the deadline to the kept file's run, which is not Vitest.
   assert.deepEqual(problems('run: pnpm --filter @invimport/test-kit test --testTimeout=300000\n'), [
