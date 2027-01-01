@@ -97,8 +97,9 @@ const other = {
 } as CaptureSnapshotDto['lots'][number]
 
 /**
- * Suggested for `l1`, and then moved to `l2` by the operator. `moveRegion` and `markSameItem` in
- * evidence-observations.service.ts mark what they change as edited, and keep other lots' suggestions.
+ * Suggested for `l1`, and then moved by the operator, to `l2` unless a case says otherwise.
+ * `moveRegion` and `markSameItem` in evidence-observations.service.ts mark what they change as
+ * edited, and keep other lots' suggestions.
  */
 const movedAway = { ...observation('o2', 'Reel back', 'l2', ['l1']), operator_edited: true }
 
@@ -120,7 +121,7 @@ it.each([
   },
   {
     of: 'a region in no lot',
-    observations: [observation('o2', 'Reel back', null, ['l1'])],
+    observations: [{ ...movedAway, lot_id: null }],
     says: '',
   },
   {
