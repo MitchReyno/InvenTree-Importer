@@ -151,6 +151,7 @@ test('sentinels in excluded fields, keys and nested DTOs never reach session sto
         input_sha256: 'a'.repeat(64),
         attempt_number: '1',
         qualification: 'fixture_only',
+        can_cancel: true,
         proposals: [],
         questions: [],
       },
@@ -261,6 +262,7 @@ test('a projection over the size cap is not stored and removes the older one', (
       input_sha256: 'a'.repeat(64),
       attempt_number: '1',
       qualification: 'fixture_only',
+      can_cancel: true,
       proposals: [],
       questions: [],
     })),
@@ -296,6 +298,7 @@ test('the Processing projection leaves out proposals that relied on a session in
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
     qualification: 'fixture_only',
+    can_cancel: true,
     questions: [],
     proposals: [
       {
@@ -336,6 +339,7 @@ test('a stored Processing read keeps which jobs share a session, and a waiting l
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
     qualification: 'fixture_only',
+    can_cancel: true,
     proposals: [],
     questions: [],
   })
@@ -354,6 +358,7 @@ test('a stored Processing read keeps which jobs share a session, and a waiting l
         stage: 'images',
         revision: '1',
         state: 'unclaimed',
+        can_cancel: true,
         proposals: [],
         questions: [],
       },

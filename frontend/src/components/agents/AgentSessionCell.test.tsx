@@ -52,10 +52,10 @@ test('a session waiting for an answer holds no slot', () => {
 })
 
 test.each([
-  ['an ended session’s', 'cancelled', true],
-  ['a running session’s', 'running', false],
-] as const)('%s slot is explained only once it has ended', (_case, state, said) => {
-  show({ state, occupies_lane: true })
+  ['an ended session’s', 'cancelled', 'cancelling', true],
+  ['a running session’s', 'running', 'running', false],
+] as const)('%s slot is explained only once it has ended', (_case, state, session_state, said) => {
+  show({ state, session_state, occupies_lane: true })
   expect(screen.queryByText(/still holds its slot/) !== null).toBe(said)
 })
 

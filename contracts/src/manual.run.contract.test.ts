@@ -9,6 +9,8 @@ const run = {
   batch_id: id,
   revision: '1',
   round_number: '1',
+  approved_at: '2026-11-08T09:42:00.000Z',
+  capability: 'inventree-effects/1',
   state: 'settled_complete',
   effect_certainty: 'confirmed',
   confirmed_stock_ids: ['7101'],
@@ -19,9 +21,8 @@ const run = {
   cursor: { stream_id: id, sequence: '1' },
 }
 
-test('a run may carry when it was approved, and runs read before that stay valid', () => {
+test('a run says when it was approved', () => {
   validate('ManualRun', run)
-  validate('ManualRun', { ...run, approved_at: '2026-11-08T09:42:00.000Z' })
   for (const approved_at of ['', 'yesterday', null]) {
     assert.throws(() => validate('ManualRun', { ...run, approved_at }))
   }
@@ -32,15 +33,12 @@ test('a run names its plan capability and where each stock line goes', () => {
     operation_key: id,
     lot_id: id,
     lot_label: 'Packet A',
+    part_label: 'RES-0144 10k resistor',
+    location_label: 'Drawer 3',
     quantity: '10',
     certainty: 'unknown',
     remote_pk: null,
   }
-  validate('ManualRun', {
-    ...run,
-    capability: 'inventree-effects/1',
-    operations: [{ ...operation, part_label: 'RES-0144 10k resistor', location_label: 'Drawer 3' }],
-  })
   validate('ManualRun', { ...run, operations: [operation] })
   assert.throws(() => validate('ManualRun', { ...run, capability: 'inventree-effects/9' }))
   assert.throws(() =>

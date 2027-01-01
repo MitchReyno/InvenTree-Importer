@@ -28,7 +28,7 @@ import {
   type LotBrief,
 } from './history-briefs.service.ts'
 import { readSessionLots } from '#/agents/session/session-lots.service.ts'
-import { readContinuations, viewKey } from '#/agents/session/continuation.service.ts'
+import { continuationOf, readContinuations } from '#/agents/session/continuation.service.ts'
 import { memberJobs } from '#/processing/reads.service.ts'
 import {
   selectHistoryAttempts,
@@ -162,7 +162,6 @@ async function historyAttempts(client: PoolClient, config: ProcessingConfig, job
     const number = Number(row.number)
     const previous = rows.rows[index + 1]
     const failure = failures.get(row.id)
-    const continuation = continuations.get(viewKey({ attemptId: row.id, jobId: job.id }))
     const lots = groupLots.get(row.id)
     return {
       id: row.id,
@@ -179,7 +178,7 @@ async function historyAttempts(client: PoolClient, config: ProcessingConfig, job
       ...(row.sent_effort === null ? {} : { sent_effort: row.sent_effort }),
       web: sealedWeb(row.profile_id, manifest),
       ...(failure ? { failure } : {}),
-      ...(continuation ? { continuation } : {}),
+      continuation: continuationOf(continuations, { attemptId: row.id, jobId: job.id }),
       ...(lots ? { lots } : {}),
     }
   })

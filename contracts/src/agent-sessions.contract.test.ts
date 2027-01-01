@@ -18,6 +18,7 @@ const summary = {
   summary: 'The provider connection or protocol failed.',
   recovery: 'Check provider availability and connection settings before explicitly retrying.',
   details_available: true,
+  failed_at: '2026-11-06T01:10:00.000Z',
 }
 
 test('an overloaded Claude turn reads as plain words with its HTTP status', () => {
@@ -213,8 +214,9 @@ test('a failure summary carries its sanitized cause and last status', () => {
 })
 
 test('a retained diagnostic never stores the summary-only fields or an unlisted refused name', () => {
+  const { failed_at: _recorded, ...stored } = summary
   const diagnostic = {
-    ...summary,
+    ...stored,
     attempt_id: id(2),
     lineage_id: id(3),
     turn: '1',
@@ -274,6 +276,7 @@ test('Start fresh eligibility is allowed or names one refusal', () => {
     runs_on: 'agent_vm',
     web: { public_pages: true, prefer_datasheets: false },
     start_fresh,
+    continuation: { action: 'fresh', needs: [], stopped: 'failed' },
     earlier_attempts: [
       {
         attempt_id: id(9),
@@ -298,6 +301,7 @@ test('Start fresh eligibility is allowed or names one refusal', () => {
       batches: [
         { batch_id: id(6), archived: false, sessions: 3, matching: 1, first_started_at: at },
       ],
+      paused_batch_ids: [],
       next_before: null,
     }) as AgentSessionListDto
   validate('AgentSessionList', list({ allowed: true }))
@@ -306,7 +310,7 @@ test('Start fresh eligibility is allowed or names one refusal', () => {
   }
   assert.throws(() => validate('AgentSessionList', list({ allowed: false })))
   assert.throws(() => validate('AgentSessionList', list({ allowed: false, reason: 'busy' })))
-  // Later servers add each batch's pause state and each decision's settings revision.
+  // The server doesn't send each batch's pause state or a decision's settings revision yet.
   const later = list({ allowed: true, settings_revision: '12' })
   later.batches = later.batches.map((batch) => ({ ...batch, paused: true }))
   validate('AgentSessionList', later)

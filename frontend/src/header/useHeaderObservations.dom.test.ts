@@ -35,6 +35,7 @@ const connection = (target: Partial<ConnectionStatusDto['target']> = {}): Connec
     failure_code: null,
     navigation_url: null,
     label: 'Bench target',
+    kind: 'configured',
     ...target,
   },
 })
@@ -48,6 +49,7 @@ const work: HeaderWorkDto = headerRead({
   paused_truncated: false,
   work_truncated: false,
   sessions_truncated: false,
+  batch_steps: [],
 })
 const saved: InventoryCredentialDto = {
   credential_source: 'saved',

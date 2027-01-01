@@ -114,13 +114,3 @@ test('the list help says what is shown in place of a read that failed', () => {
     'Built-in list, may be out of date',
   )
 })
-
-test('an answer from a server that does not say whether a read runs is read by its state', () => {
-  const said = (state: AgentProviderCatalogDto['state']) => {
-    const { read_underway: _unsaid, ...older } = providerCatalog(CLAUDE_MODELS, { state })
-    return catalogViews(modelCatalog({ claude: older }), true).claude
-  }
-
-  expect(listRead(said('reading')).busy).toBe(true)
-  expect(listRead(said('current')).busy).toBe(false)
-})

@@ -51,7 +51,7 @@ export function client() {
     // The meter reads the server's totals, which count sessions on no page this list holds.
     sessions: vi.fn(async (): Promise<AgentSessionListDto> =>
       sessionList({
-        sessions: [sessionRow({ state: 'running', occupies_lane: true })],
+        sessions: [sessionRow({ state: 'running', session_state: 'running', occupies_lane: true })],
         totals: { slots_in_use: 3, queued: 1, waiting: 0 },
         paused_batch_ids: [],
       }),

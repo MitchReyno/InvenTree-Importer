@@ -19,7 +19,7 @@ const snapshot = {
   ],
   removed: [
     { id: 'e2', label: 'lid.jpg', position: 0, removed_versions: [version('v3', 'original')] },
-    { id: 'e3', label: 'old.jpg', position: 2 },
+    { id: 'e3', label: 'old.jpg', position: 2, removed_versions: [version('v5', 'original')] },
   ],
 } as unknown as MediaSnapshotDto
 
