@@ -42,3 +42,5 @@ Round 15, on `2f9a27168`, found two, both from round 14's fix or a test. The sha
 Round 16, on `36a9d5014`, found no fault in the code. The spec said a fill confirmed from a replaced output always waits for the operator again. It stands again when the newest output gives the same value, which is what the operator confirmed, so the spec now says so. The fill tests' hand-written `research/1` rows are pre-existing and noted on #1169.
 
 Round 17, on `b79f02f41`, found nothing blocking. The design now says that Images still lets the operator confirm a stale crop.
+
+Round 18, on `fb730cb6e`, found nothing blocking. An output that breaks its contract is now refused as damaged data before its kind is read, so the batch is skipped as unreadable and doesn't fail the whole read.

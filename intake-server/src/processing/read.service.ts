@@ -152,7 +152,9 @@ async function shownProposals(
   )
   for (const job of jobs) {
     const outputs = (published.get(job.id) ?? []).map((row) => {
-      const value = unseal(row.valueBytes, row.valueDigest) as StageProposalDto
+      const retained = unseal(row.valueBytes, row.valueDigest)
+      validate('StageProposal', retained)
+      const value = retained as StageProposalDto
       return {
         id: row.id,
         attemptId: row.attemptId,

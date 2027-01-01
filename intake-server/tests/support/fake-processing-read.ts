@@ -20,6 +20,8 @@ interface FakePublished {
   fields?: readonly ProcessingFieldDto[]
   /** An identity amendment, rather than Research's own output. */
   amends?: boolean
+  /** An identity kept without the candidates its contract requires, as damaged data. */
+  damaged?: boolean
   /** Which earlier session published it, rather than the one asked last. */
   session?: number
 }
@@ -127,10 +129,10 @@ export async function fakeProcessingRead({
       },
     ],
   })
-  const valueOf = ({ amends, fields = ['identity'], lot }: FakePublished) => ({
+  const valueOf = ({ amends, damaged, fields = ['identity'], lot }: FakePublished) => ({
     ...(amends
       ? { schema_version: 'research-identity/1', resolution: 'unresolved', tried: ['The label.'] }
-      : { schema_version: 'research/1' }),
+      : { schema_version: damaged ? 'examine-identity/2' : 'research/1' }),
     subject_id: lot,
     summary: 'Found the datasheet.',
     sources: [{ kind: 'web_page', url: 'https://example.com/sheet', title: 'Datasheet' }],

@@ -4,6 +4,7 @@ import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { MAX_JOB_RESULTS } from './limits.ts'
 import {
   inboxProcessing,
@@ -11,6 +12,7 @@ import {
   processingSnapshot,
   processingSummary,
 } from './read.service.ts'
+import { unreadableBatches } from './unreadable-batches.ts'
 
 useSystemClock()
 
@@ -118,6 +120,17 @@ describe('read.service', () => {
 
       setup.questionState.set(ASKED, 'answered')
       assert.deepEqual(await shown(FIRST), [[SHEET, { state: 'current' }]])
+    })
+
+    test('one that breaks its contract makes the batch unreadable, as other damaged data does', async (t) => {
+      captureLogs(t)
+      const setup = await fakeProcessingRead({
+        proposals: [{ id: SHEET, lot: FIRST.lot, fields: ['markings'], damaged: true }],
+      })
+
+      const read = await unreadableBatches().readable(BATCH, 'jobs', () => jobOf(setup, FIRST))
+
+      assert.isUndefined(read)
     })
 
     test('is stale for its stale row’s reason, a broken basis or an outcome since left', async () => {
