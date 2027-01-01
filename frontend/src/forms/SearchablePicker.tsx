@@ -276,10 +276,10 @@ function pickerStyles<O>(compact: boolean): StylesConfig<O, false, GroupBase<O>>
       background: !state.isDisabled && state.isFocused ? color.accentWeak : 'transparent',
       boxShadow: state.isSelected ? `inset 3px 0 0 ${color.accent}` : 'none',
       cursor: state.isDisabled ? 'not-allowed' : 'default',
-      transition: `background-color ${duration.fast} ${easing.linear}`,
+      // No fade: rows are reused when the list changes, and one could look highlighted when it isn't.
+      transition: 'none',
       ':active': { backgroundColor: color.accentWeak, color: color.fg },
       [media.compact]: { display: 'flex', alignItems: 'center', minHeight: size.touch },
-      [media.reducedMotion]: { transition: 'none' },
     }),
     noOptionsMessage: (base) => ({ ...base, color: color.muted }),
     menuPortal: (base) => ({ ...base, zIndex: zIndex.popover }),
