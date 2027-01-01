@@ -415,7 +415,7 @@ async function researching(t: TestHooks, { ofPart = false } = {}) {
     /** The same in brief. Its outputs must be those the rule on which outputs count gives. */
     followsRule: async () => {
       const shown = (await shownJobs(batch)).get(jobId)
-      // The states can differ: a lot whose media can't be used reads as superseded.
+      // The states can differ: a lot whose media isn't ready reads as superseded.
       assert.deepEqual(shown?.outputs, (await ruledJobs(batch)).get(jobId)?.outputs)
       return shown
     },
@@ -738,7 +738,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     assert.includeMembers((await lot.deliver()).keys, notices)
   })
 
-  // A lot reads as superseded for as long as its media can't be used.
+  // A lot reads as superseded for as long as its media isn't ready.
   for (const [block, unblock, why, reads] of [
     ['attach', 'detach', 'its Part has a selected attachment', 'ready'],
     ['add', 'decode', 'a photo of it is still being decoded', 'superseded'],
@@ -810,6 +810,8 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       attempts: 1,
     })
     assert.deepInclude(await lot.shown(), {
+      state: 'failed',
+      blocked_code: 'media_input_capacity',
       start_fresh: { allowed: false, reason: 'media_input_capacity' },
     })
   })
@@ -1248,6 +1250,7 @@ describe('a notice to a lot whose group finished it and then failed', () => {
       assert.deepInclude(await lot.shown(), { start_fresh: { allowed: true } })
     } else if (settled.state === 'failed') {
       assert.isTrue(outgrown, 'failed with no attempt, though its inputs always fitted')
+      assert.deepInclude(await lot.shown(), { blocked_code: 'media_input_capacity' })
     }
     // With nothing new, more passes start nothing.
     await lot.pass()

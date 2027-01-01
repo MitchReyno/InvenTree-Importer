@@ -4,8 +4,10 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { sealed } from '#/processing/model.ts'
 import { manualInputFixture } from '#test/support/processing-input.ts'
+import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
+import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
 import { sessionPrincipal } from '#test/support/session-principals.ts'
-import { currentJobState, inputCurrency, type SelectedJob } from './job-state.service.ts'
+import { currentJobState, endedJobs, inputCurrency, type SelectedJob } from './job-state.service.ts'
 
 describe('input currency', () => {
   const available = { available: true as const, batchScoped: true as const }
@@ -88,6 +90,20 @@ describe('input currency', () => {
     )
   })
 
+  test('media over a limit blocks the job and leaves its state, unless the batch is archived', () => {
+    const capture = manualInputFixture()
+    const over = { available: false as const, blockedCode: 'media_input_capacity' as const }
+    for (const state of ['ready', 'failed', 'running'] as const) {
+      const job = sealedJob(capture, { state, attemptState: state })
+      const states = [capture, { ...capture, archived: true }].map((read) => {
+        const currency = inputCurrency(config('native-agent/3'), job, read, over)
+        assert.strictEqual(currency.blockedCode, 'media_input_capacity')
+        return currentJobState(job, currency)
+      })
+      assert.deepEqual(states, [state, 'superseded'])
+    }
+  })
+
   test('an input that is not a session input is refused', () => {
     const capture = manualInputFixture()
     const other = sealed({ schema_version: 'bench-intake-input/3' })
@@ -97,5 +113,29 @@ describe('input currency', () => {
       () => inputCurrency(config('synthetic-session/1'), job, capture, available),
       /^invalid_contract$/,
     )
+  })
+})
+
+describe('a wait that ended', () => {
+  test('a failed wait reads as superseded in an archived batch', async () => {
+    const setup = await fakeProcessingRead()
+    const { client, letGo } = setup
+    const { job: failed } = LOTS[0]!
+    letGo(failed, 'failed')
+    const states = async (archived: boolean) =>
+      (await endedJobs(client, { id: BATCH, archived })).map(({ state }) => state)
+
+    assert.deepEqual(await states(false), ['failed'])
+    assert.deepEqual(await states(true), ['superseded'])
+
+    // The third lot waits for its first session, so the membership the fixture gives it goes.
+    // Once archived, its failed wait says nothing.
+    const { job: waiting } = LOTS[2]!
+    setup.tables.processing_attempt_lot = setup
+      .find('processing_attempt_lot', {})
+      .filter(({ job_id }) => job_id !== waiting)
+    letGo(waiting, 'failed')
+    assert.deepEqual(await states(false), ['failed', 'failed'])
+    assert.deepEqual(await states(true), ['superseded'])
   })
 })

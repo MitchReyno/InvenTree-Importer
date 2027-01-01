@@ -201,13 +201,14 @@ export async function fakeProcessingRead({
       // `selectEndedJobs`
       {
         match: 'WHERE j.batch_id=$1 AND j.current_attempt_id IS NULL',
-        reply: () =>
+        reply: ([, failed]) =>
           fake.tables
             .processing_job!.filter(
               ({ current_attempt_id: attempt, id, state: now }) =>
                 attempt === null &&
                 now !== 'unclaimed' &&
-                fake.find('processing_attempt_lot', { job_id: id }).length,
+                ((failed && now === 'failed') ||
+                  fake.find('processing_attempt_lot', { job_id: id }).length),
             )
             .map(({ id, revision, stage, state: now, subject_id }) => ({
               id,
@@ -400,5 +401,24 @@ export async function fakeProcessingRead({
   for (const { lot_id, identity_revision } of fake.tables.processing_match!) {
     publishedUnder.set(lot_id, identity_revision)
   }
-  return { ...fake, attempt, client, facts: state, questionState, snapshot }
+  /** Takes a lot's job from its session, as queueing it again does, then ends that wait as `state`. */
+  const letGo = (id: string, state: string) => {
+    for (const member of fake.find('processing_attempt_lot', { job_id: id, state: 'active' })) {
+      Object.assign(member, { state: 'released', ended_at: '2026-01-02 00:00:00+00' })
+    }
+    Object.assign(fake.job(id)!, {
+      state,
+      current_attempt_id: null,
+      unclaimed_since: state === 'unclaimed' ? '2026-01-02 00:00:00+00' : null,
+    })
+  }
+  return {
+    letGo,
+    ...fake,
+    attempt,
+    client,
+    facts: state,
+    questionState,
+    snapshot,
+  }
 }
