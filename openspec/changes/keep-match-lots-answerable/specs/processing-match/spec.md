@@ -62,10 +62,16 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 
 #### Scenario: An identifier taken back that Research read too
 
-- **GIVEN** a lot the operator added, whose draft gives an MPN that Research has read as well
+- **GIVEN** a lot the operator added and decided is a New Part, whose draft gives an MPN that Research has read as well
 - **WHEN** the operator clears that draft
-- **THEN** the MPN is no longer the operator's, and Match asks what the lot is
-- **AND** once that is answered, Research can read the same MPN as its own finding.
+- **THEN** the MPN is Research's finding and no longer the operator's, and what else Research found stays
+- **AND** Match asks again only if its search now finds a Part.
+
+#### Scenario: An identifier confirmed that Research read
+
+- **GIVEN** a lot the operator added, whose MPN and IPN only Research has read
+- **WHEN** the operator gives the lot's draft that MPN
+- **THEN** the MPN is the operator's, and the IPN stays as Research's finding.
 
 #### Scenario: A made-up number on the new Part
 

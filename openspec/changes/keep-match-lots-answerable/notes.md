@@ -153,6 +153,10 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 2, round 12, own attempt to break it:** the withdrawn MPN, then the lot moved, with a closer reading and with the first reading gone stale. Both failed before the fix. The same MPN read again after the question is answered, then refined: both merge, and neither becomes the operator's. The sequence now repeats drafted makers' MPNs too. At the deep count that met #1831 on the lot's own draft, as on `main`, so it skips only a closer MPN right after such a repeat.
 
+- **2027-01-02, task 2, round 13, impact:** the class is now a table in DA-5, who holds an identifier against what happens to it. Every cell was run on this branch and on `main`'s source. None is worse than `main`. Where they differ, `main` loses the operator's identifiers or Research's findings, or keeps an owner who has left. Searched for every reader of a stored request's keys (`core_keys`, `coreKeys`, `decodeRequest`). Only `operatorKeysOf` asks whose they are, so only it reads `operator_keys`. The outcome, its digest and the search use all the keys, as before. Each caller of `operatorIdentity` passes the new field on: the sweep, Check again, a Part chosen in Records and the search after an edit. A later search of the same revision leaves it out, and `selectRequestOf` passes over that one.
+
+- **2027-01-02, task 2, round 13, own attempt to break it:** the table, with a manufacturer InvenTree has and with a drafted one. It found two faults in the first version of the rule. An identity that kept its amendments had no request that gave the operator's keys alone, so an MPN confirmed after Research read it was not recorded as the operator's. And naming the draft dropped Research's findings, since the name counted as a change. Both failed in the table before their fix. The sequence now has Research read an MPN and the operator confirm it, checks that what Research found stays, and fails if an event in a fixed order does nothing.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -235,3 +239,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced: the identifiers sequence left out keys with no manufacturer, so it could miss a note's key becoming the operator's.
 - **Task 2, round 11 (`c5195a24a`), Codex, one blocking, fixed:**
   - Introduced: an MPN the operator had taken back, and that #1829 left in Match, came back as theirs once the lot was moved to another empty draft. Reproduced, and not so on `main`. Round 10's first finding had the same cause, so the cause is fixed for lots the operator added.
+- **Task 2, round 12 (`2fd851636`), Codex, one blocking, two others:**
+  - Introduced, fixed: confirming the MPN Research had read dropped what else Research found, and the decision. Reproduced, and not so on `main`. Round 11's fix recorded the new owner by starting the identity over. The fourth finding about what happens when an identifier changes hands, so the cases are now one table (DA-5).
+  - Introduced, fixed: a fixed order in the identifiers sequence passed over the event it was written for.
+  - Introduced, moved to task 3: the unit test of `keptIdentifiers` casts a snapshot that Capture couldn't produce.

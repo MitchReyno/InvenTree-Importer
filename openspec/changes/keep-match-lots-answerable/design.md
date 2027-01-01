@@ -55,11 +55,38 @@ After a New Part decision, the identifiers of a lot the operator added stay the 
 
 - Research's amendments are compared with the identifiers a new Part keeps, as its draft is empty. Otherwise one that repeats the operator's MPN opens the way for a closer one to replace it with no question.
 
-- Whether the operator changed their identifiers is asked of theirs alone (`madeFromOperatorKeys`), not of every key searched. So one they take back leaves Match at that edit, even when Research read the same one. The lot is then asked about, as with any identifier taken back, and Research can read that number again as its own. Without this, what Match holds could be a number the operator had withdrawn, and a new Part would keep it.
+- Whether the operator changed their identifiers is asked of theirs alone (`madeFromOperatorKeys`), not of every key searched. So one they take back stops being theirs at that edit, even when Research read the same one. Without this, what Match holds could be a number the operator had withdrawn, and a new Part would keep it.
+
+- When only who gives an identifier changed, Research's amendments stay (`sayTheSame`). The identity gets a new revision, which records the new owner, and the amendments still current stay in it. What the lot says is the same, so its decision stands. A draft's bare name isn't counted, nor is whether InvenTree knows the company. When what the lot says did change, the amendments go, as they do today.
 
 - A lot ever searched under Examine's identity keeps nothing until task 4, and behaves as it does today. When its photos leave, Match takes Examine's identifiers as the operator's (#1325), and keeping those on a new Part would make that last longer. Task 4 ends that and removes this condition, so #1324 then covers those lots too.
 
 An operator's correction of a lot Examine identified is task 3. It is lost in the same way (#1830), and a correction with nothing left isn't handled by one rule (#1828). It will also get the rule below about what the operator takes back (#1829).
+
+#### Who has an identifier after each event
+
+This table is for lots the operator added. Each cell gives whose the identifiers are afterwards, whether a New Part decision stands, and what stays of Research's findings. "Asks" means Match asks again. "Settles" means the decision goes and the new search finds no Part to ask about. A test asserts every cell.
+
+| Who holds it before                   | Types a SKU as well                    | Confirms it                                 | Takes it back                               | Replaces it                       | Moves the lot to another draft              | Decides again                   | Research reads a closer one                          | Research's reading goes stale |
+| ------------------------------------- | -------------------------------------- | ------------------------------------------- | ------------------------------------------- | --------------------------------- | ------------------------------------------- | ------------------------------- | ---------------------------------------------------- | ----------------------------- |
+| Operator, kept from before            | SKU only, settles                      | Operator, stands                            | Operator, stands                            | The new one, settles              | Nobody, asks                                | Operator, stands                | Operator, asks about the conflict                    | No reading, so stands         |
+| Operator, on the draft                | Both, settles or asks (1)              | Operator, stands                            | Nobody, asks                                | The new one, settles              | Nobody, asks                                | Operator, stands                | Operator, asks about the conflict                    | No reading, so stands         |
+| Research                              | SKU only, settles, findings go         | Operator, stands or asks (2), findings stay | Research, stands, findings stay             | The new one, settles, findings go | Research, stands, findings stay             | Research, stands, findings stay | Research, both merged, findings stay                 | Nobody, asks                  |
+| Both, the operator's kept from before | SKU only, settles, findings go         | Both, stands, findings stay                 | Both, stands, findings stay                 | The new one, settles, findings go | Research, asks (2), findings stay           | Both, stands, findings stay     | Operator, asks about the conflict, findings stay     | Operator, asks (1)            |
+| Both, the operator's on the draft     | Both, settles or asks (1), findings go | Both, stands, findings stay                 | Research, stands or asks (2), findings stay | The new one, settles, findings go | Research, stands or asks (2), findings stay | Both, stands, findings stay     | Operator, asks about the conflict (3), findings stay | Operator, settles or asks (1) |
+| Nobody                                | SKU, settles                           | Operator, asks (1)                          | Nobody, stands                              | The new one, settles              | Nobody, stands                              | Nobody, stands                  | Research, merged                                     | No reading, so stands         |
+
+1. It asks when InvenTree has a Part with that MPN, and settles when it has none.
+2. The decision stands for a drafted manufacturer. For one InvenTree has, its ID joins the identifiers or leaves them, so Match searches for the Part and asks. The findings stay either way.
+3. With a drafted manufacturer, the closer one is merged with no question, as on `main`. That is #1831.
+
+Giving the draft only a name behaves as taking the identifier back does, and changing the name of a draft that gives one behaves as confirming it does. The test has both, but a name Research never read is a new search key, so the decision goes and the findings stay.
+
+Three parts of this class belong elsewhere:
+
+- **#1831:** the cell marked 3.
+- **#1325 (task 4):** lots ever searched under Examine's identity. They keep nothing on a new Part, as today.
+- **Task 3:** an operator's correction of a lot Examine identified. It compares every key searched, so one the operator takes back can stay theirs (#1829).
 
 **Rejected:** copying the identifiers into the new draft. Capture would then hold facts the operator didn't enter for that Part.
 
@@ -75,7 +102,11 @@ A decision to fill what's missing doesn't stay, and Match asks again, saying why
 
 ## State, authority and failure behavior
 
-No stored field is added or changes meaning.
+One field is added, to the request Match already stores for each search. It needs no migration, as the request is JSON and a request without it reads as before.
+
+| Field           | Meaning                                                                        | Set by                                                                                           | Cleared by                                                                  | Read by                                                  | Invariant                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `operator_keys` | The operator's own identifiers, for a revision made with Research's amendments | `operatorIdentity`, through every search it asks for, when a new revision keeps those amendments | Never. A request isn't changed, and the next revision's request replaces it | `operatorKeysOf`, by `selectRequestOf` for that revision | Every revision of an operator's identity has a request that gives their identifiers apart from Research's |
 
 - **Concurrency:** the sweep, answers and Check again each hold the lot's Match lock and work the rule out from a fresh read.
 - **Search in flight:** the sweep leaves the lot alone until that search settles, and the next pass acts.

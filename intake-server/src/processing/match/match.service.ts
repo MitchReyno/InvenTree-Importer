@@ -30,8 +30,8 @@ import {
 } from './correction.service.ts'
 import { answerRefusal } from './answers.service.ts'
 import { contributionReleased } from './local-reads.service.ts'
-import { searchKeysOf } from './identity.service.ts'
-import { operatorKeys, operatorLot } from './keys.ts'
+import { keysOfIdentity, searchKeysOf } from './identity.service.ts'
+import { namesCompany, operatorKeys, operatorLot, sayTheSame } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memory.ts'
 import { driftedLots } from './match.repository.ts'
@@ -85,26 +85,40 @@ async function operatorKeysNow(
 }
 
 /**
- * The operator identity's next revision: the same while its keys stay the same, without Research's
- * stale amendments.
+ * The operator identity's next revision: the same while the operator's keys stay the same, without
+ * Research's stale amendments. A new one keeps the others only if the lot still says the same.
  */
 async function operatorIdentity(
   client: PoolClient,
   row: MatchRow | undefined,
   keys: readonly MatchKeyDto[],
-): Promise<{ identity: MatchIdentityDto; changed: boolean }> {
+): Promise<{
+  identity: MatchIdentityDto
+  changed: boolean
+  /** Theirs alone, when a new revision keeps Research's amendments: its request records them. */
+  operatorKeys?: readonly MatchKeyDto[]
+}> {
   if (!row) {
     return { identity: { kind: 'operator', revision: '1' }, changed: true }
   }
   const identity = decodeIdentity(row)
-  if (
-    identity.kind === 'operator' &&
-    (await madeFromOperatorKeys(client, row.lotId, identity, keys))
-  ) {
-    const current = await withoutStaleAmendments(client, identity)
+  if (identity.kind !== 'operator') {
+    return { identity: { kind: 'operator', revision: '1' }, changed: true }
+  }
+  const current = await withoutStaleAmendments(client, identity)
+  if (await madeFromOperatorKeys(client, row.lotId, identity, keys)) {
     return { identity: current, changed: current !== identity }
   }
-  const revision = identity.kind === 'operator' ? (BigInt(identity.revision) + 1n).toString() : '1'
+  const revision = (BigInt(identity.revision) + 1n).toString()
+  // With its amendments it says what it did, so only who gives an identifier changed: they stay.
+  const before = await requestedKeys(client, row)
+  const after = await keysOfIdentity(client, identity, keys)
+  const held = await operatorKeysOf(client, row.lotId, identity)
+  const names = [...held, ...keys].filter((key) => !namesCompany(key))
+  if (sayTheSame(before, after, names)) {
+    const revised = { ...current, kind: 'operator' as const, revision }
+    return { identity: revised, changed: true, operatorKeys: keys }
+  }
   return { identity: { kind: 'operator', revision }, changed: true }
 }
 
@@ -124,7 +138,10 @@ async function identityNow(
   snapshot: CaptureSnapshotDto,
   lotId: string,
   row: MatchRow | undefined,
-) {
+): Promise<
+  | (Awaited<ReturnType<typeof searchKeysOf>> & Awaited<ReturnType<typeof operatorIdentity>>)
+  | undefined
+> {
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId && !candidate.retired)
   if (!lot) {
     return undefined
@@ -219,6 +236,7 @@ export async function checkMatches(
           identity: now.identity,
           keys: now.keys,
           coreKeys: now.coreKeys,
+          operatorKeys: now.operatorKeys,
           reason: 'check_again',
         })
         lots.push({ lot_id: lotId, generation: requested.generation })
@@ -408,6 +426,7 @@ async function requestBatchSearches(
       identity: now.identity,
       keys: now.keys,
       coreKeys: now.coreKeys,
+      operatorKeys: now.operatorKeys,
       reason: 'operator',
     })
     searched.push(lotId)
@@ -475,6 +494,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
             lotId: lot.id,
             partPk: chosen,
             identity: identity.identity,
+            operatorKeys: identity.operatorKeys,
             ...(await searchKeysOf(client, identity.identity, keys)),
           })
           continue
@@ -490,6 +510,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
           batchId: after.id,
           lotId: lot.id,
           identity: next.identity,
+          operatorKeys: next.operatorKeys,
           ...(await searchKeysOf(client, next.identity, keys)),
           reason: 'operator',
         })

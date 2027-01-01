@@ -66,10 +66,14 @@ export function keyText(value: string | undefined) {
   return isPlaceholderSku(trimmed) ? undefined : trimmed
 }
 
-function identityOf(key: MatchKeyDto) {
+/** What a key says, with its company by InvenTree's ID when it has one, or by name alone. */
+function identityOf(key: MatchKeyDto, byName = false) {
+  const company = (pk: string | undefined, name = '') =>
+    (byName ? undefined : pk) ?? companyKey(name)
+
   switch (key.kind) {
     case 'mpn':
-      return `mpn:${mpnKey(key.mpn)}:${key.manufacturer_pk ?? companyKey(key.manufacturer ?? '')}`
+      return `mpn:${mpnKey(key.mpn)}:${company(key.manufacturer_pk, key.manufacturer)}`
     case 'type':
       return `type:${mpnKey(key.type)}:${companyKey(key.manufacturer)}`
     case 'nsn':
@@ -77,10 +81,28 @@ function identityOf(key: MatchKeyDto) {
     case 'ipn':
       return `ipn:${mpnKey(key.ipn)}`
     case 'sku':
-      return `sku:${mpnKey(key.sku)}:${key.supplier_pk ?? companyKey(key.supplier ?? '')}`
+      return `sku:${mpnKey(key.sku)}:${company(key.supplier_pk, key.supplier)}`
     case 'batch_code':
       return `batch:${key.batch_code}`
   }
+}
+
+/**
+ * Whether two key sets say the same, whether or not either knows InvenTree's ID for a company.
+ * The names drafts gave are left out, as a bare name is no identifier.
+ */
+export function sayTheSame(
+  one: readonly MatchKeyDto[],
+  other: readonly MatchKeyDto[],
+  names: readonly MatchKeyDto[],
+) {
+  const named = new Set(names.map((key) => identityOf(key, true)))
+
+  const said = (keys: readonly MatchKeyDto[]) =>
+    new Set(keys.map((key) => identityOf(key, true)).filter((key) => !named.has(key)))
+
+  const [first, second] = [said(one), said(other)]
+  return first.size === second.size && [...first].every((key) => second.has(key))
 }
 
 /**

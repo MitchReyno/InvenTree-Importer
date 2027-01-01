@@ -12,10 +12,16 @@ export function selectRequestBytes(client: PoolClient, lotId: string, generation
 }
 
 /** The lot's latest request for this identity with no amendment, whatever notes it carried. */
+/**
+ * The lot's latest request for this identity that says what its own keys are: one with none of
+ * Research's amendments, or one that records the operator's apart from them.
+ */
 export function selectRequestOf(client: PoolClient, lotId: string, identity: MatchIdentityDto) {
   return client.query<{ request_bytes: Buffer }>(
     `SELECT request_bytes FROM public.processing_match_search
-     WHERE lot_id=$1 AND (convert_from(request_bytes,'UTF8')::jsonb->'identity')-'notes'=$2::jsonb
+     CROSS JOIN LATERAL (SELECT convert_from(request_bytes,'UTF8')::jsonb AS value) request
+     WHERE lot_id=$1 AND (request.value->'identity')-'notes'-'amendments'=$2::jsonb
+       AND (NOT request.value->'identity' ? 'amendments' OR request.value ? 'operator_keys')
      ORDER BY generation DESC LIMIT 1`,
     [lotId, JSON.stringify(identity)],
   )

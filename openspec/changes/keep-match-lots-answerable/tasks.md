@@ -87,6 +87,8 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.4 Add the seeded sequence test and update the Match guide.
 
+- [x] 2.5 Keep what Research found when only who gives an identifier changes, and test every cell of DA-5's table.
+
 ## 3. Follow an operator's correction by one rule
 
 - PR delivery: PR-C.
@@ -111,7 +113,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.3 Keep a correction on the empty draft a New Part decision makes.
 
-- [ ] 3.4 Update the Match guide.
+- [ ] 3.4 Give the unit test of `keptIdentifiers` snapshots that Capture can produce.
+
+- [ ] 3.5 Update the Match guide.
 
 ## 4. Take none of Examine's identifiers when photos leave
 

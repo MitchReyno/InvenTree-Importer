@@ -1,3 +1,4 @@
+import type { Pool } from 'pg'
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -179,8 +180,8 @@ describe('identity-work.service', () => {
       }
       const note = async (key: { kind: string; value: string }) =>
         assert.deepEqual(await offerNote(key), ['merged'])
-      /** It reads this part number, and its maker when given one, from the markings alone. */
-      const amend = (mpn: string, manufacturer?: string) =>
+      /** It reads this part number, and its maker and IPN when given them, from the markings alone. */
+      const amend = (mpn: string, manufacturer?: string, ipn?: string) =>
         publish((manifest) => {
           const { note: source } = citations(manifest)
           const evidence = { confidence: 'high', sources: [source] }
@@ -191,6 +192,7 @@ describe('identity-work.service', () => {
             relies_on: { fields: ['markings'], sources: [source] },
             ...{ mpn, mpn_evidence: evidence },
             ...(manufacturer ? { manufacturer, manufacturer_evidence: evidence } : {}),
+            ...(ipn ? { aliases: [{ value: ipn, kind: 'ipn', ...evidence }] } : {}),
           }
         })
       /** It reads another part number than the lot's, which Match asks about. */
@@ -396,6 +398,12 @@ describe('identity-work.service', () => {
     )
 
     describe('decided again as New Part', () => {
+      const goesStale = (fixture: { db: { pool: Pool } }, proposalId: string) =>
+        fixture.db.pool.query(
+          "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'answer_received')",
+          [proposalId],
+        )
+
       /** An operator lot moved off an existing Part by that decision, and ways to fill its new draft. */
       async function movedLot(t: TestHooks) {
         const lot = await withResearch(t, MPN, 'question', 'add_stock_1')
@@ -420,6 +428,8 @@ describe('identity-work.service', () => {
         )
         await lot.decideAgain()
         await lot.decide('new_part')
+        /** The manufacturers drafted so far, by name. */
+        const makers = new Map<string, string>()
         const partOf = async () =>
           (await snapshotOf(fixture, batchId)).lots.find(({ id }) => id === a.id)!.part_subject_id!
         return {
@@ -431,11 +441,14 @@ describe('identity-work.service', () => {
             { by, sku }: { by?: string; sku?: string } = {},
           ) => {
             let { company } = spec.manufacturer!
-            if (by) {
+            if (by && !makers.has(by)) {
               const id = randomUUID()
               const drafts = [{ draft_id: id, kind: 'manufacturer', value: { name: by } }]
               await edit(fixture, batchId, { kind: 'catalogue_draft', op: 'create', drafts })
-              company = { draft_id: id, kind: 'manufacturer' }
+              makers.set(by, id)
+            }
+            if (by) {
+              company = { draft_id: makers.get(by)!, kind: 'manufacturer' }
             }
             const manufacturer = mpn === null ? null : { company, mpn }
             await edit(fixture, batchId, {
@@ -470,7 +483,7 @@ describe('identity-work.service', () => {
             const { parts } = await snapshotOf(fixture, batchId)
             return parts.find((item) => item.id === id)!.choice.mode === 'set'
           },
-          /** The identifiers Match holds as the operator's own, but for the name its draft gives. */
+          /** The identifiers Match holds as the operator's own, but for the names its draft gives. */
           given: () =>
             transaction(fixture.db.pool, async (client) => {
               const row = (await readMatch(client, a.id))!
@@ -480,7 +493,7 @@ describe('identity-work.service', () => {
                   return [`${key.supplier} (${key.supplier_pk}) ${key.sku}`]
                 }
                 assert.ok(key.kind === 'mpn', JSON.stringify(key))
-                const named = !namesCompany(key) && key.mpn === 'A resistor'
+                const named = !namesCompany(key) && ['A resistor', 'Renamed'].includes(key.mpn)
                 return named ? [] : [`${key.manufacturer} ${key.mpn}`]
               })
             }),
@@ -526,6 +539,214 @@ describe('identity-work.service', () => {
         assert.deepEqual([...new Set(await lot.mpns())], [MPN])
       })
 
+      /** What each event leaves: whose identifiers, whether New Part stands, and Research's findings. */
+      const CELLS = {
+        'the operator, kept from before': {
+          type: 'Shop (9) SHOP-22K | lapses | none',
+          confirm: 'Yageo RC0603FR-0710KL | stands | none',
+          'take back': 'Yageo RC0603FR-0710KL | stands | none',
+          'keep name': 'Yageo RC0603FR-0710KL | stands | none',
+          rename: 'Yageo RC0603FR-0710KL | stands | none',
+          replace: 'Yageo OTHER-1 | lapses | none',
+          move: 'nobody | asks unresolved | none',
+          'decide again': 'Yageo RC0603FR-0710KL | stands | none',
+          closer: 'Yageo RC0603FR-0710KL | asks conflict | none',
+          stale: 'Yageo RC0603FR-0710KL | stands | none',
+        },
+        'the operator, on the draft, by a drafted maker': {
+          type: 'New Maker NM-10K + Shop (9) SHOP-22K | lapses | none',
+          confirm: 'New Maker NM-10K | stands | none',
+          'take back': 'nobody | asks unresolved | none',
+          'keep name': 'nobody | asks unresolved | none',
+          rename: 'New Maker NM-10K | stands | none',
+          replace: 'New Maker OTHER-1 | lapses | none',
+          move: 'nobody | asks unresolved | none',
+          'decide again': 'New Maker NM-10K | stands | none',
+          closer: 'New Maker NM-10K | asks conflict | none',
+          stale: 'New Maker NM-10K | stands | none',
+        },
+        'the operator, on the draft': {
+          type: 'Yageo RC0603FR-0710KL + Shop (9) SHOP-22K | asks candidates | none',
+          confirm: 'Yageo RC0603FR-0710KL | stands | none',
+          'take back': 'nobody | asks unresolved | none',
+          'keep name': 'nobody | asks unresolved | none',
+          rename: 'Yageo RC0603FR-0710KL | stands | none',
+          replace: 'Yageo OTHER-1 | lapses | none',
+          move: 'nobody | asks unresolved | none',
+          'decide again': 'Yageo RC0603FR-0710KL | stands | none',
+          closer: 'Yageo RC0603FR-0710KL | asks conflict | none',
+          stale: 'Yageo RC0603FR-0710KL | stands | none',
+        },
+        'Research, by a drafted maker': {
+          type: 'Shop (9) SHOP-22K | lapses | none',
+          confirm: 'New Maker NM-10K | stands | kept',
+          'take back': 'nobody | stands | kept',
+          'keep name': 'nobody | lapses | kept',
+          rename: 'nobody | lapses | kept',
+          replace: 'New Maker OTHER-1 | lapses | none',
+          move: 'nobody | stands | kept',
+          'decide again': 'nobody | stands | kept',
+          closer: 'nobody | lapses | kept',
+          stale: 'nobody | asks unresolved | none',
+        },
+        Research: {
+          type: 'Shop (9) SHOP-22K | lapses | none',
+          confirm: 'Yageo RC0603FR-0710KL | asks candidates | kept',
+          'take back': 'nobody | stands | kept',
+          'keep name': 'nobody | asks candidates | kept',
+          rename: 'nobody | asks candidates | kept',
+          replace: 'Yageo OTHER-1 | lapses | none',
+          move: 'nobody | stands | kept',
+          'decide again': 'nobody | stands | kept',
+          closer: 'nobody | asks candidates | kept',
+          stale: 'nobody | asks unresolved | none',
+        },
+        'both, the operator’s kept from before': {
+          type: 'Shop (9) SHOP-22K | lapses | none',
+          confirm: 'Yageo RC0603FR-0710KL | stands | kept',
+          'take back': 'Yageo RC0603FR-0710KL | stands | kept',
+          'keep name': 'Yageo RC0603FR-0710KL | stands | kept',
+          rename: 'Yageo RC0603FR-0710KL | stands | kept',
+          replace: 'Yageo OTHER-1 | lapses | none',
+          move: 'nobody | asks candidates | kept',
+          'decide again': 'Yageo RC0603FR-0710KL | stands | kept',
+          closer: 'Yageo RC0603FR-0710KL | asks conflict | kept',
+          stale: 'Yageo RC0603FR-0710KL | asks candidates | none',
+        },
+        'both, by a drafted maker': {
+          type: 'New Maker NM-10K + Shop (9) SHOP-22K | lapses | none',
+          confirm: 'New Maker NM-10K | stands | kept',
+          'take back': 'nobody | stands | kept',
+          'keep name': 'nobody | lapses | kept',
+          rename: 'New Maker NM-10K | stands | kept',
+          replace: 'New Maker OTHER-1 | lapses | none',
+          move: 'nobody | stands | kept',
+          'decide again': 'New Maker NM-10K | stands | kept',
+          closer: 'New Maker NM-10K | lapses | kept',
+          stale: 'New Maker NM-10K | lapses | none',
+        },
+        both: {
+          type: 'Yageo RC0603FR-0710KL + Shop (9) SHOP-22K | asks candidates | none',
+          confirm: 'Yageo RC0603FR-0710KL | stands | kept',
+          'take back': 'nobody | asks candidates | kept',
+          'keep name': 'nobody | asks candidates | kept',
+          rename: 'Yageo RC0603FR-0710KL | stands | kept',
+          replace: 'Yageo OTHER-1 | lapses | none',
+          move: 'nobody | asks candidates | kept',
+          'decide again': 'Yageo RC0603FR-0710KL | stands | kept',
+          closer: 'Yageo RC0603FR-0710KL | asks conflict | kept',
+          stale: 'Yageo RC0603FR-0710KL | asks candidates | none',
+        },
+        'Research, on a draft with a name': {
+          type: 'Shop (9) SHOP-22K | lapses | none',
+          confirm: 'Yageo RC0603FR-0710KL | asks candidates | kept',
+          'take back': 'nobody | asks candidates | kept',
+          'keep name': 'nobody | stands | kept',
+          rename: 'nobody | asks candidates | kept',
+          replace: 'Yageo OTHER-1 | lapses | none',
+          move: 'nobody | asks candidates | kept',
+          'decide again': 'nobody | stands | kept',
+          closer: 'nobody | asks candidates | kept',
+          stale: 'nobody | asks unresolved | none',
+        },
+        nobody: {
+          type: 'Shop (9) SHOP-22K | lapses | none',
+          confirm: 'Yageo RC0603FR-0710KL | asks candidates | none',
+          'take back': 'nobody | stands | none',
+          'keep name': 'nobody | asks unresolved | none',
+          rename: 'nobody | asks unresolved | none',
+          replace: 'Yageo OTHER-1 | lapses | none',
+          move: 'nobody | stands | none',
+          'decide again': 'nobody | stands | none',
+          closer: 'nobody | lapses | none',
+          stale: 'nobody | stands | none',
+        },
+      } as const
+
+      for (const [holder, cells] of Object.entries(CELLS)) {
+        test(
+          `what each event leaves of identifiers held by ${holder}`,
+          { timeout: 300_000 },
+          async (t) => {
+            const left: Record<string, string> = {}
+            const leaves = (event: string) =>
+              cleanupScope(async (step) => {
+                const lot = await movedLot(step)
+                const drafted = holder.includes('drafted maker')
+                const [mpn, by] = drafted ? ['NM-10K', 'New Maker'] : [MPN, undefined]
+                const kept = holder.includes('kept from before')
+                const onDraft = !kept && /^(the operator|both)/.test(holder)
+                if (onDraft) {
+                  await lot.draft('A resistor', mpn, { by })
+                } else if (!kept) {
+                  await lot.moveAway('Elsewhere')
+                }
+                const decided = async () => {
+                  await lot.sweep()
+                  await lot.settle()
+                  if ((await lot.now()).state !== 'decided') {
+                    if (!(await lot.open())) {
+                      await lot.decideAgain()
+                    }
+                    await lot.decide('new_part')
+                  }
+                }
+                await decided()
+                let read: string | undefined
+                if (/^(both|Research)/.test(holder)) {
+                  read = await lot.amend(mpn, by ?? 'Yageo', 'IPN-9')
+                  assert.deepEqual(await lot.apply(), ['merged'])
+                  await decided()
+                }
+                if (holder.includes('with a name')) {
+                  await lot.draft('A resistor', null)
+                  await decided()
+                }
+                const events: Record<string, () => Promise<unknown>> = {
+                  type: () =>
+                    lot.draft('A resistor', onDraft ? mpn : null, { by, sku: 'SHOP-22K' }),
+                  confirm: () => lot.draft('A resistor', mpn, { by }),
+                  'take back': lot.empty,
+                  'keep name': () => lot.draft('A resistor', null),
+                  rename: () => lot.draft('Renamed', onDraft ? mpn : null, { by }),
+                  replace: () => lot.draft('A resistor', 'OTHER-1', { by }),
+                  move: () => lot.moveAway('Another'),
+                  'decide again': async () => {
+                    await lot.decideAgain()
+                    await lot.decide('new_part')
+                    await edit(lot.fixture, lot.batchId, { kind: 'add_part', label: 'Unrelated' })
+                  },
+                  closer: async () => {
+                    await lot.amend(`${mpn}-T5`, by ?? 'Yageo')
+                    await lot.apply()
+                  },
+                  stale: async () => {
+                    if (read) {
+                      await goesStale(lot.fixture, read)
+                    }
+                  },
+                }
+                await events[event]!()
+                await lot.sweep()
+                await lot.settle()
+                const { state, keys } = await lot.now()
+                const question = await lot.open()
+                left[event] = [
+                  (await lot.given()).join(' + ') || 'nobody',
+                  question ? `asks ${question.kind}` : state === 'decided' ? 'stands' : 'lapses',
+                  JSON.stringify(keys).includes('IPN-9') ? 'kept' : 'none',
+                ].join(' | ')
+              }, t)
+            // Each has a lot and a database of its own.
+            const events = Object.keys(cells)
+            for (const some of [events.slice(0, 5), events.slice(5)]) {
+              await Promise.all(some.map(leaves))
+            }
+            assert.deepEqual(left, { ...cells })
+          },
+        )
+      }
+
       describe('an MPN the operator takes back, which Research read too', () => {
         /** A lot whose draft gave that MPN by a drafted maker, and has been cleared since. */
         async function takenBack(t: TestHooks) {
@@ -535,45 +756,30 @@ describe('identity-work.service', () => {
           const read = await lot.amend('NM-10K', 'New Maker')
           assert.deepEqual(await lot.apply(), ['merged'])
           await lot.settle()
+          await lot.decideAgain()
+          await lot.decide('new_part')
           await lot.empty()
           await lot.sweep()
           assert.deepEqual(await lot.given(), [])
           return { ...lot, read }
         }
 
-        test('can be read again once Match’s question is answered, and refined, as Research’s own', async (t) => {
+        test('stays as Research’s own, which it can refine, and the decision stands', async (t) => {
           const lot = await takenBack(t)
-          assert.strictEqual((await lot.open())?.kind, 'unresolved')
-          await lot.decide('new_part')
-          for (const mpn of ['NM-10K', 'NM-10K-T5']) {
-            await lot.amend(mpn, 'New Maker')
-            assert.deepEqual(await lot.apply(), ['merged'], mpn)
-            await lot.settle()
-            assert.include(await lot.mpns(), mpn)
-            assert.deepEqual(await lot.given(), [])
-            if (await lot.open()) {
-              await lot.decide('new_part')
-            }
-          }
-        })
-
-        test('stays taken back once the lot is moved, when Research reads a closer one', async (t) => {
-          const lot = await takenBack(t)
-          await lot.moveAway('Another')
-          await lot.sweep()
-          await lot.decide('new_part')
+          assert.strictEqual((await lot.now()).state, 'decided')
+          assert.deepEqual(await lot.mpns(), ['NM-10K'])
           await lot.amend('NM-10K-T5', 'New Maker')
           assert.deepEqual(await lot.apply(), ['merged'])
+          await lot.settle()
+          assert.include(await lot.mpns(), 'NM-10K-T5')
+          assert.deepEqual(await lot.given(), [])
         })
 
-        test('stays taken back once the lot is moved, when Research’s reading goes stale', async (t) => {
+        test('is nobody’s once the lot is moved and Research’s reading goes stale', async (t) => {
           const lot = await takenBack(t)
           await lot.moveAway('Another')
           await lot.sweep()
-          await lot.fixture.db.pool.query(
-            "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'answer_received')",
-            [lot.read],
-          )
+          await goesStale(lot.fixture, lot.read)
           await lot.sweep()
           assert.deepEqual(await lot.mpns(), [])
           assert.deepEqual(await lot.given(), [])
@@ -694,13 +900,15 @@ describe('identity-work.service', () => {
             'move',
             'note',
             'repeat',
+            'read',
+            'confirm',
             'closer',
             'edit',
             'check',
           ] as const
           type Event = (typeof EVENTS)[number]
           /** Each event, and whether its search settles before the next one. */
-          const run = (order: readonly (readonly [Event, boolean])[]) =>
+          const run = (order: readonly (readonly [Event, boolean])[], all = false) =>
             cleanupScope(async (step) => {
               const lot = await movedLot(step)
               const { fixture, batchId } = lot
@@ -710,12 +918,24 @@ describe('identity-work.service', () => {
               let maker = 'Yageo'
               let given = false
               let repeated = ''
+              /** What Research last read, and the IPN only it gave. */
+              let reading: { mpn: string; maker: string; ipn: string } | undefined
               let count = 0
               const owned = () => [
                 ...(own === null ? [] : [`${maker} ${own}`]),
                 ...(sku === null ? [] : [`Shop (9) ${sku}`]),
               ]
               const onDraft = async () => !(await lot.targeted())
+              const found = async () =>
+                !!reading && JSON.stringify((await lot.now()).keys).includes(reading.ipn)
+              /** Whether the operator gives nothing but what Research read. */
+              const sameAsRead = () =>
+                sku === null && (own === null || (own === reading?.mpn && maker === reading.maker))
+              const readAs = async (mpn: string, by: string) => {
+                reading = { mpn, maker: by, ipn: `IPN-${count}X` }
+                await lot.amend(mpn, by, reading.ipn)
+                return lot.apply()
+              }
               const settled = async () => {
                 await lot.sweep()
                 await lot.settle()
@@ -742,78 +962,105 @@ describe('identity-work.service', () => {
                   given = draft && given
                 },
                 give: async () => {
-                  if (await onDraft()) {
-                    // Every other one is the MPN InvenTree has, so add stock can be offered again.
-                    own = count % 2 ? MPN : `RC0603-${count}`
-                    ;[given, maker, sku] = [true, 'Yageo', null]
-                    await lot.draft('A resistor', own)
+                  if (!(await onDraft())) {
+                    return false
                   }
+                  // Every other one is the MPN InvenTree has, so add stock can be offered again.
+                  own = count % 2 ? MPN : `RC0603-${count}`
+                  ;[given, maker, sku] = [true, 'Yageo', null]
+                  await lot.draft('A resistor', own)
                 },
                 giveDrafted: async () => {
-                  if (await onDraft()) {
-                    own = `NM-${count}`
-                    ;[given, maker, sku] = [true, `New Maker ${count}`, null]
-                    await lot.draft('A resistor', own, { by: maker })
+                  if (!(await onDraft())) {
+                    return false
                   }
+                  own = `NM-${count}`
+                  ;[given, maker, sku] = [true, `New Maker ${count}`, null]
+                  await lot.draft('A resistor', own, { by: maker })
                 },
                 supply: async () => {
-                  if (await onDraft()) {
-                    // As above, every other one is InvenTree's.
-                    sku = count % 2 ? 'SHOP-10K' : `SHOP-${count}`
-                    ;[given, own] = [true, null]
-                    await lot.draft('A resistor', null, { sku })
+                  if (!(await onDraft())) {
+                    return false
                   }
+                  // As above, every other one is InvenTree's.
+                  sku = count % 2 ? 'SHOP-10K' : `SHOP-${count}`
+                  ;[given, own] = [true, null]
+                  await lot.draft('A resistor', null, { sku })
                 },
                 giveBoth: async () => {
-                  if (await onDraft()) {
-                    sku = `SHOP-${count}`
-                    ;[given, own, maker] = [true, MPN, 'Yageo']
-                    await lot.draft('A resistor', own, { sku })
+                  if (!(await onDraft())) {
+                    return false
                   }
+                  sku = `SHOP-${count}`
+                  ;[given, own, maker] = [true, MPN, 'Yageo']
+                  await lot.draft('A resistor', own, { sku })
                 },
                 clear: async () => {
-                  if (await onDraft()) {
-                    ;[own, sku] = given ? [null, null] : [own, sku]
-                    await lot.draft('A resistor', null)
+                  if (!(await onDraft())) {
+                    return false
                   }
+                  ;[own, sku] = given ? [null, null] : [own, sku]
+                  await lot.draft('A resistor', null)
                 },
                 // A made-up SKU is no identifier, so it clears one it replaces and gives none.
                 madeUp: async () => {
-                  if (await onDraft()) {
-                    ;[own, sku] = given ? [null, null] : [own, sku]
-                    await lot.draft('A resistor', null, { sku: 'NO-SKU-1A2B3C4D' })
+                  if (!(await onDraft())) {
+                    return false
                   }
+                  ;[own, sku] = given ? [null, null] : [own, sku]
+                  await lot.draft('A resistor', null, { sku: 'NO-SKU-1A2B3C4D' })
                 },
                 empty: async () => {
-                  if (await onDraft()) {
-                    ;[own, sku] = given ? [null, null] : [own, sku]
-                    await lot.empty()
+                  if (!(await onDraft())) {
+                    return false
                   }
+                  ;[own, sku] = given ? [null, null] : [own, sku]
+                  await lot.empty()
                 },
                 move: async () => {
                   await lot.moveAway(`Another ${count}`)
                   ;[own, sku, given] = [null, null, false]
                 },
                 note: async () => {
-                  if ((await lot.gate('research')).allowed) {
-                    await lot.offerNote({ kind: 'mpn', value: `NOTE-${count}` })
+                  if (!(await lot.gate('research')).allowed) {
+                    return false
                   }
+                  await lot.offerNote({ kind: 'mpn', value: `NOTE-${count}` })
                 },
                 repeat: async () => {
-                  if (own !== null && (await lot.gate('research')).allowed) {
-                    await lot.amend(own, maker)
-                    assert.deepEqual(await lot.apply(), ['merged'])
-                    repeated = owned().join()
+                  if (own === null || !(await lot.gate('research')).allowed) {
+                    return false
                   }
+                  assert.deepEqual(await readAs(own, maker), ['merged'])
+                  repeated = owned().join()
+                },
+                // Research reads one where the operator gave none. It asks first if the draft has a name.
+                read: async () => {
+                  if (owned().length || !(await lot.gate('research')).allowed) {
+                    return false
+                  }
+                  const by = count % 2 ? 'Yageo' : `New Maker ${count}`
+                  await readAs(`READ-${count}`, by)
+                },
+                confirm: async () => {
+                  if (!reading || !(await onDraft())) {
+                    return false
+                  }
+                  ;[given, own, maker, sku] = [true, reading.mpn, reading.maker, null]
+                  repeated = owned().join()
+                  await lot.draft('A resistor', own, maker === 'Yageo' ? {} : { by: maker })
                 },
                 closer: async () => {
+                  const from = own === null ? reading : { mpn: own, maker }
                   // TODO(#1831): once repeated, a drafted maker's MPN is replaced with no question.
                   const unprotected = maker !== 'Yageo' && repeated === owned().join()
-                  const asks = own !== null && !unprotected
-                  if (asks && (await lot.gate('research')).allowed) {
-                    await lot.amend(`${own}-T5`, maker)
-                    assert.deepEqual(await lot.apply(), ['question'])
+                  const known = own === null ? await found() : !unprotected
+                  if (!from || !known || !(await lot.gate('research')).allowed) {
+                    return false
                   }
+                  await lot.amend(`${from.mpn}-T5`, from.maker)
+                  const asks = own !== null || sku !== null
+                  assert.deepEqual(await lot.apply(), [asks ? 'question' : 'merged'])
                 },
                 edit: () =>
                   edit(fixture, batchId, { kind: 'add_part', label: `Unrelated ${count}` }),
@@ -827,7 +1074,10 @@ describe('identity-work.service', () => {
               for (const [name, settles] of [...order, ['edit', true] as const]) {
                 count += 1
                 const before = owned().join()
-                await steps[name]()
+                const held =
+                  sameAsRead() && (await lot.now()).state !== 'searching' && (await found())
+                const acted = await steps[name]()
+                assert.isFalse(all && acted === false, `${count}: ${name} did nothing`)
                 if (!settles) {
                   // The next event finds this one's search still to run.
                   if (owned().join() !== before) {
@@ -837,6 +1087,10 @@ describe('identity-work.service', () => {
                 }
                 await settled()
                 assert.deepEqual(await lot.given(), owned(), `${count}: ${name}`)
+                // Who gives an identifier can change, and what Research found stays.
+                if (held && sameAsRead() && ['confirm', 'clear', 'empty', 'move'].includes(name)) {
+                  assert.isTrue(await found(), `${count}: ${name} lost what Research found`)
+                }
                 assert.deepEqual(await lot.sweep(), [], `${count}: searched again after ${name}`)
               }
             }, t)
@@ -854,8 +1108,15 @@ describe('identity-work.service', () => {
             [['supply', 'empty', 'newPart', 'note'], true],
             [['giveDrafted', 'repeat', 'empty', 'move', 'edit', 'newPart', 'closer'], true],
             [['giveDrafted', 'repeat', 'empty', 'newPart', 'giveDrafted', 'closer'], true],
+            [['move', 'newPart', 'read', 'confirm', 'empty', 'confirm', 'clear', 'move'], true],
+            [['move', 'newPart', 'read', 'newPart', 'confirm', 'empty', 'closer'], true],
           ] as [Event[], boolean][]) {
-            await testStep(t, order.join(', '), () => run(order.map((name) => [name, settles])))
+            await testStep(t, order.join(', '), () =>
+              run(
+                order.map((name) => [name, settles]),
+                true,
+              ),
+            )
           }
           await check(
             'intake/operator-identifiers',
@@ -866,7 +1127,7 @@ describe('identity-work.service', () => {
                 maxLength: 10,
               }),
             ],
-            run,
+            (order) => run(order),
           )
         },
       )
