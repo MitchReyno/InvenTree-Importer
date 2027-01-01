@@ -9,7 +9,6 @@ import {
 } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
 import { identityContent, identityProposals, searchKeysOf } from './identity.service.ts'
-import { distinctKeys } from './keys.ts'
 import type { processingMatches } from './schema.ts'
 import {
   insertSearch,
@@ -272,20 +271,6 @@ export async function operatorKeysOf(
   }
   const request = decodeRequest(rows.rows[0].request_bytes)
   return request.core_keys ?? request.keys
-}
-
-/**
- * Whether this revision of the operator's identity was made from these identifiers of theirs,
- * whatever Research has merged into it since. One they took back may be an amendment's key too.
- */
-export async function madeFromOperatorKeys(
-  client: PoolClient,
-  lotId: string,
-  identity: MatchIdentityDto,
-  keys: readonly MatchKeyDto[],
-) {
-  const held = await operatorKeysOf(client, lotId, identity)
-  return keysDigest(distinctKeys(held)).equals(keysDigest(distinctKeys(keys)))
 }
 
 /** A key set as an outcome is pinned to it: whatever the order the keys were derived in. */

@@ -45,7 +45,7 @@ Check again is refused for an amendment's question only while that question take
 
 ### DA-5. An operator's identifiers outlive an empty draft
 
-After a New Part decision, the lot's identifiers stay the ones Match holds for the operator's identity until its new draft is first given an MPN or a SKU. From then on the draft decides, so clearing it clears them. `keptIdentifiers` is the one rule, for a lot the operator added and for their correction of an Examine lot.
+After a New Part decision, the identifiers of a lot the operator added stay the ones Match holds for their identity until its new draft is first given an MPN or a SKU (`keptIdentifiers`). From then on the draft decides, so clearing it clears them.
 
 - Only a decision binds a lot to a Part that no search was asked for, so a lot the operator moves to another empty draft keeps nothing.
 
@@ -53,13 +53,9 @@ After a New Part decision, the lot's identifiers stay the ones Match holds for t
 
 - A draft's bare name isn't an identifier. It replaces another bare name, and nothing stronger. Once the draft is cleared, so is a name it gave.
 
-- An identifier is the operator's when it names its company, by InvenTree's ID or by a drafted name (`namesCompany`). Research's amendments are compared with those the draft gives (`confirmedIdentifiers`) and those Match holds, whoever's identity the lot has and whatever was merged since. Match's read still has a filter of its own (#1810).
+- Research's amendments are compared with the identifiers Match holds too, as the new draft is empty. Otherwise one that repeats the operator's MPN opens the way for a closer one to replace it with no question.
 
-- Whether the operator's identifiers changed is asked of theirs alone (`madeFromOperatorKeys`), for a lot they added and for a correction. Compared with Research's merged in, one they took back stayed theirs when an amendment gave the same.
-
-- On a lot last searched without photos, a correction counts only what its draft gives, as before. Match can still hold Examine's keys there as the operator's until task 3, so an operator's own are lost with them when photos arrive.
-
-- A correction lapses when its draft is cleared in full, as it does when only the identifiers are.
+An operator's correction of a lot Examine identified is task 3. It is lost in the same way (#1830), and a correction with nothing left isn't handled by one rule (#1828). There, `operatorIdentity` will also ask only whether the operator's own identifiers changed (#1829).
 
 **Rejected:** copying the identifiers into the new draft. Capture would then hold facts the operator didn't enter for that Part.
 
@@ -85,7 +81,7 @@ No stored field is added or changes meaning.
 
 - Unit: the rule, and which drops are told.
 - PostgreSQL: each issue's reproduction, and both loops with InvenTree away.
-- Sequence: a seeded harness, `intake/answerable-questions`, runs random orders of amendments that agree or conflict, going stale before, during and after searches, with answers, Check again, Decide again, notes and Examine's next identity. An answer is accepted exactly when nothing behind the question is stale, and once drained no lot waits with nothing to move it on. A second, `intake/operator-lot-questions`, does the same on an operator's lot, whose draft is also renamed: whenever Check again is refused, an answer is taken. A third covers task 2: `intake/operator-identifiers` runs decisions, edits, made-up numbers, notes, amendments and moves on an operator's lot, whose identifiers are always the last the operator gave. It leaves some searches pending when the next event lands. Task 3 adds one for photos that leave and come back.
+- Sequence: a seeded harness, `intake/answerable-questions`, runs random orders of amendments that agree or conflict, going stale before, during and after searches, with answers, Check again, Decide again, notes and Examine's next identity. An answer is accepted exactly when nothing behind the question is stale, and once drained no lot waits with nothing to move it on. A second, `intake/operator-lot-questions`, does the same on an operator's lot, whose draft is also renamed: whenever Check again is refused, an answer is taken. A third covers task 2: `intake/operator-identifiers` runs decisions, edits, made-up numbers, notes, amendments and moves on an operator's lot, whose identifiers are always the last the operator gave. It leaves some searches pending when the next event lands. Task 3 adds one for corrections, and task 4 one for photos that leave and come back.
 
 Core flows touched: None. No flow in the register covers a stale amendment, and the paths it shares with matching keep their steps.
 

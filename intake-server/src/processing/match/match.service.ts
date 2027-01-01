@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { staleBehind } from './amendment-currentness.service.ts'
-import { strictJson } from '@invimport/contracts/json'
+import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   validate,
   type CaptureEditDto,
@@ -30,7 +30,7 @@ import {
 } from './correction.service.ts'
 import { answerRefusal } from './answers.service.ts'
 import { contributionReleased } from './local-reads.service.ts'
-import { searchKeysOf } from './identity.service.ts'
+import { keysOfIdentity, searchKeysOf } from './identity.service.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memory.ts'
@@ -45,7 +45,6 @@ import {
   lockMatch,
   operatorKeysOf,
   readMatch,
-  madeFromOperatorKeys,
   requestSearch,
   sameBinding,
   searchPending,
@@ -97,10 +96,12 @@ async function operatorIdentity(
     return { identity: { kind: 'operator', revision: '1' }, changed: true }
   }
   const identity = decodeIdentity(row)
-  if (
-    identity.kind === 'operator' &&
-    (await madeFromOperatorKeys(client, row.lotId, identity, keys))
-  ) {
+  const before = await requestedKeys(client, row)
+  // Compared with the keys searched last, which carry any merged amendments' keys too.
+  // TODO(#1829): one the operator took back is missed when an amendment gives the same.
+  const merged = identity.kind === 'operator' ? await keysOfIdentity(client, identity, keys) : keys
+  const same = canonicalRecord(before) === canonicalRecord(merged)
+  if (identity.kind === 'operator' && same) {
     const current = await withoutStaleAmendments(client, identity)
     return { identity: current, changed: current !== identity }
   }

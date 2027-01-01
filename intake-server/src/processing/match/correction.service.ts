@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import { canonicalRecord } from '@invimport/contracts/json'
 import {
   confirmedSearched,
   type CaptureSnapshotDto,
@@ -6,10 +7,14 @@ import {
   type MatchKeyDto,
   type MergedIdentityFieldDto,
 } from '@invimport/contracts'
-import { identityProposals, mergeIdentity, searchKeysOf } from './identity.service.ts'
+import {
+  identityProposals,
+  keysOfIdentity,
+  mergeIdentity,
+  searchKeysOf,
+} from './identity.service.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
 import { companiesAgree, mpnKey, namesCompany, operatorKeys, operatorLot } from './keys.ts'
-import { keptIdentifiers } from './kept-identifiers.service.ts'
 import {
   decodeIdentity,
   decodeRequest,
@@ -17,7 +22,6 @@ import {
   operatorKeysOf,
   readMatch,
   requestSearch,
-  madeFromOperatorKeys,
   requestKeysDigest,
   keysDigest,
   type MatchRow,
@@ -120,9 +124,8 @@ export async function confirmsMergedIdentity(
 
 /**
  * The identifiers an Examine lot's correction rests on: those its draft confirms or, on an existing
- * Part or one a New Part decision made, those the correction was searched with. A bare name
- * corrects nothing, nor does a lot last searched without evidence: its keys may be ones Examine
- * gave before the evidence left it.
+ * Part, which has no draft, those the correction was searched with. A lot last searched without
+ * evidence corrected nothing: its keys may be ones Examine gave before the evidence left it.
  */
 async function correctionKeys(
   client: PoolClient,
@@ -131,15 +134,11 @@ async function correctionKeys(
   row: MatchRow,
 ) {
   const part = snapshot.parts.find((item) => item.id === lot.part_subject_id)
-  const held =
-    part?.choice.mode === 'set'
-      ? await operatorKeysOf(client, row.lotId, decodeIdentity(row))
-      : await keptIdentifiers(client, snapshot, lot, row)
-  if (held && row.binding.operator) {
-    // TODO(#1325): a correction is dropped here too once its lot's photos leave and come back.
-    return []
+  if (part?.choice.mode !== 'set') {
+    // TODO(#1830): a New Part decision's empty draft drops the correction.
+    return confirmedIdentifiers(snapshot, lot)
   }
-  return held?.filter(namesCompany) ?? confirmedIdentifiers(snapshot, lot)
+  return row.binding.operator ? [] : operatorKeysOf(client, row.lotId, decodeIdentity(row))
 }
 
 /** Whether an Examine lot's identity is an operator correction that still stands. */
@@ -168,9 +167,11 @@ export async function correctedIdentity(
 ) {
   const confirmed = await correctionKeys(client, snapshot, lot, row)
   const known = decodeIdentity(row)
+  const before = known.kind === 'operator' ? await keysOfIdentity(client, known, confirmed) : []
+  const previous = await requestedKeys(client, row)
+  const same = JSON.stringify(sortedKeys(before)) === JSON.stringify(sortedKeys(previous))
   /** What the operator said is as it was, whatever became of the amendments to it. */
-  const unrevised =
-    known.kind === 'operator' && (await madeFromOperatorKeys(client, row.lotId, known, confirmed))
+  const unrevised = known.kind === 'operator' && same
   const identity: MatchIdentityDto = unrevised
     ? await withoutStaleAmendments(client, known)
     : {
@@ -183,6 +184,11 @@ export async function correctedIdentity(
     unrevised,
     ...(await searchKeysOf(client, identity, confirmed)),
   }
+}
+
+/** A key set as text, whatever order its keys and their fields were built in. */
+function sortedKeys(keys: readonly MatchKeyDto[]) {
+  return keys.map((key) => canonicalRecord(key)).sort()
 }
 
 /** The keys the lot's latest request searched with. */
@@ -258,12 +264,40 @@ export async function recordIdentityCorrections(client: PoolClient, after: Captu
 }
 
 /**
- * After an operator's Capture edit of a batch, an Examine lot's operator correction whose draft
- * confirms nothing any more lapses, so its outcome is no longer in force: the lot returns to
- * Examine's identity at a new revision, or, with no current Examine identity, is searched with
- * nothing so Match asks. One that still confirms something was followed by
- * `recordIdentityCorrections`, which runs first. Only a lot still on a new Part is followed,
- * whether or not its draft is filled in. Caller holds the capture lock, in the edit's transaction.
+ * Whether a correction still confirms every operator key its latest search used: an MPN with the
+ * company the operator chose, or a SKU with its supplier. A key the draft no longer confirms means
+ * the correction was weakened below what was searched.
+ */
+function stillConfirms(confirmed: readonly MatchKeyDto[], searched: readonly MatchKeyDto[]) {
+  return searched.every((key) => {
+    if (key.kind === 'mpn' && key.manufacturer_pk !== undefined) {
+      return confirmed.some(
+        (other) =>
+          other.kind === 'mpn' &&
+          mpnKey(other.mpn) === mpnKey(key.mpn) &&
+          other.manufacturer_pk === key.manufacturer_pk,
+      )
+    }
+    if (key.kind === 'sku' && key.supplier_pk !== undefined) {
+      return confirmed.some(
+        (other) =>
+          other.kind === 'sku' &&
+          mpnKey(other.sku) === mpnKey(key.sku) &&
+          other.supplier_pk === key.supplier_pk,
+      )
+    }
+    return true
+  })
+}
+
+/**
+ * After an operator's Capture edit of a batch, an Examine lot's operator correction that the
+ * draft no longer supports is replaced, so its outcome is no longer in force. With confirmed
+ * identifiers left but fewer than its search used, the correction is searched again with what
+ * remains at a new revision. With none left (the last removed or weakened) it lapses: the lot
+ * returns to Examine's identity at a new revision, or, with no current Examine identity, is
+ * searched with nothing so Match asks. Only a lot still on a draft is followed. Caller holds the
+ * capture lock, in the edit's transaction.
  */
 export async function followCorrections(client: PoolClient, after: CaptureSnapshotDto) {
   const examineLots = after.lots
@@ -278,10 +312,26 @@ export async function followCorrections(client: PoolClient, after: CaptureSnapsh
     // A lot moved off its draft (to an existing Part by a decision, say) is Match's binding to
     // follow; only a draft's identifiers can be withdrawn under the correction.
     const part = after.parts.find((item) => item.id === lot.part_subject_id)
-    if (!part || part.choice.mode === 'set') {
+    // TODO(#1828): an unset draft is skipped, a move isn't noticed below, and Research's keys count.
+    if (part?.choice.mode !== 'create') {
       continue
     }
+    const confirmed = confirmedIdentifiers(after, lot)
     if (await correctionStands(client, after, lot, row)) {
+      if (stillConfirms(confirmed, await requestedKeys(client, row))) {
+        continue
+      }
+      const identity: MatchIdentityDto = {
+        kind: 'operator',
+        revision: (BigInt(known.revision) + 1n).toString(),
+      }
+      await requestSearch(client, {
+        batchId: after.id,
+        lotId: lot.id,
+        identity,
+        ...(await searchKeysOf(client, identity, confirmed)),
+        reason: 'operator',
+      })
       continue
     }
     const lapsed = await lapsedIdentity(client, after.id, lot.id, known.revision)

@@ -80,16 +80,6 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 
 ## ADDED Requirements
 
-### Requirement: An operator's correction outlives the draft that made it
-
-When an operator corrects the identifiers of a lot Examine identified, the correction SHALL stand after a decision puts the lot on an existing Part or on a new, empty one. On the new Part it SHALL follow that Part's identifiers once it is first given one, and lapse when they are cleared.
-
-#### Scenario: The whole draft is cleared
-
-- **GIVEN** a lot whose MPN the operator corrected on a new Part, with a match question open
-- **WHEN** they unset that Part's choice
-- **THEN** the correction lapses, the lot is searched again, and the question takes no answer.
-
 ### Requirement: A question goes with the amendment that opened it
 
 When the amendment that opened a lot's match question goes stale, Match SHALL search the lot again with no action from the operator, and the question SHALL be replaced or closed by what that search finds. Until then an answer to it SHALL be refused. The same SHALL hold when Decide again asks that question again. When the lot's base identity is stale too, Match SHALL wait for the next one instead.
