@@ -1,6 +1,6 @@
 # Implementation notes
 
-The plan merged on `main` (#1087). Task 1 (PR-A) merged as #1099; Task 2 (PR-B, #1280) and Task 3 (PR-C, #1309) are in flight.
+The plan merged on `main` (#1087). All nine delivery bundles (PR-A through PR-I) have merged; archived in PR-Z.
 
 ## Changes to the plan
 
@@ -184,10 +184,7 @@ Confirmed against `main` CI run `50456136024` (`be2221dbe`) and local profiles o
 
 ## Open items
 
-- \#1097: `Processing snapshot seals a full brief per active grouped job in startFreshEligibility and runs continuation gate queries per view` (Performance, Medium, Effort M).
-- \#1101: `Intake unit files near the 2.6 s budget fail the Unit job on a slow runner` (Performance, Medium). `session-input.lead-manifest`, `session-input.lot-manifest` and `qualification-trace` are in `tooling/test-budgets/allow.json` under it until the file budget scales with the run's speed.
-- \#1313: `Static placement check skips test files placed under tests/support/` (found during PR #1309 review).
-- \#1314: `Four split shared-VM test pairs repeat their helpers, so a change to one side can drift` (Tech Debt, PR #1309).
+See [Final open items](#final-open-items) at the bottom of this file for the reconciled archive list (covering `#1472`, `#1101`, `#1314`, `#956`, `#996`, and `#1001`; `#1097` was closed by `#1470` and `#1313` was closed).
 
 ## PR-A review
 
@@ -706,11 +703,15 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 - **PR-F (Task 6 — decode in process):** [#1405](https://github.com/MitchReyno/InvenTree-Importer/pull/1405) (`d65d07056`; commented on `#956`)
 - **PR-G (Task 7 — replace real waits):** [#1536](https://github.com/MitchReyno/InvenTree-Importer/pull/1536) (`3e31b8911`)
 - **PR-H (Task 8 — size seeded tests by run profile):** [#1742](https://github.com/MitchReyno/InvenTree-Importer/pull/1742) (`d4f6c8ef8`; all 12 `Integration deep` + `Functional deep` jobs passed on run `53098062342`)
-- **PR-I (Task 9 — shrink arranges and rebalance shards):** [#1773](https://github.com/MitchReyno/InvenTree-Importer/pull/1773) (`e52955ec7`)
+- **PR-I (Task 9 — shrink arranges and rebalance shards):** [#1773](https://github.com/MitchReyno/InvenTree-Importer/pull/1773) (`e52955ec7`; CI run `53106113141` vs `53087593512`: `-40.43 s` across the 8 affected files, `202.91 s → 162.49 s`, 0 lost cases)
 
 ### Final open items
 
-- **Known issue [#1097](https://github.com/MitchReyno/InvenTree-Importer/issues/1097) (`TODO(#1097)`):** Production Processing read cost identified in Task 1 (PR-A).
-- **Task 8.4 (nightly Deep `report` job):** Dropped/deferred per maintainer decision on 2027-01-01 ("Skip 8.4 for now" and "Archive now").
+- **#1472** (open): Remaining follow-up from `#1097` (closed by [#1470](https://github.com/MitchReyno/InvenTree-Importer/pull/1470) on 2026-12-27).
+- **#1101** (open): `Intake unit files near the 2.6 s budget fail the Unit job on a slow runner` (`session-input.lead-manifest`, `session-input.lot-manifest`, and `qualification-trace` remain in `tooling/test-budgets/allow.json`).
+- **#1314** (open): `Four split shared-VM test pairs repeat their helpers, so a change to one side can drift` (Tech Debt, PR `#1309`). (`#1313` from PR `#1309` is closed.)
+- **#956**, **#996**, **#1001** (open): Pre-existing issues partly addressed by this change (`#956` commented after PR-F `#1405`; `#996` updated after PR-E `#1399`).
+- **Task 8.4 (nightly Deep `report` job):** Dropped per maintainer decision on 2027-01-01 ("Skip 8.4 for now" and "Archive now").
+- **Task 8.5 (local `deep` verification):** `send-gate` ran at `TEST_PROFILE=deep` locally plus seed replays `STOCK_SEQUENCE_SEED=20261213` and `DRAFT_SEQUENCE_SEED=10`; full Deep coverage for all 12 `Integration deep` + `Functional deep` jobs was verified on PR-H's CI run `53098062342`.
 - **Task 9.4 (first nightly Deep run check):** Superseded per maintainer "Archive now" decision on 2027-01-01; PR-H's own full Deep run (`53098062342`) passed all 12 `Integration deep` jobs and `Functional deep` before merge.
 - **Overlap check:** `pnpm openspec:overlap --change speed-up-intake-test-tiers` reported `no sync conflicts with the main specs or other active changes`; this change has no delta specs to sync.

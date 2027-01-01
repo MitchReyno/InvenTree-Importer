@@ -340,9 +340,9 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - [x] 8.3 Lower the CI counts and split send-gate's pairs into Deep.
 
-- [x] 8.4 Add the Deep `report` job, and check it on a manual dispatch with one deliberately failing matrix entry. *(Dropped/deferred per maintainer decision on 2027-01-01: "Skip 8.4 for now" and "Archive now".)*
+- [x] 8.4 Add the Deep `report` job, and check it on a manual dispatch with one deliberately failing matrix entry. *(Dropped per maintainer decision on 2027-01-01: "Skip 8.4 for now" and "Archive now".)*
 
-- [x] 8.5 Run each harness at `deep` locally, then the shared verification.
+- [x] 8.5 Run each harness at `deep` locally, then the shared verification. *(Ran `send-gate` at `deep` plus seed replays locally; full Deep verification for all 12 Integration deep + Functional deep jobs passed on PR-H CI run `53098062342`.)*
 
 ## 9. Shrink arranges and rebalance shards
 
