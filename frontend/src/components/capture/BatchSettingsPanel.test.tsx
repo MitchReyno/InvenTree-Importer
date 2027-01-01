@@ -468,7 +468,7 @@ test('a fuzzy supplier suggestion is observed before retention; No supplier keep
   await user.type(within(panel).getByRole('combobox', { name: 'Supplier' }), 'Mousr')
   await user.click(await screen.findByRole('option', { name: /Mouser Electronics · #7/ }))
   await settle()
-  expect(observe).toHaveBeenCalledWith('company', '7')
+  expect(observe).toHaveBeenCalledWith('company', '7', undefined, expect.any(Function))
   expect(saves[0].change.intent.supplier).toEqual({
     absent: false,
     selection: {

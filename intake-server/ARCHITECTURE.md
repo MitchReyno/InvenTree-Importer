@@ -8,7 +8,7 @@
 
 ## Public boundaries and process ownership
 
-`api/server.ts` assembles the API. The web process never starts an apply worker, decoder or provider. Review the [development launcher](../docs/development.md) before changing supervision. Keep migrations explicit and separate from restricted runtime credentials.
+`api/server.ts` creates the API server and `web-routes.ts` registers everything it serves. `main.ts` gives `registerWeb` the real pools, target reads and stores, and the test fixtures give it theirs, so a new route or hook is added there once. The web process never starts an apply worker, decoder or provider. Review the [development launcher](../docs/development.md) before changing supervision. Keep migrations explicit and separate from restricted runtime credentials.
 Use configured actor, target and context. Validate Host, Origin, CSRF, content and exact scalars before commands. Never let request input select an origin, role, credential or deployment.
 
 A request the app declines is a `Refusal` (`errors/refusal.ts`), whichever module declines it, and every route module answers one through `api/errors.ts`. Any other error is left to `api/server.ts`: a request Fastify rejects keeps its 4xx, and anything else is a logged 500.
@@ -109,7 +109,7 @@ Pass 3's facts about the target are present, absent or unknown, and a plan depen
 Approval refuses a lot without a passed validation, or under its Match lock with an open question, pending identity work, a newer search or a changed revision.
 Every issue about an earlier approval names its run only when the operator may read it (`review/run-access.service.ts`).
 Each validation binds its ordered read intents and results, and the preparation seals the full set of lot validations. Reopening the preparation or approving it verifies the seal.
-A lot with no remote reads binds an empty journal. A preparation journals its [catalogue draft and new supplier checks](src/execution/effects.md#effects-plan-5-catalogue-creates) in the same tables (`subject_kind`), and reopening it requires exactly the reads its new records need. A first approval requiring Match validation must be prepared again if it predates migration `0061`.
+A lot with no remote reads binds an empty journal. A preparation journals its [catalogue draft and new supplier checks](src/execution/effects.md#catalogue-creates) in the same tables (`subject_kind`), and reopening it requires exactly the reads its new records need. A first approval requiring Match validation must be prepared again if it predates migration `0061`.
 
 A batch that asks for a [purchase order](src/review/purchase-order/README.md) has it planned by the same preparation, from the same read budget and journal. Approval plans it again from the kept reading, not a new one.
 
@@ -157,6 +157,9 @@ Processing refuses new starts with `subject_retired` and treats their existing w
 ## Retained research coordination
 
 [Processing](src/processing/ARCHITECTURE.md) owns attempts, input currentness, questions, cancellation, Match and lot succession. Human answers commit the edit, inbox message and events together. An attempt ending logically does not prove its child is gone.
+
+An operator's message names the attempt it was written for, and a Records Ask also its record and Capture revision. The [inbox](src/agents/tools/README.md) replays a committed receipt first, then checks those under the Processing locks; a page that can't know its session still reads asks only for the receipt. Processing gives each session job's `chat_eligible` by the same rule (`jobsTakingMessages`), so a page offers a message only where the inbox would take it.
+Each `start_fresh` decision carries the agent settings revision it used, or null when settings weren't read, so a page can tell a decision made with older settings.
 
 ## Live projections and operational recovery
 

@@ -3,8 +3,6 @@ import {
   CLIENT_LEVEL,
   CLIENT_LEVEL_HEADER,
   HISTORY_HEADER,
-  READ_LEVEL,
-  READ_LEVEL_HEADER,
   type BootstrapDto,
 } from '@invimport/contracts'
 import { IntakeError } from '#/errors/intake-error.ts'
@@ -80,7 +78,6 @@ export async function appApi(origin: string, send: typeof fetch = fetch): Promis
         origin,
         'content-type': 'application/json',
         [CLIENT_LEVEL_HEADER]: String(CLIENT_LEVEL),
-        [READ_LEVEL_HEADER]: String(READ_LEVEL),
         [HISTORY_HEADER]: session.history_id ?? '',
         'x-intake-csrf': session.csrf_token ?? '',
         'idempotency-key': randomUUID(),

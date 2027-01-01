@@ -31,7 +31,7 @@ export async function releasedCatalogue(t: TestContext) {
   /** The PKs InvenTree has of the batch's new category or Part. */
   const made = async (record: 'category' | 'part') => {
     const [table, name] =
-      record === 'part' ? ['fake_listed_part', 'NMC27C256'] : ['fake_match_category', 'Memory']
+      record === 'part' ? ['fake_part', 'NMC27C256'] : ['fake_category', 'Memory']
     const { rows } = await batch.fixture.db.pool.query<{ pk: string }>(
       `SELECT pk::text FROM ${table} WHERE name = $1`,
       [name],

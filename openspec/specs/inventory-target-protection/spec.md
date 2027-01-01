@@ -10,7 +10,7 @@ Keep every configured InvenTree target read-only from Bench Intake unless it is 
 
 The inventory transport SHALL refuse every mutation call unless its profile names a nonempty protected-origin deny set that excludes the destination, and either:
 
-- the profile is `owned-disposable` and targets a literal loopback HTTP origin (`127.0.0.1` or `[::1]`); or
+- the profile is `owned-disposable` and targets an HTTP origin on literal `127.0.0.1`; or
 - the profile is `designated-inventree` and targets exactly the origin its deployment was designated for.
 
 A designated origin SHALL be either the local development InvenTree origin `http://127.0.0.1:4320` or an HTTPS origin. For a designated profile, the destination and the protected set SHALL be compared by exact origin, never by loopback grouping. A refused mutation MUST fail with `mutation_target_refused` before any request is sent.
@@ -57,9 +57,9 @@ Protected-host classification SHALL use the WHATWG-canonical hostname without it
 
 #### Scenario: Loopback alias as the destination
 
-- **GIVEN** an owned-disposable profile whose destination is `localhost.`, `[::ffff:127.0.0.1]` or `127.0.0.2`
+- **GIVEN** an owned-disposable profile whose destination is `localhost.`, `[::1]`, `[::ffff:127.0.0.1]` or `127.0.0.2`
 - **WHEN** a write is attempted
-- **THEN** it is refused, because only literal `127.0.0.1` and `[::1]` HTTP origins are writable.
+- **THEN** it is refused, because only literal `127.0.0.1` HTTP origins are writable.
 
 #### Scenario: Nearby addresses stay distinct
 
@@ -93,8 +93,7 @@ Each transport call SHALL emit at most one HTTP request, with no proxy discovery
 The transport SHALL accept only named semantic reads. A read by primary key SHALL take a validated positive key no larger than the signed 64-bit maximum. Those reads are Part, tagged Part, location, stock, tagged stock, category, parameter template, category parameter, parameter, company, manufacturer part, supplier part, and attachment metadata for a Part, stock item, manufacturer part, supplier part or company. It SHALL also accept:
 
 - an attachment's file under same-origin `/media/attachments/`, and a Part's image under same-origin `/media/part_images/`;
-- on the owned fake, the media plan's stock attachment by key, its file, and its lookup by artifact ID;
-- the `list_locations`, `list_supplier_companies` and `list_categories` list reads;
+- the `list_locations`, `list_supplier_companies`, `list_manufacturer_companies`, `list_categories` and `list_parameter_templates` list reads;
 - the manufacturer part and supplier part list reads for one Part, the attachment list read for one Part, stock item, manufacturer part, supplier part or company, the category list read for one parent or the top level, the parameter template search read, and the company list read by name without a role filter, each bounded like the other list reads;
 - one Part's stock created since a given day, newest first, in pages of at most 25;
 - the Match search reads in "Match search reads";
@@ -105,7 +104,7 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 
 #### Scenario: Bounded list read
 
-- **GIVEN** a `list_locations`, `list_supplier_companies` or `list_categories` read with `limit` 1–100, `offset` at most 10,000 and an optional search of at most 100 characters without control characters
+- **GIVEN** a `list_locations`, `list_supplier_companies` or `list_categories` read with `limit` 1–100, `offset` at most 10,000 and an optional search of at most 100 characters without ASCII control characters
 - **WHEN** it is sent
 - **THEN** the request uses the fixed path with `ordering=name` and an always-present limit, and a caller timeout may only shorten the five-second deadline.
 
@@ -145,54 +144,46 @@ Every transport call SHALL name the target and context its profile was built for
 
 ### Requirement: Target effect capability gating
 
-Each effects send, and each stock attachment of the media plan, SHALL require a capability whose manifest admits its kind, held by the profile that sends it. The stock plan's create, which predates capabilities, SHALL be sent only by an `owned-disposable` profile.
+Each effects send SHALL require a capability held by the kind of profile that sends it. A capability admits every kind of effect.
 
-- Owned-fake capabilities (`owned-fake-media/1`, `owned-fake-effects/1` to `/5`) SHALL be held only by `owned-disposable` profiles.
-- `inventree-effects/` capabilities SHALL be held only by `designated-inventree` profiles.
-- The kinds each manifest admits:
-  - location and company creation: `owned-fake-effects/2` and later, and every `inventree-effects/` version;
-  - Part, parameter, manufacturer, supplier, stock and Part attachment effects: every effects capability;
-  - stock attachments: `owned-fake-media/1`, `owned-fake-effects/4` and later, and every `inventree-effects/` version;
-  - Part image and gaps fill effects: `owned-fake-effects/3` and later, and every `inventree-effects/` version;
-  - the stock barcode link: `owned-fake-effects/4` and later, and every `inventree-effects/` version;
-  - catalogue creation, stock tags and details, and existing-Part changes: `owned-fake-effects/5` and `inventree-effects/2`;
-  - attachments on manufacturer parts, supplier parts and companies (datasheets and provenance), and generated provenance attachments on Parts and stock: `owned-fake-effects/5` and `inventree-effects/2`.
+- `owned-fake-effects/5` SHALL be held only by `owned-disposable` profiles.
+- `inventree-effects/2` SHALL be held only by `designated-inventree` profiles.
 
 A missing capability, or a capability held by the wrong profile kind, MUST refuse the send before transport.
 
 #### Scenario: Record create under the first effects version
 
-- **GIVEN** an owned loopback profile with `owned-fake-effects/1`
+- **GIVEN** an owned loopback profile configured with `owned-fake-effects/1`, which is not a capability
 - **WHEN** a location or company create is attempted
 - **THEN** it is refused before transport and no request reaches any target.
 
 #### Scenario: Gaps fill without the third effects version
 
-- **GIVEN** an owned loopback profile with `owned-fake-effects/2`
+- **GIVEN** an owned loopback profile with no capability
 - **WHEN** a gaps fill or Part image effect is attempted
 - **THEN** it is refused before transport and no request reaches any target.
 
 #### Scenario: Owned-fake capability on a designated profile
 
-- **GIVEN** a `designated-inventree` profile configured with `owned-fake-effects/4`
+- **GIVEN** a `designated-inventree` profile configured with `owned-fake-effects/5`
 - **WHEN** any send is attempted
-- **THEN** it is refused before transport, because owned-fake capabilities never authorize a write to a designated server.
+- **THEN** it is refused before transport, because an owned-fake capability never authorizes a write to a designated server.
 
 #### Scenario: Barcode link before the fourth effects version
 
-- **GIVEN** an owned loopback profile with `owned-fake-effects/3`
+- **GIVEN** an owned loopback profile configured with `owned-fake-effects/3`, which is not a capability
 - **WHEN** a stock barcode link is attempted
 - **THEN** it is refused before transport.
 
 #### Scenario: Category create on the first designated version
 
-- **GIVEN** a `designated-inventree` profile with `inventree-effects/1`
+- **GIVEN** a `designated-inventree` profile configured with `inventree-effects/1`, which is not a capability
 - **WHEN** a category create or a stock tags update is attempted
 - **THEN** it is refused before transport.
 
 #### Scenario: Company attachment without the fifth version
 
-- **GIVEN** a `designated-inventree` profile with `inventree-effects/1`
+- **GIVEN** a `designated-inventree` profile with no capability
 - **WHEN** a provenance upload to a company is attempted
 - **THEN** it is refused before transport.
 
@@ -457,7 +448,7 @@ A designated server's writer token SHALL be used only by the designation command
 
 ### Requirement: Category list read
 
-The transport SHALL accept a `list_categories` read with the bounds of the other catalogue list reads: a fixed path, `ordering=name`, an always-present `limit` of 1–100, an `offset` of at most 10,000 and an optional search of at most 100 characters without control characters. It SHALL take no other filter, so it covers the whole category tree.
+The transport SHALL accept a `list_categories` read with the bounds of the other catalogue list reads: a fixed path, `ordering=name`, an always-present `limit` of 1–100, an `offset` of at most 10,000 and an optional search of at most 100 characters without ASCII control characters. It SHALL take no other filter, so it covers the whole category tree.
 
 #### Scenario: Searching the tree
 
@@ -467,13 +458,13 @@ The transport SHALL accept a `list_categories` read with the bounds of the other
 
 #### Scenario: Another filter
 
-- **GIVEN** a `list_categories` read without a limit, or carrying a control character in its search
+- **GIVEN** a `list_categories` read without a limit, or carrying an ASCII control character in its search
 - **WHEN** it is requested
 - **THEN** it is refused before any request is sent
 
 ### Requirement: Designation on the fifth version
 
-Designation SHALL provision an `inventree-effects/2` deployment for a target with no designation. A target already designated on `inventree-effects/1` MUST NOT be moved to `/5` in place: designating it again SHALL refuse with `designation_exists`, creating nothing. It reaches `/5` only after the intake database holding its designation is wiped and it is designated again.
+Designation SHALL provision an `inventree-effects/2` deployment for a target with no designation. A database that still holds a designation on `inventree-effects/1` SHALL refuse the migration that ends that version, changing nothing, so a designated server is never moved to another version or forgotten in place.
 
 #### Scenario: New designation on the fifth version
 
@@ -483,9 +474,9 @@ Designation SHALL provision an `inventree-effects/2` deployment for a target wit
 
 #### Scenario: Target designated on the fourth version
 
-- **GIVEN** a target designated on `inventree-effects/1`
-- **WHEN** the operator designates it again
-- **THEN** it refuses with `designation_exists`, creates nothing, and the target stays on `/4` until its intake database is wiped.
+- **GIVEN** an intake database whose target is designated on `inventree-effects/1`
+- **WHEN** the intake server's migrations run
+- **THEN** they fail, and the deployment, its designation and every other row stay as they were.
 
 ### Requirement: Supported InvenTree versions
 
@@ -511,11 +502,11 @@ A capability that writes to a designated server SHALL name the InvenTree version
 
 ### Requirement: Stock item notes are created and read back only
 
-The transport SHALL accept one read of a note by its ID, bounded like the other record reads, and one send that creates a note on one stock item. The send SHALL need a capability that admits it: `owned-fake-effects/5` or `inventree-effects/2`. No other note request SHALL be accepted, including one that changes or deletes a note.
+The transport SHALL accept one read of a note by its ID, bounded like the other record reads, and one send that creates a note on one stock item. The send SHALL need the capability its profile's kind holds. No other note request SHALL be accepted, including one that changes or deletes a note.
 
 #### Scenario: Note create under the fourth version
 
-- **GIVEN** a designated profile with `inventree-effects/1`
+- **GIVEN** a designated profile with no capability
 - **WHEN** a note create is attempted
 - **THEN** it is refused before transport.
 
@@ -552,3 +543,25 @@ The launcher SHALL treat an external target as read-only, starting no apply work
 - **GIVEN** a designated external server whose gate directory was deleted
 - **WHEN** `pnpm dev` starts with complete live app settings
 - **THEN** it refuses, makes no new gate, and sends the server nothing.
+
+### Requirement: Manufacturer and parameter template list reads
+
+The transport SHALL accept a `list_manufacturer_companies` read and a `list_parameter_templates` read with the bounds of the other catalogue list reads: a fixed path, `ordering=name`, an always-present `limit` of 1–100, an `offset` of at most 10,000 and an optional search of at most 100 characters without ASCII control characters. The first SHALL always ask for manufacturers only, and the second for enabled templates that apply to Parts. Neither SHALL take any other filter.
+
+#### Scenario: Searching manufacturers
+
+- **GIVEN** a `list_manufacturer_companies` read with a limit of 50 and the search "nexp"
+- **WHEN** it is sent
+- **THEN** the request is a `GET` of the fixed company path with `is_manufacturer=true` and exactly the limit, offset, ordering and search
+
+#### Scenario: Searching templates
+
+- **GIVEN** a `list_parameter_templates` read with a limit of 50
+- **WHEN** it is sent
+- **THEN** the request is a `GET` of the fixed template path with `enabled=true`, `for_model=part.part` and exactly the limit, offset and ordering
+
+#### Scenario: Malformed read
+
+- **GIVEN** either read without a limit, or carrying an ASCII control character in its search
+- **WHEN** it is requested
+- **THEN** it is refused before any request is sent

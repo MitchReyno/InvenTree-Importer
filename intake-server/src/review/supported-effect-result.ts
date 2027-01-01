@@ -29,6 +29,7 @@ type ResultState = Pick<
   | 'target_deleted'
   | 'not_sent_because'
   | 'parent_deleted'
+  | 'moved_to_part'
 >
 
 /**
@@ -58,6 +59,7 @@ export function supportedEffectResultState(
     | 'recordDeleted'
     | 'targetDeleted'
     | 'parentDeleted'
+    | 'movedToPart'
     | 'rejected'
     | 'ruledOutBy'
     | 'conflictAt'
@@ -84,7 +86,8 @@ export function supportedEffectResultState(
   if (state.ruledOutBy) {
     return { recovery_action: null, not_sent_because: state.ruledOutBy }
   }
-  const parent = state.parentDeleted ? { parent_deleted: true as const } : {}
+  const moved = state.movedToPart ? { moved_to_part: state.movedToPart } : {}
+  const parent = state.parentDeleted ? { parent_deleted: true as const, ...moved } : {}
   const unreadable = state.attributionUnreadable ? { attribution_unreadable: true as const } : {}
   if (!run.inactive) {
     return { recovery_action: null, ...parent, ...unreadable }

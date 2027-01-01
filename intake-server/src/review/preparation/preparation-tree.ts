@@ -61,8 +61,6 @@ const joined = (parts: (string | false | null | undefined)[]) => {
   return text ? clip(text) : null
 }
 
-const KNOWN = new Set(['bench-effects-plan/4', 'bench-effects-plan/5'])
-
 /**
  * Every record a stored plan creates or uses, read without changing the plan or its preview.
  * Catalogue names come from the batch's retained observations; the plan keeps only their keys.
@@ -73,10 +71,7 @@ export function preparationTree(
   label: Label,
   unticked: readonly UntickedLot[] = [],
   names: TreeNames = {},
-): Node[] | null {
-  if (!KNOWN.has(plan.version)) {
-    return null
-  }
+): Node[] {
   const nodes: Node[] = []
   const seen = new Set<string>()
 
@@ -323,7 +318,7 @@ export function preparationTree(
     template: (pk) => names.template?.(pk) || `Parameter ${pk}`,
     company: (company) => tree.namedBy('manufacturer', company).label,
   })
-  const datasheets = plan.manufacturerDatasheets ?? []
+  const datasheets = plan.manufacturerDatasheets
   for (const { parent_key: parent, gains, ...node } of manufacturerDatasheetNodes(datasheets, {
     fileName: (version) => fileName(version, 'Datasheet PDF'),
     versions,
@@ -421,7 +416,7 @@ function effectNodeKey(effect: {
   }
 }
 
-/** Whether the stock item is shown with exactly the details and tags a `/5` line adds it with. */
+/** Whether the stock item is shown with exactly the details and tags a line adds it with. */
 function showsDetails(operation: Operation, node: Node) {
   if (!('details' in operation)) {
     return true
@@ -434,10 +429,7 @@ function showsDetails(operation: Operation, node: Node) {
  * Whether the nodes show every write the stored plan makes: each effect, stock line and stock
  * attachment. Approval waits for this, so a plan the UI cannot fully show is never approved.
  */
-export function accountsForPlan(plan: EffectsPlan, nodes: readonly Node[] | null) {
-  if (nodes === null) {
-    return false
-  }
+export function accountsForPlan(plan: EffectsPlan, nodes: readonly Node[]) {
   const shown = new Set(nodes.map((node) => node.key))
   const effects = plan.effects
   const effectsShown = effects.every((effect) => {
@@ -478,14 +470,14 @@ function targetKey(
   return operation ? partKey(operation) : `part:pk:${part}`
 }
 
-/** `/5`'s changes to an existing Part, each under the Part. */
+/** A plan's changes to an existing Part, each under the Part. */
 function addExistingPartChanges(
   plan: EffectsPlan,
   add: AddNode,
   partKey: (operation: Operation) => string,
   names: ChangeNames,
 ) {
-  const changes = plan.existingPartChanges ?? []
+  const changes = plan.existingPartChanges
   for (const { part, node } of existingPartNodes(changes, names)) {
     const parent = targetKey(plan, partKey, part, null)
     const shown = node.changes?.map(({ field, before, after }) => ({

@@ -1,11 +1,10 @@
 import { assert, test } from 'vitest'
 import { Type } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
-import { ProcessingImagesProposal } from './images-review.ts'
 import { validate } from './index.ts'
 import { SessionHistory } from './sessions.ts'
 
-// Fields later servers add. This client decodes responses with or without them.
+// Fields the client reads before its server sends them. It decodes responses with or without them.
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const at = '2026-12-04T01:02:03.004Z'
 const cursor = { stream_id: id(1), sequence: '42' }
@@ -16,7 +15,7 @@ test('a status line decodes with its outbox sequence, and without it', () => {
   assert.throws(() => validate('SessionLatestStatus', { text: 'x', at, seq: 'seven' }))
 })
 
-test('a Processing snapshot decodes with archive state, per-job chat eligibility and a settings revision', () => {
+test('a Processing snapshot decodes with and without per-job chat eligibility and a settings revision', () => {
   const job = {
     id: id(2),
     subject_id: null,
@@ -27,6 +26,7 @@ test('a Processing snapshot decodes with archive state, per-job chat eligibility
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
     qualification: 'native_unverified',
+    can_cancel: true,
     latest_status: { text: 'Comparing markings', at, seq: '9' },
     start_fresh: { allowed: false, reason: 'session_reap_pending', settings_revision: null },
     chat_eligible: true,
@@ -46,17 +46,15 @@ test('a Processing snapshot decodes with archive state, per-job chat eligibility
     ...snapshot,
     jobs: [{ ...job, start_fresh: { allowed: true, settings_revision: '12' } }],
   })
-  const { archived: _archived, ...older } = snapshot
   const { chat_eligible: _chat, latest_status: _status, start_fresh: _fresh, ...olderJob } = job
-  validate('ProcessingSnapshot', { ...older, jobs: [olderJob] })
+  validate('ProcessingSnapshot', { ...snapshot, jobs: [olderJob] })
 })
 
-test('history and Recent activity decode with their stream cursor, bottom cursor and full-page flag', () => {
-  validate('BatchActivity', { entries: [] })
+test('history and Recent activity decode with their bottom cursor and full-page flag, and without them', () => {
   validate('BatchActivity', { entries: [], stream_cursor: cursor })
   // A whole page needs session metadata; these are the page-level fields beside it.
   const page = Type.Pick(SessionHistory, ['before', 'bottom_cursor', 'page_full', 'stream_cursor'])
-  assert.ok(Value.Check(page, {}))
+  assert.ok(Value.Check(page, { stream_cursor: cursor }))
   assert.ok(
     Value.Check(page, {
       before: 'b1',
@@ -66,22 +64,6 @@ test('history and Recent activity decode with their stream cursor, bottom cursor
     }),
   )
   assert.ok(!Value.Check(page, { stream_cursor: { stream_id: id(1) } }))
-})
-
-test('an Images proposal decodes with the attempt that made it', () => {
-  const { crops: _crops, ...withoutCrops } = ProcessingImagesProposal.properties
-  const proposal = Type.Object(withoutCrops, { additionalProperties: false })
-  const value = {
-    proposal_id: id(5),
-    job_id: id(6),
-    lot_id: id(7),
-    summary: 'Proposed by Images from 3 photos',
-    created_at: at,
-    stale: false,
-  }
-  assert.ok(Value.Check(proposal, value))
-  assert.ok(Value.Check(proposal, { ...value, attempt_id: id(8) }))
-  assert.ok(!Value.Check(proposal, { ...value, attempt_id: 'not-an-id' }))
 })
 
 test('bootstrap decodes with or without the history a later server names', () => {

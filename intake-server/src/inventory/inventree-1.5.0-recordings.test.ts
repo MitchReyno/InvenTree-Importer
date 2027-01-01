@@ -14,11 +14,12 @@ import {
 } from '#test/support/inventree-recordings.ts'
 
 describe('inventree-1.5.0-recordings', () => {
-  // Recorded replies from the local InvenTree 1.5.0 that the /4 executor and fake are built on.
-  // Each single request in the folder is checked to be a schema operation whose success status the
-  // schema declares, or a listed deviation; reply bodies are not validated against the schema. The
-  // facts later work depends on are pinned case by case below, so a re-recording that changes
-  // them fails. The /5 facts are pinned in inventree-1.5.0-parity-recordings.test.ts.
+  // Recorded replies from the local InvenTree 1.5.0 that the executor was built on. The fake answers
+  // from the 1.7.8 ones. Each single request in the folder is checked to be a schema operation whose
+  // success status the schema declares, or a listed deviation; reply bodies are not validated
+  // against the schema. The facts later work depends on are pinned case by case below, so a
+  // re-recording that changes them fails. The /5 facts are pinned in
+  // inventree-1.5.0-parity-recordings.test.ts.
 
   /** Success statuses the server returns that the schema declares differently. */
   const SUCCESS_DEVIATIONS: Record<string, { declared: string; reason: string }> = {

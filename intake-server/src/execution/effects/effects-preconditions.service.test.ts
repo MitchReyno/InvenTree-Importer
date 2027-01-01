@@ -160,7 +160,8 @@ describe('effects-preconditions.service', () => {
 
   test('stock on a new Part needs it still as it was made', async () => {
     const part = { pk: '8101', name: 'New Part', category: '81', tags: ['smd'] }
-    for (const change of [{ name: 'Renamed' }, { category: '82' }, { tags: [] }]) {
+    const changes = [{ name: 'Renamed' }, { category: '82' }, { category: null }, { tags: [] }]
+    for (const change of changes) {
       const { made } = await run('get_tagged_part', { status: 200, body: { ...part, ...change } })
       assert.deepEqual(made, EFFECTS, JSON.stringify(change))
     }

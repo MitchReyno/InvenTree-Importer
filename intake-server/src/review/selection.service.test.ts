@@ -67,24 +67,17 @@ describe('selection.service', () => {
       assert.deepEqual(await codes(none), ['unsupported_capability'])
     })
 
-    test('is blocked by a stock detail its deployment cannot apply, naming the lot', async () => {
+    test('reads the details set for each lot', async () => {
       const batch = fakeManualBatch()
-      Object.assign(batch.tables.executor_deployment![0]!, {
-        capability: 'owned-fake-effects/4',
-        build: 'bench-effects/4',
-      })
       batch.tables.capture_selection!.push(
         selection(9, LOTS[1]!, 'stock_batch', { mode: 'set', value: '9402' }),
       )
       const { issues, material } = await check(batch)
 
-      assert.deepEqual(
-        issues.map(({ code, lot_id }) => [code, lot_id]),
-        [['stock_details_unavailable', LOTS[1]]],
-      )
+      assert.isEmpty(issues)
       assert.deepEqual(material.stockDetails.get(LOTS[1]!)!.details, { batch: '9402' })
 
-      // Without a deployment the refusal is that alone: which details it applies isn't known.
+      // Without a deployment the refusal is that alone.
       batch.config.deploymentId = undefined
       assert.deepEqual(await codes(batch), ['unsupported_capability'])
     })

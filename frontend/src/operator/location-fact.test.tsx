@@ -127,6 +127,7 @@ test('the Review table names the location source next to the value', async () =>
       media,
       lotIds: batch.lots.map((value) => value.id),
       selected: new Set<string>(),
+      selectable: () => true,
       disabled: false,
       toggle: () => undefined,
       toggleAll: () => undefined,

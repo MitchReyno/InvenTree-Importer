@@ -1,13 +1,17 @@
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
-import type { BatchRecordsDto } from '@invimport/contracts'
+import type { BatchRecordsDto, CaptureObservationDto } from '@invimport/contracts'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { render } from '#/test/render'
+import { deferred } from '#/test/deferred'
+import { supplier } from '#/test/inventree-picks'
+import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
+import { fixtureScope, render } from '#/test/render'
 import { parseBatchRoute } from '#/navigation/batch-route'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
+import { clearPending, holdRequest } from '#/processing/pending-messages'
 import { forgetSent, keepSent, sentKey, useSentAnswer } from '#/records/sent-answers'
 import { batchCommands } from '#/test/batch-commands'
 import {
@@ -645,6 +649,31 @@ describe('RecordsStage', () => {
     expect(screen.queryByRole('region', { name: 'Yageo' })).not.toBeInTheDocument()
   })
 
+  it('stops asking for a save or discard once a failed read leaves nothing unsaved', async () => {
+    const user = userEvent.setup()
+    const slow = deferred<CaptureObservationDto | null>()
+    const inventree = recordCatalogue([supplier('700', 'Mouser')], fixtureScope.targetContextId)
+    render(
+      <BatchCommandsProvider value={batchCommands({ observe: () => slow.promise })}>
+        <RecordsStage
+          batch={batch}
+          client={{ read: vi.fn(async () => records) }}
+          onDirtyChange={vi.fn()}
+        />
+      </BatchCommandsProvider>,
+      { clients: { catalogue: inventree } },
+    )
+    await open(user, /^Parts/, 'Carbon film resistor')
+    await pickOption(user, 'Supplier', 'Mouser (#700)')
+    await user.click(screen.getByRole('button', { name: /^Companies/ }))
+    expect(screen.getByText(/Save or discard this record’s changes/)).toBeVisible()
+    await act(async () => slow.resolve(null))
+    expect(screen.getByText(/could not be read into this batch/)).toBeVisible()
+    await waitFor(() =>
+      expect(screen.queryByText(/Save or discard this record’s changes/)).toBeNull(),
+    )
+  })
+
   it('discards a refused identity answer with its record, and leaves another lot’s', async () => {
     const user = userEvent.setup()
     onTestFinished(() => forgetSent(''))
@@ -840,9 +869,23 @@ describe('RecordsStage', () => {
     const chat = vi.fn(async () => ({ id: 'inbox' }))
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
-          { id: 'other-job', stage: 'research', subject_id: id(99), session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+            chat_eligible: true,
+          },
+          {
+            id: 'other-job',
+            stage: 'research',
+            subject_id: id(99),
+            session_state: 'running',
+            chat_eligible: true,
+          },
         ],
       })),
       session: vi.fn(),
@@ -875,8 +918,10 @@ describe('RecordsStage', () => {
       {
         idempotency_key: expect.any(String),
         text: 'Please check the category of Carbon film resistor.',
+        attempt_id: 'research-attempt',
       },
       expect.any(String),
+      { record_key: expect.any(String), capture_revision: batch.revision },
     )
     expect(await within(category).findByText('Asked Research')).toBeVisible()
     // A field set by the operator has no step to ask.
@@ -1031,8 +1076,16 @@ describe('RecordsStage', () => {
     )
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+            chat_eligible: true,
+          },
         ],
       })),
       session: vi.fn(),
@@ -1085,8 +1138,16 @@ describe('RecordsStage', () => {
     }
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+            chat_eligible: true,
+          },
         ],
       })),
       session: vi.fn(),
@@ -1123,8 +1184,16 @@ describe('RecordsStage', () => {
     const onDirtyChange = vi.fn()
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+            chat_eligible: true,
+          },
         ],
       })),
       session: vi.fn(),
@@ -1167,8 +1236,16 @@ describe('RecordsStage', () => {
     const user = userEvent.setup()
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+            chat_eligible: true,
+          },
         ],
       })),
       session: vi.fn(),
@@ -1202,8 +1279,16 @@ describe('RecordsStage', () => {
     const user = userEvent.setup()
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'cancelled' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'cancelled',
+            chat_eligible: false,
+          },
         ],
       })),
       session: vi.fn(),
@@ -1311,5 +1396,33 @@ describe('RecordsStage', () => {
       </BatchCommandsProvider>,
     )
     expect(await screen.findByText(/Records are unavailable/)).toBeInTheDocument()
+  })
+
+  it('keeps a sent question in reach when records cannot be read', async () => {
+    const user = userEvent.setup()
+    const chat = vi.fn(async () => ({ item_id: 'item', seq: '5' }))
+    const key = `${batch.id}:ask:part:1:name`
+    const request = { jobId: 'job', attemptId: 'attempt', text: 'Check the name', key: 'first' }
+    holdRequest(key, request, 'unconfirmed')
+    onTestFinished(() => clearPending(''))
+    render(
+      <ApiClientsProvider value={{ processing: { chat } as unknown as ProcessingClient }}>
+        <BatchCommandsProvider
+          value={batchCommands({ edit: vi.fn(), observe: vi.fn(async () => null) })}
+        >
+          <RecordsStage
+            batch={batch}
+            client={{ read: vi.fn(async () => Promise.reject(new Error('down'))) }}
+            onDirtyChange={vi.fn()}
+          />
+        </BatchCommandsProvider>
+      </ApiClientsProvider>,
+    )
+    await screen.findByText(/Records are unavailable/)
+    await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+    expect(await screen.findByText(/“Check the name” was queued/)).toBeVisible()
+    expect(chat).toHaveBeenCalledWith(batch.id, 'job', expect.anything(), 'first', {
+      receipt_only: 'true',
+    })
   })
 })

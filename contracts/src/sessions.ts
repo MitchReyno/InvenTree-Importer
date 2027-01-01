@@ -940,6 +940,22 @@ export const SessionInboxSubmission = object({
 export const SessionInboxReceipt = object({ item_id: Id, seq: Revision })
 
 /**
+ * What a chat request asks besides its message. These are in the query, as the body is frozen so
+ * that every tab's committed receipt still replays.
+ */
+export const SessionInboxQuery = object({
+  /** Only returns a committed receipt; `message_not_committed` when there is none. */
+  receipt_only: Type.Optional(Type.Literal('true')),
+  /**
+   * The record an Ask in Records was written about, with the Capture revision it was read at. Both
+   * are given or neither. A new message is refused as `ask_source_changed` unless the record, at
+   * that revision, still leads to the lot or Part the session works on.
+   */
+  record_key: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  capture_revision: Type.Optional(Revision),
+})
+
+/**
  * The retained bytes of a session proposal or question in `processing_message`, bound to the
  * session's attempt, command and opening manifest.
  */
@@ -959,10 +975,10 @@ export const SessionEnvelope = Type.Union([
 export const SessionLatestStatus = object({
   text: SessionStatusArgs.properties.text,
   at: timestamp,
-  /** The line's outbox sequence, comparable only within its attempt; absent from older servers. */
+  /** The line's outbox sequence, comparable only within its attempt; the server doesn't send it yet. */
   seq: Type.Optional(CursorSequence),
 })
-/** The batch's event-stream position in the read's own transaction; absent from older servers. */
+/** The batch's event-stream position in the read's own transaction. */
 const streamCursor = { stream_id: Id, sequence: CursorSequence }
 /** The most stored inbox and outbox rows one history page holds. */
 export const SESSION_HISTORY_PAGE_SIZE = 200
@@ -1045,13 +1061,11 @@ const CurrentObservation = object({
   visible_count: Type.Union([Type.Integer({ minimum: 0, maximum: 1000000 }), Type.Null()]),
   status: Type.Union([Type.Literal('active'), Type.Literal('suggested')]),
   lot_id: Type.Union([Id, Type.Null()]),
-  /** Who made the observation, and whether the operator edited it. Absent before read level 4. */
-  authorship: Type.Optional(
-    object({
-      origin: CaptureEvidenceObservation.properties.origin,
-      operator_edited: Type.Boolean(),
-    }),
-  ),
+  /** Who made the observation, and whether the operator edited it. */
+  authorship: object({
+    origin: CaptureEvidenceObservation.properties.origin,
+    operator_edited: Type.Boolean(),
+  }),
 })
 
 /** An observation a proposal relies on, as the batch holds it now. */
@@ -1119,10 +1133,10 @@ export const SessionHistoryDetails = Type.Union([
       object({ state: Type.Literal('provisional'), question_ids: Type.Array(Id, { minItems: 1 }) }),
       object({ state: Type.Literal('stale'), reason: ProposalStaleReason }),
     ]),
-    /** The observations it relies on that are still in the batch. Absent before read level 4. */
-    cited_observations: Type.Optional(
-      Type.Array(CitedObservation, { maxItems: ProcessingReliance.properties.sources.maxItems }),
-    ),
+    /** The observations it relies on that are still in the batch. */
+    cited_observations: Type.Array(CitedObservation, {
+      maxItems: ProcessingReliance.properties.sources.maxItems,
+    }),
   }),
   object({
     kind: Type.Literal('question'),
@@ -1172,16 +1186,14 @@ export const SessionHistoryDetails = Type.Union([
     kind: Type.Literal('revision'),
     fields: ProcessingFields,
     reason: Type.String({ minLength: 1, maxLength: 2048 }),
-    /** Who made the changes; absent when the item names no source, and before read level 4. */
-    revision_source: Type.Optional(RevisionSource),
+    /** Who made the changes. */
+    revision_source: RevisionSource,
     /** The kinds of change it names, each once, in the item's order. */
-    change_kinds: Type.Optional(
-      Type.Array(RevisionChangeKind, {
-        minItems: 1,
-        maxItems: RevisionChange.anyOf.length,
-        uniqueItems: true,
-      }),
-    ),
+    change_kinds: Type.Array(RevisionChangeKind, {
+      minItems: 1,
+      maxItems: RevisionChange.anyOf.length,
+      uniqueItems: true,
+    }),
   }),
 ])
 
@@ -1207,7 +1219,7 @@ export const SessionHistoryEntry = Type.Union([
     read: Type.Boolean(),
     /**
      * A message to one session that ended before confirming it: `not_delivered` was never given to
-     * it, and `unconfirmed` was, so the session may have acted on it. From read level 9, as below.
+     * it, and `unconfirmed` was, so the session may have acted on it.
      */
     undelivered: Type.Optional(
       Type.Union([Type.Literal('not_delivered'), Type.Literal('unconfirmed')]),
@@ -1242,7 +1254,7 @@ export const SessionGroupLot = object({
   /** Opt-in display data on the Agents list: the lot's label, or null when it has none. */
   label: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 256 }), Type.Null()])),
   /** How the session continues from this lot. */
-  continuation: Type.Optional(SessionContinuation),
+  continuation: SessionContinuation,
 })
 export type SessionGroupLotDto = Static<typeof SessionGroupLot>
 export const SessionHistoryAttempt = object({
@@ -1280,7 +1292,7 @@ export const SessionHistoryAttempt = object({
   ]),
   failure: Type.Optional(SessionFailureSummary),
   /** How the session continues from the history's job. */
-  continuation: Type.Optional(SessionContinuation),
+  continuation: SessionContinuation,
   /** A lot group's lots, its anchor lot first, then in the order they joined; absent for a session of one job's lineage. */
   lots: Type.Optional(Type.Array(SessionGroupLot, { minItems: 1, maxItems: MAX_SESSION_LOTS })),
 })
@@ -1326,7 +1338,7 @@ export const SessionHistoryBriefRef = object({
   sections: BriefSections,
   /**
    * Each lot's own brief in a session of several read whole, in the order of its header's lots; one
-   * is read through its lot's job. From read level 9.
+   * is read through its lot's job.
    */
   lot_briefs: Type.Optional(
     Type.Array(object({ job_id: Id, lot_id: Id, sections: BriefSections }), {
@@ -1356,7 +1368,7 @@ export const SessionHistory = object({
   bottom_cursor: Type.Optional(SessionHistoryCursor),
   /** The page holds as many stored rows as a page can, so a newer row may push one below it. */
   page_full: Type.Optional(Type.Boolean()),
-  stream_cursor: Type.Optional(object(streamCursor)),
+  stream_cursor: object(streamCursor),
 })
 
 /** The most entries one batch activity read returns. */
@@ -1380,7 +1392,7 @@ export const BatchActivityEntry = object({
 /** The newest recorded actions across every session job of a batch, newest first. */
 export const BatchActivity = object({
   entries: Type.Array(BatchActivityEntry, { maxItems: MAX_BATCH_ACTIVITY }),
-  stream_cursor: Type.Optional(object(streamCursor)),
+  stream_cursor: object(streamCursor),
 })
 
 export const SessionReplacement = object({
@@ -1435,6 +1447,7 @@ export const sessionSchemas = {
   SessionInboxItem,
   SessionInboxSubmission,
   SessionInboxReceipt,
+  SessionInboxQuery,
 }
 export type SessionHistoryDto = Static<typeof SessionHistory>
 export type SessionHistoryBriefDto = Static<typeof SessionHistoryBrief>
@@ -1482,3 +1495,4 @@ export type SessionPhotoViewDto = Static<typeof SessionPhotoView>
 export type SessionInboxItemDto = Static<typeof SessionInboxItem>
 export type SessionInboxSubmissionDto = Static<typeof SessionInboxSubmission>
 export type SessionInboxReceiptDto = Static<typeof SessionInboxReceipt>
+export type SessionInboxQueryDto = Static<typeof SessionInboxQuery>

@@ -7,7 +7,7 @@ useSystemClock()
 
 describe('the tree of a preparation with catalogue drafts', () => {
   const shown = (tree: PreparationTreeDto) =>
-    tree.nodes!.map(({ kind, label, state }) => [kind, label, state])
+    tree.nodes.map(({ kind, label, state }) => [kind, label, state])
 
   test('names each draft and the records it goes under, and what an earlier run made', async (t) => {
     const { capture, prepared, applied, tree } = await catalogueBatch(t)

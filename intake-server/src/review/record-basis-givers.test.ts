@@ -14,7 +14,6 @@ import { GIVERS } from './record-basis-givers.ts'
 
 /** A new Part, company, location and stock with every value a plan can give each. */
 const everyValue = newRecordsPlan({
-  version: 5,
   logo: true,
   tags: ['Passive'],
   description: 'A resistor',

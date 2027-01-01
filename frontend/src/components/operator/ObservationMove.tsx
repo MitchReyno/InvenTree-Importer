@@ -5,10 +5,11 @@ import { Button, Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import type { CaptureEdit } from '#/capture/types'
 import { regionChanged, regionPlace, useRegionChoice } from '#/operator/useRegionChoice'
+import type { ShownRegion } from '#/operator/useShownRegions'
 
 interface Props {
   batch: CaptureSnapshotDto
-  observationId: string
+  region: ShownRegion
   /** The observation's current lot, if it is in a live one. */
   lotId: string | null
   name: string
@@ -17,10 +18,10 @@ interface Props {
 }
 
 /** The operator's own move of one observation to another lot, or out of any lot. */
-export function ObservationMove({ batch, observationId, lotId, name, edit, disabled }: Props) {
+export function ObservationMove({ batch, region, lotId, name, edit, disabled }: Props) {
   const targets = batch.lots.filter((lot) => !lot.retired && lot.id !== lotId)
   const choice = useRegionChoice(
-    () => regionPlace(batch.evidence_observations, observationId),
+    () => regionPlace(batch.evidence_observations, region.id),
     (value) => value === (lotId ?? 'none'),
   )
   const target = choice.value
@@ -40,17 +41,20 @@ export function ObservationMove({ batch, observationId, lotId, name, edit, disab
         ]}
         value={target}
         disabled={disabled || !edit}
+        describedBy={region.describedBy}
         onChange={choice.choose}
       />
       <Button
         type="button"
+        aria-describedby={region.describedBy}
         disabled={disabled || !edit || !target}
         onClick={() =>
           void choice.send(async () =>
             edit?.({
               kind: 'observation_move',
-              observation_id: observationId,
+              observation_id: region.id,
               lot_id: target === 'none' ? null : target,
+              shown: region.shown,
             }),
           )
         }

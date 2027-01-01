@@ -49,7 +49,7 @@ describe('preparing again a file a settled round never uploaded', () => {
     await price(TAKEN_PRICE)
     assert.deepEqual(await batch.codes(), ['datasheet_present'])
 
-    await fixture.db.pool.query('DELETE FROM fake_match_attachment WHERE pk = 6601')
+    await fixture.db.pool.query('DELETE FROM fake_attachment WHERE pk = 6601')
 
     assert.include(await planned(), 'datasheet_fill')
     assert.strictEqual((await round()).result.state, 'settled_complete')
@@ -74,7 +74,7 @@ describe('preparing again a file a settled round never uploaded', () => {
 
     assert.strictEqual(second.result.state, 'settled_complete', JSON.stringify(second.result))
     const { rows } = await fixture.db.pool.query<{ filename: string }>(
-      "SELECT filename FROM fake_part_attachment WHERE model_type = 'part' ORDER BY pk",
+      "SELECT filename FROM fake_attachment WHERE model_type = 'part' AND bytes IS NOT NULL ORDER BY pk",
     )
     const [name, copy] = rows.map(({ filename }) => filename)
     assert.lengthOf(rows, 2)

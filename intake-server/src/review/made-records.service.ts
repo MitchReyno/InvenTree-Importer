@@ -109,7 +109,7 @@ function draftChange(claim: Claim<RecordClaimRow>, now: DraftNow) {
   if (now.same(claim)) {
     return {}
   }
-  const bindings = [...(plan.catalogue ?? []), ...plan.companies, ...plan.locations]
+  const bindings = [...plan.catalogue, ...plan.companies, ...plan.locations]
   const approved = bindings.find((binding) => binding.draftId === row.draftId)?.spec
   const name = approved && 'name' in approved ? approved.name : null
   return {

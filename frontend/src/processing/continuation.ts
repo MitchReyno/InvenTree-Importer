@@ -40,10 +40,15 @@ export function continuationNeedsSaying(
 export function continuationNote(
   continuation: SessionContinuationDto,
   lotLabel: (lotId: string) => string | undefined = () => undefined,
+  /** Said in place of a Start fresh refusal the page can't stand by. */
+  freshUnsettled?: string,
 ) {
   const via = continuation.lot?.via
   const viaLabel = via ? lotLabel(via.lot_id) : undefined
-  return continuationAdvice(continuation, viaLabel ? { viaLabel } : {})
+  return continuationAdvice(continuation, {
+    ...(viaLabel && { viaLabel }),
+    ...(freshUnsettled && { freshUnsettled }),
+  })
 }
 
 /** A session a page keeps only as history: nothing it sends reaches it. */
@@ -53,8 +58,8 @@ export function continuationEnded(continuation: SessionContinuationDto | undefin
 
 /**
  * When the asking session reads an answer that is still waiting, by how it continues now: every
- * step and gate still in front of it, in order. Without a continuation (an older server) it says
- * only that the answer hasn't been read yet.
+ * step and gate still in front of it, in order. Without a continuation, as while no
+ * session holds the lot, it says only that the answer hasn't been read yet.
  */
 export function deliveryNote(continuation: SessionContinuationDto | undefined, stage: string) {
   if (!continuation) {

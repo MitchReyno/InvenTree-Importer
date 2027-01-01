@@ -18,7 +18,7 @@ useSystemClock()
 const DESCRIPTION = 'Thick film resistor'
 
 describe('preparations.repository', () => {
-  /** A `/5` lot whose new Part the operator described, ready to prepare. */
+  /** A lot whose new Part the operator described, ready to prepare. */
   async function describedLot(t: TestContext) {
     const stage = await stageFixture(t)
     const maker = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }

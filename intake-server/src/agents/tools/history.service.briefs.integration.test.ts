@@ -3,13 +3,12 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
-  READ_LEVEL_HEADER,
   type BriefEntryDto,
   type SessionHistoryBriefDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
@@ -22,9 +21,7 @@ import { wakePendingSessions } from '#/agents/session/session-execution.service.
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { recordingScheduler, scriptedRunner } from '#test/support/continuation.ts'
-import { clientLevel } from '#test/support/client-level.ts'
 import { groupBatch, requeueLot, stageJobs } from '#test/support/lot-jobs.ts'
-import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
 import { ofKind, successorOf } from '#test/support/stage-briefs.ts'
 
@@ -308,7 +305,7 @@ describe('session-history-brief', () => {
       'SELECT revision::text FROM media_batch WHERE batch_id=$1',
       [batchId],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: revision.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [photo.evidence_id] },
     })
@@ -552,16 +549,6 @@ describe('session-history-brief', () => {
         name,
       )
     }
-
-    // A build at read level 8 is sent the brief without its lots, which its schema refuses.
-    const path = `/batches/${batchId}/processing/${first.job_id}/history?attempt_id=${shared}`
-    const current = (await fixture.http(path)).value
-    const older = await fixture.http(path, undefined, undefined, {
-      ...clientLevel,
-      [READ_LEVEL_HEADER]: '8',
-    })
-    assert.isNotEmpty(olderBuildIssues('SessionHistory', current, 8))
-    assert.deepEqual(olderBuildIssues('SessionHistory', older.value, 8), [])
 
     // Read by itself, a lot still says how it came to start again.
     const own = await history(fixture, batchId, first.job_id)

@@ -132,7 +132,7 @@ export function lotsPerSession(settings: AgentSettingsDto, stage: keyof LotsPerS
   return settings.lots_per_session[stage]
 }
 
-/** The saved instructions of a step, for the steps that take them; none for Inventory. */
+/** The saved instructions of a step; none for a stage no agent session runs. */
 export function stepInstructionsFor(settings: AgentSettingsDto, stage: string) {
   if (!isInstructionStage(stage)) {
     return undefined

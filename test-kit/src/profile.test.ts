@@ -57,7 +57,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'intake/synthetic-lead-fc': 150,
     'intake/continuation': 10,
     'intake/continuation-groups': 2,
-    'intake/fourth-effects-sequence': 4,
+    'intake/stock-line-sequence': 4,
     'intake/capture-stock-details': 250,
     'intake/capture-catalogue-drafts': 150,
     'intake/crashed-turns': 6,
@@ -84,15 +84,20 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'intake/record-files-pass': 8,
     'intake/answers-sequence': 12,
     'intake/last-found-deleted': 200,
+    'intake/gone-with-its-part': 200,
     'intake/released-rounds': 2,
     'intake/stale-amendments': 4,
     'intake/answerable-questions': 6,
     'intake/operator-lot-questions': 6,
+    'intake/operator-identifiers': 3,
+    'intake/operator-identity': 400,
     'intake/kept-reads': 3000,
     'intake/dropped-finished-work': 4,
     'intake/finished-lot-notices': 4,
     'intake/stale-lots': 4,
     'intake/counting-outputs': 3,
+    'intake/region-edits': 10,
+    'intake/region-edits-stored': 10,
     'test-kit/cleanup-scope': 300,
     'contracts/sources-summary': 300,
     'contracts/confirmed-origins': 200,
@@ -107,12 +112,17 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'frontend/identity-answer': 10,
     'frontend/refused-actions': 40,
     'frontend/processing-follows-batch': 20,
+    'frontend/picks-during-changes': 30,
     'frontend/typed-edits-survive-changes': 12,
     'frontend/lot-edit-fields': 15,
     'frontend/record-edits': 60,
     'frontend/page-access': 300,
     'frontend/existing-part-changes': 12,
+    'frontend/previewed-changes': 150,
     'frontend/region-choice': 2000,
+    'frontend/agent-messages': 100,
+    'frontend/picker-highlight': 80,
+    'frontend/session-chat': 200,
   })
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'ci' }), 150)
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'quick' }), 15)
@@ -124,7 +134,7 @@ test('deep overrides keep lowered harnesses at their original deep floor', () =>
     'intake/fresh-batch-start': 160,
     'intake/continuation': 300,
     'intake/continuation-groups': 40,
-    'intake/fourth-effects-sequence': 120,
+    'intake/stock-line-sequence': 120,
     'intake/capture-stock-details': 3000,
     'intake/capture-catalogue-drafts': 3000,
   })
@@ -135,8 +145,8 @@ test('deep overrides keep lowered harnesses at their original deep floor', () =>
   assert.strictEqual(runs('intake/continuation', { TEST_PROFILE: 'deep' }), 300)
   assert.strictEqual(runs('intake/continuation-groups', { TEST_PROFILE: 'ci' }), 2)
   assert.strictEqual(runs('intake/continuation-groups', { TEST_PROFILE: 'deep' }), 40)
-  assert.strictEqual(runs('intake/fourth-effects-sequence', { TEST_PROFILE: 'ci' }), 4)
-  assert.strictEqual(runs('intake/fourth-effects-sequence', { TEST_PROFILE: 'deep' }), 120)
+  assert.strictEqual(runs('intake/stock-line-sequence', { TEST_PROFILE: 'ci' }), 4)
+  assert.strictEqual(runs('intake/stock-line-sequence', { TEST_PROFILE: 'deep' }), 120)
   assert.strictEqual(runs('intake/capture-stock-details', { TEST_PROFILE: 'quick' }), 25)
   assert.strictEqual(runs('intake/capture-stock-details', { TEST_PROFILE: 'ci' }), 250)
   assert.strictEqual(runs('intake/capture-stock-details', { TEST_PROFILE: 'deep' }), 3000)

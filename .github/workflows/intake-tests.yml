@@ -15,6 +15,11 @@ on:
         type: boolean
         required: false
         default: false
+      # Makes the seeded tests search new random cases. Otherwise they run the same ones each time.
+      new-seeds:
+        type: boolean
+        required: false
+        default: false
       # A commit to test instead of the triggering ref; tier-baseline.yml measures a chosen one.
       ref:
         type: string
@@ -45,6 +50,9 @@ on:
       functional:
         description: The Functional shards' result
         value: ${{ jobs.functional.result }}
+
+env:
+  SEQUENCE_NEW_SEEDS: ${{ inputs.new-seeds && '1' || '' }}
 
 # Time limits here only stop a hang, as in test.yml: 20 minutes for a step that runs tests and 30
 # for its job.
@@ -395,7 +403,7 @@ jobs:
           - { name: 'stale lots', files: 'src/processing/stale-lots-sequence.integration.test.ts' }
           - { name: 'match start, facts', files: 'src/processing/match/start.service.integration.test.ts src/processing/facts-identity-sequence.integration.test.ts' }
           - { name: 'effect answers', files: 'src/execution/apply.service.answers-sequence.integration.test.ts' }
-          - { name: 'quick files', files: 'src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts src/agents/raw-output/storage.service.connection.integration.test.ts src/agents/raw-output/storage.service.integration.test.ts src/execution/apply.service.fourth-effects-sequence.integration.test.ts src/capture/capture-stock-details.integration.test.ts src/capture/capture-catalogue-drafts.integration.test.ts src/agents/session/session-runner.service.send-gate.integration.test.ts' }
+          - { name: 'quick files', files: 'src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts src/agents/raw-output/storage.service.connection.integration.test.ts src/agents/raw-output/storage.service.integration.test.ts src/execution/apply.service.stock-line-sequence.integration.test.ts src/capture/capture-stock-details.integration.test.ts src/capture/capture-catalogue-drafts.integration.test.ts src/agents/session/session-runner.service.send-gate.integration.test.ts' }
     env: &intake-deep-env
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox

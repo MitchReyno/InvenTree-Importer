@@ -433,10 +433,28 @@ test('processingJob builds an unclaimed row with no attempt, and refuses one giv
   )
 })
 
+test('processingJob names media over a limit on a waiting lot and on one with a session', () => {
+  const blocked_code = 'media_input_capacity' as const
+  assert.deepInclude(processingJob({ state: 'unclaimed', blocked_code }), { blocked_code })
+  assert.deepInclude(processingJob({ state: 'running', blocked_code }), { blocked_code })
+})
+
 test('processingJob builds a job whose wait ended with no attempt, only in a state a wait ends in', () => {
   const ended = processingJob({ state: 'failed' }, { ended: true })
   assert.notProperty(ended, 'attempt_id')
   assert.strictEqual(ended.can_cancel, false)
+  // It failed for its size, and no other end has a reason.
+  assert.strictEqual(ended.blocked_code, 'media_input_capacity')
+  assert.notProperty(processingJob({ state: 'cancelled' }, { ended: true }), 'blocked_code')
+  const { blocked_code, ...unexplained } = ended
+  assert.throws(
+    () => processingJob({ state: 'cancelled', blocked_code }, { ended: true }),
+    /is cancelled but blocked by media_input_capacity/,
+  )
+  assert.throws(
+    () => processingSnapshot(twoLots(), { jobs: [unexplained] }),
+    /is failed but blocked by undefined/,
+  )
   assert.throws(() => processingJob({ state: 'running' }, { ended: true }), /running with no/)
   assert.throws(
     () => processingJob({ state: 'failed' }, { ended: 'yes' } as never),
@@ -470,15 +488,20 @@ test('every builder given a Capture read applies the Capture rules to it', () =>
 test('every builder given a Processing read applies the Processing rules to it', () => {
   const capture = twoLots()
   const valid = processingSnapshot(capture, { jobs: [processingJob()] })
-  const { can_cancel: _omitted, ...job } = valid.jobs[0]
-  const hidden = { ...valid, jobs: [job] } as ProcessingSnapshotDto
+  const hidden = {
+    ...valid,
+    jobs: [processingJob()].map((job) => ({
+      ...job,
+      blocked_code: 'retained_evidence_required' as const,
+    })),
+  }
   const restore = (read: ProcessingSnapshotDto) => ({ ...read, jobs: valid.jobs })
-  assert.throws(() => nextProcessing(hidden, { events: 0 }, restore), /has no can_cancel/)
+  assert.throws(() => nextProcessing(hidden, { events: 0 }, restore), /is queued but blocked by/)
   assert.doesNotThrow(() => nextProcessing(valid, { events: 0 }, restore))
   const other = { ...valid, batch_id: TEST_IDS.job }
   assert.throws(
     () => batchRecords(capture, { processing: other }),
-    /ProcessingSnapshot refuses the built value: batch, revision and cursor/,
+    /ProcessingSnapshot refuses the built value: batch, revision, archive and cursor/,
   )
   assert.doesNotThrow(() => batchRecords(capture, { processing: valid }))
 })
@@ -490,7 +513,7 @@ test('processingSnapshot refuses a previous read passed as overrides, as it sets
     () => processingSnapshot(capture, previous),
     /ProcessingSnapshot refuses the built value: \/batch_id is set from the Capture read/,
   )
-  const { batch_id: _b, capture_revision: _r, cursor: _c, ...rest } = previous
+  const { batch_id: _b, capture_revision: _r, archived: _a, cursor: _c, ...rest } = previous
   assert.doesNotThrow(() => processingSnapshot(capture, rest))
 })
 
@@ -855,6 +878,14 @@ test('a Processing step refuses a queue with no event, a Capture read that rewin
     () => nextProcessing(processing, { events: 1, capture: archived }),
     /can be cancelled on an archived batch/,
   )
+  assert.throws(
+    () =>
+      nextProcessing(processing, { events: 1, capture: archived }, (read) => ({
+        ...read,
+        jobs: read.jobs.map((job) => ({ ...job, can_cancel: false, chat_eligible: true })),
+      })),
+    /takes messages on an archived batch/,
+  )
   assert.doesNotThrow(() =>
     nextProcessing(processing, { events: 1, capture: archived }, (read) => ({
       ...read,
@@ -863,7 +894,7 @@ test('a Processing step refuses a queue with no event, a Capture read that rewin
   )
   assert.strictEqual(
     processingProblem(processingSnapshot(lots), archived),
-    "batch, revision and cursor are not the Capture read's",
+    "batch, revision, archive and cursor are not the Capture read's",
   )
 })
 
@@ -1033,9 +1064,6 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
     /is queued but blocked by retained_evidence_required/,
   )
   // An unclaimed row says whether it can be cancelled, which is exactly while the batch is live.
-  const { can_cancel, ...silent } = waiting
-  void can_cancel
-  assert.throws(() => processingSnapshot(lots, { jobs: [silent] }), /has no can_cancel/)
   assert.throws(
     () => processingSnapshot(lots, { jobs: [{ ...waiting, can_cancel: false }] }),
     /is unclaimed with can_cancel false/,

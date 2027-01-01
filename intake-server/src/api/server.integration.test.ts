@@ -4,7 +4,6 @@ import Fastify from 'fastify'
 import {
   CLIENT_LEVEL_HEADER,
   HISTORY_HEADER,
-  READ_LEVEL_HEADER,
   schemas,
   UPDATE_REQUIRED_HEADER,
 } from '@invimport/contracts'
@@ -15,7 +14,6 @@ import { registerProcessing } from '#/processing/routes.ts'
 import type { LockCapture } from '#/processing/capture.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
-import { olderBuildIssues } from '#test/support/read-level-zero.ts'
 
 useSystemClock()
 
@@ -307,127 +305,6 @@ describe('server', () => {
       await missing.close()
     }
   })
-  test('every read reaches a tab from an older build in the shape that build accepts', async () => {
-    const file = { evidence_id: secondId, version_id: thirdId }
-    const sources = {
-      count: 1,
-      kinds: [{ kind: 'web_page', count: 1 }],
-      entries: [{ kind: 'web_page', url: 'https://example.com/lm337.pdf', title: 'LM337' }],
-      conflict: false,
-      conflicting: 0,
-      others: [],
-    } as const
-    const reads = {
-      BatchRecords: {
-        batch_id: id,
-        revision: '1',
-        counts: [],
-        records: [
-          {
-            key: `manufacturer_part:${secondId}`,
-            type: 'manufacturer_part',
-            label: 'LM337T',
-            state: 'new',
-            target: null,
-            fields: [
-              {
-                name: 'company',
-                value: 'National Semiconductor',
-                origin: {
-                  kind: 'step',
-                  step: 'research',
-                  proposal_id: thirdId,
-                  confidence: 'high',
-                  sources,
-                  stated_reason: 'The logo is theirs.',
-                },
-              },
-              {
-                name: 'mpn',
-                value: 'LM337T',
-                origin: {
-                  kind: 'step',
-                  step: 'research',
-                  proposal_id: thirdId,
-                  confidence: 'high',
-                  sources,
-                  source_kind: 'datasheet',
-                },
-              },
-            ],
-            // The edits confirming a name and a description, each made from a value.
-            proposed_values: (
-              [
-                ['name', 'Name', { op: 'set_name', value: 'LM337T regulator', base: 'Regulator' }],
-                ['description', 'Description', { op: 'set_description', value: '1', base: null }],
-              ] as const
-            ).map(([field, label, operation]) => ({
-              field,
-              label,
-              value: operation.value,
-              step: 'research' as const,
-              proposal_id: thirdId,
-              state: 'proposed' as const,
-              confirm: {
-                kind: 'record' as const,
-                target: { kind: 'part' as const, part_subject_id: secondId },
-                operation,
-              },
-            })),
-            part_ids: [secondId],
-            lot_ids: [id],
-            decision: null,
-          },
-        ],
-      },
-      MediaSnapshot: {
-        batch_id: id,
-        revision: '1',
-        evidence: [],
-        removed: [
-          {
-            id: file.evidence_id,
-            label: 'photo.jpg',
-            preview_id: null,
-            removed_revision: '1',
-            removed_at: '2026-01-01T00:00:00.000Z',
-            position: 0,
-            removed_versions: [{ id: file.version_id, kind: 'original', media_type: 'image/jpeg' }],
-          },
-        ],
-        attachments: [],
-        groups: [],
-        derivations: [],
-      },
-    } as const
-    const app = createServer(devConfig({}))
-    for (const name of ['BatchRecords', 'MediaSnapshot'] as const) {
-      app.get(`/${name}`, { schema: { response: { 200: schemas[name] } } }, async () => reads[name])
-    }
-    try {
-      for (const name of ['BatchRecords', 'MediaSnapshot'] as const) {
-        const read = async (level?: string) => {
-          const response = await app.inject({
-            url: `/${name}`,
-            headers: {
-              host: '127.0.0.1:4310',
-              ...(level ? { [READ_LEVEL_HEADER]: level } : {}),
-            },
-          })
-          assert.strictEqual(response.statusCode, 200, response.body)
-          return response.json() as object
-        }
-        assert.deepEqual(await read(clientLevel[READ_LEVEL_HEADER]), reads[name])
-        assert.isNotEmpty(olderBuildIssues(name, reads[name], 5))
-        assert.deepEqual(olderBuildIssues(name, await read('5'), 5), [])
-        assert.deepEqual(olderBuildIssues(name, await read('7'), 7), [])
-        assert.deepEqual(olderBuildIssues(name, await read(), 0), [])
-      }
-      assert.isNotEmpty(olderBuildIssues('BatchRecords', reads.BatchRecords, 7))
-    } finally {
-      await app.close()
-    }
-  })
   test('every response names its history, and a write naming no history or another is update-required', async () => {
     const history = '00000000-0000-4000-8000-0000000000aa'
     const config = devConfig({
@@ -485,9 +362,15 @@ describe('server', () => {
     })
     const app = createServer(config)
     // Schema validation refuses these bodies before any query, so no database is reached.
-    registerProcessing(app, {} as Pool, processingConfig(config, {}), (async () => {
-      throw new Error('not reached')
-    }) as unknown as LockCapture)
+    registerProcessing(
+      app,
+      {} as Pool,
+      processingConfig(config, {}),
+      (async () => {
+        throw new Error('not reached')
+      }) as unknown as LockCapture,
+      async () => null,
+    )
     try {
       const host = { host: '127.0.0.1:4310' }
       const csrf = (await app.inject({ url: '/api/v1/bootstrap', headers: host })).json().csrf_token

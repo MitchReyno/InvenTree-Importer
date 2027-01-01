@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { batchHref } from '#/navigation/batch-route'
 import { categoryChoices } from '#/records/catalogue-drafts'
@@ -20,12 +19,11 @@ type Props = {
 
 /** A Part with no spec: choose an existing Part, or start a new one from a name and category. */
 export function PartDecision({ batch, subject, proposed, save, disabled, report }: Props) {
-  const [draft, setDraft, , reset] = useDraft(
+  const [draft, setDraft, , reset, { reading, setReading }] = useDraft(
     { name: proposed?.name ?? '', category: proposed?.categoryId ?? '' },
     report,
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  const [reading, setReading] = useState(false)
   const category = categoryChoices(batch).find((item) => item.value === draft.category)
   return (
     <>

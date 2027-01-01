@@ -19,7 +19,7 @@ import {
 } from '#/components/ui'
 import { claimedLotIds, leftOutLots, readyLotIds } from '#/changes/model'
 import { notAddedReason, stoppedBy, stopsAgain } from '#/changes/round-words'
-import { needsSomebody, unanswered } from '@invimport/contracts'
+import { needsSomebody, notMade, unanswered } from '@invimport/contracts'
 import { fileNames } from '#/changes/file-effects'
 import type {
   CaptureSnapshotDto,
@@ -90,8 +90,11 @@ export function Added({
   const focused = focusedRunId ? runs.find((value) => value.run_id === focusedRunId) : null
   const added = new Set(runs.flatMap((run) => run.confirmed_stock_ids)).size
   const uncertainCount = runs.reduce((total, run) => total + uncertain(run), 0)
-  const unmade = runs.flatMap(unanswered)
+  // What happened, as each round's own heading says it, whether or not it still needs the operator.
+  const unmade = runs.flatMap(notMade).filter((effect) => !effect.prepared_again)
   const refusals = unmade.filter((effect) => effect.rejected)
+  const asking = runs.flatMap(unanswered)
+  const isRefusalOpen = asking.some((effect) => effect.rejected)
   const claimed = claimedLotIds(workspace)
   // The rest are in no prepared selection, and no round added them or still can.
   const placed = new Set([
@@ -107,7 +110,9 @@ export function Added({
   const ordered = [...shown].sort(
     (first, second) => Number(needsSomebody(second)) - Number(needsSomebody(first)),
   )
-  const rounds = filter === 'attention' ? ordered.filter(needsSomebody) : ordered
+  // A filter is of every round, so it never hides the one this page is open on.
+  const isFiltered = filter === 'attention' && !focusedRunId
+  const rounds = isFiltered ? ordered.filter(needsSomebody) : ordered
   const reasons = new Map(leftOutLots(workspace).map((lot) => [lot.lotId, lot.reason]))
   const ready = readyLotIds(workspace)
 
@@ -128,21 +133,34 @@ export function Added({
       : readyReason
   }
 
+  const everyRound = (
+    <Link
+      href={batchHref(batch.id, { tab: 'changes', view: 'added' })}
+      onClick={() => setFilter('all')}
+    >
+      Show every round
+    </Link>
+  )
+
   return (
     <Layout>
       <Strip role="region" aria-label="Outcome">
         {writesTo?.writes === 'owned_test' && <TargetChip>Test InvenTree</TargetChip>}
         <Pill tone={added ? 'ok' : 'neutral'}>{plural(added, 'stock item')} added</Pill>
         <Pill tone={uncertainCount ? 'warn' : 'neutral'}>{uncertainCount} uncertain</Pill>
-        <Pill tone={unmade.length ? 'warn' : 'neutral'}>{unmade.length} not made</Pill>
-        <Pill tone={refusals.length ? 'bad' : 'neutral'}>
-          {refusals.length} refused by InvenTree
-        </Pill>
+        <Pill tone={asking.length ? 'warn' : 'neutral'}>{unmade.length} not made</Pill>
+        <Pill tone={isRefusalOpen ? 'bad' : 'neutral'}>{refusals.length} refused by InvenTree</Pill>
         {activity && <span>{activity}</span>}
       </Strip>
       <Columns>
         <Main>
-          {runs.length > 1 && (
+          {focused && runs.length > 1 && (
+            <Small>
+              {everyRound}
+              {attention > 0 && ` · ${attention} need${attention === 1 ? 's' : ''} attention`}
+            </Small>
+          )}
+          {!focusedRunId && runs.length > 1 && (
             <FilterChips
               label="Filter rounds"
               value={filter}
@@ -165,9 +183,7 @@ export function Added({
             <div role="status">
               <Banner tone="warn">
                 That approval round is unavailable, and no other has been put in its place.{' '}
-                <Link href={batchHref(batch.id, { tab: 'changes', view: 'added' })}>
-                  Show every round
-                </Link>
+                {everyRound}
               </Banner>
             </div>
           )}

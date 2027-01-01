@@ -10,6 +10,7 @@ import {
   type OperatorReviewDto,
   type FieldQuestionDto,
   type LotRoundDto,
+  type ManualWorkspaceDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { display } from '#/capture/display'
@@ -481,3 +482,14 @@ export function partProvenance(choice: CaptureSnapshotDto['parts'][number]['choi
       return 'unset'
   }
 }
+
+/**
+ * The server changes no lot that was split or merged (`requireActiveLots` in
+ * `capture/operator-commands.service.ts`), and restructures none approved (`requireUnapproved` in
+ * `operator-review.service.ts`). A bulk edit of an approved lot is kept out only here.
+ */
+const SETTLED = new Set(['original_contribution_already_approved', 'lot_retired'])
+
+/** Whether a lot can be selected to act on. The workspace keeps the settled ones, with the reason. */
+export const canSelect = ({ lots }: Pick<ManualWorkspaceDto, 'lots'>, id: string) =>
+  lots.some(({ lot_id, issues }) => lot_id === id && !issues.some(({ code }) => SETTLED.has(code)))

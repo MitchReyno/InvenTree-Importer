@@ -5,6 +5,7 @@ import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { settledMatchWork } from '#/test/header-work'
 import { GlobalStyle } from '#/components/GlobalStyle'
 import { HeaderStatus } from '#/components/masthead/HeaderStatus'
 import { Masthead } from '#/components/masthead/Masthead'
@@ -51,7 +52,7 @@ const attention: BatchAttentionDto = {
     },
   },
   review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
-  changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [],
   items_truncated: false,
 }
@@ -128,6 +129,7 @@ function stagesWork(paused: boolean): HeaderWorkDto {
           research: { ...noWork, jobs: 12, ready: 7, running: 1, ready_lots: 7 },
           images: { ...noWork, jobs: 12, ready: 9, ready_lots: 9 },
         },
+        match_work: settledMatchWork,
       },
     ],
     paused_batches: paused ? [{ batch_id: batchId, title: 'Mouser 3381-22 + bench bag' }] : [],
@@ -282,6 +284,7 @@ export function HeaderStatusProof() {
         navigation_url:
           scenario.current === 'unconfigured' ? null : 'https://inventory.example.test/',
         label: 'Synthetic bench target',
+        kind: 'configured',
         version: ['unconfigured', 'unavailable'].includes(scenario.current) ? null : '0.17.10',
       }
       return { ...identity, target }
@@ -345,6 +348,7 @@ export function HeaderStatusProof() {
         ).toISOString(),
         work: [],
         active_sessions: [],
+        batch_steps: [],
         paused_batches: [],
         paused_truncated: false,
         work_truncated: scenario.current === 'partial',

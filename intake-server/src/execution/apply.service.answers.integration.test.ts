@@ -1,3 +1,4 @@
+import { FIRST_PKS } from '#test/fixtures/mock-inventree/shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
@@ -5,7 +6,7 @@ import { resumable } from '#/execution/effects/state-rules.ts'
 import { catalogueRunFixture, CREATE_FAULTS, draftedRun } from '#test/support/catalogue-run.ts'
 import { DRAFTS, SMALL } from '#test/support/catalogue-plan.ts'
 import { answerEffect, onceWaited } from '#test/support/create-answers.ts'
-import { fifthEffectsFixture, fourthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { assertModelled } from '#test/support/part-effects.ts'
 
 useSystemClock()
@@ -13,19 +14,17 @@ useSystemClock()
 describe('apply.service', () => {
   describe('a create whose reply holds what InvenTree made of it', () => {
     test('stock sent with no location is confirmed in its Part’s default one', async (t) => {
-      for (const fixture of [fourthEffectsFixture, fifthEffectsFixture]) {
-        const f = await fixture()
-        testCleanup(t).after(() => f.dispose())
-        await f.fixture.fake.setDefaultLocation('144', '55')
-        const { runId } = await f.reserve({ operations: [f.stock('a', { location: null })] })
+      const f = await effectsFixture()
+      testCleanup(t).after(() => f.dispose())
+      await f.fixture.fake.setDefaultLocation('144', '55')
+      const { runId } = await f.reserve({ operations: [f.stock('a', { location: null })] })
 
-        assert.strictEqual((await f.apply(runId)).state, 'settled_complete')
+      assert.strictEqual((await f.apply(runId)).state, 'settled_complete')
 
-        assert.deepEqual(
-          (await f.fixture.fake.items()).map(({ location }) => location),
-          ['55'],
-        )
-      }
+      assert.deepEqual(
+        (await f.fixture.fake.items()).map(({ location }) => location),
+        ['55'],
+      )
     })
 
     test('a new Part keeps a tag’s known spelling and a checkbox’s own words, and is confirmed', async (t) => {
@@ -48,10 +47,13 @@ describe('apply.service', () => {
       assert.strictEqual((await f.apply(runId)).state, 'settled_complete')
 
       const parameters = await f.fixture.db.pool.query(
-        "SELECT body->>'data' AS data FROM fake_supported WHERE family = 'parameter'",
+        'SELECT data FROM fake_parameter WHERE pk >= $1',
+        [FIRST_PKS.supported],
       )
       assert.deepEqual(parameters.rows, [{ data: 'True' }])
-      const parts = await f.fixture.db.pool.query("SELECT body->'tags' AS tags FROM fake_part")
+      const parts = await f.fixture.db.pool.query('SELECT tags FROM fake_part WHERE pk >= $1', [
+        FIRST_PKS.part,
+      ])
       assert.deepEqual(parts.rows, [{ tags: ['10\u03bcF'] }])
       await assertModelled(f, runId)
     })
@@ -59,11 +61,8 @@ describe('apply.service', () => {
 
   describe('an answer for a create whose record nothing names', () => {
     /** One stock line whose create reached InvenTree and whose reply was lost. */
-    async function lostStock(
-      t: TestContext,
-      { fixture = fifthEffectsFixture, unplaced = false } = {},
-    ) {
-      const f = await fixture()
+    async function lostStock(t: TestContext, { unplaced = false } = {}) {
+      const f = await effectsFixture()
       testCleanup(t).after(() => f.dispose())
       const line = unplaced ? { location: null } : {}
       const { runId } = await f.reserve({ operations: [f.stock('a', line)] })
@@ -126,37 +125,33 @@ describe('apply.service', () => {
     })
 
     test('"nothing was made" settles once the Part is deleted, whose stock list InvenTree refuses', async (t) => {
-      for (const fixture of [fourthEffectsFixture, fifthEffectsFixture]) {
-        const { f, runId, key, own, posts } = await lostStock(t, { fixture })
-        await f.fixture.fake.deletePart('144')
+      const { f, runId, key, own, posts } = await lostStock(t)
+      await f.fixture.fake.deletePart('144')
 
-        await answerEffect(f, runId, key, { kind: 'settle_not_made', shownPks: [] })
+      await answerEffect(f, runId, key, { kind: 'settle_not_made', shownPks: [] })
 
-        assert.deepInclude(await own(), { certainty: 'none', conflict: 'create_not_made' })
-        assert.strictEqual((await f.snapshot(runId)).state, 'settled_incomplete')
-        assert.strictEqual(await posts(), 1)
-        await assertModelled(f, runId)
-      }
+      assert.deepInclude(await own(), { certainty: 'none', conflict: 'create_not_made' })
+      assert.strictEqual((await f.snapshot(runId)).state, 'settled_incomplete')
+      assert.strictEqual(await posts(), 1)
+      await assertModelled(f, runId)
     })
 
     test('an item sent with no location is found where its Part keeps its stock', async (t) => {
-      for (const fixture of [fourthEffectsFixture, fifthEffectsFixture]) {
-        const { f, runId, key, own, made } = await lostStock(t, { fixture, unplaced: true })
-        assert.strictEqual(made.location, '55')
+      const { f, runId, key, own, made } = await lostStock(t, { unplaced: true })
+      assert.strictEqual(made.location, '55')
 
-        await answerEffect(f, runId, key, { kind: 'settle_not_made', shownPks: [] })
-        assert.deepEqual(
-          (await own()).answerFacts!.matchingStock.map(({ pk, location }) => [pk, location]),
-          [[made.pk, '55']],
-        )
-        await answerEffect(f, runId, key, { kind: 'name_record', remotePk: made.pk })
+      await answerEffect(f, runId, key, { kind: 'settle_not_made', shownPks: [] })
+      assert.deepEqual(
+        (await own()).answerFacts!.matchingStock.map(({ pk, location }) => [pk, location]),
+        [[made.pk, '55']],
+      )
+      await answerEffect(f, runId, key, { kind: 'name_record', remotePk: made.pk })
 
-        assert.deepInclude(await own(), { certainty: 'confirmed', remotePks: [made.pk] })
-      }
+      assert.deepInclude(await own(), { certainty: 'confirmed', remotePks: [made.pk] })
     })
 
     test('an item another lot’s create already made can’t be named as this one’s', async (t) => {
-      const f = await fifthEffectsFixture()
+      const f = await effectsFixture()
       testCleanup(t).after(() => f.dispose())
       const line = { quantity: '17' }
       const { runId } = await f.reserve({ operations: [f.stock('a', line), f.stock('b', line)] })
@@ -194,9 +189,9 @@ describe('apply.service', () => {
 
     test('each catalogue record it made is found by its ID, and its Part is then made on it', async (t) => {
       for (const [name, records, table] of [
-        ['memory', SMALL.memory, 'fake_match_category'],
+        ['memory', SMALL.memory, 'fake_category'],
         ['resistance', SMALL.resistance, 'fake_template'],
-        ['resistanceLink', SMALL.resistance, 'fake_match_category_parameter'],
+        ['resistanceLink', SMALL.resistance, 'fake_category_parameter'],
         ['acme', SMALL.acme, 'fake_company'],
       ] as const) {
         const f = await catalogueRunFixture()

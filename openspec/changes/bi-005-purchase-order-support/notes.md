@@ -115,6 +115,8 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 - **A lot in a round isn't asked about,** since its line is already planned or made.
 
+- **Older effects versions, 2027-01-02.** [BI-011](../archive/2027-01-02-bi-011-remove-unused-legacy-code/), as it was archived, took the removed effects versions and the media plan out of three requirements here: "Target effect capability gating", "Target semantic read allowlist" and "Apply unknown outcomes block further creates". The purchase order wording is unchanged.
+
 ## Open items
 
 None. #1378 and #1603, listed here earlier, are fixed.
@@ -457,3 +459,10 @@ My own pass read each page against the server's rules for the same setting, look
 - **Own pass on the fixes.** The note is the only command sent again, and only on `revision_conflict`. Sent twice it still names the same record. Resume isn't sent again, because it follows files that have ended, after which the runner leaves the run alone.
 
 **PR-H, review round 5 (`e9e3e1d71`, Claude Opus 5.6).** Clean. Two wording nits in the execution architecture, introduced by shortening it, are fixed.
+
+**PR-H, merge of `main` after round 5.** Fifty commits and ten conflicts. Among them: one effects plan version, one place that registers the web app, and one table for each kind of record in the mock.
+
+- **`main` held orders back with two switches:** an `orders` part that each web registration gave as false, and a constant in `apply-target.service.ts` "until orders are qualified". Both are removed. With one plan version left, an app that can write can make an order, so nothing asks what its capability admits.
+- **The rest of the code follows `main`.** The sentence for an app that can't make orders keeps this PR's words.
+- **The qualification's result still stands for `/5`,** whose plan bytes #1854 left unchanged and pinned. It names the commit it ran on.
+- **Own pass.** Searched source, tests and docs for both switches, the old table names and plan `/4`. Two tests still expected orders off, one of them functional, and were corrected. A read-only app still gets no offer, and preparation refuses a kept setting there.

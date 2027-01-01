@@ -188,7 +188,7 @@ describe('manual-runner', () => {
         assert.strictEqual(uploads.length, 1)
         assert.strictEqual(posts.filter((row) => row.path === '/api/stock/').length, 2)
         const attachment = await fixture.db.pool.query<{ part: string }>(
-          'SELECT part FROM fake_part_attachment WHERE bytes=$1',
+          'SELECT model_id AS part FROM fake_attachment WHERE bytes = $1',
           [PART_ATTACHMENT_PNG],
         )
         assert.strictEqual(attachment.rows.length, 1)

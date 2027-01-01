@@ -53,10 +53,6 @@ import {
 } from './match/match-gate.service.ts'
 import { madeByEarlierRounds } from './earlier-rounds.service.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.service.ts'
-import {
-  datasheetPlacementAdmitted,
-  existingPartChangesAdmitted,
-} from '#/execution/effects/effects-capability.ts'
 
 /**
  * Removed evidence can't be approved, whether the plan sends it, its provenance files name it or its
@@ -218,7 +214,7 @@ export async function approvePreparation(
           material,
           parts,
           companies,
-          capability: binding.capability,
+          deployed: true,
         })
         if (order?.issues.length) {
           fail(order.issues[0]!.code, 409)
@@ -236,8 +232,6 @@ export async function approvePreparation(
           stageFacts,
           {
             confirmedFills: match.confirmedFills,
-            changesExistingParts: existingPartChangesAdmitted(binding.capability),
-            placesDatasheets: datasheetPlacementAdmitted(binding.capability),
             drafts: planDrafts({ catalogue, companies }),
             madeBefore: await madeByEarlierRounds(
               client,
@@ -262,13 +256,11 @@ export async function approvePreparation(
           capture.source,
           material,
           parts,
-          datasheetPlacementAdmitted(binding.capability),
           claims,
         )
         if (selected.issue) {
           fail(selected.issue.code, 409)
         }
-        const { recordFiles } = preparation.plan
 
         const planAgain = async () => {
           const records = {
@@ -280,7 +272,7 @@ export async function approvePreparation(
               ? planOrder({
                   ...prepared,
                   otherLots: order.otherLots,
-                  operations: plannedOperations(binding.capability, material, parts, records),
+                  operations: plannedOperations(material, parts, records),
                   parts,
                   changes: stage.existingPartChanges,
                   companies: records.companies,
@@ -302,7 +294,7 @@ export async function approvePreparation(
             stage,
             ordered,
           )
-          return recordFiles ? namingFiles(again, recordFiles) : again
+          return namingFiles(again, preparation.plan.recordFiles)
         }
 
         const currentPlan = encodeEffectsPlan(await planAgain())

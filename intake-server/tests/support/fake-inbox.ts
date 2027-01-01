@@ -61,5 +61,7 @@ export const noticeRow = ({ id, lineage, seq, kind, payload, key }: Notice): Row
   idempotency_key: key,
   actor_id: null,
   expected_attempt_id: null,
+  source_record_key: null,
+  source_capture_revision: null,
   created_at: '2026-01-01 00:00:00+00',
 })

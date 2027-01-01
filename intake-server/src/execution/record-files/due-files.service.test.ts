@@ -9,7 +9,7 @@ import { recordFilesRun } from '#test/support/record-files-run.ts'
 useSystemClock()
 
 describe('due-files.service', () => {
-  /** A `/5` run with its rows kept and its files made, but none sent. */
+  /** A run with its rows kept and its files made, but none sent. */
   async function world(...given: Parameters<typeof recordFilesRun>) {
     const run = await recordFilesRun(...given)
     await run.apply()

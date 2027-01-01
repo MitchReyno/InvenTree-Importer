@@ -26,7 +26,7 @@ import { runsOn, sealedWeb } from '#/agents/tools/history.service.ts'
 import { latestSessionFailures } from '#/agents/failures/failures.service.ts'
 import { pausedAmong, pausedBatchIds } from '#/agents/pause.service.ts'
 import { heldGroupLots, readSessionLots } from './session-lots.service.ts'
-import { readContinuations, viewKey } from './continuation.service.ts'
+import { continuationOf, readContinuations } from './continuation.service.ts'
 import { batchTitles, subjectDisplay } from '#/capture/reads.service.ts'
 import { batchSessionSummaries } from '#/processing/reads.service.ts'
 import { selectAttemptBatchStream, selectScopedAttemptBatch } from './session-reads.repository.ts'
@@ -311,7 +311,12 @@ export async function listAgentSessions(
       { holds },
     )
     const paused = await pausedBatchIds(client, binding)
-    const pausedSet = await pausedAmong(client, [...new Set(page.map((row) => row.batch_id))])
+    const pausedSet = await pausedAmong(client, [
+      ...new Set([
+        ...page.map((row) => row.batch_id),
+        ...summary.batches.map((batch) => batch.batch_id),
+      ]),
+    ])
     const continuations = await readContinuations(client, binding, views, eligibility, holds)
     const groupLots = await readSessionLots(client, binding, attemptIds)
     const lotReferences = page.flatMap((row) =>
@@ -336,7 +341,10 @@ export async function listAgentSessions(
     const sessions = page.map((row) =>
       sessionRow(row, {
         failure: failures.get(row.attempt_id),
-        continuation: continuations.get(viewKey({ attemptId: row.attempt_id, jobId: row.job_id })),
+        continuation: continuationOf(continuations, {
+          attemptId: row.attempt_id,
+          jobId: row.job_id,
+        }),
         status: statuses.get(row.attempt_id) ?? null,
         earlier: earlier.get(row.attempt_id)!,
         eligibility: eligibility.get(row.job_id)!,
@@ -359,12 +367,14 @@ export async function listAgentSessions(
           : null,
       }),
     )
-    const batches = display
-      ? summary.batches.map((batch) => {
-          const title = display.titles.get(batch.batch_id)
-          return title ? { ...batch, title } : batch
-        })
-      : summary.batches
+    const batches = summary.batches.map((batch) => {
+      const title = display?.titles.get(batch.batch_id)
+      return {
+        ...batch,
+        paused: pausedSet.has(batch.batch_id),
+        ...(title ? { title } : {}),
+      }
+    })
     const last = page.at(-1)
     return {
       sessions,
@@ -425,7 +435,7 @@ function sessionRow(
     progress: row.progress,
     occupies_lane: row.occupies_lane,
     session_state: row.session_state,
-    ...(facts.continuation ? { continuation: facts.continuation } : {}),
+    continuation: facts.continuation,
     latest_status: facts.status,
     ...(facts.paused ? { paused: true as const } : {}),
     archived: row.archived,

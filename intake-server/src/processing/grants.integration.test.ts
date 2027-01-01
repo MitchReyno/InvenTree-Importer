@@ -8,7 +8,7 @@ import { approvedStock } from '#/execution/stock-outcome.service.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { grantAgentWriter, grantProcessing } from './grants.ts'
 
@@ -74,7 +74,7 @@ describe('processing grants', () => {
   })
 
   test('the API role reads what became of an approved lot, without the grants that approve one', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { pool } = f.fixture.db
     const role = `intake_${randomUUID().replaceAll('-', '')}`

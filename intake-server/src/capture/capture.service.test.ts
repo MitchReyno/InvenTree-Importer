@@ -170,6 +170,29 @@ describe('capture.service', () => {
     })
   })
 
+  test('a command makes the same lots and Parts each time it is run at a revision', async () => {
+    const make = async (commits = false) => {
+      const { client, config } = capture()
+      const revisions = commits ? ['1', '2'] : ['1']
+      const ids: string[] = []
+      for (const revision of revisions) {
+        const scope = await lockCaptureForOperatorCommand(client, config, BATCH, revision)
+        ids.push(await scope.addLot('One', PART), await scope.addLot('Two', PART))
+        ids.push(await scope.addPart('Diode'))
+        await scope.commit({ made: ids.length })
+      }
+      return ids
+    }
+    const first = await make()
+
+    assert.deepEqual(await make(), first)
+    const both = await make(true)
+    assert.strictEqual(new Set(both).size, 6)
+    for (const id of both) {
+      assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    }
+  })
+
   test('a retired lot takes no edit of any kind', async () => {
     const { client, config, refusal, tables } = capture()
     const scope = await lockCaptureForOperatorCommand(client, config, BATCH, '1')

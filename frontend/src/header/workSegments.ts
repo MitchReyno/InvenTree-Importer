@@ -176,10 +176,10 @@ const OWN_WORDS: Partial<Record<string, string>> = {
 export function attemptPill(attempt: {
   state: ProcessingJobDto['state']
   session_state: SessionStateDto | null
-  continuation?: SessionContinuationDto
+  continuation: SessionContinuationDto
 }): WorkPill {
   // A session kept as history reads so; a superseded attempt already says Replaced.
-  const action = attempt.continuation?.action
+  const { action } = attempt.continuation
   if (action === 'replaced' || (action === 'history' && attempt.state !== 'superseded')) {
     return CONTINUATION_WORDS[action]
   }
@@ -209,17 +209,36 @@ const neverQueued = (item: WorkItem) =>
   item.state === 'queued' &&
   item.steps.some((step) => stepName(step) === 'dispatch' && step.state === 'not_requested')
 
+/**
+ * An import with nothing left to recover that left changes unmade, which the operator settles on
+ * Added. It worked otherwise, so it hasn't failed, and a check queued since settles none of them.
+ */
+export const leftUnmade = (item: WorkItem) =>
+  item.kind === 'import' && item.round_need === 'not_made'
+
+/** Whether an import needs the operator, whatever its state. */
+const isAsking = (item: WorkItem) =>
+  neverQueued(item) || (item.kind === 'import' && item.round_need !== undefined)
+
+/** An import's state: one that needs the operator never reads as queued, at work or done. */
+function importState(item: WorkItem & { kind: 'import' }): WorkState {
+  const state = workState(item.state)
+  const hasFailed = state === 'failed' && !leftUnmade(item)
+
+  return isAsking(item) && !hasFailed ? 'waiting_for_you' : state
+}
+
 /** A job's or an import's state, whatever slot its session holds. */
 export function jobState(item: WorkItem): WorkState {
-  if (neverQueued(item)) {
-    return 'waiting_for_you'
+  if (item.kind === 'import') {
+    return importState(item)
   }
   // A parked job waits for Match or its group's continuation, not for the operator.
-  if (item.kind === 'processing' && item.parked) {
+  if (item.parked) {
     return 'queued'
   }
   // An interrupted session that can't resume has failed, as the counts read it.
-  if (item.kind === 'processing' && item.resume_unavailable) {
+  if (item.resume_unavailable) {
     return 'failed'
   }
 
@@ -236,19 +255,25 @@ function stepName(step: WorkItem['steps'][number]) {
 
 /**
  * An import run's own steps, in the shared state words. While the runner works on an unfinished
- * run, its inventory step is working too: what isn't known yet may still be answered.
+ * run, its inventory step is working too: what isn't known yet may still be answered. No step waits
+ * for the operator when the run doesn't: what is left then is the runner's.
  */
 export function segmentSteps(item: WorkItem): ProgressStep[] {
   const dispatched = item.steps.some(
     (step) => stepName(step) === 'dispatch' && step.state === 'running',
   )
   const working = dispatched && item.state !== 'settled_complete'
+  const isForOperator = ['waiting_for_you', 'failed'].includes(jobState(item))
 
-  const own = (name: string, state: RetainedState) => {
+  const own = (name: string, retained: RetainedState) => {
     if (name === 'dispatch' && neverQueued(item)) {
       return 'waiting_for_you'
     }
-    return name === 'inventory' && working ? 'working' : workState(state)
+    if (name === 'inventory' && working) {
+      return 'working'
+    }
+    const state = workState(retained)
+    return state === 'waiting_for_you' && !isForOperator ? 'queued' : state
   }
 
   return item.steps.map((step) => ({
@@ -275,7 +300,7 @@ export function batchStepCounts(
     return countsOf(attention.processing)
   }
 
-  const entry = data?.batch_steps?.find((candidate) => candidate.batch_id === batch)
+  const entry = data?.batch_steps.find((candidate) => candidate.batch_id === batch)
   if (!entry) {
     return undefined
   }
@@ -763,9 +788,10 @@ export function stageReason(
   }
   switch (state) {
     case 'failed':
-      return own && own.failed > 1
-        ? `${own.failed} attempts failed; open the step to see why`
-        : 'An attempt failed; open the step to see why'
+      // A lot can fail before any session takes it, so this counts lots, not attempts.
+      return own && own.failed > 0 && stage !== 'examine'
+        ? `${plural(own.failed, 'lot')} failed; open the step to see why`
+        : 'This step failed; open it to see why'
     case 'working':
       return 'An agent is working on this step'
     case 'paused':
@@ -796,9 +822,9 @@ export function processingGroup(batchId: string) {
   return `processing:${batchId}`
 }
 
-/** The entries with a listed job still under way. */
+/** The entries with a listed job still under way, or a finished import that needs the operator. */
 export function openGroups(work: WorkItem[]) {
-  return work.filter((item) => !SETTLED.includes(item.state)).map(jobGroup)
+  return work.filter((item) => !SETTLED.includes(item.state) || isAsking(item)).map(jobGroup)
 }
 
 /** A batch's Processing entry takes the most pressing of its jobs' states. */

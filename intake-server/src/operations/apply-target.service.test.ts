@@ -27,7 +27,7 @@ function deployments(
                 row.target,
                 'context',
                 'http://127.0.0.1:8000',
-                row.capability ?? 'inventree-effects/1',
+                row.capability ?? 'inventree-effects/2',
                 row.kind,
                 'Workshop',
                 'writer',
@@ -41,7 +41,7 @@ function deployments(
       match: 'from "executor_deployment"',
       reply: ([, target]) =>
         row && !row.kind && row.target === target
-          ? [[DEPLOYMENT, row.capability ?? 'owned-fake-effects/4']]
+          ? [[DEPLOYMENT, row.capability ?? 'owned-fake-effects/5']]
           : [],
     },
   ])
@@ -49,7 +49,7 @@ function deployments(
 
 describe('apply-target.service', () => {
   test('a designated deployment names its label and writer, local or external', async () => {
-    const view = { label: 'Workshop', writer: 'writer', stockDetails: false, purchaseOrders: false }
+    const view = { label: 'Workshop', writer: 'writer', stockDetails: true, purchaseOrders: true }
 
     assert.deepEqual(
       await applyTarget(deployments({ kind: 'local', target: TARGET }).pool, DEPLOYMENT, TARGET),
@@ -66,12 +66,12 @@ describe('apply-target.service', () => {
       writes: 'owned_test',
       label: null,
       writer: null,
-      stockDetails: false,
-      purchaseOrders: false,
+      stockDetails: true,
+      purchaseOrders: true,
     })
   })
 
-  test('only a fifth effects deployment adds stock with its details, and purchase orders', async () => {
+  test('a deployment of either capability adds stock with its details, and purchase orders', async () => {
     const cases = [
       { kind: 'external' as const, target: TARGET, capability: 'inventree-effects/2' },
       { target: TARGET, capability: 'owned-fake-effects/5' },

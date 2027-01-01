@@ -31,13 +31,11 @@ type DraftName = keyof Drafts
 /** Lots A and B, each a new Part in the new category `Memory`; A's also needs every other draft. */
 export async function catalogueBatch(
   t: TestContext,
-  version: 'fourth' | 'fifth' = 'fifth',
   designated = false,
   wrapMatchReader?: (reader: MatchReader) => MatchReader,
 ) {
   const fixture = await manualFixture({
     media: true,
-    [version]: true,
     designated,
     wrapMatchReader,
   })

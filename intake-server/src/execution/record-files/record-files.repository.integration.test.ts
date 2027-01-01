@@ -3,7 +3,7 @@ import { assert, describe, expect, test } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
 import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { reserveWithFiles } from '#test/support/record-files-sent.ts'
 import {
   selectFileBytes,
@@ -15,7 +15,7 @@ useSystemClock()
 
 describe('record-files.repository', () => {
   test('a run’s files, requests and outcomes are read in order, and nothing may be rewritten', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { pool } = f.fixture.db
     const run = await reserveWithFiles(f, { operations: [f.stock('a'), f.stock('b')] })

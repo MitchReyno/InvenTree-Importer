@@ -7,6 +7,8 @@ import { sha256 } from '#/db/authority.ts'
 import { suppliedSpec } from '#test/support/new-supplier.ts'
 import {
   decodeEffectsPlan,
+  EFFECTS_BUILD,
+  OWNED_EFFECTS_CAPABILITY,
   partSpecDigest,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
@@ -109,15 +111,15 @@ describe('effects plan', () => {
     }
   }
 
-  function deployment(version: 4 | 5): EffectsDeployment {
+  function deployment(): EffectsDeployment {
     return {
       deploymentId: testId('a', 4),
       epoch: testId('a', 5),
       targetId: TARGET,
       contextId: reviewVectorSnapshot.target_context_id,
       continuity: 'owned-fake',
-      build: `bench-effects/${version}`,
-      capability: `owned-fake-effects/${version}`,
+      build: EFFECTS_BUILD,
+      capability: OWNED_EFFECTS_CAPABILITY,
       targetRevision: '1',
     }
   }
@@ -128,9 +130,9 @@ describe('effects plan', () => {
     return knownRecordBindings(await database.pool.connect(), SOURCE, value, parts)
   }
 
-  async function planned(version: 4 | 5, value: ManualMaterial, parts: PartBinding[] = []) {
+  async function planned(value: ManualMaterial, parts: PartBinding[] = []) {
     return supportedPlan(
-      deployment(version),
+      deployment(),
       reviewVectorSnapshot.source_id,
       SOURCE.originalSourceKey,
       value,
@@ -141,8 +143,8 @@ describe('effects plan', () => {
   }
 
   /** The plan for one lot, read back as the executor reads it. */
-  async function decodedPlan(version: 4 | 5, value: ManualMaterial) {
-    const plan = await planned(version, value)
+  async function decodedPlan(value: ManualMaterial) {
+    const plan = await planned(value)
     const bytes = Buffer.from(canonical(namingFiles(plan, { basisDigest: 'b'.repeat(64) })))
     return decodeEffectsPlan(bytes, sha256(bytes))
   }
@@ -161,7 +163,7 @@ describe('effects plan', () => {
   })
 
   test('a plan that creates records creates each draft and retains the supplier logo', async () => {
-    const plan = await decodedPlan(4, material(draftSnapshot()))
+    const plan = await decodedPlan(material(draftSnapshot()))
 
     assert.deepEqual(
       plan.effects.map((effect) => effect.kind),
@@ -181,7 +183,7 @@ describe('effects plan', () => {
       const spec = suppliedSpec(COMPANY_DRAFT)
       return [{ subjectId: testId('a', 7), spec, specDigest: partSpecDigest(spec), prior }]
     }
-    const first = await planned(5, named, supplied(null))
+    const first = await planned(named, supplied(null))
     assert.deepInclude(first.companies[0], { draftId: COMPANY_DRAFT, onlyForParts: true })
     assert.deepEqual(
       first.evidence.map((version) => version.versionId),
@@ -189,11 +191,11 @@ describe('effects plan', () => {
     )
     // A Part an earlier run made has its supplier part, so neither supplier nor logo is needed.
     const made = { runId: testId('b', 8), intentId: testId('b', 9), pk: '900' }
-    const later = await planned(5, named, supplied(made))
+    const later = await planned(named, supplied(made))
     assert.isEmpty([...later.companies, ...later.evidence])
   })
 
-  test('a /5 plan adds each lot with its details, and sets its tags after its link', async () => {
+  test('a plan adds each lot with its details, and sets its tags after its link', async () => {
     const snapshot = plainSnapshot()
     snapshot.stock = {
       defaults: { tags: { mode: 'set', value: ['NOS'] } },
@@ -206,9 +208,8 @@ describe('effects plan', () => {
       ],
     }
     validate('CaptureSnapshot', snapshot)
-    const plan = await decodedPlan(5, material(snapshot))
+    const plan = await decodedPlan(material(snapshot))
 
-    assert(plan.version === 'bench-effects-plan/5')
     assert.deepEqual(plan.operations[0].details, { packaging: 'Tube, sealed' })
     assert.deepEqual(plan.operations[0].tags, ['NOS'])
     assert.deepEqual(
@@ -217,16 +218,12 @@ describe('effects plan', () => {
     )
   })
 
-  test('a lot without details is planned with none on /5, and without the fields on /4', async () => {
-    const fifth = await decodedPlan(5, material(plainSnapshot()))
-    assert.deepInclude(fifth.operations[0], { details: {}, tags: [] })
-    const fourth = await decodedPlan(4, material(plainSnapshot()))
-    assert.notProperty(fourth.operations[0], 'details')
-    for (const plan of [fifth, fourth]) {
-      assert.deepEqual(
-        plan.effects.map((effect) => effect.kind),
-        ['link_stock_barcode'],
-      )
-    }
+  test('a lot without details is planned with none', async () => {
+    const plan = await decodedPlan(material(plainSnapshot()))
+    assert.deepInclude(plan.operations[0], { details: {}, tags: [] })
+    assert.deepEqual(
+      plan.effects.map((effect) => effect.kind),
+      ['link_stock_barcode'],
+    )
   })
 })

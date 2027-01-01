@@ -210,13 +210,13 @@ Preparation SHALL be blocked for a selected `/7` lot decided as add stock, or ad
 
 ### Requirement: Confirmed images and gap fills become effects
 
-For `/7` lots, preparation SHALL include a confirmed Part image as the image of the created Part, or of an existing target Part that has none, where the target's capability allows it, every confirmed stock image of the lot, each as its own stock attachment, and, for a lot decided as fill what's missing, update effects for only the existing Part's missing fields.
+For `/7` lots, preparation SHALL include a confirmed Part image as the image of the created Part, or of an existing target Part that has none, every confirmed stock image of the lot, each as its own stock attachment, and, for a lot decided as fill what's missing, update effects for only the existing Part's missing fields.
 
 #### Scenario: Retained `/6` lot on the third effects version
 
-- **GIVEN** a retained `/6` batch's lot with one selected attachment, prepared on a `/3` effects deployment
-- **WHEN** preparation runs
-- **THEN** the plan keeps today's single attachment and plans no Part image, extra stock image or gaps fill.
+- **GIVEN** a migrated development database, which holds no `/6` batch and no deployment before `/5`
+- **WHEN** preparation runs for any lot
+- **THEN** it prepares the lot under the rules above, because no lot on an earlier input or an earlier effects version remains.
 
 #### Scenario: Fill what's missing
 
@@ -280,7 +280,7 @@ A datasheet fill SHALL attach a retained batch PDF with the comment "Datasheet",
 
 ### Requirement: Parameter fills create or update
 
-A gaps fill for a key parameter SHALL create the value when the Part has no row for its template, expecting no row, and SHALL update the row when one exists with an empty value, expecting it empty. Both SHALL be gaps fill effects, admitted by `owned-fake-effects/3` and later and by every `inventree-effects/` capability, and each SHALL re-read its precondition just before the send.
+A gaps fill for a key parameter SHALL create the value when the Part has no row for its template, expecting no row, and SHALL update the row when one exists with an empty value, expecting it empty. Both SHALL be gaps fill effects, admitted by every supported capability, and each SHALL re-read its precondition just before the send.
 
 #### Scenario: Value row appears before the send
 
@@ -341,17 +341,17 @@ Preparation SHALL group more than 100 issues by lot and reason and let the opera
 
 ### Requirement: Attachments within the server's upload limit
 
-Under `bench-effects-plan/4`, preparation SHALL block any stock attachment, Part attachment, Part image, datasheet or new supplier's logo larger than 10 MiB with `attachment_exceeds_server_limit` naming the file, because InvenTree 1.5.0 refuses larger uploads.
+Preparation SHALL block any stock attachment, Part attachment, Part image, datasheet or new supplier's logo larger than 10 MiB with `attachment_exceeds_server_limit` naming the file, because InvenTree refuses larger uploads.
 
 #### Scenario: Photo over the limit
 
-- **GIVEN** a lot with a confirmed 12 MiB stock photo and a `/4` deployment
+- **GIVEN** a lot with a confirmed 12 MiB stock photo
 - **WHEN** the lot is prepared
 - **THEN** preparation is blocked with `attachment_exceeds_server_limit` naming the photo, and nothing is planned for the lot.
 
 ### Requirement: Doubtful values block approval
 
-For a `/7` lot, preparation and approval SHALL raise a blocking issue for each field that asks whose value is provisional on the lot's selected records, naming the fields, and for each asked field whose value is held. They SHALL replace the requirement to accept or replace an estimated quantity for `/7` lots, except that a `/7` lot with no accepted or operator quantity SHALL still be blocked; earlier pipelines SHALL keep it.
+For a `/7` lot, preparation and approval SHALL raise a blocking issue for each field that asks whose value is provisional on the lot's selected records, naming the fields, and for each asked field whose value is held. An accepted quantity SHALL need nothing more from the operator, and a lot with no accepted or operator quantity SHALL still be blocked.
 
 #### Scenario: An unconfirmed condition
 
@@ -379,9 +379,9 @@ For a `/7` lot, preparation and approval SHALL raise a blocking issue for each f
 
 #### Scenario: An earlier pipeline
 
-- **GIVEN** a `/6` lot whose quantity is an agent's estimate
+- **GIVEN** a lot whose quantity is an agent's provisional estimate, while quantity is not important
 - **WHEN** the operator prepares the lot
-- **THEN** preparation still requires the operator to accept or replace it
+- **THEN** preparation requires the operator to confirm or replace it
 
 ### Requirement: Other provisional values wait for confirmation
 
@@ -651,7 +651,7 @@ A new supplier that InvenTree would refuse, because it already has a company of 
 
 ### Requirement: Catalogue text is planned as InvenTree stores it
 
-A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, with its spaces trimmed and control characters removed. A draft whose text InvenTree would refuse as HTML, or that cleaning leaves empty or with repeated choices, SHALL block its lots with `catalogue_draft_refused`, naming the draft and the reason.
+A drafted name, unit or choice SHALL be planned as InvenTree stores it, with its spaces trimmed and control characters removed. A draft whose text InvenTree would refuse as HTML, or that cleaning leaves empty or with repeated choices, SHALL block its lots with `catalogue_draft_refused`, naming the draft and the reason.
 
 #### Scenario: Manufacturer name read as HTML
 
@@ -661,7 +661,7 @@ A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, wi
 
 ### Requirement: Part, location and supplier text is planned as InvenTree stores it
 
-A new Part's name, description, parameter values, MPN and SKU, and the name and description of a new location or supplier, SHALL be planned as InvenTree stores them, with their spaces trimmed and control characters removed. Text that InvenTree would refuse as HTML, or that cleaning leaves empty where InvenTree needs some, SHALL block preparation: with `part_text_unsupported` naming the lot and the field for a new Part, and with `batch_record_text_unsupported` naming the record and the field for the batch's new location or supplier. A Part an earlier round made SHALL NOT be blocked by its text, because nothing of it is sent again.
+A new Part's name, description, parameter values, MPN and SKU, and the name and description of a new location or supplier, SHALL be planned as InvenTree stores them, with their spaces trimmed and control characters removed. Text that InvenTree would refuse as HTML, or that cleaning leaves empty where InvenTree needs some, and a new Part's name, MPN or SKU longer than the 100 characters InvenTree takes, SHALL block preparation: with `part_text_unsupported` naming the lot and the field for a new Part, and with `batch_record_text_unsupported` naming the record and the field for the batch's new location or supplier. A Part an earlier round made SHALL NOT be blocked by its text, because nothing of it is sent again.
 
 #### Scenario: Invisible character in a name
 
@@ -675,9 +675,15 @@ A new Part's name, description, parameter values, MPN and SKU, and the name and 
 - **WHEN** its lot is prepared
 - **THEN** it is blocked with `part_text_unsupported`, naming the lot and the Part's name, and nothing is planned.
 
+#### Scenario: MPN longer than InvenTree takes
+
+- **GIVEN** a new Part whose MPN has 101 characters
+- **WHEN** its lot is prepared
+- **THEN** it is blocked with `part_text_unsupported`, naming the lot, the MPN and the limit, and nothing is planned.
+
 ### Requirement: Parameter values their templates would refuse
 
-A new Part's parameter value SHALL block its lots with `catalogue_value_refused`, naming the value and the template, when the template would refuse or replace it: a value outside its choices, a value with no number where it has units, or a word a checkbox doesn't take. A template InvenTree already has SHALL be judged as preparation's own read shows it, and one whose rules that read doesn't give SHALL count as unread. On a `/5` deployment, a changed or filled value on an existing Part that holds no number where its template has units SHALL be blocked with `parameter_value_refused`.
+A new Part's parameter value SHALL block its lots with `catalogue_value_refused`, naming the value and the template, when the template would refuse or replace it: a value outside its choices, a value with no number where it has units, or a word a checkbox doesn't take. A template InvenTree already has SHALL be judged as preparation's own read shows it, and one whose rules that read doesn't give SHALL count as unread. A changed or filled value on an existing Part that holds no number where its template has units SHALL be blocked with `parameter_value_refused`.
 A value that holds a number is left to InvenTree, because only InvenTree knows which units it converts.
 
 #### Scenario: Value outside a drafted template's choices
@@ -942,7 +948,7 @@ A run SHALL claim each lot, Part, draft and upload it was approved for. Once the
 
 ### Requirement: Changes an earlier round already made
 
-A confirmed change, fill or added part of an existing Part that an earlier settled round of the same lot made, and InvenTree still has, SHALL be left out of the lot's next plan and SHALL NOT block it, on every plan version that made it. If InvenTree no longer has it, preparation SHALL block with `made_change_undone` until the operator confirms it again or clears it.
+A confirmed change, fill or added part of an existing Part that an earlier settled round of the same lot made, and InvenTree still has, SHALL be left out of the lot's next plan and SHALL NOT block it. If InvenTree no longer has it, preparation SHALL block with `made_change_undone` until the operator confirms it again or clears it.
 
 #### Scenario: Changes made, stock refused
 
@@ -952,7 +958,7 @@ A confirmed change, fill or added part of an existing Part that an earlier settl
 
 #### Scenario: Fill made on a version without changes
 
-- **GIVEN** a deployment that prepares `/3` or `/4`, and round 1 filled a parameter of a lot's Part and was refused its stock
+- **GIVEN** round 1 filled a parameter of a lot's Part and was refused its stock
 - **WHEN** the lot is corrected and prepared again
 - **THEN** the plan holds the stock and not the fill, and approval accepts it.
 

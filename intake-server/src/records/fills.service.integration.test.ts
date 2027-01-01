@@ -24,14 +24,14 @@ describe('confirming fills', () => {
     targetContextId: fixture.config.targetContextId,
   })
 
-  /** The Records read; `stageEffects` is whether the deployment can apply fills. */
+  /** The Records read; `deployed` is whether the deployment can apply fills. */
   async function records(
     fixture: Fixture,
     batchId: string,
-    stageEffects = true,
+    deployed = true,
   ): Promise<BatchRecordsDto> {
     return recordsReader(fixture.api.pool, binding(fixture), fixture.config, false, {
-      stageEffects: async () => stageEffects,
+      deployed: async () => deployed,
     })(batchId)
   }
 

@@ -10,7 +10,7 @@ import {
 } from '@invimport/contracts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { checkedSelection } from '#/review/selection.service.ts'
 import { catalogue } from '#test/support/field-figures.ts'
@@ -196,9 +196,8 @@ describe('a value that changes', () => {
     const counted = await using('quantity', '500')
     // Relying on the quantity too would stale it with the count.
     const packed = await research.publish([research.relied('packaging', BAG)], ['identity'])
-    await operatorReviewService(fixture.db.pool, fixture.config).bulkEdit(batchId, randomUUID(), {
+    await previewedCommands(fixture.db.pool, fixture.config).bulkEdit(batchId, randomUUID(), {
       expected_revision: (await snapshotOf(fixture, batchId)).revision,
-      preview: false,
       lot_ids: [lotId],
       change: { quantity: { mode: 'set', value: '480' } },
     })

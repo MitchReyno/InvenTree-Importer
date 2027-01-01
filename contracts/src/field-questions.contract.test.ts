@@ -19,10 +19,11 @@ const question = {
   basis: 'a'.repeat(64),
 }
 
-test('a field question names an asking field, at most eight readings and an opaque basis', () => {
+test('a field question names an asking field, at most eleven readings and an opaque basis', () => {
   assert.isTrue(Value.Check(FieldQuestion, question))
+  assert.isTrue(Value.Check(FieldQuestion, { ...question, read_as: Array(11).fill('x') }))
   assert.isFalse(Value.Check(FieldQuestion, { ...question, field: 'nos' }))
-  assert.isFalse(Value.Check(FieldQuestion, { ...question, read_as: Array(9).fill('x') }))
+  assert.isFalse(Value.Check(FieldQuestion, { ...question, read_as: Array(12).fill('x') }))
   assert.isFalse(Value.Check(FieldQuestion, { ...question, read_as: ['x'.repeat(81)] }))
   assert.isFalse(Value.Check(FieldQuestion, { ...question, basis: 'not a digest' }))
   assert.isTrue(Value.Check(FieldQuestionChanged, { questions: [question] }))

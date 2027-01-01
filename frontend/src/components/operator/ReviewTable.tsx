@@ -26,6 +26,7 @@ export interface ReviewTableProps {
   media?: Pick<MediaSnapshotDto, 'evidence' | 'groups'>
   lotIds: string[]
   selected: ReadonlySet<string>
+  selectable: (lotId: string) => boolean
   disabled: boolean
   toggle: (lotId: string) => void
   toggleAll: (lotIds: string[]) => void
@@ -97,6 +98,7 @@ export function ReviewTable({
   media,
   lotIds,
   selected,
+  selectable,
   disabled,
   toggle,
   toggleAll,
@@ -117,7 +119,7 @@ export function ReviewTable({
       id: lot.lot_id,
       label: lot.label,
       // An approved lot is settled, so it never joins a selection.
-      unselectable: lot.approved,
+      unselectable: lot.approved || !selectable(lot.lot_id),
       cells: {
         state: { value: '', content: <LotState lot={lot} /> },
         mpn: { value: facts.mpn ?? '' },

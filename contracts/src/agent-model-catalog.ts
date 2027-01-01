@@ -65,11 +65,8 @@ const nullableTime = Type.Union([time, Type.Null()])
 
 export const AgentProviderCatalog = object({
   state: Type.Union(CATALOG_STATES.map((state) => Type.Literal(state))),
-  /**
-   * A read is requested or running, whatever `state` says of the list shown. Read level 3; a
-   * server from before it leaves it out, and then only `state: reading` says a read runs.
-   */
-  read_underway: Type.Optional(Type.Boolean()),
+  /** A read is requested or running, whatever `state` says of the list shown. */
+  read_underway: Type.Boolean(),
   /** The provider's current authentication, which the list belongs to. */
   authentication: AgentSelection.properties.authentication,
   /** Where the stored list came from: the pinned CLI or the provider's models API. */

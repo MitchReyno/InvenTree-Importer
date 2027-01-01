@@ -15,7 +15,7 @@ async function suppliedBatch(
   t: TestContext,
   wrapMatchReader?: (reader: MatchReader) => MatchReader,
 ) {
-  const batch = await catalogueBatch(t, 'fifth', false, wrapMatchReader)
+  const batch = await catalogueBatch(t, false, wrapMatchReader)
   const { capture, edit } = batch
   const rockby = { draft_id: randomUUID(), name: 'Rockby' }
   await edit(supplierSettings([rockby]))
@@ -52,7 +52,7 @@ describe('a new supplier through review, preparation and apply', () => {
     const { complete, nodes } = await tree(preview)
     assert.isTrue(complete)
     assert.deepEqual(
-      nodes!.filter(({ label }) => label === 'Rockby').map(({ kind, state }) => [kind, state]),
+      nodes.filter(({ label }) => label === 'Rockby').map(({ kind, state }) => [kind, state]),
       [['company', 'new']],
     )
     await applied(preview)
@@ -226,7 +226,7 @@ describe('a new supplier through review, preparation and apply', () => {
     const { capture, fake, prepared, applied, issues, fixture } = await suppliedBatch(t)
     await applied(await prepared())
     const { rows } = await fixture.db.pool.query(
-      "SELECT pk FROM fake_known_company WHERE name = 'Rockby'",
+      "SELECT pk FROM fake_company WHERE name = 'Rockby'",
     )
     await fake.deleteCatalogue('company', String(rows[0].pk))
     const found = (await issues([capture.b.id])).filter(({ message }) => message.includes('Rockby'))

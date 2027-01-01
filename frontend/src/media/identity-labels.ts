@@ -62,7 +62,7 @@ export function mediaDisplayLabels(
   const versionLabels = new Map<string, string>()
   const files = [
     ...evidence,
-    ...removed.map((item) => ({ ...item, versions: item.removed_versions ?? [] })),
+    ...removed.map((item) => ({ ...item, versions: item.removed_versions })),
   ]
   for (const item of files) {
     const name = evidenceLabels.get(item.id) ?? item.label

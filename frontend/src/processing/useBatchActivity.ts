@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
+import { useReadFailed } from '#/queries/standing'
 import { useReadAfterHint } from '#/queries/useReadAfterHint'
 import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { useRetainedPollInterval, useServerScope } from '#/context'
@@ -25,5 +26,6 @@ export function useBatchActivity(read: ProcessingClient['batchActivity'], batchI
   })
   // Current for display once a read started after the last relevant hint, or its cursor covers it.
   const current = useReadAfterHint(read ? queryKey : undefined, 'shown')
-  return { query, current }
+  const failed = useReadFailed(queryKey)
+  return { query, current, failed }
 }

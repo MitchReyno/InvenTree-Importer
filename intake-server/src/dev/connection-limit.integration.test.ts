@@ -1,9 +1,10 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
+import { database } from '#/db/database.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { PROCESSING_CONNECTION_LIMIT } from '#/agents/raw-output/storage.service.ts'
-import { raiseConnectionLimit } from '#/dev/connection-limit.ts'
+import { ensureServerLogin, raiseConnectionLimit } from '#/dev/connection-limit.ts'
 
 useSystemClock()
 
@@ -34,6 +35,31 @@ describe('dev-connection-limit', () => {
       for (const name of Object.values(names)) {
         await db.pool.query(`DROP ROLE IF EXISTS ${name}`)
       }
+      await db.dispose()
+    }
+  })
+  test('a server login made at a lower limit gets room, and keeps its password', async () => {
+    const db = await isolatedDatabase({ migrate: false })
+    const name = `intake_${randomUUID().replaceAll('-', '')}`
+    const url = new URL(db.url)
+    url.username = name
+    url.password = randomUUID()
+    try {
+      await ensureServerLogin(db.pool, name, url.password, 1)
+      await ensureServerLogin(db.pool, name, 'another', 2)
+      const login = database(url.toString(), 2)
+      try {
+        const both = await Promise.allSettled([login.pool.connect(), login.pool.connect()])
+        both.forEach((checkout) => checkout.status === 'fulfilled' && checkout.value.release())
+        assert.deepEqual(
+          both.map(({ status }) => status),
+          ['fulfilled', 'fulfilled'],
+        )
+      } finally {
+        await login.close()
+      }
+    } finally {
+      await db.pool.query(`DROP ROLE IF EXISTS ${name}`)
       await db.dispose()
     }
   })

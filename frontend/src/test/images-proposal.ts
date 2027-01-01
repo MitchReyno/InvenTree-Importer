@@ -56,6 +56,7 @@ export function imagesProposal(crops: ProcessingImageCropDto[]): ProcessingImage
   const proposal: ProcessingImagesProposalDto = {
     proposal_id: mediaId(20),
     job_id: mediaId(21),
+    attempt_id: mediaId(23),
     lot_id: mediaId(22),
     summary: 'Two crops of the part.',
     created_at: '2026-11-06T01:00:00.000Z',

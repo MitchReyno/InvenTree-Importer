@@ -51,6 +51,8 @@ export async function fakeProcessingRead({
     moved: [] as string[],
     /** Amendments Match keeps, or has yet to decide on. */
     held: [] as string[],
+    /** Lots Match holds, whose messages their group skips. */
+    heldLots: [] as string[],
   }
   const jobOf = (lot: string) => LOTS.find((entry) => entry.lot === lot)!.job
   /** A lot's work, as `processing_lot_work` shows it: its attempt and its own input there. */
@@ -201,13 +203,14 @@ export async function fakeProcessingRead({
       // `selectEndedJobs`
       {
         match: 'WHERE j.batch_id=$1 AND j.current_attempt_id IS NULL',
-        reply: () =>
+        reply: ([, failed]) =>
           fake.tables
             .processing_job!.filter(
               ({ current_attempt_id: attempt, id, state: now }) =>
                 attempt === null &&
                 now !== 'unclaimed' &&
-                fake.find('processing_attempt_lot', { job_id: id }).length,
+                ((failed && now === 'failed') ||
+                  fake.find('processing_attempt_lot', { job_id: id }).length),
             )
             .map(({ id, revision, stage, state: now, subject_id }) => ({
               id,
@@ -377,6 +380,32 @@ export async function fakeProcessingRead({
             ? [[BATCH]]
             : [],
       },
+      // `selectCurrentMemberships`, its columns in order
+      {
+        match: /^select .* from "processing_job" inner join "processing_attempt" .* left join/s,
+        reply: (ids) =>
+          fake.tables
+            .processing_job!.filter(({ id }) => ids.includes(id))
+            .map((row) => ({ row, work: workOf(String(row.id)) }))
+            .flatMap(({ row, work }) =>
+              work
+                ? [
+                    [
+                      true,
+                      fake.find('processing_attempt_lot', {
+                        attempt_id: work.attempt.id,
+                        job_id: row.id,
+                      })[0]!.state,
+                      state.heldLots.includes(String(row.subject_id)),
+                      row.subject_id,
+                      work.attempt.state,
+                      fake.find('agent_session', { attempt_id: work.attempt.id })[0]!.session_state,
+                      row.id,
+                    ],
+                  ]
+                : [],
+            ),
+      },
     ],
   })
   const waiting = fake.job(LOTS[2]!.job)!
@@ -400,5 +429,24 @@ export async function fakeProcessingRead({
   for (const { lot_id, identity_revision } of fake.tables.processing_match!) {
     publishedUnder.set(lot_id, identity_revision)
   }
-  return { ...fake, attempt, client, facts: state, questionState, snapshot }
+  /** Takes a lot's job from its session, as queueing it again does, then ends that wait as `state`. */
+  const letGo = (id: string, state: string) => {
+    for (const member of fake.find('processing_attempt_lot', { job_id: id, state: 'active' })) {
+      Object.assign(member, { state: 'released', ended_at: '2026-01-02 00:00:00+00' })
+    }
+    Object.assign(fake.job(id)!, {
+      state,
+      current_attempt_id: null,
+      unclaimed_since: state === 'unclaimed' ? '2026-01-02 00:00:00+00' : null,
+    })
+  }
+  return {
+    letGo,
+    ...fake,
+    attempt,
+    client,
+    facts: state,
+    questionState,
+    snapshot,
+  }
 }

@@ -57,11 +57,6 @@ export function leavesEarlierSendUnknown(error: unknown) {
   )
 }
 
-/** As `refusedForAccess`, for a failure already classified. */
-export function isAccessFailure({ kind, code }: CommandFailure) {
-  return kind === 'rejected' && code !== null && (code === 'no_access' || ACCESS_REFUSALS.has(code))
-}
-
 export function classifyFailure(error: unknown): CommandFailure {
   // Sent before a restore: never resent, since its key and revision describe the earlier history.
   if (error instanceof HistoryChanged && error.dispatched) {
@@ -119,6 +114,14 @@ const REJECTION_MESSAGES: Record<string, string> = {
   location_proposal_stale:
     'Match’s proposed location changed, so nothing was saved. Look at what it proposes now, then confirm again.',
   lot_said_not_made: `An earlier round’s stock for this lot was settled as not made. ${PROMISES.looked_for()}, so the lot can’t be split or merged.`,
+  impact_changed:
+    'This would now do something else than its preview said, so nothing was applied. Preview it again.',
+  region_changed:
+    'A region changed after you chose, or its photo was deleted or restored, so nothing was saved. Choose again.',
+  proposal_changed:
+    'What the agents propose here changed since it was shown, so nothing was saved. Check the values below, then confirm again.',
+  proposed_values_unavailable:
+    'What the agents propose can’t be read now, so nothing was saved. Try again shortly.',
   issue_not_found: 'This warning no longer applies. Reload to see current issues.',
   stale_issue: 'This warning changed since it was shown. Reload before dismissing it.',
   issue_not_dismissible: 'Blocking issues cannot be dismissed; fix the underlying fact.',

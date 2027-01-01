@@ -180,6 +180,16 @@ const batch = {
   cursor: { stream_id: '70000000-0000-4000-8000-000000000007', sequence: '0' },
 } as unknown as CaptureSnapshotDto
 
+/** The states the server lets a current attempt be cancelled from. */
+const CANCELLABLE = new Set([
+  'queued',
+  'running',
+  'waiting_for_user',
+  'waiting_for_login',
+  'waiting_for_capacity',
+  'interrupted',
+])
+
 function job(n: number, stage: string, state: string, subject: string | null, extra = {}) {
   return {
     id: id(n),
@@ -191,6 +201,7 @@ function job(n: number, stage: string, state: string, subject: string | null, ex
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
     qualification: 'fixture_only',
+    can_cancel: CANCELLABLE.has(state),
     proposals: [],
     questions: [],
     ...extra,
@@ -397,6 +408,7 @@ const snapshot = () =>
     batch_id: batchId,
     capture_revision: batch.revision,
     runner_status: 'native_unverified',
+    archived: false,
     cursor: batch.cursor,
     jobs: [
       // TODO(#1053): two lot-level Examine jobs beside the lead, which the server never queues.
@@ -406,6 +418,7 @@ const snapshot = () =>
           question(2, lot(2), 'Is the last letter of the marking a P?', 'Assuming ATmega328P'),
         ],
         session_state: 'waiting_input',
+        chat_eligible: true,
         latest_status: {
           text: 'Waiting for the marking answer',
           at: '2026-11-06T09:04:00.000Z',
@@ -413,6 +426,7 @@ const snapshot = () =>
       }),
       job(3, 'research', 'running', lot(3), {
         session_state: 'running',
+        chat_eligible: true,
         latest_status: {
           text: 'Checking the LM358 datasheet',
           at: '2026-11-06T09:06:00.000Z',
@@ -421,6 +435,7 @@ const snapshot = () =>
       }),
       job(4, 'images', imagesState, lot(1), {
         session_state: imagesState,
+        chat_eligible: true,
         attempt_number: '3',
         start_fresh: { allowed: true },
         ...(imagesCrash ? { questions: [unreadAnswer()] } : {}),
@@ -428,6 +443,7 @@ const snapshot = () =>
       job(5, 'examine', 'running', null, {
         ...(examined ? { proposals: examinedProposals } : {}),
         session_state: 'running',
+        chat_eligible: true,
         latest_status: {
           text: 'Checking whether packet A’s two photos show one bag',
           at: '2026-11-06T09:05:00.000Z',
@@ -440,6 +456,7 @@ const snapshot = () =>
       job(6, 'research', 'running', lot(2), {
         ...(groups ? { attempt_id: id(23) } : {}),
         session_state: 'running',
+        chat_eligible: true,
         latest_status: {
           text: 'Comparing the ATmega328P and PB datasheets',
           at: '2026-11-06T09:05:30.000Z',
@@ -448,7 +465,11 @@ const snapshot = () =>
       }),
       ...(groups
         ? [
-            job(7, 'research', 'running', lot(1), { attempt_id: id(23), session_state: 'running' }),
+            job(7, 'research', 'running', lot(1), {
+              attempt_id: id(23),
+              session_state: 'running',
+              chat_eligible: true,
+            }),
             { ...job(8, 'images', 'unclaimed', lot(2)), attempt_id: undefined },
           ]
         : []),
@@ -604,8 +625,9 @@ function shownFailure(): SessionFailureDto {
 }
 
 /** A failure as the list and history reads summarise it (`SessionFailureSummary`). */
-function failureSummary({ id, category, summary, recovery, details_available }: SessionFailureDto) {
-  return { id, category, summary, recovery, details_available }
+function failureSummary(failure: SessionFailureDto) {
+  const { id, category, summary, recovery, details_available, timestamp } = failure
+  return { id, category, summary, recovery, details_available, failed_at: timestamp }
 }
 
 const stepCounts = { questions: 0, failed: 0, jobs: 0, ready: 0, running: 0 }
@@ -625,7 +647,7 @@ const attention = {
     },
   },
   review: { to_check: 3, changed_after_review: 0, needs_answer: 2, to_decide: 2, records: 4 },
-  changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [
     {
       key: 'question:stepped',
@@ -685,11 +707,28 @@ const attention = {
 /** Paused batches; Pause all and Resume change it, and the next list read shows it. */
 const paused = new Set<string>()
 
+/** Every lot of a running session continues as it does, held or not (`decideContinuation`). */
+const RUNNING = { continuation: { action: 'running' as const, needs: [] } }
+
 /** The Research group's lots as the Agents read lists them: the op-amp waits on Match. */
 const groupLots = [
-  { job_id: id(3), lot_id: lot(3), state: 'running', membership: 'active', held: true },
-  { job_id: id(7), lot_id: lot(1), state: 'running', membership: 'active', held: false },
-  { job_id: id(6), lot_id: lot(2), state: 'running', membership: 'active', held: false },
+  { job_id: id(3), lot_id: lot(3), state: 'running', membership: 'active', held: true, ...RUNNING },
+  {
+    job_id: id(7),
+    lot_id: lot(1),
+    state: 'running',
+    membership: 'active',
+    held: false,
+    ...RUNNING,
+  },
+  {
+    job_id: id(6),
+    lot_id: lot(2),
+    state: 'running',
+    membership: 'active',
+    held: false,
+    ...RUNNING,
+  },
 ] as const satisfies AgentSessionDto['lots']
 
 const fixtureSessions = () => {
@@ -707,7 +746,6 @@ const fixtureSessions = () => {
       state_since: failure.timestamp,
       failure: {
         ...failureSummary(shownFailure()),
-        failed_at: failure.timestamp,
         cause: imagesCrash
           ? { code: 'agent_process_failed', provider: 'claude' }
           : {
@@ -893,6 +931,7 @@ export function proofHistory() {
                 summary: failure.summary,
                 recovery: shownFailure().recovery,
                 details_available: true,
+                failed_at: '2026-11-06T01:10:00.000Z',
                 cause: { code: 'agent_process_failed', provider: 'claude' },
               },
               ...(imagesCrash.host ?? {}),

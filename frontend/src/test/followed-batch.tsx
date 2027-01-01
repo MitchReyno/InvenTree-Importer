@@ -1,12 +1,17 @@
+import { same } from '#/capture/replan'
 import { act } from '@testing-library/react'
 import { vi } from 'vitest'
 import {
   validate,
+  type BulkEditDto,
   type CaptureEditDto,
   type CaptureSnapshotDto,
   type ManualIssueDto,
+  type OperatorImpactDto,
+  type OperatorOutcomeDto,
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
+  type RestructureDto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { captureLot, nextCapture } from '@invimport/contracts/testing'
@@ -15,6 +20,8 @@ import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
 import { RetainedPollIntervalContext, WriteGateContext } from '#/context'
 import type { WriteGate } from '#/lifecycle/write-gate'
+import type { MediaClient } from '#/media/types'
+import { mediaId, photoEvidence, photoVersion } from '#/test/media-evidence'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import type { QueryFamily } from '#/queries/live-relevance'
@@ -24,6 +31,7 @@ import {
   batch,
   batchId,
   c,
+  impact,
   manualClient,
   operatorClient,
   operatorLot,
@@ -36,6 +44,12 @@ import { fixtureScope, render } from '#/test/render'
 const READING = 'a0000000-0000-4000-8000-000000000001'
 const JOB = '70000000-0000-4000-8000-000000000001'
 const ATTEMPT = '70000000-0000-4000-8000-000000000002'
+
+type SplitChildren = Omit<
+  Extract<RestructureDto['change'], { kind: 'split_lot' }>['children'][number],
+  'label'
+>[] &
+  { label?: string }[]
 
 const uuid = (kind: string, n: number) =>
   `${kind}0000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
@@ -82,6 +96,17 @@ export const observedBatch: CaptureSnapshotDto = {
   ],
 }
 
+/** The photo the reading is on. */
+export const observedPhoto = photoEvidence(1, 'Packet photo', {
+  versions: [
+    // As large as its region says, or the server refuses the region (`requireEvidenceRegion`).
+    photoVersion(0x101, 1, {
+      id: observedBatch.evidence_observations[0].evidence_version_id,
+      pages: [{ page: 1, width: 100, height: 100, preview_id: mediaId(0x1101) }],
+    }),
+  ],
+})
+
 /**
  * A batch server that an agent or the operator changes, and the reads a live hint asks for. A
  * change raises the batch's revision and its event sequence, and the operator review names the
@@ -92,24 +117,28 @@ export function mountFollowed(
   start: CaptureSnapshotDto = splitBatch,
   firstReview?: Promise<OperatorReviewDto>,
   gate?: WriteGate,
+  media?: MediaClient,
 ) {
   history.replaceState(null, '', `#${batchId}/${tab}`)
   const cache = createServerQueryClient()
   let current = start
   let review: OperatorReviewDto = operatorReview
 
-  /** `lot` is one the change edits, whose own revision rises too (`capture/subjects.repository.ts`). */
-  const change = (next: (read: CaptureSnapshotDto) => CaptureSnapshotDto, lot?: string) => {
+  /** `edited` lots' own revisions rise too (`touchSubject` in `capture/subjects.repository.ts`). */
+  const change = (
+    next: (read: CaptureSnapshotDto) => CaptureSnapshotDto,
+    ...edited: readonly string[]
+  ) => {
     current = nextCapture(
       current,
-      { events: 1, batch: 1, ...(lot ? { lots: { [lot]: 1 } } : {}) },
+      { events: 1, batch: 1, lots: Object.fromEntries(edited.map((id) => [id, 1])) },
       next,
     )
     review = {
       ...review,
       revision: current.revision,
       cursor: current.cursor,
-      lots: listed(current, review.lots, lot),
+      lots: listed(current, review.lots, edited),
     }
     return current
   }
@@ -133,20 +162,95 @@ export function mountFollowed(
   }
 
   /**
+   * Another client reads a Part again. The batch keeps both readings, with an event and no new
+   * revision (`saveObservations` in `intake-server/src/capture/capture.service.ts`).
+   */
+  function readsPartAgain(id: string, label: string) {
+    const again = {
+      ...current.observations.find((item) => item.id === id)!,
+      id: uuid('d', 0x100),
+      label,
+    }
+    current = nextCapture(current, { events: 1 }, (read) => ({
+      ...read,
+      observations: [...read.observations, again],
+    }))
+    review = { ...review, cursor: current.cursor }
+  }
+
+  /**
+   * Another client marks a lot reviewed, which adds an event and leaves the revision
+   * (`markReviewed` in `intake-server/src/review/mark-reviewed.service.ts`, which refuses one with a
+   * problem or an open warning).
+   */
+  function marksReviewed(id: string) {
+    const { issues } = review.lots.find((lot) => lot.lot_id === id)!
+    const inTheWay = [
+      ...issuesOf(
+        current,
+        current.lots.find((lot) => lot.id === id)!,
+      ),
+      ...issues.filter((issue) => issue.disposition === null),
+    ]
+    if (inTheWay.length) {
+      throw new Error(`${id} can't be reviewed: ${inTheWay[0].code}`)
+    }
+    current = nextCapture(current, { events: 1 })
+    review = {
+      ...review,
+      cursor: current.cursor,
+      lots: review.lots.map((lot) =>
+        lot.lot_id === id ? { ...lot, review_state: 'reviewed' } : lot,
+      ),
+    }
+  }
+
+  /**
    * A split makes its lots and retires the first for good, in one revision that both reads show
    * (`intake-server/src/operator-review/operator-review.service.ts`). They keep its Part and location,
-   * and each has its own quantity (`splitLot` in `capture/operator-commands.service.ts`).
+   * and each has its own quantity and the observations it names; the rest stay on the retired lot
+   * (`splitLot` in `capture/operator-commands.service.ts`).
    */
-  function splits(lotId: string) {
+  function splits(lotId: string, children: SplitChildren = [{ quantity: '1' }, { quantity: '1' }]) {
     const { label, location, part_subject_id } = current.lots.find((lot) => lot.id === lotId)!
-    const kept = { location, part_subject_id, quantity: { mode: 'set' as const, value: '1' } }
-    const made = [newLot(kept), newLot(kept)]
+    const made = children.map(({ observation_ids: ids = [], quantity, ...named }) =>
+      newLot({
+        ...named,
+        location,
+        part_subject_id,
+        quantity: { mode: 'set', value: quantity },
+        evidence_observation_ids: ids,
+        // Each observation moved raises the set of both lots (`moveByOperator`).
+        observation_set_version: ids.length ? String(ids.length) : null,
+      }),
+    )
+    const moved = children.flatMap(({ observation_ids: ids = [] }) => ids).length
+
+    const holder = (id: string) => made.find((lot) => lot.evidence_observation_ids.includes(id))
+
     change((read) => ({
       ...read,
       lots: [
-        ...read.lots.map((lot) => (lot.id === lotId ? { ...lot, retired: true as const } : lot)),
+        ...read.lots.map((lot) =>
+          lot.id === lotId
+            ? {
+                ...lot,
+                retired: true as const,
+                evidence_observation_ids: lot.evidence_observation_ids.filter((id) => !holder(id)),
+                observation_set_version: moved
+                  ? String(BigInt(lot.observation_set_version ?? 0) + BigInt(moved))
+                  : lot.observation_set_version,
+              }
+            : lot,
+        ),
         ...made,
       ],
+      evidence_observations: read.evidence_observations.map((item) => {
+        const lot = holder(item.id)
+        return lot
+          ? { ...item, lot_id: lot.id, operator_edited: true, revision: read.revision }
+          : item
+      }),
     }))
     review = {
       ...review,
@@ -204,10 +308,111 @@ export function mountFollowed(
     }
     const reply = change(
       (read) => applied(read, input.change),
-      input.change.kind === 'lot' ? input.change.id : undefined,
+      ...(input.change.kind === 'lot' ? [input.change.id] : []),
     )
     replies.set(key, { request: canonicalRecord(input), reply })
     return reply
+  }
+
+  const outcomes = new Map<string, { request: string; outcome: OperatorOutcomeDto }>()
+
+  /**
+   * An operator command, whose key belongs to its action: refused off the batch's revision, for a retired lot, or when it would undo a
+   * review its preview didn't name. A preview saves nothing (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
+   * `requireActiveLots` in `capture/operator-commands.service.ts`).
+   */
+  async function commanded(
+    input: BulkEditDto | RestructureDto,
+    key: string,
+    lotIds: readonly string[],
+    apply: () => void,
+    made: Partial<OperatorImpactDto> = {},
+  ): Promise<OperatorOutcomeDto> {
+    const request = canonicalRecord(input)
+    const known = input.preview ? undefined : outcomes.get(key)
+    if (known) {
+      if (known.request !== request) {
+        throw new IntakeRequestError(409, 'payload_conflict')
+      }
+      return known.outcome
+    }
+    if (input.expected_revision !== current.revision) {
+      throw new IntakeRequestError(412, 'revision_conflict')
+    }
+    if (current.lots.some((lot) => lotIds.includes(lot.id) && lot.retired)) {
+      throw new IntakeRequestError(409, 'lot_retired')
+    }
+    const effects = {
+      ...impact,
+      invalidated_review_subject_ids: review.lots
+        .filter((lot) => lotIds.includes(lot.lot_id) && lot.review_state === 'reviewed')
+        .map((lot) => lot.lot_id),
+      affected_lot_ids: [...lotIds],
+      ...made,
+    }
+    if (input.preview) {
+      return { status: 'previewed', revision: current.revision, impact: effects }
+    }
+    if (!same(effects, input.previewed)) {
+      throw new IntakeRequestError(409, 'impact_changed')
+    }
+    const before = new Set(current.lots.map((lot) => lot.id))
+    apply()
+    const madeIds = current.lots.filter((lot) => !before.has(lot.id)).map((lot) => lot.id)
+    const outcome: OperatorOutcomeDto = {
+      status: 'applied',
+      revision: current.revision,
+      impact: {
+        ...effects,
+        created_lots: effects.created_lots.map((lot, at) => ({ ...lot, lot_id: madeIds[at] })),
+      },
+    }
+    outcomes.set(key, { request, outcome })
+    return outcome
+  }
+
+  async function bulkEdits(_id: string, input: BulkEditDto, key: string) {
+    validate('BulkEdit', input)
+    const { lot_ids: ids, change: values } = input
+    return commanded(input, `bulk_edit:${key}`, ids, () => {
+      change(
+        (read) => ({
+          ...read,
+          lots: read.lots.map((lot) => (ids.includes(lot.id) ? { ...lot, ...values } : lot)),
+        }),
+        ...ids,
+      )
+    })
+  }
+
+  async function restructures(_id: string, input: RestructureDto, sentKey: string) {
+    validate('Restructure', input)
+    const key = `restructure:${sentKey}`
+    const asked = input.change
+    if (asked.kind === 'split_lot') {
+      // A preview's lots have no identity yet.
+      const made = asked.children.map(({ label }) => ({ lot_id: null, label }))
+      return commanded(input, key, [asked.lot_id], () => splits(asked.lot_id, asked.children), {
+        retired_lot_ids: [asked.lot_id],
+        created_lots: made,
+      })
+    }
+    if (asked.kind === 'move_lots' && asked.destination.kind !== 'new') {
+      const { lot_ids: ids, destination } = asked
+      const part = destination.kind === 'existing' ? destination.part_subject_id : null
+      return commanded(input, key, ids, () => {
+        change(
+          (read) => ({
+            ...read,
+            lots: read.lots.map((lot) =>
+              ids.includes(lot.id) ? { ...lot, part_subject_id: part } : lot,
+            ),
+          }),
+          ...ids,
+        )
+      })
+    }
+    throw new Error(`no simulated ${asked.kind}`)
   }
 
   const client = {
@@ -215,6 +420,8 @@ export function mountFollowed(
     edit: vi.fn<Client['edit']>(edits),
   } satisfies Partial<Client>
   const operator = operatorClient()
+  vi.mocked(operator.bulkEdit).mockImplementation(bulkEdits)
+  vi.mocked(operator.restructure).mockImplementation(restructures)
   vi.mocked(operator.read).mockImplementation(async () => review)
   if (firstReview) {
     vi.mocked(operator.read).mockReturnValueOnce(firstReview)
@@ -258,7 +465,7 @@ export function mountFollowed(
 
   const view = render(page(tab), {
     cache,
-    clients: { operator, processing: processing as unknown as ProcessingClient },
+    clients: { operator, processing: processing as unknown as ProcessingClient, media },
   })
 
   const readAgain = (resource: QueryFamily) =>
@@ -279,7 +486,9 @@ export function mountFollowed(
     edits,
     resumes: () => change((read) => ({ ...read, archived: false })),
     addLotUnread,
+    marksReviewed,
     splits,
+    readsPartAgain,
     instructs,
     async agentAddsLot({ waitForCapture = true } = {}) {
       addLotUnread()
@@ -324,12 +533,27 @@ export function applied(
       ),
     }
   }
-  if (change.kind === 'observation') {
+  if (change.kind === 'part' && change.choice) {
+    const { id, choice } = change
+    return {
+      ...read,
+      parts: read.parts.map((part) => (part.id === id ? { ...part, choice } : part)),
+    }
+  }
+  if (change.kind === 'lot_exclusion') {
+    const { reason } = change
+    const excluded = reason === null ? undefined : { reason, at: read.updated_at }
+    return {
+      ...read,
+      lots: read.lots.map((lot) => (lot.id === change.lot_id ? { ...lot, excluded } : lot)),
+    }
+  }
+  if (change.kind === 'observation' && 'observation_id' in change) {
     return {
       ...read,
       // The lot using the reading is edited, and looked at again (`evidence-observations.service.ts`).
       lots: read.lots.map((lot) =>
-        lot.evidence_observation_ids.includes(change.observation_id ?? '')
+        lot.evidence_observation_ids.includes(change.observation_id)
           ? { ...lot, operator_edited: lot.origin === 'agent', reexamine: true }
           : lot,
       ),
@@ -358,12 +582,12 @@ export function applied(
 function listed(
   { lots }: CaptureSnapshotDto,
   known: OperatorReviewDto['lots'],
-  edited?: string,
+  edited: readonly string[],
 ): OperatorReviewDto['lots'] {
   const active = lots.filter((lot) => !lot.retired)
   return active.map(({ id, label, part_subject_id: part }) => {
     const before = known.find((lot) => lot.lot_id === id) ?? operatorLot(id, label, {})
-    const changed = id === edited && before.review_state === 'reviewed'
+    const changed = edited.includes(id) && before.review_state === 'reviewed'
     return {
       ...before,
       label,
@@ -423,6 +647,7 @@ function jobs({ revision, cursor }: CaptureSnapshotDto, examine: boolean) {
     batch_id: batchId,
     capture_revision: revision,
     runner_status: 'fixture_only',
+    archived: false,
     cursor,
     jobs: [
       {
@@ -432,10 +657,12 @@ function jobs({ revision, cursor }: CaptureSnapshotDto, examine: boolean) {
         revision: '2',
         state: 'waiting_for_user',
         session_state: 'waiting_input',
+        chat_eligible: true,
         attempt_id: ATTEMPT,
         input_sha256: 'a'.repeat(64),
         attempt_number: '1',
         qualification: 'fixture_only',
+        can_cancel: true,
         proposals: [],
         questions: [],
       },

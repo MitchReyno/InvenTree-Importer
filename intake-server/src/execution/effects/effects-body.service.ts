@@ -164,7 +164,7 @@ async function stockNoteBody(pool: Pool, runId: string, plan: EffectsPlan, step:
 /** What a note's create sends to InvenTree 1.7 (`note_create.json`). */
 export function noteBody(plan: EffectsPlan, step: EffectOperation, item: string) {
   const line = plan.operations.find((operation) => operation.operationKey === step.partSubjectId)
-  if (!line?.details?.notes) {
+  if (!line?.details.notes) {
     throw new Error('stock_note_missing')
   }
   return {

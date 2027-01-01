@@ -4,7 +4,7 @@ import { checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { continuationFor } from './vectors/continuation.ts'
 
-/** A running first attempt on the shared VM; `continued` adds its continuation. */
+/** A running first attempt on the shared VM, which its job holds; `continued` gives another view. */
 export function sessionAttempt(
   overrides: Partial<SessionHistoryAttemptDto> = {},
 ): SessionHistoryAttemptDto {
@@ -21,6 +21,7 @@ export function sessionAttempt(
     selection: { provider: 'claude', authentication: 'subscription', model: 'claude-opus-5-5' },
     actual_model: 'claude-opus-5-5',
     web: { public_pages: true, prefer_datasheets: true },
+    continuation: { action: 'running', needs: [] },
     ...overrides,
   })
 }

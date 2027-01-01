@@ -25,7 +25,7 @@ import {
   withAmendment,
   withNote,
 } from './identity.service.ts'
-import { strongKey } from './keys.ts'
+import { namesCompany, strongKey } from './keys.ts'
 
 const AMENDMENT = testId('b', 2)
 const NOTED = testId('b', 3)
@@ -167,6 +167,34 @@ describe('identity.service', () => {
     assert.deepEqual(mergeIdentity(proposals(undefined), undefined, keys), [
       { field: 'mpn', value: 'LM358P', stage: 'operator' },
       { field: 'manufacturer', value: 'Texas Instruments', stage: 'operator' },
+    ])
+  })
+
+  test('no amendment puts another value over one the operator holds', () => {
+    const said = (key: MatchKeyDto, ...values: ResearchIdentityV1Dto[]) =>
+      mergeIdentity(
+        proposals(undefined, ...values),
+        undefined,
+        [key],
+        [key].filter(namesCompany),
+      ).map(({ field, value, stage }) => `${field} ${value} ${stage}`)
+    const theirs: MatchKeyDto = { kind: 'mpn', mpn: 'NM-10K', manufacturer: 'National Instruments' }
+    const closer = amendment({ mpn: 'NM-10K-T5', manufacturer: 'National Semiconductor' })
+
+    assert.deepEqual(said(theirs, closer, closer), [
+      'mpn NM-10K operator',
+      'manufacturer National Instruments operator',
+      'alias NM-10K-T5 research',
+    ])
+    // The same value is theirs still, with Research's evidence for it.
+    assert.deepEqual(said(theirs, amendment({ mpn: 'nm-10k' })), [
+      'mpn nm-10k research',
+      'manufacturer National Instruments operator',
+    ])
+    // A draft's bare name holds no field.
+    assert.deepEqual(said({ kind: 'mpn', mpn: 'A resistor' }, closer), [
+      'mpn NM-10K-T5 research',
+      'manufacturer National Semiconductor research',
     ])
   })
 

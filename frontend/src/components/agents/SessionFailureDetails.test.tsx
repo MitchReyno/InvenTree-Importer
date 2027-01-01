@@ -1,6 +1,7 @@
 import { act, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, test, expect, vi } from 'vitest'
+import { composerGate } from '#/test/composer'
 import { render } from '#/test/render'
 import {
   CLAUDE_ERROR_KINDS,
@@ -36,6 +37,9 @@ const details: SessionFailureDto = {
   truncated: false,
 }
 
+/** The same failure as a session read sends it, with when it was recorded. */
+const summary = { ...details, failed_at: details.timestamp }
+
 // The technical details are a debug-mode disclosure; most tests here exercise it.
 beforeEach(() => {
   window.localStorage.clear()
@@ -53,8 +57,7 @@ test('with debug mode off, the cause leads in plain words, advice waits behind h
     <SessionFailureDetails
       attemptId="attempt"
       failure={{
-        ...details,
-        failed_at: '2026-11-07T00:00:00Z',
+        ...summary,
         cause: { code: 'agent_tool_refused', provider: 'codex' },
         last_status: { text: 'Fetching a page on a private address', at: '2026-11-07T00:00:00Z' },
       }}
@@ -75,7 +78,7 @@ test('with debug mode off, the cause leads in plain words, advice waits behind h
 
 test('an overloaded Claude turn reads with its HTTP status, and its codes show only in debug mode', () => {
   const failure = {
-    ...details,
+    ...summary,
     category: 'provider_network' as const,
     cause: {
       code: 'agent_turn_failed' as const,
@@ -96,7 +99,7 @@ test('an overloaded Claude turn reads with its HTTP status, and its codes show o
 
 test('a failure recorded without a cause says so rather than showing advice as the cause', () => {
   act(() => debugModeController().setEnabled(false))
-  render(<SessionFailureDetails attemptId="attempt" failure={details} />)
+  render(<SessionFailureDetails attemptId="attempt" failure={summary} />)
 
   expect(screen.getByText('Failed · the cause wasn’t recorded')).toBeVisible()
   expect(screen.queryByText('Check CLI configuration.')).not.toBeInTheDocument()
@@ -105,7 +108,7 @@ test('a failure recorded without a cause says so rather than showing advice as t
 
 test('details load lazily, open by keyboard, close and reuse the retained result', async () => {
   const load = vi.fn().mockResolvedValue(details)
-  render(<SessionFailureDetails attemptId="attempt" failure={details} load={load} />)
+  render(<SessionFailureDetails attemptId="attempt" failure={summary} load={load} />)
   expect(load).not.toHaveBeenCalled()
   const button = screen.getByRole('button', { name: 'Show details' })
   button.focus()
@@ -122,7 +125,7 @@ test('details load lazily, open by keyboard, close and reuse the retained result
 test('the details name what a refused Codex turn was refused for', async () => {
   const refused = (refused_tool: SessionFailureDto['refused_tool']) => {
     const load = vi.fn().mockResolvedValue({ ...details, refused_tool })
-    const view = render(<SessionFailureDetails attemptId="attempt" failure={details} load={load} />)
+    const view = render(<SessionFailureDetails attemptId="attempt" failure={summary} load={load} />)
     fireEvent.click(screen.getByRole('button', { name: 'Show details' }))
     return view
   }
@@ -158,7 +161,7 @@ test('old sessions and failed reads show explicit unavailable states', async () 
   render(
     <SessionFailureDetails
       attemptId="attempt"
-      failure={details}
+      failure={summary}
       load={vi.fn().mockRejectedValue(new Error('unavailable'))}
     />,
   )
@@ -184,6 +187,7 @@ test('opening Processing details preserves the chat draft and never retries or s
               summary: details.summary,
               recovery: details.recovery,
               details_available: true,
+              failed_at: '2026-11-06T01:10:00.000Z',
             },
           }),
         ],
@@ -196,7 +200,7 @@ test('opening Processing details preserves the chat draft and never retries or s
       batchId="batch"
       job={{ id: H.job, stage: 'research', attempt_id: H.attempt } as never}
       client={client}
-      startFresh={fresh}
+      composer={composerGate({ startFresh: fresh })}
     />,
   )
   const input = await screen.findByRole('textbox')
@@ -227,7 +231,7 @@ test('a changed server scope never reuses another account diagnostic', async () 
 
   const content = (actorId: string) => (
     <ServerScopeContext.Provider value={{ ...fixtureScope, actorId }}>
-      <SessionFailureDetails attemptId="attempt" failure={details} load={load} />
+      <SessionFailureDetails attemptId="attempt" failure={summary} load={load} />
     </ServerScopeContext.Provider>
   )
 
@@ -251,7 +255,7 @@ test("a failed turn's details name the provider's own error, and only when it re
   }
   const load = vi.fn().mockResolvedValue(reported)
   const { unmount } = render(
-    <SessionFailureDetails attemptId="attempt" failure={reported} load={load} />,
+    <SessionFailureDetails attemptId="attempt" failure={{ ...summary, ...reported }} load={load} />,
   )
   await userEvent.click(screen.getByRole('button', { name: 'Show details' }))
   const term = await screen.findByText('Provider error')
@@ -261,7 +265,7 @@ test("a failed turn's details name the provider's own error, and only when it re
   render(
     <SessionFailureDetails
       attemptId="attempt"
-      failure={details}
+      failure={summary}
       load={vi.fn().mockResolvedValue(details)}
     />,
   )
@@ -288,7 +292,7 @@ test.each(recorded)(
   'a failure recorded as $code $provider_error.kind leads with its own sentence, not the advice',
   (cause) => {
     act(() => debugModeController().setEnabled(false))
-    render(<SessionFailureDetails attemptId="attempt" failure={{ ...details, cause }} />)
+    render(<SessionFailureDetails attemptId="attempt" failure={{ ...summary, cause }} />)
 
     expect(screen.getByText(failureCauseText(cause))).toBeVisible()
     expect(screen.queryByText('Failed · the cause wasn’t recorded')).not.toBeInTheDocument()

@@ -1,7 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import type { ApplyTargetDto } from '@invimport/contracts'
 import { loadDesignation } from '#/execution/designation.service.ts'
-import { capabilityAdmits, stockDetailsAdmitted } from '#/execution/effects/effects-capability.ts'
 import { selectTargetDeployment } from '#/execution/deployments.service.ts'
 
 /** Where approvals write, as readiness and connection status report it. Holds no secret. */
@@ -47,8 +46,8 @@ export async function applyTarget(
       writes: designation.kind === 'local' ? 'local_inventree' : 'designated_server',
       label: designation.label,
       writer: designation.writerUsername,
-      stockDetails: stockDetailsAdmitted(designation.capability),
-      purchaseOrders: capabilityAdmits(designation.capability, 'purchase_order'),
+      stockDetails: true,
+      purchaseOrders: true,
     }
   }
   const [owned] = await selectTargetDeployment(client, deploymentId, targetId)
@@ -57,8 +56,8 @@ export async function applyTarget(
         writes: 'owned_test',
         label: null,
         writer: null,
-        stockDetails: stockDetailsAdmitted(owned.capability),
-        purchaseOrders: capabilityAdmits(owned.capability, 'purchase_order'),
+        stockDetails: true,
+        purchaseOrders: true,
       }
     : NONE
 }

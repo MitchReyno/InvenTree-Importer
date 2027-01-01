@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { logicalEffectKey, partSpecDigest } from '#/execution/effects/effects-plan.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-plan.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { pngOf } from '#test/support/part-effects.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 
@@ -22,7 +22,7 @@ describe('stage-effects', () => {
     'POST /api/barcode/',
   ]
 
-  type Stage = Awaited<ReturnType<typeof fifthEffectsFixture>>
+  type Stage = Awaited<ReturnType<typeof effectsFixture>>
 
   /** The templates the fills name, and what the fixture's existing Part already has. */
   async function existingPart(stage: Stage, fields: { image?: string; link?: string } = {}) {
@@ -32,7 +32,7 @@ describe('stage-effects', () => {
         { pk: 202, name: 'Tolerance' },
       ],
     })
-    await stage.fixture.db.pool.query('UPDATE fake_match_part SET image=$1,link=$2 WHERE pk=144', [
+    await stage.fixture.db.pool.query('UPDATE fake_part SET image=$1,link=$2 WHERE pk=144', [
       fields.image ?? null,
       fields.link ?? null,
     ])
@@ -52,7 +52,7 @@ describe('stage-effects', () => {
     'an existing Part without an image gets one, then its stock and stock image',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const partVersion = await stage.seedVersion('image/png', image('part'))
@@ -97,9 +97,7 @@ describe('stage-effects', () => {
         assert.strictEqual(effect.certainty, 'confirmed')
         assert.deepEqual(effect.remotePks, ['144'])
         assert.strictEqual(effect.conflict, null)
-        const stored = await stage.fixture.db.pool.query(
-          'SELECT image FROM fake_match_part WHERE pk=144',
-        )
+        const stored = await stage.fixture.db.pool.query('SELECT image FROM fake_part WHERE pk=144')
         assert.match(stored.rows[0].image, /^\/media\/part_images\//)
       } finally {
         await stage.dispose()
@@ -111,7 +109,7 @@ describe('stage-effects', () => {
     'a Part created in the run gets its image after the create',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         const version = await stage.seedVersion('image/png', image('created'))
         const observed = await stage.fixture.http(
@@ -172,7 +170,7 @@ describe('stage-effects', () => {
     'an image added to the existing Part after approval refuses the image effect as a conflict; stock still runs',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const version = await stage.seedVersion('image/png', image('part'))
@@ -182,7 +180,7 @@ describe('stage-effects', () => {
         })
         // Someone sets RES-0144's image between approval and apply.
         await stage.fixture.db.pool.query(
-          "UPDATE fake_match_part SET image='/media/part_images/someone-else.png' WHERE pk=144",
+          "UPDATE fake_part SET image='/media/part_images/someone-else.png' WHERE pk=144",
         )
         const result = await stage.apply(runId)
         assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
@@ -193,9 +191,7 @@ describe('stage-effects', () => {
         )!
         assert.strictEqual(effect.certainty, 'none')
         assert.strictEqual(effect.conflict, 'image_present')
-        const stored = await stage.fixture.db.pool.query(
-          'SELECT image FROM fake_match_part WHERE pk=144',
-        )
+        const stored = await stage.fixture.db.pool.query('SELECT image FROM fake_part WHERE pk=144')
         assert.strictEqual(stored.rows[0].image, '/media/part_images/someone-else.png')
         await expect(
           stage.recover(runId, effect.operationKey, 'resume_effect'),
@@ -225,7 +221,7 @@ describe('stage-effects', () => {
     'gaps fills on an existing Part add the datasheet, create a missing row and fill an empty one, leaving the link',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage, {
           image: '/media/part_images/res-0144.png',
@@ -278,7 +274,7 @@ describe('stage-effects', () => {
         })
         assert.deepEqual(JSON.parse(writes[2].body.toString('utf8')), { data: '1%' })
         const part = await stage.fixture.db.pool.query(
-          'SELECT link,image FROM fake_match_part WHERE pk=144',
+          'SELECT link,image FROM fake_part WHERE pk=144',
         )
         assert.deepEqual(part.rows[0], {
           link: 'https://maker.invalid/res-0144',
@@ -300,7 +296,7 @@ describe('stage-effects', () => {
     'gaps fills are refused as conflicts when the field was filled meanwhile; the read-to-write race is documented, not prevented',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         await stage.fixture.fake.seedMatch({
@@ -349,7 +345,7 @@ describe('stage-effects', () => {
             { pk: 5502, model_type: 'part', model_id: 144, template: 201, data: '10 kΩ' },
           ],
         })
-        await stage.fixture.db.pool.query("UPDATE fake_match_parameter SET data='5%' WHERE pk=5501")
+        await stage.fixture.db.pool.query("UPDATE fake_parameter SET data='5%' WHERE pk=5501")
         // The first scoped response proves each conflict even when the reported total is larger.
         await stage.fixture.fake.fault('list_count_ahead')
         const result = await stage.apply(runId)
@@ -366,7 +362,7 @@ describe('stage-effects', () => {
         assert.strictEqual(byKey(gapsFillKey(plan.gapsFills![1])).conflict, 'parameter_present')
         assert.strictEqual(byKey(gapsFillKey(plan.gapsFills![2])).conflict, 'parameter_filled')
         const values = await stage.fixture.db.pool.query(
-          'SELECT pk,data FROM fake_match_parameter WHERE model_id=144 ORDER BY pk',
+          'SELECT pk,data FROM fake_parameter WHERE model_id=144 ORDER BY pk',
         )
         assert.deepEqual(values.rows, [
           { pk: '5501', data: '5%' },
@@ -383,7 +379,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const kind of ['datasheet', 'parameter'] as const) {
-        const stage = await fifthEffectsFixture()
+        const stage = await effectsFixture()
         try {
           await existingPart(stage)
           // The Part already has the field; a malformed page repeats an unrelated row over it.
@@ -469,7 +465,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const kind of ['datasheet', 'parameter'] as const) {
-        const stage = await fifthEffectsFixture()
+        const stage = await effectsFixture()
         try {
           await existingPart(stage)
           // One unrelated row each: the page holds it but counts one more.
@@ -540,7 +536,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const kind of ['datasheet', 'parameter'] as const) {
-        const stage = await fifthEffectsFixture()
+        const stage = await effectsFixture()
         try {
           await existingPart(stage)
           // 101 unrelated rows: no datasheet and no row for template 201, over more than one page.
@@ -607,7 +603,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const other of ['10 kΩ', ''] as const) {
-        const stage = await fifthEffectsFixture()
+        const stage = await effectsFixture()
         try {
           await existingPart(stage)
           await stage.fixture.fake.seedMatch({
@@ -652,7 +648,7 @@ describe('stage-effects', () => {
     'a parameter update is confirmed and verified only on its own Part, template and row',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         await stage.fixture.fake.seedMatch({
@@ -696,7 +692,7 @@ describe('stage-effects', () => {
     "a re-read row of another model never counts as the Part's empty field; no PATCH is sent",
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         await stage.fixture.fake.seedMatch({
@@ -734,7 +730,7 @@ describe('stage-effects', () => {
     'a datasheet upload interrupted after its PK is retained settles through attachment verification',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const datasheet = await stage.seedVersion('application/pdf', pdf('MCU-0012'))
@@ -784,7 +780,7 @@ describe('stage-effects', () => {
     'a datasheet whose response is lost before its PK is retained stays unknown with manual inspection, never uploaded again',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const datasheet = await stage.seedVersion('application/pdf', pdf('MCU-0012'))
@@ -839,7 +835,7 @@ describe('stage-effects', () => {
     'uncertain Part image and parameter fills are never replayed; an attributed one is verified',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const version = await stage.seedVersion('image/png', image('part'))
@@ -867,7 +863,7 @@ describe('stage-effects', () => {
       } finally {
         await stage.dispose()
       }
-      const second = await fifthEffectsFixture()
+      const second = await effectsFixture()
       try {
         await existingPart(second)
         const fill = {
@@ -903,7 +899,7 @@ describe('stage-effects', () => {
     'stock images become stock attachments: two on one stock, and twelve across two stocks',
     { timeout: 180000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         const images: MediaPlanEvidence[] = []
         for (let index = 0; index < 2; index += 1) {
@@ -928,7 +924,7 @@ describe('stage-effects', () => {
       } finally {
         await stage.dispose()
       }
-      const wide = await fifthEffectsFixture()
+      const wide = await effectsFixture()
       try {
         const images: MediaPlanEvidence[] = []
         for (let index = 0; index < 6; index += 1) {
@@ -963,7 +959,7 @@ describe('stage-effects', () => {
     'a Part image is confirmed only by its downloaded bytes; wrong bytes stay unknown and are never resent',
     { timeout: 120000 },
     async () => {
-      const stage = await fifthEffectsFixture()
+      const stage = await effectsFixture()
       try {
         await existingPart(stage)
         const version = await stage.seedVersion('image/png', image('approved'))

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import {
   specReferenceLabel,
   type ManufacturerReferenceDto,
@@ -14,15 +13,15 @@ import {
 import { partName, specOf } from '#/records/model'
 import { makerChange, manufacturerClash, offerReuses } from '#/records/catalogue-drafts'
 import { Small } from '#/components/ui'
-import { ChoicePicker } from '#/forms'
+import { RecordPicker } from '#/components/capture/RecordPicker'
 import { CompanyDecision } from './CompanyDecision'
-import { SaveRow, useRecordSave, type Save } from './draft'
+import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Proposed = NonNullable<BatchRecordDto['proposed']>
 
 /**
- * A proposed new company: the operator uses the likely existing match, picks another the batch has
- * read or drafted for the role, or, where the deployment can create one, drafts it. Each sets that role, with the
+ * A proposed new company: the operator uses the likely existing match, picks another company of
+ * the role, or, where the deployment can create one, drafts it. Each sets that role, with the
  * proposed number, on its Part.
  */
 export function ProposedCompanyEditor({
@@ -31,15 +30,17 @@ export function ProposedCompanyEditor({
   proposed,
   save,
   disabled,
+  report,
 }: {
   batch: CaptureSnapshotDto
   record: BatchRecordDto
   proposed: Proposed
   save: Save
   disabled: boolean
+  report: (dirty: boolean) => void
 }) {
-  const { send, problem, busy, retry } = useRecordSave(batch, save)
-  const [other, setOther] = useState('')
+  const [other, setOther, , reset, { reading, setReading }] = useDraft('', report)
+  const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
   // One record per Part: the projection asks only about a Part being created.
   const partId = record.part_ids.find((id) => specOf(batch, id) !== null)
   const spec = partId ? specOf(batch, partId) : null
@@ -125,7 +126,7 @@ export function ProposedCompanyEditor({
             : null
         }
         scope={scope}
-        disabled={blocked}
+        disabled={blocked || reading}
         onUseLikely={() => use(proposed.likely!.reference)}
         note={
           clash ??
@@ -141,19 +142,21 @@ export function ProposedCompanyEditor({
           No {noun} was proposed, so set the {proposed.role} on the Part instead.
         </Small>
       )}
-      <ChoicePicker
+      <RecordPicker
+        batch={batch}
+        kind={proposed.role}
         label={`Use another ${proposed.role}`}
         clearable
-        noun={`${proposed.role}s`}
-        placeholder={`Choose an observed ${proposed.role}`}
-        choices={companies.map(({ value, label }) => ({ value, label }))}
+        placeholder={`Choose a ${proposed.role}…`}
+        choices={companies}
         value={other}
         disabled={blocked}
-        onChange={setOther}
+        onReading={setReading}
+        onChange={(next) => setOther(next)}
       />
       <SaveRow
         label={`Use this ${proposed.role}`}
-        disabled={blocked || !chosen}
+        disabled={blocked || reading || !chosen}
         busy={busy}
         problem={problem}
         retry={retry}

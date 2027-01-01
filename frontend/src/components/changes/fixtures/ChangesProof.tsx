@@ -1,3 +1,4 @@
+import { neverStarted } from '@invimport/contracts'
 import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   BatchAttentionDto,
@@ -281,6 +282,8 @@ const operation = (
   operation_key: lotId(lot),
   lot_id: lotId(lot),
   lot_label: lots[lot].label,
+  part_label: parts[lots[lot].part].label,
+  location_label: lots[lot].location?.[1] ?? 'No location',
   quantity: lots[lot].quantity,
   certainty,
   remote_pk: pk,
@@ -507,6 +510,7 @@ const header = {
     ...identity,
     observed_at: new Date().toISOString(),
     work: [],
+    batch_steps: [],
     active_sessions: [],
     paused_batches: [],
     paused_truncated: false,
@@ -542,6 +546,7 @@ const attention = async (): Promise<BatchAttentionDto> => ({
     ready: preparations.length ? preparations[0].selected_lot_ids.length : 0,
     failed: 0,
     uncertain: runs.filter((run) => run.effect_certainty === 'unknown').length,
+    to_queue: runs.filter(neverStarted).length,
     runs: runs.length,
   },
   items: [],

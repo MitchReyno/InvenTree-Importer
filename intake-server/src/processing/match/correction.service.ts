@@ -14,7 +14,7 @@ import {
   searchKeysOf,
 } from './identity.service.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
-import { companiesAgree, mpnKey, operatorKeys, operatorLot } from './keys.ts'
+import { companiesAgree, mpnKey, namesCompany, operatorKeys, operatorLot } from './keys.ts'
 import {
   decodeIdentity,
   decodeRequest,
@@ -37,12 +37,7 @@ type Lot = CaptureSnapshotDto['lots'][number]
  * confirms nothing.
  */
 export function confirmedIdentifiers(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
-  return operatorKeys(snapshot, lot).filter(
-    (key) =>
-      (key.kind === 'mpn' &&
-        (key.manufacturer_pk !== undefined || key.manufacturer !== undefined)) ||
-      (key.kind === 'sku' && (key.supplier_pk !== undefined || key.supplier !== undefined)),
-  )
+  return operatorKeys(snapshot, lot).filter(namesCompany)
 }
 
 /**
@@ -140,6 +135,7 @@ async function correctionKeys(
 ) {
   const part = snapshot.parts.find((item) => item.id === lot.part_subject_id)
   if (part?.choice.mode !== 'set') {
+    // TODO(#1830): a New Part decision's empty draft drops the correction.
     return confirmedIdentifiers(snapshot, lot)
   }
   return row.binding.operator ? [] : operatorKeysOf(client, row.lotId, decodeIdentity(row))
@@ -171,6 +167,7 @@ export async function correctedIdentity(
 ) {
   const confirmed = await correctionKeys(client, snapshot, lot, row)
   const known = decodeIdentity(row)
+  // TODO(#1829): one the operator took back is missed when an amendment gives the same.
   const before = known.kind === 'operator' ? await keysOfIdentity(client, known, confirmed) : []
   const previous = await requestedKeys(client, row)
   const same = JSON.stringify(sortedKeys(before)) === JSON.stringify(sortedKeys(previous))
@@ -316,6 +313,7 @@ export async function followCorrections(client: PoolClient, after: CaptureSnapsh
     // A lot moved off its draft (to an existing Part by a decision, say) is Match's binding to
     // follow; only a draft's identifiers can be withdrawn under the correction.
     const part = after.parts.find((item) => item.id === lot.part_subject_id)
+    // TODO(#1828): an unset draft is skipped, a move isn't noticed below, and Research's keys count.
     if (part?.choice.mode !== 'create') {
       continue
     }

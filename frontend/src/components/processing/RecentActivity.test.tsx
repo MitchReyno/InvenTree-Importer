@@ -18,7 +18,7 @@ function item(entry: Entry, overrides: Partial<BatchActivityEntryDto> = {}): Bat
 }
 
 function show(entries: BatchActivityEntryDto[]) {
-  validate('BatchActivity', { entries })
+  validate('BatchActivity', { entries, stream_cursor: { stream_id: H.stream, sequence: '1' } })
   render(<RecentActivity batchId={H.batch} entries={entries} />)
   return screen.getByRole('list', { name: 'Recent activity' })
 }
@@ -306,6 +306,15 @@ describe('recent activity', () => {
       'Research proposed an identity',
     )
   })
+
+  it.each([{ updating: true }, { failed: true }])(
+    'doesn’t say there is no activity from a read that isn’t current: %o',
+    (read) => {
+      render(<RecentActivity batchId={H.batch} entries={[]} {...read} />)
+      expect(screen.queryByText('No agent activity yet.')).toBeNull()
+      expect(screen.getByRole('status')).toBeVisible()
+    },
+  )
 
   it('says when there is no activity yet, while it loads, and when it can’t be read', () => {
     const { rerender } = render(<RecentActivity batchId={H.batch} entries={[]} />)

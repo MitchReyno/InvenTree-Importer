@@ -6,8 +6,8 @@ import {
   attachmentLabel,
   bulkApprovalRefusal,
   fileNames,
-  itemImpact,
   joinNames,
+  removalImpact,
   subjectLabel,
 } from './removal'
 
@@ -44,24 +44,16 @@ describe('removal', () => {
     expect(bulkApprovalRefusal([first, free, second], label)).toMatch(/^b\.jpg and c\.jpg were /)
   })
 
-  it('reads what a delete changes, and nothing where the read says nothing', () => {
-    const selected_attachment_of = [{ subject_id: LOT, destination: 'lot_attachment' as const }]
-    const linked = photoEvidence(1, 'a.jpg', {
+  it('keeps what a delete changes, without the files it was asked about', () => {
+    const impact = {
       lot_ids: [LOT],
       sole_evidence_lot_ids: [LOT],
-      selected_attachment_of,
-    })
+      cleared_image_lot_ids: [],
+      selected_attachment_of: [{ subject_id: LOT, destination: 'lot_attachment' as const }],
+    }
 
-    expect(itemImpact(linked)).toEqual({
-      lot_ids: [LOT],
-      sole_evidence_lot_ids: [LOT],
-      selected_attachment_of,
-    })
-    expect(itemImpact(photoEvidence(1, 'a.jpg'))).toEqual({
-      lot_ids: [],
-      sole_evidence_lot_ids: [],
-      selected_attachment_of: [],
-    })
+    expect(removalImpact({ evidence_ids: [mediaId(1)], ...impact })).toEqual(impact)
+    expect(removalImpact(undefined)).toBeUndefined()
   })
 
   it('names what an attachment is on, even a lot this view lacks', () => {
@@ -97,6 +89,7 @@ describe('removal', () => {
             removed_revision: '2',
             removed_at: '2026-11-24T12:00:00.000Z',
             position: 0,
+            removed_versions: [{ id: mediaId(20), kind: 'original', media_type: 'image/jpeg' }],
           },
         ],
       }).values(),

@@ -42,11 +42,22 @@ export async function readEvidenceObservations(
     }
   }
 
-  // A mark counts only while both observations are active in the same lot.
-  const sameItem = (row: (typeof rows)[number]) =>
-    row.sameItemAs && lotOf.get(row.id) && lotOf.get(row.id) === lotOf.get(row.sameItemAs)
-      ? { same_item_as: row.sameItemAs }
+  // The observation a group is shown under: the one its marks name or, when that is on removed
+  // evidence, the oldest still shown.
+  const heads = new Map<string, string>()
+  for (const { id, sameItemAs } of rows) {
+    if (sameItemAs && !heads.has(sameItemAs)) {
+      heads.set(sameItemAs, visible.has(sameItemAs) ? sameItemAs : id)
+    }
+  }
+
+  // A mark counts only while both observations are active in the same lot, or both in none.
+  const sameItem = (row: (typeof rows)[number]) => {
+    const head = row.sameItemAs && heads.get(row.sameItemAs)
+    return head && head !== row.id && lotOf.get(head) === lotOf.get(row.id)
+      ? { same_item_as: head }
       : {}
+  }
 
   return {
     activeByLot,

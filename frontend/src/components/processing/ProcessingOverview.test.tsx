@@ -87,7 +87,7 @@ const attention: BatchAttentionDto = {
   revision: '3',
   processing: { questions: 0, failed: 0, running: 0, lots: 0, paused: false, steps: noSteps },
   review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 2, records: 2 },
-  changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [
     {
       key: 'decision:r1',
@@ -133,6 +133,7 @@ function overview(overrides: Partial<Parameters<typeof ProcessingOverview>[0]> =
       attention={attention}
       lots={lots}
       matchQuestions={0}
+      standing="current"
       {...overrides}
     />,
   )
@@ -676,4 +677,13 @@ describe('InstructionField', () => {
     expect(container.querySelector('[data-state="working"]')).not.toBeNull()
     expect(container.querySelectorAll('[data-animated="true"]')).toHaveLength(0)
   })
+})
+
+it.each([
+  ['current', 'No agents working'],
+  ['updating', 'Progress'],
+  ['unavailable', 'Progress'],
+] as const)('with no agent at work, a %s read’s headline is “%s”', (standing, headline) => {
+  overview({ standing, source: { ...source, sessions: [], steps: [step('examine', 'Examine')] } })
+  expect(screen.getByRole('heading', { name: headline })).toBeVisible()
 })

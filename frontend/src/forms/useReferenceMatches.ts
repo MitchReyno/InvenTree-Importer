@@ -5,7 +5,12 @@ import { rankReferences, type RankTier } from '#/capture/reference-rank'
 export type PickerSearch = (
   query: string,
   signal: AbortSignal,
-) => Promise<{ results: readonly CatalogueRecordDto[]; exact: CatalogueRecordDto | null }>
+) => Promise<{
+  results: readonly CatalogueRecordDto[]
+  exact: CatalogueRecordDto | null
+  /** The exact ID typed, when InvenTree has no such record a picker can offer. */
+  absent?: string
+}>
 
 /** An InvenTree record a picker offers; `detail` marks one found by the exact ID typed. */
 export type ReferenceMatch = { record: CatalogueRecordDto; tier: RankTier | 'detail' }
@@ -13,7 +18,7 @@ export type ReferenceMatch = { record: CatalogueRecordDto; tier: RankTier | 'det
 const SEARCH_DEBOUNCE_MS = 250
 
 function secondary(record: CatalogueRecordDto) {
-  return record.kind === 'supplier' ? [record.description] : [record.path, record.description]
+  return 'path' in record ? [record.path, record.description] : [record.description]
 }
 
 /** What a picker says when it holds only part of InvenTree's records, or nothing. */
@@ -40,6 +45,7 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     query: string
     results: readonly CatalogueRecordDto[]
     exact: CatalogueRecordDto | null
+    absent?: string
     failed: boolean
   } | null>(null)
   const [searching, setSearching] = useState(false)
@@ -48,6 +54,8 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
   useEffect(() => {
     const query = input.trim()
     const mine = ++generation.current
+    // An answer lasts while its text does, so it isn't taken for one to the same text typed later.
+    setRemote((last) => (last?.search === search && last.query === query ? last : null))
     if (!query || status === 'unavailable') {
       setSearching(false)
       return
@@ -76,12 +84,16 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     }
   }, [input, search, status])
 
+  const query = input.trim()
+  const current = remote?.search === search && remote.query === query ? remote : null
   const matches = useMemo<ReferenceMatch[]>(() => {
-    const query = input.trim()
-    const current = remote?.search === search && remote.query === query ? remote : null
     const merged = new Map(candidates.map((record) => [record.pk, record]))
     for (const record of current?.results ?? []) {
       merged.set(record.pk, record)
+    }
+    // The ID is looked up after both lists are read, so its answer is the newest.
+    if (current?.absent) {
+      merged.delete(current.absent)
     }
     const exact = current?.exact ?? null
     if (exact) {
@@ -95,9 +107,15 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
       ...(exact ? [{ record: exact, tier: 'detail' as const }] : []),
       ...ranked.map(({ record, tier }) => ({ record: merged.get(record.pk)!, tier })),
     ]
-  }, [candidates, input, remote, search])
+  }, [candidates, query, current])
 
-  const searchFailed = remote?.search === search && remote.failed && remote.query === input.trim()
-
-  return { matches, searching, searchFailed }
+  return {
+    matches,
+    searching,
+    searchFailed: current?.failed ?? false,
+    /** InvenTree has answered for the text typed now. */
+    searched: current !== null && !current.failed,
+    /** The exact ID typed, once InvenTree says it has no such record to offer. */
+    absent: current?.absent,
+  }
 }

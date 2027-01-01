@@ -7,7 +7,7 @@ import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { ORDER_DRAFT, orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import { claimNameChanged, type NamedRecord } from './claimed-names.ts'
 
-const { plan } = newRecordsPlan({ version: 5 })
+const { plan } = newRecordsPlan()
 const [part] = plan.parts
 const [location] = plan.locations!
 const [company] = plan.companies!

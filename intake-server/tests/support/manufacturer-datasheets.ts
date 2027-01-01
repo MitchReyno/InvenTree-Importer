@@ -77,7 +77,7 @@ export function placed(on: DatasheetOn, version = PAGES, book = BOOK) {
   return items
 }
 
-/** What builds a `/5` plan with `version` on a manufacturer part, and on the Part if it is new. */
+/** What builds a plan with `version` on a manufacturer part, and on the Part if it is new. */
 export function datasheetPlanInput(
   on: DatasheetOn,
   version: MediaPlanEvidence = PAGES,

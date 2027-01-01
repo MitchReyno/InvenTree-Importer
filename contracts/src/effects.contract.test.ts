@@ -106,6 +106,8 @@ describe('effects', () => {
       assert.isTrue(result({ [mark]: true }), mark)
       assert.isFalse(result({ [mark]: false }), mark)
     }
+    assert.isTrue(result({ parent_deleted: true, moved_to_part: '201' }))
+    assert.isFalse(result({ parent_deleted: true, moved_to_part: '0' }))
   })
 
   test('an answer names exactly what its kind settles by', () => {

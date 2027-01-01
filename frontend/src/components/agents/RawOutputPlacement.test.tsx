@@ -2,9 +2,10 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { SessionFailureSummaryDto } from '@invimport/contracts'
+import { composerGate } from '#/test/composer'
 import { render } from '#/test/render'
 import { S, sessionRow } from '#/test/agent-sessions'
-import { H, attemptHeader, history } from '#/test/session-history'
+import { H, attemptHeader, history, sentAttempt } from '#/test/session-history'
 import { debugModeController } from '#/debug/debug-mode'
 import { SessionRowItem } from '#/components/processing/session/SessionRowItem'
 import { SessionPageHeader } from '#/components/processing/session/SessionPageHeader'
@@ -19,6 +20,7 @@ const FAILURE: SessionFailureSummaryDto = {
   summary: 'An operation was refused.',
   recovery: 'Start a fresh session.',
   details_available: true,
+  failed_at: '2026-11-06T01:10:00.000Z',
 }
 
 function reader() {
@@ -40,6 +42,7 @@ test('a failed Agents row offers Raw output with debug mode off, with no code or
   const user = userEvent.setup()
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Sessions"
       rows={[sessionRow({ state: 'failed', session_state: 'failed', failure: FAILURE })]}
       names={{ title: 'Batch', subjects: new Map([[S.lot(1), 'Lot one']]) }}
@@ -61,6 +64,7 @@ test('a failed Agents row offers Raw output with debug mode off, with no code or
 test('a running Agents row offers no Raw output', () => {
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Sessions"
       rows={[sessionRow({ state: 'running', session_state: 'running' })]}
       names={{ title: 'Batch', subjects: new Map() }}
@@ -105,11 +109,12 @@ function header(
   read: RawOutputReader,
   failure?: SessionFailureSummaryDto,
 ) {
-  const attempt = attemptHeader({
+  const given = attemptHeader({
     state: { failed: 'failed', finished: 'ready', running: 'running' }[state] as 'failed',
     session_state: state,
     ...(failure ? { failure } : {}),
   })
+  const attempt = sentAttempt(given)
   return (
     <SessionPageHeader
       title="Research · Lot one"
@@ -157,7 +162,10 @@ test("an earlier failed attempt's divider opens that attempt's turns", async () 
   const user = userEvent.setup()
   render(
     <AttemptDivider
-      attempt={attemptHeader({ id: H.attempt, state: 'failed', session_state: 'failed' })}
+      attempt={sentAttempt(
+        attemptHeader({ id: H.attempt, state: 'failed', session_state: 'failed' }),
+        false,
+      )}
       rawOutput={read}
     />,
   )
@@ -183,7 +191,7 @@ test("a failed session's drawer offers Raw output for its current attempt", asyn
       batchId="batch"
       job={{ id: H.job, stage: 'research', attempt_id: H.attempt } as never}
       client={client}
-      startFresh={vi.fn()}
+      composer={composerGate()}
     />,
   )
 

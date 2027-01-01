@@ -25,6 +25,7 @@ const job = (subject: string | null) =>
     subject_id: subject,
     stage: subject ? 'research' : 'examine',
     state: 'running',
+    can_cancel: true,
     attempt_number: 1,
     qualification: 'fixture_only',
     questions: [],
@@ -41,7 +42,8 @@ it('names the batch for the Examine lead session and the lot otherwise', () => {
 })
 
 it('says a job ended with no session, beside what its earlier one found', () => {
-  const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
+  const capture = captureSnapshot({ revision: '2', lots: [captureLot()] })
+  const props = { batch: capture, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
   const photo = {
     kind: 'media_version' as const,
     evidence_id: TEST_IDS.evidence,
@@ -74,7 +76,20 @@ it('says a job ended with no session, beside what its earlier one found', () => 
 
   expect(screen.getByText(/^Ended before a session took it/)).toBeVisible()
   expect(screen.getByText('Identity 74HC00.')).toBeVisible()
+  expect(screen.getByRole('status')).toHaveTextContent(
+    /so none started. If it still needs this step.*unless you already have.*Then queue it again. That starts both/,
+  )
   expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
+})
+
+it('offers to cancel the wait of a lot no session has, rather than an attempt', () => {
+  const capture = captureSnapshot({ revision: '2', lots: [captureLot()] })
+  const props = { batch: capture, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
+  const waiting = processingJob({ state: 'unclaimed', blocked_code: 'media_input_capacity' })
+  render(<ProcessingJobCard job={waiting} {...props} />)
+
+  expect(screen.getByRole('button', { name: 'Cancel waiting' })).toBeEnabled()
+  expect(screen.getByRole('status')).toHaveTextContent(/more photos, documents and notes/)
 })
 
 it('labels stale candidates, and those with a question open', () => {
@@ -248,8 +263,7 @@ it('says a superseded attempt’s inputs changed, without claiming a newer attem
   expect(screen.queryByText(/newer attempt/)).toBeNull()
 })
 
-// The card words the read's continuation (the server's `decideContinuation`); without one, as from
-// an older server, it falls back to the job state's own reason.
+// The card words the read's continuation (the server's `decideContinuation`).
 it.each([
   [
     'interrupted',
@@ -287,14 +301,6 @@ it.each([
     "Attempt 1 · Interrupted. The batch's agents are paused. The batch is archived. Resume the batch's agents, then press Resume archived batch, then send the session a message to continue it.",
     'Interrupted',
   ],
-  [
-    'interrupted',
-    undefined,
-    undefined,
-    'Attempt 1 · Interrupted. Start a new attempt to continue.',
-    'Interrupted',
-  ],
-  ['failed', 'failed', undefined, 'Attempt 1', 'Failed'],
 ] as const)(
   'a %s attempt whose session is %s, continuing by %o, reads %s',
   (state, sessionState, continuation, line, word) => {
@@ -305,8 +311,8 @@ it.each([
           {
             ...job('l1'),
             state,
-            ...(sessionState ? { session_state: sessionState } : {}),
-            ...(continuation ? { continuation } : {}),
+            session_state: sessionState,
+            continuation,
           } as unknown as ProcessingJobDto
         }
         {...props}
@@ -352,6 +358,7 @@ it.each([
       jobs: [
         processingJob({
           id: testId('9', 1),
+          stage: 'images',
           state: 'unclaimed',
           blocked_code: code,
         }),

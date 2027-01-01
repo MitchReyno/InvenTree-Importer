@@ -24,6 +24,7 @@ from ci_paths import (
     comment_only_paths,
     select_checks,
     select_deep,
+    select_new_seeds,
 )
 import comment_changes
 from comment_changes import is_comment_only_change
@@ -115,8 +116,28 @@ class DeepSelectionTests(unittest.TestCase):
                 lines = output.read_text(encoding="utf-8").splitlines()
                 self.assertEqual(
                     [line.removesuffix("=true") for line in lines],
-                    [*CHECKS, "deep", "deep_contracts"],
+                    [*CHECKS, "deep", "deep_contracts", "new_seeds"],
                 )
+
+    def test_only_a_nightly_or_manual_run_searches_new_cases(self):
+        for event_name in ("pull_request", "push", *RECHECK_EVENTS):
+            new = event_name in ("schedule", "workflow_dispatch")
+            self.assertEqual(select_new_seeds(event_name), {"new_seeds": new})
+        setting = "\nenv:\n  SEQUENCE_NEW_SEEDS: ${{ inputs.new-seeds && '1' || '' }}\n"
+        for caller, name in (
+            ("test", "test.yml"),
+            ("intake-tests", "intake-tests.yml"),
+        ):
+            for new in (False, True):
+                selected = {
+                    **select_checks(None),
+                    **select_deep("push", None),
+                    "new_seeds": new,
+                }
+                self.assertEqual(workflow_inputs(caller, selected)["new-seeds"], new)
+            text = (WORKFLOWS / name).read_text(encoding="utf-8")
+            self.assertEqual(text.count(setting), 1, name)
+            self.assertFalse(boolean_defaults(name)["new-seeds"], name)
 
 
 class SelectionTests(unittest.TestCase):
@@ -1093,6 +1114,7 @@ def ci_commands(paths, comment_only=(), event_name="push") -> list[str]:
     selected = select_checks(paths, frozenset(comment_only)) | select_deep(
         event_name, paths, frozenset(comment_only)
     )
+    selected |= select_new_seeds(event_name)
     commands = []
     if caller_runs("test"):
         commands += commands_run("test.yml", workflow_inputs("test", selected))
@@ -1263,11 +1285,10 @@ class WorkflowRouteTests(unittest.TestCase):
         # ci.yml leaves `baseline` out, so the declared default is what an ordinary run gets.
         self.assertEqual(
             boolean_defaults("intake-tests.yml"),
-            {"baseline": False, "deep": False, "draft": False},
+            {"baseline": False, "deep": False, "new-seeds": False, "draft": False},
         )
-        self.assertNotIn(
-            "baseline", workflow_inputs("intake-tests", {"intake": True, "deep": False})
-        )
+        selected = {"intake": True, "deep": False, "new_seeds": False}
+        self.assertNotIn("baseline", workflow_inputs("intake-tests", selected))
         # Each kind is required by name, so no job stands in for several.
         suites = workflow_jobs("test.yml")
         self.assertNotIn("intake", suites)
@@ -1892,6 +1913,7 @@ class GitComparisonTests(unittest.TestCase):
                 "e2e=true",
                 "deep=false",
                 "deep_contracts=false",
+                "new_seeds=false",
             ],
         )
 

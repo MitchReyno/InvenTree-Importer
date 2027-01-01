@@ -6,12 +6,16 @@ import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads } from '#/queries/fresh-reads'
 import { RestructureDialog } from '#/components/operator/RestructureDialog'
+import { SameItemNote } from '#/components/operator/SameItemNote'
 import type { CaptureEdit } from '#/capture/types'
 
 import { ReviewMap } from './ReviewMap'
 import { TellExamine } from './TellExamine'
 import { useDirtySources } from '#/operator/useDirtySources'
+import { showsAsk, type RegionAsk } from '#/operator/region-ask'
+import { drawnRegionNames } from '#/operator/review-map'
 import { regionPlace } from '#/operator/useRegionChoice'
+import { useShownRegions, type ShownRegion } from '#/operator/useShownRegions'
 import {
   useApiClients,
   useServerScope,
@@ -45,6 +49,12 @@ type Unfinished = {
   overtaken?: boolean
 }
 
+type MapAlert = {
+  text: string
+  /** What the command that failed asked for. The alert shows only while the batch has not. */
+  asked?: RegionAsk
+}
+
 /** Review › Map: reads the evidence and applies its direct edits through the existing commands. */
 export function ReviewMapStage({
   batch,
@@ -55,7 +65,7 @@ export function ReviewMapStage({
   onDirtyChange,
   discarded,
 }: Props) {
-  const { edit, reload } = useBatchCommands()
+  const { edit, read, reload, reviewUnread } = useBatchCommands()
   const { media, operator } = useApiClients()
   const drafts = useDirtySources(onDirtyChange)
   const pollInterval = useRetainedPollInterval()
@@ -70,9 +80,13 @@ export function ReviewMapStage({
     refetchInterval: pollInterval,
   })
   const query = fresh.query
+  const regionNames = drawnRegionNames(batch, query.data?.evidence)
+  const regionOf = useShownRegions(batch.evidence_observations, regionNames)
   useReportRefreshing(fresh.phase === 'refreshing')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [alert, setAlert] = useState<MapAlert | null>(null)
+  // What the last move or mark asked for, from when it was sent until the batch shows it.
+  const [unmet, setUnmet] = useState<RegionAsk | null>(null)
   const [unfinished, setUnfinished] = useState<Unfinished | null>(null)
   const [restructure, setRestructure] = useState<{
     kind: 'split' | 'merge' | 'move'
@@ -92,7 +106,7 @@ export function ReviewMapStage({
       return false
     }
     setBusy(true)
-    setError('')
+    setAlert(null)
     try {
       const next = await media.edit(
         batch.id,
@@ -107,7 +121,7 @@ export function ReviewMapStage({
       void queryClient.invalidateQueries({ queryKey: key })
       return true
     } catch {
-      setError('The link could not be saved. Refresh and try again.')
+      setAlert({ text: 'The link could not be saved. Refresh and try again.' })
       void query.refetch()
       return false
     } finally {
@@ -137,14 +151,14 @@ export function ReviewMapStage({
   }
 
   /** Makes a lot, then links its file or moves its region into it once the save is confirmed. */
-  async function newLot(from: LotSource, label: string, note: string) {
+  async function newLot(from: LotSource, label: string, note: string, region?: ShownRegion) {
     if (!fresh.commandsReadyNow()) {
       return
     }
     const knownLotIds = batch.lots.map((lot) => lot.id)
     const place = placeOf(from)
     setBusy(true)
-    setError('')
+    setAlert(null)
     try {
       // The batch edit reports failure as false rather than throwing.
       const saved = await edit({ kind: 'add_lot', label, note, part_subject_id: null })
@@ -157,21 +171,23 @@ export function ReviewMapStage({
         (lot) => !knownLotIds.includes(lot.id) && lot.label === label,
       )
       if (!accepted || !created) {
-        setError(
-          from.kind === 'file'
-            ? 'The lot was made, but its file was not linked. Link it from the Map.'
-            : 'The lot was made, but its region was not moved. Move it from the Map.',
-        )
+        setAlert({
+          text:
+            from.kind === 'file'
+              ? 'The lot was made, but its file was not linked. Link it from the Map.'
+              : 'The lot was made, but its region was not moved. Move it from the Map.',
+        })
         return
       }
       // This closure's batch predates the new lot, so the move names the accepted revision.
       await finish(
         { from, label, lotId: created.id, lotLabel: created.label, place },
+        region,
         accepted.revision,
         true,
       )
     } catch {
-      setError('The lot could not be made. Refresh and try again.')
+      setAlert({ text: 'The lot could not be made. Refresh and try again.' })
     } finally {
       setBusy(false)
     }
@@ -181,28 +197,36 @@ export function ReviewMapStage({
     return newLot({ kind: 'file', evidenceId }, label, `Made from evidence “${label}”.`)
   }
 
-  function newLotFromRegion(observationId: string, label: string) {
-    return newLot({ kind: 'region', observationId }, label, `Made from region “${label}”.`)
+  /** The move that follows says what this press showed of the region. */
+  function newLotFromRegion(region: ShownRegion, label: string) {
+    const from = { kind: 'region' as const, observationId: region.id }
+    return newLot(from, label, `Made from region “${label}”.`, region)
   }
 
-  async function markSameItem(observationId: string, sameAs: string | null) {
+  async function markSameItem(region: ShownRegion, sameAs: ShownRegion | null) {
     if (!mediaReadCurrent()) {
       return false
     }
+    const observationId = region.id
+    const partedFrom = region.shown.group.filter((id) => id !== observationId)
+    const asked = sameAs ? { observationId, sameAs: sameAs.id } : { observationId, partedFrom }
+    setUnmet(asked)
     setBusy(true)
-    setError('')
+    setAlert(null)
     try {
       const saved = await edit({
         kind: 'observation_same_item',
         observation_id: observationId,
-        same_as: sameAs,
+        same_as: sameAs?.id ?? null,
+        shown: region.shown,
+        same_as_shown: sameAs?.shown ?? null,
       })
       if (saved === false) {
-        setError('The region could not be marked. Refresh and try again.')
+        setAlert({ text: 'The region could not be marked. Refresh and try again.', asked })
       }
       return saved !== false
     } catch {
-      setError('The region could not be marked. Refresh and try again.')
+      setAlert({ text: 'The region could not be marked. Refresh and try again.', asked })
       return false
     } finally {
       setBusy(false)
@@ -210,7 +234,7 @@ export function ReviewMapStage({
   }
 
   async function moveRegion(
-    observationId: string,
+    region: ShownRegion,
     lotId: string | null,
     revision?: string,
     continuation = false,
@@ -219,22 +243,25 @@ export function ReviewMapStage({
     if (!continuation && !mediaReadCurrent()) {
       return false
     }
+    const asked = { observationId: region.id, lotId }
+    setUnmet(asked)
     setBusy(true)
-    setError('')
+    setAlert(null)
     try {
       const change = {
         kind: 'observation_move' as const,
-        observation_id: observationId,
+        observation_id: region.id,
         lot_id: lotId,
+        shown: region.shown,
       }
       const saved = await edit(change, revision)
       if (saved === false) {
-        setError('The region could not be moved. Refresh and try again.')
+        setAlert({ text: 'The region could not be moved. Refresh and try again.', asked })
         return false
       }
       return true
     } catch {
-      setError('The region could not be moved. Refresh and try again.')
+      setAlert({ text: 'The region could not be moved. Refresh and try again.', asked })
       return false
     } finally {
       setBusy(false)
@@ -254,12 +281,17 @@ export function ReviewMapStage({
   }
 
   // The new lot exists; its file link or region move is kept until confirmed so it can be finished.
-  async function finish(step: Unfinished, revision?: string, continuation = false) {
+  async function finish(
+    step: Unfinished,
+    region?: ShownRegion | null,
+    revision?: string,
+    continuation = false,
+  ) {
     setUnfinished(step)
     const done =
       step.from.kind === 'file'
         ? await link(step.from.evidenceId, step.lotId, true, continuation)
-        : await moveRegion(step.from.observationId, step.lotId, revision, continuation)
+        : region && (await moveRegion(region, step.lotId, revision, continuation))
     if (done) {
       setUnfinished(null)
     }
@@ -273,18 +305,31 @@ export function ReviewMapStage({
   } else if (unfinished && !unfinished.overtaken && unfinished.place !== placeOf(unfinished.from)) {
     setUnfinished({ ...unfinished, overtaken: true })
   }
+  // A command may be saved and then fail here, before or after the batch shows it. Once it has,
+  // there is nothing to say of it.
+  if (unmet && showsAsk(batch.evidence_observations, unmet)) {
+    setUnmet(null)
+  }
+  const alertText = alert && (!alert.asked || alert.asked === unmet) ? alert.text : ''
   const retired = unfinished !== null && retiredLotIds.has(unfinished.lotId)
+  const waiting =
+    unfinished?.from.kind === 'region' ? regionOf(unfinished.from.observationId) : undefined
+  const waitingName = (waiting && regionNames.get(waiting.id)) ?? unfinished?.label
   const disabled = busy || batch.archived || !media || !query.data || !fresh.commandsReady
 
-  const tellExamine = !batch.archived && (
-    <TellExamine batchId={batch.id} onDirtyChange={drafts.forSource('tell-examine')} />
+  const tellExamine = (
+    <TellExamine
+      batchId={batch.id}
+      archived={batch.archived}
+      onDirtyChange={drafts.forSource('tell-examine')}
+    />
   )
 
   return (
     <>
-      {error && (
+      {alertText && (
         <div role="alert">
-          <Banner tone="bad">{error}</Banner>
+          <Banner tone="bad">{alertText}</Banner>
         </div>
       )}
       {unfinished && !busy && (
@@ -296,10 +341,16 @@ export function ReviewMapStage({
                 Dismiss
               </Button>
             ) : (
-              <Button size="sm" onClick={() => void finish(unfinished)}>
+              <Button
+                size="sm"
+                // Null while a region of its group isn't drawn.
+                disabled={waiting === null}
+                aria-describedby={waiting?.describedBy}
+                onClick={() => void finish(unfinished, waiting)}
+              >
                 {unfinished.from.kind === 'file'
                   ? `Link the file to lot ${unfinished.lotLabel}`
-                  : `Move ${unfinished.label} into lot ${unfinished.lotLabel}`}
+                  : `Move ${waitingName} into lot ${unfinished.lotLabel}`}
               </Button>
             )
           }
@@ -310,7 +361,8 @@ export function ReviewMapStage({
           {retired
             ? ' That lot is no longer in use.'
             : unfinished.overtaken &&
-              ' The region changed since. Move it from the Map if it still belongs there.'}
+              ' The region changed since. Move it from the Map if it still belongs there.'}{' '}
+          {!unfinished.overtaken && !retired && <SameItemNote region={waiting ?? null} />}
         </Banner>
       )}
       {fresh.phase === 'failed' && query.data && (
@@ -338,7 +390,7 @@ export function ReviewMapStage({
           disabled={disabled}
           link={link}
           newLotFrom={newLotFrom}
-          moveRegion={(observationId, lotId) => moveRegion(observationId, lotId)}
+          moveRegion={(region, lotId) => moveRegion(region, lotId)}
           newLotFromRegion={newLotFromRegion}
           markSameItem={markSameItem}
           editRegion={editRegion}
@@ -357,11 +409,10 @@ export function ReviewMapStage({
           kind={restructure.kind}
           batch={batch}
           lotIds={restructure.lotIds}
-          excludedLotIds={batch.lots
-            .filter((lot) => !retiredLotIds.has(lot.id) && !restructure.lotIds.includes(lot.id))
-            .map((lot) => lot.id)}
           client={operator}
-          disabled={batch.archived}
+          disabled={batch.archived || reviewUnread !== null}
+          reviewUnread={reviewUnread}
+          read={read}
           reload={reload}
           onClose={() => setRestructure(null)}
           onDirtyChange={drafts.forSource('restructure')}

@@ -38,16 +38,18 @@ import type {
   CaptureObservationDto,
   MediaSnapshotDto,
 } from '@invimport/contracts'
+import { withKeptReads } from '#/capture/kept-reads'
 import type { Client } from '#/capture/client'
-import type { Replan, SettingsPorts } from '#/capture/types'
+import type { EditBasis, Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
+import { isLaterRead } from '#/capture/later-read'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import styled from 'styled-components'
 import { typeVar } from '#/theme/generated/tokens'
 import type { ManualClient, ManualStage } from '#/manual/types'
-import { clearPending } from '#/processing/pending-messages'
+import { clearDrafts } from '#/processing/pending-messages'
 import { forgetSent } from '#/records/sent-answers'
 import { ProcessingStage } from '#/components/processing/ProcessingStage'
 import { ManualWorkspace } from '#/components/review/ManualWorkspace'
@@ -73,7 +75,6 @@ import {
 } from '#/context'
 import { RecordsStage } from '#/components/review/records/RecordsStage'
 import { ReviewMapStage } from '#/components/review/ReviewMapStage'
-import { createSharperRequestStore } from '#/components/processing/ExamineView'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
 import { createDrawerRestore } from '#/processing/drawer-restore'
 import { createAnswerOutcomes } from '#/processing/answer-outcomes'
@@ -168,8 +169,6 @@ export function Batch({
 
   // Remembered across tabs, which unmount the workspace, so bare Ready to add can return to it.
   const shownPreparation = useRef<string | null>(null)
-  // Sharper-photo requests awaiting confirmation, kept across Processing's revision remounts.
-  const sharperRequests = useMemo(createSharperRequestStore, [id])
   // Above Processing's remount key, so a drawer open when an answer reloads comes back.
   const drawerRestore = useMemo(createDrawerRestore, [id])
   // Confirmed answers outlive Processing's remounts until a read shows them answered.
@@ -281,19 +280,26 @@ export function Batch({
    */
   function publishSaved(value: CaptureSnapshotDto) {
     const held = queryClient.getQueryData<CaptureSnapshotDto>(queryKey)
-    if (held !== value && !isNewer(held, value)) {
+    if (held !== value && !(held && isLaterRead(held, value))) {
       queryClient.setQueryData(queryKey, value)
     }
   }
 
   function acceptSavedBatch(value: CaptureSnapshotDto) {
     publishSaved(value)
-    setAccepted({ batch: value, shownAt: Date.now(), loaded: value.revision })
+    const shownAt = Date.now()
+    setAccepted((current) => ({
+      batch: withKeptReads(value, current?.batch),
+      shownAt,
+      loaded: value.revision,
+    }))
   }
 
   /** Takes a newer batch without remounting Processing, so what is open there stays open. */
   function followBatch(value: CaptureSnapshotDto, shownAt: number) {
-    setAccepted((current) => current && { ...current, batch: value, shownAt })
+    setAccepted(
+      (current) => current && { ...current, batch: withKeptReads(value, current.batch), shownAt },
+    )
   }
 
   // A reply that landed on Processing, which takes it once nothing is unsaved there. The cache
@@ -309,7 +315,9 @@ export function Batch({
       return
     }
     setAccepted((current) =>
-      isNewer(current?.batch, value) ? current : { batch: value, shownAt, loaded: value.revision },
+      isNewer(current?.batch, value)
+        ? current
+        : { batch: withKeptReads(value, current?.batch), shownAt, loaded: value.revision },
     )
   }
 
@@ -380,7 +388,7 @@ export function Batch({
     const clean = processingSelected
       ? !draftDirty && !unanswered
       : (stage === 'capture' && !captureDirty.current) || (reviewing && !draftDirty)
-    if (clean && batch && latest && isNewer(latest, batch)) {
+    if (clean && batch && latest && isLaterRead(latest, batch)) {
       followBatch(latest, captureQuery.dataUpdatedAt)
     }
   }, [
@@ -398,7 +406,7 @@ export function Batch({
   async function edit(
     change: CaptureEditDto['change'],
     expectedRevision?: string,
-    fieldBasis?: CaptureEditDto['field_basis'],
+    basis?: EditBasis,
     replan?: Replan,
     given?: string,
   ): Promise<CaptureSnapshotDto | false> {
@@ -409,7 +417,7 @@ export function Batch({
     const request = {
       expected_revision: expectedRevision ?? batch.revision,
       change,
-      ...(fieldBasis ? { field_basis: fieldBasis } : {}),
+      ...basis,
     }
     return commit(
       'edit',
@@ -541,6 +549,16 @@ export function Batch({
         editIntent.current = null
         setError('The question changed since it was shown. Read it again before answering.')
         reread = true
+      } else if (refusal.kind === 'region_changed') {
+        // Nothing was applied. The page takes the regions as they are now, to choose again from.
+        editIntent.current = null
+        setError(refusal.message)
+        void queryClient.invalidateQueries({ queryKey })
+      } else if (refusal.kind === 'not_offered') {
+        // Nothing was applied. Records is read again for what the agents propose now.
+        editIntent.current = null
+        setError(refusal.message)
+        void queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'records', id) })
       } else if (refusal.kind === 'company_ambiguous') {
         // Nothing was applied: the answer stays, and its form offers the companies this reads.
         editIntent.current = null
@@ -576,13 +594,20 @@ export function Batch({
 
   /** Takes the records the batch has read since, so a kept answer can choose from them. */
   function takeObservations({ observations }: CaptureSnapshotDto) {
-    setAccepted((current) => current && { ...current, batch: { ...current.batch, observations } })
+    setAccepted(
+      (current) =>
+        current && {
+          ...current,
+          batch: withKeptReads({ ...current.batch, observations }, current.batch),
+        },
+    )
   }
 
   async function observe(
     model: import('@invimport/contracts').InventoryModelDto,
     pk: string,
     targetContextId?: string,
+    isCurrent: () => boolean = () => true,
   ): Promise<CaptureObservationDto | null> {
     setBusy(true)
     setError('')
@@ -607,6 +632,9 @@ export function Batch({
       )
       return observed
     } catch (error) {
+      if (!isCurrent()) {
+        return null
+      }
       setError(
         refusedForAccess(error)
           ? failureMessage(classifyFailure(error))
@@ -713,12 +741,13 @@ export function Batch({
   async function discardLocalEdits() {
     if (await reloadSavedValues()) {
       // Unsent Ask messages are record drafts, wherever the batch is shown.
-      clearPending(`${id}:ask:`)
+      clearDrafts(`${id}:ask:`)
       forgetSent(id)
       setDiscarded((count) => count + 1)
     }
   }
 
+  const operatorReviewFailed = operatorQuery.isError || operatorQuery.fetchStatus === 'paused'
   const currentOperatorReview =
     batch &&
     operatorQuery.isFetchedAfterMount &&
@@ -854,7 +883,6 @@ export function Batch({
           focusLotId={parsed.kind === 'route' ? lotFromQuery(parsed.query) : null}
           attention={attentionForRevision}
           attentionUnavailable={attentionUnavailable}
-          sharperRequests={sharperRequests}
           drawerRestore={drawerRestore}
           answerOutcomes={answerOutcomes}
           savedStatus={savedStatus}
@@ -866,7 +894,7 @@ export function Batch({
             text: instructionsReview
               ? (instructionsReview.instructions.find((item) => item.group_id === null)?.text ?? '')
               : undefined,
-            unavailable: operatorQuery.isError || operatorQuery.fetchStatus === 'paused',
+            unavailable: operatorReviewFailed,
             instruct: settingsPorts.instruct
               ? async (text, revision, key) => {
                   await settingsPorts.instruct?.(text, revision, key)
@@ -927,7 +955,7 @@ export function Batch({
         operatorReview={currentOperatorReview}
         operatorReviewPending={operatorReviewPending}
         reloading={reloads > 0}
-        operatorReviewFailed={operatorQuery.isError || operatorQuery.fetchStatus === 'paused'}
+        operatorReviewFailed={operatorReviewFailed}
         onDirtyChange={reportDirty}
       />
     )
@@ -1073,7 +1101,22 @@ export function Batch({
             </Banner>
           </div>
         )}
-        <BatchCommandsProvider value={{ edit, answerField, observe, reload: reloadForStage }}>
+        <BatchCommandsProvider
+          value={{
+            edit,
+            answerField,
+            observe,
+            problem: error,
+            reviewUnread: operatorReviewFailed
+              ? {
+                  reading: operatorQuery.fetchStatus === 'fetching',
+                  retry: () => void queryClient.invalidateQueries({ queryKey: operatorKey }),
+                }
+              : null,
+            read: () => client.read(id),
+            reload: reloadForStage,
+          }}
+        >
           {content}
         </BatchCommandsProvider>
       </PageContent>

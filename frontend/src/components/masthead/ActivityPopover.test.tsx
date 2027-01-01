@@ -6,12 +6,14 @@ import type { BatchAttentionDto, HeaderWorkDto } from '@invimport/contracts'
 import { useServerScope } from '#/context'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
+import { headerRead, importRun } from '#/test/header-work'
 import { fixtureScope, render } from '#/test/render'
+import { settledMatchWork } from '#/test/header-work'
 import type { AgentsRead } from '#/processing/types'
 import { ActivityPopover } from './ActivityPopover'
 
 type Session = HeaderWorkDto['active_sessions'][number]
-type StepCounts = NonNullable<HeaderWorkDto['batch_steps']>[number]['steps']['examine']
+type StepCounts = HeaderWorkDto['batch_steps'][number]['steps']['examine']
 
 const batch = 'b0000000-0000-4000-8000-000000000001'
 const other = 'b0000000-0000-4000-8000-000000000002'
@@ -96,6 +98,7 @@ function workingBatch(overrides: Partial<HeaderWorkDto> = {}): HeaderWorkDto {
           research: { ...none, jobs: 12, ready: 7, running: 2, ready_lots: 7 },
           images: { ...none, jobs: 12, ready: 9, running: 1, ready_lots: 9 },
         },
+        match_work: settledMatchWork,
       },
     ],
     paused_batches: [],
@@ -374,7 +377,7 @@ describe('ActivityPopover stage rows', () => {
           steps: data.batch_steps![0].steps,
         },
         review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
-        changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+        changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
         items: [],
         items_truncated: false,
       },
@@ -413,7 +416,7 @@ describe('ActivityPopover with counts newer than the session list', () => {
           },
         },
         review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
-        changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+        changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
         items: [],
         items_truncated: false,
       },
@@ -444,7 +447,7 @@ describe('ActivityPopover with counts newer than the session list', () => {
           },
         },
         review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
-        changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+        changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
         items: [],
         items_truncated: false,
       },
@@ -473,7 +476,7 @@ describe('ActivityPopover with counts newer than the session list', () => {
         revision: '4',
         processing: { questions: 0, failed: 0, running: 1, lots: 12, paused: false, steps },
         review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
-        changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+        changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
         items: [],
         items_truncated: false,
       },
@@ -504,7 +507,7 @@ describe('ActivityPopover with counts newer than the session list', () => {
       revision: '3',
       processing: { questions: 2, failed: 0, running: 3, lots: 12, paused: false, steps },
       review: { to_check: 0, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
-      changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+      changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
       items: [],
       items_truncated: false,
     }
@@ -798,4 +801,22 @@ describe('ActivityPopover Resume', () => {
 
     expect(pause).not.toHaveBeenCalled()
   })
+})
+
+describe('an import that needs somebody after it finished', () => {
+  it.each([
+    ['queued', 'not_made', 'Import · inventory · Some changes weren’t made'],
+    ['settled_incomplete', 'not_made', 'Import · inventory · Some changes weren’t made'],
+    ['settled_complete', 'check', 'Import · inventory · Waiting for you'],
+  ] as const)(
+    '%s says why beside its pill, never that it failed or is done',
+    async (state, need, line) => {
+      const run = importRun({ id: uuid(1), batch_id: batch, state, round_need: need })
+      await popover(headerRead(workingBatch({ work: [run], active_sessions: [], batch_steps: [] })))
+      const job = screen.getByRole('region', { name: /Import$/ })
+      expect(within(job).getByText(line)).toBeVisible()
+      expect(within(job).getByText('Waiting for you')).toBeVisible()
+      expect(within(job).queryByText(/Failed|Done/)).toBeNull()
+    },
+  )
 })

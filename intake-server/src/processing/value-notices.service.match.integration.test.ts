@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { valueRef, type BatchMatchDto } from '@invimport/contracts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { randomUUID } from 'node:crypto'
 import { catalogue, observeMaker } from '#test/support/field-figures.ts'
@@ -515,7 +515,7 @@ describe('value notices for Research’s identity', () => {
        JOIN media_evidence e ON e.batch_id=b.batch_id WHERE b.batch_id=$1 LIMIT 1`,
       [lot.batchId],
     )
-    await editMedia(lot.fixture.api.pool, lot.fixture.config, lot.batchId, randomUUID(), {
+    await confirmedEdit(lot.fixture.api.pool, lot.fixture.config, lot.batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })

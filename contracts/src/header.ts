@@ -2,6 +2,7 @@ import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id } from './scalars.ts'
 import { ProcessingStageV2, ProcessingState, ProcessingBlocker } from './processing.ts'
 import { ManualRun } from './manual.ts'
+import { RoundNeed } from './round-ref.ts'
 import { AgentSelection } from './agent-selection.ts'
 import { SessionLatestStatus, SessionState } from './sessions.ts'
 import { label } from './capture-primitives.ts'
@@ -72,9 +73,9 @@ export const ConnectionStatus = Type.Object(
             Type.Null(),
           ]),
         ),
-        /** The owned test target or a configured InvenTree; absent means configured. */
-        kind: Type.Optional(choice(['owned_test', 'configured'])),
-        /** Where approvals write; absent from a server that predates it. */
+        /** The owned test target or a configured InvenTree. */
+        kind: choice(['owned_test', 'configured']),
+        /** Where approvals write. It and the next four fields are absent until the app is set up. */
         writes: Type.Optional(ApplyTarget),
         /** Whether approvals add stock with its stock details and tags. */
         stock_details: Type.Optional(Type.Boolean()),
@@ -161,6 +162,8 @@ export const HeaderWork = object({
         batch_id: Id,
         stage: Type.Literal('inventory'),
         state: ManualRun.properties.state,
+        /** What the round needs of the operator; absent when it needs nobody. */
+        round_need: Type.Optional(RoundNeed),
         steps: Type.Array(
           object({
             name: choice(['approval', 'dispatch', 'inventory']),
@@ -205,26 +208,24 @@ export const HeaderWork = object({
     { maxItems: 50 },
   ),
   /** Each counted batch's current jobs per step; a batch without an entry is uncounted. */
-  batch_steps: Type.Optional(
-    Type.Array(
-      object({
-        batch_id: Id,
-        /** The batch's agents are paused: its sessions start no new turn until resumed. */
-        paused: Type.Boolean(),
-        /** The batch is archived: its agents can't resume until it is restored. */
-        batch_archived: Type.Optional(Type.Literal(true)),
-        /** The batch's live lots, which a lot step's `ready_lots` is counted against. */
-        lots: count,
-        steps: object({
-          examine: stepJobs,
-          research: stepJobs,
-          images: stepJobs,
-        }),
-        /** The batch's Match work, counted within Examine and Research. */
-        match_work: Type.Optional(MatchWork),
+  batch_steps: Type.Array(
+    object({
+      batch_id: Id,
+      /** The batch's agents are paused: its sessions start no new turn until resumed. */
+      paused: Type.Boolean(),
+      /** The batch is archived: its agents can't resume until it is restored. */
+      batch_archived: Type.Optional(Type.Literal(true)),
+      /** The batch's live lots, which a lot step's `ready_lots` is counted against. */
+      lots: count,
+      steps: object({
+        examine: stepJobs,
+        research: stepJobs,
+        images: stepJobs,
       }),
-      { maxItems: MAX_HEADER_BATCH_STEPS },
-    ),
+      /** The batch's Match work, counted within Examine and Research. */
+      match_work: MatchWork,
+    }),
+    { maxItems: MAX_HEADER_BATCH_STEPS },
   ),
   /** The scoped paused live batches, the open one first, whether or not they have work. */
   paused_batches: Type.Array(object({ batch_id: Id, title: label }), {

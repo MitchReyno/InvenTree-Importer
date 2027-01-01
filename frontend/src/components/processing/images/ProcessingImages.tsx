@@ -16,7 +16,7 @@ import {
 } from '#/components/ui'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
 import { ProcessingImagesSkeleton } from './ProcessingImagesSkeleton'
-import { ImagesReview, type ImagesReviewClient } from './ImagesReview'
+import { ImagesReview, type ImagesReviewClient, type SessionGate } from './ImagesReview'
 import { batchHref } from '#/navigation/batch-route'
 import { useServerScope, useRetainedPollInterval } from '#/context'
 
@@ -25,6 +25,8 @@ type Props = {
   client?: MediaClient
   /** The Images review read and session chat; absent where this setup has none. */
   processing?: Partial<ImagesReviewClient>
+  /** Which sessions take a redo request now, from the batch's Processing read. */
+  sessions?: SessionGate
   lotLabel?: (lotId: string) => string | undefined
   /** Why the review sends nothing, such as an archived batch. */
   closedReason?: string
@@ -35,6 +37,7 @@ export function ProcessingImages({
   batchId,
   client,
   processing,
+  sessions,
   lotLabel,
   closedReason,
   onDirtyChange,
@@ -58,6 +61,7 @@ export function ProcessingImages({
     <ImagesReview
       batchId={batchId}
       processing={{ images: readImages, chat: processing.chat }}
+      sessions={sessions}
       media={client ? { client } : undefined}
       lotLabel={lotLabel}
       closedReason={closedReason}
@@ -98,7 +102,7 @@ export function ProcessingImages({
           </div>
         }
       >
-        {query.data?.evidence.length === 0 && !unavailable && (
+        {query.data?.evidence.length === 0 && fresh.standing === 'current' && (
           <Paragraph>No retained images or documents yet.</Paragraph>
         )}
         <Gallery>

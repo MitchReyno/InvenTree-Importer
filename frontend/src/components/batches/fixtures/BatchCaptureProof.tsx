@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { captureLot, captureNote, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   BatchAttentionDto,
   CaptureEditDto,
@@ -132,7 +132,7 @@ const scope = {
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 
-const lotId = (n: number) => `50000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
+const lotId = (n: number) => `50000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
 const lotNames = [
   '10 kΩ resistor 0603 — packet A',
@@ -240,7 +240,7 @@ const attention: BatchAttentionDto = {
   revision: '7',
   processing: { questions: 3, failed: 0, running: 0, lots: 0, paused: false, steps: noSteps },
   review: { to_check: 4, changed_after_review: 1, needs_answer: 1, to_decide: 2, records: 0 },
-  changes: { ready: 1, failed: 0, uncertain: 0, runs: 0 },
+  changes: { ready: 1, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
   items: [
     {
       key: 'question:q1',
@@ -404,10 +404,21 @@ function applyEdit(change: Change) {
     return batch
   }
   const observations = batch.evidence_observations
+  const revision = String(Number(batch.revision) + 1)
   if (change.kind === 'observation') {
-    const before = observations.find((item) => item.id === change.observation_id)
+    const adjusted = 'observation_id' in change ? change.observation_id : undefined
+    const before = observations.find((item) => item.id === adjusted)
+    // What `applyOneObservationEdit` gives a new one in evidence-observations.service.ts.
+    const created = {
+      visible_count: null,
+      status: 'active' as const,
+      supersedes_observation_id: null,
+      agent_session_id: null,
+      suggested_lot_ids: [],
+    }
     const next = {
-      ...(before ?? observations[0]),
+      ...(before ?? created),
+      revision,
       id:
         before?.id ??
         `e0000000-0000-4000-8000-0000000001${String(observations.length).padStart(2, '0')}`,
@@ -425,40 +436,72 @@ function applyEdit(change: Change) {
       : [...observations, next]
     if (next.lot_id) {
       batch.lots = batch.lots.map((lot) =>
-        lot.id === next.lot_id ? { ...lot, reexamine: true, operator_edited: true } : lot,
+        lot.id === next.lot_id ? { ...lot, reexamine: true, operator_edited: lot.origin === 'agent' } : lot,
       )
     }
   } else if (change.kind === 'observation_move') {
     const moved = observations.find((item) => item.id === change.observation_id)
-    batch.evidence_observations = observations.map((item) =>
+    const placed = observations.map((item) =>
       item.id === change.observation_id
-        ? { ...item, lot_id: change.lot_id, operator_edited: true }
+        ? { ...item, lot_id: change.lot_id, operator_edited: true, revision }
         : item,
     )
-    // Both lots' membership follows the move, and both count as edited.
+    // `clearBrokenSameItems` in intake-server/src/capture/evidence-observations.repository.ts: a
+    // mark ends once the two are in different lots. No photo is deleted here, so none goes along.
+    const lotOf = new Map(placed.map((item) => [item.id, item.lot_id]))
+    batch.evidence_observations = placed.map((item) => {
+      const { same_item_as: head, ...unmarked } = item
+      return head && lotOf.get(head) !== item.lot_id ? unmarked : item
+    })
+
+    // `moveByOperator`: both lots' membership follows the move, and an agent's count as edited.
+    const changed = (lot: CaptureSnapshotDto['lots'][number]) => ({
+      // `capture.service.ts` says it only of a lot an agent made.
+      operator_edited: lot.origin === 'agent',
+      observation_set_version: String(Number(lot.observation_set_version ?? 0) + 1),
+    })
+
     batch.lots = batch.lots.map((lot) => {
+      if (moved?.lot_id === change.lot_id) {
+        return lot
+      }
       const ids = lot.evidence_observation_ids.filter((id) => id !== change.observation_id)
       if (lot.id === change.lot_id) {
         return {
           ...lot,
           evidence_observation_ids: [...ids, change.observation_id],
-          operator_edited: true,
+          ...changed(lot),
         }
       }
       return lot.id === moved?.lot_id
-        ? { ...lot, evidence_observation_ids: ids, operator_edited: true }
+        ? { ...lot, evidence_observation_ids: ids, ...changed(lot) }
         : lot
     })
   } else if (change.kind === 'observation_same_item') {
+    // `markSameItem` in intake-server/src/capture/evidence-observations.service.ts: groups stay
+    // flat, so the first of a group brings the group, and every mark names the other group's first.
+    const target = observations.find((item) => item.id === change.same_as)
+    const head = target && (target.same_item_as ?? target.id)
+    const own = observations.find((item) => item.id === change.observation_id)
+    const unchanged = head !== undefined && head === (own?.same_item_as ?? own?.id)
     batch.evidence_observations = observations.map((item) => {
-      if (item.id !== change.observation_id) {
+      const marked =
+        item.id === change.observation_id || (head && item.same_item_as === change.observation_id)
+      if (unchanged || !(marked || item.id === target?.id)) {
         return item
       }
       const { same_item_as: _was, ...unmarked } = item
-      return change.same_as === null
-        ? { ...unmarked, operator_edited: true }
-        : { ...item, same_item_as: change.same_as, operator_edited: true }
+      return {
+        ...(marked ? unmarked : item),
+        ...(marked && head ? { same_item_as: head } : {}),
+        operator_edited: true,
+        revision,
+      }
     })
+    // The lot's count changed, so the lead looks at it again.
+    batch.lots = batch.lots.map((lot) =>
+      !unchanged && own?.lot_id === lot.id ? { ...lot, reexamine: true, operator_edited: lot.origin === 'agent' } : lot,
+    )
   } else if (change.kind === 'lot_exclusion') {
     batch.lots = batch.lots.map((lot) => {
       if (lot.id !== change.lot_id) {
@@ -471,17 +514,27 @@ function applyEdit(change: Change) {
     })
   } else if (change.kind === 'add_lot') {
     const index = batch.lots.length + 1
+    const id = lotId(index)
     batch.lots = [
       ...batch.lots,
-      {
-        ...batch.lots[0],
-        id: lotId(index),
+      captureLot({
+        id,
         label: change.label,
-        contribution_key: lotId(index + 40),
-      },
+        contribution_key: lotId(index + 10_000),
+        part_subject_id: change.part_subject_id,
+      }),
+    ]
+    batch.notes = [
+      ...batch.notes,
+      captureNote({
+        id: lotId(index + 20_000),
+        subject_id: id,
+        text: change.note,
+        actor_id: batch.actor_id,
+      }),
     ]
   }
-  batch.revision = String(Number(batch.revision) + 1)
+  batch.revision = revision
   return { ...batch }
 }
 
@@ -538,6 +591,7 @@ const captureClient = {
           open_questions: 0,
           active_jobs: 0,
           evidence: { photos: 3, documents: 1, other: 0 },
+          possible_duplicates: 0,
           latest_round: {
             run_id: '40000000-0000-4000-8000-000000000004',
             round_number: '1',
@@ -566,6 +620,7 @@ const mediaClient: MediaClient = {
     evidence_ids: [...ids],
     lot_ids: [],
     sole_evidence_lot_ids: [],
+    cleared_image_lot_ids: [],
     selected_attachment_of: [],
   }),
   edit: async () => media,
@@ -646,6 +701,7 @@ const sessionJob = (
   input_sha256: 'a'.repeat(64),
   attempt_number: '1',
   qualification: 'native_unverified',
+  can_cancel: true,
   session_state: 'running',
   latest_status: { text, at },
   proposals: [],

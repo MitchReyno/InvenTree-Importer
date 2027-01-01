@@ -3,6 +3,7 @@ import type { ManualAttachmentRead } from './part-attachments.service.ts'
 import type { Pool, PoolClient } from 'pg'
 import {
   mappedPartSpec,
+  roundNeed,
   validate,
   type ManualPreviewDto,
   type ManualWorkspaceDto,
@@ -60,7 +61,7 @@ async function draftNames(
   plan: EffectsPlan,
 ): Promise<TreeNames> {
   const named =
-    plan.existingPartChanges?.length || plan.parts.some(({ spec }) => !mappedPartSpec(spec))
+    plan.existingPartChanges.length || plan.parts.some(({ spec }) => !mappedPartSpec(spec))
   if (!named) {
     return {}
   }
@@ -91,9 +92,9 @@ async function stageNames(
     ...plan.gapsFills.flatMap((fill) =>
       fill.kind === 'datasheet' ? [fill.version.evidenceId] : [],
     ),
-    ...(plan.manufacturerDatasheets ?? []).map((item) => item.version.evidenceId),
+    ...plan.manufacturerDatasheets.map((item) => item.version.evidenceId),
   ]
-  const templates = [...plan.gapsFills, ...(plan.existingPartChanges ?? [])].flatMap((item) =>
+  const templates = [...plan.gapsFills, ...plan.existingPartChanges].flatMap((item) =>
     'template' in item ? [item.template] : [],
   )
   const evidenceRows = evidenceIds.length
@@ -362,10 +363,13 @@ export async function latestInboxRound(client: PoolClient, config: ManualConfig,
     return null
   }
   const run = await manualRunSnapshot(client, config, rows[0].id)
+  // TODO(#1706): says nothing of what an earlier round still needs.
+  const need = roundNeed(run)
   return {
     run_id: run.run_id,
     round_number: run.round_number,
     state: run.state,
     confirmed_stock: run.confirmed_stock_ids.length,
+    ...(need ? { round_need: need } : {}),
   }
 }

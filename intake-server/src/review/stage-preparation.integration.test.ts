@@ -371,7 +371,6 @@ describe('stage-preparation', () => {
         ...res0144('/media/part_images/r.png'),
         categoryParameters: [{ pk: 311, category: 90, template: 201 }],
       },
-      'fifth',
       wrap,
     )
     const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
@@ -493,7 +492,6 @@ describe('stage-preparation', () => {
         ...res0144('/media/part_images/r.png'),
         categoryParameters: [{ pk: 311, category: 90, template: 201 }],
       },
-      'fifth',
       wrap,
     )
     const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
@@ -678,7 +676,7 @@ describe('stage-preparation', () => {
     )
   })
 
-  /** A `/5` lot on a new Part with a manufacturer, ready but for its datasheet. */
+  /** A lot on a new Part with a manufacturer, ready but for its datasheet. */
   async function newPartLot(t: TestHooks) {
     const stage = await stageFixture(t)
     const yageo = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }
@@ -691,7 +689,7 @@ describe('stage-preparation', () => {
     return { stage, batchId, a, b: lots[1] }
   }
 
-  test('a /5 new Part sends pages without a book over 10 MiB, and never such a book itself', async (t) => {
+  test('a new Part sends pages without a book over 10 MiB, and never such a book itself', async (t) => {
     const { stage, batchId, a } = await newPartLot(t)
     await selectDatasheet(stage, batchId, a, 'declined')
     const none = await plan(stage, await prepared(stage, batchId, [a]))
@@ -719,7 +717,7 @@ describe('stage-preparation', () => {
     const run = await approveAndApply(stage, preview)
     assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
     const { rows } = await stage.db.pool.query(
-      "SELECT model_type, comment FROM fake_part_attachment WHERE model_type <> 'stockitem' ORDER BY model_type",
+      "SELECT model_type, comment FROM fake_attachment WHERE model_type <> 'stockitem' AND bytes IS NOT NULL ORDER BY model_type",
     )
     assert.deepEqual(
       rows.map((row) => [row.model_type, row.comment]),
@@ -730,7 +728,7 @@ describe('stage-preparation', () => {
     )
   })
 
-  test('a /5 new Part gets its datasheet and the book it was cut from, as its manufacturer part does', async (t) => {
+  test('a new Part gets its datasheet and the book it was cut from, as its manufacturer part does', async (t) => {
     const { stage, batchId, a } = await newPartLot(t)
     assert.deepEqual(await blockedCodes(stage, batchId, [a]), ['datasheet_file_required'])
 
@@ -754,7 +752,7 @@ describe('stage-preparation', () => {
     const tree = await stage.http(`/preparations/${preview.id}/tree`)
     assert.isTrue(tree.value.complete)
     const { nodes } = tree.value as PreparationTreeDto
-    const labels = nodes!.map(({ label }) => label).filter((label) => /^Datasheet\b/.test(label))
+    const labels = nodes.map(({ label }) => label).filter((label) => /^Datasheet\b/.test(label))
     // Both files of the Part, then the same two on its manufacturer part.
     assert.lengthOf(labels, 4)
     assert.deepEqual(labels.slice(2), labels.slice(0, 2))
@@ -763,7 +761,7 @@ describe('stage-preparation', () => {
     const run = await approveAndApply(stage, preview)
     assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run))
     const { rows } = await stage.db.pool.query(
-      "SELECT model_type, comment FROM fake_part_attachment WHERE model_type <> 'stockitem' ORDER BY model_type, comment",
+      "SELECT model_type, comment FROM fake_attachment WHERE model_type <> 'stockitem' AND bytes IS NOT NULL ORDER BY model_type, comment",
     )
     assert.deepEqual(
       rows.map((row) => [row.model_type, row.comment]),
@@ -862,8 +860,8 @@ describe('stage-preparation', () => {
     return applyInProcess(stage, value.run_id as string)
   }
 
-  test('a /4 lot with a 12 MiB photo is blocked naming it, and nothing is planned', async (t) => {
-    const fixture = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')
+  test('a lot with a 12 MiB photo is blocked naming it, and nothing is planned', async (t) => {
+    const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
     const { batchId, lots } = await decided(fixture, 'add_stock_1')
     const [a] = lots
     const [stock] = await crops(fixture, batchId, a, 1)
@@ -895,8 +893,8 @@ describe('stage-preparation', () => {
     assert.strictEqual(rows.rows[0].n, 0, 'no plan is stored')
   })
 
-  test('a /4 new supplier with a 12 MiB logo is blocked naming it', async (t) => {
-    const fixture = await stageFixture(t, res0144('/media/part_images/r.png'), 'fourth')
+  test('a new supplier with a 12 MiB logo is blocked naming it', async (t) => {
+    const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
     const { batchId, lots } = await decided(fixture, 'add_stock_1')
     const [a] = lots
     const [stock] = await crops(fixture, batchId, a, 1)

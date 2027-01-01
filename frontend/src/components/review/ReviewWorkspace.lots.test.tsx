@@ -547,6 +547,7 @@ test.each([
     } satisfies ProcessingQuestionV2Dto
     const snapshot = {
       runner_status: 'native_unverified',
+      archived: false,
       batch_id: batchId,
       capture_revision: batch.revision,
       jobs: [
@@ -560,6 +561,7 @@ test.each([
           input_sha256: question.input_sha256,
           attempt_number: '1',
           qualification: 'native_unverified',
+          can_cancel: true,
           proposals: [],
           questions: [question],
         },

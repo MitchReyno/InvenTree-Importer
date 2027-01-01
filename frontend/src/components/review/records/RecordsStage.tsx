@@ -11,8 +11,9 @@ import {
 import { batchHref, parseBatchRoute, processingStepFor } from '#/navigation/batch-route'
 import { serverQueryKey } from '#/queries/scope'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
+import { recipientOf, sendRequest, type RecordAsk } from '#/processing/agent-requests'
 import { ENDED_SESSIONS } from '#/processing/source'
-import { clearPending } from '#/processing/pending-messages'
+import { clearDrafts } from '#/processing/pending-messages'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import { useDirtySources } from '#/operator/useDirtySources'
@@ -55,6 +56,7 @@ import { useReportRefreshing } from '#/context'
 import { RecordsSkeleton } from './RecordsSkeleton'
 import { MappingReader } from '#/components/capture/MappingReader'
 import { RecordDetail } from './RecordDetail'
+import { HiddenRequests } from '#/components/processing/HiddenRequests'
 import { ParameterMatrix } from './ParameterMatrix'
 import { type Save } from './draft'
 import {
@@ -99,8 +101,12 @@ export function RecordsStage({
   const { edit, observe } = useBatchCommands()
 
   // Record editors need a definite outcome; only false means the change was not saved.
-  const save: Save = async (change, fieldBasis, after, replan, given) =>
-    (await (replan ? edit(change, after, fieldBasis, replan, given) : edit(change))) ?? true
+  const save: Save = async (change, basis, after, replan, given) => {
+    if (replan) {
+      return (await edit(change, after, basis, replan, given)) ?? true
+    }
+    return (await (basis ? edit(change, after, basis) : edit(change))) ?? true
+  }
 
   const { processing } = useApiClients()
   const routeType = RECORD_TYPES.find((value) => value === initialType) ?? null
@@ -114,6 +120,10 @@ export function RecordsStage({
   )
   const [filter, setFilter] = useState<RecordFilter>('all')
   const [blocked, setBlocked] = useState(false)
+  // Work that ends by itself, such as a failed read, leaves nothing to save or discard.
+  if (blocked && !drafts.dirty) {
+    setBlocked(false)
+  }
   const [discards, setDiscards] = useState(0)
   const title = useRef<HTMLHeadingElement>(null)
   const list = useRef<HTMLElement>(null)
@@ -123,7 +133,7 @@ export function RecordsStage({
     setSeenDiscard(discarded)
     setBlocked(false)
     // Unsent Ask messages are record drafts too; the remount must not restore them.
-    clearPending(`${batch.id}:ask:`)
+    clearDrafts(`${batch.id}:ask:`)
   }
   // A failed read after a save keeps the last good records, so the open drafts stay mounted.
   const lastGood = useRef(query.data)
@@ -205,42 +215,59 @@ export function RecordsStage({
     displayOnly ||
     fromSnapshot ||
     !recordsFresh.commandsReady ||
+    !recordsFresh.settledAfterHint ||
     query.isPlaceholderData ||
     query.data?.revision !== batch.revision ||
-    !sessions.settledAfterHint
+    !sessions.settledAfterHint ||
+    sessions.data?.capture_revision !== query.data?.revision
   const askReason = askWaits ? (sessions.reason ?? 'Updating…') : undefined
 
-  // The session of that step working on the record's Part or one of its lots.
-  const askFor = (record: BatchRecordDto) => (step: string) => {
-    // An archived batch takes no messages.
-    const chat = batch.archived ? undefined : processing?.chat
-    // The Part's own session first, then a lot's; never one that will not read it.
-    const owners = [...record.part_ids, ...record.lot_ids]
-    const job = owners
-      .flatMap((owner) =>
-        (sessions.data?.jobs ?? []).filter(
-          (item) =>
-            item.subject_id === owner &&
-            item.session_state &&
-            !ENDED_SESSIONS.has(item.session_state) &&
-            processingStepFor(item.stage) === step,
-        ),
-      )
-      .at(0)
-    if (!chat || !job) {
-      return undefined
-    }
-    return async (text: string, key: string) => {
-      const recordsShown =
-        recordsFresh.commandsReadyNow() &&
-        !query.isPlaceholderData &&
-        query.data?.revision === batch.revision
-      if (displayOnly || fromSnapshot || !recordsShown || !sessions.settledAfterHintNow()) {
-        throw new Error('processing_fresh_read_required')
-      }
-      await chat.call(processing, batch.id, job.id, { idempotency_key: key, text }, key)
-    }
+  /** Whether the reads that choose an ask's session and record are current, asked at the press. */
+  function askReadyNow() {
+    const recordsShown =
+      recordsFresh.commandsReadyNow() &&
+      recordsFresh.settledAfterHintNow() &&
+      !query.isPlaceholderData &&
+      query.data?.revision === batch.revision
+    return (
+      !displayOnly &&
+      !fromSnapshot &&
+      recordsShown &&
+      sessions.settledAfterHintNow() &&
+      sessions.query.data?.capture_revision === query.data?.revision
+    )
   }
+
+  // The session of that step working on the record's Part or one of its lots.
+  const askFor =
+    (record: BatchRecordDto) =>
+    (step: string): RecordAsk | undefined => {
+      const chat = processing?.chat
+      if (!chat) {
+        return undefined
+      }
+      // The Part's own session first, then a lot's; never one that will not read it.
+      const owners = [...record.part_ids, ...record.lot_ids]
+      const job = owners
+        .flatMap((owner) =>
+          (sessions.data?.jobs ?? []).filter(
+            (item) =>
+              item.subject_id === owner &&
+              item.session_state &&
+              !ENDED_SESSIONS.has(item.session_state) &&
+              processingStepFor(item.stage) === step,
+          ),
+        )
+        .at(0)
+      // An archived batch takes no messages.
+      const recipient = batch.archived ? undefined : recipientOf(job)
+      return {
+        ...(recipient ? { recipient } : {}),
+        source: { recordKey: record.key, captureRevision: records!.revision },
+        readyNow: askReadyNow,
+        send: (request, receiptOnly) => sendRequest(chat, batch.id, request, receiptOnly),
+      }
+    }
 
   // A link to a record, such as a Needs you item, opens it unless a draft is open (the navigation
   // guard keeps the route then). The stage replaces history itself, so it follows the hash directly.
@@ -264,21 +291,34 @@ export function RecordsStage({
   if (!client) {
     return <Banner tone="plain">Records are not available in this setup.</Banner>
   }
+  // Shown without the records too: a sent message can be checked while they don't load.
+  const hiddenAsks = processing?.chat && (
+    <HiddenRequests
+      prefix={`${batch.id}:ask:`}
+      send={(request, receiptOnly) => sendRequest(processing.chat!, batch.id, request, receiptOnly)}
+    />
+  )
   if (!records && query.isPending && query.fetchStatus !== 'paused') {
     return (
-      <ReadState phase="empty" skeleton={<RecordsSkeleton />}>
-        {null}
-      </ReadState>
+      <>
+        {hiddenAsks}
+        <ReadState phase="empty" skeleton={<RecordsSkeleton />}>
+          {null}
+        </ReadState>
+      </>
     )
   }
   if (!records) {
     return (
-      <div role="alert">
-        <Banner tone="bad">
-          Records are unavailable. Each lot’s values are still in{' '}
-          <a href={batchHref(batch.id, { tab: 'review', view: 'lots' })}>Lots</a>.
-        </Banner>
-      </div>
+      <>
+        {hiddenAsks}
+        <div role="alert">
+          <Banner tone="bad">
+            Records are unavailable. Each lot’s values are still in{' '}
+            <a href={batchHref(batch.id, { tab: 'review', view: 'lots' })}>Lots</a>.
+          </Banner>
+        </div>
+      </>
     )
   }
   // Just after a save the previous read stands in until the new revision's read arrives.
@@ -311,13 +351,13 @@ export function RecordsStage({
 
   function discardChanges() {
     if (selected) {
-      clearPending(`${batch.id}:ask:${selected.key}:`)
+      clearDrafts(`${batch.id}:ask:${selected.key}:`)
       selected.lot_ids.forEach((lot) => forgetSent(sentKey(batch.id, lot)))
     }
     // The matrix's conflict questions are drafts of this page too.
     for (const record of records?.records ?? []) {
       if (record.type === 'parameter') {
-        clearPending(`${batch.id}:ask:${record.key}:conflict`)
+        clearDrafts(`${batch.id}:ask:${record.key}:conflict`)
       }
     }
     // The detail mounts again before the focus moves to it.
@@ -333,6 +373,7 @@ export function RecordsStage({
     <ReloadContext.Provider value={reload}>
       <AskReasonContext.Provider value={askReason}>
         <SavingContext.Provider value={{ saving, setSaving }}>
+          {hiddenAsks}
           <Header>
             <PageHeading>Every InvenTree record this batch touches</PageHeading>
             <FilterChips

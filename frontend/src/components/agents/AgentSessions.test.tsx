@@ -52,6 +52,7 @@ const refused: SessionFailureSummaryDto = {
   summary: 'The native session configuration was not accepted.',
   recovery: 'Check the supported CLI version and configuration.',
   details_available: false,
+  failed_at: '2026-11-06T01:10:00.000Z',
   cause: { code: 'agent_admission_unavailable', provider: 'claude' },
 }
 
@@ -171,6 +172,7 @@ const batchSummary = (
 ) => ({
   batch_id,
   archived: archivedBatch,
+  paused: false,
   sessions,
   matching,
   first_started_at: null,
@@ -369,6 +371,58 @@ test('after a status hint, each row stays updating until the page that supplied 
     await cache.refetchQueries({ predicate: (query) => !pageOne(query) })
   })
   await waitFor(() => expect(screen.queryByText(/Updating…/)).toBeNull())
+})
+
+test('a page that failed to refresh holds back only its own sessions’ Start fresh', async () => {
+  vi.useRealTimers()
+  const cache = createServerQueryClient()
+
+  const stopped = (n: number) =>
+    sessionRow({
+      attempt_id: S.attempt(n),
+      job_id: S.job(n),
+      batch_id: heyyy,
+      state: 'failed',
+      session_state: 'failed',
+      start_fresh: { allowed: true, settings_revision: null },
+    })
+
+  const first = sessionList({
+    filter: 'needs_attention',
+    counts,
+    totals,
+    sessions: [stopped(40)],
+    next_before: 'b2xkZXI',
+    batches: [batchSummary(heyyy, 2, 2)],
+  })
+  const second = sessionList({ ...first, sessions: [stopped(41)], next_before: null })
+  let failing = false
+  const api = {
+    ...client(),
+    sessions: vi.fn(async (query?: AgentSessionQueryDto) => {
+      if (query?.before) {
+        return second
+      }
+      if (failing) {
+        throw new Error('offline')
+      }
+      return first
+    }),
+  }
+  render(<AgentSessions client={api} />, { cache })
+  fireEvent.click(await screen.findByRole('button', { name: 'Load more' }))
+  await waitFor(() => expect(screen.getAllByRole('link', { name: 'Start fresh' })).toHaveLength(2))
+
+  failing = true
+  await act(async () => {
+    await cache.refetchQueries({
+      predicate: ({ queryKey }) => queryKey.includes('agent-sessions'),
+    })
+  })
+  expect(await screen.findByRole('button', { name: 'Start fresh' })).toHaveAccessibleDescription(
+    'Status unavailable',
+  )
+  expect(screen.getAllByRole('link', { name: 'Start fresh' })).toHaveLength(1)
 })
 
 test('waiting sessions do not count as running: 3 of 3 slots, 2 waiting, each holding no slot', async () => {
@@ -859,6 +913,10 @@ test('Pause all agents pauses every batch, each batch pauses on its own, and pau
     sessions: lists.needs_attention!.sessions.map((session) =>
       session.batch_id === heyyy ? { ...session, paused: true as const } : session,
     ),
+    batches: lists.needs_attention!.batches.map((entry) => ({
+      ...entry,
+      paused: entry.batch_id === heyyy,
+    })),
     paused_batch_ids: [heyyy],
   }
   api.sessions.mockResolvedValue(pausedList)

@@ -169,7 +169,7 @@ describe('stock record details', () => {
       />,
     )
     await userEvent.click(screen.getByRole('button', { name: 'Confirm all 3' }))
-    expect(save).toHaveBeenCalledWith(stockRecord.confirm_all)
+    expect(save).toHaveBeenCalledWith(stockRecord.confirm_all, { confirms_proposed: true })
   })
 
   it('saves the operator’s details as a lot edit, normalising an NSN tag', async () => {

@@ -6,6 +6,11 @@ export function batchCommands(commands: Partial<BatchCommands> = {}): BatchComma
     edit: async () => false,
     answerField: async () => false,
     observe: async () => null,
+    problem: '',
+    reviewUnread: null,
+    read: async () => {
+      throw new Error('no batch to read')
+    },
     reload: async () => undefined,
     ...commands,
   }

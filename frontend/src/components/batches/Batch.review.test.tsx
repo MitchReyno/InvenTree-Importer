@@ -7,9 +7,17 @@ import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { fixtureScope } from '#/test/render'
 import { expect, test, vi } from 'vitest'
-import { type MediaSnapshotDto } from '@invimport/contracts'
+import {
+  validate,
+  type CaptureEvidenceObservationDto,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+} from '@invimport/contracts'
+import { captureLot, captureNote } from '@invimport/contracts/testing'
 import type { ProcessingClient } from '#/processing/types'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { mediaId, photoEvidence, photoVersion } from '#/test/media-evidence'
+import { pickOption } from '#/test/picker'
 import { render } from '#/test/render'
 import { Batch } from '#/components/batches/Batch'
 import type { Client } from '#/capture/client'
@@ -30,39 +38,6 @@ import {
 } from '#/test/operator-review'
 
 installOperatorReviewTest()
-
-test('an actual Batch revision conflict retains the compared shared Part choice', async () => {
-  history.replaceState(null, '', `#${batchId}/review/lots/${a}`)
-  const user = userEvent.setup()
-  const client = {
-    read: vi.fn(async () => batch),
-    edit: vi.fn(async () => {
-      throw new IntakeRequestError(412, 'revision_conflict')
-    }),
-  } as unknown as Client
-  render(
-    <ApiClientsProvider value={{ operator: operatorClient() }}>
-      <Batch
-        id={batchId}
-        route={`${batchId}/review/lots/${a}`}
-        client={client}
-        manual={manualClient()}
-        onDirtyChange={vi.fn()}
-      />
-    </ApiClientsProvider>,
-  )
-  await user.click(await screen.findByRole('button', { name: 'Compare matches' }))
-  await user.click(screen.getByRole('radio', { name: /^#31/ }))
-  await user.click(screen.getByRole('button', { name: 'Use #31 for 2 lots' }))
-  await screen.findByText(/Another client saved first/)
-  expect(screen.getByRole('dialog', { name: 'Compare matches · Shared resistor' })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Use #31 for 2 lots' })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Archive batch', hidden: true })).toBeDisabled()
-  expect(client.edit).toHaveBeenCalledTimes(1)
-  await user.click(screen.getByRole('button', { name: 'Discard Part choice' }))
-  await user.click(screen.getByRole('button', { name: 'Close' }))
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-})
 
 test('Batch keeps an autosaved instruction draft after a foreign revision and recovers only explicitly', async () => {
   history.replaceState(null, '', `#${batchId}`)
@@ -384,87 +359,154 @@ test('a failed delivery of saved instructions keeps its retry after the save rel
   ).toBeVisible()
 })
 
+/** The size of each crystal photo. */
+const crystalSize = { width: 9, height: 9 }
+
+const crystal: CaptureEvidenceObservationDto = {
+  id: '90000000-0000-4000-8000-000000000001',
+  evidence_version_id: '90000000-0000-4000-8000-000000000002',
+  page: 1,
+  region: {
+    kind: 'pixels',
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+    source_width: crystalSize.width,
+    source_height: crystalSize.height,
+  },
+  readings: { markings: ['16 MHz crystal'] },
+  visible_count: null,
+  status: 'active',
+  supersedes_observation_id: null,
+  origin: 'agent',
+  agent_session_id: '90000000-0000-4000-8000-000000000003',
+  operator_edited: false,
+  revision: '12',
+  lot_id: a,
+  suggested_lot_ids: [],
+}
+
+/**
+ * One photo for each of these versions. A `deleted` one comes after them, listed apart, as
+ * `projectMediaSnapshot` and `projectRemoved` in `intake-server/src/media/projection.ts` do.
+ */
+function crystalPhotos(
+  versions: string[],
+  { revision = '9', deleted }: { revision?: string; deleted?: string } = {},
+): MediaSnapshotDto {
+  const position = versions.length
+  const files: MediaSnapshotDto = {
+    batch_id: batchId,
+    revision,
+    groups: [],
+    evidence: versions.map((id, n) =>
+      photoEvidence(n + 1, `Label ${n + 1}`, {
+        linked_subject_ids: [a],
+        versions: [
+          photoVersion(n + 1, n + 1, {
+            id,
+            pages: [{ page: 1, ...crystalSize, preview_id: mediaId(n + 0x200) }],
+          }),
+        ],
+      }),
+    ),
+    ...(deleted
+      ? {
+          removed: [
+            {
+              id: mediaId(position + 1),
+              label: `Label ${position + 1}`,
+              preview_id: mediaId(position + 0x200),
+              removed_revision: revision,
+              removed_at: batch.updated_at,
+              position,
+              removed_versions: [{ id: deleted, kind: 'original', media_type: 'image/jpeg' }],
+            },
+          ],
+        }
+      : {}),
+    attachments: [],
+    derivations: [],
+  }
+  validate('MediaSnapshot', files)
+
+  return files
+}
+
+interface RegionChange {
+  /** How far the batch has moved on: a photo restored is an event and no edit. */
+  edits?: number
+  events?: number
+  /** When the last edit was made. */
+  at?: string
+  lots?: CaptureSnapshotDto['lots']
+  notes?: CaptureSnapshotDto['notes']
+}
+
+/** The batch with these regions, each on its lot. `sets` counts the regions that joined or left. */
+function withRegions(
+  regions: CaptureEvidenceObservationDto[],
+  sets: Record<string, number>,
+  change: RegionChange = {},
+): CaptureSnapshotDto {
+  const { edits = 0, events = edits, at = batch.updated_at } = change
+  const { lots = batch.lots, notes = batch.notes } = change
+  const snapshot: CaptureSnapshotDto = {
+    ...batch,
+    revision: String(Number(batch.revision) + edits),
+    updated_at: at,
+    cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + events) },
+    notes,
+    lots: lots.map((each) => ({
+      ...each,
+      evidence_observation_ids: regions.filter((r) => r.lot_id === each.id).map((r) => r.id),
+      observation_set_version: each.id in sets ? String(sets[each.id]) : null,
+    })),
+    evidence_observations: regions,
+  }
+  validate('CaptureSnapshot', snapshot)
+
+  return snapshot
+}
+
+const crystalMedia = (): MediaClient => ({
+  removalImpact: vi.fn(),
+  snapshot: vi.fn(async () => crystalPhotos([crystal.evidence_version_id])),
+  edit: vi.fn(),
+  upload: vi.fn(),
+})
+
 test('Batch sends the region move for a new lot at the revision that made the lot', async () => {
   const e = '30000000-0000-4000-8000-000000000007'
-  const region = {
-    id: '90000000-0000-4000-8000-000000000001',
-    evidence_version_id: '90000000-0000-4000-8000-000000000002',
-    page: 1,
-    region: {
-      kind: 'pixels',
-      x: 0,
-      y: 0,
-      width: 1,
-      height: 1,
-      source_width: 9,
-      source_height: 9,
-    },
-    readings: { markings: ['16 MHz crystal'] },
-    visible_count: null,
-    status: 'active',
-    supersedes_observation_id: null,
-    origin: 'agent',
-    agent_session_id: '90000000-0000-4000-8000-000000000003',
-    operator_edited: false,
-    revision: '12',
-    lot_id: a,
-    suggested_lot_ids: [],
-  }
-  const regioned = { ...batch, evidence_observations: [region] } as typeof batch
-  const withLot = {
-    ...regioned,
-    revision: '13',
-    lots: [
-      ...regioned.lots,
-      lot(e, '16 MHz crystal', '70000000-0000-4000-8000-000000000013', null),
-    ],
-  }
+  // An agent's region is in an operator's lot only once the operator accepts it, which edits it.
+  const region = { ...crystal, operator_edited: true }
+  const label = '16 MHz crystal'
+  const madeAt = '2026-11-02T12:05:00.000Z'
+  const lots = [...batch.lots, captureLot({ id: e, label, formed_at: madeAt })]
+  const note = captureNote({
+    subject_id: e,
+    text: `Made from region “${label}”.`,
+    actor_id: batch.actor_id,
+    created_at: madeAt,
+  })
+  const notes = [...batch.notes, note]
+  const made = withRegions([region], { [a]: 1 }, { edits: 1, lots, notes, at: madeAt })
+  const placed = { ...region, lot_id: e, revision: '14' }
+  const filled = withRegions(
+    [placed],
+    { [a]: 2, [e]: 1 },
+    { edits: 2, lots, notes, at: '2026-11-02T12:05:01.000Z' },
+  )
   history.replaceState(null, '', `#${batchId}/review/map`)
   const user = userEvent.setup()
   const client = {
-    read: vi.fn(async () => regioned),
+    read: vi.fn(async () => withRegions([region], { [a]: 1 })),
     edit: vi.fn(async (_id: string, request: { change: { kind: string } }) =>
-      request.change.kind === 'add_lot' ? withLot : { ...withLot, revision: '14' },
+      request.change.kind === 'add_lot' ? made : filled,
     ),
   } as unknown as Client
-  const media: MediaClient = {
-    removalImpact: vi.fn(),
-    snapshot: vi.fn(
-      async () =>
-        ({
-          batch_id: batchId,
-          revision: '9',
-          groups: [],
-          evidence: [
-            {
-              id: '90000000-0000-4000-8000-000000000004',
-              label: 'Front label',
-              linked_subject_ids: [a],
-              versions: [
-                {
-                  id: region.evidence_version_id,
-                  evidence_id: '90000000-0000-4000-8000-000000000004',
-                  kind: 'original',
-                  state: 'ready',
-                  pages: [
-                    {
-                      page: 1,
-                      width: 900,
-                      height: 600,
-                      preview_id: '90000000-0000-4000-8000-000000000005',
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-          attachments: [],
-          derivations: [],
-        }) as unknown as MediaSnapshotDto,
-    ),
-    edit: vi.fn(),
-    upload: vi.fn(),
-  }
+  const media = crystalMedia()
   render(
     <ApiClientsProvider value={{ media }}>
       <Batch
@@ -480,8 +522,8 @@ test('Batch sends the region move for a new lot at the revision that made the lo
     await screen.findByRole('button', { name: 'New lot from region: 16 MHz crystal' }),
   )
   await waitFor(() => expect(client.edit).toHaveBeenCalledTimes(2))
-  const [made, moved] = vi.mocked(client.edit).mock.calls
-  expect(made[1]).toEqual({
+  const [added, moved] = vi.mocked(client.edit).mock.calls
+  expect(added[1]).toEqual({
     expected_revision: '12',
     change: {
       kind: 'add_lot',
@@ -492,8 +534,103 @@ test('Batch sends the region move for a new lot at the revision that made the lo
   })
   expect(moved[1]).toEqual({
     expected_revision: '13',
-    change: { kind: 'observation_move', observation_id: region.id, lot_id: e },
+    change: {
+      kind: 'observation_move',
+      observation_id: region.id,
+      lot_id: e,
+      shown: { lot_id: region.lot_id, group: [region.id] },
+    },
   })
+  await waitFor(() =>
+    expect(screen.getByRole('list', { name: 'Regions of Label 1' })).toHaveTextContent(
+      '16 MHz crystal → supports 16 MHz crystal',
+    ),
+  )
+})
+
+test('a move refused because another photo was restored shows that region, and can be chosen again', async () => {
+  // `markSameItem`: both regions of a mark count as edited.
+  const first = { ...crystal, operator_edited: true }
+  const again = {
+    ...first,
+    id: '90000000-0000-4000-8000-000000000006',
+    evidence_version_id: '90000000-0000-4000-8000-000000000007',
+    readings: { markings: ['Crystal again'] },
+    same_item_as: crystal.id,
+  }
+
+  const hidden = withRegions([first], { [a]: 2 })
+  // Restoring a photo raises the batch's event sequence, and not its revision.
+  const restored = withRegions([first, again], { [a]: 2 }, { events: 1 })
+  // The two are then in different lots, so the mark ends.
+  const { same_item_as: _mark, ...unmarked } = again
+  const taken = { ...first, lot_id: null, revision: '13' }
+  const at = '2026-11-02T12:05:00.000Z'
+  const moved = withRegions([taken, unmarked], { [a]: 3 }, { edits: 1, events: 2, at })
+  history.replaceState(null, '', `#${batchId}/review/map`)
+  const user = userEvent.setup()
+  const client = {
+    read: vi.fn(async () => restored).mockResolvedValueOnce(hidden),
+    edit: vi
+      .fn(async () => moved)
+      .mockRejectedValueOnce(new IntakeRequestError(409, 'region_changed')),
+  } as unknown as Client
+  const media = crystalMedia()
+  const deleted = again.evidence_version_id
+  vi.mocked(media.snapshot).mockResolvedValue(
+    crystalPhotos([crystal.evidence_version_id], { deleted }),
+  )
+  const cache = createServerQueryClient()
+  render(
+    <ApiClientsProvider value={{ media }}>
+      <Batch
+        id={batchId}
+        route={`${batchId}/review/map`}
+        client={client}
+        manual={manualClient()}
+        onDirtyChange={vi.fn()}
+      />
+    </ApiClientsProvider>,
+    {
+      wrapper: ({ children }) => (
+        <ServerStateProvider scope={fixtureScope} client={cache}>
+          {children}
+        </ServerStateProvider>
+      ),
+    },
+  )
+
+  const move = async () => {
+    await pickOption(user, 'Move 16 MHz crystal to', 'No lot')
+    await user.click(screen.getByRole('button', { name: 'Move 16 MHz crystal' }))
+  }
+
+  await screen.findByRole('combobox', { name: 'Move 16 MHz crystal to' })
+  await move()
+
+  expect(await screen.findByText(/A region changed after you chose/)).toBeVisible()
+  expect(await screen.findByText(/^16 MHz crystal changed after you chose/)).toBeVisible()
+  // The restored photo is not on the Map yet, so neither is the mark a move would end.
+  expect(screen.getByRole('combobox', { name: 'Move 16 MHz crystal to' })).toBeDisabled()
+  const both = [crystal.evidence_version_id, again.evidence_version_id]
+  // Restoring raises the media revision.
+  vi.mocked(media.snapshot).mockResolvedValue(crystalPhotos(both, { revision: '10' }))
+  await act(() =>
+    cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'media', batchId) }),
+  )
+  expect(await screen.findByRole('combobox', { name: 'Move Crystal again to' })).toBeVisible()
+  await move()
+  const shown = vi
+    .mocked(client.edit)
+    .mock.calls.map(([, { change }]) => change.kind === 'observation_move' && change.shown.group)
+  expect(shown).toEqual([[crystal.id], [crystal.id, again.id]])
+  await waitFor(() =>
+    expect(screen.getByRole('list', { name: 'Regions of Label 1' })).toHaveTextContent(
+      '16 MHz crystal → no lot',
+    ),
+  )
+  expect(screen.queryByText(/same item as/)).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 test('Review shows no unavailable banner while the operator review is first read, only once that read fails', async () => {

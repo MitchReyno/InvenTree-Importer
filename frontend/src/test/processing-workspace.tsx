@@ -63,6 +63,7 @@ export const snapshot: ProcessingSnapshotDto = {
   batch_id: batchId,
   capture_revision: '8',
   runner_status: 'fixture_only',
+  archived: false,
   cursor: batch.cursor,
   jobs: [
     {
@@ -75,6 +76,7 @@ export const snapshot: ProcessingSnapshotDto = {
       input_sha256: 'a'.repeat(64),
       attempt_number: '1',
       qualification: 'fixture_only',
+      can_cancel: true,
       proposals: [],
       questions: [
         {

@@ -10,7 +10,6 @@ import {
 } from './stock-details.ts'
 
 const LOT = testId('a', 1)
-const FIFTH = 'owned-fake-effects/5'
 type Lot = Omit<CaptureStockDetailsDto['lots'][number], 'lot_id'>
 
 const set = <T>(value: T) => ({ mode: 'set' as const, value })
@@ -25,8 +24,8 @@ function resolved(
   return lotStockDetails({ defaults, lots: [{ lot_id: LOT, ...lot }] }, LOT, agent)
 }
 
-const codes = (stock: ReturnType<typeof lotStockDetails>, capability: string | undefined = FIFTH) =>
-  stockDetailIssues(LOT, stock, capability).map((found) => {
+const codes = (stock: ReturnType<typeof lotStockDetails>) =>
+  stockDetailIssues(LOT, stock).map((found) => {
     validate('ManualIssue', found)
     assert.strictEqual(found.lot_id, LOT)
     return found.code
@@ -44,11 +43,11 @@ function seals(stock: ReturnType<typeof lotStockDetails>) {
 }
 
 describe('stock-details', () => {
-  test('a lot with no selection has no details, on any deployment', () => {
+  test('a lot with no selection has no details', () => {
     for (const stock of [lotStockDetails({ defaults: {}, lots: [] }, LOT, undefined), resolved()]) {
       assert.isUndefined(stock.details)
       assert.isUndefined(reviewedStockDetails(stock.details))
-      assert.deepEqual(codes(stock, 'owned-fake-effects/4'), [])
+      assert.deepEqual(codes(stock), [])
       assert.deepEqual(seals(stock), { details: {}, tags: [] })
     }
   })
@@ -102,7 +101,7 @@ describe('stock-details', () => {
     )
     assert.deepEqual(stock.details, { not_set: ['batch', 'tags', 'price'] })
     assert.isUndefined(reviewedStockDetails(stock.details))
-    assert.deepEqual(codes(stock, 'owned-fake-effects/4'), [])
+    assert.deepEqual(codes(stock), [])
     assert.deepEqual(seals(stock), { details: {}, tags: [] })
     const noted = resolved({ notes: { mode: 'unknown' }, approximate: set(true as const) })
     assert.deepEqual(noted.details, { notes: 'Quantity is approximate.', not_set: ['notes'] })
@@ -129,26 +128,6 @@ describe('stock-details', () => {
     )
   })
 
-  test('every written detail blocks on a deployment that cannot apply it, the agent’s too', () => {
-    const lots = [
-      resolved({ batch: set('9402') }),
-      resolved({ approximate: set(true as const) }),
-      resolved({ price: set({ amount: '1' }) }),
-      resolved({}, { tags: set(['NOS']) }),
-      resolved({}, {}, { batch: '8231' }),
-    ]
-    for (const stock of lots) {
-      for (const capability of [
-        'owned-fake-stock/1',
-        'owned-fake-effects/4',
-        'inventree-effects/1',
-      ]) {
-        assert.deepEqual(codes(stock, capability), ['stock_details_unavailable'])
-      }
-    }
-    assert.deepEqual(codes(lots[0]!, ''), ['stock_details_unavailable'])
-  })
-
   test('new old stock needs packaging with a kind and a seal, whoever gave it', () => {
     for (const tag of ['NOS', 'nos', 'New Old Stock']) {
       const tagged = { tags: set([tag]) }
@@ -166,7 +145,7 @@ describe('stock-details', () => {
     const over = resolved({ tags: set(tags(18, 'own')) }, { tags: set(tags(16)) })
     assert.deepEqual(codes(over), ['stock_tags_limit'])
     assert.include(
-      stockDetailIssues(LOT, over, FIFTH)[0]!.message,
+      stockDetailIssues(LOT, over)[0]!.message,
       'has 34 with the batch’s default tags. Over the limit: own 16, own 17.',
     )
     const long = (name: string) => tags(32, name).map((tag) => tag.padEnd(100, '😀'))
@@ -187,7 +166,7 @@ describe('stock-details', () => {
   test('text InvenTree would refuse as HTML blocks, naming each detail', () => {
     const stock = resolved({ batch: set('&deg;9402'), packaging: set({ kind: '<b>Tube' }) })
     assert.deepEqual(codes(stock), ['stock_text_unsupported'])
-    assert.include(stockDetailIssues(LOT, stock, FIFTH)[0]!.message, 'stock batch and packaging')
+    assert.include(stockDetailIssues(LOT, stock)[0]!.message, 'stock batch and packaging')
     assert.deepEqual(codes(resolved({ packaging: set({ kind: '<b>Tube' }) })), [
       'stock_text_unsupported',
     ])
@@ -198,6 +177,6 @@ describe('stock-details', () => {
     seals(resolved({ notes: set('If<Imax, <b>&amp;</b>') }))
     const removed = resolved({ notes: set('See expression (3)') })
     assert.deepEqual(codes(removed), ['stock_text_unsupported'])
-    assert.include(stockDetailIssues(LOT, removed, FIFTH)[0]!.message, '“expression”')
+    assert.include(stockDetailIssues(LOT, removed)[0]!.message, '“expression”')
   })
 })

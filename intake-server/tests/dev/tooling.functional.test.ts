@@ -526,6 +526,25 @@ appendFileSync(${JSON.stringify(record)}, JSON.stringify({
     }
   })
 
+  test('test:files --beside-pg refuses a functional file, before Docker', () => {
+    const files = ['src/header/routes.integration.test.ts', 'tests/app/startup.functional.test.ts']
+    for (const rest of [
+      ['--beside-pg', ...files],
+      ['--', '--beside-pg', ...files],
+    ]) {
+      const h = harness()
+      try {
+        const env = { INTAKE_DEV_STATE: h.directory }
+        const result = h.invoke({}, { action: 'test:files', rest, env })
+        assert.strictEqual(result.status, 1, rest.join(' '))
+        assert.match(result.stderr, /^--beside-pg runs integration files only/m)
+        assert.deepEqual(h.recorded(), [])
+      } finally {
+        rmSync(h.root, { recursive: true })
+      }
+    }
+  })
+
   test('a test run retries once when another checkout creates the test server first', () => {
     const h = harness()
     const pnpm = fakePnpm(h.root)

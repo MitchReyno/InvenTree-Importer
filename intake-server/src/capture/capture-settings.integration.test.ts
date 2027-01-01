@@ -282,7 +282,6 @@ describe('capture-settings', () => {
         const scope = await lockCaptureForOperatorCommand(client, binding, saved.id, saved.revision)
         const input = {
           expected_revision: saved.revision,
-          preview: false,
           change: {
             kind: 'split_lot' as const,
             lot_id: originalId,

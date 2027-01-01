@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { identityBatch, identityId } from '#/test/identity-batch'
-import { heldCategories, matchingGroups, unreadCategories } from './category-options'
+import { matchingGroups } from './catalogue-options'
+import { heldCategories, unreadCategories } from './category-options'
 
 const base = identityBatch()
 const DRAFT = identityId(950)

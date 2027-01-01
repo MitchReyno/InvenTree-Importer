@@ -52,11 +52,11 @@ A 401 or 403 from the probe is `unauthorized`, apart from other failures.
   A request for which the error handler attempts a 500, including when the client has already gone, also gets a separate `request_failed` record carrying the error. So does a command refused as `stored_data_damaged`, or a credential command that met such damage and answers 503.
   The read token is registered with the log redactor where it enters (the saved token on load, the Settings candidate once its validated replacement is admitted, before the probe), so no response, error, record or startup line carries it.
 
-Clients requesting health format 2 also receive whether the API root returned a successful JSON object within the probe budget. The protected-read failure code is preserved independently. Older clients receive the original closed schema.
+The read also says whether the API root returned a successful JSON object within the probe budget. The protected-read failure code is preserved independently.
 
 One immutable configured-profile closure owns one cached observation and one coalesced probe. The API schedules probes on startup and 30 seconds after healthy completion, or after 4–4.5 seconds on transient failure.
-GET returns the fenced snapshot immediately. Health fences and live projections each have a one-connection pool of their own, apart from the two-connection HTTP pool, so neither waits behind the other's work.
-The web process opens eight connections in all; the [service ledger](README.md#shared-development-service-ledger) lists them, including the Match sweep's two.
+GET returns the fenced snapshot immediately. Health fences and live projections each have a one-connection pool of their own, apart from the four-connection HTTP pool, so neither waits behind the other's work.
+The web process opens ten connections in all; the [live updates guide](live.md) lists them, including the Match sweep's two.
 Process liveness takes no database connection. Each cycle emits a bounded outcome and elapsed time; freshness expires at 60 seconds, including backward-clock refusal.
 Fresh failed checks remain unavailable, rather than being relabelled stale. Safe codes omit response bodies, credentials and raw failures.
 Unsafe or unconfigured navigation addresses are omitted. Current database target-context checks before and after reads fence cached/late observations after rotation; replacing the startup profile constructs a new cache.
@@ -77,8 +77,6 @@ An interrupted job counts as waiting for the operator unless its session can't r
 The header marks such a job `resume_unavailable` (from the summary's session state for the open batch, and a session read for other batches' listed jobs).
 Match work carries `archived_batch` from the same snapshot when the batch is archived, since the answer command refuses there; a lot counts as searching only once its search is requested (its generation passes its settled generation): a rebound lot waiting for the drift sweep, which needs a current identity, an unpaused Examine and an unarchived batch, is unsettled.
 `batch_archived` in both reads says the counted batch is archived: its agents can't resume until it is restored.
-`batch_archived` and `waiting_truncated` are read level 7. `match_work`, `parked`, `resume_unavailable` and `archived_batch` are read level 2. `api/read-level.ts` holds the level each later field, and each later value of a field, needs.
-`createServer` leaves them out of every response to a build that asks at a lower level, a field whose value that build doesn't know included, since its strict schemas would otherwise refuse the whole read.
 The attention read builds the same counts, lot total and stage counts inside the records reader's transaction.
 Each step gives its jobs, ready, running, `waiting` (waiting for the operator's answer or sign-in), `queued` (including waiting for capacity), failed or interrupted jobs, open questions and `ready_lots`, the live lots with a ready job at that step (Part jobs never add to it); each entry also gives the batch's live `lots` and whether it is `paused`.
 `paused_batches` lists the scoped paused live batches by title, the open batch first, up to 20 with `paused_truncated`, whether or not they have jobs, so a batch paused with no work can still be resumed.

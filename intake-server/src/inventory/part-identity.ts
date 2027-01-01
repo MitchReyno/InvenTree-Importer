@@ -1,7 +1,14 @@
 import { approvedTagsPresent } from './tags.ts'
 
+/** The category and tags a plan needs a Part to have. */
 export interface PartIdentityRead {
   category_id: string
+  tags?: string[]
+}
+
+/** The category and tags InvenTree gives a Part: null when it is in no category. */
+export interface ObservedPartIdentity {
+  category_id: string | null
   tags?: string[]
 }
 

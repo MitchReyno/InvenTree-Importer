@@ -5,13 +5,14 @@ import { testId } from '@invimport/contracts/testing'
 import { sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { manualFixture } from '#test/support/manual.ts'
+import { processingFixture } from '#test/support/processing.ts'
 import { upsertMatchSearching } from './match.repository.ts'
 import {
   baseReplacedSince,
   insertSearch,
   selectPendingRequests,
   selectSearchedAmendments,
+  searchedForExamine,
   updateRequestDeferred,
   updateSearchSettled,
 } from './searches.repository.ts'
@@ -24,9 +25,9 @@ const examine: MatchIdentityDto = { kind: 'examine', proposal_id: testId('b', 1)
 describe('searches.repository', () => {
   /** A batch with two lots, and a way to request each one's searches. */
   async function seeded(t: TestContext) {
-    const fixture = await manualFixture({ processing: true })
+    const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
-    const { batch, a, b } = await fixture.seedCapture()
+    const { batch, packetA, packetB } = await fixture.seedCapture()
     /** Commits a request as `requestSearch` does, for proposals this batch doesn't hold. */
     const search = (lotId: string, identity: MatchIdentityDto) =>
       transaction(fixture.api.pool, async (client) => {
@@ -53,8 +54,20 @@ describe('searches.repository', () => {
         })
         return { generation }
       })
-    return { fixture, search, lot: a.id, other: b.id }
+    return { fixture, search, lot: packetA.id, other: packetB.id }
   }
+
+  test('a lot searched once under Examine’s identity stays so, whatever it is searched under since', async (t) => {
+    const { fixture, search, lot, other } = await seeded(t)
+    const examined = (lotId: string) =>
+      transaction(fixture.api.pool, (client) => searchedForExamine(client, lotId))
+    await search(other, examine)
+    await search(lot, { kind: 'operator', revision: '1' })
+    assert.isFalse(await examined(lot))
+    await search(lot, examine)
+    await search(lot, { kind: 'operator', revision: '1' })
+    assert.isTrue(await examined(lot))
+  })
 
   test('a lot’s amendments are those searched on its current base, in the order merged', async (t) => {
     const { fixture, search, lot, other } = await seeded(t)

@@ -8,13 +8,15 @@ import {
   largeVersionsOf,
   mediaKindsOf,
   projectRecords,
+  stillOffered,
   type BatchRecordsDto,
+  type CaptureEditDto,
   type CaptureSnapshotDto,
   type LotPartRounds,
 } from '@invimport/contracts'
 import { readTransaction } from '#/db/read-transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import { type CaptureBinding } from '#/capture/model.ts'
+import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { readsExecutorRuns } from '#/capture/reads.service.ts'
 import { croppedVersion } from '#/media/selected-crop.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
@@ -41,16 +43,10 @@ import { readAgentSettings } from '#/agents/settings.service.ts'
 
 export interface RecordsReadOptions {
   /**
-   * Whether the deployment can apply Part images and gaps fills, read in the snapshot; absent
-   * means it can't, so Review never promises an effect preparation would refuse.
+   * Whether there is a deployment to apply changes, read in the snapshot; absent means there is
+   * none, so Review never promises an effect preparation would refuse.
    */
-  stageEffects?: (client: PoolClient) => Promise<boolean>
-  /** Whether the deployment can create catalogue drafts; absent means it can't. */
-  catalogueCreation?: (client: PoolClient) => Promise<boolean>
-  /** Whether the deployment can change what an existing Part has; absent means it can't. */
-  existingPartChanges?: (client: PoolClient) => Promise<boolean>
-  /** Whether the deployment adds stock with its details and tags. */
-  stockDetails?: (client: PoolClient) => Promise<boolean>
+  deployed?: (client: PoolClient) => Promise<boolean>
   /** Test seam: runs between the Capture read and the rest, inside the read's snapshot. */
   afterCapture?: () => Promise<void>
 }
@@ -124,6 +120,45 @@ export function recordsReader(
   return Object.assign(standalone, {
     /** With what attention counts, in the caller's `readTransaction`, beside its other reads. */
     withProcessing: (client: PoolClient, batchId: string) => read(client, batchId, true),
+    /**
+     * The lots and Parts one record is about, in the caller's transaction, which holds the batch's
+     * lock; null when the batch is past `revision` or has no such record.
+     */
+    subjectsOf: async (client: PoolClient, batchId: string, key: string, revision: string) => {
+      await prepareMediaTransaction(client)
+      const { snapshot } = await captureInTransaction(client, binding, batchId)
+      if (snapshot.revision !== revision) {
+        return null
+      }
+      const { records } = await recordsIn(
+        client,
+        { binding, processingConfig, mediaEnabled, options },
+        snapshot,
+      )
+      const record = records.records.find((candidate) => candidate.key === key)
+      return record ? new Set([...record.part_ids, ...record.lot_ids]) : null
+    },
+    /**
+     * Refuses an edit that confirms a proposed value the records no longer offer, or can't be read
+     * to offer, in the caller's transaction. It holds the batch's lock, which publishing a proposal
+     * takes too.
+     */
+    checkProposed: async (
+      client: PoolClient,
+      snapshot: CaptureSnapshotDto,
+      change: CaptureEditDto['change'],
+    ) => {
+      await prepareMediaTransaction(client)
+      const { records, processing } = await recordsIn(
+        client,
+        { binding, processingConfig, mediaEnabled, options },
+        snapshot,
+      )
+      if (!stillOffered(records, change)) {
+        const unread = processingConfig && !processing
+        fail(unread ? 'proposed_values_unavailable' : 'proposal_changed', 409)
+      }
+    },
   })
 }
 
@@ -168,10 +203,7 @@ export async function recordsIn(
   const settings = match ? await readAgentSettings(client, binding) : DEFAULT_DECISION_SETTINGS
   const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
   const { rounds, made } = await roundsIn(client, binding, snapshot)
-  const stageEffects = (await options.stageEffects?.(client)) ?? false
-  const catalogueCreation = (await options.catalogueCreation?.(client)) ?? false
-  const existingPartChanges = (await options.existingPartChanges?.(client)) ?? false
-  const stockDetails = (await options.stockDetails?.(client)) ?? false
+  const deployed = (await options.deployed?.(client)) ?? false
   const records = projectRecords({
     capture: snapshot,
     processing,
@@ -204,10 +236,10 @@ export async function recordsIn(
     })),
     lotRounds: rounds.map((lot) => partRounds(lot, chosenFiles(snapshot, media))),
     madeRecords: made,
-    existingPartChanges,
-    stageEffects,
-    catalogueCreation,
-    stockDetails,
+    existingPartChanges: deployed,
+    stageEffects: deployed,
+    catalogueCreation: deployed,
+    stockDetails: deployed,
     settings,
   })
 

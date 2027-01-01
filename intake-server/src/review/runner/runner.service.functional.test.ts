@@ -116,7 +116,7 @@ describe('runner.service', () => {
       const sent = await sentSince(fixture, dispatch)
       assert.strictEqual(sent.filter((value) => value === 'POST /api/stock/').length, 1)
       assert.strictEqual(
-        (await fixture.fake.stocks()).length,
+        (await fixture.fake.items()).length,
         1,
         'exactly one stock item at the end',
       )
@@ -174,7 +174,7 @@ describe('runner.service', () => {
   const linkSends = (sent: string[]) => sent.filter((row) => row === 'POST /api/barcode/link/')
 
   test('a lost barcode link the operator resends is linked once, and its source is free', async () => {
-    const fixture = await manualFixture({ media: true, fourth: true })
+    const fixture = await manualFixture({ media: true })
     try {
       const { runId } = await lostLink(fixture)
       await fixture.fake.fault('')
@@ -200,7 +200,7 @@ describe('runner.service', () => {
   })
 
   test('a barcode link lost twice settles without it when the operator chooses, and its source is free', async () => {
-    const fixture = await manualFixture({ media: true, fourth: true })
+    const fixture = await manualFixture({ media: true })
     try {
       const { runId } = await lostLink(fixture)
       const resend = await chooseLink(fixture, runId, 'resend_link')
@@ -296,9 +296,9 @@ describe('runner.service', () => {
   /**
    * Two queued runs, under random orders of writer checks, cancels (before an attempt, during its
    * writer check, or racing it), runner sweeps, stops (before an attempt, during its check, or once
-   * it claimed) and restarts. Each is a start or a stock recovery, or on a `/4` target each is a
-   * chosen link resend or settle. A stopped runner keeps refusing to claim, so a writer that passes
-   * during shutdown is covered. After every step:
+   * it claimed) and restarts. Each run is a start or a stock recovery, or both are a chosen link
+   * resend or settle. A stopped runner keeps refusing to claim, so a writer that passes during
+   * shutdown is covered. After every step:
    * - a dispatch cancelled before an attempt began is settled as cancelled and never launched;
    * - a stopped runner claims nothing;
    * - each dispatch sends its one write at most once, and a settle sends none;
@@ -310,7 +310,7 @@ describe('runner.service', () => {
     { timeout: 600000 },
     async () => {
       const stock = await manualFixture()
-      const links = await manualFixture({ media: true, fourth: true }).catch(async (error) => {
+      const links = await manualFixture({ media: true }).catch(async (error) => {
         await stock.dispose()
         throw error
       })
@@ -444,7 +444,7 @@ describe('runner.service', () => {
         safe_code: null,
       })
       assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
-      assert.strictEqual((await fixture.fake.stocks()).length, 1)
+      assert.strictEqual((await fixture.fake.items()).length, 1)
     } finally {
       await fixture.dispose()
     }

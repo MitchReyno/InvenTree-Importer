@@ -6,7 +6,7 @@ import { responseObject, responsePk } from '#/execution/response.ts'
 export type ScanOutcome =
   { kind: 'unowned' } | { kind: 'owner'; pk: string } | { kind: 'unreadable' }
 
-/** The journalled specification of a `/4` key scan; `step` keeps each scan's bytes distinct. */
+/** The journalled specification of a key scan; `step` keeps each scan's bytes distinct. */
 export interface ScanSpecification {
   kind: 'scan_key'
   step: 'before_create' | 'read_back'
@@ -76,7 +76,7 @@ export function scanSpecification(value: Buffer): ScanSpecification | null {
 }
 
 /**
- * The item a `/4` conflict names, from the conflict's own read: a scan naming the key's owner, or
+ * The item a conflict names, from the conflict's own read: a scan naming the key's owner, or
  * the stock item read that found another barcode on it.
  */
 export function conflictOwner(bytes: Buffer): string | null {
@@ -88,7 +88,7 @@ export function conflictOwner(bytes: Buffer): string | null {
   }
 }
 
-/** The journalled specification of a `/4` link step's item read (design D4 step 3). */
+/** The journalled specification of a link step's item read (design D4 step 3). */
 export interface ItemReadSpecification {
   kind: 'get_stock'
   step: 'before_link'

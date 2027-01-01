@@ -124,7 +124,7 @@ The mock still refuses with a 501, once approved:
 - a drafted template whose units aren't ohm, V, A, W, F, H, Hz, m, s, MHz, mm, ns, pF, °C, °, %, ppm, ppm/K, V/µs, bit or cd;
 - a value in those units beyond a number, a unit and an SI prefix, such as `4k7`, `±5 %` or `3 to 5 V`.
 
-A mock namespace from before plan 5 or purchase orders is not migrated, and fails to start. Start with a fresh `INTAKE_APP_STATE`. `pnpm dev:inventree:reset --write --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
+A mock namespace from before plan 5 is not migrated: setup fails with `invalid_dev_profile`. Nor is a mock inventory with older tables: it stops with `mock_inventory_outdated`. Start with a fresh `INTAKE_APP_STATE`. `pnpm dev:inventree:reset --write --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
 Reload any page left open across that change. A page from an earlier build refuses a round holding a step it doesn't know, and shows an error rather than part of the round.
 
 A direct API or worker defaults to the scripted profile on the host. `INTAKE_SYNTHETIC_ROUTE` has no other value than `local`; `bridge` is refused with `unsupported_synthetic_route`, and by `pnpm dev` with `synthetic_route_mismatch`.
@@ -199,7 +199,7 @@ The stack's proxy sends you on to InvenTree's authorise prompt [after you log in
 
 Set `INTAKE_USE_LOCAL_INVENTREE=true` and `INTAKE_INVENTREE_READ_ONLY=false` to let approvals add records to the instance.
 At startup, setup designates the local stack for the local app namespace, as `pnpm apply:designate` would: it checks the server version and that `intake-writer` is a separate user with the permissions approvals need, then records the deployment and publishes its gate under the namespace's `retained/gate`.
-It does this once; later starts reuse the designation. A namespace designated on an earlier plan version is refused (`designation_exists`) and never moved. The launcher then starts an apply runner with the writer token, and the startup output says `local InvenTree (writable: approvals add records to it)`.
+It does this once; later starts reuse the designation. The launcher then starts an apply runner with the writer token, and the startup output says `local InvenTree (writable: approvals add records to it)`.
 The server menu, Settings › InvenTree and Changes name "Local development InvenTree" as where approvals write, and Settings names the writer user.
 
 The writer token goes only into the runner's private configuration, `retained/runner.json` (mode 0600), which setup rewrites on each writable start and removes on a read-only one.
@@ -252,15 +252,18 @@ Configuration and anything the change can still read stay ([Database contents](.
 
 ### Clearing batches
 
-`pnpm dev:wipe-batches` prints the batches it would remove from the `pnpm dev` database, and the configuration it would keep.
-`pnpm dev:wipe-batches --write` removes the batches and the rows linked to them: photos, sessions, review, apply history and the stored media files.
-Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay.
+`pnpm dev:wipe-batches` prints what it would remove from the `pnpm dev` database and what it would keep.
+`pnpm dev:wipe-batches --write` removes the batches and everything linked to them: photos, sessions, review and apply history.
+Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay. So does stock already written to InvenTree.
 
-Use it when batches make a migration refuse. If the tables are no longer the ones the plan printed, the write stops and changes nothing.
+Use it when batches make a migration refuse.
 
-Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches.
+The app keeps a file for each write, so a restored older database can't add the same stock twice:
 
-`pnpm dev:clean --write` does this and then resets the local InvenTree, keeping the app and its settings. Without `--write` it only prints the plan. Afterwards, check a saved default location or supplier, whose number may now be another record's, and set up InvenTree sign-in again. Don't use it if an app at an explicit `INTAKE_APP_STATE` reads the same InvenTree.
+- **Local InvenTree or mock:** the wipe moves these files to `retained/set-aside-witnesses/` in the app's state directory. If writes then fail with `restore_history_missing`, run it again. Before restoring an older database, move them back to `retained/gate/witnesses/`.
+- **Any other InvenTree:** if it has written there, the wipe refuses and says what to do.
+
+`pnpm dev:clean --write` does this and then resets the local InvenTree, keeping the app and its settings. Afterwards, check a saved default location or supplier, whose number may now be another record's, and set up InvenTree sign-in again. Don't use it if an app at an explicit `INTAKE_APP_STATE` reads the same InvenTree.
 
 ### Wiping data while the app runs
 

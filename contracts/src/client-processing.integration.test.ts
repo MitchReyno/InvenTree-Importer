@@ -2,7 +2,7 @@ import { assert, expect, test, vi } from 'vitest'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { processingClient, IntakeRequestError } from '../generated/client.ts'
-import { CLIENT_LEVEL, READ_LEVEL } from './index.ts'
+import { CLIENT_LEVEL } from './index.ts'
 import type {
   ProcessingAnswerDto,
   ProcessingStartDto,
@@ -45,6 +45,7 @@ test('processing methods preserve exact paths, scalars, provenance, keys and hea
     runner_status: 'fixture_only',
     batch_id: id,
     capture_revision: revision,
+    archived: false,
     jobs: [],
     cursor: { stream_id: id, sequence: revision },
   }
@@ -100,7 +101,6 @@ test('processing methods preserve exact paths, scalars, provenance, keys and hea
       'content-type': 'application/json',
       'idempotency-key': id,
       'x-intake-client-level': String(CLIENT_LEVEL),
-      'x-intake-read-level': String(READ_LEVEL),
       'x-intake-csrf': 'owned-csrf',
     })
   }
@@ -233,6 +233,7 @@ test('validated Processing reads expose a session proposal and refuse private fi
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
     qualification: 'fixture_only' as const,
+    can_cancel: false,
     proposals: [{ id, message_id: id, value: proposal }],
     questions: [],
   }
@@ -240,6 +241,7 @@ test('validated Processing reads expose a session proposal and refuse private fi
     runner_status: 'fixture_only',
     batch_id: id,
     capture_revision: revision,
+    archived: false,
     jobs: [job],
     cursor: { stream_id: id, sequence: revision },
   }

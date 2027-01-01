@@ -42,6 +42,8 @@ const line = (extra: Partial<Operation> = {}): Operation => ({
   operation_key: LOT,
   lot_id: LOT,
   lot_label: 'Packet A',
+  part_label: 'Resistor',
+  location_label: 'Drawer 1',
   quantity: '10',
   certainty: 'none',
   remote_pk: null,
@@ -90,6 +92,8 @@ function round(extra: Partial<ManualRunDto> = {}): ManualRunDto {
     batch_id: batch.id,
     revision: '3',
     round_number: '1',
+    approved_at: '2026-11-08T09:30:00.000Z',
+    capability: 'owned-fake-effects/5',
     state: 'settled_complete',
     effect_certainty: certaintyOf(extra),
     confirmed_stock_ids: [],
@@ -403,7 +407,6 @@ test.each<[string, Partial<Operation>, RegExp]>([
     { part_label: 'Resistor', location_label: 'No location', unplaced: { location_pk: null } },
     /Look there for a stock item of Resistor in the Part’s default location, or with none\./,
   ],
-  ['says where in general', {}, /Look there for a stock item of its Part in its location\./],
   [
     'keeps the item it matched',
     { remote_pk: '7' },
@@ -780,12 +783,17 @@ test.each<[string, Partial<SupportedEffectResultDto>, string]>([
   ],
   [
     'of an item deleted before it',
-    { target_deleted: true, stock_item: undefined },
+    { target_deleted: true, stock_item: undefined, goes_on: undefined },
     'Not sent, and never will be: its stock item was deleted in InvenTree.',
   ],
   [
     'whose stock was refused',
-    { not_sent_because: 'not_made', may_prepare_again: true, stock_item: undefined },
+    {
+      not_sent_because: 'not_made',
+      may_prepare_again: true,
+      stock_item: undefined,
+      goes_on: undefined,
+    },
     'Not sent by this round: a record it needs was never made. Preparing again sends this too, once what it needs can be made.',
   ],
 ])('a stock note %s says what can be done, and nothing else', (_state, extra, says) => {
@@ -795,6 +803,7 @@ test.each<[string, Partial<SupportedEffectResultDto>, string]>([
     part_subject_id: LOT,
     inputs: { title: 'Import notes' },
     stock_item: '7101',
+    goes_on: { model: 'stockitem', pk: '7101' },
     ...extra,
   })
   show(round({ state: 'settled_incomplete', supported_effects: [note] }))

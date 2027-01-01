@@ -5,8 +5,8 @@ import { sha256 } from '#/digest.ts'
 import {
   currentReviews,
   deploymentBinding,
+  effectsDeployed,
   requireReviews,
-  stockDetailsDeployed,
   type ManualConfig,
 } from './authority.service.ts'
 import { fakeManualBatch } from '#test/support/fake-manual-batch.ts'
@@ -74,16 +74,11 @@ describe('authority.service', () => {
     assert.deepEqual(queries, [])
   })
 
-  test('stock details are deployed only by a capability that applies them', async () => {
+  test('a batch has a deployment only while its configuration names one', async () => {
     const batch = fakeManualBatch()
-    const deployed = () => stockDetailsDeployed(batch.config)(batch.client)
+    const deployed = () => effectsDeployed(batch.config)(batch.client)
 
     assert.isTrue(await deployed())
-    Object.assign(batch.tables.executor_deployment![0]!, {
-      capability: 'owned-fake-effects/4',
-      build: 'bench-effects/4',
-    })
-    assert.isFalse(await deployed())
     batch.config.deploymentId = undefined
     assert.isFalse(await deployed())
   })

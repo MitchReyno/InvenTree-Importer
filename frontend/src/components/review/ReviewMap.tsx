@@ -16,8 +16,11 @@ import { ChoicePicker } from '#/forms'
 import { ReviewMapSkeleton } from './ReviewMapSkeleton'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { RegionStage } from './RegionStage'
-import { reviewMap, type MapEdge } from '#/operator/review-map'
+import { drawnRegionNames, reviewMap, type MapEdge } from '#/operator/review-map'
+import { joinNames } from '#/media/removal'
+import { isSameItem } from '#/operator/region-ask'
 import { regionChanged, regionPlace, useRegionChoice } from '#/operator/useRegionChoice'
+import { useShownRegions, type ShownRegion } from '#/operator/useShownRegions'
 import { color, radius, size, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
 import type { CaptureEdit } from '#/capture/types'
 
@@ -34,10 +37,10 @@ type Props = {
   link: (evidenceId: string, lotId: string, linked: boolean) => Promise<unknown>
   newLotFrom: (evidenceId: string, label: string) => Promise<void>
   /** Moves a region's observation to another lot, or out of any (`observation_move`). */
-  moveRegion?: (observationId: string, lotId: string | null) => Promise<unknown>
-  newLotFromRegion?: (observationId: string, label: string) => Promise<void>
+  moveRegion?: (region: ShownRegion, lotId: string | null) => Promise<unknown>
+  newLotFromRegion?: (region: ShownRegion, label: string) => Promise<void>
   /** Marks a region as the same physical item as another of its lot, or clears the mark. */
-  markSameItem?: (observationId: string, sameAs: string | null) => Promise<unknown>
+  markSameItem?: (region: ShownRegion, sameAs: ShownRegion | null) => Promise<unknown>
   /** Adjusts or adds a region on the selected photo (the capture edit `kind: 'observation'`). */
   editRegion?: CaptureEdit
   onRegionDirtyChange?: (dirty: boolean) => void
@@ -90,6 +93,9 @@ export function ReviewMap({
   const [merging, setMerging] = useState<string[]>([])
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
   const canvas = useRef<HTMLDivElement>(null)
+  // The batch may name a restored photo's region before the media read does. Until it is drawn, no
+  // region of its group can be moved or marked.
+  const regionOf = useShownRegions(batch.evidence_observations, drawnRegionNames(batch, evidence))
   const paths = useConnectorPaths(canvas, { batch, evidence, retiredLotIds, predecessors })
 
   if (loading) {
@@ -134,7 +140,6 @@ export function ReviewMap({
   const regions = map.files.flatMap((file) =>
     file.regions.map((region) => ({ ...region, file: file.label })),
   )
-  const regionLabel = new Map(regions.map((region) => [region.id, region.label]))
 
   const placeOf = (id: string) => regionPlace(batch.evidence_observations, id)
 
@@ -202,10 +207,9 @@ export function ReviewMap({
             <RegionStage
               // A discard of the batch's local edits drops the region draft too.
               key={`${selectedFile}:${discarded}`}
-              batchId={batch.id}
+              batch={batch}
               evidence={evidence.find((file) => file.id === selectedFile)!}
               label={fileLabel.get(selectedFile) ?? 'Selected file'}
-              observations={batch.evidence_observations}
               disabled={disabled}
               save={editRegion}
               onDirtyChange={onRegionDirtyChange}
@@ -267,43 +271,62 @@ export function ReviewMap({
                 )}
                 {file.regions.length > 0 && (
                   <Regions aria-label={`Regions of ${file.label}`}>
-                    {file.regions.map((region) => (
-                      <li key={region.id}>
-                        <span>
-                          {region.label}
-                          {region.sameItemAs && (
-                            <Muted> · same item as {regionLabel.get(region.sameItemAs)}</Muted>
-                          )}{' '}
-                          <span aria-hidden="true">→</span>
-                          {region.lotId && <VisuallyHidden> supports</VisuallyHidden>}{' '}
-                          {region.lotId ? lotLabel.get(region.lotId) : <Muted>no lot</Muted>}
-                        </span>
-                        {markSameItem && region.lotId && (
-                          <SameItem
-                            region={region}
-                            others={regions.filter(
-                              (other) =>
-                                other.lotId === region.lotId &&
-                                other.id !== region.id &&
-                                !other.sameItemAs,
-                            )}
-                            disabled={disabled}
-                            placeOf={placeOf}
-                            mark={markSameItem}
-                          />
-                        )}
-                        {moveRegion && (
-                          <RegionMove
-                            region={region}
-                            lots={map.lots}
-                            disabled={disabled}
-                            placeOf={placeOf}
-                            move={moveRegion}
-                            newLot={newLotFromRegion}
-                          />
-                        )}
-                      </li>
-                    ))}
+                    {file.regions.map((region) => {
+                      const shown = regionOf(region.id)
+                      return (
+                        <li key={region.id}>
+                          <span>
+                            {region.name}
+                            {shown?.describedBy && (
+                              <Muted id={shown.noteId}>
+                                {' '}
+                                · same item as {joinNames(shown.others)}
+                              </Muted>
+                            )}{' '}
+                            <span aria-hidden="true">→</span>
+                            {region.lotId && <VisuallyHidden> supports</VisuallyHidden>}{' '}
+                            {region.lotId ? lotLabel.get(region.lotId) : <Muted>no lot</Muted>}
+                          </span>
+                          {/* A pair in no lot is offered only its way apart. */}
+                          {markSameItem && (region.lotId || region.sameItemAs) && (
+                            <SameItem
+                              region={region}
+                              others={regions.filter(
+                                (other) =>
+                                  other.lotId === region.lotId &&
+                                  other.id !== region.id &&
+                                  !other.sameItemAs &&
+                                  regionOf(other.id),
+                              )}
+                              disabled={disabled || !shown}
+                              describedBy={shown?.describedBy}
+                              placeOf={placeOf}
+                              isSameItem={(other) =>
+                                isSameItem(batch.evidence_observations, region.id, other)
+                              }
+                              mark={async (sameAs) => {
+                                const other = sameAs === null ? null : regionOf(sameAs)
+                                // Not saved, so the choice is kept.
+                                return shown && (other || sameAs === null)
+                                  ? markSameItem(shown, other)
+                                  : false
+                              }}
+                            />
+                          )}
+                          {moveRegion && (
+                            <RegionMove
+                              region={region}
+                              shown={shown}
+                              lots={map.lots}
+                              disabled={disabled}
+                              placeOf={placeOf}
+                              move={moveRegion}
+                              newLot={newLotFromRegion}
+                            />
+                          )}
+                        </li>
+                      )
+                    })}
                   </Regions>
                 )}
                 <Controls>
@@ -459,18 +482,21 @@ export function ReviewMap({
 /** Moves one region to another lot, or makes a new lot from it. */
 function RegionMove({
   region,
+  shown,
   lots,
   disabled,
   placeOf,
   move,
   newLot,
 }: {
-  region: { id: string; label: string; lotId: string | null }
+  region: { id: string; label: string; name: string; lotId: string | null }
+  /** Absent while a region of its group isn't drawn, when it can't be moved. */
+  shown: ShownRegion | null
   lots: { id: string; label: string }[]
   disabled: boolean
   placeOf: (observationId: string) => string
-  move: (observationId: string, lotId: string | null) => Promise<unknown>
-  newLot?: (observationId: string, label: string) => Promise<void>
+  move: (region: ShownRegion, lotId: string | null) => Promise<unknown>
+  newLot?: (region: ShownRegion, label: string) => Promise<void>
 }) {
   const choice = useRegionChoice(
     () => placeOf(region.id),
@@ -486,7 +512,7 @@ function RegionMove({
   return (
     <Controls>
       <LinkPicker
-        label={`Move ${region.label} to`}
+        label={`Move ${region.name} to`}
         clearable
         labelHidden
         menuInLayer
@@ -498,14 +524,18 @@ function RegionMove({
           ...(region.lotId !== null ? [{ value: 'none', label: 'No lot' }] : []),
         ]}
         value={target}
-        disabled={disabled}
+        disabled={disabled || !shown}
+        describedBy={shown?.describedBy}
         onChange={choice.choose}
       />
       <Button
         size="sm"
-        disabled={disabled || !target}
-        aria-label={`Move ${region.label}`}
-        onClick={() => void choice.send(() => move(region.id, target === 'none' ? null : target))}
+        disabled={disabled || !shown || !target}
+        aria-label={`Move ${region.name}`}
+        aria-describedby={shown?.describedBy}
+        onClick={() =>
+          shown && void choice.send(() => move(shown, target === 'none' ? null : target))
+        }
       >
         Move
       </Button>
@@ -513,14 +543,15 @@ function RegionMove({
         <Button
           size="sm"
           variant="ghost"
-          disabled={disabled}
-          aria-label={`New lot from region: ${region.label}`}
-          onClick={() => void newLot(region.id, region.label)}
+          disabled={disabled || !shown}
+          aria-label={`New lot from region: ${region.name}`}
+          aria-describedby={shown?.describedBy}
+          onClick={() => shown && void newLot(shown, region.label)}
         >
           New lot from this
         </Button>
       )}
-      {choice.dropped && <Small role="status">{regionChanged(region.label)}</Small>}
+      {choice.dropped && <Small role="status">{regionChanged(region.name)}</Small>}
     </Controls>
   )
 }
@@ -530,20 +561,22 @@ function SameItem({
   region,
   others,
   disabled,
+  describedBy,
   placeOf,
+  isSameItem,
   mark,
 }: {
-  region: { id: string; label: string; sameItemAs?: string }
-  others: { id: string; label: string; file: string }[]
+  region: { id: string; name: string; sameItemAs?: string }
+  others: { id: string; name: string; file: string }[]
   disabled: boolean
+  /** The text naming what the region is the same item as, for the control that ends it. */
+  describedBy: string | undefined
   placeOf: (observationId: string) => string
-  mark: (observationId: string, sameAs: string | null) => Promise<unknown>
+  isSameItem: (other: string) => boolean
+  mark: (sameAs: string | null) => Promise<unknown>
 }) {
   // Marking joins both regions' groups, so the choice is about both.
-  const choice = useRegionChoice(
-    (other) => `${placeOf(region.id)} ${placeOf(other)}`,
-    (other) => region.sameItemAs === other,
-  )
+  const choice = useRegionChoice((other) => `${placeOf(region.id)} ${placeOf(other)}`, isSameItem)
   const chosen = choice.value
   if (region.sameItemAs) {
     return (
@@ -552,8 +585,9 @@ function SameItem({
           size="sm"
           variant="ghost"
           disabled={disabled}
-          aria-label={`${region.label} is not the same item`}
-          onClick={() => void mark(region.id, null)}
+          aria-label={`${region.name} is not the same item`}
+          aria-describedby={describedBy}
+          onClick={() => void mark(null)}
         >
           Not the same item
         </Button>
@@ -567,7 +601,7 @@ function SameItem({
   return (
     <Controls>
       <LinkPicker
-        label={`${region.label} is the same item as`}
+        label={`${region.name} is the same item as`}
         clearable
         labelHidden
         menuInLayer
@@ -576,7 +610,7 @@ function SameItem({
         placeholder="Same item as…"
         choices={others.map((other) => ({
           value: other.id,
-          label: `${other.label} · ${other.file}`,
+          label: `${other.name} · ${other.file}`,
         }))}
         value={target}
         disabled={disabled}
@@ -585,8 +619,8 @@ function SameItem({
       <Button
         size="sm"
         disabled={disabled || !target}
-        aria-label={`Mark ${region.label} as the same item`}
-        onClick={() => void choice.send(() => mark(region.id, target))}
+        aria-label={`Mark ${region.name} as the same item`}
+        onClick={() => void choice.send(() => mark(target))}
       >
         Mark
       </Button>

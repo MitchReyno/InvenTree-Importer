@@ -30,6 +30,11 @@ on:
       deep-contracts:
         type: boolean
         required: true
+      # Makes the seeded tests search new random cases. Otherwise they run the same ones each time.
+      new-seeds:
+        type: boolean
+        required: false
+        default: false
       # The kinds of test whose runs measure coverage, as a JSON list. A caller that omits it
       # measures nothing.
       coverage-kinds:
@@ -44,6 +49,9 @@ on:
       packages:
         description: The Packages and tooling job's result
         value: ${{ jobs.intake-packages.result }}
+
+env:
+  SEQUENCE_NEW_SEEDS: ${{ inputs.new-seeds && '1' || '' }}
 
 # Time limits here only stop a hang: 20 minutes for a step that runs tests, so the job still uploads
 # its reports, and 30 for a job with one. How fast tests should be is the Test speed job's to judge.
@@ -327,6 +335,7 @@ jobs:
           "test-kit test:unit=TEST_VITEST_JSON=$RUNNER_TEMP/test-reports/test-kit-unit.json TEST_JUNIT=$RUNNER_TEMP/test-reports/test-kit.xml TEST_COVERAGE_DIR=${UNIT_COVERAGE:+$UNIT_COVERAGE/test-kit/unit/tests} pnpm --filter @invimport/test-kit test:unit"
           2>&1 | tee "$RUNNER_TEMP/tests.log"
       # Contracts' harnesses only: the test kit's own tests print lines for harnesses they imitate.
+      # TODO(#1833): this also leaves out the test kit's own harness, test-kit/cleanup-scope.
       - name: Executed tuples
         if: ${{ !cancelled() && inputs.deep }}
         continue-on-error: true

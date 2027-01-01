@@ -713,9 +713,9 @@ Tool-capable VM sessions SHALL support `INTAKE_VM_EVIDENCE_DELIVERY` with values
 
 #### Scenario: Staging a legacy-format preview
 
-- **GIVEN** a pairing that negotiated evidence release confirmation and explicitly identifies the image format as legacy
-- **WHEN** the guest stages a legacy preview with page metadata and no delivered digest
-- **THEN** it computes the digest of the staged preview and retains the original source citation. For a legacy original it verifies the source digest. A modern rendition with missing or malformed required digest metadata is refused.
+- **GIVEN** a pairing that negotiated evidence release confirmation
+- **WHEN** a reply's envelope labels its image format `legacy`, or carries a preview without a delivered digest
+- **THEN** the guest refuses it before exposing the image or confirming release, and stages nothing.
 
 ### Requirement: Answered questions report their answer and delivery
 
@@ -915,7 +915,7 @@ After taking the supervisor lock and before checking held capacity, a starting w
 
 ### Requirement: A turn without a free VM connection goes back to the queue
 
-A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free connection for its route while one for that route is busy SHALL go back to the queue: slot and capability released, turn not counted, no diagnostic, turn child still `none`, at the back of the queue. A turn whose route had no connection during the wait SHALL fail: a subscription turn without tools with `agent_login_required` as before, and any other turn, a tool turn included, with `agent_vm_unavailable`. A turn whose claimed connection closes before its command is sent SHALL fail with `agent_vm_unavailable`.
+A VM turn whose 45 s wait ends with no free connection for its route while one for that route is busy SHALL go back to the queue: slot and capability released, turn not counted, no diagnostic, turn child still `none`, at the back of the queue. A turn whose route had no connection during the wait SHALL fail with `agent_vm_unavailable`. A turn whose claimed connection closes before its command is sent SHALL fail with `agent_vm_unavailable`.
 
 #### Scenario: All of a provider's connections are busy
 
@@ -1349,7 +1349,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or a direct VM guest. On the Claude VM route, it SHALL redact the token the turn started with by exact value, and every `sk-ant-` token by pattern. A turn mounts only the token version it started with, which never changes, so a token saved during the turn is covered by the pattern alone. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
+The app SHALL keep text only on these routes: Claude VM subscription, and an API key from the CLI's environment, on the host or in the VM. On the Claude VM route, it SHALL redact the token the turn started with by exact value, and every `sk-ant-` token by pattern. A turn mounts only the token version it started with, which never changes, so a token saved during the turn is covered by the pattern alone. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
 
 #### Scenario: Supported routes, checked with canaries
 
@@ -1371,7 +1371,7 @@ The app SHALL keep text only on these routes: Claude VM subscription, and an API
 
 ### Requirement: VM turns carry their raw output
 
-A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, on both VM routes, for finished and failed turns. The outcome SHALL come from the terminal frame alone; each receiver SHALL wait at most 500 ms, and never past the capture cutoff, for the trailing frame, and SHALL drop a late, unreadable, invalid or oversized record, or one with text on a route that keeps none. A record's budgets SHALL keep its serialized size within the 4 MiB frame limit whatever its text. In the scenarios below, a record retained is one that arrived within the wait and that storage accepted. A journal-recovered turn SHALL have no record, nor SHALL a turn whose connection either side closes, or that is lost or cancelled, before the receiver reads its final frame, including a turn the coordinator fails after dispatch.
+A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, for finished and failed turns. The outcome SHALL come from the terminal frame alone; each receiver SHALL wait at most 500 ms, and never past the capture cutoff, for the trailing frame, and SHALL drop a late, unreadable, invalid or oversized record, or one with text on a route that keeps none. A record's budgets SHALL keep its serialized size within the 4 MiB frame limit whatever its text. In the scenarios below, a record retained is one that arrived within the wait and that storage accepted. A journal-recovered turn SHALL have no record, nor SHALL a turn whose connection either side closes, or that is lost or cancelled, before the receiver reads its final frame, including a turn the coordinator fails after dispatch.
 
 #### Scenario: A failed VM tool turn
 
@@ -1381,8 +1381,8 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 
 #### Scenario: A direct guest turn
 
-- **GIVEN** a VM turn that runs on the guest without a tool worker and finishes
-- **WHEN** the coordinator settles it
+- **GIVEN** a VM turn that its tool worker runs to the end and finishes
+- **WHEN** the guest relays the worker's outcome and record, and the coordinator settles the turn
 - **THEN** its record is retained.
 
 #### Scenario: A record at every limit
@@ -1726,7 +1726,7 @@ Grouped media tools SHALL infer the lot when exactly one active member holds all
 
 ### Requirement: Lots leave a group individually
 
-A lot whose identity is changed after the claim by anyone but the group's own session SHALL be released and requeued, with the session told. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.
+A lot whose identity is changed after the claim by anyone but the group's own session SHALL be released and requeued, with the session told. A failed session's incomplete lots SHALL be requeued one by one, each once in a row, and Start fresh on a lot SHALL move it to a new session.
 
 #### Scenario: Amendment releases one Images lot
 
@@ -1763,7 +1763,7 @@ When a decision skips a stage for a lot held in that stage's group, such as alre
 
 ### Requirement: Typed stage outputs
 
-For `/7` sessions, each agent stage SHALL publish only its own output kind: `examine-identity/2` and `examine-facts/1` for Examine, `research-identity/1` and `research/1` (each with match notes) for Research, and `images/1` for Images. Research MAY publish `research-identity/1` in identify mode and in any later mode. An `examine-facts/1` SHALL hold any of quantity, packaging, date code, condition and NOS signals, and a quantity with a value SHALL state its basis; a field the identity holds SHALL be refused in it. Earlier profiles keep publishing their existing proposal versions. The server SHALL refuse a proposal of another kind, or carrying fields the stage or its mode may not propose.
+Each agent stage SHALL publish only its own output kind: `examine-identity/2` and `examine-facts/1` for Examine, `research-identity/1` and `research/1` (each with match notes) for Research, and `images/1` for Images. Research MAY publish `research-identity/1` in identify mode and in any later mode. An `examine-facts/1` SHALL hold any of quantity, packaging, date code, condition and NOS signals, and a quantity with a value SHALL state its basis; a field the identity holds SHALL be refused in it. The server SHALL refuse a proposal of another kind, or carrying fields the stage or its mode may not propose.
 
 #### Scenario: Images can't research
 
@@ -1847,7 +1847,7 @@ In a session whose input is `bench-intake-input/7`, a publishing `ask` SHALL ret
 
 ### Requirement: Stage sessions get only live groups' instructions
 
-For sessions whose input is `/7`, the batch's saved instructions SHALL reach the session, in its brief and through its inbox, only for the batch and for evidence groups that are not retired. A sealed brief keeps what it sealed; a later ungroup reaches the session through its current view. Sessions of earlier inputs SHALL keep receiving every group's latest saved instruction.
+For sessions whose input is `/7`, the batch's saved instructions SHALL reach the session, in its brief and through its inbox, only for the batch and for evidence groups that are not retired. A sealed brief keeps what it sealed; a later ungroup reaches the session through its current view.
 
 #### Scenario: Group ungrouped before a session starts
 
@@ -1857,15 +1857,15 @@ For sessions whose input is `/7`, the batch's saved instructions SHALL reach the
 
 #### Scenario: Earlier attempt's pending instruction
 
-- **GIVEN** an earlier attempt (of either input) with an unacknowledged instruction for a group the operator has since ungrouped
+- **GIVEN** an earlier attempt with an unacknowledged instruction for a group the operator has since ungrouped
 - **WHEN** a `/7` attempt is queued on the same lineage
 - **THEN** that instruction is withdrawn and never given to the `/7` session, and stays in the history if the earlier attempt was given it.
 
 #### Scenario: Pending instruction withdrawn
 
-- **GIVEN** a `/7` session that has not yet read an instruction for an evidence group, and a `/6` session of another batch in the same position
-- **WHEN** the operator ungroups each group
-- **THEN** the `/7` session is never given the instruction, isn't woken for it and doesn't show it in its history, while instructions it was already given stay there, and the `/6` session still receives it.
+- **GIVEN** a `/7` session that has not yet read an instruction for an evidence group
+- **WHEN** the operator ungroups the group
+- **THEN** the session is never given the instruction, isn't woken for it and doesn't show it in its history, while instructions it was already given stay there.
 
 ### Requirement: VM web tool sessions run under the stage profile
 
@@ -2400,7 +2400,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: The server works out how each session continues
 
-The server alone SHALL work out how a session continues, from the runner's own gates (inbox, delivery, wake sweep and claim) with pause, archive and Start fresh's eligibility. The Processing, session list and history reads SHALL carry it as `continuation` only at read level 1. Failure reads SHALL keep their shape and render `recovery` from it.
+The server alone SHALL work out how a session continues, from the runner's own gates (inbox, delivery, wake sweep and claim) with pause, archive and Start fresh's eligibility. The Processing, session list and history reads SHALL carry it as `continuation` for every session. An item of Processing with no session has none. Failure reads SHALL keep their shape and render `recovery` from it.
 
 #### Scenario: A host crash is stored as the writer recorded it
 
@@ -2446,7 +2446,7 @@ The server alone SHALL work out how a session continues, from the runner's own g
 
 #### Scenario: A message the inbox takes but no turn reads yet
 
-- **GIVEN** an idle session whose lot's identity a Capture edit broke after it ran, or whose claim Match or Inventory would hold back
+- **GIVEN** an idle session whose lot's identity a Capture edit broke after it ran, or whose claim Match would hold back
 - **WHEN** it is read
 - **THEN** its continuation is `message` with what it waits for: the message is queued, and no turn reads it until that gate clears
 
@@ -2475,8 +2475,8 @@ Every surface that says how a session continues SHALL render only the continuati
 #### Scenario: A build that doesn't read continuations
 
 - **GIVEN** an open tab on a build from before continuations, whose schemas refuse unknown fields
-- **WHEN** it reads Processing, the Agents list or a history without declaring read level 1
-- **THEN** each read leaves `continuation` out everywhere and is otherwise the same, so the tab's validation accepts it; a newer tab on an older server gives no continuation advice on the session page or in the drawer, no send reason, and an unread answer's note says only that it hasn't been read
+- **WHEN** it reads Processing, the Agents list or a history
+- **THEN** each read carries `continuation` as it does for every tab, and the tab can't read it until it is reloaded
 
 #### Scenario: A pill kept as history
 
@@ -3338,3 +3338,237 @@ On publishing, the server SHALL record for each tag whether the session's own se
 - **GIVEN** Auto on and a lot in gaps mode
 - **WHEN** its Research session publishes `tags`
 - **THEN** the output is refused.
+
+### Requirement: Outputs count by lot, not by attempt
+
+The Processing read SHALL show the newest output of each kind for its lot, as current, provisional or stale, whichever of the lot's attempts published it. Newest SHALL mean from the attempt that took the lot last, then published last. An older output, or one of a retired lot, SHALL be shown only while its attempt is the job's current one, and then as stale. Review's values, field questions and plans SHALL use no output shown as stale.
+
+#### Scenario: A lot started fresh
+
+- **GIVEN** a lot whose failed session published a Research output that is not stale
+- **WHEN** the operator starts it fresh and no session has claimed it, or the new one has published nothing
+- **THEN** Processing lists the lot with that output still counting, and Review still uses its values.
+
+#### Scenario: The new session publishes
+
+- **GIVEN** that lot, whose new session then publishes a Research output
+- **WHEN** Processing and Review are read
+- **THEN** only the new output counts, and nothing is offered from the earlier one.
+
+#### Scenario: The new session finishes without that kind
+
+- **GIVEN** a lot started fresh, whose new session publishes an identity amendment and finishes with no Research output
+- **WHEN** Processing is read
+- **THEN** the earlier Research output is still shown beside the amendment
+- **AND** it counts until something makes it stale, as the amendment does once Match merges it and the identity changes.
+
+#### Scenario: The newest goes stale
+
+- **GIVEN** a lot with two Research outputs, the newer of which goes stale
+- **WHEN** Processing and Review are read
+- **THEN** the newer is shown as stale, the older doesn't count, and Review is offered values from neither.
+
+### Requirement: A kept output replaces what it was kept from
+
+An output a session kept SHALL count as the newest of its kind for its lot, and the output it was kept from SHALL NOT be offered beside it. When the newest output of a kind no longer holds, the session SHALL be asked to decide on it even if an older one still holds. Keeping that older output SHALL store a copy.
+
+#### Scenario: An older output still holds
+
+- **GIVEN** a lot whose session published output A and then output B, and what B relies on changes while what A relies on doesn't
+- **WHEN** the session keeps A
+- **THEN** a copy of A is stored and is the lot's only output of that kind that counts.
+
+### Requirement: An identity amendment counts while Match holds it
+
+Research's identity amendments add to each other. Each SHALL be shown as current or provisional while it is not stale and Match holds it: in the lot's identity, waiting to be applied, or with its question open. One that was refused or dropped SHALL NOT count again.
+
+#### Scenario: An amendment Match dropped
+
+- **GIVEN** an amendment from an earlier attempt that Match merged, and a new Examine identity that replaced what it was merged into
+- **WHEN** Processing is read
+- **THEN** the amendment is not shown.
+
+### Requirement: A limit never drops an output silently
+
+A limit on how many outputs a job shows SHALL apply only after they are chosen. A job over it SHALL fail the read.
+
+#### Scenario: Many replaced outputs
+
+- **GIVEN** a lot whose sessions published more outputs than the limit, all but a few of them replaced
+- **WHEN** Processing is read
+- **THEN** the newest of each kind is shown.
+
+### Requirement: A lot whose wait ended stays listed
+
+The Processing read SHALL list a lot job that has no current attempt because its wait for a session ended, when a session took it before or, in a live batch, the wait failed, and its lot is not retired. It SHALL show the job in its own state, or as superseded in an archived batch, with the outputs that still count and nothing to cancel. Any other job no session ever took SHALL NOT be listed once its wait ends.
+
+#### Scenario: Cancelled while waiting
+
+- **GIVEN** a lot with a Research output, started fresh and waiting for a session
+- **WHEN** the operator cancels the wait
+- **THEN** Processing lists the lot as cancelled with its Research output.
+
+#### Scenario: Never had a session
+
+- **GIVEN** a lot waiting for its first session
+- **WHEN** the operator cancels the wait
+- **THEN** Processing does not list the job.
+
+#### Scenario: A failed wait in an archived batch
+
+- **GIVEN** a lot no session has had, whose wait failed for its size
+- **WHEN** the operator archives the batch
+- **THEN** neither Processing nor the header shows the job.
+
+### Requirement: A finished lot starts again for a notice once its output is out of force
+
+A lot that a failed session had finished SHALL stay Done and keep its output. Once the newest output that session published for it is no longer in force, and it has an unread notice that would wake a session, the system SHALL queue the lot's stage again, unless its batch is paused, Match doesn't let it start, or a limit below applies. Its next session SHALL be given every unread notice. A notice that would wake no session yet SHALL NOT queue it.
+
+#### Scenario: A notice after the group failed
+
+- **GIVEN** a Research session that finished a lot and then failed, once, so that recovery left the lot Done
+- **WHEN** the operator corrects the count of an observation the lot's output relied on
+- **THEN** the lot's Research is queued again although its identity is unchanged, and the new session reads what was corrected.
+
+#### Scenario: A notice the failed session never read
+
+- **GIVEN** a lot's first session, which finished it, was then told that a count the output relied on had changed, and failed before reading it
+- **WHEN** the failed group is recovered
+- **THEN** the lot is queued again and its next session is given the notice.
+
+#### Scenario: A new identity after the failure
+
+- **GIVEN** a lot left Done by its first session, which finished it and then failed
+- **WHEN** Examine names the lot as something else, and its photos can be used
+- **THEN** Match queues its stages under the new identity as for any finished lot, once, and the session that starts reads every notice waiting for the lot.
+
+### Requirement: A finished lot's output is in force until Processing shows it as stale
+
+An output SHALL count as in force until it is marked stale, a note it rests on is replaced, or a lot it rests on moves on from the Match outcome, identity or binding it was published under. While a finished lot's output is in force, a notice SHALL NOT queue the lot, and the output SHALL stay visible. The notice SHALL wait for the lot's next session, whatever starts it.
+
+#### Scenario: A note the output cites is replaced
+
+- **GIVEN** a finished lot whose first session failed, with an unread notice beside its output in force
+- **WHEN** the operator replaces a photo note the output cites
+- **THEN** Processing shows the output as stale and the lot's stage is queued again
+- **AND** its next session is given the notice.
+
+#### Scenario: A notice that leaves the output in force
+
+- **GIVEN** a lot left Done by its first session, which finished it and then failed
+- **WHEN** its Research is told that an amendment was dropped, which stales nothing in the output
+- **THEN** no session starts for the notice alone, and the lot stays Done with its output shown and Start fresh available
+- **AND** its next session, from Start fresh, Match or a later notice that stales the output, is given the notice.
+
+### Requirement: A notice leaves a finished lot Done while its input can't be sealed
+
+For a notice, the system SHALL take a finished lot from its last session's attempt only in the transaction that sealed its input and found that one session can take it. While the input can't be sealed, the notice SHALL wait and leave the lot Done with its out-of-date output. The system SHALL look again within 30 seconds of a change to the batch or the agent settings, and otherwise at least every 15 minutes, and SHALL NOT seal the input in between.
+
+#### Scenario: The lot can't be sealed yet
+
+- **GIVEN** a lot left Done by its first session, which finished it and then failed, whose Part has a selected attachment
+- **WHEN** the operator corrects a count that its output relied on
+- **THEN** the lot stays Done with its out-of-date output, and Start fresh is refused because of the attachment
+- **AND** once the operator clears the attachment, the lot is queued again, or shows as Failed if its photos and notes no longer fit a session.
+
+#### Scenario: A photo is still being decoded
+
+- **GIVEN** a lot left Done by its first session, which finished it and then failed, with a photo still being decoded
+- **WHEN** the operator corrects a count that its output relied on
+- **THEN** the lot's job stays Done, and Processing shows it as superseded, as it does any job whose photos aren't ready and aren't over a session's limits, with its out-of-date output
+- **AND** once the photo is decoded, the lot is queued again.
+
+### Requirement: Restarting a finished lot for notices is limited
+
+When the failed session had finished the lot, and the lot's group before that failed too, with no Start fresh since, a notice that would queue the lot under an unchanged Match outcome and Capture binding SHALL leave it Failed instead. A session started for a notice that fails before finishing the lot SHALL still get the one retry any unfinished lot gets. A lot left Failed this way SHALL keep its last attempt, and a session that Start fresh gives it SHALL be given the notice.
+
+#### Scenario: The sessions keep failing
+
+- **GIVEN** a lot started again for a notice, whose new session finished it and then failed too
+- **WHEN** the operator then corrects a count that its output relied on
+- **THEN** no third session starts, and the lot shows as Failed with Start fresh
+- **AND** Start fresh gives a new session the notice.
+
+#### Scenario: The session started for the notice fails before finishing
+
+- **GIVEN** a lot started again for a notice
+- **WHEN** the new session fails without finishing the lot
+- **THEN** the lot is queued once more, and is Failed if that session fails before finishing too
+- **AND** its next session is given the notice again only if no session has acknowledged it.
+
+### Requirement: A finished lot too large for a session is marked Failed
+
+When a notice would queue a finished lot whose input can be sealed but is over what one session can take, the system SHALL mark the lot Failed without queueing it, and the lot SHALL keep its last attempt. Under a new Match outcome or Capture binding that Match didn't queue it for, because its photos couldn't be used then, the lot SHALL instead stay Done, and SHALL be queued once its input fits, whatever failed before.
+
+#### Scenario: The lot no longer fits a session
+
+- **GIVEN** a lot left Done by its first session, which finished it and then failed, whose notes have since grown past the size limit of one session's input
+- **WHEN** the operator corrects a count that its output relied on
+- **THEN** no session starts and the lot shows as Failed, with Start fresh once its input fits again.
+
+### Requirement: The rules on notices leave other ways to queue a finished lot alone
+
+The rules on notices to a finished lot SHALL NOT limit Match, Start or Start fresh, which queue it by rules of their own.
+
+#### Scenario: A new identity while the lot can't be sealed
+
+- **GIVEN** a finished lot with a notice waiting, whose Part has a selected attachment
+- **WHEN** the operator says that the lot is something else
+- **THEN** Match queues its stage for the new identity at once, and it waits without an attempt, with its out-of-date output still listed
+- **AND** once the operator clears the attachment, a session starts if the input fits, and is given the notice.
+
+### Requirement: Start fresh measures a lot as its next claim would
+
+Start fresh SHALL measure a lot's input as the lot's next claim would seal it for a session of its own. While that is over what one session can take, Start fresh SHALL be refused and the lot SHALL stay as it is.
+
+#### Scenario: Start fresh at the size limit
+
+- **GIVEN** a lot whose last session failed, whether or not it had finished the lot, and whose notes put its next claim's input just over the limit
+- **WHEN** the operator reads Processing or asks for Start fresh
+- **THEN** Start fresh is refused for the size of the input, and the lot keeps its last session's attempt
+- **AND** once the notes are short enough to fit, Start fresh is accepted and the lot gets a session.
+
+### Requirement: A lot its session kept isn't started again for the same notice
+
+A lot that a live session keeps through an identity change SHALL NOT be given another session for the notice of that change. If that session fails before it publishes under the new identity, the lot is unfinished. It SHALL then be queued once more, unless its group before also failed without finishing it, with no Start fresh since.
+
+#### Scenario: A live session kept the lot through a new identity
+
+- **GIVEN** a lot's first session, still running, that published its output for the lot and kept the lot when it got a new identity
+- **WHEN** Match tells the session what to do with it
+- **THEN** no other session starts for that notice
+- **AND** if the session then fails without publishing again, the lot is queued once. Its next session works under the new identity, and is given the notice only if no session has acknowledged it.
+
+### Requirement: A lot over a session's limits says so
+
+In a live batch, a lot over the media limits, for how many photos and documents one session takes and how much their notes hold, SHALL be shown in its own state with that as the reason, and SHALL NOT read as replaced by other work. A lot refused for its size when a session was due to take it SHALL be shown as Failed with the same reason until it is queued again. The reason SHALL say to remove photos or documents, and that shortening long notes may be enough.
+
+#### Scenario: A lot fails its first wait
+
+- **GIVEN** a lot no session has had, waiting for Research
+- **WHEN** its notes grow past what one session takes before a session is due to take it
+- **THEN** Processing lists its Research as Failed with that reason
+- **AND** once the operator shortens the notes and queues it again, a session takes it.
+
+#### Scenario: A finished lot gets more photos
+
+- **GIVEN** a lot whose Research is Done
+- **WHEN** it gets more photos than one session takes
+- **THEN** its Research still reads as Done, with that reason, and Start fresh is refused.
+
+#### Scenario: A question on a lot that grew
+
+- **GIVEN** a lot with an open question from its session
+- **WHEN** it gets more photos than one session takes
+- **THEN** the question stays open and can be answered.
+
+### Requirement: The size reason gives way where another says more
+
+A waiting lot whose Part has a selected attachment SHALL give the attachment as its reason in place of its size. A lot whose wait was cancelled or replaced SHALL give no reason. The limit on a session's whole input, which the media and all other text share, SHALL be checked only when a session is due or Start fresh is offered, so a lot over that limit alone SHALL give no reason before then.
+
+#### Scenario: The attachment comes first
+
+- **GIVEN** a waiting lot over the limit, whose Part has a selected attachment
+- **WHEN** the operator opens Processing
+- **THEN** the lot says that a session can't take the attachment
+- **AND** once the operator clears it, the lot says that it is over the limit.

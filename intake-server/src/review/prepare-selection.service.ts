@@ -8,17 +8,14 @@ import {
   MAX_PLAN_BYTES,
   MAX_PLAN_OPERATIONS,
   MAX_PLAN_PARTS,
-  maxCatalogueEffects,
+  MAX_CATALOGUE_EFFECTS,
   type CompanyBinding,
   type PartBinding,
   encodeEffectsPlan,
   type EffectsPlan,
+  type PlanBeforeFiles,
 } from '#/execution/effects/effects-plan.ts'
-import {
-  datasheetPlacementAdmitted,
-  existingPartChangesAdmitted,
-  templateCreationAdmitted,
-} from '#/execution/effects/effects-capability.ts'
+import { templateCreationAdmitted } from '#/execution/effects/effects-capability.ts'
 import { uploadsOverServerLimit } from '#/execution/effects/stock-steps.ts'
 import { transaction } from '#/db/database.ts'
 import {
@@ -32,7 +29,7 @@ import {
   selectPrepareOutcome,
 } from './preparation/preparations.repository.ts'
 import { insertReadIntent, insertReadResult } from './target-reads.repository.ts'
-import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
+import { partIdentitySatisfies, type ObservedPartIdentity } from '#/inventory/part-identity.ts'
 import {
   partAttachmentsPreview,
   recordFileCountsPreview,
@@ -157,9 +154,8 @@ import { log } from '#/events/log.ts'
 export function planCapacityIssue(plan: EffectsPlan) {
   const effectsExceeded =
     plan.parts.length > MAX_PLAN_PARTS ||
-    catalogueEffects(plan).length > maxCatalogueEffects(plan.version) ||
+    catalogueEffects(plan).length > MAX_CATALOGUE_EFFECTS ||
     plan.operations.length > MAX_PLAN_OPERATIONS
-  const effectLimit = maxCatalogueEffects(plan.version)
   if (plan.gapsFills.length > MAX_GAPS_FILLS) {
     return issue(
       'gaps_fill_capacity',
@@ -177,7 +173,7 @@ export function planCapacityIssue(plan: EffectsPlan) {
   if (effectsExceeded || Buffer.byteLength(canonical(plan)) > MAX_PLAN_BYTES) {
     return issue(
       'effects_capacity',
-      `Choose fewer lots, Parts or parameters: one preparation supports at most ${MAX_PLAN_OPERATIONS} lots, ${MAX_PLAN_PARTS} Parts created by this intake, ${effectLimit} inventory effects and 256 KiB of approved plan.`,
+      `Choose fewer lots, Parts or parameters: one preparation supports at most ${MAX_PLAN_OPERATIONS} lots, ${MAX_PLAN_PARTS} Parts created by this intake, ${MAX_CATALOGUE_EFFECTS} inventory effects and 256 KiB of approved plan.`,
     )
   }
   return null
@@ -377,7 +373,7 @@ async function observePreparation(
         let outcome: 'found' | 'unavailable' = 'unavailable'
         let label: string | null = null
         let mapping: InventoryMappingDto | undefined
-        let partIdentity: { category_id: string; tags?: string[] } | undefined
+        let partIdentity: ObservedPartIdentity | undefined
         try {
           if (!read) {
             throw new Error('inventory_read_unavailable')
@@ -614,7 +610,7 @@ export async function prepareSelection(
           material: selected.material,
           parts,
           companies,
-          capability: binding.capability,
+          deployed: true,
         })
         unusable.push(...(order?.issues ?? []))
         if (unusable.length) {
@@ -642,7 +638,6 @@ export async function prepareSelection(
           selected.capture.source,
           selected.material,
           parts,
-          datasheetPlacementAdmitted(binding.capability),
           claims,
         )
         if (selectedTransfers.issue) {
@@ -756,10 +751,7 @@ export async function prepareSelection(
     changeReads(retained.material, retained.matchStandings, {
       drafts: planDrafts(retained),
       madeBefore: retained.madeBefore,
-      changesExistingParts: existingPartChangesAdmitted(retained.binding.capability),
-      ...(datasheetPlacementAdmitted(retained.binding.capability)
-        ? { datasheetLots: datasheetLots(retained.capture.snapshot, retained.material) }
-        : {}),
+      datasheetLots: datasheetLots(retained.capture.snapshot, retained.material),
     }),
   )
   const orderReading = retained.order
@@ -828,8 +820,6 @@ export async function prepareSelection(
           ),
           {
             confirmedFills: match.confirmedFills,
-            changesExistingParts: existingPartChangesAdmitted(binding.capability),
-            placesDatasheets: datasheetPlacementAdmitted(binding.capability),
             drafts: planDrafts(retained),
             madeBefore: retained.madeBefore,
             order: retained.order ?? undefined,
@@ -861,7 +851,7 @@ export async function prepareSelection(
       material,
       parts: retained.parts,
       companies: retained.companies,
-      capability: binding?.capability,
+      deployed: binding !== null,
     })
     const changed =
       !sameRound(order, retained.order) ||
@@ -876,6 +866,7 @@ export async function prepareSelection(
         ),
       )
     }
+    let unfiled: PlanBeforeFiles | null = null
     let plan: EffectsPlan | null = null
     let basis: EncodedRecordBasis | null = null
     let archived: Awaited<ReturnType<typeof planWithArchive>> | null = null
@@ -893,7 +884,7 @@ export async function prepareSelection(
           ...order,
           reading: orderReading,
           finishes: input.finishes_order,
-          operations: plannedOperations(binding.capability, material, retained.parts, records),
+          operations: plannedOperations(material, retained.parts, records),
           parts: retained.parts,
           changes: stage.existingPartChanges,
           companies: records.companies,
@@ -907,7 +898,7 @@ export async function prepareSelection(
         orderBytes = 'bytes' in kept ? kept.bytes : null
       }
       if (!issues.length) {
-        plan = supportedPlan(
+        unfiled = supportedPlan(
           binding,
           capture.sourceId,
           capture.originalSourceKey,
@@ -920,9 +911,9 @@ export async function prepareSelection(
         )
       }
     }
-    if (plan) {
+    if (unfiled) {
       requireReviews(material, reviews)
-      const named = await planWithBasis(client, config, match.processing, capture.snapshot, plan)
+      const named = await planWithBasis(client, config, match.processing, capture.snapshot, unfiled)
       basis = named.basis
       archived = await planWithArchive(
         client,
