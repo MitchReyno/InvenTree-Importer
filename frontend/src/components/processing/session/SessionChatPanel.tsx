@@ -3,7 +3,11 @@ import { attemptSend, keyFor, type SendResult } from '#/processing/agent-request
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
-import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
+import {
+  START_FRESH_REFUSAL_TEXT,
+  type SessionContinuationDto,
+  type SessionStateDto,
+} from '@invimport/contracts'
 import { useWriteGate, useWritesBlocked } from '#/context'
 import type { WriteGate } from '#/lifecycle/write-gate'
 import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
@@ -175,6 +179,22 @@ export function nextStep(
 }
 
 /**
+ * A continuation without a Start fresh refusal the button no longer gives: its read has been
+ * overtaken or failed, so the refusal may have cleared.
+ */
+function standingContinuation(
+  continuation: SessionContinuationDto | undefined,
+  freshReason: string | undefined,
+) {
+  const refusal = continuation?.fresh_refusal
+  if (!refusal || !freshReason || freshReason === START_FRESH_REFUSAL_TEXT[refusal]) {
+    return continuation
+  }
+
+  return { ...continuation, fresh_refusal: undefined }
+}
+
+/**
  * The message box under a session's history: `ui/SessionChat`'s composer, with the send kept
  * until it is confirmed; the history shows the message itself, "Sending…" until then. Chat queues in every session state; a cancelled session offers a
  * fresh one instead.
@@ -276,7 +296,7 @@ export function SessionChatPanel({
   const closedReason = cancelled
     ? 'This session was cancelled, so it can’t take messages.'
     : 'This session is kept as history, so it can’t take messages.'
-  const next = nextStep(state, continuation, lotLabel)
+  const next = nextStep(state, standingContinuation(continuation, freshReason), lotLabel)
   const tooLong = draft.length > MAX_MESSAGE
   const sendBlocked =
     writesBlocked !== null || sendUnavailable !== undefined || tooLong || misaddressed || elsewhere

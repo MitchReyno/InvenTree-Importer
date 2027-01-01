@@ -632,3 +632,4 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 2 (`68d229def`): one blocking, introduced, and one minor, pre-existing. Both fixed.
     - Start fresh could look ready and ignore presses for up to 45 s. The press needed a settings read this page had started, while the display took any current one. The press now takes any read started after the last hint too, and compares its revision again.
     - A session row behind Processing could explain itself with a refusal made from older settings. That refusal now goes through `freshEligibility` like any other.
+  - Round 3 (`57ac4c078`): nothing blocking. Its one minor, pre-existing, is fixed: the advice above the message box went on giving a Start fresh refusal after the button had started waiting for a newer answer.
