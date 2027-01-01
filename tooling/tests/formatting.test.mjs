@@ -86,9 +86,8 @@ function fixture(t, { impactGate = false } = {}) {
   git('config', 'user.name', 'Formatting test')
   git('config', 'user.email', 'formatting-test@example.invalid')
   appendFileSync(join(cwd, git('rev-parse', '--git-path', 'info/exclude').trim()), '\n/.amp/in/\n')
-  // No commit is needed: an unborn isolated index is sufficient for pre-commit.
-  const hook = (id, status = 0) =>
-    run('uv', ['run', '--project', 'backend', 'pre-commit', 'run', id], status)
+  // No commit is needed: an unborn isolated index is sufficient for prek.
+  const hook = (id, status = 0) => run('pnpm', ['exec', 'prek', 'run', id], status)
   return { cwd, run, write, read, git, hook }
 }
 
@@ -247,7 +246,7 @@ test('partial staging is preserved and malformed code fails the actual hook', (t
   hook('prettier', 1)
   assert.equal(git('show', ':probe.cjs'), staged)
   assert.ok(read('probe.cjs').includes(unstaged))
-  // pre-commit may roll back fixes when the unstaged patch conflicts; either way no work is lost.
+  // prek may roll back fixes when the unstaged patch conflicts; either way no work is lost.
   write('probe.cjs', "module.exports = { message: 'staged' }\n")
   git('add', 'probe.cjs')
   write('probe.cjs', read('probe.cjs') + unstaged)
@@ -270,6 +269,28 @@ test('large added files are rejected', (t) => {
   git('add', '--', large)
   const output = hook('check-added-large-files', 1)
   assert.ok(output.includes(large), 'large added files must be rejected')
+})
+
+test('unparseable data files and leftover conflict markers are rejected', (t) => {
+  const { write, git, hook } = fixture(t)
+  const cases = {
+    'check-json': ['probe.json', '{"a":1}\n', '{"a":\n'],
+    'check-toml': ['probe.toml', 'a = 1\n', 'a =\n'],
+    'check-yaml': ['probe.yaml', 'a: 1\n---\nb: 2\n', 'a: [1\n'],
+    'check-merge-conflict': [
+      'probe.txt',
+      'text\n',
+      '<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n',
+    ],
+  }
+  for (const [id, [file, valid, invalid]] of Object.entries(cases)) {
+    write(file, valid)
+    git('add', '--', file)
+    hook(id)
+    write(file, invalid)
+    git('add', '--', file)
+    assert.ok(hook(id, 1).includes(file), `${id} must name ${file}`)
+  }
 })
 
 test('shared readability hook rejects missing separation without rewriting or staging source', (t) => {

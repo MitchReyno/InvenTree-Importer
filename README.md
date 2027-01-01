@@ -119,13 +119,14 @@ The default mock inventory and scripted agents need no vendor or inventory crede
 
 ## Commit hooks and CI
 
-After `uv sync --project backend --locked` and `pnpm install --frozen-lockfile`, opt in to the local hook with `pnpm hooks:install`.
+After `pnpm install --frozen-lockfile`, opt in to the local hook with `pnpm hooks:install`. [prek](https://prek.j178.dev/) runs the hooks in `.pre-commit-config.yaml`. The Ruff hooks also need `uv`, and run only when Python files are staged.
 Hooks check staged files for merge conflicts, JSON/TOML/YAML syntax and large added files, format changed web/code files with Prettier, format and lint changed Python with Ruff, run ESLint when frontend code changes, and format/lint changed Markdown with remark.
 The last hook, `impact-analysis`, refuses a commit until `pnpm impact ack` records an impact analysis pass over the staged changes; the [impact analysis guide](docs/impact-analysis.md) gives the steps, which changes skip only the surface search, and which skip the whole check.
 They do not run tests, builds or typechecks. Toolchain executables must be on PATH when committing. Installation is explicit because Git worktrees share a hooks directory; installing in one worktree affects commits in the others too.
+The installed hook runs the prek in the checkout that installed it, so install from the main checkout rather than a temporary worktree. Run `pnpm hooks:install` again after a prek upgrade or if a commit fails because prek is not found.
 
 Formatters can rewrite working files and cause the hook to fail with “files were modified”; inspect the diff, explicitly stage the intended changes, then retry.
-Hooks never `git add` for you. Pre-commit temporarily stashes unstaged edits and restores them; conflicting unstaged edits can cause it to roll back formatter fixes.
+Hooks never `git add` for you. prek temporarily sets unstaged edits aside and restores them; conflicting unstaged edits can cause it to roll back formatter fixes.
 Keep that output visible and resolve deliberately rather than silently staging the whole file. Use `pnpm hooks:check` for all tracked files only when you intend a broad check: it can rewrite legacy Python and Markdown.
 Routine commits enforce formatting on changed files, not a claim that all legacy files already comply.
 
