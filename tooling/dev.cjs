@@ -419,7 +419,7 @@ async function main() {
       // Recorded now, so a run killed during the long setup below still has them reclaimed.
       await publishRunning(root, publicOrigin, children)
     }
-    // The local read key exists only once `inventree:dev up` has run.
+    // The local read key exists only once `dev:inventree up` has run.
     const readKey = target.kind === 'local-inventree' ? prepared.key : targetKey
     const env = { ...serviceEnv, INTAKE_APP_STATE: root }
     const setupEnv = {

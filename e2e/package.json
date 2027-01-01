@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
     "build:ui": "pnpm --filter @invimport/frontend build",
     "test": "pnpm build:ui && pnpm test:journeys && pnpm test:fixture",
+    "test:fixture": "tsx --test --test-timeout=300000 'tests/*.test.ts'",
     "test:journeys": "node scripts/journeys.cjs",
-    "test:fixture": "tsx --test --test-timeout=300000 'tests/*.test.ts'"
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@invimport/test-kit": "workspace:*",

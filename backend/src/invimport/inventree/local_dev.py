@@ -1,7 +1,7 @@
 """
 The local development InvenTree as the importer's default server.
 
-`pnpm inventree:dev up` runs an InvenTree at a fixed address and keeps its API
+`pnpm dev:inventree up` runs an InvenTree at a fixed address and keeps its API
 tokens in a private state file. When no InvenTree server is configured, the
 importer uses that instance's writer token, so a developer with the local
 stack needs no server settings. The state directory rule, file name and

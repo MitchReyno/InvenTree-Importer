@@ -827,7 +827,7 @@ test('an instance made before 1.7 is left as it is, and up names the reset', asy
     assert.equal(await readFile(file, 'utf8'), earlier)
     assert.deepEqual(composeCalls(h.calls), [], 'nothing is stopped or migrated')
     assert.deepEqual(h.queries, [])
-    assert(h.warnings.some((line) => line.includes('pnpm inventree:dev reset --yes')))
+    assert(h.warnings.some((line) => line.includes('pnpm dev:inventree:reset --yes')))
 
     // The guide has a shell evaluate what `env` prints, so the reset it names must not be there.
     await assert.rejects(lib.envCommand(h.ctx), /inventree_dev_reset_required/)

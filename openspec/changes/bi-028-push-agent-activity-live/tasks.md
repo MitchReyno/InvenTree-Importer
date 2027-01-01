@@ -134,7 +134,7 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - TDD approach: extend `intake-server/src/live/live.integration.test.ts` and `src/live/frames.test.ts`, and the `LiveUpdates` tests for the client checks. Expect RED on the missing `topics` and on `/1` still being accepted.
 
-- Verification: `pnpm contracts:generate`, `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:pg`, frontend checks as task 2.
+- Verification: `pnpm contracts:generate`, `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:integration`, frontend checks as task 2.
 
 - Risks and decisions: none beyond the design. The whole-scope reconciliation is kept on purpose, so this PR ships alone without changing what any hint refetches.
 
@@ -170,7 +170,7 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - TDD approach: PostgreSQL tests for the table, restore rotation and command refusal as the restricted web role; client tests for each boundary source (bootstrap, HTTP header, `ready`) with held reads and queued writes. Expect RED: no history identity exists.
 
-- Verification: `pnpm test:intake`, `pnpm test:intake:pg`, `pnpm db:intake test:functional`, frontend checks as task 2; upgrade and restore verified as the restricted web role.
+- Verification: `pnpm test:intake`, `pnpm test:intake:integration`, `pnpm db:intake test:functional`, frontend checks as task 2; upgrade and restore verified as the restricted web role.
 
 - Risks and decisions: this PR carries a migration, so its rollback is restoring a pre-PR-B2 archive into a pre-PR-B2 build (design, Migration).
 
@@ -288,7 +288,7 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - TDD approach: PostgreSQL tests for the inbox transaction (replay first, then the attempt and archive checks under the Processing locks, receipt-only misses writing nothing) and client tests per caller. Expect RED: no send names its attempt.
 
-- Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:pg`, frontend checks as task 2.
+- Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:integration`, frontend checks as task 2.
 
 - Risks and decisions: this PR carries the inbox migration, so its rollback is restoring a pre-PR-B4 archive into a pre-PR-B4 build (design, Migration).
 
@@ -346,7 +346,7 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - TDD approach: a test per audited renderer and command, plus the PostgreSQL tests for the server checks (whole-batch Match scope, Delete's confirmed impact, suggestion subjects, the activity note, history cursors). Expect RED: these renderers and commands don't consult their read's freshness.
 
-- Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:pg`, frontend checks as task 2; list the renderer and command audits in the PR.
+- Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:integration`, frontend checks as task 2; list the renderer and command audits in the PR.
 
 - Risks and decisions: if this bundle proves too large to review, split it by surface (commands; renderers; session history pages) into further top-level tasks before starting, as the schema requires.
 
@@ -396,7 +396,7 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 
   Expect RED: no progress exists.
 
-- Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:pg`; projection read time with and without summaries, recorded in the PR.
+- Verification: `pnpm contracts:check`, `pnpm test:intake`, `pnpm test:intake:integration`; projection read time with and without summaries, recorded in the PR.
 
 - Risks and decisions: if summaries are inadequate or slow, don't mark PR-C done with status lines alone. Revise the spec, PR-C acceptance and BI-028 first, or keep PR-C incomplete; record the departure in `notes.md`.
 

@@ -19,17 +19,19 @@ const {
   dockerPath,
   requireDockerDaemon,
 } = intakeRequire('#/dev/docker-cli.ts')
-const USAGE = `pnpm inventree:dev <command>
+const USAGE = `pnpm dev:inventree <command>
 
   up [--no-seed]   start the local InvenTree at ${lib.ORIGIN}, ready and seeded
   seed             re-run seeding (idempotent)
   down             stop InvenTree; the shared inventree-db keeps running
   status           show the stack's containers
-  credentials      print passwords, API tokens and the sign-in client
   check-sign-in    check that InvenTree's OAuth2/OIDC provider does what signing in relies on
   env              print export lines for INVENTREE_URL and INVENTREE_TOKEN (writer)
-  reset --yes [--database-server]
-                   wipe InvenTree (and with --database-server, every intake dev database)
+
+pnpm dev:credentials
+  print its passwords, API tokens and sign-in client
+pnpm dev:inventree:reset --yes [--database-server]
+  wipe InvenTree (and with --database-server, every intake dev database)
 `
 
 function spawnCapture(command, args, options) {
