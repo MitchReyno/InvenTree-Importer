@@ -1132,3 +1132,34 @@ Limit: a part of a saved token printed without its `sk-ant-` prefix matches no p
 - `diagnostics.md` still described the final read.
 - The archived bi-058 change still held the issue's TODO markers in its text, which the closing check counts as open.
 - This section had no pre-review check.
+
+## Task 7.7: live turns on the merged build (2027-01-01)
+
+Run with Mitch's go-ahead through `pnpm dev` on `bench-agent-m1-local`, with the runner image refreshed from `main`. Each record was read through the API and in the Raw output dialog.
+
+| Turn     | Provider and model                                   | Record                                                                |
+| -------- | ---------------------------------------------------- | --------------------------------------------------------------------- |
+| Finished | Codex subscription, `gpt-6.2-sol`                    | Withheld (`credentials_unestablished`): 234,294 bytes read, none kept |
+| Failed   | Codex subscription, a model name that doesn't exist  | Withheld in the same way: 186,806 bytes read, none kept               |
+| Finished | Claude subscription, `claude-haiku-5-5`              | 77,099 of 218,864 bytes kept                                          |
+| Failed   | Claude subscription, a model name that doesn't exist | 6,021 of 11,089 bytes of stdout kept                                  |
+
+- **Capability search:** the two Claude records hold no token-shaped text. Every 64-character hex value, the capability's shape, sits in a `sha256` or `text_sha256` field. The real capability wasn't compared, because nothing outside the guest holds it. The controlled run below compares it.
+- **Failed Claude turn:** the failure panel shows `model_not_found` and HTTP 404. Claude's sentence about the model is only in the raw output.
+- **"Provider message text in raw output", checked in two parts:**
+  - A controlled Claude subscription turn on the VM failed with `rate_limit` and a message holding the capability and the token. The stored record keeps "quota canary-7f3a exceeded for token" with both values replaced by named placeholders. The diagnostics hold `rate_limit` and 429, and not the message.
+  - The dialog was checked on the real failed turn above, because the controlled run has a database of its own. No single run covered both.
+- **Departure:** the controlled provider had no rate-limited mode, so this run added one, and a case for it, in a temporary checkout. Neither was merged. The shipped `raw-output` smoke mode's two cases passed in the same run.
+- **Found:** the dialog counts image placeholders as replaced credentials (#1783).
+
+## Open items at archive
+
+Introduced by this change, each a known issue:
+
+- [#1783](https://github.com/MitchReyno/InvenTree-Importer/issues/1783), Medium: Raw output says credentials were replaced when only images were.
+- [#1789](https://github.com/MitchReyno/InvenTree-Importer/issues/1789), Low: the raw output table is still tagged `@planned` for reads that shipped without it.
+- [#685](https://github.com/MitchReyno/InvenTree-Importer/issues/685): concurrent stores from several workers can pass the row cap.
+- [#599](https://github.com/MitchReyno/InvenTree-Importer/issues/599): a control sequence before an escape-like token can redact the word after it.
+- [#1264](https://github.com/MitchReyno/InvenTree-Importer/issues/1264): the startup logging check can accept an answer that arrives after its deadline.
+
+The design's accepted limits stand: redaction is best effort for values the app didn't issue, and Codex VM subscription turns keep no text.

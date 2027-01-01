@@ -352,21 +352,21 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 
 - [x] 7.6 (PR-F) Switch `RAW_OUTPUT_RETENTION` to `true`, check the delta specs against this plan's bounds and accepted limits (amended for round 3), sync this change's deltas into the main specs (`openspec-sync-specs`), and run `pnpm openspec:overlap --change bi-029-capture-agent-raw-output`. Update `agents/ARCHITECTURE.md` and `docs/agent-sessions.md` where they say retention is off.
 
-- [ ] 7.7 (PR-F) After merge, on the merged build: finished and failed Claude and Codex VM turns, each row checked in the dialog. A row that keeps text (Claude VM subscription, or an API key) is searched for the guest-local capability; a Codex subscription row is checked to be withheld, with totals and no text. Also run the "Provider message text in raw output" scenario end to end, moved here from PR-D.
+- [x] 7.7 (PR-F) After merge, on the merged build: finished and failed Claude and Codex VM turns, each row checked in the dialog. A row that keeps text (Claude VM subscription, or an API key) is searched for the guest-local capability; a Codex subscription row is checked to be withheld, with totals and no text. Also run the "Provider message text in raw output" scenario end to end, moved here from PR-D.
 
 ## Delivery evidence and lifecycle follow-up
 
 For each bundle, record the reviewed commit, check results and merge state only once they exist.
 
-- [ ] PR-A reviewed independently at its exact head, CI green, merged.
+- [x] PR-A reviewed independently at its exact head, CI green, merged. Merged in [#362](https://github.com/MitchReyno/InvenTree-Importer/pull/362) (`13440e72`) without a clean final round; its post-merge review is in [notes](notes.md).
 - [x] PR-B reviewed independently at its exact head, CI green, migration evidence attached, merged.
 - [x] PR-C reviewed independently at its exact head, CI green, VM and credential evidence attached, merged (#547).
 - [x] PR-D reviewed independently at its exact head, CI green, demo attached, merged (#572).
 - [x] PR-E reviewed independently at its exact head, CI green, merged with tasks 7.1–7.5 and retention still off (#629).
-- [ ] PR-F reviewed independently at its exact head, CI green, merged with task 7.6, which turns retention on; task 7.7's real VM turns follow on the merged build.
-- [ ] BI-029 moved to Done in `.openspec.yaml` once all six have merged with their acceptance evidence and task 7.7 is done.
+- [x] PR-F reviewed independently at its exact head, CI green, merged with task 7.6, which turns retention on; task 7.7's real VM turns follow on the merged build. Merged in [#704](https://github.com/MitchReyno/InvenTree-Importer/pull/704) (`d3de0628`). Mitch stopped its review loop after round 12, whose findings were wording.
+- [x] BI-029 moved to Done in `.openspec.yaml` once all six have merged with their acceptance evidence and task 7.7 is done.
 - [x] `pnpm openspec:overlap --change bi-029-capture-agent-raw-output` passes before the specs are synced or the change is archived.
-- [ ] Once the delivered work has merged, archive the change and push that commit.
+- [x] Once the delivered work has merged, archive the change and push that commit.
 
 After the sync-and-archive pull request merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup` to remove this change's safe worktrees and local branches and report any unsafe or ambiguous checkout. Do not add a checkbox for this removal; the change is fully archived only once every belonging checkout is removed or the user says to leave it.
 
