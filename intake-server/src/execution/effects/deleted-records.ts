@@ -56,20 +56,54 @@ export interface DeletedRecords {
   has(target: TargetRecord | null): boolean
 }
 
+/** What each record's last look found. */
+export interface LastLooks extends DeletedRecords {
+  /**
+   * Whether InvenTree deleted `record` with its owner, or with the one it was moved to since.
+   * `owner` is who had it when it was made. A look that had the record after that shows it is there.
+   */
+  goneWith(record: TargetRecord, owner: TargetRecord): boolean
+}
+
+/** The field of a record that names an owner InvenTree deletes it with (`on_delete=CASCADE`). */
+const OWNER_FIELDS: Partial<Record<TargetModel, Partial<Record<TargetModel, string>>>> = {
+  StockItem: { Part: 'part' },
+  ManufacturerPart: { Part: 'part', Company: 'manufacturer' },
+  SupplierPart: { Part: 'part', Company: 'supplier' },
+}
+
+/** Whether InvenTree deletes a record of this model with its owner, unless it was moved first. */
+export const goesWithOwner = ({ model }: TargetRecord) => Object.hasOwn(OWNER_FIELDS, model)
+
 function keyOf(target: TargetRecord) {
   return `${target.model}:${target.pk}`
 }
 
-/** Whether a read answered with the record it asked for. */
+/** The record a read asked for, when it answered with that one. */
 function recordFound({ pk }: TargetRecord, status: number, bytes: Buffer) {
   if (status !== 200) {
-    return false
+    return null
   }
   try {
-    return responsePk(responseObject(bytes).pk) === pk
+    const body = responseObject(bytes)
+    return responsePk(body.pk) === pk ? body : null
   } catch {
-    return false
+    return null
   }
+}
+
+interface Seen {
+  at: number
+  body: Record<string, unknown>
+}
+
+/** The owner a record had when it was last seen, or the one it was made on. */
+function ownerThen(record: TargetRecord, owner: TargetRecord, seen: Seen | undefined) {
+  const field = OWNER_FIELDS[record.model]?.[owner.model]
+  const named = field && seen?.body[field]
+  return typeof named === 'number' || typeof named === 'string'
+    ? { model: owner.model, pk: String(named) }
+    : owner
 }
 
 /**
@@ -77,23 +111,31 @@ function recordFound({ pk }: TargetRecord, status: number, bytes: Buffer) {
  * never reuses a PK, so one deleted-record 404 (`recordGone`) stands unless a later reply has the
  * record, as after a backup is restored. Replies are read oldest first. `pks` names them all.
  */
-export function deletedRecords(
-  replies: readonly RecordReply[],
-): DeletedRecords & { pks: string[] } {
-  const found = new Map<string, TargetRecord>()
-  for (const reply of replies) {
+export function deletedRecords(replies: readonly RecordReply[]): LastLooks & { pks: string[] } {
+  const found = new Map<string, TargetRecord & { at: number }>()
+  const seen = new Map<string, Seen>()
+  for (const [at, reply] of replies.entries()) {
     const target = readTarget(reply.requestBytes)
     if (!target || reply.status === null || reply.responseBytes === null) {
       continue
     }
     if (recordGone(reply.status, reply.responseBytes, target.model)) {
-      found.set(keyOf(target), target)
-    } else if (recordFound(target, reply.status, reply.responseBytes)) {
+      found.set(keyOf(target), { ...target, at })
+      continue
+    }
+    const body = recordFound(target, reply.status, reply.responseBytes)
+    if (body) {
       found.delete(keyOf(target))
+      seen.set(keyOf(target), { at, body })
     }
   }
   return {
     has: (target) => target !== null && found.has(keyOf(target)),
+    goneWith(record, owner) {
+      const last = seen.get(keyOf(record))
+      const lost = found.get(keyOf(ownerThen(record, owner, last)))
+      return lost !== undefined && (!last || last.at < lost.at)
+    },
     pks: [...new Set([...found.values()].map(({ pk }) => pk))],
   }
 }

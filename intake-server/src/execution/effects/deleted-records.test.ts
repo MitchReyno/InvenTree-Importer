@@ -162,4 +162,93 @@ describe('deleted-records', () => {
       assert.ok(!deletedRecords([unproving]).has({ model: 'Part', pk: '144' }))
     })
   }
+
+  const ITEM = { model: 'StockItem', pk: '7101' } as const
+  const part = (pk: string) => ({ model: 'Part', pk }) as const
+  const answer = (request: unknown, status: number, body: unknown): RecordReply => ({
+    requestBytes: Buffer.from(JSON.stringify(request)),
+    status,
+    responseBytes: Buffer.from(JSON.stringify(body)),
+  })
+
+  for (const [kind, model, owner, field] of [
+    ['get_stock', 'StockItem', 'Part', 'part'],
+    ['manufacturer', 'ManufacturerPart', 'Part', 'part'],
+    ['manufacturer', 'ManufacturerPart', 'Company', 'manufacturer'],
+    ['supplier', 'SupplierPart', 'Part', 'part'],
+    ['supplier', 'SupplierPart', 'Company', 'supplier'],
+  ] as const) {
+    test(`a ${model} goes with the ${owner} it was last seen on`, () => {
+      const record = { model, pk: '7101' }
+      const gone = (pk: string) =>
+        reply(
+          { kind: owner === 'Part' ? 'get_part' : 'get_company', pk },
+          `No ${owner} matches the given query.`,
+        )
+      const on = (pk: number) => answer({ kind, pk: '7101' }, 200, { pk: 7101, [field]: pk })
+      for (const [name, replies, expected] of [
+        ['never seen', [gone('1')], true],
+        ['seen there, then gone', [on(1), gone('1')], true],
+        ['moved, then its old one gone', [on(2), gone('1')], false],
+        ['seen since', [gone('1'), on(2)], false],
+        ['both restored', [gone('1'), on(1)], false],
+        ['moved, and the new one gone', [on(2), gone('1'), gone('2')], true],
+        [
+          'seen without its owner',
+          [answer({ kind, pk: '7101' }, 200, { pk: 7101 }), gone('1')],
+          true,
+        ],
+      ] as const) {
+        const looks = deletedRecords(replies)
+        assert.strictEqual(looks.goneWith(record, { model: owner, pk: '1' }), expected, name)
+      }
+    })
+  }
+
+  test('an item seen since it was last moved is gone exactly when a look could show it', async () => {
+    const event = fc.record({
+      what: fc.constantFrom('move', 'delete', 'look_part', 'look_item'),
+      pk: fc.constantFrom('1', '2', '3'),
+    })
+    await check(
+      'intake/gone-with-its-part',
+      'events',
+      [fc.array(event, { minLength: 1, maxLength: 14 })],
+      (events) => {
+        const parts = new Set(['1', '2', '3'])
+        const foundGone = new Set<string>()
+        const replies: RecordReply[] = []
+        let on = '1'
+        let isThere = true
+        let isPlaceKnown = true
+        for (const { what, pk } of events) {
+          if (what === 'move' && isThere && parts.has(pk) && pk !== on) {
+            on = pk
+            isPlaceKnown = false
+          }
+          if (what === 'delete') {
+            parts.delete(pk)
+            isThere &&= on !== pk
+          }
+          if (what === 'look_part') {
+            const request = { kind: 'get_part', pk }
+            const there = parts.has(pk)
+            replies.push(there ? answer(request, 200, { pk: Number(pk) }) : reply(request, NO_PART))
+            if (!there) {
+              foundGone.add(pk)
+            }
+          }
+          if (what === 'look_item' && isThere) {
+            const body = { pk: 7101, part: Number(on) }
+            replies.push(answer({ kind: 'get_stock', pk: '7101' }, 200, body))
+            isPlaceKnown = true
+          }
+          if (isPlaceKnown) {
+            const gone = deletedRecords(replies).goneWith(ITEM, part('1'))
+            assert.strictEqual(gone, !isThere && foundGone.has(on))
+          }
+        }
+      },
+    )
+  })
 })

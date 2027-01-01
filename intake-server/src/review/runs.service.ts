@@ -8,6 +8,7 @@ import {
 import { selectPreparationReads } from './target-reads.repository.ts'
 import { labelBatchEvidence } from '#/media/reads.service.ts'
 import { preparedAgain } from './round-outcomes.service.ts'
+import { withoutMoved } from './last-look.service.ts'
 import { stepRecords } from './step-record.service.ts'
 import { selectRunIdentity } from './runs.repository.ts'
 import { selectStreamHeadText } from '#/db/stream.repository.ts'
@@ -548,7 +549,8 @@ export async function manualRunSnapshot(
     states: supported,
   })
   const records = await stepRecords(client, preparation.plan, supported, again)
-  const supportedEffects = supported.map((item) => {
+  const shown = await withoutMoved(client, preparation.plan, supported)
+  const supportedEffects = shown.map((item) => {
     const effect = preparation.plan.effects.find(
       (effect) => effect.operationKey === item.operationKey,
     )

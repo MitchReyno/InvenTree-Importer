@@ -6,7 +6,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { LATER_RUN, newRecordsRun } from '#test/support/effects-run.ts'
 import { journalRead } from '#test/support/fake-executor.ts'
 import { deletedReply } from '#test/support/fake-inventory.ts'
-import { lastLook, recordOutcome } from './last-look.service.ts'
+import { lastLook, recordOutcome, withoutMoved } from './last-look.service.ts'
 
 useSystemClock()
 
@@ -31,6 +31,33 @@ describe('last-look.service', () => {
     journalRead(run.tables, LATER_RUN.runId, part, { status: 200, body: { pk: Number(part.pk) } })
     const stale = { recordDeleted: true, parentDeleted: true }
     assert.deepEqual(await marks(stale), { recordDeleted: false, parentDeleted: false })
+  })
+
+  test('an item moved off its Part before that was deleted isn’t shown as gone', async () => {
+    const run = await newRecordsRun({ version: 5, makes: 'stock' })
+    await run.apply()
+    const line = run.plan.operations[0]!
+    const client = run.client as unknown as PoolClient
+    const made = (await run.states()).find(({ kind }) => kind === 'create_stock')!
+    const marked = { ...made, parentDeleted: true }
+    const shown = async (state: SupportedState) => {
+      const [step] = await withoutMoved(client, run.plan, [state])
+      return step!.parentDeleted
+    }
+    const part = { kind: 'get_part', pk: line.part! }
+    journalRead(run.tables, LATER_RUN.runId, part, deletedReply('create_part'))
+    assert.isTrue(await shown(marked))
+
+    const item = { kind: 'get_stock', pk: made.remotePks[0]! }
+    const moved = { status: 200, body: { pk: Number(item.pk), part: 9001 } }
+    journalRead(run.tables, LATER_RUN.runId, item, moved)
+    assert.isFalse(await shown(marked))
+    assert.isFalse(await shown(made))
+
+    const chains = await claimsReader(client).lots(run.plan.targetId, [line.contributionKey])
+    const { last } = chains.get(line.contributionKey)!
+    const look = await lastLook(client, [last])
+    assert.isFalse(look(last, last.state!).parentDeleted)
   })
 
   const MADE = {

@@ -1,13 +1,14 @@
 import type { Pool, PoolClient } from 'pg'
 import type { StepRecordDto, SupportedEffectResultDto } from '@invimport/contracts'
 import { namedCatalogueRecords } from '#/execution/effects/catalogue-records.ts'
-import type { DeletedRecords, TargetRecord } from '#/execution/effects/deleted-records.ts'
+import type { LastLooks, TargetRecord } from '#/execution/effects/deleted-records.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { lastFoundDeleted, type SupportedState } from '#/execution/effects/effects-state.service.ts'
 import {
   createdRecord,
   datasheetStep,
   neverSent,
+  ownedRecords,
   ownerOfTarget,
   writtenTo,
 } from '#/execution/effects/state-rules.ts'
@@ -84,7 +85,7 @@ export function goesOn(
   plan: EffectsPlan,
   states: readonly SupportedState[],
   state: SupportedState,
-  deleted: DeletedRecords,
+  deleted: LastLooks,
 ): StepRecordDto | null {
   const model = GOES_ON[state.kind as StepKind]
   if (!model) {
@@ -102,8 +103,8 @@ export function goesOn(
   if (!record) {
     return null
   }
-  // TODO(#1803): a record moved off its Part before that was deleted still counts as gone.
-  const gone = [record, ...owners].some((item) => deleted.has(item))
+  const gone =
+    deleted.has(record) || owners.some((owner) => owner && deleted.goneWith(record, owner))
   return { model, pk: record.pk, ...(gone ? { deleted: true } : {}) }
 }
 
@@ -129,7 +130,7 @@ export async function stepRecords(
     return new Map()
   }
   const source = { targetId: plan.targetId, originalKey: plan.originalSourceKey }
-  const deleted = await lastFoundDeleted(client, source)
+  const deleted = await lastFoundDeleted(client, source, ownedRecords(plan, states))
   return new Map(
     stuck.flatMap((state) => {
       const record = goesOn(plan, states, state, deleted)

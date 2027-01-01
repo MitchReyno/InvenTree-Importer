@@ -84,6 +84,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'intake/record-files-pass': 8,
     'intake/answers-sequence': 12,
     'intake/last-found-deleted': 200,
+    'intake/gone-with-its-part': 200,
     'intake/released-rounds': 2,
     'intake/stale-amendments': 4,
     'intake/answerable-questions': 6,

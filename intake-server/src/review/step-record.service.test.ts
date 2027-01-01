@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import { assert, describe, test } from 'vitest'
 import type { StepRecordDto, SupportedEffectResultDto } from '@invimport/contracts'
-import type { TargetRecord } from '#/execution/effects/deleted-records.ts'
+import type { LastLooks, TargetRecord } from '#/execution/effects/deleted-records.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
@@ -149,10 +149,12 @@ function statesOf(
   })
 }
 
-const deleted = (...records: TargetRecord[]) => ({
-  has: (target: TargetRecord | null) =>
-    records.some(({ model, pk }) => model === target?.model && pk === target.pk),
-})
+/** These records last found deleted, with none that was on them seen since. */
+function deleted(...records: TargetRecord[]): LastLooks {
+  const has = (target: TargetRecord | null) =>
+    records.some(({ model, pk }) => model === target?.model && pk === target.pk)
+  return { has, goneWith: (_, owner) => has(owner) }
+}
 
 const firstOf = (states: readonly SupportedState[], kind: StepKind) =>
   states.find((state) => state.kind === kind)!
@@ -269,7 +271,16 @@ describe('step-record.service', () => {
     const stockRead = { kind: 'get_stock', pk: item }
     journalRead(run.tables, LATER_RUN.runId, stockRead, deletedReply('create_stock'))
     assert.deepEqual(await read(refused), on({ deleted: true }))
-    journalRead(run.tables, LATER_RUN.runId, stockRead, { status: 200, body: { pk: Number(item) } })
+    const there = { status: 200, body: { pk: Number(item), part: 9001 } }
+    journalRead(run.tables, LATER_RUN.runId, stockRead, there)
     assert.deepEqual(await read(refused), on())
+
+    // That look had it on another Part, so it didn't go with the one it was added to.
+    const part = run.plan.operations[0]!.part!
+    const gone = deletedReply('create_part')
+    journalRead(run.tables, LATER_RUN.runId, { kind: 'get_part', pk: part }, gone)
+    assert.deepEqual(await read(refused), on())
+    journalRead(run.tables, LATER_RUN.runId, { kind: 'get_part', pk: '9001' }, gone)
+    assert.deepEqual(await read(refused), on({ deleted: true }))
   })
 })
