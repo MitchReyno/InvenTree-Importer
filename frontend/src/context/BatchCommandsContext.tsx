@@ -7,6 +7,8 @@ export interface BatchCommands {
   /** Answers a quantity or stock-field question; resolves false when it was not saved. */
   answerField: FieldAnswerCommand
   observe: CaptureObserve
+  /** Why the latest command was not saved, for a dialog that covers the page's own message. */
+  problem: string
   /** Reloads the saved batch for the open stage. */
   reload: () => Promise<void>
 }
