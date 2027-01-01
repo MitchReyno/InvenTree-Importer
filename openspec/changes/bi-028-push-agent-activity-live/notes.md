@@ -511,3 +511,5 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - The API message and the design said a missed message was never queued. Both now say only that there is no record of it.
 
   - Round 7 (`27651b135`): one blocking and one minor, which is PR-B4b's. Closing the tab asked first for messages in `pending-messages.ts` but not for the chat boxes' in `pending-sends.ts`. It now asks `hasUnsavedStores`, the one check over every store of unsaved work, so drafts and unanswered field answers off screen are covered too (part of #1359).
+
+  - Round 8 (`49bbd58a4`): one blocking and one minor, which is PR-B4b's. An Ask whose field changed before its answer arrived read "Asked" about the new value, and hid Ask for it. "Asked" now needs the step and value it was sent about; otherwise the message is told by its words and Ask stays. Siblings: Tell Examine and sharper photo are about no value, and Images redo's status names none.

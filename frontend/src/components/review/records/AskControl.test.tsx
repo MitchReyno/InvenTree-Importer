@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest'
 import { render } from '#/test/render'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { RecordAsk } from '#/processing/agent-requests'
+import { deferred } from '#/test/deferred'
 import { recordAsk } from '#/test/record-ask'
 import { AskControl } from './AskControl'
 
@@ -110,6 +111,22 @@ test('a retry asks only for the receipt once the record has moved to another rev
   await user.click(screen.getByRole('button', { name: 'Retry this message' }))
   await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
   expect(send.mock.calls[1]).toEqual([send.mock.calls[0][0], true])
+})
+
+test('an ask that arrives after its field changed is told by its words, and Ask stays', async () => {
+  const user = userEvent.setup()
+  const reply = deferred<unknown>()
+  const { props, rerender } = renderAsk(() => reply.promise)
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  await user.click(screen.getByRole('button', { name: 'Send to Research' }))
+  // A live update changes the field, and the step it came from, before the answer.
+  rerender(<AskControl {...props} step="Examine" value="Capacitor" />)
+  await act(async () => reply.resolve('receipt'))
+  expect(screen.getByRole('status')).toHaveTextContent('“Please check.” was queued.')
+  expect(screen.queryByText(/^Asked/)).toBeNull()
+  expect(screen.getByRole('button', { name: 'Ask Examine' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByRole('status')).toBeNull()
 })
 
 test('a refused ask says why, and sends again as a new message', async () => {

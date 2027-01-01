@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
-import { UnconfirmedRequest } from '#/components/processing/UnconfirmedRequest'
+import { QueuedRequest, UnconfirmedRequest } from '#/components/processing/UnconfirmedRequest'
 import { sameRecipient, sameSource, type RecordAsk } from '#/processing/agent-requests'
 import {
   confirmPending,
@@ -53,33 +53,27 @@ export function AskControl({
     waitReason ?? (ask.recipient ? undefined : `${step} takes no messages about this now.`)
   // A failure keeps the message on screen after the session it names has ended.
   const visible = Boolean(ask.recipient || request.held || problem)
-  // The field value the ask was about; a different value means the answer may have arrived.
-  const [askedValue, setAskedValue] = useState(value)
+  // What the message sent from here was about; once either differs, "Asked" would be untrue.
+  const [about, setAbout] = useState<{ step: string; value: string | null } | null>(null)
+  const stillAbout = about !== null && about.step === step && about.value === value
   const focus = useRef<'ask' | 'message' | null>(null)
-  // Focus follows an answer only to this form's own press.
-  const pressed = useRef(false)
   const messageRef = useRef<HTMLTextAreaElement>(null)
   const askedRef = useRef<HTMLElement>(null)
   const askRef = useRef<HTMLSpanElement>(null)
 
-  // Told from the store, whichever form sent it, then forgotten there.
+  // One that arrived about something else, or was sent by an earlier mount, is told by its words.
   const queued = usePendingQueued(storeKey)
-  if (queued && !asked) {
+  if (queued && !asked && stillAbout) {
     setAsked(true)
-    setAskedValue(value)
-    setOpened(false)
   }
   useEffect(() => {
-    if (queued) {
+    if (queued && asked) {
       confirmPending(storeKey)
-      if (pressed.current) {
-        pressed.current = false
-        askedRef.current?.focus()
-      }
+      askedRef.current?.focus()
     }
-  }, [queued, storeKey])
+  }, [queued, asked, storeKey])
 
-  if (asked && value !== askedValue) {
+  if (asked && !stillAbout) {
     setAsked(false)
   }
   // A sent message isn't an unsaved edit: the page lists it wherever its control goes.
@@ -100,8 +94,10 @@ export function AskControl({
     if (unavailableReason || !ask.recipient || !ask.readyNow()) {
       return
     }
-    pressed.current = true
-    await request.submit(ask.recipient, text.trim(), ask.source)
+    setAbout({ step, value })
+    if (await request.submit(ask.recipient, text.trim(), ask.source)) {
+      setOpened(false)
+    }
   }
 
   async function handleRetry() {
@@ -110,8 +106,9 @@ export function AskControl({
       ask.readyNow() &&
       sameRecipient(request.held!, ask.recipient) &&
       sameSource(request.held!, ask.source)
-    pressed.current = true
-    await request.retry(!current)
+    if (await request.retry(!current)) {
+      setOpened(false)
+    }
   }
 
   function close() {
@@ -136,12 +133,14 @@ export function AskControl({
       </Small>
     )
   }
+  const arrived = queued && <QueuedRequest text={queued} onDismiss={request.discard} />
   if (!visible) {
-    return null
+    return arrived || null
   }
   if (!open) {
     return (
       <span ref={askRef}>
+        {arrived}
         <Button
           size="sm"
           variant="ghost"
