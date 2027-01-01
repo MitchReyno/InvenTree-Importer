@@ -111,12 +111,16 @@ export async function checkMedia(
   }
 }
 
-/** Each record the round wrote to has exactly one provenance file, whole and readable. */
+/**
+ * Each record the round wrote to has exactly one provenance file, whole and readable. `existing` are
+ * those InvenTree had before the round: a step on one names what it made, not the record. Each has
+ * one file more for every earlier round of the batch that wrote to it.
+ */
 export async function checkProvenance(
   report: QualificationReport,
   users: Record<'writer' | 'reader', InventreeUser>,
   run: ManualRunDto,
-  existingPart?: string,
+  existing: { model: RecordFileModel; pk: string; earlier?: number }[] = [],
 ) {
   const files = run.record_files
   report.check(
@@ -124,13 +128,11 @@ export async function checkProvenance(
     { ended: 'done', unattached: 0 },
     { ended: files?.ended ?? null, unattached: (files?.total ?? 0) - (files?.attached ?? 0) },
   )
-  // A step on a Part InvenTree already had names what it made, not the Part.
-  const existing = existingPart ? [{ model: 'part' as const, pk: existingPart }] : []
-  const records = [...existing, ...recordsOf(run)]
+  const records = [...existing, ...recordsOf(run).map((each) => ({ ...each, earlier: 0 }))]
   report.check('it counts the records the round wrote to', records.length, files?.total)
-  for (const { model, pk } of records) {
+  for (const { model, pk, earlier = 0 } of records) {
     const attached = await provenanceOn(users.writer, run, model, pk)
-    report.check(`one provenance file on ${model} ${pk}`, 1, attached.length)
+    report.check(`one provenance file a round on ${model} ${pk}`, earlier + 1, attached.length)
     for (const path of attached) {
       const copies = await Promise.all(Object.values(users).map((user) => user.get(path)))
       report.check(

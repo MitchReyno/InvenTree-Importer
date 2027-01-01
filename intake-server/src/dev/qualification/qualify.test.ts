@@ -35,8 +35,17 @@ describe('qualify', () => {
       say: () => undefined,
       send: world.server.send,
       frontDoor: {
-        run: async (command) => (command === 'ps' ? 'proxy1' : ''),
+        run: async (command) => ({ ps: 'proxy1', port: '127.0.0.1:1' })[command!] ?? '',
         open: async () => ({ port: 1, writes: [], close: async () => undefined }),
+        // InvenTree's own answer to each write, whose loss the app in memory acts out.
+        async openRelay(_port, _upstream, writes) {
+          world.simulated.loseNotes(true)
+          return {
+            port: 1,
+            lost: writes.map(({ name }) => ({ name, status: 201 })),
+            close: async () => world.simulated.loseNotes(false),
+          }
+        },
         answering: async () => true,
       },
       system: {
@@ -52,7 +61,7 @@ describe('qualify', () => {
     const given = world(t, { blocked: [['template_needs_staff']] })
     assert.isFalse(await run(given))
     const sections = new Set(given.report.findings().map(({ section }) => section))
-    assert.strictEqual(sections.size, 10)
+    assert.strictEqual(sections.size, 14)
     // This app never waits for a version, and sends every file before the crash.
     assert.deepEqual(given.wrong(), [
       ['failed', 'the run waits, saying the version isn’t supported'],
@@ -66,7 +75,7 @@ describe('qualify', () => {
     assert.isFalse(await run(given))
     assert.deepEqual(
       given.wrong().map(([outcome]) => outcome),
-      ['failed', 'not_checked', 'not_checked', 'not_checked'],
+      ['failed', ...Array.from({ length: 7 }, () => 'not_checked')],
     )
   })
 

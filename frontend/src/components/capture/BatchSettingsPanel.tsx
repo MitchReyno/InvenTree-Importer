@@ -853,7 +853,11 @@ export function BatchSettingsPanel({
               }}
             />
           ) : (
-            <PurchaseOrderPreview order={values.intent.order} orderNote={values.orderNote} />
+            <PurchaseOrderPreview
+              order={values.intent.order}
+              orderNote={values.orderNote}
+              targetKnown={writesTo !== undefined}
+            />
           )}
           <Controller
             name="intent.shared_tags"

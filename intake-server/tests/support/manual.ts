@@ -90,8 +90,6 @@ export interface ManualFixtureOptions {
   sessions?: boolean
   /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
   wrapMatchReader?: (reader: MatchReader) => MatchReader
-  /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
-  orders?: boolean
   /**
    * Clones this database instead of seeding one, with its own roles, blob root, gate and fake.
    * The other options must be those it was sealed with.
@@ -319,7 +317,6 @@ async function buildManualFixture(
       credentials,
       // Tests run each of these themselves, when they mean to.
       background: undefined,
-      orders: options.orders ?? false,
     })
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     await authenticate()

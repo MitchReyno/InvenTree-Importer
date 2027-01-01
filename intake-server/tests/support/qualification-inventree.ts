@@ -39,6 +39,9 @@ const MODELS: Record<string, { path: string; gone: string; rules: string[] }> = 
   purchaseorder: { path: 'order/po', gone: 'PurchaseOrder', rules: ['purchase_order'] },
 }
 
+/** The filters a list here takes, on the rows that say what they filter by. */
+const FILTERS = new Set(['model_type', 'model_id', 'order', 'part', 'supplier'])
+
 const RULESETS = ['part', 'part_category', 'stock', 'stock_location', 'build', 'purchase_order']
   .concat(['sales_order', 'return_order'])
   .map((name) => ({ name, can_view: true }))
@@ -53,6 +56,7 @@ export function qualificationInventree(differences: Differences = {}) {
   const files = new Map<string, Buffer>()
   const requests: string[] = []
   const rules = RULESETS.map((rule, index) => ({ pk: index + 1, ...rule }))
+  const settings = new Map<string, unknown>([['PURCHASEORDER_AUTO_COMPLETE', false]])
   let next = 100
 
   const table = (path: string) => {
@@ -90,7 +94,14 @@ export function qualificationInventree(differences: Differences = {}) {
     if (path !== 'attachment') {
       const rows = path === 'user/ruleset' ? rules : table(path)
       const name = query.get('name') ?? query.get('search')
-      return [200, { results: name ? rows.filter((row) => row.name === name) : rows }] as const
+      const named = name
+        ? rows.filter((row) => (row.name ?? row.supplier_reference) === name)
+        : rows
+      const filters = [...query].filter(([key]) => FILTERS.has(key))
+      const wanted = named.filter((row) =>
+        filters.every(([key, id]) => !(key in row) || String(row[key]) === id),
+      )
+      return [200, { results: wanted }] as const
     }
     const model = query.get('model_type')!
     // `attachment_list_without_view_role.json`.
@@ -135,6 +146,14 @@ export function qualificationInventree(differences: Differences = {}) {
     if (url.pathname === '/api/') {
       return [200, { server: 'InvenTree', version: '1.7.8', apiVersion: 570 }]
     }
+    const setting = /^\/api\/settings\/global\/([A-Z_]+)\/$/.exec(url.pathname)?.[1]
+    if (setting) {
+      if (method === 'PATCH') {
+        settings.set(setting, (JSON.parse(String(init.body)) as Fields).value)
+      }
+      // `sequence_order_settings.json`.
+      return [200, { key: setting, value: settings.get(setting) }]
+    }
     const [, path, pk, action] = /^\/api\/(.+?)\/(?:(\d+)\/)?(set-password\/)?$/.exec(url.pathname)!
     if (method === 'GET') {
       return pk ? read(path!, pk, authorization) : listed(path!, url.searchParams, authorization)
@@ -178,7 +197,7 @@ export function qualificationInventree(differences: Differences = {}) {
     return new Response(status === 204 ? null : JSON.stringify(body), { status })
   }) as typeof fetch
 
-  return { send, add, attach, table, files, requests }
+  return { send, add, attach, table, files, requests, settings }
 }
 
 export type QualificationInventree = ReturnType<typeof qualificationInventree>
