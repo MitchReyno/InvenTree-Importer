@@ -24,7 +24,7 @@ describe('confirming fills', () => {
     targetContextId: fixture.config.targetContextId,
   })
 
-  /** The Records read; `stageEffects` is whether the deployment can apply fills (`/3`). */
+  /** The Records read; `stageEffects` is whether the deployment can apply fills. */
   async function records(
     fixture: Fixture,
     batchId: string,

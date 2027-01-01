@@ -27,7 +27,7 @@ const DONE = { state: 'ended', ended: 'done' } as const
 
 /** A deployment whose rounds have provenance files, and what the pages read of them. */
 async function rounds() {
-  const fixture = await manualFixture({ fifth: true })
+  const fixture = await manualFixture()
   onTestFinished(() => fixture.dispose())
   const read = async (runId: string) => (await readRun(fixture, runId)).record_files!
   const uploads = async () =>

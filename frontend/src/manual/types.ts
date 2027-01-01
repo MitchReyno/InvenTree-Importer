@@ -61,6 +61,6 @@ export type ListRead = 'landed' | 'waiting' | 'failed'
 export type RunAction = 'start' | 'cancel' | 'recover' | 'attachRecordFiles' | 'stopRecordFiles'
 
 export type RunRecoverySelection =
-  | { kind: 'stock' | 'attachment' | 'effect' | 'assessment'; keys: string[] }
+  | { kind: 'effect' | 'assessment'; keys: string[] }
   /** The operator's answer for one effect whose result nothing else can settle. */
   | { kind: 'answer'; key: string; answer: EffectAnswerDto }

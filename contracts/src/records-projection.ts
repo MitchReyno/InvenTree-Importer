@@ -199,8 +199,7 @@ export interface RecordsInput {
   /** The operator's current key parameter fill confirmations, by lot. */
   fillConfirmations?: readonly FillConfirmation[]
   /**
-   * Whether the deployment can apply Part images and gaps fills (`owned-fake-effects/3`). Without
-   * it a confirmed one reads as confirmed but not yet applicable, never as one approval applies.
+   * Whether the deployment can apply Part images and gaps fills. Without it a confirmed one reads as confirmed but not yet applicable, never as one approval applies.
    */
   stageEffects?: boolean
   /**

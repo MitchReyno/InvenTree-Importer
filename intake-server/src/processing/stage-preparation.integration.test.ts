@@ -36,7 +36,7 @@ import {
   type Original,
 } from '#test/support/stage-images.ts'
 import { snapshotOf, matchOf, prepared } from '#test/support/batch-routes.ts'
-import { MPN } from '#test/support/known-parts.ts'
+import { MAKER } from '#test/support/known-parts.ts'
 import type { ManualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
@@ -83,6 +83,38 @@ describe('stage-preparation', () => {
     return read.value as ManualRunDto
   }
 
+  /** Its files go to the Part; a stock item's go to the same address. */
+  async function partUploads(fixture: Fixture) {
+    return (await fixture.fake.records()).filter(
+      (record) =>
+        record.method === 'POST' &&
+        record.path === '/api/attachment/' &&
+        /name="model_type"\r\n\r\npart\r\n/.test(record.body.toString('latin1')),
+    )
+  }
+
+  /** The maker the draft lots name, which the fake makes a manufacturer part only of if it holds it. */
+  async function seedMaker(fixture: Fixture) {
+    await fixture.fake.seedCatalogue({
+      companies: [
+        { pk: Number(MAKER), name: 'Company 61', is_manufacturer: true, is_supplier: false },
+      ],
+    })
+  }
+
+  /** Decides each lot asked about a new Part, as an earlier round's Part has the same MPN. */
+  async function declineFound(
+    fixture: Fixture,
+    { batchId, lots }: { batchId: string; lots: string[] },
+  ) {
+    const { questions } = await matchOf(fixture, batchId)
+    for (const lotId of lots) {
+      if (questions.some((question) => question.lot_id === lotId && question.state === 'open')) {
+        await answer(fixture, batchId, lotId, 'new_part')
+      }
+    }
+  }
+
   /** What Changes › Ready to add shows of the preparation, read over HTTP. */
   async function treeOf(fixture: Fixture, preview: ManualPreviewDto) {
     const read = await fixture.http(`/preparations/${preview.id}/tree`)
@@ -95,6 +127,7 @@ describe('stage-preparation', () => {
     { timeout: 600000 },
     async (t) => {
       const fixture = await stageFixture(t)
+      await seedMaker(fixture)
       const { batchId, lots } = await draftLots(fixture, 2)
       await settle(fixture)
       // Four lots, each with eight stock photos cropped from photos of their own: 64 versions.
@@ -114,11 +147,13 @@ describe('stage-preparation', () => {
       assert.strictEqual(stored.attachments.length, 32)
       const run = await approveAndRun(fixture, preview)
       assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run.state))
-      assert.strictEqual(run.attachments?.length, 32)
-      assert.ok((run.attachments ?? []).every((item) => item.certainty === 'confirmed'))
+      const attached = run.supported_effects!.filter((effect) => effect.kind === 'stock_attachment')
+      assert.strictEqual(attached.length, 32)
+      assert.ok(attached.every((item) => item.certainty === 'confirmed'))
       // A Part photo cropped from a photo already counted adds one version: 65.
       const fresh = await draftLots(fixture, 2)
       await settle(fixture)
+      await declineFound(fixture, fresh)
       for (const lotId of fresh.lots) {
         const made: string[] = []
         let last: Original | undefined
@@ -135,15 +170,7 @@ describe('stage-preparation', () => {
       // 64 crop versions again, and the batch's new supplier with a logo of a photo of its own: 65.
       const logoBatch = await draftLots(fixture, 2)
       await settle(fixture)
-      // The last batch's lots are still unapproved with the same MPN: each is decided a new Part.
-      for (const lotId of logoBatch.lots) {
-        const open = (await matchOf(fixture, logoBatch.batchId)).questions.some(
-          (question) => question.lot_id === lotId && question.state === 'open',
-        )
-        if (open) {
-          await answer(fixture, logoBatch.batchId, lotId, 'new_part')
-        }
-      }
+      await declineFound(fixture, logoBatch)
       for (const lotId of logoBatch.lots) {
         const made: string[] = []
         for (let index = 0; index < 8; index += 1) {
@@ -260,13 +287,14 @@ describe('stage-preparation', () => {
     const run = await approveAndRun(fixture, preview)
     assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run.state))
     const uploads = (await fixture.fake.records()).filter(
-      (record) => record.method === 'POST' && record.path === '/api/stock/attachment/',
+      (record) => record.method === 'POST' && record.path === '/api/attachment/',
     )
     assert.strictEqual(uploads.length, 1)
   })
 
   test('a lot on a draft an earlier run created reuses that Part, but a New Part decision against it is blocked', async (t) => {
     const fixture = await stageFixture(t)
+    await seedMaker(fixture)
     const { batchId, lots } = await draftLots(fixture)
     await settle(fixture)
     const [a, b] = lots
@@ -279,26 +307,16 @@ describe('stage-preparation', () => {
     assert.strictEqual(created.length, 1)
     // B, on the same draft with its clear verdict, adds its stock to that Part.
     const reused = await plan(fixture, await prepared(fixture, batchId, [b]))
-    assert.deepEqual(reused.effects.length, 0)
+    assert.deepEqual(
+      reused.effects.map((effect) => effect.kind),
+      ['link_stock_barcode'],
+    )
     const operations = (reused as unknown as { operations: { part: string | null }[] }).operations
     assert.deepEqual(
       operations.map((operation) => operation.part),
       created,
     )
     // InvenTree now holds it under the lot's MPN; checked again, B is decided a new Part.
-    await fixture.fake.seedMatch({
-      parts: [{ pk: Number(created[0]), name: MPN, category: 90 }],
-      categories: [{ pk: 90, name: 'Passives' }],
-      manufacturerParts: [
-        {
-          pk: 9501,
-          part: Number(created[0]),
-          mpn: MPN,
-          manufacturer: 61,
-          manufacturer_name: 'Company 61',
-        },
-      ],
-    })
     const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [b] })
     assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
     await settle(fixture)
@@ -455,9 +473,7 @@ describe('stage-preparation', () => {
     const run = await approveAndRun(fixture, preview)
     assert.strictEqual(run.state, 'settled_complete', JSON.stringify(run.state))
     const records = await fixture.fake.records()
-    const uploads = records.filter(
-      (record) => record.method === 'POST' && record.path === '/api/attachment/',
-    )
+    const uploads = await partUploads(fixture)
     assert.strictEqual(uploads.length, 1)
     assert.match(uploads[0].body.toString('utf8'), /Datasheet/)
     assert.strictEqual(
@@ -576,9 +592,7 @@ describe('stage-preparation', () => {
     )
     assert.strictEqual((await approveAndRun(fixture, next)).state, 'settled_complete')
     assert.deepEqual((await reads()).slice(before + 4), [...expected, ...expected])
-    const uploads = (await fixture.fake.records()).filter(
-      (record) => record.method === 'POST' && record.path === '/api/attachment/',
-    )
+    const uploads = await partUploads(fixture)
     assert.strictEqual(uploads.length, 1)
     assert.strictEqual(
       (await fixture.fake.records()).filter(
@@ -608,9 +622,7 @@ describe('stage-preparation', () => {
     await dismissSeparateSubjects(fixture, batchId, [fill, stock])
     const result = await approveAndRun(fixture, await prepared(fixture, batchId, [fill, stock]))
     assert.strictEqual(result.state, 'settled_complete')
-    const uploads = (await fixture.fake.records()).filter(
-      (record) => record.method === 'POST' && record.path === '/api/attachment/',
-    )
+    const uploads = await partUploads(fixture)
     assert.strictEqual(uploads.length, 1)
     assert.match(uploads[0].body.toString('utf8'), /Datasheet/)
   })
@@ -639,12 +651,7 @@ describe('stage-preparation', () => {
       'settled_complete',
     )
     assert.deepEqual(await blockedCodes(fixture, batchId, [later]), ['datasheet_transfer_conflict'])
-    assert.strictEqual(
-      (await fixture.fake.records()).filter(
-        (r) => r.method === 'POST' && r.path === '/api/attachment/',
-      ).length,
-      1,
-    )
+    assert.strictEqual((await partUploads(fixture)).length, 1)
   })
 
   test('a file an earlier round withheld for a datasheet already there can go with a later lot', async (t) => {
@@ -684,12 +691,7 @@ describe('stage-preparation', () => {
       later.partAttachments.map(({ version, prior }) => [version.versionId, prior]),
       [[pdf.version, null]],
     )
-    assert.strictEqual(
-      (await fixture.fake.records()).filter(
-        (row) => row.method === 'POST' && row.path === '/api/attachment/',
-      ).length,
-      0,
-    )
+    assert.strictEqual((await partUploads(fixture)).length, 0)
   })
 
   test('two lots filling one Part parameter are coalesced when equal and blocked when different, and fills create or update', async (t) => {
@@ -700,6 +702,12 @@ describe('stage-preparation', () => {
       categoryParameters: [
         { pk: 311, category: 90, template: 201 },
         { pk: 312, category: 90, template: 202 },
+      ],
+    })
+    await fixture.fake.seedCatalogue({
+      templates: [
+        { pk: 201, name: 'Resistance' },
+        { pk: 202, name: 'Tolerance' },
       ],
     })
     const { batchId, lots } = await decided(fixture, 'fill_gaps_1')

@@ -2,7 +2,6 @@ import { render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HumanNote } from '#/components/capture/HumanNote'
-import { AttachmentOutcome } from '#/components/changes/AttachmentOutcome'
 import { PartAttachments } from '#/components/changes/PartAttachments'
 import { RoundOutcome } from '#/components/changes/RoundOutcome'
 import { RetiredLots } from '#/components/operator/RetiredLots'
@@ -52,29 +51,6 @@ const cases: { name: string; ui: () => ReactElement; operator: string; internal:
       />
     ),
     operator: 'On Part ATmega328P as attachment #7',
-    internal: digest,
-  },
-  {
-    name: 'an attachment outcome keeps its bytes for debug mode',
-    ui: () => (
-      <AttachmentOutcome
-        attachment={
-          {
-            lot_label: 'Lot 7',
-            kind: 'original',
-            certainty: 'confirmed',
-            remote_pk: 311,
-            verification: 'verified',
-            recovery_action: null,
-            byte_size: 2048,
-            blob_sha256: digest,
-          } as never
-        }
-        busy={false}
-        recover={() => {}}
-      />
-    ),
-    operator: 'Attachment #311 was verified',
     internal: digest,
   },
   {

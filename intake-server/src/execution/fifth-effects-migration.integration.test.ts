@@ -81,8 +81,8 @@ describe('fifth-effects-migration', () => {
       /executor_deployment_owned_fifth_build/,
     )
     await expect(deploy(OWNED_FIFTH, 'external')).rejects.toThrow(/designation_deployment_mismatch/)
-    assert.isString(await deploy(OWNED_FIFTH))
     await expect(deploy(SECOND)).rejects.toThrow(/deployment_target_profile_mismatch/)
+    assert.isString(await deploy(OWNED_FIFTH))
   })
 
   test('the second designated capability commits only as the first does', async (t) => {

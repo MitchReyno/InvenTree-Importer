@@ -189,7 +189,7 @@ test('run-media-pg lists every functional file for all-functional, serial files 
 })
 
 test('every named run-media-pg suite names a file that exists', () => {
-  for (const suite of ['retention', 'renditions', 'backfill', 'inputs', 'executor', 'startup']) {
+  for (const suite of ['retention', 'renditions', 'backfill', 'inputs', 'startup']) {
     const [file] = mediaPgList(suite)
     assert.ok(readFileSync(join(root, 'intake-server', file)).length > 0, suite)
   }

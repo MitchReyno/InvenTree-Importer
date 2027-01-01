@@ -8,7 +8,7 @@ import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
 
 useSystemClock()
 
-describe('stock-journal.repository', () => {
+describe('witnessed-intents.repository', () => {
   /** A settled round with one provenance file uploaded: its intent, and the witness left for it. */
   async function uploaded(f: Awaited<ReturnType<typeof fifthEffectsFixture>>) {
     const { runId, plan } = await f.reserve()

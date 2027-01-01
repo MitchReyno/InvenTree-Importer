@@ -64,7 +64,6 @@ const SUITES = {
   ],
   backfill: 'src/media/media-backfill.integration.test.ts',
   inputs: 'src/media/media-input-scopes.integration.test.ts',
-  executor: 'src/media/media-executor.integration.test.ts',
   browser: 'tests/fixtures/media-browser.ts',
   startup: 'tests/media/media-startup-authority.functional.test.ts',
   'all-pg': null,

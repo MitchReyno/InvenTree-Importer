@@ -47,7 +47,7 @@ describe('part-attachments.service', () => {
   })
 
   test('as many new Parts as one preparation takes each get cut pages and their document', async (t) => {
-    const stage = await stageFixture(t, {}, 'fifth')
+    const stage = await stageFixture(t)
     const { capture, batchId, lots } = await draftLots(stage, MAX_PLAN_PARTS - 2)
     const category = await observe(stage, batchId, 'category', '81')
     const company = await observe(stage, batchId, 'company', MAKER)
