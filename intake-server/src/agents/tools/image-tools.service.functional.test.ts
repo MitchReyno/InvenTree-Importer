@@ -1,15 +1,14 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import { randomUUID } from 'node:crypto'
 import type { MediaLitViewRecipeDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running, type StageToolResult } from '#test/support/stage-sessions.ts'
 import { childImageOperations } from '#test/support/decoder-child.ts'
 import { fakeImageOperations } from '#test/support/fake-image-operations.ts'
+import { batchPhoto, removeBatchPhoto } from '#test/support/batch-photo.ts'
+import { stageJob } from '#test/support/stage-outputs.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import type { SessionImageOperations } from '#/agents/tools/image-tools.service.ts'
-import { editMedia } from '#/media/edit.service.ts'
-import { grantMedia } from '#/media/grants.ts'
 
 useSystemClock()
 
@@ -30,32 +29,8 @@ describe('image-tools', () => {
     })
   }
 
-  /** The lot's stage job and its current attempt. */
-  async function stageJob(batch: Batch, label: string, stage: 'research' | 'images') {
-    const lot = await batch.lot(label)
-    const row = (await batch.successors(lot.id)).find((item) => item.stage === stage)!
-    return { lot, jobId: row.job_id, attemptId: row.attempt_id }
-  }
-
-  /** The batch's one photo, as a recipe names it. */
-  async function photo(batch: Batch) {
-    const rows = await batch.fixture.db.pool.query<{
-      evidence_id: string
-      id: string
-      digest: string
-      width: number
-      height: number
-    }>(
-      `SELECT v.evidence_id, v.id, encode(v.blob_digest,'hex') AS digest, p.width, p.height
-       FROM media_version v JOIN media_preview p ON p.version_id=v.id AND p.page=1
-      WHERE v.batch_id=$1 AND v.kind='original'`,
-      [batch.batchId],
-    )
-    return rows.rows[0]
-  }
-
   function recipe(
-    source: Awaited<ReturnType<typeof photo>>,
+    source: Awaited<ReturnType<typeof batchPhoto>>,
     region = { x: 100, y: 50, width: 300, height: 200 },
   ): MediaLitViewRecipeDto {
     return {
@@ -75,22 +50,9 @@ describe('image-tools', () => {
     }
   }
 
-  async function removePhoto(batch: Batch) {
-    const { fixture, batchId } = batch
-    await grantMedia(fixture.db.pool, fixture.api.name, 'api')
-    const media = await fixture.db.pool.query<{ revision: string }>(
-      'SELECT revision::text FROM media_batch WHERE batch_id=$1',
-      [batchId],
-    )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
-      expected_revision: media.rows[0].revision,
-      change: { kind: 'remove', evidence_ids: [(await photo(batch)).evidence_id] },
-    })
-  }
-
   test('an image rendered while its photo was removed is not returned', async (t) => {
     const batch = await formedBatch(t, { images: true })
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
     const real = childImageOperations()
     let release: () => void = () => {}
     const started = new Promise<void>((resolve) => {
@@ -113,7 +75,7 @@ describe('image-tools', () => {
     const imager = await running(batch.fixture, images.attemptId)
     const call = session.inspect_region(imager, { evidence_id: source.evidence_id })
     await isRendering
-    await removePhoto(batch)
+    await removeBatchPhoto(batch)
     release()
     const output = await call
     assert.strictEqual((output.result as Result).error, 'media_evidence_removed')
@@ -126,7 +88,7 @@ describe('image-tools', () => {
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const imager = await running(batch.fixture, images.attemptId)
     const researcher = await running(batch.fixture, research.attemptId)
-    const source = await photo(batch)
+    const source = await batchPhoto(batch)
 
     const realSession = tools(batch, childImageOperations())
     const fakeSession = tools(batch, fakeImageOperations())
