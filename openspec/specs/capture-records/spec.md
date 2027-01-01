@@ -84,7 +84,7 @@ Quantities SHALL be canonical positive decimal strings with at most 13 integer a
 
 ### Requirement: Capture selection modes and history
 
-Quantity, location and Part choice selections SHALL distinguish `unset`, `unknown`, `clear`, `inherit` and `set`, and each explicit selection SHALL be retained as a new immutable version with its actor. An edit that omits a field SHALL insert no selection for it, and every accepted edit SHALL be retained as exact canonical command bytes with their digest.
+Quantity, location and Part choice selections SHALL distinguish `unset`, `unknown`, `clear`, `inherit` and `set`, and each explicit selection SHALL be retained as a new immutable version with its actor. A batch SHALL hold a default location and no default quantity: a lot's quantity reading `inherit` SHALL mean nobody has given one. An edit that omits a field SHALL insert no selection for it, and every accepted edit SHALL be retained as exact canonical command bytes with their digest.
 
 #### Scenario: Omitted field keeps an explicit clear
 
@@ -98,11 +98,17 @@ Quantity, location and Part choice selections SHALL distinguish `unset`, `unknow
 - **WHEN** the batch default location changes
 - **THEN** A still reads `inherit`, B keeps its explicit location, and the default reads the new value.
 
+#### Scenario: A quantity nobody gave
+
+- **GIVEN** an operator's lot with no quantity of its own
+- **WHEN** the operator opens it in Review
+- **THEN** its quantity reads "Not given", and approval asks for one.
+
 #### Scenario: A default cannot inherit
 
 - **GIVEN** a batch
-- **WHEN** a default is set to `inherit`
-- **THEN** the edit is refused with `default_cannot_inherit`.
+- **WHEN** its default location is set to `inherit`
+- **THEN** the edit is refused with 400 and the batch revision is unchanged.
 
 #### Scenario: History retained
 

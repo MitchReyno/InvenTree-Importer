@@ -41,6 +41,28 @@ test('repeated sub-schemas become references to one shared schema', () => {
   assert.deepEqual(rewritten.schemas.Second, { type: 'array', items: { $ref: id } })
 })
 
+test('a fragment inside an object that contracts reuse is shared, though it appears there once', () => {
+  const fragment = largeObject('code')
+  // It declares no type, so it stays inline itself.
+  const reused = { properties: { inner: fragment } }
+  const input = {
+    A: { type: 'object', properties: { a: reused } },
+    B: { type: 'object', title: 'B', properties: { b: reused } },
+    Once: { type: 'object', properties: { c: largeObject('other') } },
+  }
+
+  const { schemas: rewritten, shared } = sharedValidationSchemas(input)
+
+  const $ref = 'urn:bench-intake:schema:1'
+  assert.deepEqual(shared, [{ ...fragment, $id: $ref }])
+  const inner = { properties: { inner: { $ref } } }
+  assert.deepEqual(rewritten, {
+    A: { type: 'object', properties: { a: inner } },
+    B: { type: 'object', title: 'B', properties: { b: inner } },
+    Once: input.Once,
+  })
+})
+
 test('data keywords, small sub-schemas and fragments needing a parent type stay inline', () => {
   // Data shaped like a shareable schema, so reading `const` or `enum` as a schema would share it.
   const data = { type: 'string', description: 'v'.repeat(240) }
@@ -256,42 +278,29 @@ test('arrays holding more than their indices and cyclic data leave a contract ou
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['Dense', 'Plain'])
 })
 
-test('an inherited toJSON hook is honoured, as JSON.stringify honours it', () => {
-  // Under the hook every array serialises as 'same', so the two fragments read as one.
-  const repeated = (example: unknown) => {
-    const fragment = { type: 'object', description: 'h'.repeat(240), examples: [example] }
-    return { type: 'object', properties: { a: fragment, b: fragment } }
+test('an inherited toJSON hook leaves every contract out, and never runs', () => {
+  const fragment = { type: 'object', description: 'h'.repeat(240) }
+  const input = { One: { type: 'object', properties: { a: fragment, b: fragment } } }
+  let ran = false
+  const hook = {
+    configurable: true,
+    value() {
+      ran = true
+      return this as unknown
+    },
   }
-  const input = { One: repeated([1]), Two: repeated([2]) }
-  Object.defineProperty(Array.prototype, 'toJSON', { value: () => 'same', configurable: true })
-  try {
-    assert.strictEqual(sharedValidationSchemas(input).shared.length, 1)
-  } finally {
-    delete (Array.prototype as { toJSON?: unknown }).toJSON
-  }
-  assert.strictEqual(sharedValidationSchemas(input).shared.length, 2)
-})
-
-test('an inherited toJSON hook that changes a fragment is seen by every later contract', () => {
-  // Serialising the first contract gives the shared fragment a hidden `undefined`, which leaves
-  // the second contract out, as a fresh walk without any cache finds.
-  const fragment: Record<string, unknown> = { type: 'object', description: 'm'.repeat(240) }
-  const contract = () => ({ type: 'object', properties: { a: fragment, b: fragment } })
-  function toJSON(this: unknown) {
-    if (this === fragment) {
-      fragment.hidden = undefined
+  for (const prototype of [Object.prototype, Array.prototype] as { toJSON?: unknown }[]) {
+    Object.defineProperty(prototype, 'toJSON', hook)
+    try {
+      const rewritten = sharedValidationSchemas(input)
+      assert.deepEqual(Object.keys(rewritten.schemas), [])
+      assert.strictEqual(rewritten.shared.length, 0)
+    } finally {
+      delete prototype.toJSON
     }
-    return this
+    assert.strictEqual(sharedValidationSchemas(input).shared.length, 1)
   }
-  Object.defineProperty(Object.prototype, 'toJSON', { value: toJSON, configurable: true })
-  try {
-    assert.deepEqual(
-      Object.keys(sharedValidationSchemas({ One: contract(), Two: contract() }).schemas),
-      ['One'],
-    )
-  } finally {
-    delete (Object.prototype as { toJSON?: unknown }).toJSON
-  }
+  assert.isFalse(ran)
 })
 
 test('a symbol getter leaves its contract out, while symbol data is ignored', () => {
@@ -313,15 +322,43 @@ test('a symbol getter leaves its contract out, while symbol data is ignored', ()
 
 test('a boxed primitive leaves its contract out, since JSON writes it as the primitive', () => {
   // No own keys and an ordinary prototype, yet `JSON.stringify` writes `false`, not `{}`.
-  const boxed: unknown = Object.setPrototypeOf(new Boolean(false), Object.prototype)
+  const boxed = (value: unknown): unknown => Object.setPrototypeOf(Object(value), Object.prototype)
   const repeated = (example: unknown) => {
     const fragment = { type: 'object', description: 'b'.repeat(240), examples: [example] }
     return { type: 'object', properties: { a: fragment, b: fragment } }
   }
 
-  const rewritten = sharedValidationSchemas({ Boxed: repeated(boxed), Empty: repeated({}) })
+  const rewritten = sharedValidationSchemas({
+    Boolean: repeated(boxed(false)),
+    Number: repeated(boxed(0)),
+    String: repeated(boxed('')),
+    Bigint: repeated(boxed(0n)),
+    // `toJSON` holding data, which JSON writes like any other key, is no reason to leave one out.
+    Named: repeated({ toJSON: 'data' }),
+    Empty: repeated({}),
+  })
 
-  assert.deepEqual(Object.keys(rewritten.schemas), ['Empty'])
+  assert.deepEqual(Object.keys(rewritten.schemas), ['Named', 'Empty'])
+})
+
+test('looking for a boxed primitive runs none of its own code', () => {
+  const ran: string[] = []
+  const boxed = (key: PropertyKey, own: PropertyDescriptor): unknown =>
+    Object.defineProperty(Object.setPrototypeOf(new Number(1), Object.prototype), key, own)
+  const input = {
+    Getter: { examples: [boxed('valueOf', { get: () => ran.push('getter') })] },
+    Conversion: { examples: [boxed(Symbol.toPrimitive, { value: () => ran.push('conversion') })] },
+  }
+
+  assert.deepEqual(sharedValidationSchemas(input).schemas, {})
+  assert.deepEqual(ran, [])
+})
+
+test('a union branch is checked though its index is not enumerable', () => {
+  const anyOf = [{ $schema: 'https://json-schema.org/draft/2019-09/schema' }]
+  Object.defineProperty(anyOf, 0, { enumerable: false })
+
+  assert.deepEqual(sharedValidationSchemas({ Hidden: { anyOf } }).schemas, {})
 })
 
 test('a propertyNames schema stays inline, where strict mode checks it as a string', () => {
