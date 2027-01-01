@@ -32,7 +32,7 @@ export async function importHeaderWork(
     if (run.state === 'settled_incomplete' && !need) {
       continue
     }
-    // `effect_certainty` is of stock and its files alone. Inventory is done once every step is.
+    // `effect_certainty` is of stock creates alone. Inventory is done once every step is.
     const isWaiting = run.supported_effects?.some(({ certainty }) => certainty !== 'confirmed')
     const isShort = run.effect_certainty === 'confirmed' && (need !== null || isWaiting)
     work.push({

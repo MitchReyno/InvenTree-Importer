@@ -130,3 +130,5 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
 - **2027-01-01, main taken in:** #1757 removed `attachments` from a round's result, so `roundNeed` no longer reads it. The other effects plans are gone with it, and `GOES_ON` still has a row for every remaining kind.
 
 - **2027-01-01, one commit in a new PR:** #1709's first commit message closes #1505 and #1518, which stay open, and a squash merge copies commit messages. The same content goes up as one commit that closes only #1433 and #1510.
+
+- **2027-01-01, review round 17 (`c51dc3853`, #1780, Codex `gpt-6.3-astra`), none blocking and two not, both introduced and fixed:** a comment in `imports.service.ts` still said a round's certainty covers its files, and round 14's test had an unknown result without the issue the server gives every lot then. The test now uses a round that finished short.

@@ -1257,10 +1257,17 @@ describe('Added', () => {
   ])('a page open on %s links to every round instead of filtering it', async (_case, opened) => {
     const user = userEvent.setup()
 
+    const short = run(2, {
+      state: 'settled_incomplete',
+      effect_certainty: 'none',
+      operations: [operation(lotC, 'none', null)],
+    })
+    const read = workspace([confirmed, short])
+
     const page = (focusedRunId?: string) => (
       <Added
-        batch={{ ...batch, lots: batch.lots.filter((lot) => lot.id !== lotD) }}
-        workspace={workspace([confirmed, uncertain])}
+        batch={{ ...batch, lots: batch.lots.filter(({ id: lot }) => [lotA, lotC].includes(lot)) }}
+        workspace={{ ...read, lots: read.lots.filter(({ lot_id: lot }) => lot !== lotB) }}
         focusedRunId={focusedRunId}
         busy={false}
         command={vi.fn()}
