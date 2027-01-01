@@ -480,6 +480,8 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   )
   const answers: unknown[] = []
   const refused: unknown[] = []
+  /** The key of every answer sent. */
+  const keys: (string | null)[] = []
 
   /** Agents publishing faster than an answer can be sent. */
   const moving = { on: false }
@@ -549,6 +551,7 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   }))
   server.on('POST /api/v1/batches/{id}/field-answers', (request) => {
     const answer = request.body as FieldAnswerDto
+    keys.push(request.headers.get('Idempotency-Key'))
     // An older revision is refused before anything is applied (`capture/capture.service.ts`).
     if (moving.on || answer.expected_capture_revision !== server.batch.revision) {
       refused.push(answer)
@@ -570,7 +573,7 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
     )
     return server.batch
   })
-  return { server, answers, refused, moving, lost }
+  return { server, answers, refused, keys, moving, lost }
 }
 
 test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {
@@ -918,7 +921,7 @@ test('an answer sent again on a newer batch, then left unconfirmed, is retried a
 
 test('a choice left unconfirmed is retried once a live update has brought a newer batch', async () => {
   const user = userEvent.setup()
-  const { server, answers, refused, lost } = askedQuantityServer()
+  const { server, answers, refused, keys, lost } = askedQuantityServer()
 
   location.hash = `${batchId}/changes`
   render(<App />)
@@ -944,6 +947,9 @@ test('a choice left unconfirmed is retried once a live update has brought a newe
   await waitFor(() => expect(answers).toHaveLength(1))
   // Sent first as it was, in case that one was saved after all.
   expect(refused).toEqual(lost.sends)
+  // Under the same key, then a new one once it is known not to have been saved.
+  expect(keys).toEqual([expect.any(String), keys[0], expect.any(String)])
+  expect(keys[2]).not.toBe(keys[0])
   expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
 })
 
@@ -972,6 +978,7 @@ test('an identity left unconfirmed is retried unchanged, though its new manufact
   await confirm()
   await waitFor(() => expect(sent).toHaveLength(2))
   expect(sent[1].body).toEqual(sent[0].body)
+  expect(sent[1].headers.get('Idempotency-Key')).toBe(sent[0].headers.get('Idempotency-Key'))
 
   // Another answer is not a retry of that one.
   await waitFor(() => expect(screen.getByRole('textbox', { name: 'MPN' })).toBeEnabled())
