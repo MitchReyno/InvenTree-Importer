@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: None.
 
-- Acceptance: the delta scenarios of "An operator's identifiers stay their own", except "All photos moved away".
+- Acceptance: the delta scenarios of "An operator's identifiers stay their own", except "All photos moved away", for a lot Examine has never identified. Task 4 covers the rest.
 
 - TDD approach: a failing PostgreSQL case first.
 
@@ -137,7 +137,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 4.3 Keep an operator's correction while its lot's photos are away and after they come back.
 
-- [ ] 4.4 Add the seeded sequence test and update the Match guide.
+- [ ] 4.4 Remove `keptIdentifiers`' condition on lots Examine once identified, and cover #1324 for them.
+
+- [ ] 4.5 Add the seeded sequence test and update the Match guide.
 
 ## 5. Sync specs and archive
 

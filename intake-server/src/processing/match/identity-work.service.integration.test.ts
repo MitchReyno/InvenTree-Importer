@@ -86,6 +86,11 @@ async function searchKeys(
 
 const numbers = (from: number) => Array.from({ length: 16 }, (_, at) => `P-${from + at}`)
 
+/** InvenTree's Part also has this supplier number. */
+const SHOP_10K = {
+  supplierParts: [{ pk: 9144, part: 144, sku: 'SHOP-10K', supplier: 9, supplier_name: 'Shop' }],
+}
+
 describe('identity-work.service', () => {
   test('a note adding a key past what Match searches with is refused, and one adding none is accepted', async (t) => {
     const lot = await researching(t)
@@ -121,7 +126,7 @@ describe('identity-work.service', () => {
   describe('Research on an operator lot', () => {
     /** An operator lot whose question its own key opened, or that key's clear search. */
     async function withResearch(t: TestHooks, mpn: string | null, step: string, option?: string) {
-      const { fixture, reader, fake } = await matchFixture(t, RES_0144)
+      const { fixture, reader, fake } = await matchFixture(t, { ...RES_0144, ...SHOP_10K })
       const { capture, part, a } = await operatorLots(fixture, mpn)
       const batchId = capture.batch.id
       const settle = () => settleMatch(fixture, reader)
@@ -412,8 +417,12 @@ describe('identity-work.service', () => {
           (await snapshotOf(fixture, batchId)).lots.find(({ id }) => id === a.id)!.part_subject_id!
         return {
           ...lot,
-          /** Gives the lot's draft this name and MPN, by InvenTree's maker or a drafted one. */
-          draft: async (name: string, mpn: string | null, by?: string) => {
+          /** Gives the lot's draft this name, MPN and SKU, by InvenTree's maker or a drafted one. */
+          draft: async (
+            name: string,
+            mpn: string | null,
+            { by, sku }: { by?: string; sku?: string } = {},
+          ) => {
             let { company } = spec.manufacturer!
             if (by) {
               const id = randomUUID()
@@ -425,15 +434,16 @@ describe('identity-work.service', () => {
             await edit(fixture, batchId, {
               kind: 'part',
               id: await partOf(),
-              choice: { mode: 'create', spec: { ...spec, name, manufacturer } },
+              choice: {
+                mode: 'create',
+                spec: {
+                  ...spec,
+                  name,
+                  manufacturer,
+                  supplier: sku ? { company: shop, sku } : null,
+                },
+              },
             })
-          },
-          /** Gives the lot's draft this supplier number and no MPN. */
-          supply: async (sku: string | null) => {
-            const supplier = sku && { company: shop, sku }
-            const given = { ...spec, name: 'A resistor', manufacturer: null, supplier }
-            const choice = { mode: 'create', spec: given }
-            await edit(fixture, batchId, { kind: 'part', id: await partOf(), choice })
           },
           /** Clears everything the lot's draft gives. */
           empty: async () => {
@@ -446,14 +456,18 @@ describe('identity-work.service', () => {
             const { parts } = await snapshotOf(fixture, batchId)
             return parts.find((item) => item.id === id)!.choice.mode === 'set'
           },
-          /** The MPNs Match holds as the operator's own, a draft's bare name left out. */
+          /** The identifiers Match holds as the operator's own, a draft's bare name left out. */
           given: () =>
             transaction(fixture.db.pool, async (client) => {
               const row = (await readMatch(client, a.id))!
               const keys = await operatorKeysOf(client, a.id, decodeIdentity(row))
-              return keys.flatMap((key) =>
-                key.kind === 'mpn' && namesCompany(key) ? [key.mpn] : [],
-              )
+              return keys.filter(namesCompany).map((key) => {
+                if (key.kind === 'sku') {
+                  return `${key.supplier} (${key.supplier_pk}) ${key.sku}`
+                }
+                assert.ok(key.kind === 'mpn')
+                return `${key.manufacturer} ${key.mpn}`
+              })
             }),
           mpns: async () =>
             (await lot.now()).keys.flatMap((key) => (key.kind === 'mpn' ? [key.mpn] : [])),
@@ -499,11 +513,39 @@ describe('identity-work.service', () => {
 
       test('a made-up SKU on its new Part, kept or cleared, leaves the operator’s identifiers', async (t) => {
         const lot = await movedLot(t)
-        for (const sku of ['NO-SKU-1A2B3C4D', null]) {
-          await lot.supply(sku)
+        for (const sku of ['NO-SKU-1A2B3C4D', undefined]) {
+          await lot.draft('A resistor', null, { sku })
           await lot.sweep()
           assert.deepEqual(await lot.mpns(), [MPN], String(sku))
           assert.strictEqual((await lot.now()).state, 'decided')
+        }
+      })
+
+      test('keeps a supplier’s number, alone or beside an MPN, until its new Part gives another', async (t) => {
+        for (const mpn of [null, MPN]) {
+          await testStep(t, mpn ?? 'SKU only', async (step) => {
+            const lot = await movedLot(step)
+            await lot.draft('A resistor', mpn, { sku: 'SHOP-10K' })
+            await lot.sweep()
+            await lot.settle()
+            await lot.decide('add_stock_1')
+            await lot.decideAgain()
+            await lot.decide('new_part')
+            assert.isFalse(await lot.targeted())
+            const both = [...(mpn ? [`Yageo ${mpn}`] : []), 'Shop (9) SHOP-10K']
+            for (const name of ['A resistor', 'Renamed']) {
+              await lot.draft(name, null)
+              await lot.sweep()
+              assert.deepEqual(await lot.given(), both)
+              assert.strictEqual((await lot.now()).state, 'decided')
+            }
+            await lot.draft('A resistor', null, { sku: 'SHOP-22K' })
+            await lot.sweep()
+            assert.deepEqual(await lot.given(), ['Shop (9) SHOP-22K'])
+            await lot.draft('A resistor', null)
+            await lot.sweep()
+            assert.deepEqual(await lot.given(), [])
+          })
         }
       })
 
@@ -557,6 +599,8 @@ describe('identity-work.service', () => {
             'newPart',
             'give',
             'giveDrafted',
+            'supply',
+            'giveBoth',
             'clear',
             'madeUp',
             'empty',
@@ -575,9 +619,14 @@ describe('identity-work.service', () => {
               const { fixture, batchId, a } = lot
               /** What the operator last gave the lot, and whether its draft was ever given one. */
               let own: string | null = MPN
+              let sku: string | null = null
               let maker = 'Yageo'
               let given = false
               let count = 0
+              const owned = () => [
+                ...(own === null ? [] : [`${maker} ${own}`]),
+                ...(sku === null ? [] : [`Shop (9) ${sku}`]),
+              ]
               const onDraft = async () => !(await lot.targeted())
               const settled = async () => {
                 await lot.sweep()
@@ -608,33 +657,48 @@ describe('identity-work.service', () => {
                   if (await onDraft()) {
                     // Every other one is the MPN InvenTree has, so add stock can be offered again.
                     own = count % 2 ? MPN : `RC0603-${count}`
-                    ;[given, maker] = [true, 'Yageo']
+                    ;[given, maker, sku] = [true, 'Yageo', null]
                     await lot.draft('A resistor', own)
                   }
                 },
                 giveDrafted: async () => {
                   if (await onDraft()) {
                     own = `NM-${count}`
-                    ;[given, maker] = [true, `New Maker ${count}`]
-                    await lot.draft('A resistor', own, maker)
+                    ;[given, maker, sku] = [true, `New Maker ${count}`, null]
+                    await lot.draft('A resistor', own, { by: maker })
+                  }
+                },
+                supply: async () => {
+                  if (await onDraft()) {
+                    // As above, every other one is InvenTree's.
+                    sku = count % 2 ? 'SHOP-10K' : `SHOP-${count}`
+                    ;[given, own] = [true, null]
+                    await lot.draft('A resistor', null, { sku })
+                  }
+                },
+                giveBoth: async () => {
+                  if (await onDraft()) {
+                    sku = `SHOP-${count}`
+                    ;[given, own, maker] = [true, MPN, 'Yageo']
+                    await lot.draft('A resistor', own, { sku })
                   }
                 },
                 clear: async () => {
                   if (await onDraft()) {
-                    own = given ? null : own
+                    ;[own, sku] = given ? [null, null] : [own, sku]
                     await lot.draft('A resistor', null)
                   }
                 },
                 // A made-up SKU is no identifier, so it clears one it replaces and gives none.
                 madeUp: async () => {
                   if (await onDraft()) {
-                    own = given ? null : own
-                    await lot.supply('NO-SKU-1A2B3C4D')
+                    ;[own, sku] = given ? [null, null] : [own, sku]
+                    await lot.draft('A resistor', null, { sku: 'NO-SKU-1A2B3C4D' })
                   }
                 },
                 empty: async () => {
                   if (await onDraft()) {
-                    own = given ? null : own
+                    ;[own, sku] = given ? [null, null] : [own, sku]
                     await lot.empty()
                   }
                 },
@@ -644,8 +708,7 @@ describe('identity-work.service', () => {
                   const { parts } = await snapshotOf(fixture, batchId)
                   const { id } = parts.find((part) => part.label === label)!
                   await edit(fixture, batchId, { kind: 'lot', id: a.id, part_subject_id: id })
-                  own = null
-                  given = false
+                  ;[own, sku, given] = [null, null, false]
                 },
                 note: async () => {
                   if ((await lot.gate('research')).allowed) {
@@ -676,17 +739,17 @@ describe('identity-work.service', () => {
               }
               for (const [name, settles] of [...order, ['edit', true] as const]) {
                 count += 1
-                const before: string | null = own
+                const before = owned().join()
                 await steps[name]()
                 if (!settles) {
                   // The next event finds this one's search still to run.
-                  if (own !== before) {
+                  if (owned().join() !== before) {
                     assert.strictEqual((await lot.now()).state, 'searching', `${count}: ${name}`)
                   }
                   continue
                 }
                 await settled()
-                assert.deepEqual(await lot.given(), own === null ? [] : [own], `${count}: ${name}`)
+                assert.deepEqual(await lot.given(), owned(), `${count}: ${name}`)
                 assert.deepEqual(await lot.sweep(), [], `${count}: searched again after ${name}`)
               }
             }, t)
@@ -699,6 +762,8 @@ describe('identity-work.service', () => {
             [['repeat', 'newPart', 'closer', 'newPart'], true],
             [['giveDrafted', 'closer', 'empty', 'addStock', 'newPart'], true],
             [['give', 'giveDrafted', 'clear', 'give', 'empty', 'edit'], false],
+            [['supply', 'addStock', 'newPart', 'clear', 'madeUp', 'supply', 'empty'], true],
+            [['giveBoth', 'addStock', 'newPart', 'empty', 'edit', 'giveBoth', 'clear'], true],
           ] as [Event[], boolean][]) {
             await testStep(t, order.join(', '), () => run(order.map((name) => [name, settles])))
           }

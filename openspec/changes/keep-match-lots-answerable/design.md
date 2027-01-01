@@ -55,6 +55,8 @@ After a New Part decision, the identifiers of a lot the operator added stay the 
 
 - Research's amendments are compared with the identifiers Match holds too, as the new draft is empty. Otherwise one that repeats the operator's MPN opens the way for a closer one to replace it with no question.
 
+- A lot ever searched under Examine's identity keeps nothing until task 4, and behaves as it does today. When its photos leave, Match takes Examine's identifiers as the operator's (#1325), and keeping those on a new Part would make that last longer. Task 4 ends that and removes this condition, so #1324 then covers those lots too.
+
 An operator's correction of a lot Examine identified is task 3. It is lost in the same way (#1830), and a correction with nothing left isn't handled by one rule (#1828). There, `operatorIdentity` will also ask only whether the operator's own identifiers changed (#1829).
 
 **Rejected:** copying the identifiers into the new draft. Capture would then hold facts the operator didn't enter for that Part.

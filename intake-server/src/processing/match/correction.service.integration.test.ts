@@ -27,12 +27,14 @@ import {
   snapshotOf,
   matchOf,
   edit,
+  openQuestion,
   approve,
   prepare,
   prepared,
 } from '#test/support/batch-routes.ts'
 import { REEL } from '#test/support/known-parts.ts'
 import { fakeReader } from '#test/support/identify-lots.ts'
+import { answer } from '#test/support/match-lots.ts'
 
 useSystemClock()
 
@@ -980,7 +982,7 @@ describe('the operator correcting an identity in Records', () => {
     assert.notStrictEqual(attempts.rows[0].state, 'superseded')
   })
 
-  test('keys Examine gave before a lot lost its evidence are no correction once it has some again', async (t) => {
+  test('keys Examine gave before a lot lost its evidence are no correction once it has some again, nor kept as the operator’s on a new Part', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const first = await ledLot(batch)
@@ -1076,5 +1078,20 @@ describe('the operator correcting an identity in Records', () => {
     assert.strictEqual(again.identity.kind, 'examine')
     assert.include(JSON.stringify(again.keys), 'LTST-C191KGKT')
     assert.notInclude(JSON.stringify(again.keys), 'LTST-C191KRKT')
+
+    // It leaves again. Decided again as New Part, the lot keeps none of Examine's keys.
+    await moveTo(first.lot.id)
+    assert.include(JSON.stringify((await settled()).keys), 'LTST-C191KGKT')
+    const open = async () => openQuestion(await matchOf(fixture, batchId), added.id)
+    if (!(await open())) {
+      const asked = await fixture.http(`/batches/${batchId}/match/lots/${added.id}/question`, {})
+      assert.strictEqual(asked.status, 200, JSON.stringify(asked.value))
+    }
+    const question = (await open())!
+    const path = `/batches/${batchId}/match/questions/${question.id}/answers`
+    const answered = await fixture.http(path, answer(question, 'new_part'))
+    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
+    await edit(fixture, batchId, { kind: 'add_part', label: 'Unrelated' })
+    assert.deepEqual((await settled()).keys, [])
   })
 })
