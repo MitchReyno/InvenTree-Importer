@@ -209,7 +209,12 @@ describe('read.service', () => {
       const { proposals } = await jobOf(setup, FIRST)
 
       assert.lengthOf(proposals, 1)
-      assert.deepInclude(proposals[0], { id: SHEET, patched_fields: ['summary'] })
+      assert.deepInclude(proposals[0], {
+        id: SHEET,
+        kept_from: older,
+        kept_under: '1',
+        patched_fields: ['summary'],
+      })
     })
 
     test('is listed as its wait ended, with nothing to cancel, unless it is retired', async () => {

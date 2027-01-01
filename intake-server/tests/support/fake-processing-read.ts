@@ -140,6 +140,8 @@ export async function fakeProcessingRead({
     sources: [{ kind: 'web_page', url: 'https://example.com/sheet', title: 'Datasheet' }],
     relies_on: { fields, sources: [{ kind: 'proposal', proposal_id: IDENTITY }] },
   })
+  /** The lot's Match row, whose revisions an output is published under (`recordPublishedUnder`). */
+  const matchOf = (lot: string) => fake.tables.processing_match!.find((row) => row.lot_id === lot)!
   /** Each job's work when the session spoke, by job: a lot may have moved on since. */
   const asked = new Map<string, NonNullable<ReturnType<typeof workOf>>>()
   const questionState = new Map(questions.map(({ id, state: kept = 'open' }) => [id, kept]))
@@ -239,7 +241,11 @@ export async function fakeProcessingRead({
                 value_bytes: value.bytes,
                 value_digest: value.digest,
                 ...(proposal.kept
-                  ? { kept_from: proposal.kept.from, patch_bytes: Buffer.from(proposal.kept.patch) }
+                  ? {
+                      kept_from: proposal.kept.from,
+                      kept_under: matchOf(proposal.lot).identity_revision,
+                      patch_bytes: Buffer.from(proposal.kept.patch),
+                    }
                   : {}),
               }
             }),
