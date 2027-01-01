@@ -4,7 +4,7 @@ import type { EffectsPlan, EffectsStockOperation } from './effects-plan.ts'
 import { orderStepKey, receivedLots } from './purchase-order-plan.ts'
 
 /** What the plan's order says of one stock line, or undefined for stock on no order. */
-export function orderLotOf(plan: EffectsPlan, stockKey: string) {
+export function orderLotOf(plan: Pick<EffectsPlan, 'purchaseOrder'>, stockKey: string) {
   return plan.purchaseOrder?.lots.find((lot) => lot.stockOperationKey === stockKey)
 }
 
@@ -14,7 +14,7 @@ export function isReceivedLot(plan: EffectsPlan, stockKey: string) {
 }
 
 /** The create this run makes its order with, or null when an earlier round made it. */
-export function orderCreateKey({ purchaseOrder: order }: EffectsPlan) {
+export function orderCreateKey({ purchaseOrder: order }: Pick<EffectsPlan, 'purchaseOrder'>) {
   return order && !order.prior ? orderStepKey(order.draftId, 'create_order') : null
 }
 

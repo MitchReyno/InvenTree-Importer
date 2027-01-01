@@ -10,9 +10,9 @@ Keep fixture replies inside contract bounds. Cite the server implementation besi
 
 ## The fake's InvenTree 1.5.0 behaviour
 
-The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviours. `owned-fake`, the default, serves tests that only read, such as Match's. No run can write to it, since each has a `/4` or `/5` deployment.
-`inventree-1.5.0` answers as the recorded 1.5.0 server for the endpoints `owned-fake-effects/4` adds or changes: token authentication with a writer and a reader token, the API root and identity reads, stock creates and reads, barcode scan, link and unlink, and `/api/attachment/`.
-`manualFixture({ fourth: true })` provisions a `/4` deployment on it.
+The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviours. `owned-fake`, the default, serves tests that only read, such as Match's. No run can write to it, since each has a `/5` deployment.
+`inventree-1.5.0` answers as the recorded 1.5.0 server: token authentication with a writer and a reader token, the API root and identity reads, stock creates and reads, barcode scan, link and unlink, and `/api/attachment/`.
+No deployment runs on it any more, and only its own test file uses it. [`remove-effects-plan-4`](../../../openspec/changes/remove-effects-plan-4/tasks.md) removes it next.
 
 `tests/fixtures/inventree-1.5.0-fake.ts` builds each reply from its recording in `tests/fixtures/inventree-1.5.0/` and cites it, and `src/inventory/inventree-1.5.0-fake.integration.test.ts` replays the recordings against the fake. Its routes fall into four groups:
 
@@ -27,16 +27,16 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviou
 
 ### The `/5` behaviour
 
-`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture()` runs an `owned-fake-effects/5` deployment on it, and `pnpm dev`'s mock runs it too (`src/dev/fake-inventory.ts`).
-`src/inventory/inventree-1.5.0-fifth-fake.integration.test.ts` replays the recordings against it. `/4`'s behaviour is unchanged and answers 501 on the routes only `/5` has.
+`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `inventree-1.5.0`. `manualFixture()` runs an `owned-fake-effects/5` deployment on it, and `pnpm dev`'s mock runs it too (`src/dev/fake-inventory.ts`).
+`src/inventory/inventree-1.5.0-fifth-fake.integration.test.ts` replays the recordings against it. `inventree-1.5.0` answers 501 on the routes only this one has.
 
-It answers as InvenTree 1.7.8, and its replay test reads `inventree-1.7.8/`. Its files keep `1.5.0` in their names because `/4` shares most of them, and most replies are the same on both. The differences are the version, a company's fields, the `notes` and `tracking_items` that stock no longer has, and notes as records of their own.
+It answers as InvenTree 1.7.8, and its replay test reads `inventree-1.7.8/`. Its files keep `1.5.0` in their names because both behaviours share most of them, and most replies are the same on both. The differences are the version, a company's fields, the `notes` and `tracking_items` that stock no longer has, and notes as records of their own.
 
 Four rules hold for every request, so a new one needs only its row, its handler and its replay:
 
 1. **One table admits requests.** `FRONT_DOOR` (`inventree-1.5.0-fifth-fake.ts`) lists each method, path, content type and query, and cites the app code, recording or design decision each comes from. Anything else gets 501 `front_door` before a handler or SQL runs, so an ignored filter or a wrong content type can't pass for an answer. Handlers then check the body's fields and values.
 2. **Requests take turns.** `inTurn` runs each request, with its fault, and each change a test makes through the `fake` helpers, one after another in the order they arrive. Each write is one transaction, and a lost reply is lost after it commits.
-   Turns belong to the pool: listeners sharing one take turns, but a second process, or a second pool on the same database, would not. A `hold_*` fault would block every later request, so setting one throws `fake_unmodelled_hold`.
+   Turns belong to the pool: listeners sharing one take turns, but a second process, or a second pool on the same database, would not. A `hold_*` fault keeps back only the reply, after the turn has ended, so it blocks no later request.
 3. **Lists and reads include the run's records.** A create is stored beside the seeds, or a view (`fake_listed_*`, `fake_known_company`) joins the two. PKs are numbers, except in a barcode link refusal, which spells every value as text, as recorded.
 4. **A seed can't take a generated PK.** Seeding at or past a model's first generated PK (`FIRST_PKS`) throws `fake_seed_pk_generated`.
 
@@ -51,7 +51,7 @@ A deleted category, template, category link, location, company, manufacturer par
 `fake.setPurchaseable(pk, purchaseable)` changes whether a Part can be bought. Its detail says so, except for a Part a run made on the owned fake, and the company part lists refuse one that can't. Only `/5` creates refuse it too (`limit_choices_to`, company/models.py, read from the source).
 `fake.changeOrder(pk, action)` issues, completes, holds or cancels an order as someone would in InvenTree, and `fake.deleteOrder(pk)` deletes it with its lines, notes and files, leaving its stock. `fake.setOrderSetting(key, value)` changes one of the four settings an order reads. They start at InvenTree's defaults, so the last receipt completes an order until a test turns that off.
 `fake.packSupplierPart(pk, pack, packaging)` says how many pieces a supplier part's pack holds, and `fake.makeVirtual(part)` marks a Part virtual, so receiving it makes no stock. `fake.orders()` gives every order with its tags and lines.
-The supplier list holds only seeded and created companies. The location list holds what `/4`'s does.
+The supplier list holds only seeded and created companies. The location list holds what `inventree-1.5.0`'s does.
 A stock item or attachment seeded with `seedMatch` is listed, but its detail read gets 501, since the seed holds too little for one.
 
 **A list filter that names no such record** gets the 400 of 1.5.0's `ModelChoiceFilter`, read from the source and not recorded: `part` for a deleted or never-made Part, or for a company part list one that isn't purchaseable, `manufacturer` or `supplier` for a company without that role, and `parent` for a never-made category. An unseeded PK below the generated ranges counts as a record. To make a Part missing, delete it with `fake.deletePart`: the `part_not_found` fault changes only its detail read. A link list for a category InvenTree doesn't have isn't filtered at all, so it holds every link. A parameter or attachment list doesn't look its record up, so it holds whatever rows name it, usually none. A manufacturer part deleted with its Part leaves its attachments, and one deleted by itself takes them.
@@ -97,7 +97,8 @@ These faults store the write, then lose its reply: `category_create_lost`, `temp
 `reject_stock_tags` refuses a tags `PATCH` with the 400 a validation plugin causes, read from the source, not recorded. `reject_stock_note` refuses a note naming its `content`, in the words recorded for one that is too long.
 `parameter_changes_after_read` answers the next parameter detail read, then changes the value to another its template takes and clears itself; with no such value it answers 501.
 Every `/5` list, but not the connection probe `GET /api/part/?limit=1`, also takes two of the owned fake's faults: `list_count_ahead` counts one row more than any page will hold, and `list_duplicate_first` repeats the first row in place of the rest.
-The earlier behaviours ignore the `/5` names above, except `attachment_drop`, which `/4` has too.
+The other behaviours ignore the names above, except `attachment_drop`, which `inventree-1.5.0` has too.
+`hold_reads` keeps back the reply to every GET, and `hold_response` the reply to a stock create, until the fault changes. The request has been answered by then, so nothing behind it waits.
 
 The `/5` tables live in a test's own database:
 
@@ -146,7 +147,7 @@ A reply that only repeats what was sent hides a comparison that is too strict. W
 
 ### Faults and changes by others
 
-Faults on the `fake_control` row exercise the `/4` steps: `drop_response`, `stock_two_rows`, `scan_unreadable`, `scan_lost`, `key_taken`, `link_lost`, `link_deferred` (the link's reply is lost and it commits only when `fake.commitDeferredLinks()` runs, as InvenTree would on arrival, or never when `fake.dropDeferredLinks()` drops it), `attachment_drop`, `attachment_wrong_bytes` (a download serves other bytes), `attachment_redirect` (a download redirects to another host), `attachment_large_404` (a download answers 404 with a page over 64 KiB, which is not recorded and stands for another proxy's error page), `read_unavailable` and `endpoint_not_found` (a stock item or Part read answers the recorded unknown-route 404).
+Faults on the `fake_control` row exercise the executor's steps: `drop_response`, `stock_two_rows`, `scan_unreadable`, `scan_lost`, `key_taken`, `link_lost`, `link_deferred` (the link's reply is lost and it commits only when `fake.commitDeferredLinks()` runs, as InvenTree would on arrival, or never when `fake.dropDeferredLinks()` drops it), `attachment_drop`, `attachment_wrong_bytes` (a download serves other bytes), `attachment_redirect` (a download redirects to another host), `attachment_large_404` (a download answers 404 with a page over 64 KiB, which is not recorded and stands for another proxy's error page), `read_unavailable` and `endpoint_not_found` (a stock item or Part read answers the recorded unknown-route 404).
 `fake.keyItem(pk, data)` puts another writer's barcode on an item, `fake.tagItem(pk, tags)` gives it another writer's tags, `fake.itemTags(pk)` reads the tags it holds, `fake.takeFromItem(pk)` changes its quantity and `fake.deleteItem(pk)` and `fake.deletePart(pk)` delete a record with its attachments and, under `/5`, its notes; a Part also takes its parameters, stock items and manufacturer and supplier Parts, under the `owned-fake` behaviour too.
 `reject_parameter` refuses a parameter's create or `PATCH`, and `reject_part_image` a Part image's `PATCH`, under every behaviour. Each stores nothing and answers 400 naming the field.
 A link to a deleted item is refused with DRF's 400 `Invalid pk`, read from the source.
@@ -155,16 +156,16 @@ An attachment or parameter whose create names a deleted Part is stored all the s
 `fake.deleteOwnRecord(model, pk)` deletes one attachment, parameter, manufacturer or supplier Part, location or company, and `fake.ownRecordExists(model, pk)` says whether it is still held. A manufacturer Part takes its supplier Parts with it, and a location's stock and sub-locations move to its parent. An existing location, such as 43, can be deleted too. `fake.changeOwnRecord(model, pk)` edits an attachment or parameter.
 A read of a missing stock item, Part or attachment answers the recorded 404 with DRF's "No <model> matches the given query." detail (`stock_read_deleted.json`, `part_read_deleted.json`, `attachment_read_deleted.json`); any other missing record's names its model the same way, read from the source, not recorded.
 A manufacturer or supplier Part create that names a deleted record is refused with DRF's 400 `Invalid pk`, also read from the source.
-`src/execution/apply.service.fourth-effects-sequence.integration.test.ts` injects these between every pair of calls a `/4` attempt makes, including after a send and before its result is retained (the `response_received` checkpoint), and between attempts, along with a supervisor stop that proves a committed intent unsent, a late link landing between a settle's scan and its record, and changed or deleted items and Parts.
-`src/execution/deleted-part-effects-sequence.integration.test.ts` does the same for `/4` Part attachments, Part images and gaps fills whose Part is deleted, along with their own records being deleted, edited or left on no Part (`DELETED_PART_SEEDS`, `DELETED_PART_FIRST_SEED`, `DELETED_PART_TRACE`).
+`src/execution/apply.service.stock-line-sequence.integration.test.ts` injects these between every pair of calls an attempt makes, including after a send and before its result is retained (the `response_received` checkpoint), and between attempts, along with a supervisor stop that proves a committed intent unsent, a late link landing between a settle's scan and its record, and changed or deleted items and Parts.
+`src/execution/deleted-part-effects-sequence.integration.test.ts` does the same for Part attachments, Part images and gaps fills whose Part is deleted, along with their own records being deleted, edited or left on no Part (`DELETED_PART_SEEDS`, `DELETED_PART_FIRST_SEED`, `DELETED_PART_TRACE`).
 `src/execution/deleted-created-records-sequence.integration.test.ts` does it for the records a run creates, deleting any of them between two calls (`CREATED_RECORD_SEEDS`, `CREATED_RECORD_FIRST_SEED`, `CREATED_RECORD_TRACE`).
-`src/execution/apply.service.existing-parts-sequence.integration.test.ts` does it for `/5` changes to an existing Part, whose values, lock, purchaseable flag, templates, company parts and companies others change (`EXISTING_PART_SEQUENCE_SEEDS`, `EXISTING_PART_SEQUENCE_FIRST_SEED`, `EXISTING_PART_SEQUENCE_TRACE`).
+`src/execution/apply.service.existing-parts-sequence.integration.test.ts` does it for changes to an existing Part, whose values, lock, purchaseable flag, templates, company parts and companies others change (`EXISTING_PART_SEQUENCE_SEEDS`, `EXISTING_PART_SEQUENCE_FIRST_SEED`, `EXISTING_PART_SEQUENCE_TRACE`).
 `src/review/prepare-selection.service.released-sequence.integration.test.ts` does it across rounds: it prepares and approves again what a run never made, with a second approval racing a settle (five fixed openings, then `runs('intake/released-rounds')` seeds).
 Every offered recovery that runs without an injected stop, crash or cancel must add to the run's journal (an intent, a receipt or a conflict), and a run holds at most one unknown effect.
 After the attempts it clears faults, lands every lost link and applies offered recoveries until the run settles, asserting that it does or that only unknowns with no attributed PK remain, which InvenTree alone can settle; verifying a confirmed step and changing or deleting an item are extra events that don't count as progress, and some resends are stopped before they are sent, which must leave the resend offered.
-`FOURTH_SEQUENCE_SEEDS` widens its seed search, and `FOURTH_SEQUENCE_FIRST_SEED` starts it later, so a wide search can run as several processes.
-`FOURTH_SEQUENCE_PROFILE=lost_links` keeps every link send lost until a late commit, so seeds reach a lost resend and a label that stops one; run the search in both profiles.
-`FOURTH_SEQUENCE_TRACE=1` prints each passing seed's events, to check what a profile reaches.
+`STOCK_LINE_SEQUENCE_SEEDS` widens its seed search, and `STOCK_LINE_SEQUENCE_FIRST_SEED` starts it later, so a wide search can run as several processes.
+`STOCK_LINE_SEQUENCE_PROFILE=lost_links` keeps every link send lost until a late commit, so seeds reach a lost resend and a label that stops one; run the search in both profiles.
+`STOCK_LINE_SEQUENCE_TRACE=1` prints each passing seed's events, to check what a profile reaches.
 
 ## Recorded InvenTree 1.7.8
 

@@ -478,7 +478,12 @@ export async function answerFifth(
      RETURNING id, (SELECT fault FROM fake_control WHERE id = 1) AS fault`,
     [request.method, request.url, bytes],
   )
-  const { id: requestId, fault } = logged.rows[0] as { id: string; fault: string }
+  const { id: requestId, fault: set } = logged.rows[0] as { id: string; fault: string }
+  const held = holds(set, request)
+  if (held) {
+    holdReply(pool, response, set)
+  }
+  const fault = held ? 'none' : set
   const admitted = admit(FRONT_DOOR, request, bytes)
   if (!admitted) {
     unmodelled(response, 'front_door')
@@ -500,6 +505,36 @@ export async function answerFifth(
     row.answer!({ client, request, fault, requestId, ...content }),
   )
   send(response, outcome, fault)
+}
+
+/** Whether a `hold_reads` or `hold_response` fault keeps this request's reply back. */
+function holds(fault: string, { method, url }: IncomingMessage) {
+  return fault === 'hold_reads'
+    ? method === 'GET'
+    : fault === 'hold_response' && method === 'POST' && url === '/api/stock/'
+}
+
+/**
+ * Keeps a reply back until the test clears the fault, or the client has gone. The request has been
+ * answered by then, so it holds no turn and nothing waits behind it.
+ */
+function holdReply(pool: Pool, response: ServerResponse, fault: string) {
+  const end = response.end.bind(response) as (body?: unknown) => ServerResponse
+  const release = async (body?: unknown) => {
+    while (!response.destroyed && (await currentFault(pool)) === fault) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    end(body)
+  }
+  response.end = ((body?: unknown) => {
+    release(body).catch(() => response.destroy())
+    return response
+  }) as typeof response.end
+}
+
+async function currentFault(pool: Pool) {
+  const { rows } = await pool.query<{ fault: string }>('SELECT fault FROM fake_control WHERE id=1')
+  return rows[0]!.fault
 }
 
 const turns = new WeakMap<Pool, Promise<unknown>>()

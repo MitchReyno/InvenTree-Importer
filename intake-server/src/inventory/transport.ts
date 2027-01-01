@@ -3,12 +3,7 @@ import { Id, PositivePk, validParameterFillValue } from '@invimport/contracts'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { Readable } from 'node:stream'
-import {
-  capabilityAdmits,
-  capabilityHeldBy,
-  type CapabilityKind,
-  type GatedCapability,
-} from '#/execution/effects/effects-capability.ts'
+import { capabilityHeldBy, type EffectsCapability } from '#/execution/effects/effects-capability.ts'
 import { RECORD_FILE_MODELS, type RecordFileModel } from '#/execution/record-files/model.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
 import { STOCK_NOTE_TITLE } from './note-html.ts'
@@ -49,7 +44,7 @@ export interface TargetProfile extends TargetBinding {
   designatedOrigin?: string
   protectedOrigins: readonly string[]
   credential: string
-  effectsCapability?: GatedCapability
+  effectsCapability?: EffectsCapability
 }
 
 /** The local development InvenTree, the one plain-HTTP origin a designation may name. */
@@ -868,18 +863,11 @@ export function inventoryTransport(
     }
   }
 
-  /** A stock create names only fields the capability admits; its tags are never among them. */
+  /** A stock create names only these fields; its tags are never among them. */
   function requireAdmittedStock(bytes: string) {
     const body = JSON.parse(bytes) as Record<string, unknown>
     const fields = Object.keys(body)
-    const ordered = effectsAllowed(profile, profile.effectsCapability, 'purchase_order')
-    const detailed = effectsAllowed(profile, profile.effectsCapability, 'stock_details')
-    const admitted: readonly string[] = [
-      ...STOCK_FIELDS,
-      ...(detailed ? STOCK_DETAIL_FIELDS : []),
-      ...(ordered ? ORDER_STOCK_FIELDS : []),
-    ]
-    if (!fields.every((field) => admitted.includes(field))) {
+    if (!fields.every((field) => STOCK_FIELDS.includes(field))) {
       throw new Error('stock_create_fields_refused')
     }
     requireLinkedStock(body, READ_CHECKS)
@@ -888,7 +876,7 @@ export function inventoryTransport(
   function requireOrders(binding: TargetBinding) {
     assertBinding(binding)
     requireWritableTarget()
-    if (!effectsAllowed(profile, profile.effectsCapability, 'purchase_order')) {
+    if (!effectsAllowed(profile)) {
       throw new Error('effects_capability_refused')
     }
   }
@@ -1019,7 +1007,7 @@ export function inventoryTransport(
       assertBinding(binding)
       requireWritableTarget()
       if (
-        !effectsAllowed(profile, profile.effectsCapability, 'part_attachment') ||
+        !effectsAllowed(profile) ||
         body.length > MEDIA_SOURCE_MAX_BYTES + 8192 ||
         !/^multipart\/form-data; boundary=bench-[a-f0-9-]+$/.test(contentType)
       ) {
@@ -1037,7 +1025,7 @@ export function inventoryTransport(
       assertBinding(binding)
       const barcode = ownKeyScanBody(body, binding.originalSourceKey)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'link_stock_barcode')) {
+      if (!effectsAllowed(profile)) {
         throw new Error('effects_capability_refused')
       }
       return request('/api/barcode/', 'POST', JSON.stringify({ barcode }))
@@ -1046,7 +1034,7 @@ export function inventoryTransport(
     async sendStockLink(binding: KeyedBinding, barcode: string, stockPk: string) {
       assertBinding(binding)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'link_stock_barcode')) {
+      if (!effectsAllowed(profile)) {
         throw new Error('effects_capability_refused')
       }
       if (
@@ -1066,7 +1054,7 @@ export function inventoryTransport(
     async readTaggedStock(binding: TargetBinding, stockPk: string) {
       assertBinding(binding)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'stock_tags') || !isPk(stockPk)) {
+      if (!effectsAllowed(profile) || !isPk(stockPk)) {
         throw new Error('effects_read_refused')
       }
       return request(inventoryPath('stock', stockPk, true), 'GET')
@@ -1075,7 +1063,7 @@ export function inventoryTransport(
     async sendStockTags(binding: TargetBinding, stockPk: string, tags: readonly string[]) {
       assertBinding(binding)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'stock_tags')) {
+      if (!effectsAllowed(profile)) {
         throw new Error('effects_capability_refused')
       }
       if (!isPk(stockPk) || !tags.length || !approvedTagNamesValid(tags)) {
@@ -1087,7 +1075,7 @@ export function inventoryTransport(
     async sendStockAttachment(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'stock_attachment')) {
+      if (!effectsAllowed(profile)) {
         throw new Error('effects_capability_refused')
       }
       if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
@@ -1101,7 +1089,7 @@ export function inventoryTransport(
     async sendManufacturerDatasheet(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'manufacturer_datasheet')) {
+      if (!effectsAllowed(profile)) {
         throw new Error('effects_capability_refused')
       }
       if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
@@ -1115,7 +1103,7 @@ export function inventoryTransport(
     async sendRecordFile(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'record_file')) {
+      if (!effectsAllowed(profile)) {
         throw new Error('effects_capability_refused')
       }
       if (body.length > INVENTREE_UPLOAD_LIMIT_BYTES + 8192 || !MULTIPART.test(contentType)) {
@@ -1157,7 +1145,7 @@ export function inventoryTransport(
       assertBinding(binding)
       requireWritableTarget()
       if (
-        !effectsAllowed(profile, profile.effectsCapability, 'create_company') ||
+        !effectsAllowed(profile) ||
         body.length > MEDIA_SOURCE_MAX_BYTES + 8192 ||
         !/^multipart\/form-data; boundary=bench-[a-f0-9-]+$/.test(contentType)
       ) {
@@ -1171,7 +1159,7 @@ export function inventoryTransport(
     async sendPartImage(binding: TargetBinding, partPk: string, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'part_image')) {
+      if (!effectsAllowed(profile)) {
         throw new Error('effects_capability_refused')
       }
       if (
@@ -1189,7 +1177,7 @@ export function inventoryTransport(
     async sendDatasheet(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'datasheet_fill')) {
+      if (!effectsAllowed(profile)) {
         throw new Error('effects_capability_refused')
       }
       if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
@@ -1207,7 +1195,7 @@ export function inventoryTransport(
     ) {
       assertBinding(binding)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'parameter_fill')) {
+      if (!effectsAllowed(profile)) {
         throw new Error('effects_capability_refused')
       }
       if (target.mode === 'create') {
@@ -1222,7 +1210,7 @@ export function inventoryTransport(
     async sendParameterChange(binding: TargetBinding, pk: string, retainedRequestBytes: string) {
       assertBinding(binding)
       requireWritableTarget()
-      if (!effectsAllowed(profile, profile.effectsCapability, 'existing_part_change')) {
+      if (!effectsAllowed(profile)) {
         throw new Error('effects_capability_refused')
       }
       if (!isPk(pk)) {
@@ -1238,7 +1226,7 @@ export function inventoryTransport(
       assertBinding(binding)
       requireWritableTarget()
       if (
-        !effectsAllowed(profile, profile.effectsCapability, gateOf(kind)) ||
+        !effectsAllowed(profile) ||
         kind === 'part_attachment' ||
         STAGE_KINDS.includes(kind) ||
         !Object.hasOwn(SUPPORTED_PATHS, kind)
@@ -1268,7 +1256,7 @@ export function inventoryTransport(
       assertBinding(binding)
       requireWritableTarget()
       if (
-        !effectsAllowed(profile, profile.effectsCapability, gateOf(kind)) ||
+        !effectsAllowed(profile) ||
         kind === 'part_attachment' ||
         kind === 'datasheet_fill' ||
         !Object.hasOwn(SUPPORTED_PATHS, kind) ||
@@ -1343,39 +1331,11 @@ export type SupportedMutationKind =
   | 'stock_note'
   | 'stock_attachment'
   | 'manufacturer_datasheet'
-/** The creates of a batch's catalogue drafts, all admitted together as `catalogue_create`. */
+/** The creates of a batch's catalogue drafts. */
 type CatalogueMutationKind =
   'create_category' | 'create_template' | 'create_category_link' | 'create_manufacturer'
-const CATALOGUE_KINDS: readonly string[] = [
-  'create_category',
-  'create_template',
-  'create_category_link',
-  'create_manufacturer',
-] satisfies CatalogueMutationKind[]
-
-/** The changes to what an existing Part has, all admitted together as `existing_part_change`. */
+/** The changes to what an existing Part has. */
 type ExistingPartMutationKind = 'parameter_change' | 'add_manufacturer_part' | 'add_supplier_part'
-const EXISTING_PART_KINDS: readonly string[] = [
-  'parameter_change',
-  'add_manufacturer_part',
-  'add_supplier_part',
-] satisfies ExistingPartMutationKind[]
-
-/** The gate a supported create or its read is admitted under. */
-function gateOf(kind: SupportedMutationKind): CapabilityKind {
-  if (CATALOGUE_KINDS.includes(kind)) {
-    return 'catalogue_create'
-  }
-  if (isOrderCreate(kind)) {
-    return 'purchase_order'
-  }
-  return EXISTING_PART_KINDS.includes(kind)
-    ? 'existing_part_change'
-    : (kind as Exclude<
-        SupportedMutationKind,
-        CatalogueMutationKind | ExistingPartMutationKind | OrderCreateKind
-      >)
-}
 
 /** A note goes on one stock item, with the one title, and names nothing else. */
 function requireStockNote(bytes: string) {
@@ -1394,7 +1354,14 @@ function requireStockNote(bytes: string) {
   }
 }
 
-const STOCK_FIELDS = ['part', 'quantity', 'location', 'barcode'] as const
+const STOCK_FIELDS: readonly string[] = [
+  'part',
+  'quantity',
+  'location',
+  'barcode',
+  ...STOCK_DETAIL_FIELDS,
+  ...ORDER_STOCK_FIELDS,
+]
 const STAGE_KINDS: readonly SupportedMutationKind[] = [
   'part_image',
   'datasheet_fill',
@@ -1403,13 +1370,9 @@ const STAGE_KINDS: readonly SupportedMutationKind[] = [
 ]
 const MULTIPART = /^multipart\/form-data; boundary=bench-[a-f0-9-]+$/
 
-/** A send needs a capability its manifest admits it under, held by this profile's kind. */
-function effectsAllowed(
-  profile: Pick<TargetProfile, 'kind'>,
-  capability: string | undefined,
-  kind: CapabilityKind,
-) {
-  return capabilityHeldBy(capability, profile.kind) && capabilityAdmits(capability, kind)
+/** An effect's send, or its read, needs an effects capability held by this profile's kind. */
+function effectsAllowed(profile: Pick<TargetProfile, 'kind' | 'effectsCapability'>) {
+  return capabilityHeldBy(profile.effectsCapability, profile.kind)
 }
 
 const SUPPORTED_PATHS = {

@@ -38,10 +38,9 @@ function preview(transfer: Partial<Transfer>, effects: Partial<ManualEffectDto>[
 }
 
 describe('effects-preview', () => {
-  test('a plan with provenance files counts the records they can go on', () => {
-    const { plan } = newRecordsPlan({ version: 5 })
+  test('a plan counts the records they can go on', () => {
+    const { plan } = newRecordsPlan()
 
-    assert.isUndefined(recordFileCountsPreview(newRecordsPlan({ version: 4 }).plan))
     assert.deepEqual(recordFileCountsPreview(plan), [
       { model: 'part', count: '1' },
       { model: 'manufacturerpart', count: '1' },
@@ -60,16 +59,19 @@ describe('effects-preview', () => {
       input: { version_id: 'v' },
     }
 
-    assert.deepEqual(supportedEffectsPreview({ effects: [effect] } as unknown as EffectsPlan), [
-      {
-        operation_key: 'op',
-        part_subject_id: 'part',
-        kind: 'part_image',
-        label: 'Set the Part image',
-        dependencies: ['before'],
-        inputs: { version_id: 'v' },
-      },
-    ])
+    assert.deepEqual(
+      supportedEffectsPreview({ effects: [effect], catalogue: [] } as unknown as EffectsPlan),
+      [
+        {
+          operation_key: 'op',
+          part_subject_id: 'part',
+          kind: 'part_image',
+          label: 'Set the Part image',
+          dependencies: ['before'],
+          inputs: { version_id: 'v' },
+        },
+      ],
+    )
   })
 
   test('a new template shows its choices, which its input only counts', () => {
@@ -98,7 +100,7 @@ describe('effects-preview', () => {
     )
   })
 
-  test('a `/5` file says which document it attaches, and to what', () => {
+  test('a file says which document it attaches, and to what', () => {
     const shown = supportedEffectsPreview(datasheetPlan('new', PAGES).plan)
     shown.forEach((effect) => validate('SupportedEffectPreview', effect))
     assert.deepEqual(

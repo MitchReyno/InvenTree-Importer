@@ -28,13 +28,13 @@ interface Left {
   files: [string, Buffer][]
 }
 
-/** A `/5` run and the files its round is due, sent as the runner's child sends them. */
+/** A run and the files its round is due, sent as the runner's child sends them. */
 export async function recordFilesRun(
   { manual = false, ...records }: NewRecords = { makes: 'stock' },
   instead?: Instead,
   left?: Left,
 ) {
-  const planned = newRecordsPlan({ version: 5, ...records })
+  const planned = newRecordsPlan({ ...records })
   const { originalSourceKey: sourceId } = planned.plan
   const mediaInputsDigest = mediaManifestDigest(new Map())
   const changed = {

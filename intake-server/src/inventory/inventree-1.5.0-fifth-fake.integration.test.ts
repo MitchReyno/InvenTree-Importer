@@ -1,4 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
+import { until } from '@invimport/test-kit/io'
 import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
@@ -3337,6 +3338,29 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
   })
 
+  test('a held reply waits until the test lets it go, and holds up nothing else', async () => {
+    const part = '/api/part/4302/'
+    for (const { fault, hold, other } of [
+      { fault: 'hold_response', hold: () => createItem(), other: () => send('GET', part) },
+      { fault: 'hold_reads', hold: () => send('GET', part), other: () => createItem() },
+    ]) {
+      const before = (await fake.items()).length
+      let answered = false
+      await fake.fault(fault)
+      const held = hold().then(() => (answered = true))
+      await other()
+      await until(
+        'the item is stored',
+        () => fake.items(),
+        (items) => items.length === before + 1,
+      )
+      assert.isFalse(answered, fault)
+
+      await fake.fault('none')
+      await held
+    }
+  })
+
   test('requests and a test’s own changes take turns, across two listeners', async () => {
     await fake.seedCatalogue({ templates: [{ pk: 4201, name: 'Turns' }] })
     const seeded = Array.from({ length: 6 }, (_, index) => ({
@@ -3376,7 +3400,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
       assert.strictEqual(committed, 1)
     }
     assert.strictEqual((await send('GET', `/api/stock/${item}/`)).status, 200)
-    await expect(fake.fault('hold_response')).rejects.toThrow('fake_unmodelled_hold')
 
     const second = await fifthFake(db.pool)
     try {

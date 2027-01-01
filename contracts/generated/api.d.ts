@@ -10489,7 +10489,7 @@ export interface components {
             review_fingerprint: string;
             /** Format: int64 */
             target_revision: string;
-            capability: "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
+            capability: "owned-fake-effects/5" | "inventree-effects/2";
             attachments?: components["schemas"]["ManualAttachment"][];
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
             evidence?: components["schemas"]["ManualMediaEvidence"][];
@@ -10653,7 +10653,7 @@ export interface components {
             /** Format: int64 */
             round_number: string;
             approved_at: string;
-            capability: "owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2";
+            capability: "owned-fake-effects/5" | "inventree-effects/2";
             state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
             effect_certainty: "none" | "confirmed" | "unknown" | "mixed";
             part_attachments?: components["schemas"]["ManualPartAttachment"][];
@@ -10717,7 +10717,7 @@ export interface components {
             /** Format: int64 */
             revision: string;
             supported: boolean;
-            capability: ("owned-fake-effects/4" | "owned-fake-effects/5" | "inventree-effects/1" | "inventree-effects/2") | null;
+            capability: ("owned-fake-effects/5" | "inventree-effects/2") | null;
             lots: {
                 lot_id: string;
                 reviewed: boolean;
@@ -10805,7 +10805,7 @@ export interface components {
         PreparationTree: {
             preparation_id: string;
             plan_version: string;
-            nodes: components["schemas"]["PreparationNode"][] | null;
+            nodes: components["schemas"]["PreparationNode"][];
             complete: boolean;
         };
         ProcessingStageV2: "examine" | "research" | "images";

@@ -32,12 +32,12 @@ export async function executorFixture() {
   const root = await mkdtemp(join(tmpdir(), 'bench-executor-'))
   let fake: Awaited<ReturnType<typeof inventoryFake>> | undefined
   try {
-    fake = await inventoryFake(db.pool, 0, true, true, true, 'inventree-1.5.0')
+    fake = await inventoryFake(db.pool, 0, true, true, true, 'inventree-1.5.0-fifth')
     const authority = await seedAuthority(db.pool)
     const planned = (
       operations: EffectsStockOperation[],
       source: Partial<Pick<StageEffectsPlanInput, 'sourceId' | 'originalSourceKey'>> = {},
-    ) => buildRealServerPlan({ ...scope, ...source, operations }, 'owned-fake-effects/4')
+    ) => buildRealServerPlan({ ...scope, ...source, operations }, 'owned-fake-effects/5')
     const scope = {
       deploymentId: randomUUID(),
       targetId: authority.target,
@@ -70,6 +70,8 @@ export async function executorFixture() {
       locationOperationKey: null,
       quantity: '1.00001',
       barcode: contributionBarcode(ORIGINAL, contributionKey),
+      details: {},
+      tags: [],
       ...fields,
     })
     const { plan } = planned([line(CONTRIBUTION)])
@@ -172,7 +174,7 @@ export async function executorFixture() {
       async restartFake() {
         const port = fake!.port
         await fake!.close()
-        fake = await inventoryFake(db.pool, port, true, true, true, 'inventree-1.5.0')
+        fake = await inventoryFake(db.pool, port, true, true, true, 'inventree-1.5.0-fifth')
       },
       async dispose() {
         await fake!.close()

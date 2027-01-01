@@ -1,6 +1,6 @@
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { OPERATION_KEY_SUFFIX } from '#/execution/effects/catalogue-plan.ts'
-import { companyCreateKey, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { companyCreateKey, type PlanBeforeFiles } from '#/execution/effects/effects-plan.ts'
 import { orderCreateKey, orderLotOf } from '#/execution/effects/order-steps.ts'
 import type { OrderLot } from '#/execution/effects/purchase-order-plan.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
@@ -41,7 +41,7 @@ const LINE_FIELDS = ['reference', 'quantity', 'purchase_price', 'purchase_price_
 /** The inputs a file repeats as they were sent. Every other input is the app's own bookkeeping. */
 const PLAIN = ['name', 'description', 'data', 'MPN', 'SKU', 'barcode', 'comment'] as const
 
-function fileOf(plan: EffectsPlan, versionId: string | undefined) {
+function fileOf(plan: PlanBeforeFiles, versionId: string | undefined) {
   const version = plan.evidence.find((item) => item.versionId === versionId)
   if (!version) {
     throw new Error('record_file_evidence_missing')
@@ -59,7 +59,7 @@ function references(input: Record<string, string>) {
   })
 }
 
-function stockLine(plan: EffectsPlan, operationKey: string) {
+function stockLine(plan: PlanBeforeFiles, operationKey: string) {
   const line = plan.operations.find((item) => item.operationKey === operationKey)
   if (!line) {
     throw new Error('record_file_stock_line_missing')
@@ -73,7 +73,7 @@ function supplierPartOf(lot: OrderLot | undefined): Record<string, SentValue> {
   return part ? { supplier_part: { record: { model: 'supplier_part', ...part } } } : {}
 }
 
-function sentStock(plan: EffectsPlan, step: PlanStep): Record<string, SentValue> {
+function sentStock(plan: PlanBeforeFiles, step: PlanStep): Record<string, SentValue> {
   const { part, partOperationKey, location, locationOperationKey, quantity, details } = stockLine(
     plan,
     step.operationKey,
@@ -106,7 +106,7 @@ function sentStock(plan: EffectsPlan, step: PlanStep): Record<string, SentValue>
 }
 
 /** What a step sends, from the approved plan alone. */
-export function sentValues(plan: EffectsPlan, step: PlanStep): SentValues {
+export function sentValues(plan: PlanBeforeFiles, step: PlanStep): SentValues {
   const { kind, operationKey, partSubjectId, input } = step
 
   const given = (fields: readonly string[]) =>
@@ -117,9 +117,9 @@ export function sentValues(plan: EffectsPlan, step: PlanStep): SentValues {
     case 'create_stock':
       return { sent: sentStock(plan, step) }
     case 'stock_tags':
-      return { sent: { tags: stockLine(plan, partSubjectId).tags ?? [] } }
+      return { sent: { tags: stockLine(plan, partSubjectId).tags } }
     case 'stock_note': {
-      const text = stockLine(plan, partSubjectId).details?.notes
+      const text = stockLine(plan, partSubjectId).details.notes
       if (!text) {
         throw new Error('record_file_note_missing')
       }
@@ -198,6 +198,6 @@ export function sentValues(plan: EffectsPlan, step: PlanStep): SentValues {
   }
 }
 
-function file(plan: EffectsPlan, input: Record<string, string>) {
+function file(plan: PlanBeforeFiles, input: Record<string, string>) {
   return { file: fileOf(plan, input.version_id) }
 }

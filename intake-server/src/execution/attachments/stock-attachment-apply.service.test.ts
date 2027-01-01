@@ -11,9 +11,9 @@ const PHOTO = '13001'
 const ITEM = '7101'
 const UNAVAILABLE = { status: 503, body: {} }
 
-/** A `/4` run whose first line has a photo, and whose replies a test may change as it goes. */
+/** A run whose first line has a photo, and whose replies a test may change as it goes. */
 async function start() {
-  const { plan, keys } = newRecordsPlan({ version: 4, makes: 'stock' })
+  const { plan, keys } = newRecordsPlan({ makes: 'stock' })
   let instead: Instead = () => undefined
   const run = await effectsRun(plan, (call) => instead(call))
   return {

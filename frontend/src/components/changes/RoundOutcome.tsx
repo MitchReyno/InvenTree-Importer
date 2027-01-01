@@ -60,15 +60,6 @@ interface Props {
 type StockLine = ManualRunDto['operations'][number]
 
 /**
- * Plans since `/5` follow a deleted category, template or company to what names it
- * (`namedCatalogueRecords`), whether or not the round creates any.
- */
-const CATALOGUE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set([
-  'owned-fake-effects/5',
-  'inventree-effects/2',
-] as const)
-
-/**
  * A stock create whose reply was lost: nothing can find the item (the intake barcode is
  * linked only after the create), so the operator is told what to look for, unless the runner may
  * still be sending it.
@@ -486,7 +477,6 @@ export function RoundOutcome({
           waitingFor={held.get(effect.operation_key)}
           partNeverMade={partNeverMade(effect, effects)}
           stockNeverAdded={stockNeverAdded(effect, effects)}
-          followsCatalogue={CATALOGUE_PLANS.has(run.capability)}
           sending={run.dispatch_state === 'running'}
           // What is to be done by hand has its own link to the record.
           part={recordOf(effect, named, batch, way?.on ? null : targetUrl)}

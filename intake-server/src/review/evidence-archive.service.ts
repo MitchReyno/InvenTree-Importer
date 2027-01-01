@@ -31,7 +31,7 @@ export async function planWithArchive(
   chosen: boolean,
 ): Promise<PlannedArchive> {
   const writesToOrder = recordFileTargets(plan).some(({ model }) => model === 'purchaseorder')
-  const archive = plan.recordFiles && writesToOrder ? evidenceArchive(evidence) : null
+  const archive = writesToOrder ? evidenceArchive(evidence) : null
   if (!archive) {
     return { plan, list: null }
   }
@@ -49,7 +49,7 @@ export async function planWithArchive(
     return { plan, list: null, preview }
   }
   const archiveDigest = list.digest.toString('hex')
-  return { plan: namingFiles(plan, { ...plan.recordFiles!, archiveDigest }), list, preview }
+  return { plan: namingFiles(plan, { ...plan.recordFiles, archiveDigest }), list, preview }
 }
 
 /** The list a preparation kept, if it is the one its plan names; null for a plan with no archive. */
@@ -58,7 +58,7 @@ export async function preparationArchive(
   preparationId: string,
   plan: EffectsPlan,
 ): Promise<EvidenceArchive | null> {
-  const digest = plan.recordFiles?.archiveDigest
+  const digest = plan.recordFiles.archiveDigest
   if (!digest) {
     return null
   }

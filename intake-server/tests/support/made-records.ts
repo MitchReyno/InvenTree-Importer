@@ -12,7 +12,7 @@ const reader = { actorId: RUN.actorId, targetContextId: testId('b', 1) }
 
 /** A run of a new location, supplier and Part, and what is said of each. */
 export async function newRecordsBatch(records: NewRecords, instead?: Instead) {
-  const run = await newRecordsRun({ version: 5, ...records }, instead, {
+  const run = await newRecordsRun({ ...records }, instead, {
     routes: [
       { match: /from "manual_run"/, reply: () => [[RUN.runId, '1', new Date(0)]] },
       { match: /select "executor_run"."id" from "executor_run"/, reply: () => [[RUN.runId]] },

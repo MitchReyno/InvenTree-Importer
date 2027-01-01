@@ -4,7 +4,7 @@ import type { Pool, PoolClient } from 'pg'
 import { testCleanup } from '@invimport/test-kit'
 import { transaction } from '#/db/database.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import {
   endOpenRequest,
   insertRequest,
@@ -18,7 +18,7 @@ useSystemClock()
 
 describe('record-file-requests.repository', () => {
   test('a run has one open request, each role changes only its own part, and an end is final', async (t) => {
-    const f = await fifthEffectsFixture()
+    const f = await effectsFixture()
     testCleanup(t).after(() => f.dispose())
     const { runId } = await f.reserve()
     const { api, runner } = f.fixture

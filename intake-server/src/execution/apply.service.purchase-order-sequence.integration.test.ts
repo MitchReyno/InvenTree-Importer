@@ -6,7 +6,7 @@ import { loadRun } from './authority.service.ts'
 import { orderLineKey, orderTag } from '#/inventory/order-requests.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { lastAnswer, onceWaited } from '#test/support/create-answers.ts'
-import { keyHash } from '#test/support/fourth-effects.ts'
+import { keyHash } from '#test/support/effects-fixture.ts'
 import {
   ORDER_DRAFT,
   orderEffectsFixture,

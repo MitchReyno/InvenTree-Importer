@@ -25,7 +25,6 @@ describe('record-basis.service', () => {
     const facts = { quantity: '500', date_code: '2318', condition: 'new' }
     const proposalId = await publishFacts(batch, led, facts)
     const { plan: base } = newRecordsPlan({
-      version: 5,
       makes: 'stock',
       details: { batch: '2318', status: '10' },
     })

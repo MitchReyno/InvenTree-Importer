@@ -28,7 +28,7 @@ import type {
   PartBinding,
 } from './effects-plan.ts'
 
-/** What a round does with its order, which the `/5` manifests say nothing of. */
+/** What a round does with its order, which the manifests say nothing of. */
 const PURCHASE_ORDER_MANIFEST = Object.freeze({
   version: 'bench-purchase-order/1',
   orderFoundBy: 'own_tag',
@@ -289,7 +289,7 @@ function decodeLine(value: unknown, operation: EffectsStockOperation) {
   }
   required(typeof packSize === 'string' && isLineQuantity(quantity))
   required(textOrNull(price, isLinePrice))
-  const { purchase_price: each, purchase_price_currency: of } = operation.details ?? {}
+  const { purchase_price: each, purchase_price_currency: of } = operation.details
   required(
     quantity === exactQuotient(operation.quantity, packSize, 5) &&
       price === (each === undefined ? null : exactProduct(each, packSize, 6)) &&
@@ -341,7 +341,7 @@ function decodeLot(
   required(!received || operation.location !== null || Boolean(operation.locationOperationKey))
   required(
     lot.packaging === null ||
-      (received && typeof lot.packaging === 'string' && !operation.details?.packaging),
+      (received && typeof lot.packaging === 'string' && !operation.details.packaging),
   )
   return lot as unknown as OrderLot
 }

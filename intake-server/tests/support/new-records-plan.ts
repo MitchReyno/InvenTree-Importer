@@ -34,11 +34,7 @@ export interface EarlierRecords {
 }
 
 export interface NewRecords {
-  /**
-   * Both link a line's barcode after its create and attach its photo; `/5` also gives each line the
-   * `details` and `stockTags` it names.
-   */
-  version?: 4 | 5
+  /** What each stock line is created with and tagged. */
   details?: StockLineDetails
   stockTags?: string[]
   /**
@@ -68,7 +64,6 @@ export interface NewRecords {
  * a Part already in InvenTree. With `earlier`, it uses an earlier run's records instead.
  */
 export function newRecordsPlan({
-  version = 4,
   makes = 'all',
   logo = false,
   tags = [],
@@ -102,6 +97,7 @@ export function newRecordsPlan({
     part: earlier?.part.pk ?? null,
     partOperationKey: earlier ? null : createPart,
     version: image,
+    comment: null,
     prior: earlier?.file ?? null,
   }
   const location = { name: 'Shelf C', description: 'Reels', parent: unplaced ? null : '12' }
@@ -120,7 +116,8 @@ export function newRecordsPlan({
     locationOperationKey: inNewLocation && !earlier ? locationCreateKey(id(601)) : null,
     quantity: '2.5',
     barcode: contributionBarcode(SOURCE, id(200 + n + lines)),
-    ...(version === 5 ? { details, tags: stockTags } : {}),
+    details,
+    tags: stockTags,
   })
   const every = <T>(records: T[]) => (makes === 'all' || oneLine ? records : [])
   const photo = { ...image, artifactKey: id(304 + lines), stockOperationKey: id(101 + lines) }
@@ -153,7 +150,7 @@ export function newRecordsPlan({
     partImages: [],
     gapsFills: [],
   }
-  const { plan } = buildRealServerPlan(input, `owned-fake-effects/${version}`)
+  const { plan } = buildRealServerPlan(input, 'owned-fake-effects/5')
   return {
     plan,
     transfer,

@@ -24,12 +24,12 @@ export function keyHash(data: string) {
 }
 
 /**
- * This process's sealed database for the version: the seeded batch, before any run. Seeding it takes
+ * This process's sealed database of the seeded batch, before any run. Seeding it takes
  * about half of a short case, so each fixture clones it instead.
  */
-async function sealedBatch(version: 4 | 5) {
-  const { source } = await takeFormedTemplate(`effects/${version}`, async (databaseName) => {
-    const fixture = await manualFixture(optionsFor(version))
+async function sealedBatch() {
+  const { source } = await takeFormedTemplate('effects', async (databaseName) => {
+    const fixture = await manualFixture(OPTIONS)
     try {
       return { source: await fixture.seal(databaseName, await fixture.seedCapture()) }
     } catch (error) {
@@ -42,19 +42,17 @@ async function sealedBatch(version: 4 | 5) {
   return source
 }
 
-function optionsFor(version: 4 | 5) {
-  return { media: true, fourth: version === 4 }
-}
+const OPTIONS = { media: true }
 
 /**
- * Builds and reserves plans of one real-server version directly against the owned fake answering
- * as InvenTree 1.5.0, and applies them in process as the runner's child does. Each fixture is a
+ * Builds and reserves plans directly against the owned fake answering
+ * as InvenTree 1.7.8, and applies them in process as the runner's child does. Each fixture is a
  * database of its own with its own fake, cloned from one seeded batch, so IDs repeat between them.
  */
-async function realServerFixture(version: 4 | 5) {
+export async function effectsFixture() {
   const fixture = await manualFixture({
-    ...optionsFor(version),
-    source: await sealedBatch(version),
+    ...OPTIONS,
+    source: await sealedBatch(),
   })
   try {
     const capture = fixture.clonedCapture()
@@ -95,7 +93,8 @@ async function realServerFixture(version: 4 | 5) {
         locationOperationKey: null,
         quantity: lot === 'a' ? '17' : '23',
         barcode: contributionBarcode(source.original_key, seeded.contribution_key),
-        ...(version === 5 ? { details: {}, tags: [] } : {}),
+        details: {},
+        tags: [],
         ...fields,
       }
     }
@@ -135,7 +134,7 @@ async function realServerFixture(version: 4 | 5) {
     }
 
     async function reserve(fields: Partial<StageEffectsPlanInput> = {}) {
-      const built = buildRealServerPlan(input(fields), `owned-fake-effects/${version}`)
+      const built = buildRealServerPlan(input(fields), 'owned-fake-effects/5')
       const runId = randomUUID()
       await transaction(fixture.db.pool, (client) =>
         reserveApprovedStock(client, {
@@ -204,7 +203,4 @@ async function realServerFixture(version: 4 | 5) {
   }
 }
 
-export const fourthEffectsFixture = () => realServerFixture(4)
-export const fifthEffectsFixture = () => realServerFixture(5)
-
-export type FourthEffects = Awaited<ReturnType<typeof realServerFixture>>
+export type Effects = Awaited<ReturnType<typeof effectsFixture>>

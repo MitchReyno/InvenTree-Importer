@@ -24,7 +24,7 @@ async function laterRound(t: TestContext) {
   // The fake carries out a create before its reply is replaced.
   run.unmake()
 
-  const { plan } = newRecordsPlan({ version: 4, makes: 'stock' })
+  const { plan } = newRecordsPlan({ makes: 'stock' })
   await run.approveLater(plan)
   for (const row of run.tables.executor_operation!) {
     row.replaces_run_id = row.run_id === LATER_RUN.runId ? RUN.runId : null

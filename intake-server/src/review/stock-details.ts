@@ -13,7 +13,6 @@ import {
   type ManualIssueDto,
   type ManualStockDetailsDto,
 } from '@invimport/contracts'
-import { stockDetailsAdmitted } from '#/execution/effects/effects-capability.ts'
 import type { StockLineDetails } from '#/execution/effects/stock-line-details.ts'
 import { noteWouldChange } from '#/inventory/note-html.ts'
 import { readsAsHtml, storedText } from '#/inventory/stored-text.ts'
@@ -81,7 +80,7 @@ export function reviewedStockDetails(details: ManualStockDetailsDto | undefined)
   return Object.keys(written).length ? written : undefined
 }
 
-/** A `/5` stock line's `details` and `tags`, as the plan seals them. */
+/** A stock line's `details` and `tags`, as the plan seals them. */
 export function plannedStockDetails(details: ManualStockDetailsDto | undefined): {
   details: StockLineDetails
   tags: string[]
@@ -108,22 +107,11 @@ function listed(tags: readonly string[]) {
   return text.length > 120 ? `${text.slice(0, 119).join('')}…` : text.join('')
 }
 
-/** What stops one lot's stock being added with its details on this deployment. */
+/** What stops one lot's stock being added with its details. */
 export function stockDetailIssues(
   lotId: string,
   { details, sealed, currencyMissing }: LotStockDetails,
-  capability: string | undefined,
 ): ManualIssueDto[] {
-  const written = reviewedStockDetails(details)
-  if ((written || currencyMissing) && !stockDetailsAdmitted(capability)) {
-    return [
-      issue(
-        'stock_details_unavailable',
-        'This deployment can’t add stock with its stock details or tags yet. Clear them on this lot’s stock record or in Batch settings, or keep the lot for later.',
-        lotId,
-      ),
-    ]
-  }
   const issues: ManualIssueDto[] = []
   const tags = details?.tags ?? []
   if (tags.some((tag) => NEW_OLD_STOCK.has(tag.toLowerCase())) && !sealed) {

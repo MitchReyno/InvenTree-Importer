@@ -59,21 +59,20 @@ describe('sent-values', () => {
       name: 'Acme Reels',
       roles: ['supplier', 'manufacturer'],
     })
-    const withLogo = newRecordsPlan({ version: 5, logo: true }).plan
+    const withLogo = newRecordsPlan({ logo: true }).plan
     assert.nestedProperty(sent('create_company', withLogo), 'logo.file.versionId')
     assert.deepEqual(sent('create_manufacturer', cataloguePlan().plan).roles, ['manufacturer'])
   })
 
   test('a Part’s tags are told only when it has some', () => {
     assert.notProperty(sent('create_part'), 'tags')
-    const tagged = newRecordsPlan({ version: 5, tags: ['Passive'] }).plan
+    const tagged = newRecordsPlan({ tags: ['Passive'] }).plan
     assert.deepEqual(sent('create_part', tagged).tags, ['Passive'])
   })
 
   test('a stock item’s notes are told by the step that sends them, as they were written', () => {
     const notes = 'Leads < 5 mm\n\nBent & dull'
     const noted = newRecordsPlan({
-      version: 5,
       makes: 'stock',
       details: { batch: '9402', notes },
     }).plan
@@ -89,7 +88,7 @@ describe('sent-values', () => {
   })
 
   test('stock in no location says none, and the plan’s own bookkeeping is never told', () => {
-    const unplaced = newRecordsPlan({ version: 5, unplaced: true }).plan
+    const unplaced = newRecordsPlan({ unplaced: true }).plan
     const line = unplaced.operations.find(({ locationOperationKey }) => !locationOperationKey)!
     const step = planSteps(unplaced).find((item) => item.operationKey === line.operationKey)!
     assert.notProperty(sentValues(unplaced, step).sent, 'location')

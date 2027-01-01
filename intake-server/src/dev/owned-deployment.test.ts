@@ -5,10 +5,7 @@ import type { PoolClient } from 'pg'
 import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
-import {
-  FIFTH_EFFECTS_BUILD,
-  OWNED_FIFTH_EFFECTS_CAPABILITY,
-} from '#/execution/effects/effects-plan.ts'
+import { EFFECTS_BUILD, OWNED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
 import { FAKE_WRITER_TOKEN } from './fake-tokens.ts'
 import { activateOwnedDeployment, insertOwnedDeployment, ownedProfile } from './owned-deployment.ts'
@@ -18,8 +15,8 @@ describe('owned-deployment', () => {
     targetId: testId('b', 1),
     contextId: testId('b', 2),
     origin: 'http://127.0.0.1:4351',
-    build: FIFTH_EFFECTS_BUILD,
-    capability: OWNED_FIFTH_EFFECTS_CAPABILITY,
+    build: EFFECTS_BUILD,
+    capability: OWNED_EFFECTS_CAPABILITY,
   } as const
 
   async function inserted() {

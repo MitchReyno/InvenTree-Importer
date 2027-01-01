@@ -7,7 +7,7 @@ import {
   parameterChange,
   suppliedBy,
 } from './existing-part-changes.ts'
-import { fifthEffectsFixture, type FourthEffects } from './fourth-effects.ts'
+import { effectsFixture, type Effects } from './effects-fixture.ts'
 import { assertModelled } from './part-effects.ts'
 
 /** The parameters and companies of the fixture's existing Part, by what tests call them. */
@@ -19,9 +19,9 @@ export const HELD = {
   supplier: 72,
 } as const
 
-/** A `/5` fixture whose InvenTree has Part 144 with two parameters, two makers and a supplier. */
+/** A fixture whose InvenTree has Part 144 with two parameters, two makers and a supplier. */
 export async function existingPartFixture() {
-  const f = await fifthEffectsFixture()
+  const f = await effectsFixture()
   await f.fixture.fake.seedCatalogue({
     templates: [
       { pk: HELD.value.template, name: 'Resistance' },
@@ -37,7 +37,7 @@ export async function existingPartFixture() {
   return f
 }
 
-function seedParameters(f: FourthEffects) {
+function seedParameters(f: Effects) {
   return f.fixture.fake.seedMatch({
     parameters: [HELD.value, HELD.grade].map((row) => ({
       ...row,
@@ -69,12 +69,12 @@ export function runChanges(): ExistingPartChange[] {
 }
 
 /** Reserves a run of `changes`, with the stock line on the Part they change. */
-export function reserveChanges(f: FourthEffects, changes: ExistingPartChange[] = runChanges()) {
+export function reserveChanges(f: Effects, changes: ExistingPartChange[] = runChanges()) {
   return f.reserve({ existingPartChanges: changes, catalogue: changesCatalogue(changes) })
 }
 
 /** What the Part holds now, read as the app reads it. */
-export async function partHolds(f: FourthEffects) {
+export async function partHolds(f: Effects) {
   const { pool } = f.fixture.db
   const rows = async (table: string, column: string, company: string) =>
     (
@@ -97,7 +97,7 @@ export async function partHolds(f: FourthEffects) {
 }
 
 /** Every write sent, by path; each request the fake was asked must be one it models. */
-export async function writesSent(f: FourthEffects, runId: string) {
+export async function writesSent(f: Effects, runId: string) {
   await assertModelled(f, runId)
   return (await f.requests())
     .filter(({ method }) => method !== 'GET')

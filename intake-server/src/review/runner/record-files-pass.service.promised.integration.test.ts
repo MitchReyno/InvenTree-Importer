@@ -143,7 +143,7 @@ const CASES: Record<ProvenancePromise, () => Promise<void>> = {
     // One the app's setup refused, one whose runner died, one of a cancelled round and one of an
     // archived batch.
     const refused = await appliedRound(fixture)
-    await sendFiles(fixture, { profile: { effectsCapability: 'owned-fake-effects/4' } })
+    await sendFiles(fixture, { profile: { effectsCapability: 'inventree-effects/2' } })
     assert.deepInclude(await read(refused.runId), { ended: 'unavailable', can_attach: true })
     const interrupted = await appliedRound(fixture)
     await sendFiles(fixture, { start: () => Promise.reject(new Error('died')) })

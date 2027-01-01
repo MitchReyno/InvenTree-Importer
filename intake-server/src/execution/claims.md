@@ -49,14 +49,14 @@ Four gaps stay open:
 Changes, fills and added company parts have no claim. `review/earlier-rounds.service.ts` compares what the lot's earlier rounds made with what InvenTree has now:
 
 - One that is still there counts as done and is left out of the plan.
-- One undone since stops preparation with `made_change_undone`, until the operator confirms it after that round sent it. Every plan version reads the Part for this, not only those that change existing Parts.
+- One undone since stops preparation with `made_change_undone`, until the operator confirms it after that round sent it. Every plan reads the Part for this, not only one that changes an existing Part.
 - A value whose parameter is gone or empty can't be confirmed again. It stops with `existing_value_gone` until it is cleared.
 - A value someone has set to something else is confirmed over like any other.
 - A manufacturer part's datasheet isn't confirmed by itself, so nothing can say it is wanted again. One an earlier round attached isn't sent again, even if InvenTree no longer has it, and blocks nothing.
 
 ## What the pages are told
 
-A page must reach the same conclusion as preparation and approval for every step kind and plan version. `review/prepare-selection.service.released-kinds.integration.test.ts` checks that from one table, where a new kind doesn't compile until it has a row.
+A page must reach the same conclusion as preparation and approval for every step kind. `review/prepare-selection.service.released-kinds.integration.test.ts` checks that from one table, where a new kind doesn't compile until it has a row.
 
 `review/round-outcomes.service.ts` gives each step of a run `may_prepare_again` or `prepared_again`, each lot its last round, and each change of an existing Part what the last round to plan it did. A round has only its number when the reader may not open its run.
 

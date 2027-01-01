@@ -2,7 +2,7 @@ import type { GivenAnswer } from '#/execution/effects/create-answers.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import type { Clock } from '#/time/clock.ts'
 import { capturedClock, withClock } from './clocks.ts'
-import type { FourthEffects } from './fourth-effects.ts'
+import type { Effects } from './effects-fixture.ts'
 import type { InProcessApply } from './in-process-apply.ts'
 
 /** Past the wait for "nothing was made". */
@@ -27,7 +27,7 @@ export interface AnswerOptions extends Omit<InProcessApply, 'recoveryIds'> {
 
 /** Gives one answer after the wait and applies it. */
 export function answerEffect(
-  f: Pick<FourthEffects, 'recover' | 'apply'>,
+  f: Pick<Effects, 'recover' | 'apply'>,
   runId: string,
   key: string,
   answer: GivenAnswer,
@@ -59,7 +59,7 @@ export function lastAnswer(state: Pick<SupportedState, 'remotePks' | 'answerFact
 
 /** Answers for whatever a run still doesn't know, and returns what it was told of each. */
 export async function answerUnknowns(
-  f: Pick<FourthEffects, 'recover' | 'apply' | 'states'>,
+  f: Pick<Effects, 'recover' | 'apply' | 'states'>,
   runId: string,
 ) {
   const given: { key: string; answer: GivenAnswer }[] = []
