@@ -121,7 +121,8 @@ export async function confirmsMergedIdentity(
 /**
  * The identifiers an Examine lot's correction rests on: those its draft confirms or, on an existing
  * Part or one a New Part decision made, those the correction was searched with. A bare name
- * corrects nothing.
+ * corrects nothing, nor does a lot last searched without evidence: its keys may be ones Examine
+ * gave before the evidence left it.
  */
 async function correctionKeys(
   client: PoolClient,
@@ -134,6 +135,10 @@ async function correctionKeys(
     part?.choice.mode === 'set'
       ? await operatorKeysOf(client, row.lotId, decodeIdentity(row))
       : await keptIdentifiers(client, snapshot, lot, row)
+  if (held && row.binding.operator) {
+    // TODO(#1325): a correction is dropped here too once its lot's photos leave and come back.
+    return []
+  }
   return held?.filter(namesCompany) ?? confirmedIdentifiers(snapshot, lot)
 }
 

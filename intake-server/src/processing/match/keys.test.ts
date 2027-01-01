@@ -19,6 +19,7 @@ import {
   companiesAgree,
   addsKey,
   distinctKeys,
+  draftGives,
   examineKeys,
   keyText,
   mpnKey,
@@ -45,6 +46,8 @@ describe('keys', () => {
       assert.isEmpty(aliasKey(kind, made, 'Yageo'), kind)
     }
     assert.isEmpty(amendmentKeys({ mpn: made } as ResearchIdentityV1Dto, 'Yageo'))
+    const drafted = draftGives({ name: 'Diode', mpn: made, sku: made })
+    assert.deepEqual(drafted, { name: 'Diode', mpn: undefined, sku: undefined })
   })
 
   test('company names agree without their legal suffixes, or as one starting the other', () => {

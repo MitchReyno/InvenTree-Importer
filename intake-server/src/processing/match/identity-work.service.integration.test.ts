@@ -416,6 +416,21 @@ describe('identity-work.service', () => {
         const first = (await snapshotOf(fixture, batchId)).parts.find(({ id }) => id === part.id)!
         assert.ok(first.choice.mode === 'create')
         const { spec } = first.choice
+        const at = fixture.config.targetContextId
+        const shop = {
+          observation_id: randomUUID(),
+          target_context_id: at,
+          model: 'company',
+          pk: '9',
+        }
+        await fixture.db.pool.query(
+          `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+           VALUES ($1,$2,$3,$4,'company','9','Shop',now(),$5)`,
+          [
+            ...[shop.observation_id, batchId, fixture.config.targetId, at],
+            { kind: 'company', manufacturer: false, supplier: true },
+          ],
+        )
         await lot.decideAgain()
         await lot.decide('new_part')
         const partOf = async () =>
@@ -437,6 +452,14 @@ describe('identity-work.service', () => {
               id: await partOf(),
               choice: { mode: 'create', spec: { ...spec, name, manufacturer } },
             })
+            await lot.sweep()
+          },
+          /** Gives the lot's draft this supplier number and no MPN. */
+          supply: async (sku: string | null) => {
+            const supplier = sku && { company: shop, sku }
+            const given = { ...spec, name: 'A resistor', manufacturer: null, supplier }
+            const choice = { mode: 'create', spec: given }
+            await edit(fixture, batchId, { kind: 'part', id: await partOf(), choice })
             await lot.sweep()
           },
           /** Clears everything the lot's draft gives. */
@@ -501,6 +524,15 @@ describe('identity-work.service', () => {
         assert.deepEqual([...new Set(await lot.mpns())], [MPN])
       })
 
+      test('a made-up SKU on its new Part, kept or cleared, leaves the operator’s identifiers', async (t) => {
+        const lot = await movedLot(t)
+        for (const sku of ['NO-SKU-1A2B3C4D', null]) {
+          await lot.supply(sku)
+          assert.deepEqual(await lot.mpns(), [MPN], String(sku))
+          assert.strictEqual((await lot.now()).state, 'decided')
+        }
+      })
+
       test('has the identifiers of its new Part once that gives one, and none once they are cleared', async (t) => {
         const lot = await movedLot(t)
         await lot.draft('A resistor', 'RC0603JR-0710KL')
@@ -550,6 +582,7 @@ describe('identity-work.service', () => {
             'give',
             'giveDrafted',
             'clear',
+            'madeUp',
             'empty',
             'move',
             'note',
@@ -616,6 +649,13 @@ describe('identity-work.service', () => {
                     await lot.draft('A resistor', null)
                   }
                 },
+                // A made-up SKU is no identifier, so it clears one it replaces and gives none.
+                madeUp: async () => {
+                  if (await onDraft()) {
+                    own = given ? null : own
+                    await lot.supply('NO-SKU-1A2B3C4D')
+                  }
+                },
                 empty: async () => {
                   if (await onDraft()) {
                     own = given ? null : own
@@ -673,6 +713,7 @@ describe('identity-work.service', () => {
             [['edit', 'clear', 'addStock', 'newPart', 'edit'], true],
             [['give', 'clear', 'edit', 'give', 'addStock', 'note', 'newPart', 'check'], true],
             [['give', 'clear', 'newPart', 'check', 'edit'], false],
+            [['madeUp', 'clear', 'addStock', 'newPart', 'madeUp', 'empty'], true],
             [['repeat', 'newPart', 'closer', 'newPart'], true],
             [['giveDrafted', 'repeat', 'empty', 'giveDrafted', 'closer'], true],
           ] as [Event[], boolean][]) {

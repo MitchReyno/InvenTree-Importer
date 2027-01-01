@@ -67,20 +67,24 @@ export function selectLatestSelection(
   )
 }
 
-/**
- * Whether any version of the Part's draft gave a name, and an MPN or a SKU, one cleared since
- * included.
- */
-export async function selectDraftGiven(client: PoolClient, batchId: string, partSubjectId: string) {
-  const { rows } = await client.query<{ name: boolean; identifier: boolean }>(
-    `SELECT coalesce(bool_or(btrim(value->'spec'->>'name')<>''), false) AS name,
-       coalesce(bool_or(btrim(concat(value->'spec'->'manufacturer'->>'mpn',
-         value->'spec'->'supplier'->>'sku'))<>''), false) AS identifier
+/** The name, MPN and SKU each saved version of the Part's draft had, as typed. */
+export async function selectDraftVersions(
+  client: PoolClient,
+  batchId: string,
+  partSubjectId: string,
+) {
+  const { rows } = await client.query<{
+    name: string | null
+    mpn: string | null
+    sku: string | null
+  }>(
+    `SELECT DISTINCT value->'spec'->>'name' AS name,
+       value->'spec'->'manufacturer'->>'mpn' AS mpn, value->'spec'->'supplier'->>'sku' AS sku
      FROM public.capture_selection
-     WHERE batch_id=$1 AND subject_id=$2 AND field='choice'`,
+     WHERE batch_id=$1 AND subject_id=$2 AND field='choice' AND value->>'mode'='create'`,
     [batchId, partSubjectId],
   )
-  return rows[0]!
+  return rows
 }
 
 export function insertSelection(

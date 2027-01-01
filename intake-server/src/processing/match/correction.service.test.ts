@@ -69,8 +69,15 @@ const key: MatchKeyDto = {
   manufacturer_pk: '7',
 }
 
-/** A database whose lot was last searched with `keys` under `row`, from Examine's identity. */
-function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[], given = false) {
+/**
+ * A database whose lot was last searched with `keys` under `row`, from Examine's identity, and with
+ * `latest` once its amendments were merged in. Its draft was saved with an MPN if it was `given` one.
+ */
+function client(
+  row: ReturnType<typeof matchRow> | undefined,
+  keys: MatchKeyDto[],
+  { given = false, latest = keys }: { given?: boolean; latest?: MatchKeyDto[] } = {},
+) {
   const proposal = examineIdentity({
     subject_id: LOT,
     candidates: [
@@ -92,7 +99,10 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
     reason: row && decodeIdentity(row).kind === 'operator' ? 'operator' : 'examine',
   }
   return fakePool([
-    { match: 'FROM public.capture_selection', reply: () => [{ name: true, identifier: given }] },
+    {
+      match: 'FROM public.capture_selection',
+      reply: () => [{ name: 'Op-amp', mpn: given ? 'LM324' : null, sku: null }],
+    },
     // `notCurrent` and `selectReliesOnMovedOutcome`, for the amendments
     {
       match: 'WITH RECURSIVE scoped',
@@ -113,9 +123,13 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
             ? [{ value_bytes: Buffer.from(canonicalRecord(id === SAME ? REPEATED : AMENDMENT)) }]
             : [],
     },
+    // `selectRequestOf` finds a request by its identity, and the others find the latest.
     {
       match: 'SELECT request_bytes',
-      reply: () => [{ request_bytes: Buffer.from(canonicalRecord(request)) }],
+      reply: ([, asked]) => {
+        const merged = asked === JSON.stringify(operator) ? keys : latest
+        return [{ request_bytes: Buffer.from(canonicalRecord({ ...request, keys: merged })) }]
+      },
     },
   ]).pool as unknown as PoolClient
 }
@@ -166,9 +180,10 @@ describe('correction.service', () => {
     })
     // A lapsed correction was searched with nothing, and Examine's identity corrects nothing.
     assert.isFalse(await correctionStands(client(row, []), ...at, row))
-    // Given while the lot had no evidence, they are still the operator's. A bare name isn't one.
+    // Last searched without evidence, so its keys corrected nothing Examine said.
     const unseen = { ...row, binding: { ...row.binding, operator: true } }
-    assert.isTrue(await correctionStands(client(unseen, [key]), ...at, unseen))
+    assert.isFalse(await correctionStands(client(unseen, [key]), ...at, unseen))
+    // A bare name is no identifier.
     const named: MatchKeyDto = { kind: 'mpn', mpn: 'Op-amp 2' }
     assert.isFalse(await correctionStands(client(row, [named]), ...at, row))
     const examined = matchRow(examine)
@@ -178,7 +193,7 @@ describe('correction.service', () => {
   test('on the empty draft a New Part decision made a correction stands, but never on a bare name', async () => {
     const row = matchRow(operator, { binding: { ...UNBOUND, part_subject_id: 'part' } })
     const stands = (keys: MatchKeyDto[], given = false) =>
-      correctionStands(client(row, keys, given), ...captured({}), row)
+      correctionStands(client(row, keys, { given }), ...captured({}), row)
 
     assert.isTrue(await stands([key]))
     assert.isFalse(await stands([{ kind: 'mpn', mpn: 'Op-amp 2' }]))
@@ -232,7 +247,16 @@ describe('correction.service', () => {
     const both = confirmedIdentifiers(...captured({ manufacturer: draft, supplier }))
     const row = matchRow({ ...operator, amendments: [SAME] })
     const less = captured({ supplier })
-    const withdrawn = await correctedIdentity(client(row, both), ...less, row)
+    const withdrawn = await correctedIdentity(
+      client(row, both, { latest: [...both, { kind: 'mpn', mpn: 'LM358-ALIAS' }] }),
+      ...less,
+      row,
+    )
+    // Nor is one they still give new because the latest search had Research's too.
+    const same = captured({ manufacturer: draft, supplier })
+    const merged = [...both, { kind: 'mpn', mpn: 'LM358-ALIAS' } as const]
+    const kept = await correctedIdentity(client(row, both, { latest: merged }), ...same, row)
+    assert.isTrue(kept.unrevised)
     assert.deepEqual(withdrawn.identity, { kind: 'operator', revision: '4' })
     assert.deepEqual(withdrawn.keys, confirmedIdentifiers(...less))
     const moved = await corrected(operator, [{ ...key, mpn: 'LM324' }])

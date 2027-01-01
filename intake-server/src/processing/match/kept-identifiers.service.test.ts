@@ -17,11 +17,11 @@ function kept(
   choice: object,
   {
     held = STRONG,
-    given = {},
+    given = [],
     binding = { part_subject_id: NEW },
   }: {
     held?: MatchKeyDto
-    given?: { name?: boolean; identifier?: boolean }
+    given?: { name?: string; mpn?: string; sku?: string }[]
     binding?: Partial<MatchBindingDto>
   } = {},
 ) {
@@ -42,7 +42,7 @@ function kept(
   const { pool } = fakePool([
     {
       match: 'FROM public.capture_selection',
-      reply: () => [{ name: false, identifier: false, ...given }],
+      reply: () => given.map((version) => ({ name: null, mpn: null, sku: null, ...version })),
     },
     {
       match: 'SELECT request_bytes',
@@ -53,19 +53,36 @@ function kept(
   return keptIdentifiers(pool as unknown as PoolClient, snapshot, snapshot.lots[0]!, row)
 }
 const named = { mode: 'create', spec: { name: 'Another' } }
+const name = { name: 'Another' }
 
 describe('kept-identifiers.service', () => {
   test('an empty draft a decision made keeps what Match holds, until it is given an identifier', async () => {
     assert.deepEqual(await kept({ mode: 'unset' }), [STRONG])
-    assert.deepEqual(await kept(named, { given: { name: true } }), [STRONG])
-    assert.isUndefined(await kept(named, { given: { name: true, identifier: true } }))
+    assert.deepEqual(await kept(named, { given: [name] }), [STRONG])
+    for (const version of [
+      { ...name, mpn: 'LM324' },
+      { ...name, sku: '296-1014' },
+    ]) {
+      assert.isUndefined(await kept(named, { given: [version] }))
+      assert.isUndefined(await kept({ mode: 'unset' }, { given: [name, version] }))
+    }
+  })
+
+  test('a number that can’t be searched with gives the draft none, now or since cleared', async () => {
+    for (const number of ['NO-SKU-1A2B3C4D', ' no-sku-1a2b3c4d ', '  ', 'X'.repeat(257)]) {
+      for (const version of [
+        { ...name, sku: number },
+        { ...name, mpn: number },
+      ]) {
+        assert.deepEqual(await kept(named, { given: [name, version] }), [STRONG], number)
+      }
+    }
   })
 
   test('a draft’s name, cleared since or not, replaces a name, which is all Match holds', async () => {
     assert.deepEqual(await kept({ mode: 'unset' }, { held: NAME }), [NAME])
-    const given = { name: true }
-    assert.isUndefined(await kept(named, { held: NAME, given }))
-    assert.isUndefined(await kept({ mode: 'unset' }, { held: NAME, given }))
+    assert.isUndefined(await kept(named, { held: NAME, given: [name] }))
+    assert.isUndefined(await kept({ mode: 'unset' }, { held: NAME, given: [name] }))
   })
 
   test('a Part the operator moved the lot to, or chose, decides itself', async () => {

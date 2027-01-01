@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, MatchKeyDto } from '@invimport/contracts'
-import { partDraftGiven } from '#/capture/reads.service.ts'
-import { namesCompany, operatorKeys } from './keys.ts'
+import { partDraftVersions } from '#/capture/reads.service.ts'
+import { draftGives, namesCompany, operatorKeys } from './keys.ts'
 import { decodeIdentity, operatorKeysOf, type MatchRow } from './state.service.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
@@ -21,10 +21,17 @@ export async function keptIdentifiers(
   const part = snapshot.parts.find((item) => item.id === lot.part_subject_id)
   // Only a decision binds the lot to a Part no search was asked for.
   const moved = row && part && part.id === row.binding.part_subject_id && !row.binding.part_pk
+  // Its saved versions say so too: a draft that confirms something now saves reading them.
   if (!moved || part.choice.mode === 'set' || operatorKeys(snapshot, lot).some(namesCompany)) {
     return undefined
   }
+  const versions = await partDraftVersions(client, snapshot.id, part.id)
+  const given = versions.map(({ name, mpn, sku }) =>
+    draftGives({ name: name ?? undefined, mpn: mpn ?? undefined, sku: sku ?? undefined }),
+  )
+  if (given.some(({ mpn, sku }) => mpn ?? sku)) {
+    return undefined
+  }
   const held = await operatorKeysOf(client, row.lotId, decodeIdentity(row))
-  const given = await partDraftGiven(client, snapshot.id, part.id)
-  return (held.some(namesCompany) ? given.identifier : given.name) ? undefined : held
+  return !held.some(namesCompany) && given.some(({ name }) => name) ? undefined : held
 }

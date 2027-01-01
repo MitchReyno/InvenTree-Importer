@@ -2,15 +2,14 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { testCleanup } from '@invimport/test-kit'
 import { assert, describe, test, type TestContext } from 'vitest'
-import type { CapturePartSpecDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { COMPANY, reference, SPEC } from '#test/support/fake-capture.ts'
+import { edit } from '#test/support/batch-routes.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import {
   insertContext,
   insertFillConfirmation,
   insertSelection,
-  selectDraftGiven,
+  selectDraftVersions,
   selectLatestContexts,
   selectLatestFillConfirmations,
   selectLatestSelection,
@@ -25,7 +24,8 @@ async function batchOf(t: TestContext) {
   testCleanup(t).after(() => fixture.dispose())
   const { batch, a, partId } = await fixture.seedCapture()
   const { api, identity } = fixture
-  return { pool: api.pool, batchId: batch.id, lot: a.id, partId, actorId: identity.actor }
+  const ids = { batchId: batch.id, lot: a.id, partId, actorId: identity.actor }
+  return { ...ids, fixture, pool: api.pool }
 }
 
 describe('selections.repository', () => {
@@ -94,31 +94,41 @@ describe('selections.repository', () => {
     })
   })
 
-  test('a draft has been given a name or an identifier once any version had one', async (t) => {
-    const { pool, batchId, partId, actorId } = await batchOf(t)
-    const unnumbered: CapturePartSpecDto = { ...SPEC, manufacturer: null }
-    const company = reference(COMPANY, 'company', '6')
-    await transaction(pool, async (client) => {
-      const given = () => selectDraftGiven(client, batchId, partId)
-      let version = 90
-      const save = async (spec: CapturePartSpecDto | null) => {
-        version += 1
-        const value = spec ? { mode: 'create', spec } : { mode: 'unset' }
-        await insertSelection(client, {
-          ...{ batchId, subjectId: partId, field: 'choice', version: String(version), value },
-          ...{ observationId: null, actorId },
-        })
-      }
-      await save(null)
-      assert.deepEqual(await given(), { name: false, identifier: false })
-      await save(unnumbered)
-      await save(null)
-      assert.deepEqual(await given(), { name: true, identifier: false })
-      await save({ ...unnumbered, supplier: { company, sku: '311-10K' } })
-      await save(unnumbered)
-      assert.deepEqual(await given(), { name: true, identifier: true })
-      const elsewhere = await selectDraftGiven(client, randomUUID(), partId)
-      assert.deepEqual(elsewhere, { name: false, identifier: false })
-    })
+  test('a draft’s saved versions give what each named and numbered it, cleared or not', async (t) => {
+    const { fixture, pool, batchId, partId } = await batchOf(t)
+    const { target, context } = fixture.identity
+    const observed = async (model: 'category' | 'company', pk: string, mapping: object) => {
+      const id = randomUUID()
+      await fixture.db.pool.query(
+        `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+         VALUES ($1,$2,$3,$4,$5,$6,'Seeded',now(),$7)`,
+        [id, batchId, target, context, model, pk, { kind: model, ...mapping }],
+      )
+      return { observation_id: id, target_context_id: context, model, pk }
+    }
+    const company = await observed('company', '6', { manufacturer: true, supplier: true })
+    const spec = {
+      ...{ name: '10k resistor', category: await observed('category', '5', {}) },
+      ...{ parameters: [], manufacturer: null, supplier: null, tags: [] },
+    }
+    const save = (choice: object) => edit(fixture, batchId, { kind: 'part', id: partId, choice })
+    const versions = (batch = batchId) =>
+      transaction(pool, (client) => selectDraftVersions(client, batch, partId))
+
+    // It was on an existing Part, and then unset.
+    await save({ mode: 'unset' })
+    assert.isEmpty(await versions())
+    const given = { name: '10k resistor', mpn: null, sku: null }
+    await save({ mode: 'create', spec })
+    await save({ mode: 'create', spec: { ...spec, supplier: { company, sku: '311-10K' } } })
+    await save({ mode: 'create', spec: { ...spec, manufacturer: { company, mpn: 'R-10K' } } })
+    await save({ mode: 'create', spec })
+    await save({ mode: 'unset' })
+    assert.sameDeepMembers(await versions(), [
+      given,
+      { ...given, sku: '311-10K' },
+      { ...given, mpn: 'R-10K' },
+    ])
+    assert.isEmpty(await versions(randomUUID()))
   })
 })

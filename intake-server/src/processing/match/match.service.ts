@@ -49,20 +49,23 @@ import {
   requestSearch,
   sameBinding,
   searchPending,
-  standingOutcome,
   type MatchRow,
-  type SearchInput,
 } from './state.service.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
-import { selectSearchResult } from './searches.repository.ts'
+import { selectRequestBytes, selectSearchResult } from './searches.repository.ts'
 import { tellStaleAmendments, withoutStaleAmendments } from './stale-amendments.service.ts'
 import { selectBatchQuestion, selectOpenQuestionRequest } from './questions.repository.ts'
 import { updateMatchReopened } from './match.repository.ts'
 
+/** The keys the lot's latest request searched with. */
+async function requestedKeys(client: PoolClient, row: MatchRow) {
+  const latest = await selectRequestBytes(client, row.lotId, row.searchGeneration.toString())
+  return latest.rows[0] ? decodeRequest(latest.rows[0].request_bytes).keys : []
+}
+
 /**
  * The operator's identifiers for their lot now. A lot a decision bound to an existing Part, or
- * moved to a new one, keeps the ones it was searched with: its target changed, not what it is. Keys
- * searched under Examine's identity, before the lot lost its evidence, were never the operator's.
+ * moved to a new one, keeps the ones it was searched with: its target changed, not what it is.
  */
 async function operatorKeysNow(
   client: PoolClient,
@@ -72,7 +75,11 @@ async function operatorKeysNow(
 ) {
   const part = snapshot.parts.find((candidate) => candidate.id === lot.part_subject_id)
   if (row && part?.choice.mode === 'set') {
-    return operatorKeysOf(client, row.lotId, decodeIdentity(row))
+    const identity = decodeIdentity(row)
+    return identity.kind === 'operator'
+      ? operatorKeysOf(client, row.lotId, identity)
+      : // TODO(#1325): these include its match notes' keys.
+        requestedKeys(client, row)
   }
   return (await keptIdentifiers(client, snapshot, lot, row)) ?? operatorKeys(snapshot, lot)
 }
@@ -172,38 +179,6 @@ async function amendmentQuestionWaits(
 }
 
 /**
- * Requests the search `identityNow` gives. A lot that lost the evidence Examine identified it from
- * stays on its existing Part when a decision for that Part is in force, as the operator's own choice
- * of it. Without one it is asked about, as it was while it had evidence.
- */
-async function requestNow(
-  client: PoolClient,
-  config: ProcessingConfig,
-  snapshot: CaptureSnapshotDto,
-  row: MatchRow | undefined,
-  input: SearchInput,
-) {
-  const lot = snapshot.lots.find((candidate) => candidate.id === input.lotId)!
-  const partPk = chosenPartPk(snapshot, lot, config)
-  const standing =
-    row && partPk && decodeIdentity(row).kind === 'examine'
-      ? await standingOutcome(client, row)
-      : undefined
-  if (!partPk || standing?.targetPartPk !== partPk) {
-    return requestSearch(client, input)
-  }
-  const { lotId, identity, keys, coreKeys = keys } = input
-  return recordOperatorChoice(client, snapshot, {
-    lotId,
-    partPk,
-    identity,
-    keys,
-    coreKeys,
-    standing: standing.outcome,
-  })
-}
-
-/**
  * Check InvenTree again: a new search for each lot, from its current identity, including a lot
  * Match has never searched. A batch check skips lots with nothing to search with yet.
  */
@@ -238,7 +213,7 @@ export async function checkMatches(
           }
           fail('match_waiting', 409)
         }
-        const requested = await requestNow(client, config, capture.snapshot, row, {
+        const requested = await requestSearch(client, {
           batchId,
           lotId,
           identity: now.identity,
@@ -427,7 +402,7 @@ async function requestBatchSearches(
         (await tellStaleAmendments(client, { batchId, lotId, from: at, to: at }, stale)) || told
       continue
     }
-    await requestNow(client, config, capture.snapshot, row, {
+    await requestSearch(client, {
       batchId,
       lotId,
       identity: now.identity,
@@ -511,7 +486,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
         if (!next.changed) {
           continue
         }
-        await requestNow(client, config, after, row, {
+        await requestSearch(client, {
           batchId: after.id,
           lotId: lot.id,
           identity: next.identity,

@@ -51,7 +51,7 @@ import {
 import { selectObservationLabels, selectTemplateLabels } from './observations.repository.ts'
 import { canReadExecutorRuns } from './privileges.repository.ts'
 import {
-  selectDraftGiven,
+  selectDraftVersions,
   selectConfirmationTimes,
   selectLatestFillConfirmations,
 } from './selections.repository.ts'
@@ -271,7 +271,7 @@ export async function confirmationTimes(client: PoolClient, batchId: string, lot
   return new Map(rows.map((row) => [`${row.lot_id}:${row.part_pk}:${row.field}`, row.confirmed_at]))
 }
 
-/** Whether the operator ever gave this Part's draft a name, and an MPN or a SKU, cleared or not. */
-export function partDraftGiven(client: PoolClient, batchId: string, partSubjectId: string) {
-  return selectDraftGiven(client, batchId, partSubjectId)
+/** What each saved version of this Part's draft named it and numbered it, cleared since or not. */
+export function partDraftVersions(client: PoolClient, batchId: string, partSubjectId: string) {
+  return selectDraftVersions(client, batchId, partSubjectId)
 }
