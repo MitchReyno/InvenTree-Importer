@@ -22,7 +22,7 @@ PR-A is implemented. Planned, not yet implemented: PR-B to PR-D as the [task map
   - A frozen schema is compared with its annotations left out, so rewording a comment on the inbox request is allowed.
 
 - **2027-01-02, spec wording follows [BI-011](../archive/2027-01-02-bi-011-remove-unused-legacy-code/).** That change removed `/6` and the plain route, and edited this change's deltas as it was archived, so that syncing them can't bring the old wording back.
-  - The `/6` currentness requirement and task 8 are gone.
+  - The `/6` currentness requirement, its decision and task 8 (PR-E) are gone from every planning file.
   - A turn waits 45 s whatever it runs, and a route with no connection fails only with `agent_vm_unavailable`.
   - The manifest revisions are described without `/6`. Their schemas have to be chosen again from `/7` before PR-C1: the design's revision table, the `21e8eb19` fixtures and tasks 2.2, 5.5.3, 6.2.1 and 6.2.11 still name `/6` and the plain route.
 

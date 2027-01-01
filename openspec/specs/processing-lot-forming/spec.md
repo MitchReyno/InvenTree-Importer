@@ -114,7 +114,7 @@ The system SHALL record each agent-created observation, lot, observation link an
 
 - **GIVEN** an Examine lead session that created a lot and published its facts with a quantity of 50 at Medium
 - **WHEN** the operator opens the lot in Review
-- **THEN** the quantity shows as an estimate attributed to the session, the lot's stored quantity is unset, and nothing is approved.
+- **THEN** the quantity shows as an estimate attributed to the session, the lot itself still holds no quantity (it reads `inherit`), and nothing is approved.
 
 #### Scenario: Estimate from the typed output
 

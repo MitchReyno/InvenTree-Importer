@@ -1167,6 +1167,10 @@ Delivered by #1144 (PR-A), #1155 (PR-H), #1158 (PR-M), #1175 (PR-C), #1291 (PR-B
 - **The sync.** Compared every main requirement before and after: each of the 56 modified ones equals its delta, the 3 removed are gone, and no other requirement changed.
 - **Syncs still to come.** The overlap check finds no conflict for BI-005, BI-028 or BI-034. `revalidate-stale-lots-in-session` and `keep-match-lots-answerable` both change "A lot waits until it is matched without its stale amendment", which was so before this PR and is theirs to order.
 
+### Round 1
+
+Claude Opus 5.6 on `10ab33bd7`: nothing blocking, two minor, both introduced here and fixed. "Estimated count only" said the quantity was unset, which is another mode than the `inherit` it reads. BI-034's proposal, design and `.openspec.yaml` still planned the dropped `/6` work. It also saw that two main requirements predate #1645 about a lot staying in its group; `revalidate-stale-lots-in-session` is active and already holds that text.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.
