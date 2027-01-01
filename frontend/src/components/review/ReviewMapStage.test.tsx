@@ -312,7 +312,7 @@ describe('ReviewMapStage', () => {
       {
         id: 'o1',
         evidence_version_id: 'v1',
-        page: null,
+        page: 1,
         region: {
           kind: 'pixels',
           x: 0,
@@ -322,10 +322,16 @@ describe('ReviewMapStage', () => {
           source_width: 9,
           source_height: 9,
         },
-        readings: { markings: ['1N4148'], text: null },
+        readings: { markings: ['1N4148'] },
         visible_count: null,
         status: 'active',
+        supersedes_observation_id: null,
+        origin: 'agent',
+        agent_session_id: 's1',
+        operator_edited: false,
+        revision: '1',
         lot_id: 'a',
+        suggested_lot_ids: [],
       },
     ],
   } as unknown as CaptureSnapshotDto
@@ -419,10 +425,10 @@ describe('ReviewMapStage', () => {
         {
           ...first,
           id: 'o2',
-          readings: { markings: ['Bag again'], text: null },
+          readings: { markings: ['Bag again'] },
           visible_count: 200,
         },
-        { ...first, id: 'o3', readings: { markings: ['Other'], text: null }, lot_id: 'b' },
+        { ...first, id: 'o3', readings: { markings: ['Other'] }, lot_id: 'b' },
       ],
     } as unknown as CaptureSnapshotDto
     const props = {
@@ -454,7 +460,10 @@ describe('ReviewMapStage', () => {
       ...twoViews,
       revision: '5',
       evidence_observations: twoViews.evidence_observations.map((item) =>
-        item.id === 'o2' ? { ...item, same_item_as: 'o1' } : item,
+        // `markSameItem` marks both as edited.
+        item.lot_id === 'a'
+          ? { ...item, operator_edited: true, ...(item.id === 'o2' ? { same_item_as: 'o1' } : {}) }
+          : item,
       ),
     } as CaptureSnapshotDto
     view.rerender(<ReviewMapStage batch={marked} {...props} />)
@@ -477,6 +486,7 @@ describe('ReviewMapStage', () => {
   /**
    * `regioned` with these regions in place of its own, as a later read of the batch. `changedAt` is
    * the batch revision that last moved a region, marked it, or marked another the same as it.
+   * `markSameItem` in evidence-observations.service.ts marks both regions of a pair as edited.
    */
   const read = (
     revision: string,
@@ -491,8 +501,10 @@ describe('ReviewMapStage', () => {
         ...first,
         id,
         revision: changedAt,
-        readings: { markings: [name], text: null },
+        readings: { markings: [name] },
         lot_id: lotId,
+        operator_edited:
+          changedAt !== '1' || Boolean(sameAs) || regions.some((other) => other.sameAs === id),
         ...(sameAs ? { same_item_as: sameAs } : {}),
       })),
     } as unknown as CaptureSnapshotDto
@@ -688,7 +700,7 @@ describe('ReviewMapStage', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('says on both regions of a pair, and to each control that moves one, what it is the same item as', async () => {
+  it('says on both regions of a pair, and to each control that moves or parts one, what it is the same item as', async () => {
     showMap(
       read('8', [...grouped, { id: 'o3', name: 'Third', lot: 'a' }]),
       vi.fn(async () => true),
@@ -707,6 +719,9 @@ describe('ReviewMapStage', () => {
         )
       }
     }
+    expect(
+      screen.getByRole('button', { name: 'Again is not the same item' }),
+    ).toHaveAccessibleDescription(expect.stringContaining('same item as Bag'))
     expect(picker('Move Third to')).not.toHaveAccessibleDescription(
       expect.stringContaining('same item as'),
     )
@@ -1058,7 +1073,7 @@ describe('ReviewMapStage', () => {
           ...regioned.evidence_observations[0],
           id: 'o2',
           page: 2,
-          readings: { markings: ['LM358'], text: null },
+          readings: { markings: ['LM358'] },
         },
       ],
     } as unknown as CaptureSnapshotDto

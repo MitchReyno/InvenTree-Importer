@@ -7,13 +7,15 @@ import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { searchWords } from '#test/fixtures/inventree-1.5.0-search.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
-import { caseNamed, recordingsOf } from '#test/support/inventree-recordings.ts'
+import { recordingsOf } from '#test/support/inventree-recordings.ts'
 
 useSystemClock()
 
 type Json = Record<string, unknown>
 
-/** The counts neither behaviour works out. */
+const { caseNamed } = recordingsOf('1.7.8')
+
+/** The counts the fake doesn't work out. */
 const COUNTS = ['items', 'sublocations', 'parts_supplied', 'parts_manufactured']
 const LOCATION_LISTS = [
   'location_list',
@@ -32,10 +34,7 @@ const NOT_FOUND = {
 }
 
 describe('inventree-1.5.0-pickers', () => {
-  describe.each(['inventree-1.5.0', 'inventree-1.5.0-fifth'] as const)('on %s', (behaviour) => {
-    const fifth = behaviour === 'inventree-1.5.0-fifth'
-    /** A company as `/5`'s server answers it; 1.7.8 changed its fields, and no location's. */
-    const companyCase = fifth ? recordingsOf('1.7.8').caseNamed : caseNamed
+  describe('on the fake', () => {
     let db: Awaited<ReturnType<typeof isolatedDatabase>>
     let fake: Awaited<ReturnType<typeof inventoryFake>>
     /** The fake's PK for each recorded one. */
@@ -95,7 +94,7 @@ describe('inventree-1.5.0-pickers', () => {
 
     /** Replays a recorded list, whose links name the fake's own origin. */
     async function replay(name: string, pks: Map<number, number>) {
-      const { request, response } = (pks === companies ? companyCase : caseNamed)(name)
+      const { request, response } = caseNamed(name)
       const recorded = response.body as Json & { results: Json[] }
       const link = (value: unknown) =>
         typeof value === 'string' ? value.replace('http://inventree.test', fake.origin) : value
@@ -116,7 +115,7 @@ describe('inventree-1.5.0-pickers', () => {
 
     beforeAll(async () => {
       db = await isolatedDatabase({ migrate: false })
-      fake = await inventoryFake(db.pool, 0, false, true, true, behaviour)
+      fake = await inventoryFake(db.pool, { behaviour: 'inventree-1.7.8' })
       const world = (name: string) =>
         [...(caseNamed(name).response.body as { results: Json[] }).results].sort(
           (left, right) => Number(left.pk) - Number(right.pk),
@@ -130,6 +129,9 @@ describe('inventree-1.5.0-pickers', () => {
         const body = { name, description, is_supplier: true, is_manufacturer }
         companies.set(Number(pk), await create('/api/company/', body))
       }
+      // No supplier list may hold this one.
+      const maker = { name: 'Example Maker', is_manufacturer: true, is_supplier: false }
+      await create('/api/company/', maker)
     })
 
     afterAll(async () => {
@@ -146,13 +148,8 @@ describe('inventree-1.5.0-pickers', () => {
       assert.deepInclude(typed.exact_id, { status: 'found' })
       assert.deepEqual(
         await searched('supplier', 'company'),
-        // `/5` holds only the companies a test seeds or a run makes.
-        fifth
-          ? []
-          : [
-              ['602', 'Company 602'],
-              ['603', 'Company 603'],
-            ],
+        // The list holds only the companies a test seeds or a run makes.
+        [],
       )
       const supplier = await reader().search('supplier', '602')
       assert.deepInclude(supplier.exact_id, { status: 'found' })
@@ -162,8 +159,8 @@ describe('inventree-1.5.0-pickers', () => {
     })
 
     test('the pickers search and list a run’s own records beside them', async () => {
-      const drawer = String(locations.get(4))
-      assert.deepEqual(await searched('location', 'capacitors store'), [[drawer, 'Store/Drawer 2']])
+      const drawer = String(locations.get(2))
+      assert.deepEqual(await searched('location', 'resistors bench'), [[drawer, 'Bench/Drawer 2']])
       const found = await reader().record('location', drawer)
       assert.deepEqual(found, {
         status: 'found',
@@ -171,16 +168,16 @@ describe('inventree-1.5.0-pickers', () => {
           kind: 'location',
           pk: drawer,
           name: 'Drawer 2',
-          description: 'Capacitors',
-          path: 'Store/Drawer 2',
-          parent_pk: String(locations.get(3)),
+          description: 'Resistors',
+          path: 'Bench/Drawer 2',
+          parent_pk: String(locations.get(1)),
           structural: false,
         },
       })
       const suppliers = await reader().candidates('supplier')
       const names = suppliers.candidates.map((each) => each.name)
       const made = ['example components', 'Example Supply']
-      assert.deepEqual(names, fifth ? made : ['Company 602', 'Company 603', ...made])
+      assert.deepEqual(names, made)
       assert.strictEqual((await reader().candidates('location')).coverage.total, 7)
     })
 
@@ -193,7 +190,7 @@ describe('inventree-1.5.0-pickers', () => {
       })
       assert.deepEqual(await send('GET', '/api/stock/location/12999/'), NOT_FOUND.location)
       assert.deepEqual(await send('GET', '/api/company/12999/'), NOT_FOUND.supplier)
-      const company = companyCase('company_read').response.body as Json
+      const company = caseNamed('company_read').response.body as Json
       assert.deepEqual(await send('GET', `/api/company/${companies.get(3)}/`), {
         status: 200,
         body: row(company, companies),
@@ -267,10 +264,8 @@ describe('inventree-1.5.0-pickers', () => {
     test('the supplier lists replay', async () => {
       await replay('supplier_list_search', companies)
       await replay('supplier_list_search_description', companies)
-      if (fifth) {
-        await replay('supplier_list', companies)
-        await replay('supplier_list_page', companies)
-      }
+      await replay('supplier_list', companies)
+      await replay('supplier_list_page', companies)
     })
 
     test('a name search lists the company of exactly that name', async () => {

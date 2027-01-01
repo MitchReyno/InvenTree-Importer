@@ -68,15 +68,10 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 
 ### Requirement: Target effect capability gating
 
-Each effects send SHALL require a capability whose manifest admits its kind, held by the profile that sends it. The capabilities are `owned-fake-effects/4`, `owned-fake-effects/5`, `inventree-effects/1` and `inventree-effects/2`.
+Each effects send SHALL require a capability held by the kind of profile that sends it. A capability admits every kind of effect, including purchase orders, their lines, notes and attachments, issuing, receiving and completing, and a stock create that names an order.
 
-- `owned-fake-effects/` capabilities SHALL be held only by `owned-disposable` profiles.
-- `inventree-effects/` capabilities SHALL be held only by `designated-inventree` profiles.
-- The kinds each manifest admits:
-  - Part, parameter, manufacturer, supplier, stock, location and company creation, Part and stock attachments, Part images, gaps fills and the stock barcode link: every capability;
-  - catalogue creation, stock tags and details, and existing-Part changes: `owned-fake-effects/5` and `inventree-effects/2`;
-  - purchase orders, their lines, notes and attachments, issuing, receiving and completing, and a stock create that names an order: `owned-fake-effects/5` and `inventree-effects/2`;
-  - attachments on manufacturer parts, supplier parts and companies (datasheets and provenance), and generated provenance attachments on Parts and stock: `owned-fake-effects/5` and `inventree-effects/2`.
+- `owned-fake-effects/5` SHALL be held only by `owned-disposable` profiles.
+- `inventree-effects/2` SHALL be held only by `designated-inventree` profiles.
 
 A missing capability, or a capability held by the wrong profile kind, MUST refuse the send before transport.
 
@@ -94,9 +89,9 @@ A missing capability, or a capability held by the wrong profile kind, MUST refus
 
 #### Scenario: Owned-fake capability on a designated profile
 
-- **GIVEN** a `designated-inventree` profile configured with `owned-fake-effects/4`
+- **GIVEN** a `designated-inventree` profile configured with `owned-fake-effects/5`
 - **WHEN** any send is attempted
-- **THEN** it is refused before transport, because owned-fake capabilities never authorize a write to a designated server.
+- **THEN** it is refused before transport, because an owned-fake capability never authorizes a write to a designated server.
 
 #### Scenario: Barcode link before the fourth effects version
 
@@ -106,29 +101,29 @@ A missing capability, or a capability held by the wrong profile kind, MUST refus
 
 #### Scenario: Category create on the first designated version
 
-- **GIVEN** a `designated-inventree` profile with `inventree-effects/1`
+- **GIVEN** a `designated-inventree` profile configured with `inventree-effects/1`, which is not a capability
 - **WHEN** a category create or a stock tags update is attempted
 - **THEN** it is refused before transport.
 
 #### Scenario: Company attachment without the fifth version
 
-- **GIVEN** a `designated-inventree` profile with `inventree-effects/1`
+- **GIVEN** a `designated-inventree` profile with no capability
 - **WHEN** a provenance upload to a company is attempted
 - **THEN** it is refused before transport.
 
-#### Scenario: Order without the fifth version
+#### Scenario: Order without a capability
 
-- **GIVEN** a `designated-inventree` profile with `inventree-effects/1`
+- **GIVEN** a `designated-inventree` profile with no capability
 - **WHEN** a purchase order create or a receive is attempted
 - **THEN** it is refused before transport.
 
 ### Requirement: Stock item notes are created and read back only
 
-The transport SHALL accept one read of a note by its ID, bounded like the other record reads, and one send that creates a note on one stock item or one purchase order. The send SHALL need a capability that admits it: `owned-fake-effects/5` or `inventree-effects/2`. No other note request SHALL be accepted, including one that changes or deletes a note.
+The transport SHALL accept one read of a note by its ID, bounded like the other record reads, and one send that creates a note on one stock item or one purchase order. The send SHALL need the capability its profile's kind holds. No other note request SHALL be accepted, including one that changes or deletes a note.
 
 #### Scenario: Note create under the fourth version
 
-- **GIVEN** a designated profile with `inventree-effects/1`
+- **GIVEN** a designated profile with no capability
 - **WHEN** a note create is attempted
 - **THEN** it is refused before transport.
 

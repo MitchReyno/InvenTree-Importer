@@ -59,7 +59,7 @@ describe('effects-state', () => {
   test('an unknown write settles once its record, or that and its Part, is recorded as gone', async () => {
     const operationKey = keys.parameterFill
     const PARAMETER = '9101'
-    // `parameter_malformed` (tests/fixtures/effects-fake.ts): the reply names the row and nothing
+    // `parameter_malformed` (tests/fixtures/inventree-1.7.8-fake.ts): the reply names the row and nothing
     // else, so the write has a PK to check but isn't confirmed.
     const sent: SentWrite[] = [
       {
@@ -152,7 +152,7 @@ describe('effects-state', () => {
     request: { kind: 'download_part_attachment', pk: '13001', partPk: REUSED_PART },
     body: 'x'.repeat(70_000),
   }
-  /** That upload, whose reply names its attachment as `part_attachment_malformed` does. */
+  /** That upload, whose reply names its attachment and nothing else. */
   const UPLOADED: SentWrite = {
     operationKey: keys.reusedAttachment,
     body: {},

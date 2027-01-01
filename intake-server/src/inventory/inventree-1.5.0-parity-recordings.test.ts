@@ -12,8 +12,8 @@ import {
 } from '#test/support/inventree-recordings.ts'
 
 describe('inventree-1.5.0-parity-recordings', () => {
-  // Recorded replies from the local InvenTree 1.5.0 that bench-effects-plan/5 and its fake are
-  // built on (bi-043-import-parity-with-cli task 1). The schema and leak checks for single cases run in
+  // Recorded replies from the local InvenTree 1.5.0 that bench-effects-plan/5 was built on
+  // (bi-043-import-parity-with-cli task 1). The schema and leak checks for single cases run in
   // inventree-1.5.0-recordings.test.ts; this file checks the sequence steps and pins each fact the
   // design relies on, so a re-recording that changes one fails.
 

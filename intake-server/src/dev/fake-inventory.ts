@@ -5,7 +5,7 @@ import { seedMockCatalogue } from '../../tests/fixtures/mock-catalogue.ts'
 
 /** The mock runs `owned-fake-effects/5`, so it answers as InvenTree 1.7.8. */
 function serve(pool: Pool, port: number, initialize: boolean) {
-  return inventoryFake(pool, port, true, true, initialize, 'inventree-1.5.0-fifth')
+  return inventoryFake(pool, { port, initialize, behaviour: 'inventree-1.7.8' })
 }
 
 /** Creates the mock's tables, and returns the address it will keep answering on. */

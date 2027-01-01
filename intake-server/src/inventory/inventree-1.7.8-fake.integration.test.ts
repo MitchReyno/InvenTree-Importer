@@ -9,7 +9,7 @@ import { matchListPath, type MatchListOperation } from '#/inventory/transport.ts
 import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
-import { FRONT_DOOR, LOST_REPLIES } from '#test/fixtures/inventree-1.5.0-fifth-fake.ts'
+import { FRONT_DOOR, LOST_REPLIES } from '#test/fixtures/inventree-1.7.8-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts'
 import { manualFixture } from '#test/support/manual.ts'
@@ -19,9 +19,9 @@ const { caseNamed, sequenceNamed } = recordingsOf('1.7.8')
 
 useSystemClock()
 
-describe('inventree-1.5.0-fifth-fake', () => {
-  // Replays the 1.7.8 recordings (`tests/fixtures/inventree-1.7.8/`) against the owned fake in
-  // its `/5` behaviour. PKs differ, so each replay maps the recorded records to the fake's.
+describe('inventree-1.7.8-fake', () => {
+  // Replays the 1.7.8 recordings (`tests/fixtures/inventree-1.7.8/`) against the owned fake.
+  // PKs differ, so each replay maps the recorded records to the fake's.
 
   type Json = Record<string, unknown>
   type Reply = { status: number; body: unknown }
@@ -83,13 +83,13 @@ describe('inventree-1.5.0-fifth-fake', () => {
   let db: Awaited<ReturnType<typeof isolatedDatabase>>
   let fake: Awaited<ReturnType<typeof inventoryFake>>
 
-  function fifthFake(pool: typeof db.pool) {
-    return inventoryFake(pool, 0, false, true, true, 'inventree-1.5.0-fifth')
+  function newFake(pool: typeof db.pool) {
+    return inventoryFake(pool, { behaviour: 'inventree-1.7.8' })
   }
 
   beforeAll(async () => {
     db = await isolatedDatabase({ migrate: false })
-    fake = await fifthFake(db.pool)
+    fake = await newFake(db.pool)
   })
 
   afterAll(async () => {
@@ -1156,7 +1156,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
   })
 
-  test('a text field with a file name or type is refused, though older plans’ reader takes it', async () => {
+  test('a text field with a file name or type is refused, though the form holds every field', async () => {
     const { pk } = await createPart()
     const form = (attributes: string, type: string) =>
       Buffer.from(
@@ -1578,67 +1578,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
     await fake.fault('attachment_drop_part')
     assert.strictEqual((await upload('kept.pdf')).status, 201)
     await lost('attachment_drop', () => upload('dropped.pdf'))
-  })
-
-  test('faults: the earlier behaviours answer as without a fault only /5 has', async () => {
-    for (const behaviour of ['owned-fake', 'inventree-1.5.0'] as const) {
-      const other = await isolatedDatabase({ migrate: false })
-      const earlier = await inventoryFake(other.pool, 0, false, true, true, behaviour)
-      const faults = [
-        ...Object.keys(LOST_REPLIES).filter((fault) => /_(lost|deferred)$/.test(fault)),
-        'attachment_drop_part',
-        'stock_tags_partial',
-        'parameter_changes_after_read',
-      ]
-      const headers = { authorization: `Token ${FAKE_WRITER_TOKEN}` }
-      const boundary = `bench-${randomUUID()}`
-      const upload = [
-        ['model_type', 'part'],
-        ['model_id', '13'],
-        ['comment', 'Datasheet'],
-      ].map(
-        ([name, value]) =>
-          `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
-      )
-      const file = `--${boundary}\r\nContent-Disposition: form-data; name="attachment"; filename="bench-a.pdf"\r\nContent-Type: application/pdf\r\n\r\nx\r\n--${boundary}--\r\n`
-      try {
-        await earlier.seedMatch({
-          parameters: [
-            { pk: 1, model_type: 'part', model_id: 13, template: 201, data: 'unchanged' },
-          ],
-        })
-        for (const fault of faults) {
-          await earlier.fault(fault)
-          for (const [path, status, init] of [
-            ['/api/parameter/1/', 200, { method: 'PATCH', body: '{"data":"unchanged"}' }],
-            ['/api/company/part/manufacturer/', 201, { method: 'POST', body: '{"MPN":"M"}' }],
-            ['/api/company/part/', 201, { method: 'POST', body: '{"SKU":"S"}' }],
-            [
-              '/api/company/',
-              201,
-              { method: 'POST', body: '{"name":"M","is_manufacturer":true,"is_supplier":false}' },
-            ],
-            ['/api/attachment/', 201, { method: 'POST', body: `${upload.join('')}${file}` }],
-          ] as const) {
-            const form = path === '/api/attachment/'
-            const type = form ? `multipart/form-data; boundary=${boundary}` : 'application/json'
-            const response = await fetch(`${earlier.origin}${path}`, {
-              ...init,
-              headers: { ...headers, 'content-type': type },
-            })
-            await response.body?.cancel()
-            assert.strictEqual(response.status, status, `${behaviour} ${fault} ${path}`)
-          }
-          for (let read = 0; read < 2; read += 1) {
-            const response = await fetch(`${earlier.origin}/api/parameter/1/`, { headers })
-            assert.strictEqual(((await response.json()) as Json).data, 'unchanged', fault)
-          }
-        }
-      } finally {
-        await earlier.close()
-        await other.dispose()
-      }
-    }
   })
 
   test('writes the older handlers store are limited to recorded and app shapes', async () => {
@@ -2213,7 +2152,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
   })
 
-  test('faults: the /5 lists and stored catalogue records can be unavailable', async () => {
+  test('faults: the lists and stored catalogue records can be unavailable', async () => {
     await fake.fault('read_unavailable')
     for (const path of [
       '/api/part/category/?top_level=true&ordering=name&limit=100',
@@ -2229,37 +2168,6 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
     await fake.fault('none')
     assert.strictEqual((await send('GET', '/api/parameter/template/3901/')).status, 200)
-  })
-
-  test('the /4 behaviour still refuses every /5 request', async () => {
-    const other = await isolatedDatabase({ migrate: false })
-    const fourth = await inventoryFake(other.pool, 0, false, true, true, 'inventree-1.5.0')
-    const headers = { authorization: `Token ${FAKE_WRITER_TOKEN}` }
-    try {
-      for (const [method, path, body] of [
-        ['GET', '/api/part/category/?top_level=true&ordering=name&limit=100'],
-        ['POST', '/api/part/category/', { name: 'x' }],
-        ['GET', '/api/parameter/template/?name=x&limit=100'],
-        ['POST', '/api/parameter/template/', { name: 'x' }],
-        ['POST', '/api/part/category/parameters/', { category: 1, template: 1 }],
-        ['GET', '/api/company/?name=x&limit=100'],
-        ['PATCH', '/api/stock/7101/?tags=true', { tags: ['NOS'] }],
-        ['POST', '/api/note/', noteOn(7101)],
-        ['GET', '/api/note/1/'],
-        ['POST', '/api/stock/', { ...STOCK_BODY, status: 50 }],
-      ] as const) {
-        const response = await fetch(`${fourth.origin}${path}`, {
-          method,
-          headers,
-          body: body && JSON.stringify(body),
-        })
-        await response.body?.cancel()
-        assert.strictEqual(response.status, 501, `${method} ${path}`)
-      }
-    } finally {
-      await fourth.close()
-      await other.dispose()
-    }
   })
 
   test('a Part, parameter, company part and location read back as they were created', async () => {
@@ -3330,6 +3238,11 @@ describe('inventree-1.5.0-fifth-fake', () => {
     const part = '/api/part/4302/'
     for (const { fault, hold, other } of [
       { fault: 'hold_response', hold: () => createItem(), other: () => send('GET', part) },
+      {
+        fault: 'hold_response',
+        hold: () => send('POST', '/api/stock/?tags=true', STOCK_BODY),
+        other: () => send('GET', part),
+      },
       { fault: 'hold_reads', hold: () => send('GET', part), other: () => createItem() },
     ]) {
       const before = (await fake.items()).length
@@ -3389,7 +3302,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
     assert.strictEqual((await send('GET', `/api/stock/${item}/`)).status, 200)
 
-    const second = await fifthFake(db.pool)
+    const second = await newFake(db.pool)
     try {
       const body = JSON.stringify({ name: 'Turned', is_manufacturer: true, is_supplier: false })
       const replies = await Promise.all(
@@ -3411,7 +3324,7 @@ describe('inventree-1.5.0-fifth-fake', () => {
     }
   })
 
-  test('the manual fixture runs a /5 deployment on the /5 fake', async () => {
+  test('the manual fixture runs its deployment on this fake', async () => {
     const fixture = await manualFixture()
     const list = async () => {
       const response = await fetch(

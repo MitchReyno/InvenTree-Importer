@@ -27,7 +27,7 @@ const FILE_TYPES: Record<string, string> = {
 }
 
 /** `/5` names its files for people, such as `datasheet.pdf`. */
-const FIFTH_FILES = {
+const UPLOADED_FILES = {
   filename: /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/,
   mediaTypes: Object.values(FILE_TYPES),
 }
@@ -36,11 +36,11 @@ const FIFTH_FILES = {
 const REFUSED_ATTACHMENT_MODELS = new Set(['partcategory', 'stocklocation'])
 
 /** An attachment's file, on any record `/5` attaches one to. */
-export const FIFTH_ATTACHMENT_FILE =
+export const ATTACHMENT_FILE =
   /^\/media\/attachments\/(part|stockitem|manufacturerpart|supplierpart|company|purchaseorder)\/([1-9][0-9]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
 
-/** A Part image, under the name `partImage` gives it. */
-export const FIFTH_IMAGE_FILE = /^\/media\/part_images\/[a-z0-9-]+\.(png|jpg)$/
+/** A Part image, under the name `patchPartImage` gives it. */
+export const PART_IMAGE_FILE = /^\/media\/part_images\/[a-z0-9-]+\.(png|jpg)$/
 
 /**
  * The image types the app sends (`imageMultipart`, src/execution/company-wire.ts), with the bytes
@@ -51,7 +51,7 @@ const IMAGE_TYPES = {
   jpg: { mediaType: 'image/jpeg', signature: Buffer.from('ffd8ff', 'hex') },
 } as const
 
-type Upload = ReturnType<typeof parseAttachmentMultipart>
+export type Upload = ReturnType<typeof parseAttachmentMultipart>
 
 /** Whether a form's part is a plain field, as the app sends every part but the file. */
 function isText({ filename, mediaType }: FormPart) {
@@ -89,11 +89,11 @@ export function imageForm(
 }
 
 /** An upload whose framing and fields the recordings or 1.5.0's API schema cover, or null. */
-export function fifthUpload(bytes: Buffer, contentType: string): Upload | null {
+export function readUpload(bytes: Buffer, contentType: string): Upload | null {
   let upload: Upload
   let fields
   try {
-    upload = parseAttachmentMultipart(bytes, contentType, FIFTH_FILES)
+    upload = parseAttachmentMultipart(bytes, contentType, UPLOADED_FILES)
     fields = formParts(bytes, contentType).filter((part) => part.name !== 'attachment')
   } catch {
     return null
@@ -153,7 +153,7 @@ async function fileNameTaken(client: Client, { modelType, modelId: pk, filename 
  * recordings cover manufacturer parts, supplier parts, companies and Parts; categories and
  * locations are refused. Null stores the upload.
  */
-export async function fifthUploadRefusal(client: Client, upload: Upload): Promise<Answer | null> {
+export async function uploadRefusal(client: Client, upload: Upload): Promise<Answer | null> {
   const { modelType, modelId: pk } = upload
   if (REFUSED_ATTACHMENT_MODELS.has(modelType)) {
     return { status: 400, body: { model_type: [`"${modelType}" is not a valid choice.`] } }
