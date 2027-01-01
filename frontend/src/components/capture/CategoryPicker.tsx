@@ -106,7 +106,7 @@ export function CategoryPicker({
     disabled: false,
   }))
   const own: CategoryOption[] = [...fixedOptions, ...held]
-  const found = unreadCategories(batch, records, { forPart, exclude })
+  const found = unreadCategories(batch, records, { forPart, exclude, answered })
   const groups = matchingGroups(own, found, records, input).filter(({ options }) => options.length)
   const options = groups.length === 1 && !groups[0].label ? groups[0].options : groups
 

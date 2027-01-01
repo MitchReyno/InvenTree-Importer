@@ -182,7 +182,7 @@ describe('matchingGroups', () => {
   ) {
     return matchingGroups(
       heldCategories(batch, { ...forPart, records, answered: [...loaded, ...records] }),
-      unreadCategories(batch, records, { forPart: true }),
+      unreadCategories(batch, records, { forPart: true, answered: [...loaded, ...records] }),
       records,
       typed,
     ).flatMap(({ options }) => options)
@@ -240,6 +240,12 @@ describe('matchingGroups', () => {
       ['renamed, InvenTree having more than the page loads', 'SMD', []],
     ])('leads the one since %s, for “%s”', (_how, typed, loaded) => {
       const options = listed(typed, holding(held), [there], loaded)
+      expect(options.map(({ pk }) => pk)).toEqual(['2', '1'])
+    })
+
+    it('leads one not read yet whose loaded record is from before the change', () => {
+      const earlier = record('1', SMD)
+      const options = listed(SMD, holding(), [earlier, there], [earlier])
       expect(options.map(({ pk }) => pk)).toEqual(['2', '1'])
     })
 

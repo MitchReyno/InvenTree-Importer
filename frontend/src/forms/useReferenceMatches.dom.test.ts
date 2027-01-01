@@ -85,6 +85,18 @@ test('an answer is not kept once its text is cleared, so it never outranks a lat
   expect(now().answered).toEqual([...candidates, category('2', 'Resistors/SMD')])
 })
 
+test('records loaded again after an answer are the newer of the two', async () => {
+  const before = category('1', 'Resistors/SMD')
+  const { now, ask } = matching(async () => ({ results: [before], exact: null }))
+  ask({ input: 'smd' })
+  await settle()
+  expect(now().answered).toEqual([before])
+  const moved = category('1', 'Passives/SMD')
+  ask({ input: 'smd', candidates: [moved, category('2', 'Resistors/SMD')] })
+  expect(now().answered.at(-1)).toMatchObject({ pk: '2' })
+  expect(now().matches.find(({ record }) => record.pk === '1')!.record).toEqual(moved)
+})
+
 test('nothing is asked while InvenTree is unavailable', async () => {
   const search = vi.fn<PickerSearch>()
   const { now, ask } = matching(search)

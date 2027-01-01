@@ -41,7 +41,11 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     results: readonly CatalogueRecordDto[]
     exact: CatalogueRecordDto | null
     failed: boolean
+    /** The records loaded when it came, so those loaded since are known to be newer. */
+    over: readonly CatalogueRecordDto[]
   } | null>(null)
+  const latestCandidates = useRef(candidates)
+  latestCandidates.current = candidates
   const [searching, setSearching] = useState(false)
   const generation = useRef(0)
 
@@ -62,13 +66,26 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
       search(query, controller.signal).then(
         (result) => {
           if (generation.current === mine) {
-            setRemote({ search, query, ...result, failed: false })
+            setRemote({
+              search,
+              query,
+              ...result,
+              failed: false,
+              over: latestCandidates.current,
+            })
             setSearching(false)
           }
         },
         () => {
           if (generation.current === mine) {
-            setRemote({ search, query, results: [], exact: null, failed: true })
+            setRemote({
+              search,
+              query,
+              results: [],
+              exact: null,
+              failed: true,
+              over: latestCandidates.current,
+            })
             setSearching(false)
           }
         },
@@ -83,18 +100,17 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
   const query = input.trim()
   const current = remote?.search === search && remote.query === query ? remote : null
 
-  /** All InvenTree has answered for this text, matching or not, oldest first. */
-  const answered = useMemo<CatalogueRecordDto[]>(
-    () => [...candidates, ...(current?.results ?? []), ...(current?.exact ? [current.exact] : [])],
-    [candidates, current],
-  )
+  /** All InvenTree has answered for this text, matching or not, oldest first: a later one wins. */
+  const answered = useMemo<CatalogueRecordDto[]>(() => {
+    const found = [...(current?.results ?? []), ...(current?.exact ? [current.exact] : [])]
+    return current && current.over !== candidates
+      ? [...found, ...candidates]
+      : [...candidates, ...found]
+  }, [candidates, current])
 
   const matches = useMemo<ReferenceMatch[]>(() => {
-    const merged = new Map(candidates.map((record) => [record.pk, record]))
-    for (const record of current?.results ?? []) {
-      merged.set(record.pk, record)
-    }
-    const exact = current?.exact ?? null
+    const merged = new Map(answered.map((record) => [record.pk, record]))
+    const exact = (current?.exact && merged.get(current.exact.pk)) ?? null
     if (exact) {
       merged.delete(exact.pk)
     }
@@ -106,7 +122,7 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
       ...(exact ? [{ record: exact, tier: 'detail' as const }] : []),
       ...ranked.map(({ record, tier }) => ({ record: merged.get(record.pk)!, tier })),
     ]
-  }, [candidates, current, query])
+  }, [answered, current, query])
 
   return { matches, answered, searching, searchFailed: current?.failed ?? false }
 }

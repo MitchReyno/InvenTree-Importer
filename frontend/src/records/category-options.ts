@@ -9,7 +9,7 @@ import { categoryChoices } from './catalogue-drafts'
 
 type CatalogueCategory = Extract<CatalogueRecordDto, { kind: 'category' }>
 
-/** `outdated` marks the batch's read of a category that has since moved or been renamed. */
+/** `outdated` marks a name or path its category is known to have lost since. */
 type KnownName = { name: string; path?: string; outdated?: boolean }
 
 /** A category the picker lists: one the batch holds, or an InvenTree one it would read. */
@@ -152,23 +152,26 @@ function currentCategories(answered: readonly CatalogueRecordDto[]): CurrentCate
   return { byPk, atPath: new Map(latest.map(({ pk, path }) => [path, pk])) }
 }
 
-/**
- * How a held category is known: as the batch read it, and as InvenTree last had it. The batch's
- * read is outdated when the two differ, and either is when another category is at its path since.
- */
+/** A category's name and path as one answer gave them, outdated if another is at that path since. */
+function answeredName(
+  { pk, name, path }: { pk: string; name: string; path?: string },
+  { atPath }: CurrentCategories,
+): KnownName {
+  return { name, path, outdated: path !== undefined && (atPath.get(path) ?? pk) !== pk }
+}
+
+/** How a held category is known: as the batch read it, and as InvenTree last had it. */
 function heldNames(
   { pk, label, path }: CaptureSnapshotDto['observations'][number],
-  { byPk, atPath }: CurrentCategories,
+  current: CurrentCategories,
 ): KnownName[] {
-  const now = byPk.get(pk)
-
-  const replaced = (at: string | undefined) => at !== undefined && (atPath.get(at) ?? pk) !== pk
-
-  const changed = now && (now.name !== label || (path !== undefined && now.path !== path))
-  return [
-    { name: label, path, outdated: Boolean(changed) || replaced(path) },
-    ...(now ? [{ name: now.name, path: now.path, outdated: replaced(now.path) }] : []),
-  ]
+  const now = current.byPk.get(pk)
+  const read = answeredName({ pk, name: label, path }, current)
+  if (!now) {
+    return [read]
+  }
+  const changed = now.name !== label || (path !== undefined && now.path !== path)
+  return [{ ...read, outdated: read.outdated || changed }, answeredName(now, current)]
 }
 
 /** A draft's name alone; its label adds that it is new. */
@@ -187,8 +190,9 @@ function heldPk(batch: CaptureSnapshotDto, reference: CategoryReferenceDto) {
 export function unreadCategories(
   batch: CaptureSnapshotDto,
   records: readonly CatalogueRecordDto[],
-  { forPart, exclude }: Pick<Rules, 'forPart' | 'exclude'>,
+  { forPart, exclude, answered = records }: Pick<Rules, 'forPart' | 'exclude' | 'answered'>,
 ): CategoryOption[] {
+  const current = currentCategories(answered)
   const held = new Set(categoryChoices(batch).map(({ reference }) => heldPk(batch, reference)))
   if (forPart) {
     for (const pk of changedKinds(batch, records)) {
@@ -206,7 +210,7 @@ export function unreadCategories(
     return [
       {
         value: `inventree:${record.pk}`,
-        known: [{ name: record.name, path: record.path }],
+        known: [answeredName(record, current)],
         label: optionLabel(`${placed(record.name, record.path)} · #${record.pk}`, parentOnly),
         pk: record.pk,
         disabled: parentOnly,
