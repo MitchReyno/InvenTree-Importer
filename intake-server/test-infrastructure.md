@@ -23,9 +23,9 @@ Run only affected files locally. Leave complete integration and functional tiers
 - With `--name-pattern` the placement guard still refuses what the file's kind may not do, but a functional file is not required to start a process, because one selected case may rightly start nothing. The run fails when the pattern ran no case.
 - `--checkout` names another checkout to run the files in. One with its own launcher is handed the selection. One without is run with the built-in runner directly, one file at a time, with no placement guard.
 
-CI reports every kind under **Intake Tests**. **Unit** and **Policy** are one job each, with `test-speed-intake-unit` and `test-speed-intake-policy` artifacts that the **Test speed** job reads; the unit job times the same command that produces its report.
-**Integration** and **Functional** run in shards named for the kind, such as **Integration (2/4)** and **Functional (serial)**.
-Use the failed job to rerun just that kind or shard. The checks named **Integration** and **Functional** alone are the rollups, and they are the required ones.
+CI reports every kind under **Intake Tests**. **Policy** is one job. **Unit**, **Integration** and **Functional** run in shards named for the kind, such as **Unit (1/2)**, **Integration (2/4)** and **Functional (serial)**.
+`TEST_SHARD=<index>/<count>` makes `test:unit` run that part of its files. The **Unit** rollup adds up its shards' elapsed times, so the unit gate still covers the whole run.
+Use the failed job to rerun just that kind or shard. The checks named **Unit**, **Integration** and **Functional** alone are the rollups, and they are the required ones.
 
 The files the VM smoke tests mount over an app image (`tests/support/processing.ts`, `tests/support/vm-smoke-world.ts` and the `vm-mounted` tests) call the server with its current signatures, so the image must be built from the same checkout as the tests.
 An image built while those functions took a logger or a clock fails on its first call.

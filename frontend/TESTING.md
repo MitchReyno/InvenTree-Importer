@@ -45,11 +45,11 @@ For a frontend behaviour change, also run the checks in the [frontend guidelines
 
 [CI](../.github/workflows/test.yml) runs each project separately. [Collection](../tooling/test-budgets/vitest-projects.cjs) fails on an empty project.
 
-- `Test / Frontend component` runs the component project and publishes `test-speed-frontend-component`.
+- `Test / Frontend component (1/2)` and `(2/2)` each run half of the component project's files. `Test / Frontend` joins their timings as `test-speed-frontend-component`.
 - `Test / Frontend other` runs the other five projects, typecheck, production build and request-target check. Its timing artifact is `test-speed-frontend`.
-- When selected on a ready PR, `Test / Frontend` fails unless both jobs succeed. Check [live branch rules](../docs/workspace-checks.md#before-merging) separately.
+- When selected on a ready PR, `Test / Frontend` fails unless all three jobs succeed. Check [live branch rules](../docs/workspace-checks.md#before-merging) separately.
 
-[Test speed](../docs/test-runners.md#speed-budgets) reports both jobs' slowest files. Check the [current limits](../tooling/test-budgets/budgets.json). Unit and component file budgets and the enforced elapsed gates scale with run speed. The feature limit applies per test without scaling.
+[Test speed](../docs/test-runners.md#speed-budgets) reports both suites' slowest files. Check the [current limits](../tooling/test-budgets/budgets.json). Unit and component file budgets and the enforced elapsed gates scale with run speed. The feature limit applies per test without scaling.
 Use fake timers. An [exception](../tooling/test-budgets/allow.json) requires an issue and covers every test in the file.
 
 ## Helpers

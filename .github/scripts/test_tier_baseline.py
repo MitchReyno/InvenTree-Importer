@@ -149,14 +149,14 @@ class TierBaselineTests(unittest.TestCase):
             self.assertEqual(len(problems(Path(directory), SHA)), COUNT)
 
     def test_shards_check_out_the_measured_commit_and_rollups_their_own(self):
-        # Unit and policy do not run in a baseline. The shard steps are one anchor shared by
+        # Unit, its rollup and policy do not run in a baseline. The shard steps are one anchor shared by
         # both shard jobs; the Deep jobs never run in one; the rollups run this commit's reporting scripts, which an older
         # measured commit may not have.
         workflow = (WORKFLOWS / "intake-tests.yml").read_text(encoding="utf-8")
         checkouts = re.findall(
             r"- uses: actions/checkout@v\d+\n(?:\s+with:\n\s+ref: ([^\n]+))?", workflow
         )
-        self.assertEqual(checkouts, ["", "", "${{ inputs.ref }}", "", "", ""])
+        self.assertEqual(checkouts, ["", "", "", "${{ inputs.ref }}", "", "", ""])
         self.assertIn("steps: *intake-shard-steps", workflow)
         # TODO(#1077): this only checks that the old script names appear.
         self.assertIn("test:process:parallel", workflow)
