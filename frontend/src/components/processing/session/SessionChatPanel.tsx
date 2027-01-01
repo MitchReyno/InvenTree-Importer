@@ -160,11 +160,12 @@ export function nextStep(
   state: SessionStateDto,
   continuation: SessionContinuationDto | undefined,
   lotLabel?: (lotId: string) => string | undefined,
+  freshUnsettled?: string,
 ): { text: string; fresh: boolean } | undefined {
   if (!continuationNeedsSaying(continuation, state)) {
     return undefined
   }
-  const text = continuationNote(continuation, lotLabel)
+  const text = continuationNote(continuation, lotLabel, freshUnsettled)
   if (text === null) {
     return undefined
   }
@@ -298,8 +299,8 @@ export function SessionChatPanel({
   const closedReason = cancelled
     ? 'This session was cancelled, so it can’t take messages.'
     : 'This session is kept as history, so it can’t take messages.'
-  const step = nextStep(state, continuation, lotLabel)
-  const next = step && { ...step, text: unsettledAdvice(continuation, freshReason) ?? step.text }
+  const freshUnsettled = unsettledAdvice(continuation, freshReason)
+  const next = nextStep(state, continuation, lotLabel, freshUnsettled)
   const tooLong = draft.length > MAX_MESSAGE
   const sendBlocked =
     writesBlocked !== null || sendUnavailable !== undefined || tooLong || misaddressed || elsewhere

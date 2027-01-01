@@ -72,9 +72,13 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(api.saveSettings).not.toHaveBeenCalled()
     expect(sentCalls(send).map(({ path }) => path)).toEqual([HOLDS])
 
-    // Once saved, the VM answers for the saved settings, so one read is enough.
-    api.providerStatus.mockResolvedValue(
-      providerStatus({ credentials: versionsInUse('saved', '8') }),
+    // Saving adopts the hold as the version in use (`intake-server/src/agents/agent-page.service.ts`).
+    api.providerStatus.mockImplementation(async () =>
+      providerStatus({
+        credentials: api.saveSettings.mock.calls.length
+          ? versionsInUse('saved', '8', holdId(1))
+          : versionsInUse('saved'),
+      }),
     )
     const readsBefore = api.providerStatus.mock.calls.length
     await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))

@@ -974,10 +974,18 @@ test.each([
   [
     'while the button gives it too',
     START_FRESH_REFUSAL_TEXT.agent_settings_required,
-    /can’t start yet/,
+    /^This session can't continue\. .*can’t start yet/,
   ],
-  ['until the button waits for a newer answer', 'Updating…', /^Checking whether/],
-  ['until its read fails', 'Status unavailable', /can’t tell whether/],
+  [
+    'until the button waits for a newer answer',
+    'Updating…',
+    /^This session can't continue\. .*Checking whether/,
+  ],
+  [
+    'until its read fails',
+    'Status unavailable',
+    /^This session can't continue\. .*can’t tell whether/,
+  ],
 ])('the advice gives a Start fresh refusal %s', (_when, freshReason, advice) => {
   render(
     <SessionChat
