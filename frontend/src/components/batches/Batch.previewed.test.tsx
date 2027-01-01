@@ -141,6 +141,30 @@ test('a bulk edit discarded while it is previewed asks for no newer batch', asyn
   expect(screen.getByLabelText('Quantity')).toBeEnabled()
 })
 
+test('a bulk edit discarded while a newer batch is read leaves the next one to itself', async () => {
+  const { page, user, preview, apply, quantities } = await typeBulk()
+  const reread = deferred<CaptureSnapshotDto>()
+  page.addLotUnread()
+  page.client.read.mockReturnValueOnce(reread.promise)
+  await preview()
+  await user.click(screen.getByRole('button', { name: 'Discard bulk edits' }))
+  await user.selectOptions(screen.getByLabelText('Quantity'), 'set')
+  await user.type(screen.getByLabelText('Exact pieces for every selected lot'), '9')
+
+  const answer = deferred<void>()
+  const send = vi.mocked(page.operator.bulkEdit).getMockImplementation()!
+  vi.mocked(page.operator.bulkEdit).mockImplementationOnce(async (...sent) => {
+    await answer.promise
+    return send(...sent)
+  })
+  await preview()
+  await act(async () => reread.resolve(page.saved()))
+  expect(screen.getByLabelText('Quantity')).toBeDisabled()
+  await act(async () => answer.resolve())
+  await apply()
+  await waitFor(() => expect(quantities()).toEqual(['9', '9']))
+})
+
 test('a bulk edit that wasn’t applied says so after the selection changes', async () => {
   const { page, user, preview, apply } = await typeBulk()
   await preview()

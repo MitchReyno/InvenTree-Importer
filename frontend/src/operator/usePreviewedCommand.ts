@@ -109,17 +109,21 @@ export function usePreviewedCommand<I, T extends FieldValues>({
     setPreview(value)
   }, [])
 
-  // Any edit makes the shown preview stale. A field array changes without a native change event.
+  /** Ends the preview shown or under way, whose answer is then nothing to the draft. */
+  const leave = useCallback(() => {
+    draft.current += 1
+    present(null)
+    setPreviewing(false)
+  }, [present])
+
+  // Any edit makes the preview stale. A field array changes without a native change event.
   useEffect(() => {
-    const subscription = watch(() => {
-      draft.current += 1
-      present(null)
-    })
+    const subscription = watch(leave)
     return () => {
       subscription.unsubscribe()
       draft.current += 1
     }
-  }, [watch, present])
+  }, [watch, leave])
 
   /** `accessHeld` covers the whole press: nothing is sent by itself once access has lapsed. */
   async function previewOn(
@@ -174,7 +178,9 @@ export function usePreviewedCommand<I, T extends FieldValues>({
         setProblem(`${refused}${unpreviewed(error)}`)
       }
     } finally {
-      setPreviewing(false)
+      if (!left()) {
+        setPreviewing(false)
+      }
     }
   }
 
@@ -209,7 +215,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
     /** Whether something waits for the operator: an unconfirmed send, or word that nothing was applied. */
     waits: () => command.hasPendingIntent() || noted.current,
     clear() {
-      present(null)
+      leave()
       setProblem('')
     },
     /** Gives up an unconfirmed send. It may have been saved, so its preview no longer holds. */
