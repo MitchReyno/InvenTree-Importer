@@ -124,6 +124,7 @@ export function SessionPanel({ batchId, job, client, composer, currentJob, attem
         label={`Message ${STEP_LABEL[step] ?? 'Processing'}`}
         chat={client.chat}
         history={history.data}
+        onScreen={attemptId ? undefined : history.data?.session.current_attempt_id}
         refresh={() => void history.refetch()}
       />
     </>

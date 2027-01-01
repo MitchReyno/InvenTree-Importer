@@ -8,16 +8,14 @@ import { serverQueryKey, type ServerScope } from '#/queries/scope'
  * history read. `after` is the newest inbox row the history showed when it was sent; a saved
  * send has its row's `seq` and `savedOrder`, its receipt's place in the history read order. Rows
  * are numbered per lot, so both count the rows of `jobId`, the lot it went through. A retry repeats
- * the send through that lot, whichever lot the session is open through. A `refused` one queued
- * nothing, and waits apart from a draft written for another session, with its `problem`.
+ * the send through that lot, whichever lot the session is open through.
  */
 export type PendingSend = {
   text: string
   key: string
   jobId: string
   after: number
-  status: 'sending' | 'unconfirmed' | 'saved' | 'refused'
-  problem?: string
+  status: 'sending' | 'unconfirmed' | 'saved'
   seq?: number
   savedOrder?: number
 }
@@ -105,12 +103,19 @@ export function pendingSendKey(scope: ServerScope, batchId: string, attemptId: s
   return [scopeKey(scope), batchId, attemptId].join('|')
 }
 
-/**
- * A lot's one chat draft, whichever of its sessions is shown, so a newer session never hides it.
- * The draft says which session it was written for (`useWrittenFor`).
- */
+/** Another session's store key, in the same scope and batch. */
+export function siblingSendKey(storeKey: string, attemptId: string) {
+  return `${storeKey.slice(0, storeKey.lastIndexOf('|'))}|${attemptId}`
+}
+
+/** What every session's chat draft for one lot is kept under. */
+export function lotDraftPrefix(storeKey: string, jobId: string) {
+  return `draft:${lotKey(storeKey, jobId)}|`
+}
+
+/** A lot's chat draft for one session, which alone it is ever sent to. */
 export function chatDraftKey(storeKey: string, jobId: string) {
-  return `draft:${lotKey(storeKey, jobId)}`
+  return `${lotDraftPrefix(storeKey, jobId)}${storeKey.slice(storeKey.lastIndexOf('|') + 1)}`
 }
 
 /** Where a lot's box keeps that Retry found a message queued, until the operator has seen it. */
@@ -235,13 +240,13 @@ export function useHeldPendingSends(): readonly PendingSend[] {
   return useSyncExternalStore(subscribePendingSends, () => heldSnapshot)
 }
 
-/** A send that still needs something, with the session it names. */
+/** A send that isn't settled, with the session it names. */
 export type UnsettledSend = PendingSend & { session: PendingSendSession }
 
 const NO_UNSETTLED: readonly UnsettledSend[] = []
 
 /**
- * The sends in flight, unconfirmed or refused that a lot's message box answers for: the shown session's,
+ * The sends in flight or unconfirmed that a lot's message box answers for: the shown session's,
  * through any of its lots, and the lot's own to any of its sessions, so a newer session never hides
  * one sent to an earlier.
  */
@@ -338,7 +343,7 @@ export function unreadPendingSends(sends: readonly PendingSend[], read: HeldRead
   )
   const shown: PendingSend[] = []
   for (const send of sends) {
-    if (send.status === 'unconfirmed' || send.status === 'refused') {
+    if (send.status === 'unconfirmed') {
       continue
     }
     if (send.status === 'saved') {

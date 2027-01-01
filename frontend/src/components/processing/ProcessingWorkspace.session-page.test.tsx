@@ -665,7 +665,7 @@ test('a refused message stays shown when the next read names a newer session', a
   )
 
   expect(await screen.findByText(/^Attempt 2/)).toBeVisible()
-  expect(screen.getByText(/“Check the reel” is back in the message box/)).toBeVisible()
+  expect(screen.getByText(/The refused message is back in the message box/)).toBeVisible()
 })
 
 test('a refused message isn’t shown on another session’s page', async () => {
@@ -684,12 +684,12 @@ test('a refused message isn’t shown on another session’s page', async () => 
     await screen.findByRole('textbox', { name: 'Message Research' }),
     'Check the reel{Enter}',
   )
-  await screen.findByText(/“Check the reel” is back in the message box/)
+  await screen.findByText(/The refused message is back in the message box/)
 
   show(H.attempt2)
 
   expect(screen.getByRole('textbox', { name: 'Message Research' })).toHaveValue('')
-  expect(screen.queryByText(/“Check the reel” is back in the message box/)).toBeNull()
+  expect(screen.queryByText(/The refused message is back in the message box/)).toBeNull()
 
   // The notice was the page's; the text is still in the first session's box.
   show(H.attempt)

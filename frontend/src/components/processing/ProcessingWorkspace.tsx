@@ -17,19 +17,13 @@ import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { recipientOf, sameRecipient, sendRequest } from '#/processing/agent-requests'
-import {
-  clearPending,
-  confirmPending,
-  pendingMessage,
-  usePendingMessage,
-  usePendingQueued,
-  useWrittenFor,
-} from '#/processing/pending-messages'
+import { confirmPending, usePendingMessage, usePendingQueued } from '#/processing/pending-messages'
 import {
   UNPINNED_SESSION,
   chatDraftKey,
   pendingSendKey,
   recoveredKey,
+  siblingSendKey,
   useUnsettledSends,
 } from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
@@ -901,9 +895,7 @@ export function ProcessingWorkspace({
   // How it ended keeps the drawer too: that it was queued, or its text back in the box.
   const drawerRecovered = recoveredKey(drawerStoreKey, sessionJobId ?? '')
   const drawerDraftKey = chatDraftKey(drawerStoreKey, sessionJobId ?? '')
-  const drawerDraft = usePendingMessage(drawerDraftKey)
-  const drawerDraftFor = useWrittenFor(drawerDraftKey)
-  const drawerReturned = drawerDraft !== '' && drawerDraftFor === drawerAttempt
+  const drawerReturned = usePendingMessage(drawerDraftKey) !== ''
   const sendKept = usePendingQueued(drawerRecovered) !== '' || drawerSending || drawerReturned
 
   /**
@@ -1040,14 +1032,13 @@ export function ProcessingWorkspace({
 
   function closeDrawer() {
     if (sessionJobId) {
-      const draftKey = chatDraftKey(drawerStoreKey, sessionJobId)
-      const shown =
-        (liveSessionJob !== undefined && !waitingForRead) ||
-        pendingMessage(draftKey).writtenFor === drawerAttempt
-      // A box that hides a draft for another session keeps it when it closes.
-      if (shown) {
-        clearPending(draftKey)
-      }
+      // Its own draft, or one typed before its session was known. The lot's others are kept.
+      const own = [drawerAttempt, liveSessionJob?.attempt_id, UNPINNED_SESSION]
+      own.forEach((attempt) => {
+        if (attempt) {
+          confirmPending(chatDraftKey(siblingSendKey(drawerStoreKey, attempt), sessionJobId))
+        }
+      })
       confirmPending(drawerRecovered)
     }
     drawerRestore?.disarm()

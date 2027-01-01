@@ -1,8 +1,9 @@
+import { useState } from 'react'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import type { ProcessingClient } from '#/processing/types'
 import { sendRequest } from '#/processing/agent-requests'
 import { continuationEnded } from '#/processing/continuation'
-import { newestInboxSeq, UNPINNED_SESSION } from '#/processing/pending-sends'
+import { newestInboxSeq, siblingSendKey, UNPINNED_SESSION } from '#/processing/pending-sends'
 import { SESSION_NOT_READING } from '#/processing/session-history'
 import { SessionChatPanel } from './SessionChatPanel'
 
@@ -22,6 +23,7 @@ export interface ComposerGate {
 }
 
 interface Props extends ComposerGate {
+  /** The store key of `attemptId`, or of no session yet. */
   storeKey: string
   batchId: string
   jobId: string
@@ -31,8 +33,10 @@ interface Props extends ComposerGate {
   attemptId: string | undefined
   label: string
   chat: NonNullable<ProcessingClient['chat']>
-  /** The history on screen, if it has loaded; it only places messages and dates a typed draft. */
+  /** The history on screen, if it has loaded; it only places messages and describes a left session. */
   history: SessionHistoryDto | undefined
+  /** The session a view that isn't of one session shows, which can lag behind `attemptId`. */
+  onScreen?: string
   refresh: () => void
 }
 
@@ -53,30 +57,39 @@ export function SessionComposer({
   batchId,
   chat,
   history,
+  onScreen,
+  storeKey,
   sendUnavailable,
   freshDisabled,
   ...panel
 }: Props) {
-  const current = job !== undefined && attemptId !== undefined && job.attempt_id === attemptId
+  // The box writes to the session on screen, unless the operator turned it to the lot's current one.
+  const [turnedTo, setTurnedTo] = useState<string>()
+  const shown = onScreen ?? attemptId
+  const session = turnedTo !== undefined && turnedTo === attemptId ? turnedTo : shown
+  const isCurrent = job !== undefined && job.attempt_id === session
+  const elsewhere = job !== undefined && job.attempt_id === attemptId && !isCurrent
   // A session the lot has left is described by its history alone.
-  const past = history?.session.attempts.find(
-    (attempt) => attempt.id === (attemptId ?? history.session.current_attempt_id),
-  )
+  const left = history?.session.attempts.find((attempt) => attempt.id === session)
 
   return (
     <SessionChatPanel
       {...panel}
+      storeKey={siblingSendKey(storeKey, session ?? UNPINNED_SESSION)}
       batchId={batchId}
       jobId={jobId}
-      attemptId={attemptId ?? UNPINNED_SESSION}
-      past={job !== undefined && attemptId !== undefined && !current}
-      unverified={job === undefined && attemptId !== undefined}
-      shownAttemptId={history?.session.current_attempt_id}
-      state={(current ? job.session_state : past?.session_state) ?? 'queued'}
-      continuation={current ? job.continuation : past?.continuation}
+      attemptId={session ?? UNPINNED_SESSION}
+      past={job !== undefined && attemptId !== undefined && job.attempt_id !== attemptId}
+      elsewhere={elsewhere}
+      writeToCurrent={() => {
+        setTurnedTo(attemptId)
+        return storeKey
+      }}
+      state={(isCurrent ? job.session_state : left?.session_state) ?? 'queued'}
+      continuation={isCurrent ? job.continuation : left?.continuation}
       newestInboxSeq={history && newestInboxSeq(history, jobId)}
       sendUnavailable={sendUnavailable ?? refusalReason(job, attemptId)}
-      freshDisabled={freshDisabled || !current}
+      freshDisabled={freshDisabled || !isCurrent}
       send={(text, key, lotJobId, receiptOnly, to) =>
         sendRequest(chat, batchId, { jobId: lotJobId, attemptId: to, text, key }, receiptOnly)
       }

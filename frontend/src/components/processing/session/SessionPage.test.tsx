@@ -194,7 +194,7 @@ test('a message goes to a session the history doesn’t show yet only when told 
   send.mockReturnValue(reply.promise)
   await userEvent.type(screen.getByRole('textbox', { name: 'Message Research' }), 'Look again')
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
-  await userEvent.click(screen.getByRole('button', { name: 'Use it for the newer session' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Use this draft for that session' }))
   await userEvent.click(screen.getByRole('button', { name: 'Send' }))
   await waitFor(() => expect(send).toHaveBeenCalledOnce())
   expect(send.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt2 })

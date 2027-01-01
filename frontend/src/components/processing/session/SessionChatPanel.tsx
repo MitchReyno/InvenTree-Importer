@@ -11,11 +11,11 @@ import {
   confirmPending,
   editPending,
   noteQueued,
-  pendingMessage,
+  prependPending,
+  useDraftsUnder,
   usePendingMessage,
   usePendingProblem,
   usePendingQueued,
-  useWrittenFor,
 } from '#/processing/pending-messages'
 import {
   continuationEnded,
@@ -25,6 +25,7 @@ import {
 import {
   chatDraftKey,
   dropPendingSend,
+  lotDraftPrefix,
   recoveredKey,
   hasPendingSendKey,
   nextHistoryOrder,
@@ -51,14 +52,14 @@ interface Props {
   lotLabel?: (lotId: string) => string | undefined
   /** Whether the session has other lots, whose messages Start fresh on this one leaves. */
   grouped?: boolean
-  /** The session a new message names, or `UNPINNED_SESSION` before a read has given it. */
+  /** The one session this box writes to, or `UNPINNED_SESSION` before any is known. */
   attemptId: string
   /** Whether the lot has moved on from this session, which then takes nothing more. */
   past?: boolean
-  /** Whether no verified Processing read has said yet if the named session is the lot's own. */
-  unverified?: boolean
-  /** The session on screen, for a draft typed before `attemptId` is known. */
-  shownAttemptId?: string
+  /** Whether the lot's current session isn't the one on screen, which the box is then for. */
+  elsewhere?: boolean
+  /** Turns the box to the lot's current session, though the page doesn't show it yet. */
+  writeToCurrent?: () => string
   /**
    * Queues one message to the given session through the given lot; the same key is reused only to
    * retry that exact message. `receiptOnly` asks only whether it was queued, where a new message
@@ -193,8 +194,8 @@ export function SessionChatPanel({
   label = 'Message this session',
   attemptId,
   past = false,
-  unverified = false,
-  shownAttemptId,
+  elsewhere = false,
+  writeToCurrent,
   sendUnavailable,
   readyNow = () => true,
 }: Props) {
@@ -212,55 +213,50 @@ export function SessionChatPanel({
   } | null>(null)
   const [retryProblem, setRetryProblem] = useState({ key: '', problem: '' })
   const draftKey = chatDraftKey(storeKey, jobId)
-  const target = attemptId === UNPINNED_SESSION ? undefined : attemptId
-  const kept = usePendingMessage(draftKey)
-  const writtenFor = useWrittenFor(draftKey)
-  const foreign = kept.trim() !== '' && target !== undefined && writtenFor !== target
-  // What is on screen is what the operator answers, even if the lot has moved on since.
-  const onScreen = shownAttemptId ?? target ?? null
-  const newerUnseen = target !== undefined && onScreen !== target
-  // Nothing new goes to a session that isn't on screen until the operator says so here.
-  const [confirmedFor, setConfirmedFor] = useState<string | null>(null)
-  const unseen = newerUnseen && confirmedFor !== target
-  // A past session's box shows only what was written for it, as does one not yet known to be
-  // current. Typing there would replace the draft it hides.
-  const hidden = foreign && (past || unverified)
-  const draft = hidden ? '' : kept
-  const keptProblem = usePendingProblem(draftKey)
-  const ownRefusal = draft ? keptProblem : ''
-  const elsewhere =
+  const lotDrafts = lotDraftPrefix(storeKey, jobId)
+  // Text in the box stays there when the lot's session changes under it, still as the draft of
+  // the session it was typed for. An empty box moves on.
+  const [boxKey, setBoxKey] = useState(draftKey)
+  const inBox = usePendingMessage(boxKey)
+  const stays = boxKey.startsWith(lotDrafts) && inBox.trim() !== '' && !past
+  if (boxKey !== draftKey && !stays) {
+    setBoxKey(draftKey)
+  }
+  const draft = inBox
+  const misaddressed = boxKey !== draftKey
+  const others = useDraftsUnder(lotDrafts).filter(({ id }) => id !== boxKey)
+  const problem = usePendingProblem(boxKey)
+  const ownRefusal = problem && `The refused message is back in the message box. ${problem}`
+  const throughAnotherLot =
     refused && refused.jobId !== jobId
       ? `“${refused.text}” is back in the message box of the lot it went through. ${refused.problem}`
       : ''
-  const refusal = ownRefusal || elsewhere
+  const refusal = ownRefusal || throughAnotherLot
 
-  // A draft keeps the session it was first typed for; only the operator gives it another.
-  const misaddressed = !past && (foreign || (unseen && kept.trim() !== ''))
+  const setDraft = (text: string) => editPending(boxKey, text)
 
-  const setDraft = (text: string) => {
-    const before = pendingMessage(draftKey)
-    const first = before.text.trim() === '' || before.writtenFor === undefined
-    editPending(draftKey, text, undefined, first ? onScreen : before.writtenFor)
+  /** Gives a draft to another session; only the operator does. */
+  const moveDraft = (from: string, to: string, text: string) => {
+    if (from === to) {
+      return
+    }
+    prependPending(to, text)
+    confirmPending(from)
   }
 
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
-  const held = useUnsettledSends(storeKey, jobId)
-  const unsettled = held.filter((send) => send.status !== 'refused')
-  const returned = held.filter((send) => send.status === 'refused')
+  const unsettled = useUnsettledSends(storeKey, jobId)
   const unconfirmed = unsettled.filter((send) => send.status === 'unconfirmed')
   // A cancelled session takes no messages, and one kept as history reads nothing sent to it.
   const cancelled = state === 'cancelled' || continuation?.stopped === 'cancelled'
-  const ended = cancelled || past || continuationEnded(continuation)
-  const closed = ended || hidden
-  const closedReason = !ended
-    ? 'This lot has a draft for another session, so this box waits for Processing to load.'
-    : cancelled
-      ? 'This session was cancelled, so it can’t take messages.'
-      : 'This session is kept as history, so it can’t take messages.'
+  const closed = cancelled || past || continuationEnded(continuation)
+  const closedReason = cancelled
+    ? 'This session was cancelled, so it can’t take messages.'
+    : 'This session is kept as history, so it can’t take messages.'
   const next = nextStep(state, continuation, lotLabel)
   const tooLong = draft.length > MAX_MESSAGE
   const sendBlocked =
-    writesBlocked !== null || sendUnavailable !== undefined || tooLong || misaddressed
+    writesBlocked !== null || sendUnavailable !== undefined || tooLong || misaddressed || elsewhere
 
   const session = { storeKey, batchId, attemptId }
 
@@ -276,21 +272,8 @@ export function SessionChatPanel({
     })
     if (result.outcome === 'refused') {
       const { problem } = result
-      const box = chatDraftKey(storeKey, item.jobId)
-      const typed = pendingMessage(box)
-      const own = typed.text.trim() === '' || typed.writtenFor === to.attemptId
-      if (!own) {
-        // What is in the box is for another session, so this stays apart from it.
-        startPendingSend(to, { ...item, status: 'refused', problem })
-        return
-      }
-      // Back in its own lot's box ahead of anything typed since, where it outlives this page.
-      editPending(
-        box,
-        typed.text.trim() === '' ? item.text : `${item.text}\n\n${typed.text}`,
-        `“${item.text}” is back in the message box. ${problem}`,
-        to.attemptId,
-      )
+      // Back as its own session's draft, ahead of anything typed since, where it outlives this page.
+      prependPending(chatDraftKey(to.storeKey, item.jobId), item.text, problem)
       dropPendingSend(to.storeKey, item.key)
       setRefused({ jobId: item.jobId, text: item.text, problem })
     }
@@ -304,13 +287,12 @@ export function SessionChatPanel({
       closed ||
       sendBlocked ||
       !readyNow() ||
-      unsettledSends(storeKey, jobId).some((send) => send.status !== 'refused') ||
+      unsettledSends(storeKey, jobId).length > 0 ||
       (gate !== undefined && gate.blocked() !== null)
     ) {
       return false
     }
     setMessage('')
-    setConfirmedFor(null)
     confirmPending(recoveredAt)
     setRefused(null)
     const item = { text, key: keyFor({ jobId, attemptId, text }), jobId, after: newestInboxSeq }
@@ -331,8 +313,8 @@ export function SessionChatPanel({
     const receiptOnly =
       closed ||
       sendUnavailable !== undefined ||
-      item.session.attemptId !== target ||
-      newerUnseen ||
+      item.session.attemptId !== attemptId ||
+      elsewhere ||
       !readyNow()
     void deliver(
       item.session,
@@ -341,18 +323,6 @@ export function SessionChatPanel({
       refresh,
       { sentBefore: true, gate, recoveredAt },
     ).then((result) => settled(item, item.session, result, { retried: true }))
-  }
-
-  /** Puts a refused message ahead of the draft, both for the session on screen. */
-  const addReturned = (item: UnsettledSend) => {
-    const typed = pendingMessage(draftKey).text
-    editPending(
-      draftKey,
-      typed.trim() === '' ? item.text : `${item.text}\n\n${typed}`,
-      undefined,
-      onScreen,
-    )
-    dropPendingSend(item.session.storeKey, item.key)
   }
 
   return (
@@ -382,7 +352,7 @@ export function SessionChatPanel({
       {unconfirmed.map((item) => (
         <Unconfirmed role="alert" key={item.key}>
           Sending “{item.text}”{' '}
-          {item.session.attemptId !== onScreen && 'to another session of this lot '}
+          {item.session.attemptId !== attemptId && 'to another session of this lot '}
           was not confirmed. It may already be queued.{' '}
           {retryProblem.key === item.key && retryProblem.problem}
           <span>
@@ -395,28 +365,29 @@ export function SessionChatPanel({
           </span>
         </Unconfirmed>
       ))}
-      {returned.map((item) => (
-        <Unconfirmed role="alert" key={item.key}>
-          “{item.text}” {item.session.attemptId !== onScreen && 'to another session of this lot '}
-          wasn’t queued. {item.problem}
-          <span>
-            {target !== undefined && !closed && item.jobId === jobId && (
-              <>
-                <Button
-                  type="button"
-                  disabled={kept.trim() !== '' && writtenFor !== onScreen}
-                  onClick={() => addReturned(item)}
-                >
-                  Put it in the message box
-                </Button>{' '}
-              </>
-            )}
-            <Button type="button" onClick={() => dropPendingSend(item.session.storeKey, item.key)}>
-              Discard
-            </Button>
-          </span>
-        </Unconfirmed>
-      ))}
+      {/* An earlier session's page leaves the lot's other drafts to its current one. */}
+      {!past &&
+        others.map(({ id, text, problem: why }) => (
+          <Unconfirmed role={why ? 'alert' : 'note'} key={id}>
+            Draft for {id === draftKey ? 'this' : 'another'} session of this lot: “{text}” {why}
+            <span>
+              {id !== draftKey &&
+                !closed &&
+                !elsewhere &&
+                !misaddressed &&
+                attemptId !== UNPINNED_SESSION && (
+                  <>
+                    <Button type="button" onClick={() => moveDraft(id, draftKey, text)}>
+                      Use it for this session
+                    </Button>{' '}
+                  </>
+                )}
+              <Button type="button" onClick={() => confirmPending(id)}>
+                Discard draft
+              </Button>
+            </span>
+          </Unconfirmed>
+        ))}
       {refusal && <Small role="alert">{refusal}</Small>}
       <SessionChat
         messages={[]}
@@ -436,19 +407,27 @@ export function SessionChatPanel({
           </Button>
         </Paragraph>
       )}
-      {misaddressed && !closed && !sendUnavailable && (
+      {elsewhere && writeToCurrent && !sendUnavailable && (
         <Paragraph>
-          {newerUnseen
-            ? `This lot has a newer session, which isn’t shown here yet. This draft ${foreign ? 'isn’t' : 'is'} for it.`
-            : 'This draft was written for another session of this lot.'}{' '}
+          This lot’s current session isn’t shown here yet.{' '}
           <Button
             type="button"
             onClick={() => {
-              setConfirmedFor(target ?? null)
-              editPending(draftKey, draft, undefined, target)
+              const current = writeToCurrent()
+              if (draft.trim() !== '') {
+                moveDraft(boxKey, chatDraftKey(current, jobId), draft)
+              }
             }}
           >
-            {newerUnseen ? 'Use it for the newer session' : 'Use it for this session'}
+            {draft.trim() === '' ? 'Write to that session' : 'Use this draft for that session'}
+          </Button>
+        </Paragraph>
+      )}
+      {misaddressed && !closed && !elsewhere && !sendUnavailable && (
+        <Paragraph>
+          This draft was written for another session of this lot.{' '}
+          <Button type="button" onClick={() => moveDraft(boxKey, draftKey, draft)}>
+            Use it for this session
           </Button>
         </Paragraph>
       )}

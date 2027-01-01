@@ -531,7 +531,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 - PR-B4a merged as #1791 (`ead1b0976`). Decisions in PR-B4b:
   - One message box serves both session views. It sits outside the history-loading branch and keeps its place in the page as the history loads, so focus and text survive.
 
-  - A lot has one chat draft, where it had one for each session. It is kept with the session it was first typed for (`writtenFor`), and only "Use it for this session" changes that. A draft typed before a verified read names the session is bound to the one the history showed, or to none, which always asks (#461).
+  - Each session keeps its own chat draft, as before, and the box writes to one session. Rounds 1 to 5 reviewed a single draft for the lot with a stored address (`writtenFor`); after round 5 that was dropped (below).
 
   - An earlier session's page shows only text written for that session, and its box is closed even before its history loads.
 
@@ -543,11 +543,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
   - The Processing read makes one more query, whatever the number of lots, so its budget in `read.query-counts.integration.test.ts` went from 153 to 155 (it is 154 now).
 
-    | Field        | Meaning                                 | Set by                                                    | Cleared by                    | Read by                 | Invariant                                    |
-    | ------------ | --------------------------------------- | --------------------------------------------------------- | ----------------------------- | ----------------------- | -------------------------------------------- |
-    | `writtenFor` | The session a lot's draft was typed for | First typing, a refusal (the message's own), "Use it for" | Sending or emptying the draft | The box's Send and note | A draft is sent only to the session it names |
-
-  - Tests: `SessionComposer.sequence.test.tsx` mixes typing, sends, lost answers, replacements, archives, reads and leaving the page. With each of four rules removed it failed: three every time at the CI count, and the fourth, a refused message's own session, in about one run of three, so `SessionComposer.test.tsx` pins that one.
+  - Tests: `SessionComposer.sequence.test.tsx` mixes typing, sends, lost answers, replacements, archives, reads and leaving the page. The rules it catches when removed are listed after round 5.
 
   - Impact check: searched `session_state` beside an attempt for other places that decide whether a message can go (`recipientOf` was the only one), `chatDraftKey` and `usePendingSends` for every reader of the two stores, and `sendUnavailable` for both views.
 
@@ -575,3 +571,14 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - An earlier session's page, before Processing had loaded, showed the newer session's draft in an open box, where typing replaced it. A page or drawer not yet known to be current hides a draft for another session and keeps its box closed, and closing such a drawer keeps the draft.
 
   - Impact check before round 5: each thing these views show, and the session it comes from. The transcript, its overlay and the "another session" labels follow the session on screen; sending, the next step and the box follow Processing. The drawer reads its own session's history, so its transcript can't differ.
+
+  - Round 5 (`91d984e56`): two blocking and one minor. Putting a refused message back in the box gave it to another session unasked; an unpinned page before Processing loaded put the newer session's draft in an editable box; a group's Retry followed the send target while the transcript followed the screen.
+
+  - Five rounds had found eight blocking defects, seven of them one class: a shared draft made every view work out whose text it held and where it would go. The design changed so the class can't occur, and all three findings went with it:
+    - A draft is kept under its session's key. Nothing stores an address, and `writtenFor` and the `refused` send status are gone.
+    - The box, its sends and its unsettled messages all follow one session: the one on screen, or the lot's current one after "Write to that session". A page linked to a session is always that session's.
+    - Text in the box stays there when the session changes, still as the earlier session's draft. The lot's other drafts are listed beside the box with "Use it for this session" and "Discard draft". A refused message goes back to its own session's draft, so it needs no state of its own.
+
+  - Impact check before round 6: every reader and writer of a chat draft (searched `chatDraftKey`, `editPending` and `prependPending`), closing the drawer, which drops only the drafts typed in it, and the blocked-writes notice, which lists drafts without needing a case for refused ones.
+
+  - The sequence test models each session's draft. Removing each of six rules failed it: sending another session's draft, sending where the session isn't shown, and overwriting on a move in every run of three; Retry inserting there in two; and a refused message given to the shown session, and a draft moved onto itself, in one. `SessionComposer.test.tsx` pins those two. The last was a bug it found in this design.

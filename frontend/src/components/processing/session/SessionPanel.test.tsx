@@ -673,7 +673,7 @@ test('a send the session refuses says it wasn’t sent', async () => {
   await screen.findByLabelText('Message Research')
   send('Check the reel label')
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    /“Check the reel label” is back in the message box\. It wasn’t sent: that session isn’t reading these messages now/,
+    /The refused message is back in the message box\. It wasn’t sent: that session isn’t reading these messages now/,
   )
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })

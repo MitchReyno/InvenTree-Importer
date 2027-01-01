@@ -654,7 +654,7 @@ test('preserves a newer composer draft when a delayed send refusal lands', async
   })
 
   // It never left the page, so it goes back ahead of the newer draft.
-  expect(await screen.findByRole('alert')).toHaveTextContent('“Message A”')
+  expect(await screen.findByRole('alert')).toHaveTextContent('is back in the message box')
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
   expect(box).toHaveValue('Message A\n\nMessage B in progress')
   expect(pendingMessage(chatDraftKey('batch:delayed-refusal-preserves-next', 'job')).text).toBe(
@@ -956,7 +956,7 @@ test('a refusal that lands while the drawer is closed is told when it opens agai
   await act(async () => reply.reject(new IntakeRequestError(409, 'batch_archived')))
   render(panel())
   expect(screen.getByRole('alert')).toHaveTextContent(
-    '“Count them” is back in the message box. It wasn’t sent: this batch is archived.',
+    'The refused message is back in the message box. It wasn’t sent: this batch is archived.',
   )
   const box = screen.getByLabelText('Message this session')
   expect(box).toHaveValue('Count them')

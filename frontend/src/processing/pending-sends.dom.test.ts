@@ -8,10 +8,12 @@ import {
   clearPendingSends,
   dropScopeSends,
   hasAnyPendingSend,
+  lotDraftPrefix,
   nextHistoryOrder,
   pendingSendKey,
   retireCoveredSends,
   settlePendingSend,
+  siblingSendKey,
   startPendingSend,
   unreadPendingSends,
   unsettledSends,
@@ -330,10 +332,12 @@ describe('what a lot’s message box answers for', () => {
     expect(unsettledSends(later.storeKey, H.job)).toBe(unsettledSends(later.storeKey, H.job))
   })
 
-  it('is one draft for the lot, whichever session is shown', () => {
-    expect(chatDraftKey(session.storeKey, H.job)).toBe(chatDraftKey(later.storeKey, H.job))
-    expect(chatDraftKey(session.storeKey, H.job)).not.toBe(
-      chatDraftKey(session.storeKey, H.otherJob),
-    )
+  it('is a draft for each session, all under the lot', () => {
+    const draft = chatDraftKey(session.storeKey, H.job)
+    expect(draft).not.toBe(chatDraftKey(later.storeKey, H.job))
+    expect(siblingSendKey(session.storeKey, H.attempt2)).toBe(later.storeKey)
+    const lot = lotDraftPrefix(later.storeKey, H.job)
+    expect(draft.startsWith(lot)).toBe(true)
+    expect(chatDraftKey(session.storeKey, H.otherJob).startsWith(lot)).toBe(false)
   })
 })

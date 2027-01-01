@@ -71,7 +71,7 @@ const step = fc.oneof(
   { weight: 2, arbitrary: fc.constant({ kind: 'history' as const }) },
   // Another view of the lot, whose cached history shows the first session.
   { weight: 2, arbitrary: fc.constant({ kind: 'cached-view' as const }) },
-  { weight: 2, arbitrary: fc.constant({ kind: 'put-back' as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: 'turn' as const }) },
   { weight: 2, arbitrary: fc.constant({ kind: 'leave' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'discard' as const }) },
 )
@@ -87,18 +87,15 @@ test('a chat message goes only to the session it was written for, and is never l
       let seen = { ...server.state }
       let pinned = true
       let written = 0
-      /** The session the operator last gave the draft, or null before one was named. */
-      let addressed: string | null = null
       /** Sent text whose outcome the page hasn't told. */
       let waiting: string | null = null
-      /** Refused messages kept apart from a draft for another session. */
-      let returned: string[] = []
       /** The session the history on screen shows. */
       let visible: string | null = null
-      /** The session not on screen that the operator last agreed to send to. */
-      let agreed: string | null = null
-      /** The draft as the operator left it. */
-      let draft = ''
+      /** The unshown session the operator last turned this box to. */
+      let turned: string | null = null
+      /** Each session's draft as the operator left it, and whose is in the box. */
+      const drafts = new Map<string, string>()
+      let boxOf = 'attempt-1'
 
       /** Text as the page shows it, where a line break is a space. */
       const oneLine = (text: string) => text.replace(/\s+/g, ' ')
@@ -107,7 +104,17 @@ test('a chat message goes only to the session it was written for, and is never l
 
       const shown = () => (pinned ? `attempt-${seen.attempt}` : null)
 
-      /** Anything new given to a session not on screen; thrown there, the page would catch it. */
+      /** The session the box is for: the one on screen, or the one it was turned to. */
+      const session = () =>
+        turned !== null && turned === shown() ? turned : (visible ?? shown() ?? 'unpinned')
+
+      const draft = () => drafts.get(boxOf) ?? ''
+
+      /** Puts text ahead of a session's draft. */
+      const giveTo = (to: string, text: string) =>
+        drafts.set(to, drafts.get(to) ? `${text}\n\n${drafts.get(to)}` : text)
+
+      /** Anything new given to a session the box isn't for; thrown there, the page would catch it. */
       const misdirected: Wire[] = []
 
       const chat = (async (_batch, _job, body, key, query) => {
@@ -117,8 +124,7 @@ test('a chat message goes only to the session it was written for, and is never l
           key,
           receiptOnly: query?.receipt_only === 'true',
         }
-        const onScreen = wire.attempt === (visible ?? shown()) || wire.attempt === agreed
-        if (!wire.receiptOnly && (wire.attempt !== shown() || !onScreen)) {
+        if (!wire.receiptOnly && (wire.attempt !== shown() || wire.attempt !== session())) {
           misdirected.push(wire)
         }
         return new Promise((resolve, reject) => {
@@ -155,6 +161,7 @@ test('a chat message goes only to the session it was written for, and is never l
                     entries: [],
                   } as unknown as SessionHistoryDto)
             }
+            onScreen={visible ?? undefined}
             refresh={() => {}}
           />
         )
@@ -176,20 +183,16 @@ test('a chat message goes only to the session it was written for, and is never l
       try {
         for (const { kind, ...rest } of steps) {
           if (kind === 'type') {
-            if (draft === '') {
-              addressed = visible ?? shown()
-            }
-            draft = draft ? `${draft} more` : `Message ${(written += 1)}.`
-            fireEvent.change(box(), { target: { value: draft } })
+            drafts.set(boxOf, draft() ? `${draft()} more` : `Message ${(written += 1)}.`)
+            fireEvent.change(box(), { target: { value: draft() } })
           } else if (kind === 'send' && !out) {
-            const text = draft
+            const text = draft()
             await act(async () => void press('Send'))
             const sent = out as { wire: Wire } | null
             if (sent) {
-              expect(sent.wire).toMatchObject({ text, attempt: addressed, receiptOnly: false })
+              expect(sent.wire).toMatchObject({ text, attempt: boxOf, receiptOnly: false })
               waiting = text
-              draft = ''
-              agreed = null
+              drafts.delete(boxOf)
             }
           } else if (kind === 'retry' && !out) {
             await act(async () => void press('Retry this message'))
@@ -210,14 +213,7 @@ test('a chat message goes only to the session it was written for, and is never l
               waiting = null
               if (refusal) {
                 expect(server.committed.has(wire.key)).toBe(false)
-                if (draft && addressed !== wire.attempt) {
-                  returned.push(wire.text)
-                } else {
-                  // Ahead of what was typed since, for the session it was sent to.
-                  draft = draft ? `${wire.text}\n\n${draft}` : wire.text
-                  addressed = wire.attempt
-                  expect(document.body).toHaveTextContent('is back in the message box')
-                }
+                giveTo(wire.attempt, wire.text)
               }
             }
           } else if (kind === 'end') {
@@ -231,53 +227,54 @@ test('a chat message goes only to the session it was written for, and is never l
             pinned = true
           } else if (kind === 'unpin') {
             pinned = false
-          } else if (
-            kind === 'readdress' &&
-            press(
-              visible && visible !== shown()
-                ? 'Use it for the newer session'
-                : 'Use it for this session',
-            )
-          ) {
-            addressed = shown()
-            agreed = shown()
+          } else if (kind === 'readdress' && press('Use it for this session')) {
+            const from =
+              boxOf === session()
+                ? [...drafts].find(
+                    ([of, text]) =>
+                      of !== boxOf && box().value === (draft() ? `${text}\n\n${draft()}` : text),
+                  )?.[0]
+                : boxOf
+            expect(from).toBeDefined()
+            giveTo(session(), drafts.get(from!)!)
+            drafts.delete(from!)
+            boxOf = session()
+          } else if (kind === 'turn' && press('Write to that session')) {
+            turned = shown()
+          } else if (kind === 'turn' && press('Use this draft for that session')) {
+            turned = shown()
+            const text = draft()
+            if (boxOf !== turned) {
+              drafts.delete(boxOf)
+              giveTo(turned!, text)
+            }
+            boxOf = turned!
           } else if (kind === 'history') {
             visible = `attempt-${server.state.attempt}`
-          } else if (kind === 'put-back' && press('Put it in the message box')) {
-            const put = returned.find(
-              (text) => box().value === (draft ? `${text}\n\n${draft}` : text),
-            )
-            expect(put).toBeDefined()
-            returned = returned.filter((text) => text !== put)
-            draft = box().value
-            addressed = visible ?? shown()
           } else if (kind === 'leave') {
             view.unmount()
-            agreed = null
+            turned = null
+            boxOf = session()
             view = render(page())
           } else if (kind === 'cached-view') {
             view.unmount()
             visible = 'attempt-1'
-            agreed = null
+            turned = null
+            boxOf = session()
             view = render(page())
           } else if (kind === 'discard' && !out && press('Discard')) {
-            // The unconfirmed message is listed first.
-            if (waiting) {
-              waiting = null
-            } else {
-              returned = returned.filter((text) => words().includes(`“${oneLine(text)}”`))
-            }
+            waiting = null
           }
           view.rerender(page())
+          if (!draft()) {
+            boxOf = session()
+          }
           expect(misdirected).toEqual([])
-          returned.forEach((text) => expect(words()).toContain(`“${oneLine(text)}”`))
-          expect(box().value).toBe(draft)
-          if (draft && pinned && !seen.ended && !seen.archived) {
-            // The page asks exactly while the draft's destination isn't the one on screen.
-            const note = screen.queryByText(/written for another session|(isn’t|is) for it/)
-            const unseen = visible !== null && visible !== shown() && agreed !== shown()
-            expect(note !== null, `addressed to ${addressed}, shown ${shown()}`).toBe(
-              addressed !== shown() || unseen,
+          expect(box().value).toBe(draft())
+          // Every other draft of the lot is beside the box, whole.
+          for (const [of, text] of drafts) {
+            expect(of === boxOf || words().includes(`“${oneLine(text)}”`), `${of}: ${text}`).toBe(
+              true,
             )
           }
           if (waiting && !out) {

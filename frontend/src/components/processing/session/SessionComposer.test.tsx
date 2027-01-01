@@ -47,6 +47,7 @@ function show(first: Partial<Props> = {}) {
         label="Message"
         chat={chat}
         history={undefined}
+        onScreen={props.history?.session.current_attempt_id}
         refresh={vi.fn()}
         {...props}
       />
@@ -162,7 +163,7 @@ test('a message lost on the way to a replaced session is recovered from the lot�
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })
 
-test('a message the replaced session never got comes back still addressed to it', async () => {
+test('a message the replaced session never got waits beside the newer one’s box', async () => {
   const composer = show()
   composer.chat
     .mockRejectedValueOnce(new TypeError('connection reset'))
@@ -172,10 +173,13 @@ test('a message the replaced session never got comes back still addressed to it'
   composer.show(next)
   await userEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('no record of it')
-  expect(box()).toHaveValue('Look again')
-  expect(sendButton()).toBeDisabled()
+  expect(
+    await screen.findByText(/Draft for another session of this lot: “Look again”/),
+  ).toBeVisible()
+  expect(screen.getByRole('alert')).toHaveTextContent('no record of it')
+  expect(box()).toHaveValue('')
   await userEvent.click(screen.getByRole('button', { name: 'Use it for this session' }))
+  expect(box()).toHaveValue('Look again')
   await userEvent.click(sendButton())
   expect(composer.chat.mock.calls[2][2]).toMatchObject({ attempt_id: H.attempt2 })
 })
@@ -186,10 +190,10 @@ test('a draft answers the session on screen, though the lot has moved on from it
   const composer = show({ ...next, history: shown })
   await userEvent.type(box(), 'Look again{Enter}')
   expect(composer.chat).not.toHaveBeenCalled()
-  // The page says the destination isn't what it shows, rather than calling it this session.
-  expect(screen.getByText(/newer session, which isn’t shown here yet/)).toBeVisible()
+  expect(screen.getByText(/current session isn’t shown here yet/)).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Use it for this session' })).toBeNull()
-  await userEvent.click(screen.getByRole('button', { name: 'Use it for the newer session' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Use this draft for that session' }))
+  expect(box()).toHaveValue('Look again')
   await userEvent.click(sendButton())
   expect(composer.chat.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt2 })
 })
@@ -205,21 +209,16 @@ test('a refused message stays apart from a draft for the newer session', async (
 
   expect(box()).toHaveValue('For the second')
   expect(screen.getByRole('alert')).toHaveTextContent(
-    '“For the first” to another session of this lot wasn’t queued. It wasn’t sent: that session isn’t reading these messages now.',
+    'Draft for another session of this lot: “For the first” It wasn’t sent: that session isn’t reading these messages now.',
   )
   await userEvent.click(sendButton())
   expect(composer.chat.mock.calls[1][2]).toMatchObject({
     text: 'For the second',
     attempt_id: H.attempt2,
   })
-  await userEvent.click(screen.getByRole('button', { name: 'Put it in the message box' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Use it for this session' }))
   expect(box()).toHaveValue('For the first')
   expect(screen.queryByRole('alert')).toBeNull()
-  await userEvent.click(sendButton())
-  expect(composer.chat.mock.calls[2][2]).toMatchObject({
-    text: 'For the first',
-    attempt_id: H.attempt2,
-  })
 })
 
 test('a message recovered where nothing more can be sent is still said to be queued', async () => {
@@ -232,23 +231,16 @@ test('a message recovered where nothing more can be sent is still said to be que
   expect(await screen.findByText('“Look again” was queued.')).toBeVisible()
 })
 
-test('a refused message put back is for the session on screen, not one it doesn’t show', async () => {
-  const shown = history([], { attempts: [attemptHeader()] })
-  const composer = show({ history: shown })
-  const reply = deferred<never>()
-  composer.chat.mockReturnValueOnce(reply.promise)
-  await userEvent.type(box(), 'For the first{Enter}')
-  const moved = history([], { attempts: [attemptHeader({ id: H.attempt2, number: 2 })] })
-  composer.show({ ...next, history: moved })
+test('a kept draft can be let go without touching the one in the box', async () => {
+  show()
+  await userEvent.type(box(), 'For the first')
+  cleanup()
+
+  show(next)
   await userEvent.type(box(), 'For the second')
-  await act(async () => reply.reject(new IntakeRequestError(409, 'session_not_reading')))
-  // A third session takes over, which the page doesn't show yet.
-  const third = 'f4000000-0000-4000-8000-00000000000f'
-  composer.show({ attemptId: third, job: jobIn(third), history: moved })
-  await userEvent.click(screen.getByRole('button', { name: 'Put it in the message box' }))
-  expect(box()).toHaveValue('For the first\n\nFor the second')
-  expect(sendButton()).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Use it for the newer session' })).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
+  expect(screen.queryByText(/For the first/)).toBeNull()
+  expect(box()).toHaveValue('For the second')
 })
 
 test('what became of a recovered message is told by the lot’s next box, until dismissed', async () => {
@@ -269,20 +261,33 @@ test('what became of a recovered message is told by the lot’s next box, until 
   expect(screen.queryByText('“Look again” was queued.')).toBeNull()
 })
 
-test('a draft for a newer session asks again on a view still showing the earlier one', async () => {
+test('a draft for a newer session isn’t in the box of a view showing the earlier one', async () => {
   const stale = history([], { attempts: [attemptHeader()] })
   show(next)
   await userEvent.type(box(), 'For the second')
   cleanup()
 
   const composer = show({ ...next, history: stale })
-  expect(screen.getByText(/isn’t shown here yet. This draft is for it/)).toBeVisible()
-  expect(sendButton()).toBeDisabled()
-  await userEvent.click(screen.getByRole('button', { name: 'Use it for the newer session' }))
-  composer.chat.mockRejectedValueOnce(new TypeError('connection reset'))
+  expect(box()).toHaveValue('')
+  expect(screen.getByText(/Draft for another session of this lot: “For the second”/)).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Write to that session' }))
+  expect(box()).toHaveValue('For the second')
   await userEvent.click(sendButton())
-  await userEvent.click(await screen.findByRole('button', { name: 'Retry this message' }))
-  expect(composer.chat.mock.calls[1]).toContainEqual({ receipt_only: 'true' })
+  expect(composer.chat.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt2 })
+})
+
+test('before Processing loads, typing leaves the newer session’s draft alone', async () => {
+  const stale = history([], { attempts: [attemptHeader()] })
+  show(next)
+  await userEvent.type(box(), 'For the second')
+  cleanup()
+
+  const composer = show({ attemptId: undefined, job: undefined, history: stale })
+  await userEvent.type(box(), 'For the first')
+  composer.show({ ...next, history: undefined })
+  expect(box()).toHaveValue('For the first')
+  expect(sendButton()).toBeDisabled()
+  expect(screen.getByText(/Draft for this session of this lot: “For the second”/)).toBeVisible()
 })
 
 test('a message sent through one lot of a group is told where its Retry was pressed', async () => {
@@ -296,16 +301,15 @@ test('a message sent through one lot of a group is told where its Retry was pres
   expect(await screen.findByText('“Look again” was queued.')).toBeVisible()
 })
 
-test('an earlier session’s page neither shows nor replaces a newer one’s draft while it loads', async () => {
+test('an earlier session’s page never puts a newer one’s draft in its box', async () => {
   show(next)
   await userEvent.type(box(), 'For the second')
   cleanup()
 
   const composer = show({ attemptId: H.attempt, job: undefined })
   expect(box()).toHaveValue('')
-  expect(box()).toBeDisabled()
-  expect(screen.getByText(/has a draft for another session/)).toBeVisible()
   composer.show({ attemptId: H.attempt, job: jobIn(H.attempt2) })
+  expect(screen.queryByText(/For the second/)).toBeNull()
   composer.show(next)
   expect(box()).toHaveValue('For the second')
   expect(sendButton()).toBeEnabled()
@@ -316,4 +320,14 @@ test('a page still loading takes a draft where the lot has no other', async () =
   await userEvent.type(box(), 'Look again')
   composer.show({})
   expect(sendButton()).toBeEnabled()
+})
+
+test('a draft survives being given to the session it is already for', async () => {
+  const composer = show()
+  await userEvent.type(box(), 'Look again')
+  // The history is ahead: it shows a session Processing hasn't named yet.
+  const ahead = history([], { attempts: [attemptHeader({ id: H.attempt2, number: 2 })] })
+  composer.show({ history: ahead })
+  await userEvent.click(screen.getByRole('button', { name: 'Use this draft for that session' }))
+  expect(box()).toHaveValue('Look again')
 })

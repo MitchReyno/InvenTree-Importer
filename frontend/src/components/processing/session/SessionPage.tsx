@@ -103,7 +103,7 @@ export function SessionPage(props: Props) {
   // The transcript shows what was sent to the session it shows, which can lag behind Processing.
   const transcriptKey = usePendingSendKey(
     batchId,
-    held?.session.current_attempt_id ?? sendAttempt ?? UNPINNED_SESSION,
+    props.attemptId ?? held?.session.current_attempt_id ?? sendAttempt ?? UNPINNED_SESSION,
   )
   const pending = usePendingSends(transcriptKey)
   // A definite "not found" wins over history read earlier, which may belong to another scope.
@@ -129,6 +129,7 @@ export function SessionPage(props: Props) {
       label={`Message ${stepLabel}`}
       chat={client.chat}
       history={held}
+      onScreen={props.attemptId ? undefined : held?.session.current_attempt_id}
       refresh={() => void query.refetch()}
     />
   )

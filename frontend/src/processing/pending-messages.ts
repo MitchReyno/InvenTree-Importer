@@ -15,8 +15,6 @@ export type PendingMessage = {
   problem?: string
   /** The text of a message that arrived, until a form has said so. */
   queued?: string
-  /** The session a chat draft was written for; null when none was shown yet. */
-  writtenFor?: string | null
 }
 /** A kept message; `sent` once it went out as a request, so it may be queued. */
 export type HeldPendingMessage = { id: string; text: string; sent: boolean }
@@ -54,25 +52,25 @@ export function pendingMessage(storeKey: string): PendingMessage {
 
 /**
  * Editing the text starts a new message, so it drops any earlier request and its problem, unless
- * `problem` says what still stands in the way. A chat draft names the session it is `writtenFor`.
+ * `problem` says what still stands in the way.
  */
-export function editPending(
-  storeKey: string,
-  text: string,
-  problem?: string,
-  writtenFor?: string | null,
-) {
+export function editPending(storeKey: string, text: string, problem?: string) {
   if (text) {
     pending.set(storeKey, {
       text,
       request: null,
       ...(problem ? { problem } : {}),
-      ...(writtenFor === undefined ? {} : { writtenFor }),
     })
   } else {
     pending.delete(storeKey)
   }
   refreshHeldSnapshot()
+}
+
+/** Puts text ahead of a kept draft, so neither is lost. */
+export function prependPending(storeKey: string, text: string, problem?: string) {
+  const typed = pendingMessage(storeKey).text
+  editPending(storeKey, typed.trim() === '' ? text : `${text}\n\n${typed}`, problem)
 }
 
 /** Keeps what was sent, from before its request starts until it is confirmed or let go. */
@@ -130,11 +128,6 @@ export function usePendingMessage(storeKey: string): string {
   return useSyncExternalStore(subscribePendingMessages, () => pending.get(storeKey)?.text ?? '')
 }
 
-/** The session a kept chat draft was written for; undefined without a draft. */
-export function useWrittenFor(storeKey: string): string | null | undefined {
-  return useSyncExternalStore(subscribePendingMessages, () => pending.get(storeKey)?.writtenFor)
-}
-
 /** The kept message's request, in flight or unconfirmed. */
 export function usePendingRequest(storeKey: string): HeldRequest | null {
   return useSyncExternalStore(
@@ -172,6 +165,15 @@ export function useShowsRequest(storeKey: string) {
     changeShown(storeKey, 1)
     return () => changeShown(storeKey, -1)
   }, [storeKey])
+}
+
+/** The unsent drafts under `prefix`, with why the last attempt at each failed. */
+export function useDraftsUnder(prefix: string) {
+  useSyncExternalStore(subscribePendingMessages, () => version)
+
+  return [...pending].flatMap(([id, { text, request, problem }]) =>
+    id.startsWith(prefix) && !request && text.trim() !== '' ? [{ id, text, problem }] : [],
+  )
 }
 
 /** The messages under `prefix` whose outcome no mounted control shows, by store key. */
