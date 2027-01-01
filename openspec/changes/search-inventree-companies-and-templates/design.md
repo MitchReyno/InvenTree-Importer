@@ -47,7 +47,7 @@ The one already chosen stays shown. Picking the batch's own stale copy reads not
 
 Rejected: giving every answer a time and letting the newest win, which would compare the server's clock with the browser's.
 
-A read counts as unsaved, so a batch refresh is not adopted under the pick. A Part that starts using the record meanwhile is shown before Save, never added unasked.
+A pick is an edit from when it is made, not from when its read ends. It is saved over what the form showed then, however the batch is refreshed meanwhile, so a value or a Part saved elsewhere during the read is asked about before Save (`useShownAtPick`). A read also counts as unsaved, so a background refresh waits for it. A read the operator has moved past reports nothing, not even a failure.
 
 The form's own message and the search's are both shown, never one in place of the other.
 

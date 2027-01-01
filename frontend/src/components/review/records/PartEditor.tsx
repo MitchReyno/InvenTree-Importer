@@ -12,7 +12,7 @@ import { batchHref } from '#/navigation/batch-route'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
 import { categoryChoices, linkChoices } from '#/records/catalogue-drafts'
 import { FieldChanged } from '#/components/capture/FieldChanged'
-import { SaveRow, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
+import { SaveRow, useDraft, useFieldDraft, useRecordSave, type Save, useShownAtPick } from './draft'
 import { ParameterEditor, NewParameter } from './ParameterEditor'
 import { PartDescriptionField } from './PartDescriptionField'
 import { SourcingEditor } from './SourcingEditor'
@@ -335,7 +335,8 @@ function CategoryField({
     (item) => referenceKey(item.reference) !== current,
   )
   const category = categories.find((item) => item.value === draft.category)
-  const from = draft.from ?? spec.category
+  const shown = useShownAtPick(spec.category, reading)
+  const from = draft.from ?? shown
   const moved =
     !busy &&
     category !== undefined &&

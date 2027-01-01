@@ -137,7 +137,7 @@ export function CataloguePicker({
       return
     }
     setReading(record.name)
-    const observation = await observe(reads, record.pk)
+    const observation = await observe(reads, record.pk, undefined, () => intent.isCurrent(ticket))
     if (!intent.isCurrent(ticket)) {
       return
     }

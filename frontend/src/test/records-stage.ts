@@ -133,6 +133,7 @@ const lot = (n: number, part: string | null) => ({
 export const batch = {
   ...EMPTY_CAPTURE,
   id: id(1),
+  target_context_id: context,
   revision: '7',
   archived: false,
   parts: [

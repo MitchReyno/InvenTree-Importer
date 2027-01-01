@@ -580,6 +580,7 @@ export function Batch({
     model: import('@invimport/contracts').InventoryModelDto,
     pk: string,
     targetContextId?: string,
+    isCurrent: () => boolean = () => true,
   ): Promise<CaptureObservationDto | null> {
     setBusy(true)
     setError('')
@@ -604,6 +605,9 @@ export function Batch({
       )
       return observed
     } catch (error) {
+      if (!isCurrent()) {
+        return null
+      }
       setError(
         refusedForAccess(error)
           ? failureMessage(classifyFailure(error))

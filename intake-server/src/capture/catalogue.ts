@@ -115,7 +115,7 @@ function decodeTemplate(common: Common, row: Record<string, unknown>): Catalogue
   if (typeof enabled !== 'boolean' || (model_type !== null && typeof model_type !== 'string')) {
     invalid()
   }
-  const units = boundedText(row.units ?? null, { required: false })
+  const units = boundedText(row.units, { required: false })
   return usableForParts({ enabled, model_type })
     ? { kind: 'parameter_template', ...common, units }
     : null

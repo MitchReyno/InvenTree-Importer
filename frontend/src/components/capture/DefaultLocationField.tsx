@@ -80,7 +80,9 @@ export function DefaultLocationField({
   ) {
     report('')
     const ticket = intent.take()
-    const observation = await observe('location', record.pk)
+    const observation = await observe('location', record.pk, undefined, () =>
+      intent.isCurrent(ticket),
+    )
     if (!intent.isCurrent(ticket)) {
       return null
     }

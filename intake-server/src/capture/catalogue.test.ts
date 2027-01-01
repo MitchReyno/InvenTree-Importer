@@ -284,6 +284,7 @@ describe('catalogue', () => {
 
   test('a template row without its units, model or state makes the search unavailable', async () => {
     for (const more of [
+      { units: undefined },
       { units: 5 },
       { units: 'x'.repeat(2049) },
       { model_type: undefined },

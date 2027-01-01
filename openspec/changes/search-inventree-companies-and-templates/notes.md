@@ -53,3 +53,15 @@ Three blocking, three not. The stale-record class came back a third time, so the
 - Two fixtures were corrected.
 
 Tried to break the fixes: a read that fails or is overtaken leaves the form clean; a completed pick never reports clean in between; the chosen record stays listed after `not_found`; a menu open during the reload shows it loading.
+
+## Round 4 (Codex, on bea7ea9eb)
+
+Two blocking, four not. One class came back: a bulk change gaining a Part during a read, this time through "Load current values", which adopts a batch whatever is unsaved. Blocking each way a batch can move on would leave the next one, so the forms now hold what was shown at the pick.
+
+- `useShownAtPick` gives what was shown when the pick was made. Searched every `onReading` form for the value its save replaces: the two `useFieldDraft` forms take it through the hook; `CompanyEditor`, `TemplateEditor`, `PartEditor`'s move and `CatalogueDraftEditor`'s parent use it directly. `NewParameter` compares with no parameter, and `useIdentityAnswer` holds the question from when the form opened. `ProposedCompanyEditor`, `PartDecision`, `DraftOffers` and Capture's forms replace nothing.
+- A read that failed after another choice still showed the batch's error. The caller now says whether it still wants the answer. The supplier and default location fields had the same gap on main, and follow the same rule.
+- The "Save or discard" warning stayed after a failed read left nothing unsaved.
+- A template row without `units` was taken as having none. InvenTree's serializer always sends it, so it is refused.
+- Two fixtures were corrected: the Records batch has a target context, and an ID past InvenTree's largest is not looked up.
+
+Tried to break the fixes: a second pick during the first read keeps the older basis, so it asks rather than misses; text typed during a read does too; a failed read releases it; a pick that ends in the same render as a refresh still uses it.

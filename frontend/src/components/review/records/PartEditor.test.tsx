@@ -1,11 +1,17 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { BatchRecordDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type {
+  BatchRecordDto,
+  CaptureObservationDto,
+  CapturePartSpecDto,
+  CaptureSnapshotDto,
+} from '@invimport/contracts'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
 import { batch, partA, ref } from '#/test/records-stage'
 import { category } from '#/components/capture/fixtures/category-catalogue'
-import { renderGaining, unanswered } from '#/test/inventree-picks'
+import { deferred } from '#/test/deferred'
+import { readId, renderGaining, unanswered } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { PartEditor } from './PartEditor'
@@ -333,4 +339,34 @@ test('the rest of a move waits while another category is being read', async () =
   await pickOption(user, 'Move to category', /Fuses/)
   expect(screen.getByRole('checkbox', { name: 'Drop Composition' })).toBeDisabled()
   expect(picker('Composition in Capacitors')).toBeDisabled()
+})
+
+test('a category saved elsewhere during the read must be kept or taken first', async () => {
+  const slow = deferred<CaptureObservationDto | null>()
+  const [resistors] = batch.observations.filter((item) => item.model === 'category')
+  const { user, change: update } = renderGaining(
+    (shown) => (
+      <PartEditor
+        batch={shown}
+        partId={partA}
+        spec={(shown.parts[0].choice as { spec: CapturePartSpecDto }).spec}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={() => noReport}
+      />
+    ),
+    { batch, inventree: [category('77', 'Fuses')], read: () => slow.promise },
+  )
+  await pickOption(user, 'Move to category', /Fuses/)
+  const moved = { ...savedSpec, category: ref(902, 'category') }
+  update((now) => ({
+    ...now,
+    parts: now.parts.map((part) =>
+      part.id === partA ? { ...part, choice: { mode: 'create', spec: moved } } : part,
+    ),
+  }))
+  await act(async () => slow.resolve({ ...resistors, id: readId('77'), pk: '77', label: 'Fuses' }))
+  expect(
+    screen.getByRole('group', { name: 'Category changed since you started editing' }),
+  ).toBeVisible()
 })

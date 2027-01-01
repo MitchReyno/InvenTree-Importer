@@ -213,7 +213,12 @@ test('a template found in InvenTree can be chosen, unless the Part already uses 
   expect(screen.queryByRole('option', { name: /^Composition/ })).toBeNull()
   await user.keyboard('{Escape}')
   await pickOption(user, 'Add a parameter', 'Tolerance · % (#401)')
-  expect(observe).toHaveBeenCalledExactlyOnceWith('parameter_template', '401')
+  expect(observe).toHaveBeenCalledExactlyOnceWith(
+    'parameter_template',
+    '401',
+    undefined,
+    expect.any(Function),
+  )
   expect(picker('Mapping in this category')).toBeVisible()
 })
 

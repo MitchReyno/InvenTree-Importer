@@ -1,10 +1,15 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CaptureSnapshotDto, InventoryPartSpecDto } from '@invimport/contracts'
+import type {
+  CaptureObservationDto,
+  CaptureSnapshotDto,
+  InventoryPartSpecDto,
+} from '@invimport/contracts'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, context, id, partA, partB, partC, ref } from '#/test/records-stage'
-import { readId, renderGaining, template, unanswered } from '#/test/inventree-picks'
+import { deferred } from '#/test/deferred'
+import { observationOf, readId, renderGaining, template, unanswered } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { TemplateEditor } from './TemplateEditor'
@@ -230,4 +235,28 @@ test('the rest of the form waits while another template is being read', async ()
   expect(screen.getByRole('button', { name: /^Keep/ })).toBeDisabled()
   expect(picker('Mapping in Resistors')).toBeDisabled()
   expect(leaveOut('Ceramic capacitor')).toBeDisabled()
+})
+
+test('a Part that starts using it during the read is not changed unseen', async () => {
+  const slow = deferred<CaptureObservationDto | null>()
+  const material = template('401', 'Material')
+  const { user, change } = renderGaining(
+    (shown) => (
+      <TemplateEditor
+        batch={shown}
+        pk={COMPOSITION}
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    { batch, inventree: [material], read: () => slow.promise },
+  )
+  await pickOption(user, 'Use another template', 'Material (#401)')
+  change((now) => ({ ...now, parts: withPartC().parts }))
+  await act(async () => slow.resolve(observationOf(material, batch)))
+  expect(screen.getByRole('group', { name: /Parts using this template/ })).toHaveTextContent(
+    'Film 47R',
+  )
+  expect(saveButton()).toBeDisabled()
 })

@@ -793,3 +793,51 @@ test('choosing a record without access says why, not that the inventory is unava
   expect(await screen.findByText(/Your session has ended/)).toBeVisible()
   expect(screen.queryByText(/Inventory read unavailable/)).toBeNull()
 })
+
+test('a read that fails after another choice was made says nothing', async () => {
+  const user = userEvent.setup()
+  const slow = deferred<never>()
+  const observe = vi.fn(() => slow.promise)
+  const drawer = {
+    kind: 'location',
+    pk: '41',
+    name: 'Drawer 4',
+    description: '',
+    path: 'Drawer 4',
+    parent_pk: null,
+    structural: false,
+  }
+  const found = {
+    model: 'location',
+    target_context_id: fixtureScope.targetContextId,
+    coverage: { loaded: 1, total: 1, truncated: false },
+  }
+  const catalogue = {
+    candidates: vi.fn(async () => ({ ...found, candidates: [drawer] })),
+    search: vi.fn(async (_id: string, _model: string, query: string) => ({
+      ...found,
+      query,
+      results: [drawer],
+      exact_id: { status: 'not_requested' },
+    })),
+  } as unknown as CatalogueClient
+  render(
+    <Batch
+      id={batchId}
+      client={
+        { read: async () => saved, observe, edit: () => new Promise(() => {}) } as unknown as Client
+      }
+      manual={{} as ManualClient}
+      route={`${batchId}/capture`}
+      onDirtyChange={vi.fn()}
+    />,
+    { cache, clients: { processing: processingClient(), catalogue } },
+  )
+  await user.type(await screen.findByRole('combobox', { name: 'Default location' }), 'Draw')
+  await user.click(await screen.findByRole('option', { name: /Drawer/ }))
+  await waitFor(() => expect(observe).toHaveBeenCalledOnce())
+  await user.type(screen.getByRole('combobox', { name: 'Default location' }), 'Shelf')
+  await user.click(await screen.findByRole('option', { name: /New location/ }))
+  await act(async () => slow.reject(new IntakeRequestError(503, 'inventory_unavailable')))
+  expect(screen.queryByText(/Inventory read unavailable/)).toBeNull()
+})

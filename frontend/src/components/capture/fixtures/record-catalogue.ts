@@ -3,7 +3,7 @@ import type { CatalogueClient } from '#/catalogue/types'
 
 /** What the server says of a typed ID (`search`, intake-server/src/capture/catalogue.ts). */
 function exactId(query: string, record: CatalogueRecordDto | undefined) {
-  if (!/^[1-9]\d*$/.test(query)) {
+  if (!/^[1-9]\d{0,18}$/.test(query) || BigInt(query) > 9223372036854775807n) {
     return { status: 'not_requested' as const }
   }
   return record ? { status: 'found' as const, record } : { status: 'not_found' as const }
@@ -23,7 +23,12 @@ export function recordCatalogue(held: readonly CatalogueRecordDto[], targetConte
   return {
     candidates: async (_batch: string, model: CatalogueModelDto) => {
       const candidates = held.filter(({ kind }) => kind === model)
-      return { model, target_context_id: targetContextId, candidates, coverage: coverage(candidates) }
+      return {
+        model,
+        target_context_id: targetContextId,
+        candidates,
+        coverage: coverage(candidates),
+      }
     },
     search: async (_batch: string, model: CatalogueModelDto, query: string) => {
       const words = query.toLowerCase().split(/\s+/)

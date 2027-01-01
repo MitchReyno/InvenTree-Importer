@@ -84,7 +84,12 @@ describe('RecordPicker', () => {
       expect(listedOptions()).toEqual(['Nexperia (#12345)', 'Nexperia Labs (#12346)']),
     )
     await user.keyboard('{Enter}')
-    expect(observe).toHaveBeenCalledExactlyOnceWith('company', '12345')
+    expect(observe).toHaveBeenCalledExactlyOnceWith(
+      'company',
+      '12345',
+      undefined,
+      expect.any(Function),
+    )
     expect(onChange).toHaveBeenCalledExactlyOnceWith(
       readId('12345'),
       observationOf(nexperia, empty),
@@ -101,7 +106,12 @@ describe('RecordPicker', () => {
   it('names a template’s units, and reads it as a template', async () => {
     const { user, observe } = show({ kind: 'parameter_template' })
     await pickOption(user, 'Record', 'Tolerance · % (#401)')
-    expect(observe).toHaveBeenCalledExactlyOnceWith('parameter_template', '401')
+    expect(observe).toHaveBeenCalledExactlyOnceWith(
+      'parameter_template',
+      '401',
+      undefined,
+      expect.any(Function),
+    )
     expect(pickerText('Record')).toBe('Tolerance')
   })
 

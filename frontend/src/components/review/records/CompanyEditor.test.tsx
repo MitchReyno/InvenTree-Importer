@@ -32,6 +32,14 @@ function show(saved = true) {
   return { report, save, update: (given: CaptureSnapshotDto) => rerender(editor(given)) }
 }
 
+/** The batch with only Part A using the supplier. */
+const onlyA = {
+  ...batch,
+  parts: batch.parts.map((part) =>
+    part.id === partB ? { ...part, choice: { mode: 'unset' as const } } : part,
+  ),
+}
+
 const saveButton = () => screen.getByRole('button', { name: 'Save' })
 
 test('only other companies of the same role are offered', async () => {
@@ -71,12 +79,6 @@ test('the choice is saved over every Part using the company', async () => {
 
 test('a Part that began using it since the choice is changed only once kept', async () => {
   const { save, update } = show()
-  const onlyA = {
-    ...batch,
-    parts: batch.parts.map((part) =>
-      part.id === partB ? { ...part, choice: { mode: 'unset' as const } } : part,
-    ),
-  }
   update(onlyA)
   await pickOption(userEvent.setup(), 'Use another supplier', 'DigiKey (#602)')
   update(batch)
@@ -138,12 +140,6 @@ test('a company found in InvenTree is read into the batch and used', async () =>
 })
 
 test('the newer Parts can’t be taken or kept while a company is being read', async () => {
-  const onlyA = {
-    ...batch,
-    parts: batch.parts.map((part) =>
-      part.id === partB ? { ...part, choice: { mode: 'unset' as const } } : part,
-    ),
-  }
   const { user, change } = renderGaining(
     (shown) => (
       <CompanyEditor
@@ -207,4 +203,29 @@ test('a company that can’t be read leaves nothing unsaved', async () => {
   await pickOption(user, 'Use another supplier', 'Mouser (#700)')
   expect(await screen.findByText(/could not be read/)).toBeVisible()
   await waitFor(() => expect(report).toHaveBeenLastCalledWith(false))
+})
+
+test('a Part that began using it during the read is changed only once kept', async () => {
+  const slow = deferred<CaptureObservationDto | null>()
+  const mouser = supplier('700', 'Mouser')
+  const { user, change } = renderGaining(
+    (shown) => (
+      <CompanyEditor
+        batch={shown}
+        role="supplier"
+        pk="12"
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    { batch: onlyA, inventree: [mouser], read: () => slow.promise },
+  )
+  await pickOption(user, 'Use another supplier', 'Mouser (#700)')
+  change((now) => ({ ...now, parts: batch.parts }))
+  await act(async () => slow.resolve(observationOf(mouser, batch)))
+  expect(saveButton()).toBeDisabled()
+  expect(screen.getByRole('group', { name: /^Parts using this supplier/ })).toHaveTextContent(
+    'now also used by Ceramic capacitor',
+  )
 })

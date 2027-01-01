@@ -124,3 +124,17 @@ test('an editor that has closed no longer reports, since its source may be anoth
   act(() => result.current.reset())
   expect(report).not.toHaveBeenCalled()
 })
+
+test('a pick is saved over the value shown when it was made, not one saved during its read', () => {
+  const { result, rerender } = renderField('A')
+  act(() => result.current.setReading(true))
+  rerender({ value: 'B' })
+  act(() => {
+    result.current.setReading(false)
+    result.current.setValue('C')
+  })
+  expect(result.current).toMatchObject({ value: 'C', changed: true })
+  act(() => result.current.reset())
+  act(() => result.current.setValue('D'))
+  expect(result.current).toMatchObject({ value: 'D', changed: false })
+})

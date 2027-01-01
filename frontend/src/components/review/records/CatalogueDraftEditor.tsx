@@ -22,7 +22,7 @@ import {
   type DraftField,
   type DraftText,
 } from '#/records/catalogue-drafts'
-import { SaveRow, useRecordSave, type Save } from './draft'
+import { SaveRow, useRecordSave, type Save, useShownAtPick } from './draft'
 
 type Draft = CaptureCatalogueDraftRecordDto
 
@@ -81,6 +81,7 @@ function useDraftEdits(saved: Draft | undefined, report: (dirty: boolean) => voi
 export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled, report }: Props) {
   const saved = draftOf(batch, draftId)
   const { edits, dirty, update, reading, setReading } = useDraftEdits(saved, report)
+  const shownAtPick = useShownAtPick(saved, reading)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const [invalid, setInvalid] = useState('')
   if (!saved) {
@@ -91,9 +92,9 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
   const shown = draftTextWith(saved, edits)
   const conflicts = draftConflicts(edits, batch, saved)
 
-  const type = (patch: Partial<DraftText>) => {
+  const type = (patch: Partial<DraftText>, over = saved) => {
     setInvalid('')
-    update(editDraft(edits, saved, patch))
+    update(editDraft(edits, over, patch))
   }
 
   async function saveDraft() {
@@ -180,7 +181,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
             value={shown.parent}
             disabled={off}
             onReading={setReading}
-            onChange={(value) => type({ parent: value })}
+            onChange={(value) => type({ parent: value }, shownAtPick)}
           />
           {changed('parent')}
         </>

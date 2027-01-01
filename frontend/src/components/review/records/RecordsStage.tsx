@@ -116,6 +116,10 @@ export function RecordsStage({
   )
   const [filter, setFilter] = useState<RecordFilter>('all')
   const [blocked, setBlocked] = useState(false)
+  // Work that ends by itself, such as a failed read, leaves nothing to save or discard.
+  if (blocked && !drafts.dirty) {
+    setBlocked(false)
+  }
   const [discards, setDiscards] = useState(0)
   const title = useRef<HTMLHeadingElement>(null)
   const list = useRef<HTMLElement>(null)
