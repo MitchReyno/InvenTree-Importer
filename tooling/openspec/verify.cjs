@@ -187,24 +187,25 @@ function preserved(anchor, files) {
     }
   }
 }
-// The verifier and its workflow may change through review. A pull request is still judged by main's
-// copy and a push by the copy before it. A push runs its own workflow though, and its success is later
-// taken as proof, so that workflow must still run the copy before it.
-const invocation = [
-  "          ref: ${{ github.event_name == 'push' && github.event.before || 'refs/heads/main' }}\n",
-  '      - name: Check merge objects with trusted main\n',
-  '\n          node tooling/openspec/verify.cjs\n',
+// The verifier may change through review. Main's copy judges a pull request and the previous copy a
+// push. A push runs its own workflow though, and its success is later taken as proof, so only these
+// exact versions count, newest last. Add one only after checking that it runs the previous verifier.
+const invocations = [
+  '921aaf32ef1f8bd508cefc9401c88f2ab95694ad',
+  'b59ba13b614677c75394a0664d5461b99b566589',
 ]
-function keepsVerifier(files) {
+function keepsVerifier(before, files) {
   for (const path of [entry, verifier]) {
     const file = files.get(path)
     if (file?.mode !== '100644' || file.type !== 'blob') {
       throw Error('Restore ' + path)
     }
   }
-  const text = blob(files, entry)
-  if (!invocation.every((part) => text.includes(part))) {
-    throw Error('Restore the verifier call in ' + entry)
+  // A merge built on an older main still holds that main's version, which it must not change.
+  const { oid } = files.get(entry)
+  const allowed = oid === invocations.at(-1) || oid === before.get(entry)?.oid
+  if (!allowed || !invocations.includes(oid)) {
+    throw Error('Unlisted version of ' + entry)
   }
 }
 class MissingEvidence extends Error {}
@@ -242,6 +243,7 @@ function checkAdvance(base, revisionToCheck, files) {
 // A successful PR check alone does not identify what actually landed. Pin the
 // installed workflow and require its verification step on the integrated SHA.
 function verifiedPush(sha, get) {
+  if (!invocations.includes(filesAt(sha).get(entry)?.oid)) return false
   const { workflow_runs: runs } = get(
     'actions/workflows/verify-bi.yml/runs?event=push&head_sha=' + sha,
   )
@@ -305,7 +307,7 @@ function replayStart(first, base, anchor, get) {
   if (!verifiedPush(first, get)) throw Error('Missing verified import push')
   return first
 }
-function verifyHistory(base, merge, get = api, tip = base) {
+function verifyHistory(base, merge, get = api) {
   // Walk first-parent metadata changes, retaining the last intact owner set
   // through a damaged tip. A lost name must be restored before it can move.
   const history = git(['log', '--first-parent', '--reverse', '--format=%H', base, '--', policy])
@@ -383,7 +385,7 @@ function verifyHistory(base, merge, get = api, tip = base) {
   }
   const candidate = filesAt(merge)
   preserved(anchor, candidate)
-  keepsVerifier(candidate)
+  keepsVerifier(filesAt(base), candidate)
   const current = rows(candidate)
   for (const [id, name] of known) {
     if (!current.some((r) => r.id === id && r.name === name)) {
@@ -392,8 +394,6 @@ function verifyHistory(base, merge, get = api, tip = base) {
   }
   compare(previous, current, prove)
   if (!isDeepStrictEqual(lastCheckpoint, candidate.get(checkpoint))) {
-    // Its push is compared with main as it is then, and a stale checkpoint there has to be restored.
-    if (base !== tip) throw Error('Refresh the checkpoint from main')
     checkAdvance(base, merge, candidate)
   }
   return 'Verified ownership'
@@ -432,9 +432,24 @@ function verify(number) {
   if (!push) {
     confirm()
   }
-  const result = verifyHistory(base, merge, api, main)
+  let result
+  try {
+    result = verifyHistory(base, merge)
+  } catch (error) {
+    // A commit replaced meanwhile is not a failure of the pull request.
+    if (!push) {
+      console.warn(error.message)
+      confirm()
+    }
+    throw error
+  }
   if (!push) {
     confirm()
+    // The push compares a checkpoint with main as it is then, and a stale one has to be restored.
+    const changed = git(['diff', '--name-only', base, merge, '--', checkpoint])
+    if (changed && api('git/ref/heads/main').object.sha !== base) {
+      throw Error('Refresh the checkpoint from main')
+    }
   }
   console.log(
     JSON.stringify({ number, base, head, merge, tree: revision('FETCH_HEAD^{tree}'), result }),
@@ -457,6 +472,7 @@ module.exports = {
   compare,
   inventoryAt,
   entry,
+  invocations,
   verifyHistory,
   verify,
 }

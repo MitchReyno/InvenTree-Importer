@@ -267,7 +267,13 @@ test('pinned OpenSpec lifecycle retains extension and comments', (t) => {
     bytes,
   )
 })
-const { Superseded, checkTarget, confirmTarget, entry } = require('../openspec/verify.cjs')
+const {
+  Superseded,
+  checkTarget,
+  confirmTarget,
+  entry,
+  invocations,
+} = require('../openspec/verify.cjs')
 test('only an intact main invocation may verify a fresh merge', () => {
   const pr = {
     state: 'open',
@@ -315,6 +321,9 @@ test('only an intact main invocation may verify a fresh merge', () => {
   assert.match(yaml.jobs.verify.steps[0].with.ref, /refs\/heads\/main/)
   assert.ok(yaml.on.workflow_dispatch.inputs.pr.required)
   assert.equal(yaml.jobs.verify.steps.at(-1).if, undefined)
+  // Only a listed version of the workflow counts as proof.
+  const oid = execFileSync('git', ['hash-object', entry], { encoding: 'utf8' }).trim()
+  assert.equal(invocations.at(-1), oid)
   const { run } = yaml.jobs.verify.steps.at(-1)
   assert.match(run, /node tooling\/openspec\/verify.cjs/)
   // One fetch, so main is never older than the merge's base. The merge is first, as FETCH_HEAD.

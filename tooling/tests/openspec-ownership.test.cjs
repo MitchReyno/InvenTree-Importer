@@ -124,17 +124,19 @@ test('first-parent history rejects damaged ownership until restoration and suppo
     return git('rev-parse', 'HEAD')
   }
   const script = require.resolve('../openspec/verify.cjs')
+  const workflow = fs.readFileSync(join(__dirname, '../../.github/workflows/verify-bi.yml'), 'utf8')
+  const olderWorkflow = workflow + '# older\n'
   const compareTree = (base, head, mode = 'ok') =>
     run(process.execPath, [
       '-e',
-      `const get=(${pushEvidence})('${require('../openspec/allocation.cjs').repo}',process.argv[4]);console.log(require(process.argv[1]).verifyHistory(process.argv[2],process.argv[3],get))`,
+      `const get=(${pushEvidence})('${require('../openspec/allocation.cjs').repo}',process.argv[4]);const verifier=require(process.argv[1]);verifier.invocations.unshift(process.argv[5]);console.log(verifier.verifyHistory(process.argv[2],process.argv[3],get))`,
       script,
       base,
       head,
       mode,
+      run('git', ['hash-object', '--stdin'], {}, olderWorkflow),
     ])
   git('init', '-qb', 'main')
-  const workflow = fs.readFileSync(join(__dirname, '../../.github/workflows/verify-bi.yml'), 'utf8')
   const sequence = 'tooling/openspec/sequence.json'
   for (const file of [
     '.github/workflows/verify-bi.yml',
@@ -201,27 +203,28 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   // The verifier may change through review, but not disappear.
   git('switch', '-q', '--detach', restored)
   write('tooling/openspec/verify.cjs', 'improved')
-  write(
-    '.github/workflows/verify-bi.yml',
-    workflow.replace('timeout-minutes: 10', 'timeout-minutes: 15'),
-  )
   const improved = commit()
   assert.equal(compareTree(restored, improved), 'Verified ownership')
   write('unrelated', 'later')
   const later = commit()
   assert.equal(compareTree(improved, later), 'Verified ownership')
-  // A push runs its own workflow, so one that stops calling the verifier would prove nothing.
-  for (const [from, to] of [
-    ['\n          node tooling/openspec/verify.cjs', '\n          true'],
-    ["github.event_name == 'push' && github.event.before || ", ''],
-    ['Check merge objects with trusted main', 'Check'],
-  ]) {
-    git('switch', '-q', '--detach', later)
-    assert.ok(workflow.includes(from), from)
-    write('.github/workflows/verify-bi.yml', workflow.replace(from, to))
-    const uncalled = commit()
-    assert.throws(() => compareTree(later, uncalled), /Restore the verifier call/)
-  }
+  // A push runs its own workflow, so no other version may land, even one that looks harmless.
+  write('.github/workflows/verify-bi.yml', workflow + '# changed\n')
+  const unlisted = commit()
+  assert.throws(() => compareTree(later, unlisted), /Unlisted version/)
+  write('unrelated', 'after')
+  const inherited = commit()
+  assert.throws(() => compareTree(unlisted, inherited), /Unlisted version/)
+  // An older main holds the older version. A merge built on it may keep that, but not bring it back.
+  git('switch', '-q', '--detach', later)
+  write('.github/workflows/verify-bi.yml', olderWorkflow)
+  const older = commit()
+  assert.throws(() => compareTree(later, older), /Unlisted version/)
+  write('unrelated', 'on older')
+  const onOlder = commit()
+  assert.equal(compareTree(older, onOlder), 'Verified ownership')
+  write('.github/workflows/verify-bi.yml', workflow)
+  assert.equal(compareTree(onOlder, commit()), 'Verified ownership')
   git('switch', '-q', '--detach', later)
   git('rm', '-q', 'tooling/openspec/verify.cjs')
   const unverified = commit()
@@ -269,12 +272,6 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   const checkpoint = 'tooling/openspec/checkpoint.json'
   const pin = (revision) =>
     JSON.stringify({ revision, inventory: git('rev-parse', revision + ':openspec/changes') })
-  // A checkpoint of the import, and a main that moved on to `restored` since.
-  const checkpointOnImport = () => {
-    git('switch', '-q', '--detach', base)
-    write(checkpoint, pin(base))
-    return [base, commit(), restored]
-  }
   write(checkpoint, pin(introduction))
   const accepted = commit()
   assert.throws(() => replay(introduction, accepted, 0), /Missing evidence/)
@@ -284,17 +281,19 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   assert.equal(replay(accepted, accepted, 0), 'Verified ownership')
   assert.throws(() => replay(accepted, accepted, 3, accepted), /checkpoint/)
   assert.equal(replay(accepted, accepted, 0, base), 'Verified ownership')
-  // Behind main, its push would be refused and would have to be restored.
-  assert.throws(
-    () =>
-      run(process.execPath, [
-        '-e',
-        `require(process.argv[1]).verifyHistory(process.argv[2],process.argv[3],(${pushEvidence})('${require('../openspec/allocation.cjs').repo}'),process.argv[4])`,
-        script,
-        ...checkpointOnImport(),
-      ]),
-    /Refresh the checkpoint/,
-  )
+  // Landed with an unlisted workflow, a checkpoint's successful push proves nothing, so the replay
+  // starts at the import again and needs the evidence that the checkpoint would have replaced.
+  git('switch', '-q', '--detach', introduction)
+  write('.github/workflows/verify-bi.yml', workflow + '# changed\n')
+  const swapped = commit()
+  write(checkpoint, pin(swapped))
+  const unproven = commit()
+  write('.github/workflows/verify-bi.yml', workflow)
+  git('rm', '-q', '--cached', checkpoint)
+  fs.rmSync(join(cwd, checkpoint))
+  const undone = commit()
+  assert.throws(() => replay(unproven, undone, 0), /Missing evidence/)
+  assert.equal(replay(unproven, undone, 3), 'Verified ownership')
   git('switch', '-q', '--detach', accepted)
   write(checkpoint, pin(accepted))
   const newer = commit()
@@ -345,19 +344,27 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   write('feature', 'work')
   const feature = commit()
   git('switch', '-q', '--detach', restored)
-  const pullRequest = (merge, ciHead, prHead = feature) => {
+  const pullRequest = (
+    merge,
+    ciHead,
+    prHead = feature,
+    liveMain = restored,
+    laterHead = prHead,
+  ) => {
     git('fetch', '-q', '.', merge, '+' + restored + ':refs/remotes/origin/main')
     return run(
       process.execPath,
       [
         '-e',
-        `const allocation=require(process.argv[1]);const proof=(${pushEvidence})(allocation.repo)
-        allocation.api=path=>path==='pulls/9'?{state:'open',base:{ref:'main',sha:'behind',repo:{full_name:allocation.repo}},head:{sha:process.argv[3]}}
-          :proof(path)
+        `const allocation=require(process.argv[1]);const proof=(${pushEvidence})(allocation.repo);let reads=0
+        allocation.api=path=>path==='pulls/9'?{state:'open',base:{ref:'main',sha:'behind',repo:{full_name:allocation.repo}},head:{sha:process.argv[reads++?5:3]}}
+          :path==='git/ref/heads/main'?{object:{sha:process.argv[4]}}:proof(path)
         require(process.argv[2]).verify('9')`,
         require.resolve('../openspec/allocation.cjs'),
         script,
         prHead,
+        liveMain,
+        laterHead,
       ],
       { GITHUB_EVENT_NAME: 'workflow_run', CI_HEAD: ciHead },
     )
@@ -368,6 +375,23 @@ test('first-parent history rejects damaged ownership until restoration and suppo
     assert.equal(report.head, feature)
   }
   assert.throws(() => pullRequest(mergeOf(repaired, feature), feature, restored), /newer commit/)
+  git('rm', '-q', owner)
+  const lost = commit()
+  git('switch', '-q', '--detach', restored)
+  const lostMerge = mergeOf(restored, lost)
+  assert.throws(() => pullRequest(lostMerge, lost, lost), /Error: Restore BI-011/)
+  // Replaced while it was being checked, it is left to the newer commit's run.
+  assert.throws(
+    () => pullRequest(lostMerge, lost, lost, restored, feature),
+    /Superseded|newer commit/,
+  )
+  // A checkpoint needs main to still be at its base when the check ends.
+  write(checkpoint, pin(restored))
+  const pinned = commit()
+  git('switch', '-q', '--detach', restored)
+  const pinnedMerge = mergeOf(restored, pinned)
+  assert.equal(JSON.parse(pullRequest(pinnedMerge, pinned, pinned)).base, restored)
+  assert.throws(() => pullRequest(pinnedMerge, pinned, pinned, feature), /Refresh the checkpoint/)
   // Main may have moved since the checkout, as long as it was fetched with the merge.
   git('switch', '-q', '--detach', repaired)
   assert.equal(JSON.parse(pullRequest(mergeOf(restored, feature), feature)).base, restored)
