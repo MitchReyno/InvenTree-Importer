@@ -20,6 +20,7 @@ import {
 import { identitySource, matchSummary } from '#/processing/match-view'
 import type { ProcessingClient } from '#/processing/types'
 import { serverQueryKey } from '#/queries/scope'
+import { useCachedData } from '#/queries/useCachedData'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import { MatchBatchAnswer } from './MatchBatchAnswer'
@@ -79,6 +80,11 @@ export function ProcessingMatch({
     refetchInterval: pollInterval,
   })
   const match = fresh.data
+  // A draft pins `batch` at the revision it was written on, so the lots come from the newest read.
+  const read = useCachedData<CaptureSnapshotDto>(serverQueryKey(scope, 'capture', batch.id), {
+    lastKnown: true,
+  })
+  const capture = read && BigInt(read.revision) > BigInt(batch.revision) ? read : batch
   const [pinned, setPinned] = useState<MatchQuestionDto | null>(null)
   const [answeredHere, setAnsweredHere] = useState<ReadonlySet<string>>(() => new Set())
   const [busy, setBusy] = useState<Busy>(null)
@@ -127,9 +133,9 @@ export function ProcessingMatch({
   }
 
   const lotLabel = (lotId: string) =>
-    batch.lots.find((lot) => lot.id === lotId)?.label ?? 'This lot'
+    capture.lots.find((lot) => lot.id === lotId)?.label ?? 'This lot'
 
-  const liveLots = batch.lots.filter((lot) => !retiredLotIds.has(lot.id))
+  const liveLots = capture.lots.filter((lot) => !lot.retired && !retiredLotIds.has(lot.id))
   const rows: MatchRow[] = liveLots.map((lot) => ({
     lotId: lot.id,
     label: lot.label,
@@ -139,7 +145,7 @@ export function ProcessingMatch({
   const updating =
     match !== undefined &&
     !failed &&
-    (!fresh.nonStatusCurrent || match.capture_revision !== batch.revision)
+    (!fresh.nonStatusCurrent || match.capture_revision !== capture.revision)
   const summary = matchSummary(rows.flatMap((row) => (row.match ? [row.match] : [])))
   const batchQuestions = batchAddStockQuestions(match?.questions ?? []).filter(
     (question) => !answeredHere.has(question.id),

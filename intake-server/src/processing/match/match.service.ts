@@ -269,8 +269,12 @@ export async function reopenMatch(
       async () => {
         const capture = await lockCaptureForInputs(client, config, batchId)
         const row = (await lockMatch(client, lotId)) ?? fail('not_found', 404)
-        if (row.batchId !== batchId) {
+        const lot = capture.snapshot.lots.find((candidate) => candidate.id === lotId)
+        if (row.batchId !== batchId || !lot) {
           fail('not_found', 404)
+        }
+        if (lot.retired) {
+          fail('subject_retired', 409)
         }
         if (searchPending(row) || row.state === 'question') {
           fail('match_waiting', 409)
@@ -289,8 +293,7 @@ export async function reopenMatch(
                 (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
               ? 'target_lost'
               : 'unresolved'
-        const label = capture.snapshot.lots.find((lot) => lot.id === lotId)?.label ?? 'this lot'
-        const question = matchQuestion(kind, label, result)
+        const question = matchQuestion(kind, lot.label, result)
         const opened = await openMatchQuestion(client, row, question, row.settledGeneration)
         await updateMatchReopened(
           client,

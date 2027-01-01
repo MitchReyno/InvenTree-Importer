@@ -13,9 +13,10 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
 import { deferred } from '#/test/deferred'
 import { matchLot, matchOutcome, matchPart, matchQuestion } from '#/test/match'
-import { render } from '#/test/render'
+import { fixtureScope, render } from '#/test/render'
 import { at, H } from '#/test/session-history'
 import { ProcessingMatch } from './ProcessingMatch'
 
@@ -204,6 +205,25 @@ test('while Match and Capture are at different revisions, a lot without a match 
   expect(table.getByText('Updating…')).toBeVisible()
   expect(table.queryByText('Not searched yet')).toBeNull()
   expect(summary()).toContain('Updating…')
+})
+
+test('while a draft holds the page at an older batch, the lots are the newest read’s', async () => {
+  const SPLIT = '20000000-0000-4000-8000-00000000000c'
+  cache.setQueryData(serverQueryKey(fixtureScope, 'capture', H.batch), {
+    ...batch,
+    revision: '8',
+    lots: [
+      batch.lots[0],
+      { ...batch.lots[1], retired: true },
+      { ...batch.lots[1], id: SPLIT, label: 'Packet B, first half' },
+    ],
+  })
+  await show({ captureRevision: '8' })
+  const table = within(screen.getByRole('region', { name: 'Lots and their matches' }))
+  expect(table.getByText('Packet B, first half')).toBeVisible()
+  expect(table.queryByText('Packet B')).toBeNull()
+  expect(table.getByText('Not searched yet')).toBeVisible()
+  expect(summary()).not.toContain('Updating…')
 })
 
 test('a lot’s own Search sends only that lot', async () => {

@@ -197,6 +197,22 @@ describe('match.service', () => {
       assert.strictEqual(events(), 1)
     })
 
+    test('a lot split or merged since is refused, and asked nothing', async () => {
+      const { capture, events, found, question, refusal, reopen } = world()
+      found(FIRST, [partCandidate()])
+      capture.capture_lot_retirement!.push({ batch_id: BATCH, lot_id: FIRST, revision: '2' })
+      capture.capture_lot_lineage!.push({
+        batch_id: BATCH,
+        predecessor_lot_id: FIRST,
+        successor_lot_id: SECOND,
+        kind: 'merge',
+      })
+
+      assert.strictEqual(await refusal(reopen()), 'subject_retired')
+      assert.isUndefined(question())
+      assert.strictEqual(events(), 0)
+    })
+
     test('a search that found nothing asks what the lot is', async () => {
       const { found, question, reopen } = world()
       found(FIRST, [])
