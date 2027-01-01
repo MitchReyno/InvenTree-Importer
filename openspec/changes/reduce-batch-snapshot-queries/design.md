@@ -1,0 +1,78 @@
+# Design assessment
+
+## Context and grounding
+
+`captureInTransaction` (`capture/capture.service.ts`) is the seam other modules read a batch through. It selects or locks the batch row in the caller's scope, checks its native source, then calls `snapshot()`, which reads the batch again and every capture table in turn. About 50 call sites use it. Repositories own each statement, and a service keeps its steps in a visible order ([guidelines](../../../intake-server/CODE_GUIDELINES.md#services-and-repositories)).
+
+The change is moderate: it touches many callers, but adds no state, schema or contract.
+
+## Goals and constraints
+
+See [the proposal](proposal.md). Every caller must keep its scope check, source check, lock and lock order. A snapshot must hold exactly what it holds today.
+
+## Decisions and alternatives
+
+### D1. A scope check of its own
+
+`scopedBatchInTransaction` runs the first two statements alone and returns the archived flag, the source and the stream. `captureInTransaction` calls it, so both refuse the same batches the same way. A caller moves to it only when it uses nothing else from the snapshot.
+
+Rejected: an option on `captureInTransaction` that leaves the snapshot out. Its result would then be optional for every caller.
+
+Accepted: a caller that moves no longer refuses a batch whose snapshot is too large or damaged. None of them uses the contents, and every read of the batch still refuses it.
+
+### D2. Reuse by passing the snapshot on
+
+Where a function that holds the batch lock calls another that reads the same batch again, the caller passes what it read. Inside `snapshot()`, the batch row already read is passed in rather than read twice.
+
+A snapshot may be reused only when both hold:
+
+- the transaction took the batch's exclusive lock before reading it, or runs at repeatable read, so no other transaction's edit can appear in between; and
+- the transaction has written nothing to the capture tables since.
+
+Rejected: a cache keyed on the client. Every capture write would have to clear it, and a write that forgot would return stale facts silently. `readTransaction` already answers repeats for read-only work, where nothing can go stale.
+
+Deliberate second reads stay: `lockedCapture` reads again after waiting for its locks, and answers compare the batch before and after an edit.
+
+### D3. Pipelining on the app's pools
+
+`database()` opens its pool with `pipeline: true`, and `snapshot()` issues its statements together with `Promise.all`. PostgreSQL runs them in the order they were sent, on one connection, as it does now.
+
+- **Consistency.** At read committed each statement takes its own snapshot, as today. The statements run closer together, so the window between them shrinks.
+- **Errors.** Each statement has its own `Sync`. In a transaction, the ones after a failure fail with `25P02`, and `Promise.all` rejects with the first failure, which is the cause. The rollback is sent after them.
+- **Cancelling.** `cancelRunningStatement` cancels the statement running now. Any already sent after it still run, so it suits only callers that send one at a time. The live projection and raw output do, and raw output's own connection does not pipeline.
+- **Connection state.** `pg` deprecates `client.activeQuery`, which `cancelRunningStatement` reads. The upgrade keeps it working, without printing a deprecation warning.
+
+Rejected: one statement returning JSON, for the type losses the proposal lists.
+
+### D4. More connections only if needed
+
+The API role's limit of eight is fully allocated (`src/main.ts`). Raising it changes the role limit, its budget checks and the deployment. After task 3, time 20 image requests at once and a page read beside them. Raise the limit only if requests still spend longer waiting for a connection than using one.
+
+### D5. Test-only changes need a measured gain
+
+Each is compared on the same files, in alternating runs, on a server of its own. Keep it only if the median run is faster by more than the spread between runs.
+
+- **Clones.** `CREATE DATABASE … STRATEGY FILE_COPY` took 22 ms against 80 ms alone, but it forces a checkpoint, which can slow the files running beside it.
+- **Running beside PostgreSQL.** A container sharing the test server's network avoids Docker Desktop's port forwarding. It needs Linux builds of the native packages, and suits only integration files, which start no processes.
+
+## State, authority and failure behavior
+
+No persisted state is added or changed. Authority is unchanged: the scope check is the same statement with the same parameters. No lock is added, removed or reordered.
+
+## Verification strategy
+
+- Unit: the scope check refuses what the full read refuses and sends two statements; a reused snapshot equals a fresh one.
+- Integration: an image request reads no capture contents; the locks and refusals in `capture.service.locks`; snapshots from a real database are equal with and without pipelining; a statement failing inside a pipelined snapshot reports its own error and leaves the connection usable.
+- The existing suites prove unchanged behaviour. The full tiers run in CI.
+- Measurements before and after go on each PR.
+
+Core flows touched: none changes. The edits replace reads inside existing flows, and each flow's current test still exercises it.
+
+## Migration, rollout and recovery
+
+No migration. Each PR can be reverted alone. Pipelining can also be turned off at `database()`, and `Promise.all` then runs the statements one at a time.
+
+## Risks and open decisions
+
+- Timings come from a busy development machine, so they are compared within one run.
+- The deployed app's own slow paths have not been profiled.

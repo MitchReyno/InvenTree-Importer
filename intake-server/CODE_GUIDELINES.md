@@ -131,6 +131,8 @@ A stored record that contradicts another, fails its digest or is gone is a fault
 
 Separate awaited query results from selection/projection when combining them obscures behavior. Use descriptive row/operation names across substantial scopes.
 
+Use `scopedBatchInTransaction` where a caller needs only a batch's scope check, lock, archived flag or event stream. `captureInTransaction` also reads every capture table.
+
 Format SQL templates with visible clauses and parameter arrays easy to compare with placeholders. Preserve immutable migration bytes.
 
 An event API that ignores its listener's result (`createServer`, `process.on`, `request`) must not receive an async function, because a rejection the function does not catch ends the process.

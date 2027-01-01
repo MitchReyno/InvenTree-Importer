@@ -1,7 +1,7 @@
 import { DecodeError } from '@invimport/contracts/json'
 import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { lockBlob } from './blobs/blob-locks.service.ts'
@@ -41,7 +41,7 @@ export async function lockApprovedMedia(
   if (!batchId) {
     throw new Error('media_source_authority_missing')
   }
-  await captureInTransaction(
+  await scopedBatchInTransaction(
     client,
     { actorId, targetId: plan.targetId, targetContextId: plan.contextId },
     batchId,

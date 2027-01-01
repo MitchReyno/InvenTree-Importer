@@ -9,6 +9,7 @@ import type { BlobStore } from './blobs/blob-store.service.ts'
 import { database } from '#/db/database.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { mediaWorld, type MediaRoleRequest } from '#test/support/media-world.ts'
+import { poolUse } from '#test/support/pool-use.ts'
 import {
   IN_PROCESS_DECODER_IMAGE,
   installInProcessDispatcher,
@@ -112,6 +113,12 @@ describe('media-renditions', () => {
         assert.strictEqual((await sharp(bytes).metadata()).width, width)
         assert.match(response.headers.get('etag')!, /^"[a-f0-9]{64}"$/)
       }
+      // A page shows many images at once, so each checks the batch's scope without reading it all.
+      const shown = await poolUse(runtime.pool, async () => {
+        assert.strictEqual((await fetch(url(batch.id, large.preview_id, 'thumb'))).status, 200)
+      })
+      assert.isFalse(shown.sent.some((statement) => statement.includes('capture_selection')))
+      assert.isAtMost(shown.sent.length, 8)
       const full = await fetch(url(batch.id, large.preview_id))
       const fullEtag = (response: Response) => response.headers.get('etag')!
       assert.strictEqual(full.headers.get('content-type'), 'image/png')

@@ -1,0 +1,4 @@
+# Implementation notes
+
+- 2027-01-01T17:50+11:00 (task 1, PR-A) — Callers left alone because they use the contents: `lockMediaBatch`, whose edit and datasheet callers check lots, and the failed-group sweep in `lot-claim.service.ts`, which also needs the subject locks `lockCaptureForInputs` takes.
+- 2027-01-01T17:50+11:00 (task 1, PR-A) — Impact check before review. Read every converted caller for what it used from the snapshot, and what refused before and after. Match settlement on an archived batch now checks the scope under the lock, then reads the contents in the same transaction, so nothing can change in between. `lockedCapture` still reads the contents after its locks, so an oversized batch is refused there rather than one step earlier. No lock moved. The roles that run these callers already read `capture_batch` and `capture_source`.
