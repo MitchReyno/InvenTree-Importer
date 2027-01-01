@@ -278,7 +278,7 @@ An exclusive `supervisor.lock` prevents two supervisors from owning one namespac
 
 Closing the terminal delivers SIGHUP. The supervisor also stops if its parent process exits, which covers a terminal that drops the session without a signal the supervisor can catch. App processes run in their own sessions, so the supervisor stops them itself.
 
-A hard kill can still leave the lock behind. The next `pnpm dev` takes it over when the recorded supervisor is gone: it stops orphaned app processes whose identity still matches `running.json`, then removes the lock.
+A hard kill can leave the lock behind. Once its supervisor is gone, even if its number was reused, the next `pnpm dev` stops orphaned app processes that still match `running.json`, then removes the lock.
 A lock whose supervisor is still running is left in place, and startup refuses with `development_supervisor_lock_exists_inspect_owned_state`.
 
 ### Agent slots a stopped run left held
