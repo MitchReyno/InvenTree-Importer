@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
 import type { CatalogueClient } from '#/catalogue/types'
 import type { CaptureObserve } from '#/capture/types'
@@ -151,13 +151,18 @@ describe('CategoryPicker', () => {
         search,
       },
     })
-    await user.type(picker('Category'), 'memory')
+    await user.click(picker('Category'))
     await screen.findByRole('option', { name: /#34/ })
-    await user.keyboard('{ArrowDown}')
-    await waitFor(() => expect(search).toHaveBeenCalled())
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    fireEvent.change(picker('Category'), { target: { value: 'memory' } })
+    fireEvent.keyDown(picker('Category'), { key: 'ArrowDown' })
+    await act(() => vi.advanceTimersByTimeAsync(250))
+    expect(search).toHaveBeenCalled()
     answer.resolve()
-    await waitFor(() => expect(listedOptions()[0]).toBe('Memory · #9'))
-    await user.keyboard('{Enter}')
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(listedOptions()[0]).toBe('Memory · #9')
+    fireEvent.keyDown(picker('Category'), { key: 'Enter' })
     expect(observe).toHaveBeenCalledExactlyOnceWith('category', '34')
   })
 
