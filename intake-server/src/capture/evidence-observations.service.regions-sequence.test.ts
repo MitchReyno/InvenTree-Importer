@@ -24,13 +24,22 @@ useSystemClock()
 function world(): RegionWorld {
   const lead = fakeLead()
   const ids: string[] = []
+  // As three marks by the operator leave the regions, their lot and the batch: see `markSameItem`.
+  let revision = 1
   for (const [n, first] of STARTING_GROUPS.entries()) {
     const photo = n % 2 ? { evidence_version_id: OTHER_PHOTO } : {}
-    const mark = n === first ? {} : { same_item_as: ids[first] }
-    ids.push(lead.observe(n + 1, FIRST, { operator_edited: true, ...photo, ...mark }))
+    if (n === first) {
+      ids.push(lead.observe(n + 1, FIRST, photo))
+      continue
+    }
+    revision += 1
+    const marked = { operator_edited: true, revision: String(revision) }
+    ids.push(lead.observe(n + 1, FIRST, { ...photo, ...marked, same_item_as: ids[first] }))
+    Object.assign(lead.find(ids[first]!)!, marked)
   }
-  // As the operator's marks leave their lot.
-  Object.assign(lead.lot(FIRST), { operator_edited: true, reexamine: true })
+  const changed = { operator_edited: true, reexamine: true, changed_revision: String(revision) }
+  Object.assign(lead.lot(FIRST), changed)
+  lead.tables.capture_batch![0]!.revision = String(revision)
   // What the whole batch showed at each revision, with the photo there or not: reading it is slow,
   // and a save answers with it.
   const wholes = new Map<string, CaptureEvidenceObservationDto[]>()
