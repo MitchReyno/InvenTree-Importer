@@ -21,7 +21,7 @@ const JobOptions = Type.Object(
  * A queued Research job for the default lot. The read always says whether it can be cancelled; a
  * queued current attempt of a live batch can (`canCancelProcessingAttempt`, `processing/state.service.ts`).
  * An unclaimed job gets no attempt defaults, as its row carries none (`processing/read.service.ts`),
- * nor does one whose wait `ended` without a session.
+ * nor does one whose wait `ended` without a session, which names a reason exactly when it failed.
  */
 export function processingJob(
   overrides: Partial<ProcessingJobDto> = {},
@@ -46,6 +46,7 @@ export function processingJob(
     state: 'queued',
     ...attempt,
     can_cancel: !ended,
+    ...(ended && overrides.state === 'failed' ? { blocked_code: 'media_input_capacity' } : {}),
     proposals: [],
     questions: [],
     ...overrides,
@@ -251,8 +252,9 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     if (extra) {
       return `job ${job.id} has no attempt but carries ${extra}`
     }
-    // Only a waiting lot says what blocks it.
-    if (ended && job.blocked_code) {
+    // A wait fails only for inputs over what one session takes, and no other end gives a reason.
+    const reason = job.state === 'failed' ? 'media_input_capacity' : undefined
+    if (ended && job.blocked_code !== reason) {
       return `job ${job.id} is ${job.state} but blocked by ${job.blocked_code}`
     }
     if (ended && job.can_cancel) {

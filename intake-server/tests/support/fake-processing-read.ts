@@ -207,7 +207,7 @@ export async function fakeProcessingRead({
               ({ current_attempt_id: attempt, id, state: now }) =>
                 attempt === null &&
                 now !== 'unclaimed' &&
-                fake.find('processing_attempt_lot', { job_id: id }).length,
+                (now === 'failed' || fake.find('processing_attempt_lot', { job_id: id }).length),
             )
             .map(({ id, revision, stage, state: now, subject_id }) => ({
               id,

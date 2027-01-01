@@ -227,10 +227,15 @@ describe('read.service', () => {
 
         assert.deepInclude(job, { state, can_cancel: false })
         assert.notProperty(job, 'attempt_id')
+        assert.strictEqual(
+          job.blocked_code,
+          state === 'failed' ? 'media_input_capacity' : undefined,
+        )
         assert.deepEqual([job.proposals[0]!.id, job.questions[0]!.state], [SHEET, 'superseded'])
 
         const archived = { ...setup, snapshot: { ...setup.snapshot, archived: true as const } }
         assert.strictEqual((await jobOf(archived, FIRST)).state, 'superseded')
+        assert.notProperty(await jobOf(archived, FIRST), 'blocked_code')
         const lots = setup.snapshot.lots.map((lot) =>
           lot.id === FIRST.lot ? { ...lot, retired: true as const } : lot,
         )
@@ -238,7 +243,7 @@ describe('read.service', () => {
       }
     })
 
-    test('that never had a session is not listed', async () => {
+    test('that never had a session is listed only when it failed', async () => {
       const setup = await fakeProcessingRead()
       Object.assign(setup.job(THIRD.job)!, { state: 'cancelled', current_attempt_id: null })
       setup.tables.processing_attempt_lot = setup
@@ -246,6 +251,11 @@ describe('read.service', () => {
         .filter(({ job_id }) => job_id !== THIRD.job)
 
       assert.isUndefined(await jobOf(setup, THIRD))
+      setup.job(THIRD.job)!.state = 'failed'
+      assert.deepInclude(await jobOf(setup, THIRD), {
+        state: 'failed',
+        blocked_code: 'media_input_capacity',
+      })
     })
   })
 

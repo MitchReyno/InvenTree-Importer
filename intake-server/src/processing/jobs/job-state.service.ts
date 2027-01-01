@@ -36,8 +36,8 @@ export async function unclaimedJobs(client: PoolClient, batchId: string) {
 }
 
 /**
- * Lot jobs whose wait ended before a session took them, such as by Cancel, and that had a session
- * before. One that never had a session has nothing to show and isn't among them.
+ * Lot jobs whose wait ended before a session took them, such as by Cancel. One that never had a
+ * session is among them only if it failed: otherwise it has nothing to show.
  */
 export async function endedJobs(client: PoolClient, batchId: string) {
   const rows = await selectEndedJobs(client, batchId)
@@ -67,9 +67,13 @@ export function jobMedia(
   return job.subjectId === null ? BATCH_SCOPED : processingMediaFor(scopes, job.subjectId)
 }
 
-/** Whether a job's input is its latest, on a live batch with media the job can still use. */
+/**
+ * Whether a job's input is its latest, on a live batch with media that is ready. Media over a limit
+ * keeps the lot from a new session, and leaves what this one did as it is.
+ */
 function inputCurrent(job: SelectedJob, capture: CaptureSnapshotDto, media: JobMedia) {
-  return media.available && job.currentAttemptId === job.attemptId && !capture.archived
+  const ready = media.available || media.blockedCode === 'media_input_capacity'
+  return ready && job.currentAttemptId === job.attemptId && !capture.archived
 }
 
 export function inputCurrency(
@@ -80,16 +84,15 @@ export function inputCurrency(
 ): InputCurrency {
   const input = decodeSessionInput(job.inputBytes, job.inputDigest)
   // Per-proposal currentness replaces whole-input sealing for sessions (design D5).
-  if (!media.available) {
-    return { current: false, blockedCode: media.blockedCode }
-  }
   const current = inputCurrent(job, capture, media)
+  if (!media.available) {
+    return { current, blockedCode: media.blockedCode }
+  }
   const incompatibleQueued =
     job.attemptState === 'queued' && input.profile_id !== String(config.profileId)
   return incompatibleQueued ? { current, blockedCode: 'worker_version_conflict' } : { current }
 }
 
-// TODO(#1639): a job whose media is only over a limit reads as superseded.
 export function currentJobState(
   job: SelectedJob,
   currency: Pick<InputCurrency, 'current'>,

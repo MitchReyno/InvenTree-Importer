@@ -74,6 +74,7 @@ it('says a job ended with no session, beside what its earlier one found', () => 
 
   expect(screen.getByText(/^Ended before a session took it/)).toBeVisible()
   expect(screen.getByText('Identity 74HC00.')).toBeVisible()
+  expect(screen.getByRole('status')).toHaveTextContent(/so none started.*then queue it again/)
   expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
 })
 

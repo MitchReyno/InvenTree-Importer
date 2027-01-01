@@ -1,0 +1,13 @@
+# Implementation notes
+
+## Review
+
+**Scope:** what the operator sees of a lot over the media or input limit, before and after its first session, in each job state.
+
+**Bar:** a lot over a limit that is hidden, shown in a wrong state or given wrong advice in normal use, or a lot within the limits that reads differently from before.
+
+**Before round 1:**
+
+- **Who ends a wait as failed** (search: `git grep -n "'failed')" -- intake-server/src/processing`, and every caller of `endUnclaimedLot`): only the claim, after `claimable` or `claimGroup` found the lot over a limit. So `failed` with no attempt always means its size.
+- **Readers of the job's state:** listed in DA-2. An open question on such a lot holds approval again, as it did before the lot grew.
+- **What was tried:** each job state over the media limit, live and archived; media both over the limit and not ready, which reads as over the limit; a first wait cancelled, and one that failed; a retired lot; notes cut down and the lot queued again. Listing only lots a session had had fails the new PostgreSQL case.

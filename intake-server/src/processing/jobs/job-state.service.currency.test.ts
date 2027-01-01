@@ -88,6 +88,20 @@ describe('input currency', () => {
     )
   })
 
+  test('media over a limit blocks the job and leaves its state, unless the batch is archived', () => {
+    const capture = manualInputFixture()
+    const over = { available: false as const, blockedCode: 'media_input_capacity' as const }
+    for (const state of ['ready', 'failed', 'running'] as const) {
+      const job = sealedJob(capture, { state, attemptState: state })
+      const states = [capture, { ...capture, archived: true }].map((read) => {
+        const currency = inputCurrency(config('native-agent/3'), job, read, over)
+        assert.strictEqual(currency.blockedCode, 'media_input_capacity')
+        return currentJobState(job, currency)
+      })
+      assert.deepEqual(states, [state, 'superseded'])
+    }
+  })
+
   test('an input that is not a session input is refused', () => {
     const capture = manualInputFixture()
     const other = sealed({ schema_version: 'bench-intake-input/3' })

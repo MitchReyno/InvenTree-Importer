@@ -437,6 +437,18 @@ test('processingJob builds a job whose wait ended with no attempt, only in a sta
   const ended = processingJob({ state: 'failed' }, { ended: true })
   assert.notProperty(ended, 'attempt_id')
   assert.strictEqual(ended.can_cancel, false)
+  // It failed for its size, and no other end has a reason.
+  assert.strictEqual(ended.blocked_code, 'media_input_capacity')
+  assert.notProperty(processingJob({ state: 'cancelled' }, { ended: true }), 'blocked_code')
+  const { blocked_code, ...unexplained } = ended
+  assert.throws(
+    () => processingJob({ state: 'cancelled', blocked_code }, { ended: true }),
+    /is cancelled but blocked by media_input_capacity/,
+  )
+  assert.throws(
+    () => processingSnapshot(twoLots(), { jobs: [unexplained] }),
+    /is failed but blocked by undefined/,
+  )
   assert.throws(() => processingJob({ state: 'running' }, { ended: true }), /running with no/)
   assert.throws(
     () => processingJob({ state: 'failed' }, { ended: 'yes' } as never),

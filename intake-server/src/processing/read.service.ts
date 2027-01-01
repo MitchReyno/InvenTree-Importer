@@ -554,7 +554,12 @@ export async function processingSnapshot(
     })
   }
   for (const job of ended) {
-    jobs.push(await detached(job, capture.archived ? 'superseded' : job.state))
+    const state = capture.archived ? 'superseded' : job.state
+    jobs.push({
+      ...(await detached(job, state)),
+      // Only the claim fails a waiting lot, for inputs over what one session takes.
+      ...(state === 'failed' ? { blocked_code: 'media_input_capacity' as const } : {}),
+    })
   }
   const configured = Buffer.byteLength(config.channelSecret) >= MIN_CHANNEL_SECRET_BYTES
   const snapshot: ProcessingSnapshotDto = {
