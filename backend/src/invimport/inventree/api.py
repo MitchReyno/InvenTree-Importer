@@ -36,7 +36,9 @@ try:
     from inventree.stock import StockItem  # noqa: F401
     from inventree.stock import StockLocation  # noqa: F401
 except ImportError:
-    print("ERROR: dependencies missing - run `uv sync --project backend`", file=sys.stderr)
+    print(
+        "ERROR: dependencies missing - run `uv sync --project backend`", file=sys.stderr
+    )
     raise
 
 
@@ -89,6 +91,7 @@ class CustomUnit(InventreeObject):
     than hand-rolling requests. Parameter templates reference units by name, so
     a custom unit has to exist before any template that uses it.
     """
+
     URL = "units"
 
 
@@ -102,7 +105,7 @@ class InvenTreeNotConfigured(InvenTreeError):
     def __init__(self) -> None:
         super().__init__(
             "no InvenTree server configured: set INVENTREE_URL and INVENTREE_TOKEN in the .env, "
-            "or run `pnpm inventree:dev up` to use the local development InvenTree"
+            "or run `pnpm dev:inventree up` to use the local development InvenTree"
         )
 
 
@@ -152,12 +155,20 @@ def _create(cls, api, data, **kwargs):
         created = cls(api, data=response)
     except BaseException:
         if observation:
-            observation.emit("model_finished", "create response model",
-                             request=origin, outcome="construction_failed_after_response")
+            observation.emit(
+                "model_finished",
+                "create response model",
+                request=origin,
+                outcome="construction_failed_after_response",
+            )
         raise
     if observation:
-        observation.emit("model_finished", "create response model",
-                         request=origin, outcome="constructed")
+        observation.emit(
+            "model_finished",
+            "create response model",
+            request=origin,
+            outcome="constructed",
+        )
     ledger.created(cls.URL, created.pk, payload)
     return created
 

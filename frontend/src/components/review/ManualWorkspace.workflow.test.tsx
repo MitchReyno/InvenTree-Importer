@@ -1264,6 +1264,7 @@ test.each([
   [500, 'internal_error', 'The command outcome is not confirmed.'],
   // An agent's flag raised after this page's read.
   [409, 'warning_unresolved', 'The command was not accepted.'],
+  [409, 'stored_data_damaged', 'so this attempt saved nothing'],
 ])('a command answered %i %s says “%s”', async (status, code, message) => {
   const client = fakeClient()
   const user = userEvent.setup()

@@ -1,5 +1,5 @@
 import type { ManualIssueDto } from '@invimport/contracts'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
@@ -90,11 +90,16 @@ describe('prepare-selection.service', () => {
 
   test('an answer kept with more reasons than are now shown at once is paged when read back', async () => {
     const pages = new Map<unknown, Buffer>()
+    const damaged = new DecodeError('retained_bytes_corrupt')
+    let broken = true
     const batch = fakeManualBatch({
       routes: [
         {
           match: 'INSERT INTO manual_preparation_issue_page',
           reply: ([id, , bytes]) => {
+            if (broken) {
+              throw damaged
+            }
             pages.set(id, bytes as Buffer)
             return []
           },
@@ -115,6 +120,9 @@ describe('prepare-selection.service', () => {
       response_digest: sha256(bytes),
     })
 
+    // The preparation was kept, so this can't be answered as an attempt that saved nothing.
+    await expect(batch.prepare()).rejects.toBe(damaged)
+    broken = false
     const result = await batch.prepare()
 
     assert(result.status === 'blocked')

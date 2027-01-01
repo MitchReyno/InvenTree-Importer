@@ -2,13 +2,18 @@ import { act } from '@testing-library/react'
 import { vi } from 'vitest'
 import {
   validate,
+  type CaptureEditDto,
   type CaptureSnapshotDto,
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
 import { captureLot, nextCapture } from '@invimport/contracts/testing'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
+import { WriteGateContext } from '#/context'
+import type { WriteGate } from '#/lifecycle/write-gate'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
@@ -25,6 +30,7 @@ import {
 import { waitingHistory } from '#/test/processing-workspace'
 import { fixtureScope, render } from '#/test/render'
 
+const READING = 'a0000000-0000-4000-8000-000000000001'
 const JOB = '70000000-0000-4000-8000-000000000001'
 const ATTEMPT = '70000000-0000-4000-8000-000000000002'
 
@@ -37,6 +43,42 @@ export const splitBatch: CaptureSnapshotDto = {
   lots: batch.lots.map((item) => (item.id === c ? { ...item, retired: true as const } : item)),
 }
 
+/** The first lot has one reading, which its lead session made. */
+export const observedBatch: CaptureSnapshotDto = {
+  ...splitBatch,
+  lots: splitBatch.lots.map((lot) =>
+    lot.id === a
+      ? { ...lot, evidence_observation_ids: [READING], observation_set_version: '1' }
+      : lot,
+  ),
+  evidence_observations: [
+    {
+      id: READING,
+      revision: '1',
+      status: 'active',
+      origin: 'agent',
+      operator_edited: false,
+      evidence_version_id: 'a0000000-0000-4000-8000-000000000002',
+      page: 1,
+      region: {
+        kind: 'pixels',
+        x: 1,
+        y: 1,
+        width: 10,
+        height: 10,
+        source_width: 100,
+        source_height: 100,
+      },
+      readings: { markings: ['LM358'] },
+      visible_count: null,
+      lot_id: a,
+      suggested_lot_ids: [],
+      agent_session_id: null,
+      supersedes_observation_id: null,
+    },
+  ],
+}
+
 /**
  * A batch server that an agent or the operator changes, and the reads a live hint asks for. A
  * change raises the batch's revision and its event sequence, and the operator review names the
@@ -46,14 +88,20 @@ export function mountFollowed(
   tab = 'processing/overview',
   start: CaptureSnapshotDto = splitBatch,
   firstReview?: Promise<OperatorReviewDto>,
+  gate?: WriteGate,
 ) {
   history.replaceState(null, '', `#${batchId}/${tab}`)
   const cache = createServerQueryClient()
   let current = start
   let review: OperatorReviewDto = operatorReview
 
-  const change = (next: (read: CaptureSnapshotDto) => CaptureSnapshotDto) => {
-    current = nextCapture(current, { events: 1, batch: 1 }, next)
+  /** `lot` is one the change edits, whose own revision rises too (`capture/subjects.repository.ts`). */
+  const change = (next: (read: CaptureSnapshotDto) => CaptureSnapshotDto, lot?: string) => {
+    current = nextCapture(
+      current,
+      { events: 1, batch: 1, ...(lot ? { lots: { [lot]: 1 } } : {}) },
+      next,
+    )
     review = { ...review, revision: current.revision, cursor: current.cursor }
     return current
   }
@@ -127,7 +175,33 @@ export function mountFollowed(
     return review
   }
 
-  const client = { read: vi.fn(async () => current), edit: vi.fn() } satisfies Partial<Client>
+  // A key gives its first reply again, before the revision is checked, and refuses another payload
+  // by its canonical form (`idempotent` in `intake-server/src/db/authority.ts`, whose conflict
+  // `intake-server/src/capture/routes.ts` answers as `payload_conflict`).
+  const replies = new Map<string, { request: string; reply: CaptureSnapshotDto }>()
+
+  /** Saves an edit made at the batch's revision; any other is refused with nothing applied. */
+  async function edits(_id: string, input: CaptureEditDto, key: string) {
+    validate('CaptureEdit', input)
+    const known = replies.get(key)
+    if (known) {
+      if (known.request !== canonicalRecord(input)) {
+        throw new IntakeRequestError(409, 'payload_conflict')
+      }
+      return known.reply
+    }
+    if (input.expected_revision !== current.revision) {
+      throw new IntakeRequestError(412, 'revision_conflict')
+    }
+    const reply = change((read) => applied(read, input.change))
+    replies.set(key, { request: canonicalRecord(input), reply })
+    return reply
+  }
+
+  const client = {
+    read: vi.fn(async () => current),
+    edit: vi.fn<Client['edit']>(edits),
+  } satisfies Partial<Client>
   const operator = operatorClient()
   vi.mocked(operator.read).mockImplementation(async () => review)
   if (firstReview) {
@@ -135,7 +209,7 @@ export function mountFollowed(
   }
 
   const processing = {
-    read: vi.fn(async () => jobs(current)),
+    read: vi.fn(async () => jobs(current, tab.endsWith('/examine'))),
     history: vi.fn(async () => waitingHistory()),
     start: vi.fn<ProcessingClient['start']>(),
     chat: vi.fn(),
@@ -144,13 +218,15 @@ export function mountFollowed(
   const manual = manualClient()
 
   const page = (route: string) => (
-    <Batch
-      id={batchId}
-      route={`${batchId}/${route}`}
-      client={client as unknown as Client}
-      manual={manual}
-      onDirtyChange={vi.fn()}
-    />
+    <WriteGateContext.Provider value={gate}>
+      <Batch
+        id={batchId}
+        route={`${batchId}/${route}`}
+        client={client as unknown as Client}
+        manual={manual}
+        onDirtyChange={vi.fn()}
+      />
+    </WriteGateContext.Provider>
   )
 
   const view = render(page(tab), {
@@ -165,12 +241,15 @@ export function mountFollowed(
 
   return {
     client,
+    manual,
     operator,
     processing,
     readAgain,
     saved: () => current,
     review: () => review,
     show: (route: string) => view.rerender(page(route)),
+    change,
+    edits,
     resumes: () => change((read) => ({ ...read, archived: false })),
     addLotUnread,
     splits,
@@ -192,8 +271,39 @@ export function mountFollowed(
   }
 }
 
-/** One live Research session, for the drawer. */
-function jobs({ revision, cursor }: CaptureSnapshotDto) {
+/** A corrected reading as `intake-server/src/capture/evidence-observations.service.ts` saves it. */
+export function applied(
+  read: CaptureSnapshotDto,
+  change: CaptureEditDto['change'],
+): CaptureSnapshotDto {
+  if (change.kind === 'observation') {
+    return {
+      ...read,
+      // The lot using the reading is edited, and looked at again (`evidence-observations.service.ts`).
+      lots: read.lots.map((lot) =>
+        lot.evidence_observation_ids.includes(change.observation_id ?? '')
+          ? { ...lot, operator_edited: lot.origin === 'agent', reexamine: true }
+          : lot,
+      ),
+      evidence_observations: read.evidence_observations.map((item) =>
+        item.id === change.observation_id
+          ? {
+              ...item,
+              region: change.region,
+              readings: change.readings ?? item.readings,
+              operator_edited: true,
+              // The batch's new revision (`evidence-observations.service.ts`).
+              revision: read.revision,
+            }
+          : item,
+      ),
+    }
+  }
+  throw new Error(`no simulated edit of ${change.kind}`)
+}
+
+/** One live session: Research for the drawer, or Examine's lead for its own step. */
+function jobs({ revision, cursor }: CaptureSnapshotDto, examine: boolean) {
   const read: ProcessingSnapshotDto = {
     batch_id: batchId,
     capture_revision: revision,
@@ -202,8 +312,8 @@ function jobs({ revision, cursor }: CaptureSnapshotDto) {
     jobs: [
       {
         id: JOB,
-        subject_id: a,
-        stage: 'research',
+        subject_id: examine ? null : a,
+        stage: examine ? 'examine' : 'research',
         revision: '2',
         state: 'waiting_for_user',
         session_state: 'waiting_input',

@@ -18,6 +18,7 @@ import {
   type RecordClaimRow,
   type UploadClaimRow,
 } from './claims.repository.ts'
+import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 
 export type { ClaimSource } from './claims.repository.ts'
 
@@ -107,7 +108,7 @@ export function claimsReader(client: Pool | PoolClient) {
     }
     const [approved] = await selectRunPlan(client, row.runId)
     if (!approved) {
-      throw new Error('run_authority_missing')
+      throw new StoredDataDamaged('run_authority_missing')
     }
     const plan = decodeEffectsPlan(approved.bytes, approved.digest)
     const states = await supportedStates(client, row.runId, plan)

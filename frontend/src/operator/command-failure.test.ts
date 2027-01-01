@@ -56,6 +56,9 @@ describe('classifyFailure', () => {
 describe('failureMessage', () => {
   it('says what a known refusal means, and that input is kept after an unknown one', () => {
     expect(failureMessage({ kind: 'rejected', code: 'nsn_invalid' })).toMatch(/13 digits/)
+    expect(failureMessage(refused(409, 'stored_data_damaged'))).toMatch(
+      /this attempt saved nothing.*If an earlier attempt got no answer, check/,
+    )
     expect(failureMessage({ kind: 'rejected', code: 'unlisted' })).toBe(
       'The server did not accept this change. Your input is kept.',
     )

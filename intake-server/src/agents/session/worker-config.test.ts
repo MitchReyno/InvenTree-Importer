@@ -21,7 +21,6 @@ describe('worker-config', () => {
 
   test('a scripted worker reads its settings, with no VM bridge', () => {
     const read = readSessionWorkerConfig(SCRIPTED)
-    assert.strictEqual(read.recoverOnly, false)
     assert.strictEqual(read.config.profileId, 'synthetic-session/1')
     assert.strictEqual(read.channelSecret, 'disposable-synthetic-channel-secret')
     assert.strictEqual(read.vmBridge, undefined)
@@ -36,17 +35,6 @@ describe('worker-config', () => {
       port: 14313,
       protectedHosts: ['inventory.test'],
     })
-  })
-
-  test('only the exact switch asks for recovery alone', () => {
-    for (const [value, recoverOnly] of [
-      ['1', true],
-      ['0', false],
-      ['true', false],
-    ] as const) {
-      const env = { ...SCRIPTED, INTAKE_AGENT_RECOVER_ONLY: value }
-      assert.strictEqual(readSessionWorkerConfig(env).recoverOnly, recoverOnly)
-    }
   })
 
   for (const [name, env, code] of [

@@ -1,4 +1,4 @@
-# Local development InvenTree. Drive it with `pnpm inventree:dev`, not plain
+# Local development InvenTree. Drive it with `pnpm dev:inventree`, not plain
 # `docker compose`: the CLI owns secrets, ordering and ownership checks.
 name: bench-inventree-dev
 

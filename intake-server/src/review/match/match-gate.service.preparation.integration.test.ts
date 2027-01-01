@@ -223,12 +223,12 @@ describe('pass 3 in preparation and approval', () => {
       }
       const legacy = damage === 'older unsealed preparation'
       const tree = await fixture.http(`/preparations/${preview.id}/tree`)
-      assert.strictEqual(tree.status, legacy ? 200 : 409, JSON.stringify(tree.value))
+      assert.strictEqual(tree.status, legacy ? 200 : 500, JSON.stringify(tree.value))
       const rejected = await approve(fixture, preview)
       assert.strictEqual(rejected.status, 409, JSON.stringify(rejected.value))
       assert.strictEqual(
         rejected.value.code,
-        legacy ? 'match_validation_required' : 'retained_preparation_corrupt',
+        legacy ? 'match_validation_required' : 'stored_data_damaged',
       )
       assert.strictEqual(
         (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_approval')).rows[0].n,

@@ -103,7 +103,7 @@ import {
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { idempotent, appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
-import { fail } from '#/capture/model.ts'
+import { fail, failDamaged } from '#/capture/model.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
 import { mediaPreview } from './media/media-preview.ts'
 import { retainPreparationMedia } from './media/media-preparation.service.ts'
@@ -509,6 +509,7 @@ async function replayPreparation(
         commandScope(config, 'manual_prepare_issue_pages', batchId, key),
         { digest: sha256(Buffer.from(canonical(issues))).toString('hex') },
         async () => blockedPreparation(client, batchId, await redactRuns(client, config, issues)),
+        { afterEffect: true },
       ),
     )
   }
@@ -518,7 +519,7 @@ async function replayPreparation(
     return transaction(pool, async (client) => {
       const verified = await retainedPreparation(client, config, result.preparation.id)
       if (verified.row.prepare_command_id !== commandId || verified.row.batch_id !== batchId) {
-        fail('retained_preparation_corrupt', 409)
+        failDamaged('retained_preparation_corrupt')
       }
       return { status: 'prepared', preparation: verified.preview }
     })

@@ -6,7 +6,7 @@ import {
   type InventoryCredentialDto,
   type InventoryCredentialReplaceDto,
 } from '@invimport/contracts'
-import { readModelError } from '#/api/errors.ts'
+import { answerRefusals } from '#/api/errors.ts'
 import { fail } from '#/capture/model.ts'
 import { readBoundedBody } from '#/capture/bounded-body.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
@@ -195,10 +195,10 @@ export function registerInventoryCredential(
 
   app.register(async (scope) => {
     scope.setErrorHandler(
-      readModelError(
-        'The read token could not be changed.',
-        (cause) => new CredentialChangeFailed('credential_change_failed', { cause }),
-      ),
+      answerRefusals({
+        message: () => 'The read token could not be changed.',
+        wrap: (cause) => new CredentialChangeFailed('credential_change_failed', { cause }),
+      }),
     )
     scope.put<{ Body: InventoryCredentialReplaceDto }>(
       '/api/v1/inventory-credential',

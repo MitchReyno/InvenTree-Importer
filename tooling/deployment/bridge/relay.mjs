@@ -42,7 +42,18 @@ const pump = `
   socket.on('close', () => process.exit())
 `
 /** How long a pump may take to report its socket open. */
-const PEER_START_MS = 15000
+const DEFAULT_PEER_START_MS = 15000
+const rawPeerStart = process.env.INTAKE_TEST_RELAY_PEER_START_MS
+const PEER_START_MS =
+  rawPeerStart === undefined || rawPeerStart === ''
+    ? DEFAULT_PEER_START_MS
+    : (() => {
+        const parsed = Number(rawPeerStart)
+        if (!Number.isInteger(parsed) || parsed <= 0) {
+          throw new Error(`invalid_relay_peer_start_ms: ${rawPeerStart}`)
+        }
+        return parsed
+      })()
 /** What each peer's last failed start was reported as, so a retry loop reports it once. */
 const reportedFailures = new Map()
 

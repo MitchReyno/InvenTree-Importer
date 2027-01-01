@@ -11,7 +11,7 @@ A **live app** is `pnpm dev` with writes to an external InvenTree turned on. App
 ## Know the limits first
 
 - **The app's own data can be lost.** Its batches and its record of what it wrote live only in this app instance. There is no backup, and an update or a crash can force you to start a new one. The new one doesn't know what the old one added.
-- **Two development commands delete that data.** `pnpm inventree:dev reset --yes --database-server`, from any checkout, wipes the database server the live app shares, and refuses only while the app runs from the folder below. `pnpm dev:wipe-batches --write --yes` with the live settings empties it. Don't run either while you still need the record.
+- **Two development commands delete that data.** `pnpm dev:inventree:reset --write --database-server`, from any checkout, wipes the database server the live app shares, and refuses only while the app runs from the folder below. `pnpm dev:wipe-batches --write` with the live settings empties it. Don't run either while you still need the record.
 - **Back up InvenTree** before the first write, and start with one lot of one cheap part.
 - **Versions.** Only InvenTree 1.7.8 and later 1.7 patches are supported. If the server moves to another version, writes stop until it is supported.
 

@@ -1,3 +1,4 @@
+import { Refusal } from '#/errors/refusal.ts'
 import { assert, chai, describe, test } from 'vitest'
 import { lotStockSelections } from '@invimport/contracts'
 import { sha256 } from '#/digest.ts'
@@ -169,7 +170,7 @@ describe('record-files-sequence', () => {
       world.rounds.push({ ...round, lot: 'b', applied: false, tried: false })
       return true
     } catch (error) {
-      if ((error as Error).message === 'source_reserved') {
+      if (error instanceof Refusal && error.code === 'source_reserved') {
         return false
       }
       throw error

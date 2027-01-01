@@ -25,7 +25,12 @@ import {
   type RunAction,
   type RunRecoverySelection,
 } from '#/manual/types'
-import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
+import {
+  classifyFailure,
+  failureMessage,
+  refusedForAccess,
+  refusedForDamage,
+} from '#/operator/command-failure'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { ApprovalCheck } from './ApprovalCheck'
 import { PreparationIssues } from './PreparationIssues'
@@ -81,8 +86,8 @@ function recoveryOf(selection: RunRecoverySelection) {
 }
 
 function commandMessage(error: unknown) {
-  // Refused before anything was recorded, here or by the server.
-  if (refusedForAccess(error)) {
+  // Refused before anything was recorded, here or by the server, or for damaged saved data.
+  if (refusedForAccess(error) || refusedForDamage(error)) {
     return failureMessage(classifyFailure(error))
   }
   if (error instanceof IntakeRequestError) {

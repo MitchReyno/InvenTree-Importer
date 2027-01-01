@@ -7,6 +7,7 @@ import { selectSourceRunHistory } from './runs.repository.ts'
 import { selectSourceOriginalKey } from './sources.repository.ts'
 import { lockTargetRevision } from '#/db/targets.repository.ts'
 import type { OriginalSource } from './model.ts'
+import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 export type { OriginalSource } from './model.ts'
 
 /** Target/source locks precede capture locks. Enrollment is deliberately not performed here. */
@@ -21,7 +22,7 @@ export async function lockStockSource(client: PoolClient, source: OriginalSource
   }
   const sourceResult = await selectSourceOriginalKey(client, source)
   if (sourceResult[0]?.originalKey !== source.originalSourceKey) {
-    throw new Error('original_source_authority_missing')
+    throw new StoredDataDamaged('original_source_authority_missing')
   }
   await insertSourceGuard(client, source)
   const guardResult = await lockSourceGuard(client, source)

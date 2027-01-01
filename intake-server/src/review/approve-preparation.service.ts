@@ -30,7 +30,7 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { canonical } from '@invimport/contracts/json'
 import { idempotent, appendEvent } from '#/db/authority.ts'
-import { fail } from '#/capture/model.ts'
+import { fail, failDamaged } from '#/capture/model.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
 import { loadRun, reserveApprovedStock } from '#/execution/authority.service.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
@@ -126,7 +126,7 @@ export async function approvePreparation(
         if (previous[0]) {
           const runResult = await selectApprovalRun(client, previous[0].id)
           if (!runResult[0]) {
-            fail('run_authority_missing', 409)
+            failDamaged('run_authority_missing')
           }
           const original = await loadRun(client, runResult[0].id)
           await reserveApprovedStock(client, {

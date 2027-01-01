@@ -6,6 +6,8 @@ export type ErrorContext = Readonly<Record<string, ContextValue>>
 
 export interface IntakeErrorOptions extends ErrorOptions {
   context?: ErrorContext
+  /** Says that stored data can't be trusted; see `isStoredDataFault`. */
+  damaged?: true
 }
 
 /**
@@ -15,9 +17,11 @@ export interface IntakeErrorOptions extends ErrorOptions {
 export abstract class IntakeError extends Error {
   abstract readonly code: string
   readonly context: ErrorContext | undefined
+  readonly damaged: boolean
 
   constructor(message?: string, options?: IntakeErrorOptions) {
     super(message, options)
     this.context = options?.context
+    this.damaged = options?.damaged ?? false
   }
 }

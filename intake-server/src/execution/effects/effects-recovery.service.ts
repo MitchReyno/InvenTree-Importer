@@ -25,6 +25,7 @@ import {
   insertSupportedRecovery,
   selectSupportedRecoveryKinds,
 } from './supported-recoveries.repository.ts'
+import { Refusal } from '#/errors/refusal.ts'
 
 const NOT_OFFERED: Record<StepChoice, string> = {
   resend_link: 'link_not_resendable',
@@ -83,7 +84,7 @@ export async function selectSupportedRecovery(
   for (const row of prior) {
     const state = await snapshot(client, row.id)
     if (state.state === 'recovery_required' || state.state === 'queued') {
-      throw new Error('source_history_unsettled')
+      throw new Refusal(409, 'source_history_unsettled')
     }
   }
   const version = await cancellationVersion(client, runId)
