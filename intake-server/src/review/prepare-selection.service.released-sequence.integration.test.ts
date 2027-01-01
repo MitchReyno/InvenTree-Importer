@@ -112,7 +112,7 @@ describe('released-sequence', () => {
         ? async (value: string | null) => {
             const { pk } = PART_144.tolerance
             const { rows: held } = await fixture.db.pool.query(
-              'SELECT data FROM fake_match_parameter WHERE pk = $1',
+              'SELECT data FROM fake_parameter WHERE pk = $1',
               [pk],
             )
             const now = { ...PART_144.tolerance, data: held[0].data as string }

@@ -137,9 +137,16 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - Pre-existing, fixed: a change to a Part was offered again for a lot with no Part for now.
   - Pre-existing, fixed: a step to do by hand named no record when another round had made it. The record is now looked up as `sameChange` does, and so is a stock item another round added.
   - The reviewer called the first three Introduced. Before this change a step was offered for every lot of its Part still to be added, whatever it chose, so those offers were already made. They need what preparation reads, so the choice was one function shared with preparation (#1874) rather than a third copy of its rules here.
-  - **Found in my own pass and fixed, Introduced:** this change also offers steps to lots that were never offered any, those split or merged and those on a new Part made since. For them the first two would be new false offers. `isSettledByChoices` now keeps them out.
+  - **Found in my own pass and fixed, Introduced:** this change also offers steps to lots that were never offered any, those split or merged and those on a new Part made since. For them the first two would be new false offers. They are now left out.
   - **Pass over the fixes:** searched `git grep -nE "wouldSend\(|isSettledByChoices|madeAnywhere\(|stepRecords\(|preparedAgain\("` and read every match. **Tried:** random files, manufacturer and supplier parts, values, Match answers, moves, splits and lots with no Part, each offer compared with the plan that preparing the lot gives and with the offer of the old rule. No offer was false where the old rule made none. Without the guard there were three, all for split lots. Putting back each fixed defect failed its test.
   - **Not covered by that comparison:** a new Part made since. The guard and unit tests cover it.
+
+- **2027-01-02T08:40+11:00, round 16 (`523f44f2e`, same reviewer), three blocking, all Introduced, all fixed:**
+  - A datasheet stopped being asked for once its lot was added with no manufacturer part chosen, although the lot still had the file.
+  - A half of a split lot was offered a new Part it no longer used.
+  - A half was offered its new Part, but not that Part's fields, which go with it.
+  - **Shared rule for the last two:** both come from offering steps to lots that were never offered any, which round 15's fix only narrowed. So `surelySends` turns it round: such a lot is offered a step only when its own choices show its round would send it, and with it the records that step needs. Nothing shows that for a new Part, so neither it nor its fields are offered, as before this change.
+  - **Pass over the fixes:** searched `git grep -nE "surelySends|hasChoice|lotsToSend\(|FOR_OTHERS"` and read every match. **Found and fixed:** a company another round is making could have been offered again. **Tried:** each kind of step for a lot that chose it and one that chose otherwise, and round 15's comparison with the old rule again, with the same result. Putting back the datasheet and new Part defects failed their tests.
 
 ## Remaining limits
 

@@ -431,7 +431,7 @@ describe('when a round stops asking for somebody', () => {
     const { pool } = fixture.db
     const page = pages(fixture, batchId, a)
     const partImage = (image: string | null) =>
-      pool.query('UPDATE fake_match_part SET image = $1 WHERE pk = 144', [image])
+      pool.query('UPDATE fake_part SET image = $1 WHERE pk = 144', [image])
     await partImage(null)
     const [first, second, photo] = await crops(fixture, batchId, a, 3)
     await confirmImages(fixture, batchId, a, first!, [photo!])
@@ -551,7 +551,8 @@ describe('when a round stops asking for somebody', () => {
     assert.isNull(roundNeed(await page.run(first)))
   })
 
-  test('a new Part’s files are taken up once its lot uses the Part another lot’s round made', async (t) => {
+  /** A lot on the Part another lot's round made, and the round that made neither that nor its PDF. */
+  async function onPartMadeSince(t: TestContext) {
     const fixture = await stageFixture(t, { categories: [{ pk: 81, name: 'Components' }] })
     const maker = { pk: Number(MAKER), name: 'Yageo', is_manufacturer: true, is_supplier: false }
     await fixture.fake.seedCatalogue({ companies: [maker] })
@@ -585,6 +586,12 @@ describe('when a round stops asking for somebody', () => {
     await selectDatasheet(fixture, batchId, a, pdf)
     const step = async (kind: string) =>
       (await page.effects(first)).find((item) => item.kind === kind)!
+    return { fixture, batchId, a, photos, page, rounds, first, made, step }
+  }
+
+  test('a new Part’s files are taken up once its lot uses the Part another lot’s round made', async (t) => {
+    const world = await onPartMadeSince(t)
+    const { fixture, batchId, a, photos, page, rounds, first, made, step } = world
     const sheet = () => step('manufacturer_datasheet')
     // Nothing is sent to a manufacturer part the lot hasn't chosen.
     assert.deepEqual((await sheet()).wanted_by, [a])
@@ -628,6 +635,19 @@ describe('when a round stops asking for somebody', () => {
     assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
     await confirmImages(fixture, batchId, a, null, [photos.get(a)!])
     assert.isNull(roundNeed(await page.run(first)))
+  })
+
+  test('a datasheet is still asked for once its lot is added with no manufacturer part chosen', async (t) => {
+    const { fixture, batchId, a, rounds, step } = await onPartMadeSince(t)
+    const { states } = await rounds.round([a])
+    assert.notInclude(
+      states.map(({ kind }) => kind),
+      'manufacturer_datasheet',
+    )
+    assert.deepEqual((await step('manufacturer_datasheet')).wanted_by, [a])
+    assert.notProperty(await step('manufacturer_datasheet'), 'needs_nobody')
+    await selectDatasheet(fixture, batchId, a, 'declined')
+    assert.isTrue((await step('manufacturer_datasheet')).needs_nobody)
   })
 
   test('a change needs nobody once the lot that asked for it is excluded, whatever another is', async (t) => {

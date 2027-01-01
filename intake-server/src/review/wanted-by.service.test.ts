@@ -29,8 +29,8 @@ import {
 import { plannedWrite, type Planned, type StepKind } from './same-change.ts'
 import {
   everyLotOf,
-  isSettledByChoices,
   saidSince,
+  surelySends,
   wantedBy,
   wouldSend,
   type Choices,
@@ -429,17 +429,22 @@ describe('wanted-by.service', () => {
     assert.isFalse(offered(alone, 'supplier', NEW_PART_LOT, maker))
   })
 
-  test('what a lot chose settles neither a fill nor a manufacturer part InvenTree has', () => {
-    const settled = (planned: Planned, kind: StepKind) =>
-      isSettledByChoices(kind, plannedWrite(planned, { kind, operationKey: keyOf(planned, kind) })!)
-    for (const kind of ['parameter_change', 'add_supplier_part', 'datasheet_fill'] as const) {
-      assert.isTrue(settled(partSteps, kind), kind)
+  test('a round surely sends a lot what it chose itself, and the records that needs', () => {
+    const sure = (planned: Planned, kind: StepKind, lot: string, given = choices()) =>
+      surelySends(planned, keyOf(planned, kind), lot, given)
+    for (const kind of ['parameter_change', 'add_supplier_part', 'create_manufacturer'] as const) {
+      assert.isTrue(sure(partSteps, kind, LOT_A), kind)
+      assert.isFalse(sure(partSteps, kind, LOT_B), kind)
     }
-    assert.isFalse(settled(partSteps, 'parameter_fill'))
-    assert.isFalse(settled(newRecords, 'parameter'))
-    assert.isTrue(settled(newRecords, 'manufacturer'))
+    // Match's answer decides a fill too, and the plan has only the number of this manufacturer part.
+    assert.isFalse(sure(partSteps, 'parameter_fill', LOT_A))
     const ofHeld = twoLotPlan([supplierPartAddition({ manufacturerPart: { pk: '88' } })])
-    assert.isFalse(settled(ofHeld, 'add_supplier_part'))
+    assert.isFalse(sure(ofHeld, 'add_supplier_part', LOT_A))
+    // A new Part goes with its fields or not at all, and no choice of a lot says which.
+    const using = choices({ parts: new Map([[NEW_PART_LOT, EXISTING_PART]]) })
+    for (const kind of ['create_part', 'parameter', 'create_stock'] as const) {
+      assert.isFalse(sure(newRecords, kind, NEW_PART_LOT, using), kind)
+    }
   })
 
   test('a lot with no Part for now still wants a change, and no round sends it', () => {

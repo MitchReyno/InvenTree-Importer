@@ -92,11 +92,11 @@ Rejected: matching by operation key, which is #1717. Also rejected: matching by 
 4. It was to go on something its round made: it asks, since no round can send it while the lot still has the new Part. Issuing and completing an order the operator left as it was don't count, because leaving it was their answer. It also answers for the lots this round added, so only a lot still to be added keeps those two steps asking.
 5. Otherwise it ends once every lot that wants it is excluded, or went into a later round without it.
 
-A later round counts as going without a value or company part only if it was approved after that choice was last confirmed. Nothing records when a file was chosen, so a later round without the file ends nothing. Clearing or replacing the file does. A lot made by a split or merge that chose nothing there went in without it, since it has no choice to clear.
+A later round counts as going without a value or company part only if it was approved after that choice was last confirmed. Nothing records when a file was chosen, so a later round without the file ends nothing. Clearing or replacing the file does. A lot made by a split or merge that chose none of what the step was for went in without it, since it has no choice to clear.
 
 "InvenTree had one already" isn't an end of its own. What it has may not be what the operator chose, so the choice is theirs to clear.
 
-A lot made by a split or merge can bring a step into a round when it chose the same for itself, or when the step is for every lot of its Part. It then counts as one that can be prepared again. A lot that only inherits the want can't bring it until it chooses it too. Its stock, tags, note, barcode, files and order line are its own, and never those of the lot it came from.
+A lot made by a split or merge counts as one that can be prepared again only for what it chose itself (DR-4). A lot that only inherits the want doesn't until it chooses it too. Its stock, tags, note, barcode, files and order line are its own, and never those of the lot it came from.
 
 ### DR-4. The page reads the lots and guesses nothing
 
@@ -107,7 +107,7 @@ A lot made by a split or merge can bring a step into a round when it chose the s
 - Match's answer. A round fills an empty parameter only for a lot answered Fill gaps.
 - Which manufacturer part InvenTree has. The plan keeps its number, so any the lot chose on that Part counts.
 
-Added made those offers before this change too, for the lots a step was planned for. `isSettledByChoices` keeps them from the lots it never offered a step to: those made by a split or merge, and those that use a new Part a round has made. Such a lot is offered a step only when its choices settle it. Reading the two here was rejected, because it would be another copy of preparation's rules. #1874 is to have both ask one function.
+Added made those offers before this change too, for the lots a step was planned for. It never offered a step to a lot made by a split or merge, or to one that uses a new Part a round has made. Such a lot is now offered a step only when its choices alone show that its round would send it (`surelySends`), and with that step the company or other record it needs. So it isn't offered a fill, or a new Part and its fields, which go together or not at all. Reading the two here was rejected, because it would be another copy of preparation's rules. #1874 is to have both ask one function.
 
 Once a round has a new Part, what it was made with can be sent by no lot still to get that Part. A Part that one of these rounds gave an image gets no second one. When all of them are excluded, Added says so of the lots that could still send it, never of every lot. When one Part in InvenTree is two of the batch's, a change to it links to the Part record of the lot that wants it, not to the one the step was planned from. The field is optional in the contract because the other steps of a run don't have it.
 
@@ -131,7 +131,7 @@ All but the last two, and the three about what Added offers, ask for longer than
 - The batch's own supplier can't be cleared from one round, so a round that added its lots without it asks even after another supplier is chosen. It did before this change too.
 - Added can offer a step again for a lot whose Match answer or manufacturer part has changed since, and its round then leaves it out ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)). It did before this change too, and the preview shows what will be sent.
 - A lot with no Part for now is still offered its stock and what goes on that, such as its photos. It needs a Part before it can be prepared.
-- A fill is never offered for a lot made by a split or merge, or on a new Part made since, even when its round would send it. It wasn't before this change either, and a round that sends it is still noticed.
+- A lot made by a split or merge isn't offered a fill, or its new Part, even when its round would send it. The step asks, and says it won't be sent. It did before this change too, and a round that sends it is still noticed ([#1874](https://github.com/MitchReyno/InvenTree-Importer/issues/1874)).
 - A lot outside the round that makes the same change in its own round isn't noticed. Nor is the number of a manufacturer part it added to an existing Part, so a datasheet sent there later isn't seen as this round's.
 - A lot moved to another Part, existing or new, still wants the files it was to send to this one. The file can be cleared.
 - A new Part's manufacturer part can be made by a round that had no file. Preparation adds no datasheet to it while the lot still has the new Part, so the first round asks until the file is cleared. Once the lot uses that Part as an existing one and confirms its manufacturer part, a round can add the datasheet, and takes the step up.

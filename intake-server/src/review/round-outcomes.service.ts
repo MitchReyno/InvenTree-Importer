@@ -46,7 +46,7 @@ import {
   everyLotOf,
   readChoices,
   saidSince,
-  isSettledByChoices,
+  surelySends,
   wantedBy,
   wouldSend,
   type Choices,
@@ -525,10 +525,9 @@ function stepLot(kind: string, item: Wanting, lots: LotsNow, later: Round | unde
   if (!later) {
     return 'held'
   }
-  // A lot made by a split or merge that never chose this went in without it.
+  // A lot made by a split or merge that chose none of this went in without it.
   const isLeftOut =
-    item.standing === 'unsaid' ||
-    (!FILES.has(kind) && !saidSince(item, lots.choices, later.approvedAt))
+    !item.hasChoice || (!FILES.has(kind) && !saidSince(item, lots.choices, later.approvedAt))
   return isLeftOut ? 'settled' : 'held'
 }
 
@@ -577,16 +576,17 @@ export async function preparedAgain(
     const write = plannedWrite(planned, stepOf(state))
     const isTaken =
       besideMadePages(plan, states, state) ||
+      // Another round has the very record this makes.
+      (own?.live && !write?.on.length) ||
       (own?.live && state.kind === 'part_image' && write && gaveImage(lots.rounds, write, made))
     const lotsLeft = isTaken ? [] : lotsToSend(run, state, lots, wanting)
-    const isSettled = write !== null && isSettledByChoices(stepOf(state).kind, write)
 
     const canSend = (lotId: string) => {
+      const isOfRound = plan.operations.some((line) => line.operationKey === lotId)
       // A lot the step wasn't planned for, or one on a Part a round has made, has to be sure to.
-      const isOfRound = !own?.live && plan.operations.some((line) => line.operationKey === lotId)
-      // Once a round has the new Part this is of, no lot that is still to get it can send this.
-      const sends = (write && wouldSend(write, lotId, lots.choices, made)) ?? !own?.live
-      return sends && (isOfRound || isSettled)
+      return isOfRound && !own?.live
+        ? ((write && wouldSend(write, lotId, lots.choices, made)) ?? true)
+        : surelySends(planned, key, lotId, lots.choices)
     }
 
     found.push({

@@ -176,20 +176,38 @@ export function wouldSend(
   )
 }
 
-/** Steps for a parameter that was empty, which a round fills only if Match's answer says to. */
-const FOR_FILLS: ReadonlySet<StepKind> = new Set([
-  'parameter',
-  'parameter_fill',
-  'create_template',
-  'create_category_link',
-])
+/**
+ * Whether what a lot chose settles by itself that its round sends a step. It doesn't for an empty
+ * parameter, which Match's answer decides too, or for a manufacturer part InvenTree has, which the
+ * plan has only the number of.
+ */
+function isSettledByChoices(kind: StepKind, { want, sentFor }: PlannedWrite) {
+  const isFill = kind === 'parameter' || kind === 'parameter_fill'
+  return !isFill && eachOf(sentFor ?? want).every(({ by }) => by !== 'maker')
+}
 
 /**
- * Whether what a lot chose settles by itself that its round sends a step. It doesn't for a fill, or
- * for a manufacturer part InvenTree has, which the plan has only the number of.
+ * Whether what a lot chose shows by itself that its round would send a step, or one that needs the
+ * record it makes. Nothing shows it for a new Part, its fields, or a lot's own stock.
  */
-export function isSettledByChoices(kind: StepKind, { want, sentFor }: PlannedWrite) {
-  return !FOR_FILLS.has(kind) && eachOf(sentFor ?? want).every(({ by }) => by !== 'maker')
+export function surelySends(
+  planned: Planned,
+  operationKey: string,
+  lotId: string,
+  choices: Choices,
+): boolean {
+  const step = planned.plan.effects.find((item) => item.operationKey === operationKey)
+  const write = step && plannedWrite(planned, step)
+  if (!write) {
+    return false
+  }
+  if (FOR_OTHERS.has(step.kind)) {
+    return everyStep(planned.plan).some(
+      ({ key, needs }) => needs.includes(operationKey) && surelySends(planned, key, lotId, choices),
+    )
+  }
+  const sends = wouldSend(write, lotId, choices, planned.made)
+  return sends === true && isSettledByChoices(step.kind, write)
 }
 
 /** Preparation reads the file of the lot's own Part in the batch, and of no other. */
@@ -320,6 +338,8 @@ export interface Wanting {
   want: Want
   /** `unsaid` for a lot that only inherits it, and so has no choice of its own to clear. */
   standing: Exclude<Standing, 'declines'>
+  /** Whether it chose any of what the step was for, and so has something to clear. */
+  hasChoice: boolean
 }
 
 type Successors = ReadonlyMap<string, readonly string[]>
@@ -351,7 +371,7 @@ function wantingNow(
       next.forEach((lot) => follow(lot, standings))
     } else if (together(want, standings) === 'wants') {
       const standing = together(want, own) === 'wants' ? 'wants' : 'unsaid'
-      found.push({ lotId: id, want, standing })
+      found.push({ lotId: id, want, standing, hasChoice: own.includes('wants') })
     }
   }
 

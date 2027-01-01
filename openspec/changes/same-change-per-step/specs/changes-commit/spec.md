@@ -10,7 +10,7 @@ What a round fell short in SHALL be accounted for when a later round took it up,
 - it needed a record the operator kept, and no lot that wants it can be prepared again;
 - every lot that wants it is excluded and in no round, or went into a later round that was approved without it, and it wasn't to go on a record this round made. Issuing or completing an order the operator left as it was SHALL NOT count as going on one, and SHALL ask only while a lot that wants it is neither excluded nor in a round.
 
-A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then. Once the Part is made, the same value, company number or file set on it as an existing Part SHALL also count as the same change. Added SHALL say a step on a Part InvenTree has can be prepared again only while a lot uses that Part and has chosen all the step would write: the file is the one of the lot's own Part in the batch, and a supplier part has the manufacturer part it was planned with, or none when it had none. Where the plan has only the number of a manufacturer part InvenTree already had, any the lot chose on that Part SHALL count. Added SHALL NOT offer such a step, or a parameter InvenTree had no value for, for a lot the step wasn't planned for, or for one that uses a new Part a round has since made, because the lot's choices alone don't say that its round would send it. What a new Part is made with SHALL NOT be said to go again for any other lot.
+A later round SHALL take a step up only when it was approved to write the same thing to the same place. Values and company numbers SHALL be compared exactly as approved, and files by their bytes, so another upload of one file is the same file. A Part's image is the exception, and is compared by its version. A record SHALL count as the same one however a later round names it, once a round of these lots or of the same new Part made it. The supplier part of another manufacturer part is another change. Setting a parameter that was empty and changing it to the same value are the same change. A field of a new Part is the exception: it goes again with the Part, whatever its value is by then. Once the Part is made, the same value, company number or file set on it as an existing Part SHALL also count as the same change. Added SHALL say a step on a Part InvenTree has can be prepared again only while a lot uses that Part and has chosen all the step would write: the file is the one of the lot's own Part in the batch, and a supplier part has the manufacturer part it was planned with, or none when it had none. Where the plan has only the number of a manufacturer part InvenTree already had, any the lot chose on that Part SHALL count. A lot the step wasn't planned for, and one that uses a new Part a round has since made, SHALL be offered only a step on that Part which its own choices show its round would send, and the records such a step needs. They don't show it for that manufacturer part, for a parameter InvenTree had no value for, or for a new Part and its fields. What a new Part is made with SHALL NOT be said to go again for any other lot.
 
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
@@ -20,7 +20,7 @@ A lot SHALL want a step as follows, and as unknown choices can't show that nobod
 - any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
 - anything else, always: a lot's stock and what goes with it, a new Part and its fields for each lot of the Part, until a lot uses the made Part as an existing one and clears or replaces the field there, and an order for each lot on it.
 
-The lots a lot was split or merged into SHALL want what it wanted, unless they chose otherwise, and hand on the same way what they want when they are split or merged themselves. A later round SHALL count as approved without a value or company part only when the lot hadn't confirmed it again since, and never as approved without a file, which the operator clears or replaces instead. A lot that was split or merged into and has chosen nothing there SHALL count as having gone in without it.
+The lots a lot was split or merged into SHALL want what it wanted, unless they chose otherwise, and hand on the same way what they want when they are split or merged themselves. A later round SHALL count as approved without a value or company part only when the lot hadn't confirmed it again since, and never as approved without a file, which the operator clears or replaces instead. A lot that was split or merged into and has chosen none of what the step was for SHALL count as having gone in without it.
 
 #### Scenario: Kept as found
 
@@ -123,6 +123,18 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **GIVEN** a settled round that added neither a lot nor its supplier part of a manufacturer part InvenTree already had
 - **WHEN** the operator splits the lot, and one half chooses that supplier part with another manufacturer part
 - **THEN** the round still asks for the supplier part and names that half, and Added doesn't say it can be prepared again.
+
+#### Scenario: New Part's lot split
+
+- **GIVEN** a settled round whose new Part InvenTree refused
+- **WHEN** the operator splits its lot, and the halves keep that Part or move to another
+- **THEN** Added offers neither the Part nor its fields again for the halves.
+
+#### Scenario: Lot added without the manufacturer part its datasheet goes on
+
+- **GIVEN** a round that made neither a new Part nor its manufacturer part's datasheet, and a later one that made both records without the file
+- **WHEN** the lot uses that Part as an existing one, still has the file, and is added with no manufacturer part chosen
+- **THEN** the first round still asks for the datasheet, until the file is cleared.
 
 #### Scenario: Lot with no Part for now
 
