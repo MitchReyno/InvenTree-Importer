@@ -91,6 +91,8 @@ Round 8, 2027-01-02T04:57+11:00, Codex `gpt-6.3-astra` on `429d3ae33`: none bloc
 - Introduced: a page test's new lot had a note older than the batch it was added to, and the fixture page's IDs ran out of digits at its 40th lot.
 - Pre-existing: that page test's first region was in an operator's lot without the operator having put it there.
 
+Round 9, 2027-01-02T05:05+11:00, Codex `gpt-6.3-astra` on `554b36d2e`: none blocking, one Low, fixed. Introduced: the fixtures said an operator's own lot was edited by the operator, which the server says only of an agent's.
+
 ## Open items
 
 - Pre-existing: #1851, accepting a suggested region doesn't say which lot it leaves.

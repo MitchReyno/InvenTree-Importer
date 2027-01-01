@@ -53,7 +53,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.5 Add the seeded two-client test, and bring the page's up to the new rules.
 
-- [x] 1.6 Update the Capture guide and remove the `TODO(#1711)`.
+- [x] 1.6 Update the Capture guide and remove the TODO for #1711.
 
 - [x] 1.7 Say which mark a move ends, at every control that moves a region.
 

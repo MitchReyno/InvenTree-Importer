@@ -418,8 +418,6 @@ interface RegionChange {
   events?: number
   /** When the last edit was made. */
   at?: string
-  /** The lots the operator has changed. */
-  edited?: string[]
   lots?: CaptureSnapshotDto['lots']
   notes?: CaptureSnapshotDto['notes']
 }
@@ -430,7 +428,7 @@ function withRegions(
   sets: Record<string, number>,
   change: RegionChange = {},
 ): CaptureSnapshotDto {
-  const { edits = 0, events = edits, at = batch.updated_at, edited = [] } = change
+  const { edits = 0, events = edits, at = batch.updated_at } = change
   const { lots = batch.lots, notes = batch.notes } = change
   const snapshot: CaptureSnapshotDto = {
     ...batch,
@@ -442,7 +440,6 @@ function withRegions(
       ...each,
       evidence_observation_ids: regions.filter((r) => r.lot_id === each.id).map((r) => r.id),
       observation_set_version: each.id in sets ? String(sets[each.id]) : null,
-      operator_edited: edited.includes(each.id),
     })),
     evidence_observations: regions,
   }
@@ -460,7 +457,7 @@ const crystalMedia = (): MediaClient => ({
 
 test('Batch sends the region move for a new lot at the revision that made the lot', async () => {
   const e = '30000000-0000-4000-8000-000000000007'
-  // An agent's region is in an operator's lot only once the operator accepts it, which edits both.
+  // An agent's region is in an operator's lot only once the operator accepts it, which edits it.
   const region = { ...crystal, operator_edited: true }
   const label = '16 MHz crystal'
   const madeAt = '2026-11-02T12:05:00.000Z'
@@ -472,17 +469,17 @@ test('Batch sends the region move for a new lot at the revision that made the lo
     created_at: madeAt,
   })
   const notes = [...batch.notes, note]
-  const made = withRegions([region], { [a]: 1 }, { edits: 1, edited: [a], lots, notes, at: madeAt })
+  const made = withRegions([region], { [a]: 1 }, { edits: 1, lots, notes, at: madeAt })
   const placed = { ...region, lot_id: e, revision: '14' }
   const filled = withRegions(
     [placed],
     { [a]: 2, [e]: 1 },
-    { edits: 2, edited: [a, e], lots, notes, at: '2026-11-02T12:05:01.000Z' },
+    { edits: 2, lots, notes, at: '2026-11-02T12:05:01.000Z' },
   )
   history.replaceState(null, '', `#${batchId}/review/map`)
   const user = userEvent.setup()
   const client = {
-    read: vi.fn(async () => withRegions([region], { [a]: 1 }, { edited: [a] })),
+    read: vi.fn(async () => withRegions([region], { [a]: 1 })),
     edit: vi.fn(async (_id: string, request: { change: { kind: string } }) =>
       request.change.kind === 'add_lot' ? made : filled,
     ),
@@ -540,14 +537,14 @@ test('a move refused because another photo was restored shows that region, and c
     same_item_as: crystal.id,
   }
 
-  const hidden = withRegions([first], { [a]: 2 }, { edited: [a] })
+  const hidden = withRegions([first], { [a]: 2 })
   // Restoring a photo raises the batch's event sequence, and not its revision.
-  const restored = withRegions([first, again], { [a]: 2 }, { events: 1, edited: [a] })
+  const restored = withRegions([first, again], { [a]: 2 }, { events: 1 })
   // The two are then in different lots, so the mark ends.
   const { same_item_as: _mark, ...unmarked } = again
   const taken = { ...first, lot_id: null, revision: '13' }
   const at = '2026-11-02T12:05:00.000Z'
-  const moved = withRegions([taken, unmarked], { [a]: 3 }, { edits: 1, events: 2, edited: [a], at })
+  const moved = withRegions([taken, unmarked], { [a]: 3 }, { edits: 1, events: 2, at })
   history.replaceState(null, '', `#${batchId}/review/map`)
   const user = userEvent.setup()
   const client = {

@@ -436,7 +436,7 @@ function applyEdit(change: Change) {
       : [...observations, next]
     if (next.lot_id) {
       batch.lots = batch.lots.map((lot) =>
-        lot.id === next.lot_id ? { ...lot, reexamine: true, operator_edited: true } : lot,
+        lot.id === next.lot_id ? { ...lot, reexamine: true, operator_edited: lot.origin === 'agent' } : lot,
       )
     }
   } else if (change.kind === 'observation_move') {
@@ -454,9 +454,10 @@ function applyEdit(change: Change) {
       return head && lotOf.get(head) !== item.lot_id ? unmarked : item
     })
 
-    // `moveByOperator`: both lots' membership follows the move, and both count as edited.
+    // `moveByOperator`: both lots' membership follows the move, and an agent's count as edited.
     const changed = (lot: CaptureSnapshotDto['lots'][number]) => ({
-      operator_edited: true,
+      // `capture.service.ts` says it only of a lot an agent made.
+      operator_edited: lot.origin === 'agent',
       observation_set_version: String(Number(lot.observation_set_version ?? 0) + 1),
     })
 
@@ -499,7 +500,7 @@ function applyEdit(change: Change) {
     })
     // The lot's count changed, so the lead looks at it again.
     batch.lots = batch.lots.map((lot) =>
-      !unchanged && own?.lot_id === lot.id ? { ...lot, reexamine: true, operator_edited: true } : lot,
+      !unchanged && own?.lot_id === lot.id ? { ...lot, reexamine: true, operator_edited: lot.origin === 'agent' } : lot,
     )
   } else if (change.kind === 'lot_exclusion') {
     batch.lots = batch.lots.map((lot) => {
