@@ -344,7 +344,7 @@ class LeadTurn {
   ) {
     this.latest = opening
     this.citedBefore = new Set(
-      store.state.identityPublished.flatMap((key) => key.split('@')[2]?.split(',') ?? []),
+      store.state.identityPublished.flatMap((key) => key.split('@')[2].split(',')),
     )
   }
 
@@ -449,7 +449,7 @@ class LeadTurn {
    */
   async noteState(observation: Observation): Promise<NoteState> {
     const versionId = this.versionOf(observation)
-    if (!versionId || observation.readFrom === undefined) {
+    if (!versionId) {
       return this.noteHolds(observation) ? 'holds' : 'changed'
     }
     if (this.changedNotes.has(observation.id)) {
@@ -477,15 +477,11 @@ class LeadTurn {
 
   /**
    * A reading relies on its photo's sealed note, so it must have been read from that text, as
-   * fetch_evidence gives it (trimmed). A reading from before readings kept their text is taken as
-   * read from it.
+   * fetch_evidence gives it (trimmed).
    */
   noteHolds(observation: Observation) {
     const sealed = this.noteOf.get(observation.evidenceId)
-    if (observation.readFrom === undefined || !sealed) {
-      return true
-    }
-    return sealed.text.trim() === observation.readFrom.trim()
+    return !sealed || sealed.text.trim() === observation.readFrom.trim()
   }
 }
 
@@ -727,7 +723,8 @@ async function applyNotices(turn: LeadTurn, inbox: readonly InboxItem[]) {
         // A lot citing that photo's note in place of its own relies on it too.
         const removedNote = turn.noteOf.get(change.evidence_id ?? '')?.id
         const relying = turn.state.identityPublished.filter((published) =>
-          (published.split('@')[3] ?? '')
+          published
+            .split('@')[3]
             .split(',')
             .some((source) => source.startsWith(`${removedNote}:`)),
         )
@@ -1117,7 +1114,7 @@ async function publishIdentities(
     // A lot with nothing new keeps the selection its identity stated while all of it can still
     // be cited, so settling never changes what an unchanged lot cites.
     const selected = (readings: readonly Observation[]) => {
-      const statedIds = stated()?.split('@')[2]?.split(',') ?? []
+      const statedIds = stated()?.split('@')[2].split(',') ?? []
       const earlier = readings.filter(settled)
       const newer = readings.filter((observation) => !settled(observation))
       const kept = earlier.filter((observation) => statedIds.includes(observation.id))
@@ -1152,7 +1149,10 @@ async function publishIdentities(
     for (const sealed of noteOf.values()) {
       const source = `${sealed.id}:`
       const relied = keys.some((key) =>
-        (key?.split('@')[3] ?? '').split(',').some((each) => each.startsWith(source)),
+        key
+          ?.split('@')[3]
+          .split(',')
+          .some((each) => each.startsWith(source)),
       )
       if (!relied || goneNotes.has(source)) {
         continue

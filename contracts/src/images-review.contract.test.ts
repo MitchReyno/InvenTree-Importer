@@ -64,10 +64,10 @@ describe('images-review', () => {
     assert.isFalse(crops([{ ...crop, state: 'queued' }]))
   })
 
-  test('a proposal from an older server names no attempt', () => {
-    const { attempt_id: _attempt, ...older } = PROPOSAL
+  test('a proposal names its attempt', () => {
+    const { attempt_id: _attempt, ...unnamed } = PROPOSAL
 
-    assert.isTrue(conforms('ProcessingImagesProposal', older))
+    assert.isFalse(conforms('ProcessingImagesProposal', unnamed))
   })
 
   test('a selection has one Part image and its stock images, or none once cleared', () => {

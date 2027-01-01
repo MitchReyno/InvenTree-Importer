@@ -455,7 +455,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
   - Fixed here: `#1729`, `#464`, and the three message callers of `#1439` (its token row stays open). `#461` and `#1359`, both about drafts, go with PR-B4b.
 
-  - Numbers: this PR uses client level 20 and migration `0131`, as does BI-011's open #1784. The ledger refuses a skipped level, so whichever merges second renumbers.
+  - Numbers: this PR uses client level 21 and migration `0132`. BI-011's #1784 took 20 and `0131` by merging first, and the ledger refuses a skipped level.
 
   - Pre-review pass (sends, each caller, each refusal, a session ending mid-send, a form closed mid-send). Found and fixed, each with a test:
     - A refusal followed by the session's end hid the form with its reason and the operator's text, in Tell Examine and Records Ask. Both now stay while there is a failure to read.

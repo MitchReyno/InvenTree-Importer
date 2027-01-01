@@ -123,8 +123,6 @@ export function updateSettings(
         { effort?: string | undefined; model: string; provider: 'codex' | 'claude' } | undefined
       images?:
         { effort?: string | undefined; model: string; provider: 'codex' | 'claude' } | undefined
-      inventory?:
-        { effort?: string | undefined; model: string; provider: 'codex' | 'claude' } | undefined
       examine?:
         { effort?: string | undefined; model: string; provider: 'codex' | 'claude' } | undefined
     }

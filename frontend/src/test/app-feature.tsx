@@ -145,6 +145,7 @@ export function inboxWorkflowOf(read: CaptureSnapshotDto) {
     approved: 0,
     open_questions: 0,
     active_jobs: 0,
+    possible_duplicates: 0,
     latest_round: null,
     thumbnail: null,
   }
@@ -214,6 +215,7 @@ function headerWork(): HeaderWorkDto {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
+    batch_steps: [],
   }
 }
 
@@ -493,6 +495,7 @@ export function appServer(
       observed_at: null,
       failure_code: null,
       navigation_url: null,
+      kind: 'configured',
       label: null,
     },
   }))
@@ -525,7 +528,10 @@ export function appServer(
     capture_revision: app.batch.revision,
     questions: [],
   }))
-  on('GET /api/v1/batches/{id}/processing/activity', () => ({ entries: [] }))
+  on('GET /api/v1/batches/{id}/processing/activity', () => ({
+    entries: [],
+    stream_cursor: app.batch.cursor,
+  }))
   on('GET /api/v1/batches/{id}/flags', () => ({ batch_id: batchId, flags: [] }))
   on('POST /api/v1/batches/{id}/edits', async (request) => {
     if (!namesHistory(request)) {

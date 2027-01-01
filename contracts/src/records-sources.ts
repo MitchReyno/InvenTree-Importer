@@ -13,7 +13,7 @@ const VALUE_MAX_CHARACTERS = 256
 export function mediaKindsOf(media: Pick<MediaSnapshotDto, 'evidence' | 'removed'>): MediaKinds {
   const versions = [
     ...media.evidence.flatMap((item) => item.versions),
-    ...(media.removed ?? []).flatMap((item) => item.removed_versions ?? []),
+    ...(media.removed ?? []).flatMap((item) => item.removed_versions),
   ]
   return new Map(
     versions.map((version) => [

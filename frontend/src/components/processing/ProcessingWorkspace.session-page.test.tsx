@@ -92,6 +92,7 @@ const snapshot: ProcessingSnapshotDto = {
       input_sha256: 'a'.repeat(64),
       attempt_number: '1',
       qualification: 'native_unverified',
+      can_cancel: true,
       proposals: [],
       questions: [
         {
@@ -304,6 +305,8 @@ test('a lot that left a still-running group can’t message it from its page, an
       state: 'running' as const,
       membership: 'active' as const,
       held: false,
+      // The session takes this lot's message, and it wakes a turn.
+      continuation: { action: 'message' as const, needs: [] },
     },
   ]
   // The server names the lot to send from instead (`decideContinuation`).
@@ -394,7 +397,13 @@ test('one conversation in time order, with a divider for each attempt', async ()
           input(
             3,
             8,
-            { kind: 'revision', fields: ['identity'], reason: 'Top marking reads ATMEGA328PB' },
+            {
+              kind: 'revision',
+              fields: ['identity'],
+              reason: 'Top marking reads ATMEGA328PB',
+              revision_source: { kind: 'app' },
+              change_kinds: ['field'],
+            },
             { who: 'app', summary: 'Revision: Top marking reads ATMEGA328PB' },
           ),
           reply(5, 7, 'Will do.'),
@@ -1231,28 +1240,4 @@ test('after Start fresh, reopening the replaced session shows it as history with
   expect(screen.queryByRole('button', { name: 'Start a fresh session' })).toBeNull()
   expect(screen.queryByText(/send a message to continue|send the session a message/i)).toBeNull()
   expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
-})
-
-test('a history from a server before continuations shows no advice it can’t back, and lets the lot send', async () => {
-  // A new tab on a server from before read levels: the read has no `continuation` anywhere.
-  const read = history([status(1, 5, 'Stopped')], {
-    attempts: [attemptHeader({ state: 'interrupted', session_state: 'interrupted' })],
-  })
-  const old: SessionHistoryDto = {
-    ...read,
-    session: {
-      ...read.session,
-      attempts: read.session.attempts.map(({ continuation: _dropped, ...attempt }) => attempt),
-    },
-  }
-  expect(JSON.stringify(old)).not.toContain('"continuation"')
-  const processing = client(old)
-  mount(processing)
-
-  const composer = await screen.findByRole('textbox', { name: /^Message/ })
-  // No next step: what continues the session is the server's to say, and this one doesn't.
-  expect(screen.queryByText(/send the session a message/i)).toBeNull()
-  expect(screen.queryByText('This session isn’t reading this lot’s messages.')).toBeNull()
-  await userEvent.type(composer, 'Check again{Enter}')
-  await waitFor(() => expect(processing.chat).toHaveBeenCalled())
 })

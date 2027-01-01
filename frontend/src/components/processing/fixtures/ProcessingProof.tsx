@@ -180,6 +180,16 @@ const batch = {
   cursor: { stream_id: '70000000-0000-4000-8000-000000000007', sequence: '0' },
 } as unknown as CaptureSnapshotDto
 
+/** The states the server lets a current attempt be cancelled from. */
+const CANCELLABLE = new Set([
+  'queued',
+  'running',
+  'waiting_for_user',
+  'waiting_for_login',
+  'waiting_for_capacity',
+  'interrupted',
+])
+
 function job(n: number, stage: string, state: string, subject: string | null, extra = {}) {
   return {
     id: id(n),
@@ -191,6 +201,7 @@ function job(n: number, stage: string, state: string, subject: string | null, ex
     input_sha256: 'a'.repeat(64),
     attempt_number: '1',
     qualification: 'fixture_only',
+    can_cancel: CANCELLABLE.has(state),
     proposals: [],
     questions: [],
     ...extra,
@@ -604,8 +615,9 @@ function shownFailure(): SessionFailureDto {
 }
 
 /** A failure as the list and history reads summarise it (`SessionFailureSummary`). */
-function failureSummary({ id, category, summary, recovery, details_available }: SessionFailureDto) {
-  return { id, category, summary, recovery, details_available }
+function failureSummary(failure: SessionFailureDto) {
+  const { id, category, summary, recovery, details_available, timestamp } = failure
+  return { id, category, summary, recovery, details_available, failed_at: timestamp }
 }
 
 const stepCounts = { questions: 0, failed: 0, jobs: 0, ready: 0, running: 0 }
@@ -685,11 +697,14 @@ const attention = {
 /** Paused batches; Pause all and Resume change it, and the next list read shows it. */
 const paused = new Set<string>()
 
+/** Every lot of a running session continues as it does, held or not (`decideContinuation`). */
+const RUNNING = { continuation: { action: 'running' as const, needs: [] } }
+
 /** The Research group's lots as the Agents read lists them: the op-amp waits on Match. */
 const groupLots = [
-  { job_id: id(3), lot_id: lot(3), state: 'running', membership: 'active', held: true },
-  { job_id: id(7), lot_id: lot(1), state: 'running', membership: 'active', held: false },
-  { job_id: id(6), lot_id: lot(2), state: 'running', membership: 'active', held: false },
+  { job_id: id(3), lot_id: lot(3), state: 'running', membership: 'active', held: true, ...RUNNING },
+  { job_id: id(7), lot_id: lot(1), state: 'running', membership: 'active', held: false, ...RUNNING },
+  { job_id: id(6), lot_id: lot(2), state: 'running', membership: 'active', held: false, ...RUNNING },
 ] as const satisfies AgentSessionDto['lots']
 
 const fixtureSessions = () => {
@@ -707,7 +722,6 @@ const fixtureSessions = () => {
       state_since: failure.timestamp,
       failure: {
         ...failureSummary(shownFailure()),
-        failed_at: failure.timestamp,
         cause: imagesCrash
           ? { code: 'agent_process_failed', provider: 'claude' }
           : {
@@ -893,6 +907,7 @@ export function proofHistory() {
                 summary: failure.summary,
                 recovery: shownFailure().recovery,
                 details_available: true,
+                failed_at: '2026-11-06T01:10:00.000Z',
                 cause: { code: 'agent_process_failed', provider: 'claude' },
               },
               ...(imagesCrash.host ?? {}),

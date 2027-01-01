@@ -27,6 +27,7 @@ function target(extra: Partial<Target> = {}): Target {
       failure_code: null,
       navigation_url: 'https://inventory.example.test/',
       label: 'Bench target',
+      kind: 'configured',
       ...extra,
     },
   }

@@ -1,7 +1,7 @@
 import { within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
-import { AGENT_INSTRUCTION_STAGES, AGENT_SETTINGS_STAGES } from '@invimport/contracts'
+import { AGENT_SETTINGS_STAGES } from '@invimport/contracts'
 import { agentSettings } from '#/test/agent-settings'
 import { agentsPageCard } from '#/test/agents-page'
 import { pickerText, pickOption } from '#/test/picker'
@@ -14,15 +14,14 @@ const saved = agentSettings('7', {
   model: 'opus',
 })
 
-test('every step has its own model, and only some take instructions', async () => {
+test('every step has its own model and instructions', async () => {
   const { card } = await agentsPageCard(CARD)
   for (const stage of AGENT_SETTINGS_STAGES) {
     const step = card.getByRole('group', { name: STAGE_LABEL[stage] })
     expect(pickerText(STAGE_LABEL[stage], step)).toMatch(/^Default · Claude/)
     expect(
-      within(step).queryByRole('button', { name: `Instructions for ${STAGE_LABEL[stage]}` }) !==
-        null,
-    ).toBe((AGENT_INSTRUCTION_STAGES as readonly string[]).includes(stage))
+      within(step).getByRole('button', { name: `Instructions for ${STAGE_LABEL[stage]}` }),
+    ).toBeVisible()
   }
 })
 

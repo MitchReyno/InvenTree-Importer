@@ -91,7 +91,7 @@ describe('lot-groups', () => {
           fixture.config as unknown as HeaderReadConfig,
           batchId,
         )
-        const research = read.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
+        const research = read.batch_steps.find((entry) => entry.batch_id === batchId)?.steps
           .research
         assert.strictEqual(research?.waiting, 0, JSON.stringify(research))
         const item = read.work.find(

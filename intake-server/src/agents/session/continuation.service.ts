@@ -329,6 +329,18 @@ export interface ContinuationView {
 
 export const viewKey = (view: ContinuationView) => `${view.attemptId}:${view.jobId}`
 
+/** A session's continuation from those `readContinuations` read, which hold one for every view. */
+export function continuationOf(
+  continuations: ReadonlyMap<string, SessionContinuationDto>,
+  view: ContinuationView,
+) {
+  const continuation = continuations.get(viewKey(view))
+  if (!continuation) {
+    throw new Error('session_continuation_missing')
+  }
+  return continuation
+}
+
 /**
  * Each view's continuation, keyed by `viewKey`, read in the caller's transaction so it agrees
  * with the rest of the read. Start fresh's eligibility is read for each job whose session only a

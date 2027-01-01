@@ -28,8 +28,7 @@ type Details = Extract<SessionHistoryDetailsDto, { kind: 'proposal' }>
 /** What names a proposal's sources: its entry's links and the observations it relies on. */
 type Naming = {
   links: readonly SessionHistoryLinkDto[]
-  /** Absent before read level 4. */
-  observations?: ReturnType<typeof knownObservation>[]
+  observations: ReturnType<typeof knownObservation>[]
   context: HistoryContext
 }
 type Reliance = Details['proposal']['relies_on']['sources'][number]
@@ -50,7 +49,7 @@ const RELIANCE_WORDS: Record<Reliance['kind'], string> = {
 
 /** An observation by its reading, a photo or note by the entry's own link, or else in words. */
 function sourceView(source: Reliance, { links, observations, context }: Naming) {
-  if (source.kind === 'evidence_observation' && observations) {
+  if (source.kind === 'evidence_observation') {
     return (
       <ObservationSource
         known={{ batchId: context.batchId, observations }}
@@ -201,7 +200,7 @@ export function ProposalDetails({
   const { proposal, currentness } = details
   const naming: Naming = {
     links: entry.links,
-    observations: details.cited_observations?.map(knownObservation),
+    observations: details.cited_observations.map(knownObservation),
     context,
   }
 

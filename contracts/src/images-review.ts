@@ -35,8 +35,8 @@ export const ProcessingImageCrop = object({
 export const ProcessingImagesProposal = object({
   proposal_id: Id,
   job_id: Id,
-  /** The session attempt that made the proposal; absent from older servers. */
-  attempt_id: Type.Optional(Id),
+  /** The session attempt that made the proposal. */
+  attempt_id: Id,
   lot_id: Id,
   summary: Type.String({ minLength: 1, maxLength: 2048 }),
   created_at: IsoTime,

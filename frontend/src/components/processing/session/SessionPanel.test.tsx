@@ -136,6 +136,7 @@ test('a failed current attempt shows its failure summary from the history metada
               recovery:
                 "Wait a while, then run the step again. If it keeps happening, check the provider's status.",
               details_available: false,
+              failed_at: '2026-11-06T01:10:00.000Z',
               cause: {
                 code: 'agent_turn_failed',
                 provider: 'claude',

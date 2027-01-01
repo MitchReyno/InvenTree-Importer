@@ -6,7 +6,6 @@ export const STAGE_LABEL: Record<AgentSettingsStage, string> = {
   examine: 'Examine',
   research: 'Research',
   images: 'Images',
-  inventory: 'Inventory',
 }
 /** The model ID pattern the server checks, so the form says so before sending. */
 export const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/

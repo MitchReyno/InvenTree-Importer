@@ -564,7 +564,7 @@ Commands: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm contra
 
 ## Migration, rollout and recovery
 
-Two schema migrations, in PR-B4 and PR-B2 respectively: nullable `source_record_key` and `source_capture_revision` columns on `agent_session_inbox` (`0131`, server-only receipt metadata, never in the agent-visible payload; `expected_attempt_id` came earlier, in `0094`), and the single-row `history_id` table.
+Two schema migrations, in PR-B4 and PR-B2 respectively: nullable `source_record_key` and `source_capture_revision` columns on `agent_session_inbox` (`0132`, server-only receipt metadata, never in the agent-visible payload; `expected_attempt_id` came earlier, in `0094`), and the single-row `history_id` table.
 
 - **Grants.** The web role gets read-only access to the history table through the explicit allowlist in `operations/grants.ts:16–24`; only the restore authority rotates the id.
 - **Migration set.** Startup and restore require exact migration-set matches (`main.ts:148–151`, `operations/archive.service.ts:212–221`). So an archive taken before a migration PR (PR-B2 or PR-B4) restores only into a build before it, and is then migrated forward; one taken before PR-B2 gets a fresh `history_id` that way. Archives taken after PR-B2 carry the table, and restore rotates the id.

@@ -400,9 +400,8 @@ export function ImagesProposalSection({
 
   /** The session that made a proposal, which a redo of its crops goes to. */
   function redoRecipient(target: ProcessingImagesProposalDto): AgentRecipient | undefined {
-    const recipient = target.attempt_id && { jobId: target.job_id, attemptId: target.attempt_id }
-
-    return recipient && chat?.takes(recipient) ? recipient : undefined
+    const recipient = { jobId: target.job_id, attemptId: target.attempt_id }
+    return chat?.takes(recipient) ? recipient : undefined
   }
 
   /** Why a new redo of this proposal's crops can't be sent; one already sent can still be resolved. */
@@ -486,7 +485,7 @@ export function ImagesProposalSection({
         <Button
           as="a"
           size="sm"
-          href={sessionPageHref(batchId, 'images', proposal.job_id, proposal.attempt_id ?? null)}
+          href={sessionPageHref(batchId, 'images', proposal.job_id, proposal.attempt_id)}
         >
           Open session
         </Button>

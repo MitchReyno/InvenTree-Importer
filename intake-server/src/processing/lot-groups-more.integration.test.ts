@@ -872,7 +872,7 @@ describe('lot-groups', () => {
     // The lot waits for its search, not for the operator: its stage counts it behind Match's hold.
     const header = (
       await headerWork(fixture.db.pool, fixture.config as unknown as HeaderReadConfig, batchId)
-    ).batch_steps?.find((entry) => entry.batch_id === batchId)
+    ).batch_steps.find((entry) => entry.batch_id === batchId)
     assert.strictEqual(header?.steps.research.waiting, 0)
     assert.ok((header?.steps.research.queued ?? 0) >= 1, JSON.stringify(header?.steps.research))
     const cancelled = await fixture.http(

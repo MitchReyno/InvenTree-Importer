@@ -1,5 +1,5 @@
 import { assert, describe, expect, test, vi } from 'vitest'
-import { READ_LEVEL, READ_LEVEL_HEADER, HISTORY_HEADER } from '@invimport/contracts'
+import { HISTORY_HEADER } from '@invimport/contracts'
 import { appApi, AppRefusal, atRevision } from './app-api.ts'
 
 describe('app-api', () => {
@@ -27,7 +27,6 @@ describe('app-api', () => {
       origin: ORIGIN,
       'x-intake-csrf': 'csrf',
       [HISTORY_HEADER]: 'history',
-      [READ_LEVEL_HEADER]: String(READ_LEVEL),
     })
     const keys = send.mock.calls.map(([, each]) => (each!.headers as never)['idempotency-key'])
     assert.strictEqual(new Set(keys).size, 3)
