@@ -5,7 +5,10 @@ x-planning:
   type: Improvement
   priority: Medium
   size: M
-  decision: In progress
+  decision: Done
   prerequisites: []
   conditions: The contracts comparison's own profile (PR #1737) merges first.
   intent: Run the deep tests from the CI workflow behind flags, so no test runs twice for one commit of a pull request.
+  delivery:
+    mergedImplementation: "#1739"
+    acceptance: "In #1739's full run, none of 2,034 test files and 55 seeded runs appeared in two jobs. A manual full run on main passed after #1762 raised the frontend limits."
