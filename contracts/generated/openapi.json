@@ -40180,7 +40180,7 @@
             "type": "boolean"
           },
           "proposals": {
-            "maxItems": 100,
+            "maxItems": 300,
             "type": "array",
             "items": {
               "additionalProperties": false,

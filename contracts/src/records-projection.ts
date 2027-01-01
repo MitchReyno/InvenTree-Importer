@@ -45,6 +45,7 @@ import {
   usableParameters,
   partProposedValues,
   type ConfirmedValue,
+  type CreditedValue,
   proposalsBySubject,
   proposedLocations,
 } from './records-proposed.ts'
@@ -241,8 +242,9 @@ function specPk(reference: { pk: string } | { draft_id: string }) {
 }
 
 /**
- * A field shows the step of a proposal it still matches. Retained proposals carry no reliable
- * order, so any match counts rather than only the last one read.
+ * A field shows the step of a proposal it still matches: a current one's, else a stale one's, which
+ * still gave the value. What a proposal advises about the Part comes from the current ones alone
+ * once there are any.
  */
 function originsFor(
   spec: CapturePartSpecDto,
@@ -250,10 +252,10 @@ function originsFor(
   media: MediaKinds,
   capture: CaptureSnapshotDto,
 ) {
-  // A stale or superseded proposal is credited only when no current one exists.
   const current = all.filter((entry) => entry.current)
-  const proposals = current.length ? current : all
-  const each = proposals.map((entry) => originsFromOne(spec, entry, media, capture))
+  const stale = all.filter((entry) => !entry.current)
+  const proposals = current.length ? current : stale
+  const each = [...current, ...stale].map((entry) => originsFromOne(spec, entry, media, capture))
 
   const first = (pick: (origins: ReturnType<typeof originsFromOne>) => Origin) =>
     each.map(pick).find((origin) => origin.kind === 'step') ?? OPERATOR
@@ -462,6 +464,7 @@ function originsFromOne(
       ),
     parameter: (templatePk: string, parameterValue: string): Origin => {
       const usable = usableParameters(catalogue as unknown as CatalogueProposalDto, capture)
+      // TODO(#1726): one picked from an output's alternatives reads as the operator's.
       const item = parameterReadings(catalogue?.parameters ?? [], usable).find(
         ({ parameter }) =>
           parameter.template?.pk === templatePk && parameter.value === parameterValue,
@@ -477,7 +480,8 @@ function originsFromOne(
       )
       return {
         ...matched,
-        ...(different.length
+        // Each can be used in its place, and a stale output offers nothing.
+        ...(latest.current && different.length
           ? {
               alternatives: different.slice(0, 4).map((other) => ({
                 value: other.value,
@@ -556,22 +560,33 @@ function confirmedOrigin(
 function confirmedOrigins(
   origins: ReturnType<typeof originsFor>,
   confirmed: readonly ConfirmedValue[],
+  /** What the lots' identities gave, current ones first. */
+  identity: readonly CreditedValue[],
+  isCurrent: (proposalId: string) => boolean,
 ) {
   const of = (field: ConfirmedValue['field'], templatePk?: string) =>
     confirmed.find((item) => item.field === field && item.template_pk === templatePk)
 
+  const ofIdentity = (field: 'mpn' | 'manufacturer') => {
+    const given = confirmedOrigin(origins[field](), of(field))
+    const own = identity.find((item) => item.field === field)
+    // A current output's credit comes before a stale one's, whichever step it is of.
+    return given.kind === 'step' && (isCurrent(given.proposal_id) || !own?.current)
+      ? given
+      : confirmedOrigin(given, own)
+  }
+
   return {
     ...origins,
     // Only a stage's proposal can make the name or tags anyone's but the operator's.
-    // TODO(#1680): a name whose proposal went stale reads as the operator's.
     name: () => confirmedOrigin(OPERATOR, of('name')),
     tags: () => confirmedOrigin(OPERATOR, of('tag')),
     description: () => confirmedOrigin(origins.description(), of('description')),
     category: () => confirmedOrigin(origins.category(), of('category')),
     parameter: (templatePk: string, value: string) =>
       confirmedOrigin(origins.parameter(templatePk, value), of('parameter', templatePk)),
-    mpn: () => confirmedOrigin(origins.mpn(), of('mpn')),
-    manufacturer: () => confirmedOrigin(origins.manufacturer(), of('manufacturer')),
+    mpn: () => ofIdentity('mpn'),
+    manufacturer: () => ofIdentity('manufacturer'),
   }
 }
 
@@ -1364,17 +1379,17 @@ export function projectRecords({
 
       const proposed = proposedFor(part, accepted)
       // Who gave each value is read from the spec that holds them, the agent's too.
-      const { confirmed = [] } =
+      const { confirmed = [], identity = [] } =
         spec === own ? proposed : proposedFor({ ...part, choice: { ...part.choice, spec } })
       // A lot's proposal can give its Part's values, so those count too.
+      const retained = [part.id, ...lotsOf([part.id])].flatMap(
+        (subject) => proposals.get(subject) ?? [],
+      )
       const origin = confirmedOrigins(
-        originsFor(
-          spec,
-          [part.id, ...lotsOf([part.id])].flatMap((subject) => proposals.get(subject) ?? []),
-          mediaKinds,
-          capture,
-        ),
+        originsFor(spec, retained, mediaKinds, capture),
         confirmed,
+        identity,
+        (id) => retained.some(({ current, proposal }) => current && proposal.id === id),
       )
       record({
         key: `part:${part.id}`,
@@ -1571,21 +1586,15 @@ export function projectRecords({
   }
 
   // Catalogue proposals: values the executor cannot create are shown, never written into a spec.
-  // One catalogue per Part: from a current proposal before a stale or superseded one (job state
-  // and the proposal's own currentness), about the Part itself
-  // before one of its lots. Retained proposals carry no order, so ties take the first read.
+  // One catalogue per Part: a current proposal's, about the Part itself before one of its lots, the
+  // newest first. A stale one offers nothing.
   type ProposedCatalogue = { catalogue: Catalogue; check: CategoryCheckDto | undefined }
 
   const catalogueOf = (subjects: string[]) => {
-    const entries = subjects.flatMap((subject, rank) =>
-      (proposals.get(subject) ?? []).map((entry) => ({ entry, rank })),
-    )
-    // Once any current job has proposed about the Part or its lots, a superseded job's catalogue
-    // no longer counts, whatever step proposed.
-    const current = entries.filter(({ entry }) => entry.current)
-    return (current.length ? current : entries)
-      .sort((left, right) => left.rank - right.rank)
-      .map(({ entry }) => ({
+    return subjects
+      .flatMap((subject) => proposals.get(subject) ?? [])
+      .filter((entry) => entry.current)
+      .map((entry) => ({
         catalogue: (entry.proposal.value as { catalogue?: Catalogue }).catalogue,
         check: entry.proposal.category_check,
       }))
