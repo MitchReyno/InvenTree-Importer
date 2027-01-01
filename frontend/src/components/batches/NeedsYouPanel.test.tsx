@@ -35,16 +35,6 @@ const noSteps = {
     queued: 0,
     ready_lots: 0,
   },
-  inventory: {
-    questions: 0,
-    failed: 0,
-    jobs: 0,
-    ready: 0,
-    running: 0,
-    waiting: 0,
-    queued: 0,
-    ready_lots: 0,
-  },
 }
 
 const b = 'b0000000-0000-4000-8000-000000000001'

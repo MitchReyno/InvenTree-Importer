@@ -7,15 +7,12 @@ import { confirmImages, crops } from '#test/support/stage-images.ts'
 import {
   answer,
   draftLots,
-  MAKER,
-  MPN,
-  prepare,
-  prepared,
   res0144,
   settle,
-  snapshot,
   stageFixture,
 } from '#test/support/stage-preparation.ts'
+import { snapshotOf, prepare, prepared } from '#test/support/batch-routes.ts'
+import { MPN, MAKER } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -40,7 +37,7 @@ async function partMade(t: TestContext, found = false) {
   }
   await settle(fixture)
   const price = async (to: typeof REFUSED_PRICE | typeof TAKEN_PRICE) => {
-    const held = (await snapshot(fixture, batchId)).stock?.lots.find((lot) => lot.lot_id === a)
+    const held = (await snapshotOf(fixture, batchId)).stock.lots.find((lot) => lot.lot_id === a)
     const base = { price: held?.price ?? { mode: 'inherit' } }
     await capture.edit({ kind: 'lot', id: a, stock: { price: to, base } })
   }
@@ -146,7 +143,7 @@ describe('preparing a lot whose Part an earlier round made', () => {
 
   test('its Part gone from InvenTree stops it, and a new Part in its place is made', async (t) => {
     const { capture, fixture, batchId, a, round, issues, pk } = await partMade(t)
-    const { choice } = (await snapshot(fixture, batchId)).parts.find(
+    const { choice } = (await snapshotOf(fixture, batchId)).parts.find(
       ({ id }) => id === capture.partId,
     )!
     await fixture.fake.deletePart(pk)
@@ -162,7 +159,7 @@ describe('preparing a lot whose Part an earlier round made', () => {
       ],
     )
 
-    const { revision } = await snapshot(fixture, batchId)
+    const { revision } = await snapshotOf(fixture, batchId)
     const moved = await fixture.http(`/batches/${batchId}/restructures`, {
       expected_revision: revision,
       preview: false,
@@ -173,7 +170,7 @@ describe('preparing a lot whose Part an earlier round made', () => {
       },
     })
     assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
-    const now = await snapshot(fixture, batchId)
+    const now = await snapshotOf(fixture, batchId)
     const draft = now.lots.find(({ id }) => id === a)!.part_subject_id!
     assert.notStrictEqual(draft, capture.partId)
     const drafted = await fixture.http(`/batches/${batchId}/edits`, {
@@ -195,14 +192,14 @@ describe('preparing a lot whose Part an earlier round made', () => {
 
   test('a draft renumbered since is no longer the Part that round made', async (t) => {
     const { capture, fixture, batchId, a } = await partMade(t)
-    const { parts } = await snapshot(fixture, batchId)
+    const { parts } = await snapshotOf(fixture, batchId)
     const { choice } = parts.find(({ id }) => id === capture.partId)!
     assert(choice?.mode === 'create')
     const manufacturer = { ...choice.spec.manufacturer!, mpn: 'RC0603FR-0720KL' }
     const spec = { ...choice.spec, manufacturer }
     await capture.edit({ kind: 'part', id: capture.partId, choice: { ...choice, spec } })
     await settle(fixture)
-    const { revision } = await snapshot(fixture, batchId)
+    const { revision } = await snapshotOf(fixture, batchId)
     const scope = { expected_batch_revision: revision, selected_lot_ids: [a] }
     await fixture.http(`/batches/${batchId}/reviews`, scope)
 

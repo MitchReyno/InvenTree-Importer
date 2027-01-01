@@ -44,6 +44,7 @@ import {
   storedFilename,
 } from './inventree-1.5.0-uploads.ts'
 import { deleteItemNotes } from './inventree-1.7.8-notes.ts'
+import { ORDER_LINK_FIELDS, stockLinks } from './inventree-1.7.8-order-links.ts'
 import { parseAttachmentMultipart } from './part-attachment-fake.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from './inventree-1.5.0-tokens.ts'
 
@@ -181,7 +182,7 @@ function routed(routes: Route[], method: string | undefined, path: string) {
 }
 
 /** InvenTree stores a barcode as the MD5 of its data (`barcode_scan_miss.json`'s `barcode_hash`). */
-function barcodeHash(data: string) {
+export function barcodeHash(data: string) {
   return createHash('md5').update(data).digest('hex')
 }
 
@@ -769,7 +770,7 @@ const UNPROVING_READS: Record<
 }
 
 const DETAIL_READ =
-  /^\/api\/(part|attachment|parameter|company\/part\/manufacturer|company\/part|company|stock\/location|stock)\/[1-9][0-9]*\/$/
+  /^\/api\/(part|attachment|parameter|company\/part\/manufacturer|company\/part|company|stock\/location|stock|order\/po-line|order\/po)\/[1-9][0-9]*\/$/
 
 /**
  * Faults, in either behaviour, that replace a detail read's answer with one of `UNPROVING_READS`:
@@ -823,7 +824,7 @@ async function stockCreate(
 ) {
   const body = objectBody(bytes)
   // 1.7 takes a `notes` it has no field for, and drops it.
-  const detailFields = new Set(fifth ? [...STOCK_DETAIL_FIELDS, 'notes'] : [])
+  const detailFields = new Set(fifth ? [...STOCK_DETAIL_FIELDS, ...ORDER_LINK_FIELDS, 'notes'] : [])
   const fieldsModelled =
     body !== null &&
     Object.keys(body).every((key) => STOCK_CREATE_FIELDS.has(key) || detailFields.has(key))
@@ -863,8 +864,18 @@ async function stockCreate(
     if (partGone) {
       return { status: 400, body: { part: 'Valid part must be supplied' } }
     }
+    const links = fifth ? await stockLinks(client, body, part) : { stored: {} }
+    if ('unmodelled' in links) {
+      return unmodelledAnswer(links.unmodelled)
+    }
+    if ('refused' in details && 'refused' in links) {
+      return unmodelledAnswer('stock_order_and_details_refused')
+    }
     if ('refused' in details) {
       return { status: 400, body: details.refused }
+    }
+    if ('refused' in links) {
+      return { status: 400, body: links.refused }
     }
     // `StockItemSerializer.location` is a related field, so DRF finds no such row
     // (rest_framework/relations.py; not recorded).
@@ -879,7 +890,7 @@ async function stockCreate(
     for (let count = fault === 'stock_two_rows' ? 2 : 1; count > 0; count -= 1) {
       const created = await insertStock(client, requestId, part, placed, quantity)
       if (fifth) {
-        await storeStockDetails(client, created.pk, details.stored, false)
+        await storeStockDetails(client, created.pk, { ...details.stored, ...links.stored }, false)
       }
       const row = await detailed(client, created, fifth)
       rows.push({ ...answered(row, STOCK_CREATE_ROW), ...stockFields(row), tags })
@@ -912,9 +923,10 @@ function storableQuantity(quantity: string) {
 }
 
 /** A created item: no barcode field is stored, and its key hash starts empty. */
-async function insertStock(
+export async function insertStock(
   client: Client,
-  requestId: string,
+  /** Null for an item someone added in InvenTree. */
+  requestId: string | null,
   part: string,
   location: string | null,
   quantity: string,
@@ -1011,11 +1023,11 @@ function barcodeData(body: Json | null) {
 }
 
 /** Serialises barcode writes, so one key never names two items. */
-async function lockBarcodes(client: { query: Pool['query'] }) {
+export async function lockBarcodes(client: { query: Pool['query'] }) {
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('inventree-fake-barcode', 0))")
 }
 
-async function keyOwner(client: { query: Pool['query'] }, hash: string) {
+export async function keyOwner(client: { query: Pool['query'] }, hash: string) {
   const result = await client.query(
     `SELECT ${STOCK_COLUMNS} FROM fake_stock WHERE barcode_hash = $1`,
     [hash],

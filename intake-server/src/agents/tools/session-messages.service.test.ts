@@ -102,7 +102,7 @@ describe('session messages', () => {
     async function replacing(
       principal: ReturnType<typeof sessionPrincipal>,
       stored: Partial<Stored> | null,
-      subjects?: { asked: string | null; replaced: string | null },
+      subjects = { asked: principal.subjectId, replaced: principal.subjectId },
     ) {
       const row = { state: 'open', replaced: false, attempt_id: principal.attemptId, ...stored }
       const { client: db } = await client([
@@ -118,12 +118,9 @@ describe('session messages', () => {
     })
 
     const stage = sessionPrincipal()
-    const earlier = sessionPrincipal({ input: 6 })
 
     test('an open question of this attempt about the same lot may be replaced', async () => {
-      const lot = stage.subjectId
       await replacing(stage, {})
-      await replacing(stage, {}, { asked: lot, replaced: lot })
     })
 
     for (const { name, stored, reason } of [
@@ -143,9 +140,8 @@ describe('session messages', () => {
         reason: 'That question was already replaced.',
       },
     ]) {
-      test(`${name} is refused in every session`, async () => {
+      test(`${name} is refused`, async () => {
         assert.deepEqual(await refusal(replacing(stage, stored)), refused(reason))
-        assert.deepEqual(await refusal(replacing(earlier, stored)), refused(reason))
       })
     }
 
@@ -153,22 +149,20 @@ describe('session messages', () => {
       { name: 'a superseded question', stored: { state: 'superseded' } },
       { name: 'a question of an earlier attempt', stored: { attempt_id: randomUUID() } },
     ]) {
-      test(`${name} is refused in a /7 session alone`, async () => {
+      test(`${name} is refused`, async () => {
         assert.deepEqual(
           await refusal(replacing(stage, stored)),
           refused('That question is no longer open; ask without replaces.'),
         )
-        await replacing(earlier, stored)
       })
     }
 
-    test('a question about another lot is refused in a /7 session alone', async () => {
-      const subjects = { asked: randomUUID(), replaced: randomUUID() }
+    test('a question about another lot is refused', async () => {
+      const subjects = { asked: stage.subjectId, replaced: randomUUID() }
       assert.deepEqual(
         await refusal(replacing(stage, {}, subjects)),
         refused('That question is about another lot; replace only a question about this one.'),
       )
-      await replacing(earlier, {}, subjects)
     })
   })
 

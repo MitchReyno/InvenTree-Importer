@@ -4,7 +4,7 @@
 
 **Include** — Attachment children, supervised record creation, gap fills, barcode attribution and failure handling by plan version.
 
-**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. Use [cutover](cutover.md) for switching writers, and for `/5` its guides to [existing-Part changes](existing-part-changes.md), [datasheets](datasheets.md) and [provenance files](record-files.md).
+**Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. For `/5` use its guides to [existing-Part changes](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md).
 
 ## Additive retained attachment children
 
@@ -37,23 +37,23 @@ and source-hold updates use Drizzle on the same caller-owned client.
 
 `bench-effects-plan/2` (build `bench-effects/2`, capability `owned-fake-effects/2`, its own
 supported-effects manifest) adds `create_location` and `create_company` beside the `/1`
-effects; `/1` decode, bodies, manifest and recovery are unchanged. A deployment row and its
+effects. A deployment row and its
 runner run one build, so retained `/1` runs keep their `/1` deployment. Both new effects derive
 from typed draft bindings keyed by the stable `draft_id`, have no dependencies and run before
 any Part or stock step. A new location's parent is an existing observed PK, re-read before its
-create. A stock line takes either an observed location or a `locationOperationKey`, never both,
+create. A stock line takes an observed location or a `locationOperationKey`, never both,
 and resolves that PK only from a confirmed single-PK create that no inspection found missing,
 changed or unavailable; every new
-location must be consumed by a stock line. A company is a standalone output (`is_supplier: true`,
-`is_manufacturer` from the draft) with no supplier-part links. An optional logo is plan evidence
-sent as the company `image` in one multipart create, confirmed only when the output carries an
+location must be consumed by a stock line. A company has `is_supplier: true` and
+`is_manufacturer` from the draft. A `/5` supplier part may name it; one marked `onlyForParts`
+holds only the lots whose Parts need it. An optional logo is sent as the company `image` in one multipart create, confirmed only when the output has an
 image. Migration `0016_record_effects.sql` admits the capability and kinds and adds
 `executor_record_identity`; a later run of the same source reuses a confirmed, verified output
 by draft identity and never creates again. New stock waits while its new location, or any
-reused location or supplier, is unconfirmed or has failed an inspection; inspecting existing stock
+reused location or supplier not `onlyForParts`, is unconfirmed or failed an inspection; inspecting existing stock
 still runs. A lost or malformed create stays unknown under the
-original operation; only the existing explicit `verify_effect` of an attributed PK can confirm
-it, and nothing ever searches by name. Transport record creates require `/2` on an owned
+original operation; only an explicit `verify_effect` of an attributed PK can confirm
+it, and nothing searches by name. Transport record creates require `/2` on an owned
 loopback target.
 
 A new Part is one `POST /api/part/?tags=true` whose body is name, category, the approved tag
@@ -182,7 +182,7 @@ A lost link may still land after that scan; the Added view says the item was not
 It reads the item again first, so a lost link that committed meanwhile is confirmed by the read-back without a second send, and one that commits after the resend is refused as already linked.
 
 A link is sent only once its stock line is confirmed with one PK; a stock attachment also needs its link confirmed, and neither inspected as missing, changed or unreadable.
-Until then the step offers no `resume_effect` and the cutover does not count it as pending (`dependencyUnconfirmed`, derived in `supportedStates`).
+Until then it offers no `resume_effect` (`dependencyUnconfirmed`, derived in `supportedStates`).
 An attachment held by a lot found changed is released only when a later check finds the lot as created. A lot that was used keeps verifying as changed, so its line settles `settled_incomplete` with the photo unsent.
 Apply's gates, `linkRecovery` and that flag share one rule, `effects/state-rules.ts`'s `dependencyMet`. A link never sent whose item read says the item is gone (`recordGone`: exactly the recorded deleted-record 404 for its model, `stock_read_deleted.json` or `part_read_deleted.json`) records `link_item_missing`, which settles it.
 
@@ -199,7 +199,7 @@ InvenTree has no conditional link, so a barcode applied to the item between the 
 ## Effects plan 5: stock details, tags and notes
 
 `bench-effects-plan/5` (build `bench-effects/5`) does everything `/4` does, by the same code: `effects/effects-version.ts`'s `isRealServerVersion` covers both. It is for InvenTree 1.7, and `/4` for 1.5.0. It adds what a stock line carries, and [catalogue creates](#effects-plan-5-catalogue-creates).
-It also makes [changes to an existing Part](existing-part-changes.md) and places [datasheets](datasheets.md). Its catalogue effects are limited to 300 rather than 100 (`maxCatalogueEffects`).
+It also makes [changes to an existing Part](existing-part-changes.md), [orders stock](purchase-orders.md) and places [datasheets](datasheets.md). Its limit is 300 catalogue effects, not 100 (`maxCatalogueEffects`).
 
 **Details.** A `/5` line holds `details` and `tags`, and a line of any other version holding either is refused. The stock create sends the details: batch, packaging, status, and a price with its currency. InvenTree 1.7 drops a stock item's `notes` silently, so none are sent.
 `stock-line-details.ts` admits only values InvenTree stores as sent, so the create's reply can be compared with them. All are text in the plan; the status becomes a number only in the request.
@@ -235,6 +235,6 @@ An effect that names a record this run will make holds `<field>_operation_key` i
 - **Unknown** creates stop the run, and are never looked for by name. They take the operator's answer ([A refused write, and a create with no retained record](#a-refused-write-and-a-create-with-no-retained-record)).
 - **Read before sending.** A child category reads its parent, and a link reads its category and template. A Part reads every record its spec names, the run's own included. A record that is gone is [proven deleted](#effects-on-a-deleted-record), and rules out what needs it.
 - **Used once.** `executor_record_identity` keeps each created record's PK by draft. A later run of the source binds a made one as `prior` and creates nothing. A plan prepared before that is refused at approval.
-- **Held.** An effect is offered for resuming only while every create it depends on, or names in its input, is confirmed and not found changed (`neededCatalogueCreates`), and nothing it waits for is held. The rule covers catalogue creates only.
+- **Held.** An effect is offered for resuming only while every create it depends on, or names in its input, is confirmed and not found changed (`neededCatalogueCreates`), and nothing it waits for is held. The rule covers only drafts' creates, a new supplier's included.
 
-Preparation decides whether a create would be refused, since the executor doesn't look: `review/catalogue-reads.service.ts` reads the list that would hold a duplicate and each record an earlier run made, and `review/catalogue-material.ts` checks the text, options and values.
+Preparation decides whether a create would be refused, since the executor doesn't look: `review/catalogue-reads.service.ts` looks for duplicates, a new supplier's included, and reads each record an earlier run made, `review/catalogue-material.ts` checks drafts, and `review/new-record-issues.ts` other text and values.

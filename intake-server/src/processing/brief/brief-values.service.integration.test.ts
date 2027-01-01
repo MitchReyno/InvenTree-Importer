@@ -4,14 +4,16 @@ import { randomUUID } from 'node:crypto'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { transaction } from '#/db/database.ts'
-import { ledLot, type Batch } from '#test/support/field-figures.ts'
-import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
-import { researcher } from '#test/support/relied-values.ts'
+
+import { formedBatch, settleClear, type Batch } from '#test/support/lot-pipeline.ts'
+import { readLotEntries, researcher } from '#test/support/relied-values.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
 import { inlineEntries } from '#test/support/stage-briefs.ts'
-import { edit } from '#test/support/stage-outputs.ts'
+
 import { publishFacts, publishIdentity } from '#test/support/value-notices.ts'
 import { withoutRemovedMedia } from './brief-removal.service.ts'
+import { edit } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -34,7 +36,7 @@ async function removePhoto({ fixture, batchId }: Batch, evidenceId: string) {
 
 describe('a Research brief’s values entry', () => {
   test('gives each fact in force, who gave it, how it is used and its reference', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await ledLot(batch)
     const research = await researcher(batch)
@@ -89,7 +91,7 @@ describe('a Research brief’s values entry', () => {
   })
 
   test('gives a lot added by hand and left “Not selected” Examine’s quantity as not used', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const label = 'Added by hand'
     await edit(fixture, batchId, { kind: 'add_lot', label, part_subject_id: null, note: '' })
@@ -97,7 +99,7 @@ describe('a Research brief’s values entry', () => {
     const select = (mode: 'unset' | 'inherit') =>
       edit(fixture, batchId, { kind: 'lot', id, quantity: { mode } })
     await select('unset')
-    const [moved] = (await batch.lot('16 mhz crystal')).evidence_observation_ids!
+    const [moved] = (await batch.lot('16 mhz crystal')).evidence_observation_ids
     await edit(fixture, batchId, { kind: 'observation_move', observation_id: moved, lot_id: id })
     const led = await ledLot(batch, label)
     const torn = {
@@ -137,7 +139,7 @@ describe('a Research brief’s values entry', () => {
   })
 
   test('is withheld while a value was read off evidence removed since, as the facts are', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await ledLot(batch)
     await publishFacts(batch, led, { quantity: '500' })
@@ -160,7 +162,7 @@ describe('a Research brief’s values entry', () => {
   })
 
   test('is withheld, as the identity is, when the lot’s removed photo is only in the set they cite', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const photo = await seedPhoto(fixture, batchId, { width: 768, height: 512 }, 'Back of the reel')
     await edit(fixture, batchId, {
@@ -183,7 +185,7 @@ describe('a Research brief’s values entry', () => {
     await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT' })
     await publishFacts(batch, led, { quantity: '500' })
     await settleClear(fixture)
-    const { manifest } = await researcher(batch)
+    const { manifest, attemptId } = await researcher(batch)
     const delivered = async () =>
       transaction(fixture.db.pool, async (client) => {
         const kept = await withoutRemovedMedia(client, batchId, inlineEntries(manifest))
@@ -200,10 +202,11 @@ describe('a Research brief’s values entry', () => {
     await publishIdentity(batch, left, { mpn: 'LTST-C190KRKT' })
     await publishFacts(batch, left, { quantity: '500' })
     await settleClear(fixture)
-    const again = await researcher(batch)
-    const kept = await transaction(fixture.db.pool, (client) =>
-      withoutRemovedMedia(client, batchId, inlineEntries(again.manifest)),
-    )
+    // The lot stays in its session, whose sealed brief still withholds them; reading the lot gives them.
+    const { attemptId: again } = await researcher(batch)
+    assert.strictEqual(again, attemptId)
+    assert.deepEqual(await delivered(), [])
+    const kept = await readLotEntries(batch, attemptId, led.lot.id)
     assert.includeMembers(
       kept.map(({ kind }) => kind),
       WITHHELD,

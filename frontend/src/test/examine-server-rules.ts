@@ -12,10 +12,10 @@ type Reliance = Examine['relies_on']['sources'][number]
 /** What of a batch the server checks an Examine record against. */
 export type ExamineBatch = {
   notes: readonly { id: string; text: string }[]
-  lots: readonly { id: string; observation_set_version?: string }[]
+  lots: readonly { id: string; observation_set_version: string | null }[]
   /** The schema of each proposal a record may rely on, by id. */
   proposals: ReadonlyMap<string, string>
-  evidence_observations?: readonly {
+  evidence_observations: readonly {
     id: string
     revision: string
     status: string
@@ -64,7 +64,7 @@ function relied(reference: ValueSourceReferenceDto, sources: readonly Reliance[]
 }
 
 /**
- * Why the intake server would refuse this Examine record from a `/7` session of this batch; empty
+ * Why the intake server would refuse this Examine record from a session of this batch; empty
  * when it takes it. Media versions are not checked: the batch carries no media.
  */
 export function examineRefusals(value: Examine, batch: ExamineBatch): string[] {
@@ -121,7 +121,7 @@ export function examineRefusals(value: Examine, batch: ExamineBatch): string[] {
     if (source.kind !== 'evidence_observation') {
       continue
     }
-    const row = batch.evidence_observations?.find(
+    const row = batch.evidence_observations.find(
       (item) => item.id === source.evidence_observation_id,
     )
     if (!row || row.status !== 'active' || row.lot_id !== value.subject_id) {
@@ -135,7 +135,7 @@ export function examineRefusals(value: Examine, batch: ExamineBatch): string[] {
   // requireOwnMarkings (agents/tools/handlers.service.ts): a marking names an active observation of the lot.
   if (value.schema_version === 'examine-identity/2') {
     for (const marking of value.markings) {
-      const row = batch.evidence_observations?.find((item) => item.id === marking.observation_id)
+      const row = batch.evidence_observations.find((item) => item.id === marking.observation_id)
       if (!row || row.status !== 'active' || row.lot_id !== value.subject_id) {
         refusals.push(`a marking names observation ${marking.observation_id} outside the lot`)
       }

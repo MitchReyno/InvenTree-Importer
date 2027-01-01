@@ -12,7 +12,10 @@ import {
   type RestructureDto,
   type RestructureResultDto,
 } from '@invimport/contracts'
+import { answeredByRead } from '#/db/answered-by-read.ts'
 import { transaction } from '#/db/database.ts'
+import { readTransaction } from '#/db/read-transaction.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { idempotent, type CommandScope } from '#/db/authority.ts'
 import {
   lockCaptureForOperatorCommand,
@@ -28,7 +31,7 @@ import {
   type StructuralOutcome,
 } from '#/capture/operator-commands.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
-import { materializeWithMedia } from '#/review/media/media-material.service.ts'
+import { batchMaterials } from '#/review/media/media-material.service.ts'
 import { unresolvedWarnings, WARNING_CODES, type ReviewWarningCode } from '#/review/model.ts'
 import { operatorImpact, pendingPreparations, type PendingPreparation } from './impact.service.ts'
 import { operatorReview, sourceHistory } from './projection.service.ts'
@@ -52,10 +55,6 @@ function commandScope(
   }
 }
 
-async function readOnly(client: PoolClient) {
-  await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-}
-
 /** Preparation → whether its exact selection bytes match the given facts. */
 async function preparationCurrency(
   client: PoolClient,
@@ -63,9 +62,10 @@ async function preparationCurrency(
   snapshot: CaptureSnapshotDto,
   preparations: PendingPreparation[],
 ) {
+  const materialOf = batchMaterials(client, config, snapshot)
   const currency = new Map<string, boolean>()
   for (const preparation of preparations) {
-    const material = await materializeWithMedia(client, config, snapshot, preparation.lotIds, false)
+    const material = await materialOf(preparation.lotIds)
     const current =
       !material.issues.length &&
       !unresolvedWarnings(material).length &&
@@ -239,16 +239,38 @@ export function operatorReviewService(pool: Pool, config: ManualConfig) {
     )
   }
 
+  function reviewOf(batchId: string) {
+    return async (client: PoolClient) => {
+      // Set before the first read: setting it later forgets what was read.
+      await prepareMediaTransaction(client)
+      return operatorReview(client, config, batchId)
+    }
+  }
+
+  /** A command answered with the batch's review, which retains only the revision it left. */
+  function reviewed(
+    action: string,
+    batchId: string,
+    key: string,
+    payload: unknown,
+    work: (client: PoolClient) => Promise<CaptureSnapshotDto>,
+  ): Promise<OperatorReviewDto> {
+    return answeredByRead(pool, reviewOf(batchId), (client, applied) =>
+      idempotent(client, commandScope(config, action, batchId, key), payload, async () => {
+        const { revision } = await work(client)
+        await applied()
+        return { revision }
+      }),
+    )
+  }
+
   return {
     read(batchId: string): Promise<OperatorReviewDto> {
-      return transaction(pool, async (client) => {
-        await readOnly(client)
-        return operatorReview(client, config, batchId)
-      })
+      return readTransaction(pool, reviewOf(batchId))
     },
 
     dismiss(batchId: string, key: string, input: IssueDispositionDto) {
-      return command('operator_dismiss', batchId, key, input, async (client) => {
+      return reviewed('operator_dismiss', batchId, key, input, async (client) => {
         const scope = await lockCaptureForOperatorCommand(
           client,
           config,
@@ -262,8 +284,7 @@ export function operatorReviewService(pool: Pool, config: ManualConfig) {
           dependencyDigest: input.dependency_digest,
           reason: input.reason,
         })
-        await scope.commit(input)
-        return operatorReview(client, config, batchId)
+        return scope.commit(input)
       })
     },
 
@@ -281,7 +302,7 @@ export function operatorReviewService(pool: Pool, config: ManualConfig) {
     },
 
     instruct(batchId: string, key: string, input: InstructionEditDto) {
-      return command('operator_instruct', batchId, key, input, async (client) => {
+      return reviewed('operator_instruct', batchId, key, input, async (client) => {
         const scope = await lockCaptureForOperatorCommand(
           client,
           config,
@@ -289,10 +310,7 @@ export function operatorReviewService(pool: Pool, config: ManualConfig) {
           input.expected_revision,
         )
         await recordInstruction(client, scope, input)
-        await scope.commit(input)
-        const result = await operatorReview(client, config, batchId)
-        validate('OperatorReview', result)
-        return result
+        return scope.commit(input)
       })
     },
   }

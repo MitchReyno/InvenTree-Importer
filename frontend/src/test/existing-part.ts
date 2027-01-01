@@ -6,6 +6,7 @@ import {
   type BatchRecordDto,
   type CaptureSnapshotDto,
   type ExistingPartHoldingsDto,
+  type SupplierDraftRecord,
 } from '@invimport/contracts'
 import { batch, context, entry, id, partA, ref } from './records-stage'
 
@@ -51,6 +52,30 @@ export const partBatch = {
     },
   ],
 } as unknown as CaptureSnapshotDto
+
+export const DRAFT_SUPPLIER = { draft_id: id(811), kind: 'company' as const }
+
+/** The batch once its settings add the new supplier Rockby. */
+export function withNewSupplier(
+  value: Partial<SupplierDraftRecord['value']> = {},
+): CaptureSnapshotDto {
+  return {
+    ...partBatch,
+    settings_intent: {
+      value: { supplier: { absent: false, selection: { mode: 'draft', draft_id: id(811) } } },
+      default_location_draft: null,
+    },
+    reference_drafts: [
+      {
+        ...DRAFT_SUPPLIER,
+        value: { name: 'Rockby', description: '', also_manufacturer: false, logo: null, ...value },
+        version: '7',
+        actor_id: id(2),
+        created_at: '2026-12-20T10:00:00.000Z',
+      },
+    ],
+  } as unknown as CaptureSnapshotDto
+}
 
 /** What `partHoldingsReader` (`intake-server/src/records/holdings.ts`) gives for the Part. */
 export function holdings(value: Partial<ExistingPartHoldingsDto> = {}): ExistingPartHoldingsDto {

@@ -16,6 +16,7 @@ import {
   captureSnapshot,
   nextCapture,
   testId,
+  EMPTY_CAPTURE,
 } from '@invimport/contracts/testing'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
@@ -35,6 +36,7 @@ afterEach(() => {
 })
 
 const batchBase: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: '30000000-0000-4000-8000-000000000003',
@@ -43,7 +45,7 @@ const batchBase: CaptureSnapshotDto = {
   revision: '7',
   updated_at: '2026-11-03T00:00:00Z',
   archived: false,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   lots: [],
   parts: [],
   notes: [],

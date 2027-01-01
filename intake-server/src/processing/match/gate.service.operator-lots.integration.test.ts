@@ -8,23 +8,22 @@ import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeli
 import { requeueLot } from '#test/support/stage-sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
-  MPN,
   RES_0144,
   matchFixture,
   observe,
   operatorLots,
-  readMatch,
   stageJobs,
   answer,
-  openQuestion,
   existingPart,
 } from '#test/support/match-lots.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
 describe('what Match holds back', () => {
   test('a queued stage waits at its claim, and Start refuses, while a newer search is pending', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, deps } = batch
     const lot = await batch.lot('16 mhz crystal')
     const [images, research] = await batch.successors(lot.id)
@@ -79,7 +78,7 @@ describe('what Match holds back', () => {
     }
     await settleMatch(fixture, reader)
     assert.strictEqual(
-      openQuestion(await readMatch(fixture, capture.batch.id), a.id)!.kind,
+      openQuestion(await matchOf(fixture, capture.batch.id), a.id)!.kind,
       'unresolved',
     )
     const gate = await transaction(fixture.runner.pool, (client) =>
@@ -92,15 +91,13 @@ describe('what Match holds back', () => {
     const { fixture, reader } = await matchFixture(t)
     const { capture, part, a } = await operatorLots(fixture, null)
     await settleMatch(fixture, reader)
-    const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const question = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'new_part'),
     )
     const [, research] = await stageJobs(fixture, a.id)
-    const decided = (await readMatch(fixture, capture.batch.id)).lots.find(
-      (l) => l.lot_id === a.id,
-    )!
+    const decided = (await matchOf(fixture, capture.batch.id)).lots.find((l) => l.lot_id === a.id)!
     // The operator confirms an MPN and manufacturer that find nothing.
     const refs = await observe(fixture, capture.batch.id)
     const spec = capture.batch.parts.find((item) => item.id === part.id)!.choice
@@ -116,9 +113,7 @@ describe('what Match holds back', () => {
     }
     await settleMatch(fixture, reader)
     // The New Part decision was for the earlier identifiers; the new ones are decided afresh.
-    const renewed = (await readMatch(fixture, capture.batch.id)).lots.find(
-      (l) => l.lot_id === a.id,
-    )!
+    const renewed = (await matchOf(fixture, capture.batch.id)).lots.find((l) => l.lot_id === a.id)!
     assert.deepEqual(decided.outcome?.basis, { kind: 'decision', decision: 'new_part' })
     assert.deepEqual(renewed.outcome?.basis, { kind: 'clear' })
     assert.notStrictEqual(renewed.outcome?.revision, decided.outcome?.revision)
@@ -135,7 +130,7 @@ describe('what Match holds back', () => {
     const { fixture, reader } = await matchFixture(t, RES_0144)
     const { capture, part, a } = await operatorLots(fixture, MPN)
     await settleMatch(fixture, reader)
-    const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const question = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     const answered = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'add_stock_1'),
@@ -150,7 +145,7 @@ describe('what Match holds back', () => {
     })
     assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
     const lot = async () =>
-      (await readMatch(fixture, capture.batch.id)).lots.find((item) => item.lot_id === a.id)!
+      (await matchOf(fixture, capture.batch.id)).lots.find((item) => item.lot_id === a.id)!
     const gate = () =>
       transaction(fixture.runner.pool, (client) => matchGate(client, a.id, 'images', images.match))
     assert.strictEqual((await gate()).allowed, false)
@@ -170,7 +165,7 @@ describe('what Match holds back', () => {
       transaction(fixture.runner.pool, (client) =>
         matchGate(client, a.id, 'research', research.match),
       )
-    const before = (await readMatch(fixture, capture.batch.id)).lots.find(
+    const before = (await matchOf(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
     assert.deepEqual(before.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
@@ -183,7 +178,7 @@ describe('what Match holds back', () => {
       reads.map((read) => [read.method, new URL(read.path, fake.origin).pathname]),
       [['GET', '/api/part/29/']],
     )
-    const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
+    const lot = (await matchOf(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
     assert.strictEqual(lot.outcome?.revision, before.outcome?.revision)
@@ -191,7 +186,7 @@ describe('what Match holds back', () => {
     assert.deepEqual(lot.waits, ['research', 'images'])
     assert.deepEqual(lot.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
     assert.strictEqual(lot.target?.part_pk, '29')
-    assert.strictEqual(openQuestion(await readMatch(fixture, capture.batch.id), a.id), undefined)
+    assert.strictEqual(openQuestion(await matchOf(fixture, capture.batch.id), a.id), undefined)
     assert.strictEqual((await gate()).allowed, false)
   })
 
@@ -246,7 +241,7 @@ describe('what Match holds back', () => {
     )
     assert.deepEqual(gate, { allowed: false, reason: 'binding_changed' })
     // The Match step shows it waiting before the sweep has even run.
-    const waiting = (await readMatch(fixture, capture.batch.id)).lots.find(
+    const waiting = (await matchOf(fixture, capture.batch.id)).lots.find(
       (item) => item.lot_id === a.id,
     )!
     assert.deepEqual([waiting.state, waiting.waits], ['searching', ['research', 'images']])
@@ -331,7 +326,7 @@ describe('what Match holds back', () => {
       matchGate(client, lot.id, 'research', sealed),
     )
     assert.deepEqual(gate, { allowed: false, reason: 'held' })
-    // A check that names no sealed Match state, as for a `/6` input's work, is allowed.
+    // A check that names no sealed Match state, as at Start, is allowed.
     const unsealed = await transaction(fixture.runner.pool, (client) =>
       matchGate(client, lot.id, 'research'),
     )

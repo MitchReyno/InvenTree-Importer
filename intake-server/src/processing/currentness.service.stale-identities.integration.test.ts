@@ -1,29 +1,27 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   changeStales,
   citations,
-  edit,
-  inputOf,
   result,
   revisions,
-  snapshotOf,
   stageJob,
   tools,
   type StaleCase,
 } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 // Identity, lot and Part changes, and what relied on the earlier ones.
 describe('what a changed identity makes stale', () => {
   test('a /7 identity can’t rely on one it retires, and what relied on the retired one is told', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt, leadJob } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')
@@ -47,7 +45,7 @@ describe('what a changed identity makes stale', () => {
             ...extra,
           ],
         },
-        markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+        markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
         candidates: [],
       },
     })
@@ -83,7 +81,7 @@ describe('what a changed identity makes stale', () => {
             fields: ['markings'],
             sources: [note, { kind: 'proposal', proposal_id: earlier }],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }),
@@ -106,7 +104,7 @@ describe('what a changed identity makes stale', () => {
               fields: ['markings'],
               sources: [note, { kind: 'proposal', proposal_id: link }],
             },
-            markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+            markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
             candidates: [],
           },
         }),
@@ -151,7 +149,7 @@ describe('what a changed identity makes stale', () => {
   })
 
   test('an answer about a draft Part stales the identities of the lots linked to it, not others', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
@@ -181,7 +179,7 @@ describe('what a changed identity makes stale', () => {
               },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }),
@@ -225,13 +223,13 @@ describe('what a changed identity makes stale', () => {
     assert.strictEqual(facts.get(ledIdentity)?.stale, null)
     assert.strictEqual(
       await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
-      'cancelled',
+      'queued',
     )
   })
 
   /** A lot linked to a draft Part, with an identity Research relies on; then another Part choice. */
   async function partChoiceCase(t: Parameters<typeof formedBatch>[0]): Promise<StaleCase> {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const withPart = await edit(fixture, batchId, { kind: 'add_part', label: 'Draft crystal' })
@@ -257,7 +255,7 @@ describe('what a changed identity makes stale', () => {
               },
             ],
           },
-          markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+          markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
           candidates: [],
         },
       }),
@@ -277,7 +275,7 @@ describe('what a changed identity makes stale', () => {
 
   /** An identified lot whose pinned identity Research relies on; then Examine links another Part. */
   async function relinkCase(t: Parameters<typeof formedBatch>[0]): Promise<StaleCase> {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const led = await batch.lot('led 0603 red')
     const research = await stageJob(batch, 'led 0603 red', 'research')
@@ -291,7 +289,7 @@ describe('what a changed identity makes stale', () => {
           tools(batch).propose_lot(await running(fixture, leadAttempt), {
             base_revision: (await snapshotOf(fixture, batchId)).revision,
             lot_id: led.id,
-            observation_ids: led.evidence_observation_ids!,
+            observation_ids: led.evidence_observation_ids,
             part: { label: 'Amber LED' },
           }),
         )

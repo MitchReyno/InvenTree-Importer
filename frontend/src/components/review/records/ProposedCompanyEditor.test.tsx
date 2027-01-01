@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest'
 import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, entry, id, partA, partB, ref } from '#/test/records-stage'
+import { DRAFT_SUPPLIER, withNewSupplier } from '#/test/existing-part'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
@@ -66,11 +67,14 @@ function show(
 
 const button = (name: string | RegExp) => screen.queryByRole('button', { name })
 
+/** Named with its ID, since two companies can share a name. */
+const useDigiKey = () => button(`Use DigiKey (#${supplier.likely!.reference.pk})`)
+
 test('the likely match becomes the Part’s supplier, with the proposed SKU', async () => {
   const save = show(supplier)
   expect(screen.getByText(/^Sets the supplier of .* with SKU DK-1\.$/)).toBeVisible()
   expect(screen.getByText(/No reason was given/)).toBeVisible()
-  await userEvent.click(button('Use DigiKey')!)
+  await userEvent.click(useDigiKey()!)
   expect(save.mock.calls).toEqual([
     [
       {
@@ -88,9 +92,9 @@ test('another observed company of that role can be used instead', async () => {
   expect(screen.queryByText(/was proposed, so set/)).toBeNull()
   expect(button('Use this manufacturer')).toBeDisabled()
   await userEvent.click(picker('Use another manufacturer'))
-  expect(listedOptions()).toEqual(['Not chosen', 'Yageo', 'Vishay'])
+  expect(listedOptions()).toEqual(['Not chosen', 'Yageo (#12)', 'Vishay (#601)'])
   await userEvent.keyboard('{Escape}')
-  await pickOption(userEvent.setup(), 'Use another manufacturer', 'Vishay')
+  await pickOption(userEvent.setup(), 'Use another manufacturer', 'Vishay (#601)')
   await userEvent.click(button('Use this manufacturer')!)
   expect(save.mock.calls).toEqual([
     [
@@ -148,7 +152,26 @@ test('a name already new as a supplier isn’t drafted again, and says why', () 
     reference_drafts: [{ draft_id: id(951), kind: 'company', value: { name: 'Kemet' } }],
   } as unknown as CaptureSnapshotDto)
   expect(button(/^Create /)).toBeNull()
-  expect(screen.getByText(/InvenTree keeps one company per name/)).toBeVisible()
+  expect(screen.getByText(/can’t share a name/)).toBeVisible()
+})
+
+test('the batch’s new supplier can be used instead', async () => {
+  const save = show(supplier, {
+    ...open,
+    settings_intent: withNewSupplier().settings_intent,
+    reference_drafts: withNewSupplier().reference_drafts,
+  })
+  await pickOption(userEvent.setup(), 'Use another supplier', 'Rockby (new)')
+  await userEvent.click(button('Use this supplier')!)
+  expect(save.mock.calls).toEqual([
+    [
+      {
+        kind: 'record',
+        target: { kind: 'supplier_part', part_subject_id: partA },
+        operation: { op: 'set_sku', company: DRAFT_SUPPLIER, sku: 'DK-1', base: null },
+      },
+    ],
+  ])
 })
 
 test('elsewhere creating one is said to be unsupported', () => {
@@ -161,12 +184,12 @@ test('with no number proposed, the company is set on the Part instead', () => {
   show({ ...supplier, number: null })
   expect(screen.getByText(/^No SKU was proposed, so set the supplier on the Part/)).toBeVisible()
   expect(screen.getByText(/^Sets the supplier of .* to the chosen company\.$/)).toBeVisible()
-  expect(button('Use DigiKey')).toBeDisabled()
+  expect(useDigiKey()).toBeDisabled()
   expect(picker('Use another supplier')).toBeDisabled()
 })
 
 test('a Part no longer being created takes nothing', () => {
   show(supplier, open, [id(12)])
   expect(screen.getByText('The Part it was proposed for is no longer being created.')).toBeVisible()
-  expect(button('Use DigiKey')).toBeDisabled()
+  expect(useDigiKey()).toBeDisabled()
 })

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { useCallback, useState } from 'react'
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { act, screen, within } from '@testing-library/react'
@@ -11,8 +12,12 @@ import { DecisionPanel, recordLinks } from './DecisionPanel'
 import { batchCommands } from '#/test/batch-commands'
 import { BatchCommandsProvider } from '#/context'
 
-const batch = { id: 'b' } as unknown as CaptureSnapshotDto
-const lot = { id: 'l', label: 'Packet A' } as unknown as CaptureSnapshotDto['lots'][number]
+const batch = { ...EMPTY_CAPTURE, id: 'b' } as unknown as CaptureSnapshotDto
+const lot = {
+  ...OPERATOR_LOT,
+  id: 'l',
+  label: 'Packet A',
+} as unknown as CaptureSnapshotDto['lots'][number]
 
 describe('recordLinks', () => {
   it('shows a stock item as existing only once a round added it', () => {
@@ -82,11 +87,13 @@ describe('the inline answer', () => {
     }) as unknown as ProcessingSnapshotDto
 
   const panelBatch = {
+    ...EMPTY_CAPTURE,
     id: 'b',
     revision: '4',
     archived: false,
     lots: [
       {
+        ...OPERATOR_LOT,
         id: 'l',
         label: 'Packet B',
         quantity: { mode: 'set', value: '17' },
@@ -95,7 +102,7 @@ describe('the inline answer', () => {
       },
     ],
     parts: [],
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'clear' } },
+    defaults: { location: { mode: 'clear' } },
     observations: [],
     notes: [],
   } as unknown as CaptureSnapshotDto
@@ -134,6 +141,27 @@ describe('the inline answer', () => {
       />
     </BatchCommandsProvider>
   )
+
+  it('shows a question its session closed, with its reason, and not another lot’s', () => {
+    const closed = (more: object) => ({
+      ...question,
+      state: 'superseded',
+      closure: {
+        reason: 'invalid',
+        note: 'The reel is a different part.',
+        closed_at: '2026-12-30T00:00:00.000Z',
+      },
+      ...more,
+    })
+
+    render(panel([closed({}), closed({ id: blocking.id, subject_id: 'other' })]))
+    const notice = screen.getByText(/^How many/).closest('[data-closed-question]')
+    expect(notice).toHaveTextContent(
+      'Closed by the agent because it no longer applies: The reel is a different part.',
+    )
+    expect(document.querySelectorAll('[data-closed-question]')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: 'Answer here' })).toBeNull()
+  })
 
   it('waits for the lot editor, and the lot editor waits for it', async () => {
     const user = userEvent.setup()
@@ -276,7 +304,15 @@ describe('a lot a round has', () => {
       >
         <DecisionPanel
           batch={
-            { id: 'b', lots: [plain], parts: [], observations: [], notes: [], defaults } as never
+            {
+              ...EMPTY_CAPTURE,
+              id: 'b',
+              lots: [plain],
+              parts: [],
+              observations: [],
+              notes: [],
+              defaults,
+            } as never
           }
           lot={plain}
           part={undefined}
@@ -301,8 +337,9 @@ describe('a lot a round has', () => {
       </BatchCommandsProvider>,
     )
 
-  const defaults = { quantity: { mode: 'unset' }, location: { mode: 'clear' } }
+  const defaults = { location: { mode: 'clear' } }
   const plain = {
+    ...OPERATOR_LOT,
     id: 'l',
     label: 'Packet A',
     quantity: { mode: 'set', value: '10' },
@@ -336,6 +373,7 @@ describe('a lot a round has', () => {
 
 describe('excluding a lot', () => {
   const lot = {
+    ...OPERATOR_LOT,
     id: 'l',
     label: 'Packet B',
     quantity: { mode: 'set', value: '17' },
@@ -345,12 +383,13 @@ describe('excluding a lot', () => {
 
   const batchWith = (excluded?: object) =>
     ({
+      ...EMPTY_CAPTURE,
       id: 'b',
       revision: '4',
       archived: false,
       lots: [{ ...lot, ...(excluded ? { excluded } : {}) }],
       parts: [],
-      defaults: { quantity: { mode: 'unset' }, location: { mode: 'clear' } },
+      defaults: { location: { mode: 'clear' } },
       observations: [],
       notes: [],
     }) as unknown as CaptureSnapshotDto
@@ -461,6 +500,36 @@ describe('excluding a lot', () => {
     const footer = screen.getByRole('region', { name: 'Lot actions' })
     expect(within(footer).getByRole('button', { name: 'Exclude…' })).toBeDisabled()
     expect(within(footer).getByText('Already added')).toBeVisible()
+  })
+
+  it('doesn’t call a lot added whose receipt can’t be told from another', () => {
+    const batch = batchWith()
+    const last_round = {
+      round_number: '2',
+      run_id: null,
+      outcome: 'gone',
+      conflict: 'order_line_received',
+      live: true,
+    }
+    render(
+      <BatchCommandsProvider
+        value={batchCommands({ edit: async () => true, reload: async () => {} })}
+      >
+        <DecisionPanel
+          batch={batch}
+          lot={batch.lots[0]}
+          part={undefined}
+          workspace={{ lots: [], preparations: [], runs: [] } as never}
+          operatorLot={{ ...(operatorLot() as object), approved: true, last_round } as never}
+          activeLotIds={['l']}
+          disabled={false}
+          inspect={() => {}}
+          markReviewed={() => {}}
+        />
+      </BatchCommandsProvider>,
+    )
+    const footer = screen.getByRole('region', { name: 'Lot actions' })
+    expect(within(footer).getByText('It may be in InvenTree already')).toBeVisible()
   })
 
   it('says a round has the lot, and adds nothing, while it hasn’t added it', () => {

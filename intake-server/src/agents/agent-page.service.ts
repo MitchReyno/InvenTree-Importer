@@ -1,5 +1,5 @@
 import { publishCheckList } from '#/agents/credentials/check-list.repository.ts'
-import { IntakeError } from '#/errors/intake-error.ts'
+import { Refusal } from '#/errors/refusal.ts'
 import { requestVersionRead } from './model-catalog/vm-catalog.repository.ts'
 import {
   checkAgentSettingsPage,
@@ -19,12 +19,9 @@ import {
   type CredentialResolution,
 } from './credentials/credential-holds.repository.ts'
 
-export class InvalidAgentPage extends IntakeError {
-  readonly code = 'invalid_agent_settings'
-  readonly statusCode = 422
-
+export class InvalidAgentPage extends Refusal {
   constructor(readonly problems: AgentPageProblem[]) {
-    super('invalid_agent_settings')
+    super(422, 'invalid_agent_settings', { details: { problems } })
   }
 }
 

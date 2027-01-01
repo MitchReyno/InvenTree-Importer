@@ -8,7 +8,7 @@ const { agentWorkerSettings } = require('./settings.cjs')
  */
 async function prepareDevelopment(settings, target, deps) {
   if (target.kind === 'local-inventree') {
-    // `inventree:dev up` starts the shared database itself, then InvenTree.
+    // `dev:inventree up` starts the shared database itself, then InvenTree.
     await deps.startLocalInventree()
   } else if (!settings.INTAKE_DEV_ADMIN_URL) {
     await deps.startServices()
@@ -38,8 +38,8 @@ function apiTargetEnv(target, state, key, { readOnly } = {}) {
       ...(readOnly ? {} : { INTAKE_DEPLOYMENT_ID: state.runnerConfig.deploymentId }),
     }
   }
-  // A designated local stack's deployment lets the API say where approvals write and approve.
-  const deployment = state.version === 3 && state.writer && !readOnly
+  // A designated server's deployment lets the API say where approvals write and approve.
+  const deployment = state.writer && !readOnly
   return {
     INTAKE_CREDENTIAL_REF: target.credentialRef,
     INTAKE_DEV_API_KEY: key,
@@ -81,10 +81,30 @@ function agentChildEnvironment({
       state.version === 1 ? state.runnerConfig.schedulerDatabaseUrl : state.schedulerUrl,
     ...(writerUrl ? { INTAKE_AGENT_WRITER_DATABASE_URL: writerUrl } : {}),
     // The image tools take their decoder slots from the host's shared local owner.
-    ...(decoderImage
-      ? { INTAKE_MEDIA_DECODER_IMAGE: decoderImage, INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared' }
-      : {}),
+    INTAKE_MEDIA_DECODER_IMAGE: decoderImage,
+    INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared',
   }
+}
+
+/**
+ * What setup is told besides the target. Only a start that writes, or a designation, gets what
+ * leads to the writer token.
+ */
+function setupWriterEnvironment({ target, resolved, publicOrigin, readKey, designation }) {
+  const live = target.kind === 'read-only' && target.live === true
+  const tokenFile = live
+    ? { INTAKE_INVENTREE_WRITER_TOKEN_FILE: resolved.live.writerTokenFile }
+    : {}
+  if (designation) {
+    return {
+      ...tokenFile,
+      INTAKE_DEV_API_KEY: readKey,
+      INTAKE_DESIGNATE_ORIGIN: designation.confirmOrigin,
+      INTAKE_DESIGNATE_LABEL: designation.label,
+    }
+  }
+  const writes = (live || target.kind === 'local-inventree') && !resolved.readOnly
+  return writes ? { ...tokenFile, INTAKE_INVENTREE_WRITABLE: '1', INTAKE_ORIGIN: publicOrigin } : {}
 }
 
 /** Sign-in settings for the API child. The addresses are the launcher's own, never the operator's. */
@@ -124,22 +144,21 @@ function apiChildEnvironment({
     INTAKE_TARGET_PROFILE: targetKind,
     INTAKE_SECRETS_DIR: secretsDir,
     ...signInEnvironment(resolved.access, targetEnv.INTAKE_READ_ORIGIN, tailnet),
-    ...(resolved.catalogueCreation ? { INTAKE_TEST_CATALOGUE_CREATION: 'owned_test' } : {}),
   }
 }
 
 /**
- * A writable mock runs the owned apply runner, and a writable local stack, once setup has
- * designated it, runs its designated runner. An external target never does.
+ * A writable mock runs the owned apply runner. The local stack and a live app run a designated one
+ * once their state has a `writer`, which setup accepts for no other target.
  */
 function startsApplyRunner(state, readOnly) {
   if (typeof readOnly !== 'boolean') {
     throw new Error('read_only_decision_required')
   }
-  return (state.version === 1 || (state.version === 3 && Boolean(state.writer))) && !readOnly
+  return (state.version === 1 || Boolean(state.writer)) && !readOnly
 }
 
-/** The runner's private configuration: the mock's from its fixture, the local stack's from setup. */
+/** The runner's private configuration: the mock's from its fixture, any other's from setup. */
 function applyRunnerConfigPath(state) {
   return state.version === 1 ? state.runnerConfigPath : state.writer.runnerConfigPath
 }
@@ -163,24 +182,6 @@ async function confirmLocalInventree(settings, target, prepared, readLocalInvent
   if (current.instanceId !== prepared.scope.instanceId || current.readToken !== prepared.key) {
     throw new Error('local_inventree_changed_during_startup')
   }
-}
-
-/**
- * Whether this run talks to a Docker engine. The reap check with an external database does not:
- * it starts no media worker and no shared server. Every other run does, including one that
- * already has a decoder image, because the media worker still launches that image.
- */
-function developmentNeedsDocker(settings, target, options) {
-  if (target.kind === 'local-inventree') {
-    return true
-  }
-  if (options.managedVm) {
-    return true
-  }
-  if (!settings.INTAKE_DEV_ADMIN_URL) {
-    return true
-  }
-  return !options.reapAgents
 }
 
 /**
@@ -215,22 +216,16 @@ function supervisedEnv(shared, scope, extra) {
   return { ...rest, ...scope, ...extra }
 }
 
-/** The recover-only check's environment (`pnpm agents:reap`): the worker's, in its check mode. */
-function recoverOnlyEnv(shared, scope, agentEnv) {
-  return { ...supervisedEnv(shared, scope, agentEnv), INTAKE_AGENT_RECOVER_ONLY: '1' }
-}
-
 module.exports = {
   agentChildEnvironment,
-  recoverOnlyEnv,
   apiChildEnvironment,
   supervisedEnv,
   prepareDevelopment,
   apiTargetEnv,
+  setupWriterEnvironment,
   startsApplyRunner,
   applyRunnerConfigPath,
   serviceEnvironment,
-  developmentNeedsDocker,
   confirmLocalInventree,
   startSupervision,
 }

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -12,11 +13,12 @@ const draftId = id(51)
 
 const batchWith = (value: object, version: string) =>
   ({
+    ...EMPTY_CAPTURE,
     id: id(1),
     revision: version,
     archived: false,
     target_context_id: id(3),
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: [],
     lots: [],
     observations: [],
@@ -59,12 +61,12 @@ function detail(batch: CaptureSnapshotDto, save = vi.fn(async () => true)) {
 }
 
 describe('CatalogueDraftEditor', () => {
-  it('says the deployment can’t create it yet, and saves a change with the value it started from', async () => {
+  it('says the deployment can’t create it, and saves a change with the value it started from', async () => {
     const user = userEvent.setup()
     const save = vi.fn(async () => true)
     render(detail(batchWith({}, '4'), save))
     const card = screen.getByRole('region', { name: 'Tolerance (new)' })
-    expect(card).toHaveTextContent('Not created by this deployment yet')
+    expect(card).toHaveTextContent('Not created by this deployment')
     const units = within(card).getByRole('textbox', { name: 'Units' })
     await user.clear(units)
     await user.type(units, 'ppm')

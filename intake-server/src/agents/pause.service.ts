@@ -17,7 +17,7 @@ import type { Scope } from './model.ts'
 export const MAX_PAUSE_BATCHES = 1000
 
 /**
- * Pauses or resumes batches already locked for update. The lock orders this against a session
+ * Pauses or resumes batches already locked exclusively. The lock orders this against a session
  * claiming its slot, which holds the batch row shared, so no session starts after a pause commits.
  */
 async function apply(

@@ -32,7 +32,7 @@ export interface CatalogueReader {
   record(model: CatalogueModelDto, pk: string): Promise<CatalogueRecordLookup>
 }
 
-interface CatalogueTarget {
+export interface CatalogueTarget {
   /** `timeoutMs` bounds the whole request, including waiting for response headers. */
   list: (operation: ListOperation, timeoutMs: number) => Promise<Response>
   read: (operation: ReadOperation) => Promise<Response>
@@ -113,6 +113,7 @@ function decodeRecord(model: CatalogueModelDto, value: unknown): CatalogueRecord
       }
       return { kind: 'category', pk, name, description, path, ...placed }
     }
+    // TODO(#1537): nothing reads a location's `structural`, so stock there is refused at the write.
     const path = boundedText(row.pathstring, { required: false })
     return { kind: 'location', pk, name, description, path, ...placed }
   }

@@ -3,11 +3,10 @@ import { assert, describe, test } from 'vitest'
 import {
   boundedImage,
   evidenceImageMode,
-  recordMediaDelivery,
   releaseImageBudget,
   reserveImageBudget,
 } from './image-delivery.service.ts'
-import type { DeliveredMedia, SessionToolContext } from './session-tool-context.ts'
+import type { SessionToolContext } from './session-tool-context.ts'
 
 describe('image delivery', () => {
   test('evidence images are previews unless originals are asked for by name', () => {
@@ -16,36 +15,6 @@ describe('image delivery', () => {
     assert.strictEqual(evidenceImageMode('preview'), 'preview')
     assert.strictEqual(evidenceImageMode('original'), 'original')
     assert.throws(() => evidenceImageMode('Original'), /^invalid_vm_evidence_image$/)
-  })
-
-  test("deliveries add up by job, version and attempt without mixing attempts' pages", () => {
-    const media: DeliveredMedia = new Map()
-    recordMediaDelivery(media, 'job', 'photo', { attemptId: 'first', page: 1 })
-    recordMediaDelivery(media, 'job', 'photo', { attemptId: 'first', page: 3 })
-    recordMediaDelivery(media, 'job', 'photo', { attemptId: 'first', page: 3 })
-    recordMediaDelivery(media, 'job', 'photo', { attemptId: 'second', page: 2 })
-    recordMediaDelivery(media, 'job', 'label', { attemptId: 'second', page: 1 })
-    recordMediaDelivery(media, 'other', 'photo', { attemptId: 'third', page: 1 })
-
-    assert.deepEqual(
-      media,
-      new Map([
-        [
-          'job',
-          new Map([
-            [
-              'photo',
-              new Map([
-                ['first', new Set([1, 3])],
-                ['second', new Set([2])],
-              ]),
-            ],
-            ['label', new Map([['second', new Set([1])]])],
-          ]),
-        ],
-        ['other', new Map([['photo', new Map([['third', new Set([1])]])]])],
-      ]),
-    )
   })
 
   describe('the image budget of a run', () => {

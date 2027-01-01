@@ -14,15 +14,15 @@ Native agent sessions reuse Processing attempts, currentness, human questions an
 
 One settings row, with one provider row each for Claude and Codex, belongs to the configured operator, target and target context, and applies across batches.
 No billable model is selected implicitly. Expected-revision writes preserve concurrent edits. Each new native attempt seals the provider, authentication mode, requested model, effort and settings revision resolved for its stage (`resolve-selection.ts`) in its immutable input.
-An operator-started attempt reads the settings under a shared lock; the Examine trigger and a stable identity's successors, which run as the agent writer, read them once without a lock and seal that same read into every attempt they queue.
+An operator-started attempt reads the settings under a shared lock; the Examine trigger, which runs as the agent writer, reads them once without a lock and seals that same read into every attempt it queues. Match queues Research and Images when an outcome settles, also without a lock: it reads the settings once for the jobs it replaces and once for new ones.
 Default changes neither rewrite nor invalidate an existing attempt.
 
 Examine, Research and Images may each have their own instructions (`stage_instructions`, migration `0045`), up to 1,000 characters each, counted in code points on save.
 A provider attempt seals its own step's text, read from the same settings as its selection (see [lot groups](stages.md#lot-groups-bench-intake-input7)), as `stage_instructions` in its input; `synthetic-session/1` reads no settings and seals none.
 The text is operator guidance: it is never stored in `processing_stage_instructions` or counted in a profile's or stage pack's digest.
-The `/6` opening adds it as `stage_instructions` after the app's rules, with a line saying it is the operator's guidance for this step and that the rules win where they conflict; a `/7` brief carries it as the first entry of its `human` section (`step_guidance`), and its opening says so.
+The brief carries it as the first entry of its `human` section (`step_guidance`). The opening's last line names it as the operator's guidance for this step and says the app's rules and the stage's instructions win where they conflict.
 A later save reaches only work queued after it: no inbox item is sent for an edit, and a queued, running or resumed attempt keeps the text it was queued with.
-A `/7` Research or Images lot, whose input is sealed when a group claims it, keeps its text from when it was queued (`processing_job.step_instructions`, migration `0066`), while its selection and settings revision come from the settings at claim; a group takes only lots queued with the same text, so a group session's guidance is always its lots' queue-time text.
+A Research or Images lot, whose input is sealed when a group claims it, keeps its text from when it was queued (`processing_job.step_instructions`, migration `0066`), while its selection and settings revision come from the settings at claim; a group takes only lots queued with the same text, so a group session's guidance is always its lots' queue-time text.
 A lot queued before that column, or with none saved, is sealed with none and groups only with lots that have none; a failed group's automatic retry keeps the text the failed input sealed.
 
 The separate session table stores timestamps, the native session identifier, resolved model, the effort a turn passed to the CLI (`sent_effort`, migration `0042`, shown as the session history's `sent_effort`) and one bounded progress phase.
@@ -66,18 +66,25 @@ Check [session admission](session/README.md) before changing adapters and [tool 
 The coordinator owns PostgreSQL authority. An attempt-scoped capability permits only current, validated session operations. A session cannot approve or dispatch inventory effects.
 
 - **Lock order:** capture (when publishing), then job and attempt, then the session row, for tool calls, claims, settlement, answers and interruption. Each tool call checks its capability and the running attempt again under those locks.
-- **Cancellation:** Processing owns it. The runner aborts a turn when its attempt leaves `running`; a cancelled or superseded attempt is never revived, and the session settles `cancelled` once its child is reaped.
+- **Cancellation:** Processing owns it. The runner aborts a turn when its attempt leaves `running`, or once it can't tell (`session/turn/attempt-watch.ts`); a cancelled or superseded attempt is never revived, and the session settles `cancelled` once its child is reaped.
 - **Unconfirmed reap:** when a turn's process can't be confirmed gone, its slot stays held, and the session runner (`session/session-runner.service.ts`) logs `session_reap_pending` with the attempt ID and the error, whose cause is what left the reap pending. The stored `agent_reap_pending` failure names that cause by code when it has one, such as `agent_frame_capacity` for a VM frame over its limit (see [a VM turn cut short](diagnostics.md#a-vm-turn-cut-short)).
 - **State machine** (`session/session-runner.service.ts`): a guarded claim (`session/turn/turn-claim.service.ts`) moves a session from `queued` to `running` with a slot; settlement revokes the capability, frees the slot and moves it to `queued` (more inbox items), `waiting_input` (an open question) or `finished`, or to a typed failure state. A turn that sent nothing, or whose CLI didn't start in time, goes back to `queued`, and one another worker has already settled is left alone (`settlementPath` in `session/turn/turn-settlement.service.ts`).
   No turn is continued silently: after an abrupt stop, a running session still holds its slot until a check confirms its turn gone and releases it (see [held capacity](#held-capacity-at-startup)).
   That check runs when a worker starts, and again while a worker stays up for slots whose turns it is no longer driving. A released session is marked `interrupted`, unless its attempt was already cancelled.
 - **Slots** (`session/slots.service.ts`): a configurable limit (1–8, default 3) from Agent settings, lowered for a worker with a VM bridge to the [VM's turn capacity](#shared-vm-session-driver).
   Claims are serialized per actor and [fenced](#fenced-writes) by the supervisor lock, and queued sessions start oldest first, with Examine lead sessions ahead of per-lot ones.
-  The resume sweep reads queued sessions oldest first. No session waits behind a queued Inventory, which may be held at its gate without a slot.
+  The resume sweep reads queued sessions oldest first.
   Waiting and finished sessions hold no slot. `sessionSlotsToSpare` reads, without taking the claim's lock, how many more sessions could take a slot if they were queued now: the limit from Agent settings (not lowered to the VM's turn capacity), less the held slots, less the queued sessions already waiting for a slot.
   The [lot claim](../processing/ARCHITECTURE.md#lot-groups-bench-intake-input7) seals a group only while that is above zero.
   A held slot also records its turn and what that turn started outside the worker (migration `0040`): `none` from the claim, then `host` before the native driver starts a provider process, or `vm` with the exact command just before the VM driver sends it (`recordChild` on the driver context).
   Each record is committed before its effect and cleared with the slot.
+
+### The worker's loop
+
+`session/worker-passes.ts` runs the session worker's steps in order, with half a second between passes: queue Examine leads, merge identity work, claim lots, dispatch, relay instructions and wake sessions.
+A step that fails on a database timeout, lost connection or conflict is logged once as `session_worker_step_retrying` and left for the next pass, so the turns keep running. Every step must be safe to repeat after a commit whose answer was lost.
+Any other failure, or brief ones that last (`db/brief-failures.ts`), stops the worker as `session_agent_failed`, unless the failure has a code of its own (`session/worker-stop.ts`). Losing the supervisor lock ends the loop before its next step.
+This covers only failures that reach the loop. A step may handle its own, as its module describes.
 
 ### Held capacity at startup
 
@@ -85,12 +92,11 @@ The coordinator owns PostgreSQL authority. An attempt-scoped capability permits 
 A slot is released only when its turn started nothing outside a worker (`none`) or when the paired guest answers `worker_removed` to the existing removal probe (`inspectTerminal` with `requireReap`) for the recorded command (`confirmReaped` in `shared-vm/coordinator.ts`), within 45 s per turn (`STARTUP_REAP_CHECK_MS`), which covers a tool guest started on demand for the probe.
 Turns are asked about one at a time, so a restart starts one such guest at a time.
 The release is one `UPDATE` clearing what `releaseSessionSlot` clears, only while the slot still holds that exact turn and record, and every read and write of the check runs on the supervisor lock's own connection, so a worker that lost the lock releases nothing.
-The release's transaction also interrupts the session (`interruptSessionState`) and appends one stream event after the slot update, in both modes, so a start refused for another slot leaves no released session running; the start's later `interruptRunningSessions` sweep skips any session still holding a slot.
+The release's transaction also interrupts the session (`interruptSessionState`) and appends one stream event after the slot update, so a start refused for another slot leaves no released session running; the start's later `interruptRunningSessions` sweep skips any session still holding a slot.
 A slot of another target or context is kept and never probed. A claim records the turn it committed, and settlement changes a session only while its turn count and slot still hold the settled turn.
 
 Everything else is kept, and the worker refuses with `agent_reap_confirmation_required`: a slot of another target or context, a `host` record (no process group is recorded), a slot claimed before turns were recorded, and a VM turn with no bridge or no proof.
 Each outcome is logged as `held_capacity_released` or `agent_reap_unconfirmed` with the attempt and a fixed reason. Nothing is stopped or killed.
-With `INTAKE_AGENT_RECOVER_ONLY=1` (`pnpm agents:reap`) a worker runs only this check and exits.
 
 The same decision runs while a session worker stays up (`recheckSettledCapacity`). It skips an attempt that was driving when the check started, and one that is driving when that slot is considered, so a turn that starts during the check is not probed and a turn that ends during it waits for the next check.
 A second run of the same attempt keeps it skipped until both have finished. It releases a slot the guest then confirms and logs that release.

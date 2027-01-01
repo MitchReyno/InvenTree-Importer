@@ -1,10 +1,6 @@
 import type { PoolClient } from 'pg'
-import { slotTurnChild } from '#/agents/reads.service.ts'
-import type {
-  CaptureSnapshotDto,
-  RetainedSessionProposalDto,
-  RevisionChangeDto,
-} from '@invimport/contracts'
+import { holdStoppedLots } from './identity-notices.service.ts'
+import type { CaptureSnapshotDto, StageProposalDto, RevisionChangeDto } from '@invimport/contracts'
 import {
   cascadeAll,
   notifyRevision,
@@ -12,17 +8,11 @@ import {
   type RevisionContext,
 } from './currentness.service.ts'
 import { brokenBases, notCurrent } from './identity-basis.service.ts'
-import { prepareMediaTransaction } from '#/media/transaction.ts'
-import type { ProcessingConfig } from './attempts/attempts.service.ts'
-import { checkJobCapacity, queueJob, supersedeJobAttempts } from './jobs/job-queue.service.ts'
 import { correctedIdentity, correctionStands } from './match/correction.service.ts'
-import { lockMatch, requestSearch } from './match/state.service.ts'
+import { identitySources } from './match/modes.service.ts'
+import { lockMatch, movesIdentity, requestSearch } from './match/state.service.ts'
 import { searchKeysOf } from './match/identity.service.ts'
-import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
 import { SUCCESSOR_STAGES } from './supersede.service.ts'
-import { batchInputVersion, configuredInputVersion } from './stage-policy.service.ts'
-import { readAgentSettings } from '#/agents/settings.service.ts'
-import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { lockLotObservationSet, lotRetirement } from '#/capture/reads.service.ts'
 import {
   insertBrokenPinsStale,
@@ -40,20 +30,19 @@ import {
   selectFreshJobProposals,
   selectStableLotIdentity,
 } from './attempts/attempt-currentness.repository.ts'
-import { selectProposalAttemptId, selectProposalKinds } from './proposals.repository.ts'
-import { selectFreshSuccessorStages } from './jobs/jobs.repository.ts'
+import {
+  selectProposalAttemptId,
+  selectProposalKinds,
+  selectProposalValueBytes,
+} from './proposals.repository.ts'
 
 export { SUCCESSOR_STAGES } from './supersede.service.ts'
 
-/**
- * Attempt states that end a successor. A stable identity queues a fresh attempt for an ended or
- * missing successor, and replaces one that is queued but has never run; any other successor,
- * running or finished, gets the revision as an inbox item and is resumed.
- */
+/** Attempt states that end a successor: its session works on the lot no more. */
 const ENDED_STATES = ['superseded', 'cancelled', 'failed'] as const
 
 /** The observation set version an identity proposal relies on for its own lot, if any. */
-export function reliedObservationSet(proposal: RetainedSessionProposalDto): string | null {
+export function reliedObservationSet(proposal: StageProposalDto): string | null {
   if (!proposal.relies_on.fields.includes('identity')) {
     return null
   }
@@ -83,20 +72,17 @@ async function markStale(
 
 /**
  * The Examine lead session published an identity for a lot. Caller holds the capture lock and the
- * lot's subject head. When the identity relies on the lot's current observation set it is stable.
- * Under an earlier input Research and Images are queued in this transaction, pinned to it; a
- * successor that is queued but has never run is replaced, and one that has run is told about the
- * revision instead. Under `/7` the identity requests a Match search and its successors' earlier
- * work stops; Match queues them once the search settles. An identity relying on an older set is
- * stale at once.
+ * lot's subject head. When the identity relies on the lot's current observation set it is stable:
+ * it requests a Match search, and the lot's sessions keep the lot. What they published goes stale
+ * when the identity's revision moves, and Match's settlement tells them how to go on. An identity
+ * relying on an older set is stale at once.
  */
 export async function onLeadIdentity(
   client: PoolClient,
-  config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
-  proposal: RetainedSessionProposalDto,
+  proposal: StageProposalDto,
   proposalId: string,
-): Promise<'queued' | 'revised' | 'waiting' | 'searching' | 'not_stable' | null> {
+): Promise<'searching' | 'not_stable' | null> {
   const version = reliedObservationSet(proposal)
   if (version === null) {
     return null
@@ -107,20 +93,7 @@ export async function onLeadIdentity(
     await markStale(client, [proposalId], 'lot_regrouped')
     return 'not_stable'
   }
-  // Media before job locks, as every queueing path does.
-  await prepareMediaTransaction(client)
-  const media = reservedMediaFor(
-    await reserveProcessingMedia(client, config, snapshot, [lotId]),
-    lotId,
-  )
-  // Successors follow the lead's sealed version, so a retained `/6` lead never queues `/7` ones.
-  const inputVersion = await batchInputVersion(client, config, snapshot.id)
-  const stageInput = inputVersion === 'bench-intake-input/7'
-  const toQueue: (typeof SUCCESSOR_STAGES)[number][] = []
-  /** `/7` successors that have run: their work rests on the old identity, so they start again. */
-  const released = new Map<(typeof SUCCESSOR_STAGES)[number], string>()
-  /** Successor jobs whose current work hasn't ended, which a `/7` identity stops for Match. */
-  const unended = new Map<(typeof SUCCESSOR_STAGES)[number], string>()
+  const working = await successorsThatRan(client, snapshot.id, lotId)
   const revisedBy = {
     origin: { by: 'session' as const, attemptId: await proposalAttempt(client, proposalId) },
     briefRevision: snapshot.revision,
@@ -131,207 +104,125 @@ export async function onLeadIdentity(
     proposal_kind: proposal.schema_version,
     state: 'published' as const,
   }
-  for (const stage of SUCCESSOR_STAGES) {
-    const jobs = await lockLotStageJobSession(client, snapshot.id, lotId, stage)
-    const job = jobs[0]
-    // A successor that has not started yet, or whose first turn started nothing, is replaced,
-    // pinned to this identity. One that has run gets the revision as a notice instead, except
-    // under `/7`, where it starts again.
-    const unstarted =
-      (job?.attemptState === 'queued' && (job.turnCount ?? 0n) === 0n) ||
-      (job !== undefined && (await firstTurnStartedNothing(client, job)))
-    const live =
-      job && !unstarted && !(ENDED_STATES as readonly string[]).includes(job.attemptState)
-    if (job && !(ENDED_STATES as readonly string[]).includes(job.attemptState)) {
-      unended.set(stage, job.id)
-    }
-    if (live && stageInput) {
-      released.set(stage, job.id)
-      toQueue.push(stage)
-    } else if (live) {
-      await notifyRevision(
-        client,
-        job.id,
-        `identity:${proposalId}`,
-        {
-          fields: ['identity'],
-          reason: `The lot's identity was revised: ${proposal.summary}`,
-          changes: [published],
-        },
-        revisedBy,
-      )
-    } else {
-      toQueue.push(stage)
-    }
-  }
-  if (!toQueue.length) {
-    return 'revised'
-  }
-  // A `/7` lead under a configuration that doesn't seal `/7` can't queue its successors; the
-  // identity stands, as it does with no provider on. Checked before any settings read.
-  if (stageInput && configuredInputVersion(config) !== 'bench-intake-input/7') {
-    return 'waiting'
-  }
-  // Under `/7` the new identity replaces the lot's earlier ones: they can't be the stable
-  // identity again, whatever happens to this one.
-  const retired = stageInput
-    ? await retireEarlierIdentities(client, snapshot.id, lotId, proposalId)
-    : []
-  const retiredChanges = await staleChanges(client, retired, 'source_superseded')
+  // The new identity replaces the lot's earlier ones: they can't be the stable identity again,
+  // whatever happens to this one.
+  const retired = await retireEarlierIdentities(client, snapshot.id, lotId, proposalId)
+  const replaced = [published, ...(await staleChanges(client, retired, 'source_superseded'))]
   // What was built on them is stale too, by lineage; each is told once, below.
   const dependents = new Map<string, string[]>()
   await cascadeAll(client, retired, 'source_superseded', revisedBy, dependents)
 
-  const tellDependents = async () => {
-    for (const [lineage, ids] of [...dependents].sort(([left], [right]) =>
-      left.localeCompare(right),
-    )) {
-      await notifyRevision(
-        client,
-        lineage,
-        `identity:${proposalId}:${lineage}`,
-        {
-          fields: ['identity'],
-          reason: `Examine revised a lot's identity, which what this session published relied on: ${proposal.summary}`,
-          changes: [
-            published,
-            ...retiredChanges,
-            ...(await staleChanges(client, ids, 'source_superseded')),
-          ],
-        },
-        revisedBy,
-      )
-    }
-  }
-
-  // Under `/7` Match decides whether and how the successors run: the identity requests a search,
-  // which the API runs after commit, and its settlement queues them. Their earlier work stops now.
-  if (stageInput) {
-    for (const stage of SUCCESSOR_STAGES) {
-      const releasedJob = released.get(stage)
-      if (releasedJob) {
-        const cascaded = dependents.get(releasedJob) ?? []
-        dependents.delete(releasedJob)
-        await releaseSuccessor(
-          client,
-          releasedJob,
-          proposalId,
-          proposal.summary,
-          [
-            published,
-            ...retiredChanges,
-            ...(await staleChanges(client, cascaded, 'source_superseded')),
-          ],
-          revisedBy,
-        )
-      }
-      const current = unended.get(stage)
-      if (current) {
-        await supersedeJobAttempts(client, current)
-      }
-    }
-    await tellDependents()
-    // An operator's correction stands over Examine's republished identity while the draft keeps
-    // the identifiers they confirmed.
-    const lot = snapshot.lots.find((item) => item.id === lotId)
-    const row = await lockMatch(client, lotId)
-    if (lot && row && correctionStands(snapshot, lot, row)) {
-      const corrected = await correctedIdentity(client, snapshot, lot, row)
-      await requestSearch(client, {
-        batchId: snapshot.id,
-        lotId,
-        identity: corrected.identity,
-        keys: corrected.keys,
-        coreKeys: corrected.coreKeys,
-        reason: 'operator',
+  const request = await leadSearch(client, snapshot, lotId, proposalId)
+  const moves = await movesIdentity(client, lotId, request)
+  for (const jobId of working) {
+    const cascaded = dependents.get(jobId) ?? []
+    dependents.delete(jobId)
+    if (moves || cascaded.length) {
+      await tellSuccessor(client, jobId, proposalId, {
+        moves,
+        summary: proposal.summary,
+        replaced,
+        cascaded,
+        context: revisedBy,
       })
-      return 'searching'
     }
-    await requestSearch(client, {
-      batchId: snapshot.id,
-      lotId,
-      identity: { kind: 'examine', proposal_id: proposalId },
-      // The one builder every search request uses.
-      ...(await searchKeysOf(client, { kind: 'examine', proposal_id: proposalId })),
-      reason: 'examine',
-    })
-    return 'searching'
   }
-  // One read decides what to queue and is sealed into every successor, so a save landing
-  // meanwhile can neither roll back this proposal nor split the successors across revisions.
-  const settings = await settingsForSuccessors(client, config)
-  const queueable = settings
-    ? toQueue.filter((stage) => resolveSelection(settings, stage))
-    : [...toQueue]
-  if (!queueable.length) {
-    // With no provider on, the identity proposal still stands; its successors aren't queued.
-    await tellDependents()
-    return 'waiting'
+  for (const [lineage, ids] of [...dependents].sort(([left], [right]) =>
+    left.localeCompare(right),
+  )) {
+    await notifyRevision(
+      client,
+      lineage,
+      `identity:${proposalId}:${lineage}`,
+      {
+        fields: ['identity'],
+        reason: `Examine revised a lot's identity, which what this session published relied on: ${proposal.summary}`,
+        changes: [...replaced, ...(await staleChanges(client, ids, 'source_superseded'))],
+      },
+      revisedBy,
+    )
   }
-  await checkJobCapacity(client, snapshot.id, [lotId], [...queueable])
-  for (const stage of queueable) {
-    const releasedJob = released.get(stage)
-    if (releasedJob) {
-      // A released session is told once, with what the cascade made stale of its own work.
-      const cascaded = dependents.get(releasedJob) ?? []
-      dependents.delete(releasedJob)
-      await releaseSuccessor(
-        client,
-        releasedJob,
-        proposalId,
-        proposal.summary,
-        [
-          published,
-          ...retiredChanges,
-          ...(await staleChanges(client, cascaded, 'source_superseded')),
-        ],
-        revisedBy,
-      )
+  await requestSearch(client, { batchId: snapshot.id, lotId, ...request })
+  return 'searching'
+}
+
+/** The lot's Research and Images jobs whose current session has had a turn and isn't over. */
+async function successorsThatRan(client: PoolClient, batchId: string, lotId: string) {
+  const jobs: string[] = []
+  for (const stage of SUCCESSOR_STAGES) {
+    const [job] = await lockLotStageJobSession(client, batchId, lotId, stage)
+    const over = !job || (ENDED_STATES as readonly string[]).includes(job.attemptState)
+    if (!over && (job.turnCount ?? 0n) > 0n) {
+      jobs.push(job.id)
     }
-    await queueJob(client, config, snapshot, lotId, stage, media, [proposalId], {
-      lockSettings: false,
-      settings,
-      inputVersion,
-    })
   }
-  await tellDependents()
-  return 'queued'
+  return jobs
 }
 
 /**
- * A `/7` successor that has run, on a lot whose identity Examine republished: what it published
- * rests on the old identity, so its current proposals are stale (`source_superseded`), and it
- * is told so in a revision before it is queued again from the new identity, whose new attempt
- * reads that revision from the lineage's inbox. A lot in a group of several is released from
- * it instead once groups exist.
+ * The search Examine's new identity asks for. An operator's correction stands over it while the
+ * draft keeps the identifiers they confirmed, or the lot is on an existing Part.
  */
-async function releaseSuccessor(
+async function leadSearch(
+  client: PoolClient,
+  snapshot: CaptureSnapshotDto,
+  lotId: string,
+  proposalId: string,
+) {
+  const lot = snapshot.lots.find((item) => item.id === lotId)
+  const row = await lockMatch(client, lotId)
+  if (lot && row && (await correctionStands(client, snapshot, lot, row))) {
+    const { identity, keys, coreKeys } = await correctedIdentity(client, snapshot, lot, row)
+    return { identity, keys, coreKeys, reason: 'operator' as const }
+  }
+  const identity = { kind: 'examine' as const, proposal_id: proposalId }
+  // The one builder every search request uses.
+  return { identity, ...(await searchKeysOf(client, identity)), reason: 'examine' as const }
+}
+
+/**
+ * Tells a session that has worked on the lot that Examine published another identity for it, and
+ * which of its outputs that makes stale: all of them when the lot's identity says something else
+ * now (`moves`), otherwise those that cited the identity it replaced (`cascaded`).
+ */
+async function tellSuccessor(
   client: PoolClient,
   jobId: string,
   proposalId: string,
-  summary: string,
-  /** The new identity, and the earlier ones it retired. */
-  identity: readonly RevisionChangeDto[],
-  context: RevisionContext,
+  told: {
+    moves: boolean
+    summary: string
+    /** The new identity, and the earlier ones it retired. */
+    replaced: readonly RevisionChangeDto[]
+    cascaded: readonly string[]
+    context: RevisionContext
+  },
 ) {
-  const stale = await selectFreshJobProposals(client, jobId, client)
-  const ids = stale.map((row) => row.id).sort()
-  if (ids.length) {
+  const fresh = told.moves
+    ? (await selectFreshJobProposals(client, jobId, client)).map((row) => row.id)
+    : []
+  if (fresh.length) {
     await insertSuccessorStale(
       client,
-      ids.map((id) => ({ proposalId: id, reason: 'source_superseded' as const })),
+      fresh.map((id) => ({ proposalId: id, reason: 'source_superseded' as const })),
     )
   }
+  const effect = told.moves
+    ? 'What this session published for the lot rests on the earlier identity.'
+    : 'The lot has the same identifiers as before, but what is listed here cited the identity it replaces.'
   await notifyRevision(
     client,
     jobId,
     `identity:${proposalId}`,
     {
       fields: ['identity'],
-      reason: `Examine revised the lot's identity: ${summary} What this session published for the lot rests on the earlier identity, so it starts again from the new one.`,
-      changes: [...identity, ...(await staleChanges(client, ids, 'source_superseded'))],
+      reason: `Examine revised the lot's identity: ${told.summary} ${effect} The lot stays in this session and waits while Match checks it; you are then told what to decide.`,
+      changes: [
+        ...told.replaced,
+        ...(await staleChanges(client, [...told.cascaded, ...fresh], 'source_superseded')),
+      ],
     },
-    context,
+    told.context,
   )
 }
 
@@ -356,14 +247,14 @@ async function retireEarlierIdentities(
 }
 
 /**
- * Every current proposal of the batch that rests on the identities given, at any depth through
+ * Every current proposal that rests on the identities given, at any depth through
  * `proposal` sources, the identities included: what retiring them makes stale.
  */
-export async function builtOn(client: PoolClient, batchId: string, ids: readonly string[]) {
+export async function builtOn(client: PoolClient, ids: readonly string[]) {
   if (!ids.length) {
     return []
   }
-  const rows = await selectProposalsBuiltOn(client, batchId, ids)
+  const rows = await selectProposalsBuiltOn(client, ids)
   return rows.rows.map((row) => row.id)
 }
 
@@ -419,38 +310,6 @@ async function proposalAttempt(client: PoolClient, proposalId: string) {
 }
 
 /**
- * Whether a running first turn has started nothing yet, as while it waits for a runner
- * connection (no child recorded and no provider session reported): it may go back to the queue with no turn counted, so it is replaced like a queued
- * one. Read after the job lock in its own statement, so a child recorded before that lock is seen;
- * one recorded after it finds its attempt superseded and refuses.
- */
-async function firstTurnStartedNothing(
-  client: PoolClient,
-  job: {
-    attemptId: string
-    attemptState: string
-    turnCount: bigint | null
-    providerSessionId: string | null
-  },
-) {
-  // A provider that reported its session has started, whatever was recorded.
-  if (job.attemptState !== 'running' || job.turnCount !== 1n || job.providerSessionId !== null) {
-    return false
-  }
-  const slots = await slotTurnChild(client, job.attemptId)
-  return slots[0]?.turnChild === 'none'
-}
-
-/** The agent settings successors seal; none for profiles that need no provider. */
-async function settingsForSuccessors(client: PoolClient, config: ProcessingConfig) {
-  const profile = config.profileId
-  if (profile === 'synthetic-session/1') {
-    return undefined
-  }
-  return readAgentSettings(client, config)
-}
-
-/**
  * The lot's stable identity: the lead's latest identity proposal about the lot relying on its
  * current observation set (`reliedObservationSet`'s rule) that hasn't gone stale. None for a lot
  * Examine hasn't identified.
@@ -458,6 +317,28 @@ async function settingsForSuccessors(client: PoolClient, config: ProcessingConfi
 export async function stableIdentityOf(client: PoolClient, batchId: string, lotId: string) {
   const rows = await selectStableLotIdentity(client, batchId, lotId)
   return rows.rows.map((row) => row.id)
+}
+
+/**
+ * The lot's stable identity, when its value is these bytes and it is current. A stale amendment
+ * merged into it doesn't count: Match drops that one alone and tells the sessions, while storing
+ * the identity again would drop every amendment.
+ */
+export async function identicalIdentity(
+  client: PoolClient,
+  batchId: string,
+  lotId: string,
+  valueBytes: Buffer,
+) {
+  const [stable] = await stableIdentityOf(client, batchId, lotId)
+  if (!stable) {
+    return undefined
+  }
+  const [stored] = (await selectProposalValueBytes(client, stable)).rows
+  if (!stored?.value_bytes.equals(valueBytes)) {
+    return undefined
+  }
+  return (await pinnedIdentityCurrent(client, [stable])) ? stable : undefined
 }
 
 /**
@@ -473,28 +354,25 @@ export async function pinnedIdentityCurrent(client: PoolClient, pinned: readonly
 }
 
 /**
- * A successor's claim: as `pinnedIdentityCurrent`, and the backstop behind every stale-row write.
- * A broken basis found here is made stale, with what was built on it, and the session that
- * published it is told, once, whichever claim finds it first; `repaired` says this one did, so
- * the caller publishes.
+ * A successor's claim's backstop behind every stale-row write: a broken basis found under the lot's
+ * identity is made stale, with what was built on it, and the session that published it is told,
+ * once, whichever claim finds it first. Returns whether this one did, so the caller publishes.
  */
-export async function claimPinnedIdentity(
-  client: PoolClient,
-  pinned: readonly string[],
-): Promise<{ current: boolean; repaired: boolean }> {
-  if (await pinnedIdentityCurrent(client, pinned)) {
-    return { current: true, repaired: false }
+export async function repairLotIdentity(client: PoolClient, lotId: string): Promise<boolean> {
+  const sources = await identitySources(client, lotId)
+  if (await pinnedIdentityCurrent(client, sources)) {
+    return false
   }
-  const broken = await brokenBases(client, pinned)
+  const broken = await brokenBases(client, sources)
   if (!broken.length) {
-    return { current: false, repaired: false }
+    return false
   }
   // One repair per batch at a time, so claims staling related identities never wait on each other.
   await advisoryLockIdentityBasis(client, broken[0])
   const written = await insertBrokenPinsStale(client, broken, 'source_superseded')
   const fresh = written.rows.map((row) => row.id)
   if (!fresh.length) {
-    return { current: false, repaired: false }
+    return false
   }
   const owners = await selectProposalOwners(client, fresh)
   for (const owner of owners.rows) {
@@ -517,17 +395,14 @@ export async function claimPinnedIdentity(
       context,
     )
   }
-  return { current: false, repaired: true }
+  for (const batchId of new Set(owners.rows.map((owner) => owner.batch_id))) {
+    await holdStoppedLots(client, batchId)
+  }
+  return true
 }
 
 /** Whether Review retired the lot, so no session works on it again. */
 export async function lotRetired(client: PoolClient, lotId: string) {
   const rows = await lotRetirement(client, lotId)
   return Boolean(rows.rowCount)
-}
-
-/** Inventory's gate: the lot's Research and Images each have a current (not stale) proposal. */
-export async function successorsCurrent(client: PoolClient, batchId: string, lotId: string) {
-  const rows = await selectFreshSuccessorStages(client, batchId, lotId)
-  return SUCCESSOR_STAGES.every((stage) => rows.rows.some((row) => row.stage === stage))
 }

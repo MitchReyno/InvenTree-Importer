@@ -4,11 +4,14 @@ import { assert, expect, test, describe } from 'vitest'
 import type { ProcessingReceiptDto } from '@invimport/contracts'
 import type { Pool, PoolClient } from 'pg'
 import { until } from '@invimport/test-kit/io'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { backendPid, release } from '#test/support/pg-locks.ts'
+import { receiptAttempts } from '#test/support/stage-sessions.ts'
 import { cancelProcessing, startProcessing } from './jobs/jobs.service.ts'
 import { lockLane } from './scope.service.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
+import { captureRevision } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -54,13 +57,12 @@ describe('the actor lane lock', () => {
     return rows.rows[0]
   }
 
-  test("Start, Cancel and Start fresh each wait for the actor's lane under the API role", async () => {
-    const fixture = await processingFixture()
+  test("Start, Cancel and Start fresh each wait for the actor's lane under the API role", async (t) => {
+    const { fixture, batchId, lot } = await formedBatch(t)
+    const { id: lotId } = await lot('led 0603 red')
     const holder = await fixture.api.pool.connect()
     try {
-      const capture = await fixture.seedCapture()
-      const batchId = capture.batch.id
-      const revision = { expected_capture_revision: capture.batch.revision }
+      const revision = { expected_capture_revision: await captureRevision(fixture, batchId) }
       const { api, config } = fixture
       // The first command to lock the lane creates its row.
       await lockLane(holder, fixture.identity.actor)
@@ -69,11 +71,12 @@ describe('the actor lane lock', () => {
         startProcessing(api.pool, config, batchId, randomUUID(), {
           schema_version: 'bench-intake-processing/1',
           ...revision,
-          subject_ids: [capture.packetA.id],
+          subject_ids: [lotId],
           stages: ['research'],
         }),
       )
       const [jobId] = (started as ProcessingReceiptDto).job_ids
+      await receiptAttempts(fixture, started)
       const queued = await job(fixture, jobId)
       assert.strictEqual(queued.state, 'queued')
 
@@ -92,27 +95,27 @@ describe('the actor lane lock', () => {
         [cancelled.attempt],
       )
 
-      await waitsForLane(fixture, holder, () =>
+      const replaced = await waitsForLane(fixture, holder, () =>
         replaceSession(api.pool, config, batchId, jobId, randomUUID(), {
           ...revision,
           expected_revision: cancelled.revision,
           attempt_id: cancelled.attempt,
         }),
       )
+      await receiptAttempts(fixture, replaced)
       const fresh = await job(fixture, jobId)
       assert.strictEqual(fresh.state, 'queued')
       assert.notStrictEqual(fresh.attempt, cancelled.attempt)
     } finally {
       await release(holder)
-      await fixture.dispose()
     }
   })
 
-  test("another actor's lane holds up nothing", async () => {
-    const fixture = await processingFixture()
+  test("another actor's lane holds up nothing", async (t) => {
+    const { fixture, batchId, lot } = await formedBatch(t)
+    const { id: lotId } = await lot('led 0603 red')
     const holder = await fixture.api.pool.connect()
     try {
-      const capture = await fixture.seedCapture()
       const other = randomUUID()
       await fixture.db.pool.query('INSERT INTO operator VALUES ($1,$2,$3)', [
         other,
@@ -127,12 +130,12 @@ describe('the actor lane lock', () => {
       const started = await startProcessing(
         fixture.api.pool,
         fixture.config,
-        capture.batch.id,
+        batchId,
         randomUUID(),
         {
           schema_version: 'bench-intake-processing/1',
-          expected_capture_revision: capture.batch.revision,
-          subject_ids: [capture.packetA.id],
+          expected_capture_revision: await captureRevision(fixture, batchId),
+          subject_ids: [lotId],
           stages: ['research'],
         },
       )
@@ -140,7 +143,6 @@ describe('the actor lane lock', () => {
       assert.lengthOf((started as ProcessingReceiptDto).job_ids, 1)
     } finally {
       await release(holder)
-      await fixture.dispose()
     }
   })
 

@@ -9,7 +9,7 @@ describe('model catalogue API service', () => {
     actorId: '50000000-0000-4000-8000-000000000005',
     targetId: 'a0000000-0000-4000-8000-00000000000a',
     targetContextId: '60000000-0000-4000-8000-000000000006',
-    profileId: 'native-agent/2',
+    profileId: 'native-agent/3',
   } as ProcessingConfig
 
   /** A scope with no settings saved, whose stored function answers `stale`. */

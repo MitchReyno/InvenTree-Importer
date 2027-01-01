@@ -1,14 +1,16 @@
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { estimate, facts, ledLot, type Batch } from '#test/support/field-figures.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { estimate } from '#test/support/field-figures.ts'
+import { formedBatch, type Batch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { transaction } from '#/db/database.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
-import { materializeWithMedia } from './media-material.service.ts'
+import { batchMaterials, materializeWithMedia } from './media-material.service.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
+import { ledLot, facts } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -24,13 +26,13 @@ async function lowValues(batch: Batch, low_confidence: 'provisional' | 'holding'
   })
 }
 
-/** A formed `/7` batch whose lead published the LED lot's facts with `quantity`. */
+/** A formed batch whose lead published the LED lot's facts with `quantity`. */
 async function ledFacts(t: Parameters<typeof formedBatch>[0], value: string, confidence: string) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const lead = await running(batch.fixture, batch.leadAttempt)
   const led = await ledLot(batch)
   const published = await result(
-    tools(batch).propose(lead, facts(led, estimate(led, value, confidence))),
+    tools(batch).propose(lead, facts(led, { quantity: estimate(led, value, confidence) })),
   )
   assert.strictEqual(published.ok, true, JSON.stringify(published))
   return { batch, led }
@@ -58,7 +60,7 @@ async function material(batch: Batch, lotId: string, lock = false) {
   }
 }
 
-describe('preparation of a /7 lot’s agent values', () => {
+describe('preparation of a lot’s agent values', () => {
   test('an accepted estimate is planned as the lot’s quantity and bound by its review', async (t) => {
     const { batch, led } = await ledFacts(t, '50', 'high')
     const read = await material(batch, led.lot.id)
@@ -112,5 +114,24 @@ describe('preparation of a /7 lot’s agent values', () => {
       await new Promise((resolve) => setTimeout(resolve, 20))
     }
     assert.isTrue(saved, 'the save never completed')
+  })
+
+  test('a batch’s shared materials are the ones each selection gets alone, in any order', async (t) => {
+    const { batch, led } = await ledFacts(t, '50', 'high')
+    const { fixture, batchId } = batch
+    const crystal = await batch.lot('16 mhz crystal')
+    const snapshot = await snapshotOf(fixture, batchId)
+    const selections = [[led.lot.id], [crystal.id], [led.lot.id, crystal.id]]
+    for (const mediaEnabled of [true, false, undefined]) {
+      const config = { ...fixture.config, mediaEnabled } as ManualConfig
+      await transaction(fixture.api.pool, async (client) => {
+        const shared = batchMaterials(client, config, snapshot)
+        // The second pass, reversed, sees anything the first left in the shared state.
+        for (const selection of [...selections, ...selections.toReversed()]) {
+          const alone = await materializeWithMedia(client, config, snapshot, selection, false)
+          assert.deepEqual(await shared(selection), alone, `${mediaEnabled}`)
+        }
+      })
+    }
   })
 })

@@ -42,6 +42,9 @@ function ran(...creates: Parameters<typeof journalCreate>[2][]) {
   return db
 }
 
+/** What a route answers for one of these: its status and code, not only its message. */
+const refused = (code: string) => ({ code, statusCode: 409 })
+
 describe('authority.service', () => {
   describe('approving a plan', () => {
     test('reserves its source for one run, which reads back whole', async () => {
@@ -77,7 +80,9 @@ describe('authority.service', () => {
       const other = { ...input, preparationId: testId('7', 4) }
       const { client } = await approve()
 
-      await expect(reserveApprovedStock(client, other)).rejects.toThrow('source_reserved')
+      await expect(reserveApprovedStock(client, other)).rejects.toMatchObject(
+        refused('source_reserved'),
+      )
     })
 
     test('is refused when a line was approved before, or an earlier run is unsettled', async () => {
@@ -88,11 +93,11 @@ describe('authority.service', () => {
         tables.executor_guard![0]!.active_run = null
       }
 
-      await expect(reserveApprovedStock(settled.client, other)).rejects.toThrow(
-        'original_contribution_already_approved',
+      await expect(reserveApprovedStock(settled.client, other)).rejects.toMatchObject(
+        refused('original_contribution_already_approved'),
       )
-      await expect(reserveApprovedStock(unknown.client, other)).rejects.toThrow(
-        'source_history_unsettled',
+      await expect(reserveApprovedStock(unknown.client, other)).rejects.toMatchObject(
+        refused('source_history_unsettled'),
       )
     })
 
@@ -105,8 +110,8 @@ describe('authority.service', () => {
         current_context_id: testId('b', 9),
         profile: 'owned-disposable',
       }
-      await expect(approve({ tables: { target: [moved] } })).rejects.toThrow(
-        'deployment_binding_mismatch',
+      await expect(approve({ tables: { target: [moved] } })).rejects.toMatchObject(
+        refused('deployment_binding_mismatch'),
       )
     })
   })
@@ -156,8 +161,8 @@ describe('authority.service', () => {
       { continuity: 'other' },
       { targetId: testId('b', 9) },
     ]) {
-      await expect(checkDeployment(client, { ...STOCK_PLAN, ...change })).rejects.toThrow(
-        'deployment_binding_mismatch',
+      await expect(checkDeployment(client, { ...STOCK_PLAN, ...change })).rejects.toMatchObject(
+        refused('deployment_binding_mismatch'),
       )
     }
   })
@@ -211,7 +216,7 @@ describe('authority.service', () => {
     const taken = fakeExecutor({ activeRun: testId('a', 9) })
 
     assert.strictEqual((await lockRun(free.client, RUN.runId)).runId, RUN.runId)
-    await expect(lockRun(taken.client, RUN.runId)).rejects.toThrow('source_reserved')
+    await expect(lockRun(taken.client, RUN.runId)).rejects.toMatchObject(refused('source_reserved'))
     taken.tables.executor_guard = []
     await expect(lockRun(taken.client, RUN.runId)).rejects.toThrow('source_guard_missing')
   })
@@ -301,10 +306,12 @@ describe('authority.service', () => {
     })
 
     test('is refused for a line that was sent, or beside one that is unknown', async () => {
-      await expect(recover(ran({ id: INTENT }))).rejects.toThrow('create_not_recoverable')
-      await expect(recover(ran({ id: INTENT, certainty: 'unknown' }), SECOND)).rejects.toThrow(
-        'create_not_recoverable',
+      await expect(recover(ran({ id: INTENT }))).rejects.toMatchObject(
+        refused('create_not_recoverable'),
       )
+      await expect(
+        recover(ran({ id: INTENT, certainty: 'unknown' }), SECOND),
+      ).rejects.toMatchObject(refused('create_not_recoverable'))
     })
 
     test('is refused for another operator’s run or a line it does not have', async () => {

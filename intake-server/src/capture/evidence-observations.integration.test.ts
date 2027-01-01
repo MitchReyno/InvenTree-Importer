@@ -7,12 +7,14 @@ import { leadSession, oneStepAsk, seedPhoto } from '#test/support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { devConfig } from '#/config.ts'
 import { inboxProjection } from '#/inbox/projection.service.ts'
+import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { grantManual } from '#/review/grants.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import {
   proposeLot,
+  recordLotEstimate,
   recordObservation,
   regroup,
   type LeadWriter,
@@ -108,9 +110,9 @@ describe('evidence-observations', () => {
         ids.push(result.ok ? result.id : '')
       }
       const after = await read()
-      assert.strictEqual(after.evidence_observations?.length, 3)
+      assert.strictEqual(after.evidence_observations.length, 3)
       assert.deepEqual(
-        after.evidence_observations?.map((row) => row.readings.markings[0]),
+        after.evidence_observations.map((row) => row.readings.markings[0]),
         ['1N4148', '16.000 MHz', 'LED 5mm'],
       )
       // Agent writes keep the batch's operator as actor and record the session.
@@ -153,21 +155,34 @@ describe('evidence-observations', () => {
           label: '10k resistors',
           observation_ids: [front.id, rear.id],
           part: { label: 'RC0603FR-0710KL' },
-          estimated_quantity: '500',
-          quantity_basis: 'label · same packet in two photos',
         }),
       )
       assert.ok(lot.ok)
+      const estimate = { value: '500', basis: 'label · same packet in two photos' }
+      await write((client) => recordLotEstimate(client, writer, lot.id!, estimate))
       const snapshot = await read()
       const formed = snapshot.lots.find((row) => row.id === lot.id)!
       assert.strictEqual(formed.origin, 'agent')
       assert.strictEqual(formed.agent_session_id, writer.sessionId)
       assert.strictEqual(formed.estimated_quantity, '500')
       assert.deepEqual(formed.quantity, { mode: 'inherit' })
-      assert.deepEqual([...formed.evidence_observation_ids!].sort(), [front.id, rear.id].sort())
+      assert.deepEqual([...formed.evidence_observation_ids].sort(), [front.id, rear.id].sort())
       assert.ok(formed.part_subject_id)
-      // Operator lots keep their legacy shape.
-      assert.strictEqual(snapshot.lots.find((row) => row.label === 'Packet A')!.origin, undefined)
+      assert.deepInclude(formed, { retired: false, operator_edited: false, reexamine: false })
+      // Nobody excluded it, which its brief tells from a lot the operator changed.
+      assert.notProperty(formed, 'excluded')
+      const own = snapshot.lots.find((row) => row.label === 'Packet A')!
+      assert.deepInclude(own, {
+        origin: 'operator',
+        agent_session_id: null,
+        retired: false,
+        operator_edited: false,
+        reexamine: false,
+        evidence_observation_ids: [],
+        observation_set_version: null,
+      })
+      assert.ok(own.formed_at)
+      assert.notProperty(own, 'estimated_quantity')
       const media = await transaction(fixture.api.pool, (client) =>
         mediaSnapshot(client, fixture.config, batchId),
       )
@@ -236,7 +251,7 @@ describe('evidence-observations', () => {
           kind: 'observation',
           id: second.id,
           reason: 'operator_edited',
-          revision: (await read()).evidence_observations!.find((o) => o.id === second.id)!.revision,
+          revision: (await read()).evidence_observations.find((o) => o.id === second.id)!.revision,
           lot_id: null,
           operator_edited: true,
         },
@@ -295,7 +310,7 @@ describe('evidence-observations', () => {
       assert.deepEqual(unchanged.evidence_observation_ids, [tape.id])
       assert.strictEqual(unchanged.observation_set_version, editedLot.observation_set_version)
       assert.deepEqual(
-        snapshot.evidence_observations!.find((row) => row.id === back.id)!.suggested_lot_ids,
+        snapshot.evidence_observations.find((row) => row.id === back.id)!.suggested_lot_ids,
         [lot.id],
       )
       const accepted = await edit({
@@ -307,11 +322,11 @@ describe('evidence-observations', () => {
       assert.strictEqual(accepted.status, 200, JSON.stringify(accepted.value))
       snapshot = await read()
       assert.deepEqual(
-        [...snapshot.lots.find((row) => row.id === lot.id)!.evidence_observation_ids!].sort(),
+        [...snapshot.lots.find((row) => row.id === lot.id)!.evidence_observation_ids].sort(),
         [tape.id, back.id].sort(),
       )
       assert.strictEqual(
-        snapshot.evidence_observations!.find((row) => row.id === back.id)!.operator_edited,
+        snapshot.evidence_observations.find((row) => row.id === back.id)!.operator_edited,
         true,
       )
 
@@ -327,10 +342,10 @@ describe('evidence-observations', () => {
       )
       assert.ok(revised.ok && revised.suggested && revised.id !== back.id)
       snapshot = await read()
-      const kept = snapshot.evidence_observations!.find((row) => row.id === back.id)!
+      const kept = snapshot.evidence_observations.find((row) => row.id === back.id)!
       assert.deepEqual(kept.readings, readings('Reel back'))
       assert.strictEqual(
-        snapshot.evidence_observations!.find((row) => row.id === revised.id)!
+        snapshot.evidence_observations.find((row) => row.id === revised.id)!
           .supersedes_observation_id,
         back.id,
       )
@@ -392,12 +407,12 @@ describe('evidence-observations', () => {
       )
       assert.ok(moved.ok && !moved.suggested)
       const snapshot = await read()
-      assert.strictEqual(
+      assert.deepEqual(
         snapshot.lots.find((row) => row.id === first.id)!.evidence_observation_ids,
-        undefined,
+        [],
       )
       assert.deepEqual(
-        [...snapshot.lots.find((row) => row.id === second.id)!.evidence_observation_ids!].sort(),
+        [...snapshot.lots.find((row) => row.id === second.id)!.evidence_observation_ids].sort(),
         [a.id, b.id].sort(),
       )
     })
@@ -440,12 +455,10 @@ describe('evidence-observations', () => {
         })
       }
       const base = { base_revision: lot.revision }
-      const estimated = { estimated_quantity: '50', quantity_basis: 'Printed on the bag.' }
       const extend = () =>
         write((client) =>
           proposeLot(client, writer, {
             ...base,
-            ...estimated,
             lot_id: lot.id,
             observation_ids: [kept.id, gone.id],
           }),
@@ -457,7 +470,6 @@ describe('evidence-observations', () => {
         await write((client) =>
           proposeLot(client, writer, {
             ...base,
-            ...estimated,
             label: 'More transistors',
             observation_ids: [gone.id],
           }),
@@ -490,8 +502,7 @@ describe('evidence-observations', () => {
       await review('restore')
       assert.strictEqual((await extend()).ok, true)
       const restored = (await read()).lots.find((row) => row.id === lot.id)!
-      assert.strictEqual(restored.estimated_quantity, '50')
-      assert.strictEqual(restored.evidence_observation_ids?.length, 2)
+      assert.strictEqual(restored.evidence_observation_ids.length, 2)
     })
   })
 
@@ -659,7 +670,6 @@ describe('evidence-observations', () => {
         config: fixture.config,
         statusIntervalMs: 60_000,
         imageBudget: new Map(),
-        deliveredMedia: new Map(),
       })
       const refused = (await handlers.record_observation(lotToken, args)).result
       assert.deepEqual([refused.ok, !refused.ok && refused.error], [false, 'tool_not_allowed'])
@@ -786,7 +796,7 @@ describe('evidence-observations', () => {
       assert.strictEqual(merged.status, 200, JSON.stringify(merged.value))
       snapshot = await read()
       assert.deepEqual(
-        [...child('All capacitors').evidence_observation_ids!].sort(),
+        [...child('All capacitors').evidence_observation_ids].sort(),
         [one.id, two.id].sort(),
       )
     })
@@ -905,7 +915,7 @@ describe('evidence-observations', () => {
         proposeLot(client, writer, {
           base_revision: snapshot.revision,
           lot_id: moved,
-          observation_ids: snapshot.lots.find((lot) => lot.id === moved)!.evidence_observation_ids!,
+          observation_ids: snapshot.lots.find((lot) => lot.id === moved)!.evidence_observation_ids,
           part: { label: 'Agent Part' },
         }),
       )
@@ -917,7 +927,7 @@ describe('evidence-observations', () => {
         (await read()).lots.find((lot) => lot.id === moved)!.part_subject_id,
         movedPart,
       )
-      const leftover = snapshot.lots.find((lot) => lot.id === split)!.evidence_observation_ids![0]
+      const leftover = snapshot.lots.find((lot) => lot.id === split)!.evidence_observation_ids[0]
       const relinked = await write((client) =>
         regroup(client, writer, {
           base_revision: snapshot.revision,
@@ -1260,7 +1270,7 @@ describe('evidence-observations', () => {
       )
       const after = await read()
       assert.deepEqual(
-        after.evidence_observations!.find((o) => o.id === second)!.suggested_lot_ids,
+        after.evidence_observations.find((o) => o.id === second)!.suggested_lot_ids,
         [],
       )
     })
@@ -1316,7 +1326,7 @@ describe('evidence-observations', () => {
       const after = await read()
       const lotOf = (id: string) => after.lots.find((lot) => lot.id === id)!
       assert.strictEqual(lotOf(lotA.id!).reexamine, true)
-      assert.strictEqual(lotOf(lotB.id!).reexamine, undefined)
+      assert.strictEqual(lotOf(lotB.id!).reexamine, false)
 
       const looked = await write((client) =>
         proposeLot(client, writer, {
@@ -1326,10 +1336,7 @@ describe('evidence-observations', () => {
         }),
       )
       assert.ok(looked.ok)
-      assert.strictEqual(
-        (await read()).lots.find((lot) => lot.id === lotA.id)!.reexamine,
-        undefined,
-      )
+      assert.strictEqual((await read()).lots.find((lot) => lot.id === lotA.id)!.reexamine, false)
     })
   })
 
@@ -1454,11 +1461,11 @@ describe('evidence-observations', () => {
           base_revision: second.revision,
           label: '1N4148 diodes',
           observation_ids: [first.id, second.id],
-          estimated_quantity: '400',
-          quantity_basis: 'Two bags of 200.',
         }),
       )
       assert.ok(bag.ok)
+      const estimate = { value: '400', basis: 'Two bags of 200.' }
+      await write((client) => recordLotEstimate(client, writer, bag.id!, estimate))
       const lot = async () => (await read()).lots.find((item) => item.id === bag.id)!
       const quantity = async () => (await lot()).quantity
 
@@ -1480,39 +1487,6 @@ describe('evidence-observations', () => {
       await edit({ kind: 'lot', id: bag.id!, quantity: { mode: 'set', value: '350' } })
       await edit({ kind: 'observation_same_item', observation_id: second.id, same_as: first.id })
       assert.deepEqual(await quantity(), { mode: 'set', value: '350' })
-    })
-  })
-
-  test('an operator lot inheriting the batch quantity takes its own count when a mark changes it', async () => {
-    await withLead(async ({ writer, photo, write, read, edit }) => {
-      const ids: string[] = []
-      for (const x of [0, 200]) {
-        const current = await read()
-        const seen = await write((client) =>
-          recordObservation(client, writer, {
-            base_revision: current.revision,
-            evidence_version_id: photo.version,
-            region: region(x),
-            readings: readings('1N4148'),
-            visible_count: 200,
-          }),
-        )
-        assert.ok(seen.ok)
-        ids.push(seen.id!)
-      }
-      await edit({ kind: 'add_lot', label: 'Diode bag', note: 'Diode bag', part_subject_id: null })
-      const bag = (await read()).lots.find((item) => item.label === 'Diode bag')!
-      for (const observation of ids) {
-        await edit({ kind: 'observation_move', observation_id: observation, lot_id: bag.id })
-      }
-      await edit({ kind: 'defaults', quantity: { mode: 'set', value: '400' } })
-      const quantity = async () => (await read()).lots.find((item) => item.id === bag.id)!.quantity
-      assert.deepEqual(await quantity(), { mode: 'inherit' })
-
-      await edit({ kind: 'observation_same_item', observation_id: ids[1], same_as: ids[0] })
-      assert.deepEqual(await quantity(), { mode: 'set', value: '200' })
-      await edit({ kind: 'observation_same_item', observation_id: ids[1], same_as: null })
-      assert.deepEqual(await quantity(), { mode: 'set', value: '400' })
     })
   })
 
@@ -1551,7 +1525,7 @@ describe('evidence-observations', () => {
         }),
       )
       assert.ok(other.ok)
-      const count = async () => lotItemCount((await read()).evidence_observations ?? [], bag.id!)
+      const count = async () => lotItemCount((await read()).evidence_observations, bag.id!)
       assert.strictEqual(await count(), 400)
 
       const marked = await edit({
@@ -1562,11 +1536,11 @@ describe('evidence-observations', () => {
       assert.strictEqual(marked.status, 200, JSON.stringify(marked.value))
       const after = await read()
       assert.strictEqual(
-        after.evidence_observations?.find((item) => item.id === second.id)?.same_item_as,
+        after.evidence_observations.find((item) => item.id === second.id)?.same_item_as,
         first.id,
       )
       assert.deepEqual(
-        after.lots.find((item) => item.id === bag.id)?.evidence_observation_ids?.sort(),
+        after.lots.find((item) => item.id === bag.id)?.evidence_observation_ids.sort(),
         [first.id, second.id].sort(),
       )
       assert.strictEqual(await count(), 200)
@@ -1603,7 +1577,7 @@ describe('evidence-observations', () => {
       })
       assert.strictEqual(cleared.status, 200, JSON.stringify(cleared.value))
       assert.strictEqual(
-        (await read()).evidence_observations?.find((item) => item.id === second.id)?.same_item_as,
+        (await read()).evidence_observations.find((item) => item.id === second.id)?.same_item_as,
         undefined,
       )
       assert.strictEqual(await count(), 400)
@@ -1618,7 +1592,7 @@ describe('evidence-observations', () => {
       assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
       const final = await read()
       assert.strictEqual(
-        final.evidence_observations?.find((item) => item.id === second.id)?.same_item_as,
+        final.evidence_observations.find((item) => item.id === second.id)?.same_item_as,
         undefined,
       )
       assert.strictEqual(
@@ -1651,9 +1625,9 @@ describe('evidence-observations', () => {
         mediaEnabled: true,
       }
       const workflow = async () =>
-        (await inboxProjection(fixture.api.pool, config, {}, fixture.config)).batches.find(
-          (batch) => batch.id === batchId,
-        )!.workflow
+        (
+          await inboxProjection(fixture.api.pool, config, {}, fixture.config, fieldQuestionMemory())
+        ).batches.find((batch) => batch.id === batchId)!.workflow!
       const observe = async (x: number, marking: string) => {
         const current = await read()
         const seen = await write((client) =>
@@ -1709,7 +1683,7 @@ describe('evidence-observations', () => {
       )
       assert.ok(seen.ok)
       const after = await read()
-      const kept = after.evidence_observations?.find((item) => item.id === seen.id)
+      const kept = after.evidence_observations.find((item) => item.id === seen.id)
       assert.deepEqual(kept?.readings, {
         markings: ['BC547'],
         source_kind: 'label',

@@ -5,7 +5,6 @@ import { READ_LEVEL_HEADER, type SessionHistoryDto } from '@invimport/contracts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import {
-  captureRevision,
   generator,
   jobRevision,
   recordingScheduler,
@@ -21,6 +20,7 @@ import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { cancelProcessing } from '#/processing/jobs/jobs.service.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { submitSessionInbox } from './inbox.service.ts'
+import { captureRevision } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

@@ -13,7 +13,7 @@ import {
   type RecordsInput,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { testId } from '@invimport/contracts/testing'
+import { AGENT_LOT, EMPTY_CAPTURE, testId } from '@invimport/contracts/testing'
 import type { PoolClient } from 'pg'
 import { assert, describe, test, vi } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
@@ -149,9 +149,10 @@ const spec = { name: 'MCU', category, parameters: [], manufacturer: null, suppli
 /** The records of the Part, or of the lots with none. */
 function recordsOf({ given, part }: Case, media: MediaSnapshotDto) {
   const capture = {
+    ...EMPTY_CAPTURE,
     id: BATCH,
     revision: '1',
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: (part === 'none' ? [] : [PART]).map((id) => ({
       id,
       label: 'MCU',
@@ -162,11 +163,10 @@ function recordsOf({ given, part }: Case, media: MediaSnapshotDto) {
           : { mode: 'set', value: { model: 'part', pk: PK, observation_id: testId('d', 2) } },
     })),
     lots: LOTS.map((id) => ({
+      ...AGENT_LOT,
       id,
       label: 'Tube',
       revision: '1',
-      origin: 'agent',
-      evidence_observation_ids: [],
       part_subject_id: part === 'none' ? null : PART,
       quantity: { mode: 'inherit' },
       location: { mode: 'inherit' },
@@ -213,8 +213,8 @@ function recordsOf({ given, part }: Case, media: MediaSnapshotDto) {
   const { records } = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: { batch_id: BATCH, jobs, pipeline: 'match' },
-    match: { batch_id: BATCH, capture_revision: '1', pipeline: 'match', lots, questions: [] },
+    processing: { batch_id: BATCH, jobs },
+    match: { batch_id: BATCH, capture_revision: '1', lots, questions: [] },
     lotGroups: null,
     stageEffects: true,
     fetchedCopies: fetchedCopiesOf(media),

@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import type { EvidenceReadingsDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -10,15 +10,14 @@ import { proposalCurrentnessFacts } from './read.service.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import {
   citations,
-  edit,
-  inputOf,
+  heldLots,
   researchOutput,
   result,
   revisions,
-  snapshotOf,
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -35,14 +34,14 @@ const COUNT_TO_LOT =
 const READING_TO_LEAD = 'The operator corrected an observation’s reading; look at its lot again.'
 
 const READING_TO_LOT =
-  'The operator corrected a reading this lot relies on; revise what relied on it.'
+  'The operator corrected a reading this lot relies on, so what relied on it is stale. If the lot’s identity rested on it, the lot is held, and you are told what to decide once it can run again.'
 
 /** The lot, its one observation and what a proposal citing it relies on, as Capture has them now. */
 async function lotNow(batch: Batch) {
   const snapshot = await snapshotOf(batch.fixture, batch.batchId)
   const lot = snapshot.lots.find((item) => item.label === LOT)!
-  const observation = snapshot.evidence_observations!.find(
-    (item) => item.id === lot.evidence_observation_ids![0],
+  const observation = snapshot.evidence_observations.find(
+    (item) => item.id === lot.evidence_observation_ids[0],
   )!
   const { note } = citations((await inputOf(batch.fixture, batch.leadAttempt)).manifest)
   const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
@@ -99,7 +98,7 @@ async function publishIdentity(batch: Batch) {
 }
 
 async function publishResearch(batch: Batch, attemptId: string) {
-  const { manifest } = await inputOf(batch.fixture, attemptId)
+  const { manifest } = await lotInputOf(batch.fixture, attemptId)
   const { note } = citations(manifest)
   return published(
     tools(batch).propose(await running(batch.fixture, attemptId), {
@@ -130,7 +129,7 @@ async function memberships(batch: Batch, lotId: string) {
 
 /** A lot whose Research is running, with its identity, facts and one Research output. */
 async function working(t: TestContext, options: Parameters<typeof formedBatch>[1] = {}) {
-  const batch = await formedBatch(t, { stageInputs: true, ...options })
+  const batch = await formedBatch(t, { ...options })
   const research = await stageJob(batch, LOT, 'research')
   const images = await stageJob(batch, LOT, 'images')
   const { manifest } = await inputOf(batch.fixture, research.attemptId)
@@ -234,8 +233,9 @@ describe('what a corrected observation changes', () => {
   ]
 
   for (const [what, correction] of CONTENT) {
-    test(`${what} corrected stales the identity, and its republish releases the lot`, async (t) => {
+    test(`${what} corrected stales the identity and holds the lot, which keeps its sessions`, async (t) => {
       const { batch, research, images, identity, facts, description, lotId } = await working(t)
+      const before = await memberships(batch, lotId)
       await correct(batch, correction)
 
       for (const id of [identity, facts, description]) {
@@ -247,19 +247,15 @@ describe('what a corrected observation changes', () => {
       assert.strictEqual(toLead.reason, READING_TO_LEAD)
       for (const job of [research, images]) {
         const told = await revisions(batch.fixture, job.jobId)
-        assert.strictEqual(told.length, 1)
         assert.deepEqual(told[0].fields, ['markings', 'identity'])
         assert.strictEqual(told[0].reason, READING_TO_LOT)
+        assert.strictEqual(told.length, 1)
+        assert.deepEqual(await heldLots(batch.fixture, job.attemptId), [lotId])
       }
-      assert.strictEqual(await claim(batch, images.attemptId), 'cancelled')
+      assert.strictEqual(await claim(batch, images.attemptId), 'queued')
 
       await publishIdentity(batch)
-      const after = await memberships(batch, lotId)
-      assert.strictEqual(
-        after.find((row) => row.attempt === research.attemptId)?.state,
-        'released',
-        JSON.stringify(after),
-      )
+      assert.deepEqual(await memberships(batch, lotId), before)
     })
   }
 

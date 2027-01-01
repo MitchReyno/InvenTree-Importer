@@ -8,7 +8,8 @@ import { transaction } from '#/db/database.ts'
 import { canonical } from '@invimport/contracts/json'
 import { manualFixture } from '#test/support/manual.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { edit as saveEdit, snapshotOf } from '#test/support/stage-outputs.ts'
+
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -103,11 +104,11 @@ describe('capture edit publication', () => {
   })
 
   test('an edit isn’t published with a same-item notice still to send', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lots = [await batch.lot('led 0603 red'), await batch.lot('16 mhz crystal')]
-    const [first, second] = lots.map((lot) => lot.evidence_observation_ids![0])
-    await saveEdit(fixture, batchId, {
+    const [first, second] = lots.map((lot) => lot.evidence_observation_ids[0])
+    await edit(fixture, batchId, {
       kind: 'observation_move',
       observation_id: second,
       lot_id: lots[0].id,

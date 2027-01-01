@@ -104,6 +104,11 @@ export const MatchPartCandidate = object({
   missing: Type.Array(MatchMissing, { maxItems: 104 }),
   /** Whether the category's key parameters could be read; when not, none is listed as missing. */
   parameters_known: Type.Boolean(),
+  /**
+   * False for a Part InvenTree doesn't mark purchaseable. It refuses to list such a Part's
+   * manufacturer and supplier Parts, so neither is listed as missing nor known to be there.
+   */
+  company_parts_apply: Type.Optional(Type.Literal(false)),
   /** The Part's stock with the lot's batch code. */
   stock: Type.Array(
     object({ pk: PositivePk, batch: keyText, quantity: Type.Union([Quantity, Type.Literal('0')]) }),
@@ -283,8 +288,6 @@ export const MatchQuestion = object({
 export const BatchMatch = object({
   batch_id: Id,
   capture_revision: Revision,
-  /** Whether the batch's pipeline is `/7`'s, with Match in place of the Inventory step. */
-  pipeline: Type.Union([Type.Literal('match'), Type.Literal('inventory')]),
   lots: Type.Array(MatchLot, { maxItems: 100 }),
   questions: Type.Array(MatchQuestion, { maxItems: 200 }),
 })
@@ -309,7 +312,7 @@ const MatchStageWork = object({
 })
 
 /**
- * A `/7` batch's Match work for the activity popover. A lot's Match belongs to Examine until the
+ * A batch's Match work for the activity popover. A lot's Match belongs to Examine until the
  * lot's Research has run, then to Research.
  */
 const MatchStageHeld = object({ choice: workCount, other: workCount })

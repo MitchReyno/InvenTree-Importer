@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import type { PoolClient } from 'pg'
 import type {
   CaptureObservationDto,
   ProcessingInputV7Dto,
@@ -10,18 +9,13 @@ import { canonicalRecord } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, beforeEach, describe, test, vi } from 'vitest'
-import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { ToolRefusal } from './refusal.ts'
-import { readGuide, readVocabulary, VOCABULARY_PAGE_SIZE } from './stage-reads.service.ts'
+import { readGuide, VOCABULARY_PAGE_SIZE, vocabularyPage } from './stage-reads.service.ts'
 
 // A guide and catalogue of the test's own, in place of the shipped guide and a stored batch.
 const held = vi.hoisted(() => ({
   observations: [] as CaptureObservationDto[],
   guides: { 'shared-vm-agent/4': {} as Record<string, string> },
-}))
-vi.mock('#/capture/capture.service.ts', async (original) => ({
-  ...(await original<object>()),
-  observationsInTransaction: async () => held.observations,
 }))
 vi.mock('#/processing/stage-policy.service.ts', async (original) => ({
   ...(await original<object>()),
@@ -106,14 +100,13 @@ describe('reading a stage’s guide', () => {
       const error = await read(rows).catch((caught: Error) => caught)
       assert.propertyVal(error, 'message', 'stage_guide_invalid', change)
     }
-    const unsealed = await read(guide, {}, 'inventory').catch((caught: Error) => caught)
+    const unsealed = await read(guide, {}, 'images').catch((caught: Error) => caught)
     assert.propertyVal(unsealed, 'message', 'stage_guide_invalid')
   })
 })
 
 describe('reading the vocabulary', () => {
   const CONTEXT = testId('c', 1)
-  const config = { targetContextId: CONTEXT } as ProcessingConfig
 
   const observed = (
     id: number,
@@ -131,7 +124,7 @@ describe('reading the vocabulary', () => {
   async function read(input: SessionReadVocabularyArgsDto = {}) {
     validate('SessionReadVocabularyArgs', input)
 
-    return (await readVocabulary({} as PoolClient, config, testId('b', 1), input)).vocabulary
+    return vocabularyPage(held.observations, CONTEXT, input).vocabulary
   }
 
   const labels = async (input: SessionReadVocabularyArgsDto) =>

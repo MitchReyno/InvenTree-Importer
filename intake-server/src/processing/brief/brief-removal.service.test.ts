@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { BriefEntryDto } from '@invimport/contracts'
+import type { BriefEntryDto, ResearchIdentityV1Dto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
@@ -43,17 +43,31 @@ const seen = ({ evidence, version }: Photo) => ({
 })
 
 /** Which entries reach a session once photo 1 was removed, or while nothing was. */
-async function delivered(entries: BriefEntryDto[], removed = true, onSets: string[] = []) {
+async function delivered(
+  entries: BriefEntryDto[],
+  removed = true,
+  onSets: string[] = [],
+  /** Other outputs, by id, as published. */
+  outputs: Readonly<Record<string, object>> = {},
+  /** Amendments citing a set of observations that has changed since. */
+  pastSets: string[] = [],
+  /** Amendments that are stale. */
+  stale: string[] = [],
+) {
   const { pool, queries } = fakePool([
     // `selectProposalsWithStale`: the outputs read off each photo
     {
       match: 'p.value_bytes,p.value_digest',
       reply: ([ids]) =>
-        [GONE, KEPT]
-          .filter((photo) => (ids as string[]).includes(factsOf(photo)))
-          .map((photo) => {
-            const { bytes, digest } = sealed({ relies_on: { sources: [seen(photo)] } })
-            return { id: factsOf(photo), value_bytes: bytes, value_digest: digest }
+        Object.entries({
+          ...outputs,
+          [factsOf(GONE)]: { relies_on: { sources: [seen(GONE)] } },
+          [factsOf(KEPT)]: { relies_on: { sources: [seen(KEPT)] } },
+        })
+          .filter(([id]) => (ids as string[]).includes(id))
+          .map(([id, value]) => {
+            const { bytes, digest } = sealed(value)
+            return { id, value_bytes: bytes, value_digest: digest }
           }),
     },
     // `selectCurrentRemovals`
@@ -61,8 +75,20 @@ async function delivered(entries: BriefEntryDto[], removed = true, onSets: strin
       match: 'from "media_evidence_removal"',
       reply: () => (removed ? [[GONE.evidence, true, '2', '2026-01-02 00:00:00+00']] : []),
     },
+    // `staleAmendments`: `selectFailingProposals`, then `selectReliesOnMovedOutcome`
+    { match: 'WITH RECURSIVE scoped', reply: () => stale.map((id) => ({ id, root: id })) },
+    { match: 'AS moved', reply: () => [{ moved: false }] },
+    // `selectProposalsOnPastSets`
+    {
+      match: 'IS DISTINCT FROM held.version',
+      reply: ([ids]) =>
+        pastSets.filter((id) => (ids as string[]).includes(id)).map((id) => ({ id })),
+    },
     // `selectProposalsOnSetsHolding`: those resting on the removed observation through a set
-    { match: "source->>'kind'='observation_set'", reply: () => onSets.map((id) => ({ id })) },
+    {
+      match: 'm.evidence_observation_id=ANY',
+      reply: () => onSets.map((id) => ({ id, kept: false })),
+    },
     // `selectNoteIds`
     { match: 'from "media_evidence_note"', reply: () => [[GONE.note]] },
     // `selectObservationsOnRemovedMedia` and `selectBatchRemovedVersions`
@@ -252,6 +278,82 @@ describe('brief-removal.service', () => {
     ])
 
     assert.deepEqual(kept, [answer(`Photo ${KEPT.evidence}`)])
+  })
+
+  test('an amendment on removed evidence, itself or through what it relies on, is not given', async () => {
+    const kept = seen(KEPT)
+    /** An amendment from a kept photo and what else it relies on. */
+    const amendment = (relied: object) =>
+      identityProposal({
+        schema_version: 'research-identity/1',
+        subject_id: LOT,
+        summary: 'Read more of the label.',
+        sources: [kept],
+        relies_on: {
+          fields: ['identity'],
+          sources: [kept, relied],
+        },
+        resolution: 'resolved',
+        mpn: 'LM317T',
+        mpn_evidence: { confidence: 'high', sources: [kept] },
+      }) as ResearchIdentityV1Dto
+    const [first, second, other] = [1, 2, 3].map((n) => testId('7', n)) as [string, string, string]
+    const outputs = {
+      [first]: amendment(seen(GONE)),
+      [second]: amendment({ kind: 'proposal', proposal_id: first }),
+      [other]: amendment({ kind: 'observation_set', lot_id: LOT, version: '1' }),
+    }
+    const dropped = (proposal_id: string) =>
+      ({
+        kind: 'dropped_amendment',
+        use: 'context_only',
+        lot_id: LOT,
+        proposal_id,
+        stale_reason: 'answer_received',
+        fields: ['mpn'],
+        proposal: outputs[proposal_id]!,
+        withheld: null,
+      }) satisfies BriefEntryDto
+    const pinned = (proposal_id: string): BriefEntryDto => ({
+      kind: 'identity',
+      proposal_id,
+      stale: true,
+      proposal: outputs[proposal_id]!,
+    })
+    const entries = [first, second, other].flatMap((id) => [dropped(id), pinned(id)])
+
+    const { kept: left } = await delivered(entries, true, [], outputs)
+
+    // A dropped one is still named to its session; a pinned one goes.
+    assert.deepEqual(left, [
+      { ...dropped(first), proposal: null, withheld: 'evidence_deleted' },
+      { ...dropped(second), proposal: null, withheld: 'evidence_deleted' },
+      dropped(other),
+      pinned(other),
+    ])
+
+    // What its set of observations held isn't known, so neither is whether the photo was in it.
+    const { kept: unsure } = await delivered([dropped(other)], true, [], outputs, [other])
+    assert.deepEqual(unsure, [
+      { ...dropped(other), proposal: null, withheld: 'evidence_unchecked' },
+    ])
+    // Nor when the set holds it now: it may have been deleted before the amendment was published.
+    const { kept: held } = await delivered([dropped(other)], true, [other], outputs)
+    assert.deepEqual(held, unsure)
+    const { kept: nothingGone } = await delivered([dropped(other)], false, [], outputs, [other])
+    assert.deepEqual(nothingGone, [dropped(other)])
+    // Nor is what a message its session was sent repeats, for a pinned one that is stale as well.
+    const message = { kind: 'inbox_item', inbox_item_id: testId('5', 1) }
+    const messaged = amendment(message)
+    const both = [
+      { ...dropped(other), proposal: messaged },
+      { ...pinned(other), proposal: messaged } as BriefEntryDto,
+    ]
+    const published = { [other]: messaged }
+    const { kept: repeating } = await delivered(both, true, [], published, [], [other])
+    assert.deepEqual(repeating, unsure)
+    const { kept: current } = await delivered(both.slice(1), true, [], published)
+    assert.deepEqual(current, both.slice(1))
   })
 
   test('a lot’s values go with the facts record they were read from, and the operator’s stay', async () => {

@@ -1,6 +1,5 @@
 import { countAttemptProposals, selectDoubtfulBatches } from './proposals.repository.ts'
 import { countJobQuestions } from './questions/questions.repository.ts'
-import { selectSessionInputVersion } from './inputs.repository.ts'
 import type { Pool, PoolClient } from 'pg'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { ASKING_FIELDS, type StageProfileId } from '@invimport/contracts'
@@ -16,7 +15,6 @@ import {
   selectMemberSealedBinding,
   selectMemberJobs,
 } from './attempts/attempt-lots.repository.ts'
-import { countOwnProposals } from './attempts/attempts.repository.ts'
 import { selectInputManifests } from './inputs.repository.ts'
 import {
   lockJob,
@@ -24,6 +22,7 @@ import {
   shareJobsNoWait,
   selectJobCurrentAttempt,
   selectLeadJobOfBatch,
+  selectResearchJobOfLot,
   selectJobStages,
   selectBatchJobAttempts,
   selectBatchSessionSummaries,
@@ -34,7 +33,11 @@ import {
   selectLineageBatchId,
 } from './lot-groups.repository.ts'
 import { selectJobSubject } from './jobs/lot-jobs.repository.ts'
-import { selectAnyFreshProposal, selectProposalStaleRow } from './proposal-staleness.repository.ts'
+import {
+  selectAnyFreshProposal,
+  selectProposalStaleRow,
+  selectStaleReasons,
+} from './proposal-staleness.repository.ts'
 import {
   selectProposalSealedValue,
   selectProposalValueBytes,
@@ -93,8 +96,8 @@ export function jobSubject(client: PoolClient, jobId: string) {
   return selectJobSubject(client, jobId)
 }
 
-export function watchedAttemptState(pool: Pool, id: string) {
-  return selectNativeAttemptState(pool, id)
+export function watchedAttemptState(client: PoolClient, id: string) {
+  return selectNativeAttemptState(client, id)
 }
 
 export function jobOpenQuestion(client: PoolClient, jobId: string) {
@@ -108,7 +111,7 @@ export function attemptJobId(client: PoolClient, attemptId: string) {
 export function readStageInstructions(
   client: PoolClient,
   manifestProfileId: StageProfileId,
-  manifestStage: 'research' | 'images' | 'inventory' | 'examine',
+  manifestStage: 'research' | 'images' | 'examine',
 ) {
   return selectStageInstructions(client, manifestProfileId, manifestStage)
 }
@@ -220,7 +223,7 @@ export function questionEvidence(client: PoolClient, questionIds: readonly strin
 export function readStageGuide(
   client: PoolClient,
   manifestProfileId: StageProfileId,
-  manifestStage: 'research' | 'images' | 'inventory' | 'examine',
+  manifestStage: 'research' | 'images' | 'examine',
 ) {
   return selectStageGuide(client, manifestProfileId, manifestStage)
 }
@@ -249,6 +252,16 @@ export function leadJobOfBatch(client: PoolClient, batchId: string) {
   return selectLeadJobOfBatch(client, batchId)
 }
 
+export function researchJobOfLot(client: PoolClient, lotId: string) {
+  return selectResearchJobOfLot(client, lotId)
+}
+
+/** Why each of these proposals went stale; one with no stale row isn't named. */
+export async function staleReasons(client: PoolClient, ids: readonly string[]) {
+  const rows = await selectStaleReasons(client, ids)
+  return new Map(rows.rows.map((row) => [row.id, row.reason]))
+}
+
 export function proposalValueBytes(client: PoolClient, id: string) {
   return selectProposalValueBytes(client, id)
 }
@@ -259,14 +272,6 @@ export function jobCurrentAttempt(client: PoolClient, lineageId: string) {
 
 export function memberSealedBinding(client: PoolClient, attemptId: string, jobId: string) {
   return selectMemberSealedBinding(client, attemptId, jobId)
-}
-
-export function ownProposalsCount(client: PoolClient, added: string[], jobJobId: string) {
-  return countOwnProposals(client, added, jobJobId)
-}
-
-export function sessionInputVersion(client: PoolClient, writer: { sessionId: string }) {
-  return selectSessionInputVersion(client, writer)
 }
 
 export function attemptProposalCount(client: PoolClient, attemptId: string) {

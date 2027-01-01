@@ -11,7 +11,7 @@ This is nontrivial because the helpers call each other across those groups (trac
 - Each tool's transaction keeps its steps in today's order. The lock order is capture, then job and attempt, then the session row, as the [agent runtime](../../../intake-server/src/agents/ARCHITECTURE.md#resumable-sessions) describes.
 - Every refusal keeps its `ToolRefusal` code, message and issue list, because agents act on them.
 - Every check keeps throwing at the point it throws today: no check is turned into a returned value.
-- Open TODOs move with their code; for example `TODO(#386)` moves with `requireCurrentReliance` until BI-011 PR-G removes the `/6` branch it marks.
+- Open TODOs move with their code; for example the #386 marker moves with `requireCurrentReliance` until BI-011 PR-G removes the `/6` branch it marks.
 
 ## Decisions and alternatives
 
@@ -121,7 +121,7 @@ No migration, data change or runner image refresh. Rollback is reverting the PR.
 
 - **Ordering.**
   - BI-077's host profile PR adds a web-source refusal for host sessions to the publication checks here, which only PR-C moves; PR-C re-traces them and moves the rule with them. BI-077 keeps `requirePreviewRelay` and adds its release helper in `tools/server.ts`. PR-A therefore waits for nothing.
-  - BI-011 PR-F removes `requirePreviewRelay`, and PR-G removes the `/6` branches and `TODO(#386)`. PR-A moves the `/7` comparisons in its code unchanged; PR-B and PR-C start after PR-G, which follows PR-F. BI-011's plan names BI-079 as rebasing on PR-G, which matches.
+  - BI-011 PR-F removes `requirePreviewRelay`, and PR-G removes the `/6` branches and the #386 marker. PR-A moves the `/7` comparisons in its code unchanged; PR-B and PR-C start after PR-G, which follows PR-F. BI-011's plan names BI-079 as rebasing on PR-G, which matches.
   - BI-071 PR-B changes `publish` and the ask dedupe. BI-072 adds a `flag` tool and per-value reliance. `revalidate-stale-lots-in-session` adds `close_question` and changes `publish`'s refusal and `requireDeliveredSources`.
   - Because of those three, PR-B waits for BI-071 PR-B and `revalidate-stale-lots-in-session` PR-C, and PR-C waits for BI-072 PR-E and `revalidate-stale-lots-in-session` PR-D. A new helper those changes add goes into its layer's module when the matching PR re-traces.
   - BI-034 task 7 changes the write tools' outcome reports; whichever lands second rebases.

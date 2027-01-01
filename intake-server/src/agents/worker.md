@@ -39,7 +39,7 @@ Start work explicitly from a batch's Processing controls. Keep worker and web su
 
 ## Shared VM session driver
 
-The `shared-vm-agent/4` profile seals the provider, authentication route and model in a `/7` input. The session coordinator owns the queue, slot and MCP capability.
+The `shared-vm-agent/4` profile seals the provider, authentication route and model in an input. The session coordinator owns the queue, slot and MCP capability.
 Its VM driver accepts a guest-initiated TLS 1.3 connection on loopback with a dedicated pairing CA and a verified peer identity.
 The one-turn guest container runs on its own VM Docker engine. The relay transports TLS bytes over Lima stdio. The paired guest mounts its session directory and pairing identity from the guest filesystem.
 The tool worker also mounts the selected credential and provider egress socket. The paired supervisor keeps the journal.
@@ -106,7 +106,7 @@ Pending sign-ins use a staging directory in private guest storage. Only a matchi
 One login is pending at a time. A held sign-in's start from the database that owns the pending held login cancels it and starts another (`replaceLogin` in `shared-vm/credentials/codex-login.ts`), so a cancel its dialog never delivered cannot block the next sign-in; a late poll or cancel naming the replaced login answers `expired` and leaves the new one.
 A start from another database is refused while that login is live. Once that login has run out, the start cancels and abandons it and starts nothing; when that clean-up succeeds it is answered `codex_sign_in_expired`, and the next start begins a login.
 A sign-in stages its own home, so a running Codex subscription turn keeps the version it resolved. To delete a version the guest first asks the turn keeper to retire it, which the keeper refuses (`in_use`) while a turn runs on it; once retired the version is logged out and removed, and the keeper then releases the retirement (`CodexAccount.deleteVersion` in `shared-vm/credentials/codex-login.ts`).
-A credential process whose versions store holds a `sign_out` or `remove_replaced` change, which only earlier builds recorded, stops at start with `version_store_unfinished_change` in its `process_stopped` record and writes no ready file (`decodePending` in `shared-vm/credentials/credential-versions.ts`).
+A credential process whose versions store holds an `import`, `sign_out` or `remove_replaced` change, which only earlier builds recorded, stops at start with `version_store_unfinished_change` in its `process_stopped` record and writes no ready file (`decodePending` in `shared-vm/credentials/credential-versions.ts`).
 These turns receive the managed Codex home and a provider-specific outbound proxy. A Claude relay's turns have neither mount.
 
 ## Native tools in the shared VM

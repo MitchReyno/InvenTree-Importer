@@ -5,10 +5,12 @@ import {
   catalogueDraftTwin,
   companyDraftKey,
   isDraftReference,
+  manufacturersNamed,
   sameReference,
   sameValue,
   specReferenceLabel,
   type BatchRecordDto,
+  type CaptureObservationDto,
   type CaptureCatalogueDraftRecordDto,
   type CaptureEditDto,
   type CaptureReferenceDraftDto,
@@ -26,7 +28,7 @@ import {
 } from '@invimport/contracts'
 import { referenceChoice } from '#/capture/editor-model'
 import { batchHref } from '#/navigation/batch-route'
-import { companiesFor, mappingsFor, observed, partTemplates, referenceTo } from './model'
+import { mappingsFor, observed, partTemplates, referenceTo, type Observed } from './model'
 
 type Draft = CaptureCatalogueDraftRecordDto
 type Change = CaptureEditDto['change']
@@ -40,7 +42,7 @@ export const DRAFT_KIND_LABELS: Record<Draft['kind'], string> = {
 }
 
 export function draftOf(batch: CaptureSnapshotDto, draftId: string) {
-  return batch.catalogue_drafts?.find((draft) => draft.draft_id === draftId)
+  return batch.catalogue_drafts.find((draft) => draft.draft_id === draftId)
 }
 
 const draftValue = (draftId: string) => `draft:${draftId}`
@@ -81,7 +83,7 @@ export function recordForKey(
 export type CatalogueChoice<R> = { value: string; label: string; reference: R }
 
 function draftChoices<K extends Draft['kind']>(batch: CaptureSnapshotDto, kind: K) {
-  return (batch.catalogue_drafts ?? [])
+  return batch.catalogue_drafts
     .filter((draft) => draft.kind === kind)
     .map((draft) => {
       const reference = { draft_id: draft.draft_id, kind }
@@ -450,7 +452,7 @@ function draftPlanner(batch: CaptureSnapshotDto, newId: () => string) {
   function use<K extends CatalogueDraftShape['kind']>(
     draft: Extract<CatalogueDraftShape, { kind: K }>,
   ): { draft_id: string; kind: K } {
-    const twin = catalogueDraftTwin([...(batch.catalogue_drafts ?? []), ...created], draft)
+    const twin = catalogueDraftTwin([...batch.catalogue_drafts, ...created], draft)
     if (twin) {
       return { draft_id: twin.draft_id, kind: draft.kind }
     }
@@ -481,7 +483,7 @@ export function offerReuses(
   offer: RecordDraftOfferDto,
   parent: CategoryValue['parent'],
 ): Draft | undefined {
-  const drafts = batch.catalogue_drafts ?? []
+  const drafts = batch.catalogue_drafts
   if (offer.field === 'category') {
     return catalogueDraftTwin(drafts, { kind: 'category', value: { name: offer.name, parent } })
   }
@@ -494,11 +496,11 @@ export function offerReuses(
 /** Why a new manufacturer can't be drafted: a supplier draft of the batch has its name. */
 export function manufacturerClash(batch: CaptureSnapshotDto, name: string) {
   const key = companyDraftKey(name)
-  const supplier = (batch.reference_drafts ?? []).some(
+  const supplier = batch.reference_drafts.some(
     (draft) => draft.kind === 'company' && companyDraftKey(draft.value.name) === key,
   )
   return supplier
-    ? `${name} is already a new supplier in Batch settings, and InvenTree keeps one company per name. Use one company for both, or rename one.`
+    ? `${name} is already a new supplier in this batch, and a batch’s new suppliers and manufacturers can’t share a name. Use one company for both, or rename one.`
     : undefined
 }
 
@@ -508,7 +510,7 @@ export function supplierClash(
   drafts: readonly CaptureReferenceDraftDto[],
 ) {
   const manufacturers = new Set(
-    (batch.catalogue_drafts ?? []).flatMap((draft) =>
+    batch.catalogue_drafts.flatMap((draft) =>
       draft.kind === 'manufacturer' ? [companyDraftKey(draft.value.name)] : [],
     ),
   )
@@ -516,7 +518,7 @@ export function supplierClash(
     (draft) => draft.kind === 'company' && manufacturers.has(companyDraftKey(draft.value.name)),
   )
   return clash
-    ? `${clash.value.name} is already a new manufacturer in Review, and InvenTree keeps one company per name. Use one company for both, or rename this supplier.`
+    ? `${clash.value.name} is already a new manufacturer in Review, and a batch’s new suppliers and manufacturers can’t share a name. Use one company for both, or rename this supplier.`
     : undefined
 }
 
@@ -593,19 +595,23 @@ export function offerChange(
 /**
  * The manufacturer named `name` as a spec can reference it: an observed company, the batch's own
  * draft, or a new draft with the edit that creates it, sent on its own before the change using it.
+ * `pk` is the company the operator chose when several have the name.
  */
 export function manufacturerNamed(
   batch: CaptureSnapshotDto,
   name: string,
   newId: () => string,
-): { company: NonNullable<Spec['manufacturer']>['company']; create?: Change } {
-  // An agent's name may differ in case from the company InvenTree has, which it then is.
-  const key = name.trim().toLocaleLowerCase()
-  const known = companiesFor(batch, 'manufacturer').find(
-    (item) => item.label.trim().toLocaleLowerCase() === key,
-  )
-  if (known) {
-    return { company: referenceTo(known) }
+  pk?: string,
+):
+  | { company: NonNullable<Spec['manufacturer']>['company']; create?: Change; chosen?: true }
+  | { several: CaptureObservationDto[] } {
+  const named = manufacturersNamed(batch, name) as Observed<'company'>[]
+  if (named.length > 1) {
+    const chosen = named.find((item) => item.pk === pk)
+    return chosen ? { company: referenceTo(chosen), chosen: true } : { several: named }
+  }
+  if (named.length) {
+    return { company: referenceTo(named[0]) }
   }
   const planner = draftPlanner(batch, newId)
   const company = planner.use({ kind: 'manufacturer', value: { name } })

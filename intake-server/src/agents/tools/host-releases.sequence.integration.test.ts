@@ -3,8 +3,8 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { assert, test, describe, vi } from 'vitest'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { inputOf, researchOutput, stageJob } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { researchOutput, stageJob } from '#test/support/stage-outputs.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { generator } from '#test/support/continuation.ts'
 import {
@@ -117,7 +117,6 @@ describe('host-releases-sequence', () => {
         // Registered before the batch, so the server and its writes end before the database goes.
         const own = ownedResources(t)
         const batch = await formedBatch(t, {
-          stageInputs: true,
           images: true,
           profileId: 'native-agent/3',
           lotsPerSession: { research: 2, images: 2 },
@@ -309,22 +308,25 @@ describe('host-releases-sequence', () => {
           const shown = JSON.stringify({ reply, pending })
           const isStale = identityStale && event.lot === 1
 
-          if (!inScope || !after.has(version)) {
-            assert.strictEqual(reply.error, 'source_not_delivered', shown)
-          } else if (isStale) {
-            // `publish` checks delivery, then the identity.
+          if (isStale) {
+            // `publish` checks the identity, then delivery.
             const allowed = ['stale']
-            if (!before.has(version) && !storedInTime) {
-              // Released while the call ran: its check may have come first.
-              allowed.push('source_not_delivered')
-            }
             if (!wasStale) {
               // The removal landed beside the call. Both take the batch's lock, so it came wholly
               // before or wholly after, never between the checks (`captureInTransaction`,
               // `lockMediaBatch`).
-              allowed.push('accepted')
+              const delivered = inScope && after.has(version)
+              if (delivered) {
+                allowed.push('accepted')
+              }
+              if (!delivered || (!before.has(version) && !storedInTime)) {
+                // Not released, or while the call ran: its check may have come first.
+                allowed.push('source_not_delivered')
+              }
             }
             assert.ok(allowed.includes(reply.ok ? 'accepted' : reply.error!), shown)
+          } else if (!inScope || !after.has(version)) {
+            assert.strictEqual(reply.error, 'source_not_delivered', shown)
           } else if (before.has(version) || storedInTime) {
             assert.strictEqual(reply.ok, true, shown)
           } else {

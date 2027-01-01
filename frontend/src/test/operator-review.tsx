@@ -1,5 +1,6 @@
 // Fixtures and mounts shared by the OperatorReview component tests.
 
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, vi } from 'vitest'
@@ -43,6 +44,7 @@ export const warningDigest = 'c'.repeat(64)
 
 export function lot(id: string, label: string, key: string, part: string | null) {
   return {
+    ...OPERATOR_LOT,
     id,
     label,
     revision: '2',
@@ -54,15 +56,16 @@ export function lot(id: string, label: string, key: string, part: string | null)
 }
 
 export const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: source,
   title: 'Operator review fixture',
   revision: '12',
   archived: false,
-  updated_at: '2026-11-02T12:00:00Z',
+  updated_at: '2026-11-02T12:00:00.000Z',
   actor_id: actor,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [
     {
       id: partId,
@@ -91,7 +94,7 @@ export const batch: CaptureSnapshotDto = {
       subject_id: a,
       text: 'Counted 17 on the bench.',
       actor_id: actor,
-      created_at: '2026-11-02T12:00:00Z',
+      created_at: '2026-11-02T12:00:00.000Z',
       producer: 'human',
     },
     {
@@ -99,7 +102,7 @@ export const batch: CaptureSnapshotDto = {
       subject_id: c,
       text: 'Bag holds two date codes.',
       actor_id: actor,
-      created_at: '2026-11-02T12:00:00Z',
+      created_at: '2026-11-02T12:00:00.000Z',
       producer: 'human',
     },
   ],
@@ -110,7 +113,7 @@ export const batch: CaptureSnapshotDto = {
       pk: '29',
       target_context_id: context,
       label: '100 Ω resistor',
-      observed_at: '2026-11-02T12:00:00Z',
+      observed_at: '2026-11-02T12:00:00.000Z',
     },
     {
       id: otherPart,
@@ -118,7 +121,7 @@ export const batch: CaptureSnapshotDto = {
       pk: '31',
       target_context_id: context,
       label: '100 Ω resistor, 1%',
-      observed_at: '2026-11-02T12:00:00Z',
+      observed_at: '2026-11-02T12:00:00.000Z',
     },
     {
       id: observedLocation,
@@ -126,7 +129,7 @@ export const batch: CaptureSnapshotDto = {
       pk: '43',
       target_context_id: context,
       label: 'Drawer 4',
-      observed_at: '2026-11-02T12:00:00Z',
+      observed_at: '2026-11-02T12:00:00.000Z',
     },
   ],
   cursor: { stream_id: stream, sequence: '20' },

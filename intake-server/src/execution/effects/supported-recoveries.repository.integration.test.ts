@@ -6,7 +6,6 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
 import {
   selectNamedRecords,
-  selectRunSupportedRecoveryKinds,
   selectSupportedRecoveries,
   selectSupportedRecoveryKinds,
 } from './supported-recoveries.repository.ts'
@@ -32,9 +31,6 @@ describe('supported-recoveries.repository', () => {
     assert.deepEqual(await selectNamedRecords(pool, randomUUID()), [])
     const [kept] = await selectSupportedRecoveries(pool, [id])
     assert.deepInclude(kept, { id, runId, operationKey: key, kind: 'name_record' })
-    assert.deepEqual(await selectRunSupportedRecoveryKinds(pool, runId, [id]), [
-      { kind: 'name_record' },
-    ])
     const kinds = (run: string) =>
       transaction(pool, (client) => selectSupportedRecoveryKinds(client, run, [id]))
     assert.deepEqual(await kinds(runId), [{ operationKey: key, kind: 'name_record' }])

@@ -1,9 +1,10 @@
 import { responseObject, responsePk, type GoneModel } from '#/execution/response.ts'
 import { attachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
 import type { SupportedMutationKind } from '#/inventory/transport.ts'
-import type { RecordFileModel } from './model.ts'
+import type { RecordFileModel, RecordFilePurpose } from './model.ts'
 
 export interface RecordFileUpload {
+  purpose: RecordFilePurpose
   recordModel: RecordFileModel
   recordPk: string
   name: string
@@ -20,6 +21,12 @@ export const RECORD_READS: Readonly<
   supplierpart: { kind: 'supplier', gone: 'SupplierPart' },
   stockitem: { kind: 'create_stock', gone: 'StockItem' },
   company: { kind: 'create_company', gone: 'Company' },
+  purchaseorder: { kind: 'create_order', gone: 'PurchaseOrder' },
+}
+
+const FORMATS: Readonly<Record<RecordFilePurpose, { mediaType: string; extension: string }>> = {
+  provenance: { mediaType: 'application/json', extension: '.json' },
+  archive: { mediaType: 'application/zip', extension: '.zip' },
 }
 
 export function recordFileMultipart(file: RecordFileUpload, bytes: Buffer) {
@@ -29,7 +36,7 @@ export function recordFileMultipart(file: RecordFileUpload, bytes: Buffer) {
     modelPk: file.recordPk,
     comment: file.comment,
     filename: file.name,
-    mediaType: 'application/json',
+    mediaType: FORMATS[file.purpose].mediaType,
     bytes,
   })
 }
@@ -67,14 +74,14 @@ export function listedAs(bytes: Buffer, file: RecordFileUpload): FoundAttachment
   return results.flatMap((row: unknown) => {
     const found =
       row && typeof row === 'object' ? attachmentOn(row as Record<string, unknown>, file) : null
-    return found && named(found.path, file.name) ? [found] : []
+    return found && named(found.path, file) ? [found] : []
   })
 }
 
-function named(path: string, name: string) {
+function named(path: string, { purpose, name }: RecordFileUpload) {
   const last = path.slice(path.lastIndexOf('/') + 1)
-  const stem = name.slice(0, -'.json'.length)
-  return (
-    last === name || (last.startsWith(`${stem}_`) && /^_\w{7}\.json$/.test(last.slice(stem.length)))
-  )
+  const { extension } = FORMATS[purpose]
+  const stem = name.slice(0, -extension.length)
+  const added = last.slice(stem.length, -extension.length)
+  return last === name || (last === `${stem}${added}${extension}` && /^_\w{7}$/.test(added))
 }

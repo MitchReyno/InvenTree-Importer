@@ -28,6 +28,7 @@ import {
 } from '#/components/changes/fixtures/existing-part-round'
 import {
   awaitedRecord,
+  companyPartNumber,
   effectTitle,
   heldBack,
   partNeverMade,
@@ -64,12 +65,21 @@ describe('a catalogue create’s heading', () => {
       'Add the parameter to the category: Supply voltage in EPROM',
     )
     expect(titleOf(PART_KEY)).toBe('Create one shared Part: 27C256 EPROM')
+    const { effect: maker } = resultOf(KEYS.maker)
+    const label = 'Create new supplier company'
+    const supplier = {
+      ...maker,
+      kind: 'create_company' as const,
+      label,
+      inputs: { name: 'Rockby' },
+    }
+    expect(effectTitle(supplier, [supplier], catalogueBatch)).toBe(`${label}: Rockby`)
   })
 
   it('names what was sent after the draft is renamed', () => {
     const renamed = {
       ...catalogueBatch,
-      catalogue_drafts: catalogueBatch.catalogue_drafts!.map((draft) =>
+      catalogue_drafts: catalogueBatch.catalogue_drafts.map((draft) =>
         draft.draft_id === DRAFTS.grade
           ? { ...draft, value: { ...draft.value, name: 'Temperature grade' } }
           : draft,
@@ -247,6 +257,10 @@ describe('the heading of what is written to a Part', () => {
     expect(laterTitle(PARAMETER_KEY, { template: category, data: 'True' }, made)).toBe(
       'Create mapped parameter',
     )
+    expect(companyPartNumber({ inputs: { SKU: 'NO-SKU-1A2B3C4D' } })).toBe(
+      'NO-SKU-1A2B3C4D (Placeholder)',
+    )
+    expect(companyPartNumber({ inputs: { MPN: 'MPN-1' } })).toBe('MPN-1')
     expect(laterTitle(SUPPLIER_PART_KEY, { supplier: '99', SKU: 'DS-27C256' }, made)).toBe(
       'Create supplier relationship',
     )

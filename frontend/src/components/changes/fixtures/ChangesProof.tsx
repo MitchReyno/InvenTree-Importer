@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   BatchAttentionDto,
   CaptureSnapshotDto,
@@ -92,6 +93,7 @@ const lots: Record<number, LotInfo> = {
 }
 
 const capture = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -100,7 +102,7 @@ const capture = {
   revision: '9',
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: Object.entries(parts).map(([n, info]) => ({
     id: partId(Number(n)),
     label: info.label,
@@ -108,6 +110,7 @@ const capture = {
     choice: { mode: 'unset' },
   })),
   lots: Object.entries(lots).map(([n, info]) => ({
+    ...OPERATOR_LOT,
     id: lotId(Number(n)),
     label: info.label,
     revision: '1',
@@ -534,7 +537,7 @@ const attention = async (): Promise<BatchAttentionDto> => ({
     running: 0,
     lots: 0,
     paused: false,
-    steps: { examine: noSteps, research: noSteps, images: noSteps, inventory: noSteps },
+    steps: { examine: noSteps, research: noSteps, images: noSteps },
   },
   review: { to_check: 1, changed_after_review: 0, needs_answer: 0, to_decide: 1, records: 0 },
   changes: {

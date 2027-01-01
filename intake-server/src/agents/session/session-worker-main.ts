@@ -1,5 +1,5 @@
 import '#/time/install.ts'
-import { clock, sleep } from '#/time/clock.ts'
+import { clock } from '#/time/clock.ts'
 import {
   CLEANUP_CHANNEL,
   cleanCredentials,
@@ -50,7 +50,6 @@ import {
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { lockAgentSupervisor } from '#/agents/worker.service.ts'
 import {
-  writeHeldCapacityChecked,
   recheckSettledCapacity,
   requireFreeCapacity,
   SETTLED_REAP_RECHECK_MS,
@@ -75,6 +74,8 @@ import {
 import { deliverMissingInstructions } from '#/agents/instructions.service.ts'
 import { localDatabaseUrl, schedulerReachable } from './database-urls.ts'
 import { readSessionWorkerConfig } from './worker-config.ts'
+import { runWorkerPasses, type PassStep } from './worker-passes.ts'
+import { runStartedWorker, sessionStopCode } from './worker-stop.ts'
 import { serveProviderStatusRequests } from '#/agents/providers/provider-status-channel.ts'
 import {
   COMMAND_REQUEST_CHANNEL,
@@ -136,9 +137,9 @@ async function commandNotConfigured(command: CredentialCommand): Promise<WorkerC
 }
 
 /** Explicit supervised process for the session profiles. The web process never launches it. */
-async function main() {
+async function main(started: () => void) {
   rawOutputEvents.enable()
-  const { recoverOnly, config, channelSecret, vmBridge, schedulerUrl, host, agentDatabaseUrl } =
+  const { config, channelSecret, vmBridge, schedulerUrl, host, agentDatabaseUrl } =
     readSessionWorkerConfig(process.env)
   // With retention on, every pool the worker uses is opened in full at startup and kept, so raw
   // output's one connection, opened last, can't take a connection any of them needs later.
@@ -223,12 +224,7 @@ async function main() {
       // Losing the lock ends the checks; the releases run on its connection and fail with it.
       signal: shutdown.signal,
     }
-    const recovered = await requireFreeCapacity(owner, config, capacityChecks)
-    // Recover-only mode (`pnpm agents:reap`) stops here, its released sessions already interrupted.
-    if (recoverOnly) {
-      writeHeldCapacityChecked(recovered.length)
-      return
-    }
+    await requireFreeCapacity(owner, config, capacityChecks)
     catalog = modelCatalogWorker({
       versioned: vmAgentProfile(config.profileId),
       pool: db.pool,
@@ -477,6 +473,7 @@ async function main() {
       'stdout',
       'Bench Intake session supervisor ready. No session starts until a queued command is claimed.',
     )
+    started()
     let recheckNotBefore = 0
     // Turns are admitted to capture only now: one DBOS recovered during launch keeps no record.
     deps.rawOutputWriter = rawOutputWriter
@@ -519,32 +516,57 @@ async function main() {
       failed: 'instruction_relay_retrying',
       recovered: 'instruction_relay_recovered',
     })
-    while (!shutdown.signal.aborted) {
-      if (writer) {
-        // Lead jobs and evidence notices first, so this pass dispatches and wakes them.
-        await triggerExamine(writer.pool, config, {
-          skipped: examineSkipped,
-          retrying: examineRetrying,
-        })
-        // Research's amendments and match notes, recorded on the runner connection, are merged
-        // here; a piece that fails stays pending for the next pass.
-        await applyPendingIdentityWork(writer.pool, config, undefined, identityWork)
-        // Unclaimed `/7` lots are grouped into sessions here, after Match has had its say.
-        await claimLotGroups(writer.pool, config, claimRuns)
-      }
-      await dispatchProcessingCommands(db.pool, scheduler, config)
-      // A failed relay pass is retried next pass; it must not stop dispatch or wake-ups.
-      await deliverMissingInstructions(db.pool, config).then(
-        () => relayRuns.succeeded(),
-        (error: unknown) => relayRuns.failed({ error }),
-      )
-      await wakePendingSessions(db.pool, config, scheduler)
+    const writerSteps: PassStep[] = writer
+      ? [
+          {
+            // Lead jobs and evidence notices first, so this pass dispatches and wakes them.
+            name: 'examine_trigger',
+            run: () =>
+              triggerExamine(writer.pool, config, {
+                skipped: examineSkipped,
+                retrying: examineRetrying,
+              }),
+          },
+          {
+            // Research's amendments and match notes, recorded on the runner connection, are merged
+            // here; a piece that fails stays pending for the next pass.
+            name: 'identity_work',
+            run: () => applyPendingIdentityWork(writer.pool, config, undefined, identityWork),
+          },
+          {
+            // Unclaimed lots are grouped into sessions here, after Match has had its say.
+            name: 'lot_claim',
+            run: () => claimLotGroups(writer.pool, config, claimRuns),
+          },
+        ]
+      : []
+    const sessionScheduler = scheduler
+    const steps: PassStep[] = [
+      ...writerSteps,
+      {
+        name: 'dispatch',
+        run: () => dispatchProcessingCommands(db.pool, sessionScheduler, config),
+      },
+      {
+        // A failed relay pass, whatever the failure, must not stop dispatch or wake-ups.
+        name: 'instruction_relay',
+        run: () =>
+          deliverMissingInstructions(db.pool, config).then(
+            () => relayRuns.succeeded(),
+            (error: unknown) => relayRuns.failed({ error }),
+          ),
+      },
+      { name: 'wake', run: () => wakePendingSessions(db.pool, config, sessionScheduler) },
+    ]
+
+    const startBesidePass = () => {
       // Starts any read that is due and returns; reads run beside the pass, one per provider.
       catalogPass()
       // A slot whose turn already ended is asked again. The check does not block this pass.
       startSettledRecheck()
-      await sleep(500, { signal: shutdown.signal }).catch(() => undefined)
     }
+
+    await runWorkerPasses(steps, startBesidePass, shutdown.signal)
     if (ownerLost) {
       throw new Error('agent_supervisor_lock_lost', { cause: ownerError })
     }
@@ -681,33 +703,7 @@ async function openRawOutputConnection(
   }
 }
 
-/** The stop code operators and tests read: a fixed refusal, or the generic one. */
-function sessionStopCode(error: unknown) {
-  const safeCodes = [
-    'agent_supervisor_already_running',
-    'agent_reap_confirmation_required',
-    'session_agent_configuration_required',
-    'unsupported_synthetic_route',
-    'unsupported_processing_profile',
-    'private_agent_state_required',
-    'agent_database_required',
-    'local_agent_database_required',
-    'database_version_quarantined',
-    'agent_supervisor_lock_lost',
-    'agent_supervisor_writes_in_flight',
-    'invalid_log_level',
-  ]
-  let code =
-    error instanceof Error && safeCodes.includes(error.message)
-      ? error.message
-      : 'session_agent_startup_refused'
-  if (error && typeof error === 'object' && 'code' in error && error.code === '42501') {
-    code = 'agent_database_permission_denied'
-  }
-  return code
-}
-
-runEntrypoint('session-worker', main, undefined, {
+runEntrypoint('session-worker', () => runStartedWorker(main), undefined, {
   event: 'session_agent_stopped',
   code: sessionStopCode,
 })

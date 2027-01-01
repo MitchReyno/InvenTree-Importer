@@ -7,7 +7,7 @@ import type {
   ManualWorkspaceDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
-import { testId } from '@invimport/contracts/testing'
+import { testId, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { LotRoundNote } from '#/components/operator/LotRoundNote'
 import { render } from '#/test/render'
 import { Added } from './Added'
@@ -18,12 +18,13 @@ type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
 
 const LOT = testId('b', 1)
 const batch = {
+  ...EMPTY_CAPTURE,
   id: testId('a', 1),
   archived: false,
   parts: [],
   observations: [],
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
-  lots: [{ id: LOT, label: 'Packet A', part_subject_id: testId('d', 1) }],
+  defaults: { location: { mode: 'unset' } },
+  lots: [{ ...OPERATOR_LOT, id: LOT, label: 'Packet A', part_subject_id: testId('d', 1) }],
   catalogue_drafts: [],
 } as unknown as CaptureSnapshotDto
 
@@ -32,7 +33,7 @@ interface Said {
   round: Partial<LotRoundDto>
   added: string
   /** The page the line links to. */
-  place?: 'Records' | 'Lots'
+  place?: 'Records' | 'Lots' | 'Capture'
   lot: string
   ready: string
   /** The next round would stop at it again. */
@@ -98,6 +99,58 @@ const REASONS: Record<Conflict | 'rejected' | 'deleted' | 'part_refused', Said |
     ready: `Stock item #60 may be this lot’s already. ${EARLIER}`,
     stops: true,
   },
+  order_differs: {
+    effect: { conflict: 'order_differs' },
+    round: { conflict: 'order_differs' },
+    added:
+      'Not added: the order had another supplier, number or date in InvenTree. Correct the order in InvenTree, or start a new one in Capture. Then prepare again.',
+    place: 'Capture',
+    lot: 'the order had another supplier, number or date in InvenTree. Correct the order in InvenTree, or start a new one in Capture. Then prepare again.',
+    ready:
+      'The order had another supplier, number or date in InvenTree. Correct the order in InvenTree, or start a new one in Capture. Then prepare again.',
+    stops: true,
+  },
+  order_status_changed: {
+    effect: { conflict: 'order_status_changed', existing_record: { pk: '7', value: 'Cancelled' } },
+    round: { conflict: 'order_status_changed', existing_record: { pk: '7', value: 'Cancelled' } },
+    added: 'Not added: the order was “Cancelled” by then. Preparing checks InvenTree again.',
+    lot: `the order was “Cancelled” by then. ${CORRECT}`,
+    ready: 'The order was “Cancelled” by then.',
+  },
+  order_line_differs: {
+    effect: { conflict: 'order_line_differs' },
+    round: { conflict: 'order_line_differs' },
+    added: 'Not added: its line on the order wasn’t as planned. Preparing checks InvenTree again.',
+    lot: `its line on the order wasn’t as planned. ${CORRECT}`,
+    ready: 'Its line on the order wasn’t as planned.',
+  },
+  order_line_received: {
+    effect: { conflict: 'order_line_received' },
+    round: { conflict: 'order_line_received' },
+    added:
+      'Not added: something was already received on its order line. Preparing checks InvenTree again.',
+    lot: `something was already received on its order line. ${CORRECT}`,
+    ready: 'Something was already received on its order line.',
+  },
+  order_settings_changed: {
+    effect: { conflict: 'order_settings_changed' },
+    round: { conflict: 'order_settings_changed' },
+    added:
+      'Not added: an InvenTree setting would have completed the order early, or converted the price. Preparing checks InvenTree again.',
+    lot: `an InvenTree setting would have completed the order early, or converted the price. ${CORRECT}`,
+    ready: 'An InvenTree setting would have completed the order early, or converted the price.',
+  },
+  part_virtual: {
+    effect: { conflict: 'part_virtual' },
+    round: { conflict: 'part_virtual' },
+    added:
+      'Not added: InvenTree had made its Part virtual, and receives no stock of one. Preparing checks InvenTree again.',
+    lot: `InvenTree had made its Part virtual, and receives no stock of one. ${CORRECT}`,
+    ready: 'InvenTree had made its Part virtual, and receives no stock of one.',
+  },
+  // Only an order's own steps have these.
+  order_not_unique: null,
+  order_left_as_is: null,
   // The lot's item was made or kept, so no round has it again.
   own_record_missing: null,
   record_kept_as_found: null,
@@ -270,7 +323,7 @@ it.each(cases)(
     }
     expect(photo.textContent).toMatch(
       said.stops
-        ? /Settle its stock item first: stock item #60 (may be|already has)/
+        ? /Settle its stock item first: (stock item #60 (may be|already has)|the order had)/
         : /Preparing again sends this too, once what it needs can be made\.$/,
     )
   },

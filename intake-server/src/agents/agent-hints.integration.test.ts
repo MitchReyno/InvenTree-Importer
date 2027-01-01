@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { PoolClient } from 'pg'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
 import { processingFixture } from '#test/support/processing.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
@@ -25,6 +25,7 @@ import { setAllPause, setBatchPause } from '#/agents/pause.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { connect } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
@@ -501,16 +502,6 @@ describe('agent-hints', () => {
     )
     assert.strictEqual(state.rows[0].session_state, 'cancelled')
   })
-
-  async function connect(url: string, token: string) {
-    const client = new Client({ name: 'agent-hints-test', version: '1' })
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: { headers: { Authorization: `Bearer ${token}` } },
-      }),
-    )
-    return client
-  }
 
   test('status lines publish status hints, replies and inbox reads session hints; an applied mode publishes Processing’s', async () => {
     const fixture = await processingFixture()

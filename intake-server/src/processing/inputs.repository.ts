@@ -3,6 +3,7 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { leadEvidenceSql } from '#/media/lead-evidence.repository.ts'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
 import type { CurrentJob, Stage } from './model.ts'
+import { restsOnSql } from './proposal-links.repository.ts'
 import { processingInputs } from './schema.ts'
 
 /**
@@ -43,11 +44,17 @@ export const membersOf = (lot: string) => `COALESCE((
 /** The observations a proposal cites in what it relies on, in the shape a basis keeps. */
 const citedBy = (proposal: string) => `COALESCE((
   SELECT jsonb_agg(${keptObservationSql('o')} ORDER BY o.id)
-  FROM public.processing_proposal p
-  CROSS JOIN LATERAL jsonb_array_elements(p.relies_on->'sources') src
-  JOIN public.capture_evidence_observation o
-    ON src->>'kind'='evidence_observation' AND o.id=(src->>'evidence_observation_id')::uuid
-  WHERE p.id=${proposal}), '[]'::jsonb)`
+  FROM public.processing_proposal_link l
+  JOIN public.capture_evidence_observation o ON o.id=l.source_id
+  WHERE l.proposal_id=${proposal} AND l.relation='relied'
+    AND l.kind='evidence_observation'), '[]'::jsonb)`
+
+/** Whether a proposal relies on a lot's observation set the lot has moved on from, or no longer has. */
+const pastSetSql = (proposal: string) => `EXISTS (
+  SELECT 1 FROM public.processing_proposal_link held
+  LEFT JOIN public.capture_lot l ON l.id=held.source_id
+  WHERE held.proposal_id=${proposal} AND held.relation='relied' AND held.kind='observation_set'
+    AND l.observation_set_version IS DISTINCT FROM held.version)`
 
 /**
  * Whether the note `id` names was replaced: a photo note by a later note of the same photo, a
@@ -95,9 +102,11 @@ export function selectObservationsOnRemovedMedia(client: PoolClient, batchId: st
 
 /**
  * Of these proposals, the stale ones resting on a set of observations that holds one of these: a
- * set they cite, as its lot has it now, or the lot an identity was published for, as it kept it.
+ * set they cite, as its lot has it now, or for an identity the lots it was published on, as it kept
+ * them.
  * A lot keeps an observation whose photo is removed, and the removal makes what rested on it stale,
- * so one still current was published from what was left.
+ * so one still current was published from what was left. Only what an identity kept (`kept`) is sure
+ * to be what it was published from.
  * TODO(#1525): misses an observation that left the lot before its photo was removed.
  */
 export function selectProposalsOnSetsHolding(
@@ -105,18 +114,36 @@ export function selectProposalsOnSetsHolding(
   proposalIds: readonly string[],
   observationIds: readonly string[],
 ) {
-  return client.query<{ id: string }>(
-    `SELECT p.id FROM public.processing_proposal p WHERE p.id=ANY($1::uuid[])
+  return client.query<{ id: string; kept: boolean }>(
+    `SELECT p.id,
+       EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id) AS kept
+     FROM public.processing_proposal p WHERE p.id=ANY($1::uuid[])
        AND EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
-       AND (EXISTS (SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') source
-               JOIN public.capture_lot_evidence_observation m ON m.lot_id::text=source->>'lot_id'
-               WHERE source->>'kind'='observation_set' AND m.status='active'
-                 AND m.evidence_observation_id=ANY($2::uuid[]))
+       AND ((NOT EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id)
+             AND EXISTS (SELECT 1 FROM public.processing_proposal_link l
+               JOIN public.capture_lot_evidence_observation m ON m.lot_id=l.source_id
+               WHERE l.proposal_id=p.id AND l.relation='relied' AND l.kind='observation_set'
+                 AND m.status='active'
+                 AND m.evidence_observation_id=ANY($2::uuid[])))
        OR EXISTS (SELECT 1 FROM public.processing_identity_basis b
                   CROSS JOIN LATERAL jsonb_each(b.members) kept
                   CROSS JOIN LATERAL jsonb_array_elements(kept.value) member
                   WHERE b.proposal_id=p.id AND member->>'id'=ANY($2::text[])))`,
     [[...proposalIds], [...observationIds]],
+  )
+}
+
+/**
+ * Of these proposals, those citing a lot's set of observations at a version the lot has moved on
+ * from, but for an identity, whose basis keeps what its sets held.
+ */
+export function selectProposalsOnPastSets(client: PoolClient, proposalIds: readonly string[]) {
+  return client.query<{ id: string }>(
+    `SELECT p.id FROM public.processing_proposal p
+     WHERE p.id=ANY($1::uuid[])
+       AND NOT EXISTS (SELECT 1 FROM public.processing_identity_basis b WHERE b.proposal_id=p.id)
+       AND ${pastSetSql('p.id')}`,
+    [[...proposalIds]],
   )
 }
 
@@ -126,15 +153,14 @@ export function selectLineagesPinningProposals(
   ids: readonly string[],
 ) {
   return client.query<{ lineage: string; pinned: string[] }>(
-    `SELECT j.id AS lineage, ARRAY(
-       SELECT jsonb_array_elements_text(convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')
-     ) AS pinned
+    `SELECT j.id AS lineage, parts.ids AS pinned
      FROM public.processing_job j
      JOIN public.processing_lot_work w ON w.job_id=j.id
-     JOIN public.processing_input i ON i.id=w.input_id
-     WHERE j.batch_id=$1 AND w.attempt_state NOT IN ('cancelled','superseded')
+     CROSS JOIN LATERAL (SELECT ARRAY(${identityPartsSql('j.subject_id')})::text[] AS ids) parts
+     WHERE j.batch_id=$1 AND j.stage IN ('research','images')
+       AND w.attempt_state NOT IN ('cancelled','superseded')
        AND (w.group_lineage_id IS NULL OR w.membership_state='active')
-       AND (convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids') ?| $2::text[]`,
+       AND parts.ids && $2::text[]`,
     [batchId, [...ids]],
   )
 }
@@ -196,51 +222,26 @@ export function selectCurrentJobs(client: PoolClient, jobIds: readonly string[])
   )
 }
 
-/** The input schema version of the session's processing attempt. */
-export function selectSessionInputVersion(client: PoolClient, writer: { sessionId: string }) {
-  return client.query<{ version: string }>(
-    `SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version' AS version
-     FROM public.processing_attempt a JOIN public.processing_input i ON i.id=a.input_id
-     WHERE a.id=$1`,
-    [writer.sessionId],
-  )
-}
-
 // Arguments are SQL expressions supplied by this module. Query data remains parameterized.
-function failingSql(batch: string, pins: string, includeStale: string) {
+// `scope` picks the proposals asked about, `p` of attempt `a`.
+function failingSql(scope: string, includeStale: string) {
   return `WITH RECURSIVE scoped(id) AS (
        SELECT p.id FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id=p.attempt_id
-       WHERE (${batch} IS NULL OR a.batch_id=${batch}) AND (${pins} IS NULL OR p.id = ANY(${pins}))
-     ), rests(root, id) AS (
-       SELECT id, id FROM scoped
-       UNION
-       -- UNION keeps each pair once, so a cycle ends.
-       SELECT r.root, (src->>'proposal_id')::uuid FROM rests r
-       JOIN public.processing_proposal p ON p.id=r.id
-       CROSS JOIN LATERAL jsonb_array_elements(COALESCE(p.relies_on->'sources','[]'::jsonb)) src
-       WHERE src->>'kind'='proposal'
-     )
+       WHERE ${scope}
+     ), ${restsOnSql('SELECT id FROM scoped')}
      SELECT r.root, r.id FROM rests r
      LEFT JOIN public.processing_identity_basis b ON b.proposal_id=r.id
-     LEFT JOIN public.processing_proposal p ON p.id=r.id
-     LEFT JOIN public.processing_attempt pa ON pa.id=p.attempt_id
-     LEFT JOIN public.processing_input pi ON pi.id=pa.input_id
      -- A stale row counts on the named proposal itself: further down, the stale write's own
-     -- cascade decides, as for earlier inputs. A broken basis counts at any depth.
+     -- cascade decides. A broken basis counts at any depth.
      WHERE (${includeStale} AND r.id=r.root
             AND EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=r.id))
-        -- Any /7 output resting on a note, relied on or cited anywhere in its value, that a
+        -- Any output resting on a note, relied on or cited anywhere in its value, that a
         -- later one replaced.
-        OR (convert_from(pi.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'
-            AND EXISTS (
-              SELECT 1 FROM (
-                SELECT jsonb_array_elements(p.relies_on->'sources') AS src
-                UNION ALL
-                SELECT jsonb_path_query(convert_from(p.value_bytes,'UTF8')::jsonb, 'lax $.**.sources[*]')
-              ) cited
-              WHERE cited.src->>'kind'='note'
-                AND ${replacedNoteSql("(cited.src->>'note_id')::uuid")}))
+        OR EXISTS (
+              SELECT 1 FROM public.processing_proposal_link named
+              WHERE named.proposal_id=r.id AND named.relation IN ('relied','cited')
+                AND named.kind='note' AND ${replacedNoteSql('named.source_id')})
         OR (b.proposal_id IS NOT NULL AND (
           -- A retired lot, its own or one it rests on, has no identity to start from.
           EXISTS (SELECT 1 FROM jsonb_object_keys(b.members) kept(lot)
@@ -253,20 +254,25 @@ function failingSql(batch: string, pins: string, includeStale: string) {
               ON o.id=(kept.observation->>'id')::uuid
             WHERE o.status IS DISTINCT FROM 'active'
               OR kept.observation<>${keptObservationSql('o')})
-          OR EXISTS (
-            SELECT 1 FROM jsonb_array_elements(p.relies_on->'sources') src
-            LEFT JOIN public.capture_lot l
-              ON src->>'kind'='observation_set' AND l.id=(src->>'lot_id')::uuid
-            WHERE src->>'kind'='observation_set'
-              AND (l.id IS NULL OR l.observation_set_version::text<>src->>'version'))))`
+          OR ${pastSetSql('r.id')}))`
 }
 
-/** Queue eligibility of the outer group member, for slot priority or for a worker claim. */
-export function groupMemberPinFailuresSql() {
-  const pins = `ARRAY(SELECT jsonb_array_elements_text(
-    convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')::uuid
-    FROM public.processing_input i WHERE i.id=gm.input_id)`
-  return failingSql('NULL::uuid', pins, 'true')
+/** Each part of a lot's identity, a match note excepted, that fails; `lot` is a SQL lot id. */
+export function identityFailuresSql(lot: string) {
+  return failingSql(`p.id IN (${identityPartsSql(lot)})`, 'true')
+}
+
+/** The proposals a lot's identity is made of, as `pinsOf`: Examine's base and the amendments. */
+function identityPartsSql(lot: string) {
+  return `SELECT unnest(ARRAY(SELECT jsonb_array_elements_text(kept.identity->'amendments'))
+      || CASE WHEN kept.identity->>'kind'='examine' THEN ARRAY[kept.identity->>'proposal_id'] ELSE '{}' END)::uuid
+    FROM (SELECT convert_from(im.identity_bytes,'UTF8')::jsonb AS identity
+          FROM public.processing_match im WHERE im.lot_id=${lot}) kept`
+}
+
+/** Whether any of these proposals, a SQL array of ids, is no longer current; see `failingSql`. */
+export function anyFailingSql(ids: string) {
+  return `EXISTS (${failingSql(`p.id = ANY(${ids})`, 'true')})`
 }
 
 /** Each proposal in scope with each proposal it rests on that fails; see `failingSql`. */
@@ -277,7 +283,10 @@ export function selectFailingProposals(
   withStale: boolean,
 ) {
   return client.query<{ root: string; id: string }>(
-    failingSql('$1::uuid', '$2::uuid[]', '$3::boolean'),
+    failingSql(
+      '($1::uuid IS NULL OR a.batch_id=$1) AND ($2::uuid[] IS NULL OR p.id = ANY($2))',
+      '$3::boolean',
+    ),
     [batchId, proposalIds, withStale],
   )
 }

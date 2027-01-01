@@ -35,10 +35,17 @@ describe('selectWaitingBatches', () => {
   /** Requests a lot's search, its first or a later one. */
   function search(fixture: Fixture, lotId: string, batchId: string) {
     return transaction(fixture.api.pool, (client) =>
-      upsertMatchSearching(client, lotId, batchId, Buffer.from('{}'), '1', 1, 'searching', [
-        'research',
-        'images',
-      ]),
+      upsertMatchSearching(
+        client,
+        lotId,
+        batchId,
+        Buffer.from('{}'),
+        '1',
+        Buffer.alloc(32),
+        1,
+        'searching',
+        ['research', 'images'],
+      ),
     )
   }
 

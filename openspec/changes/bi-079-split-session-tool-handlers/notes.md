@@ -38,7 +38,7 @@ PR-A is implemented on its branch; PR-B and PR-C wait for their prerequisites.
   - The layer table now gives responsibilities and a placement rule. The importer list was replaced by a derivation step and a no-re-export invariant.
   - Added invariants for uncertain commits and preview outcomes (N6).
   - Corrected the `/7` comparisons in PR-A's code to six (N4).
-  - Recorded that BI-011 PR-F removes `requirePreviewRelay` and PR-G removes `TODO(#386)`, both before PR-B (N9).
+  - Recorded that BI-011 PR-F removes `requirePreviewRelay` and PR-G removes the #386 marker, both before PR-B (N9).
 
 ## Unexpected challenges
 

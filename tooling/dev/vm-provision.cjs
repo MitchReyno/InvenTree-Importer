@@ -35,10 +35,9 @@ const GUEST_COMMAND_TIMEOUT_MS = 60_000
 /** How long a freshly provisioned service gets to fail before it is checked as running. */
 const SERVICE_SETTLE_MS = 2000
 /**
- * How long the management containers get to finish their start-up credential import, which can
- * copy Codex's threads across mounts, and serve, before admission stays closed.
+ * How long the management containers get to start and serve before admission stays closed.
  */
-const CREDENTIAL_IMPORT_TIMEOUT_MS = 120_000
+const MANAGEMENT_READY_TIMEOUT_MS = 120_000
 const READY_POLL_INTERVAL_MS = 1000
 /** One readiness probe; a hung `docker exec` counts as not ready. */
 const READY_PROBE_TIMEOUT_MS = 15_000
@@ -66,20 +65,13 @@ const GUEST_SERVICES = {
  */
 const SERVICE_MOUNTS = {
   'bench-claude-egress': ['egress'],
-  // `guest`: the pairing identity that authenticates the status-only endpoint. `claude-store` is
-  // today's store, which the import empties on every start; `egress` serves the token checks.
-  'bench-claude-management': ['claude-store', 'claude-versions', 'egress', 'guest'],
+  // `guest`: the pairing identity that authenticates the status-only endpoint;
+  // `egress` serves the token checks.
+  'bench-claude-management': ['claude-versions', 'egress', 'guest'],
   // The model catalogue: the versions it reads, the Anthropic-only egress and the pairing identity.
   'bench-claude-catalog': ['claude-versions', 'claude-versions/key/checks', 'egress', 'guest'],
   'bench-codex-egress': ['codex-egress', 'codex-management-egress'],
-  'bench-codex-management': [
-    'codex-egress',
-    'codex-management-egress',
-    'codex-state',
-    'codex-threads/subscription',
-    'codex-versions',
-    'guest',
-  ],
+  'bench-codex-management': ['codex-egress', 'codex-management-egress', 'codex-versions', 'guest'],
 }
 /** The turn keeper's retire socket's directory (design decision 7), outside any installation. */
 const RETIRE_SOCKET_DIRECTORY = '/run/bench-turn-keeper-retire'
@@ -89,9 +81,8 @@ const SERVICE_EXTERNAL_MOUNTS = {
   'bench-codex-management': [RETIRE_SOCKET_DIRECTORY],
 }
 /**
- * The containers that import legacy credentials when they start. Each writes this file to its
- * private tmpfs once the import is done and it serves; a restart gets a fresh tmpfs, so the file
- * is always the running process's.
+ * The containers that hold the credentials. Each writes this file to its private tmpfs once it
+ * serves; a restart gets a fresh tmpfs, so the file is always the running process's.
  */
 const MANAGEMENT_CONTAINERS = ['bench-claude-management', 'bench-codex-management']
 const MANAGEMENT_READY_FILE = '/tmp/bench-status/ready'
@@ -1083,18 +1074,17 @@ async function managementReady(context, name) {
     )
     return true
   } catch {
-    // Not running, restarting, or still importing.
+    // Not running, restarting, or still starting.
     return false
   }
 }
 
 /**
- * Waits, within one bounded wait, until each management process has finished its credential
- * import and serves, so admission never reopens while an import runs. Fails naming the first
- * container that isn't ready in time.
+ * Waits, within one bounded wait, until each management process serves, so admission never reopens
+ * while one is still finishing a sign-in. Fails naming the first container that isn't ready in time.
  */
-async function awaitCredentialImport(context) {
-  const timeoutMs = context.readyTimeoutMs ?? CREDENTIAL_IMPORT_TIMEOUT_MS
+async function awaitManagementReady(context) {
+  const timeoutMs = context.readyTimeoutMs ?? MANAGEMENT_READY_TIMEOUT_MS
   const pollMs = context.readyPollMs ?? READY_POLL_INTERVAL_MS
   const signal = context.signal ?? context.buildSignal
   const deadline = Date.now() + timeoutMs
@@ -1132,7 +1122,7 @@ async function ensureGuestServices(context) {
 module.exports = {
   GUEST_LOAD,
   VmSetupError,
-  awaitCredentialImport,
+  awaitManagementReady,
   browserPolicyCurrent,
   buildImages,
   checkHostPairingAlone,

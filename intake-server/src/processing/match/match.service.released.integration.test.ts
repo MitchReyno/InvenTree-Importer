@@ -2,7 +2,8 @@ import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { REFUSED_PRICE } from '#test/support/rounds.ts'
-import { matchOf, settle } from '#test/support/stage-preparation.ts'
+import { settle } from '#test/support/stage-preparation.ts'
+import { matchOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 

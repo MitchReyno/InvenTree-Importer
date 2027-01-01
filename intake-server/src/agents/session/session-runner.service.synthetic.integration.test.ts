@@ -1,14 +1,18 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { runSessionTurn } from './session-runner.service.ts'
+import { edit, snapshotOf } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
+import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
+import { publishIdentity } from '#test/support/value-notices.ts'
+import { transaction } from '#/db/database.ts'
+import { queueSessionResume, runSessionTurn } from './session-runner.service.ts'
 import { stageJob } from '#test/support/stage-outputs.ts'
 
 useSystemClock()
 
 describe('the synthetic stage drivers', () => {
   test('the synthetic /7 drivers hand over, release and cite the photo, and publish typed outputs', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const { fixture, deps, batchId } = batch
     const kinds = async (attemptId: string) =>
       (
@@ -65,5 +69,54 @@ describe('the synthetic stage drivers', () => {
       questions.rows.map((row) => row.job_id),
       [research.jobId],
     )
+  })
+  test('a Research session keeps its output, patched, once the lot is identified again', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, deps, batchId } = batch
+    const name = { mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' }
+    await publishIdentity(batch, await ledLot(batch), name)
+    await settleClear(fixture)
+    const { attemptId, jobId, lot } = await stageJob(batch, 'led 0603 red', 'research')
+    const turn = () => runSessionTurn(deps, attemptId, new AbortController().signal)
+    const outputs = async () =>
+      (
+        await fixture.db.pool.query<{ id: string; value: Record<string, unknown> }>(
+          `SELECT p.id, convert_from(p.value_bytes,'UTF8')::jsonb AS value
+           FROM processing_proposal p JOIN processing_message m ON m.id=p.message_id
+           WHERE processing_proposal_job(p.id)=$1 ORDER BY m.sequence`,
+          [jobId],
+        )
+      ).rows
+    assert.strictEqual(await turn(), 'waiting_input')
+    const [earlier] = await outputs()
+
+    const { evidence_observations } = await snapshotOf(fixture, batchId)
+    const reading = evidence_observations.find(({ id }) => id === lot.evidence_observation_ids[0])!
+    assert.ok(reading.region.kind === 'pixels')
+    await edit(fixture, batchId, {
+      kind: 'observation',
+      observation_id: reading.id,
+      evidence_version_id: reading.evidence_version_id,
+      page: reading.page,
+      region: { ...reading.region, width: reading.region.width - 1 },
+    })
+    // The scripted lead leaves a reading the operator corrected, so its new identity is given here.
+    await publishIdentity(batch, await ledLot(batch), { ...name, mpn: 'LTST-C191KGKT' })
+    await settleClear(fixture)
+    await transaction(fixture.runner.pool, (client) => queueSessionResume(client, jobId))
+    await turn()
+
+    const [, now, ...more] = await outputs()
+    assert.isEmpty(more)
+    assert.notStrictEqual(now.value.summary, earlier.value.summary)
+    assert.deepEqual(
+      { ...now.value, summary: null, relies_on: null },
+      { ...earlier.value, summary: null, relies_on: null },
+    )
+    const kept = await fixture.db.pool.query<{ kept_from: string }>(
+      'SELECT kept_from FROM processing_proposal_kept WHERE proposal_id=$1',
+      [now.id],
+    )
+    assert.deepEqual(kept.rows, [{ kept_from: earlier.id }])
   })
 })

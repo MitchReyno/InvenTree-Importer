@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, describe, test } from 'vitest'
 import {
@@ -87,13 +88,11 @@ const diodeSpec: InventoryPartSpecDto = {
 
 function captureWith(parts: object[], lots: object[]): CaptureSnapshotDto {
   return {
+    ...EMPTY_CAPTURE,
     id: id(1),
     revision: '9',
     target_context_id: context,
-    defaults: {
-      quantity: { mode: 'unset' },
-      location: { mode: 'set', value: ref(913, 'location') },
-    },
+    defaults: { location: { mode: 'set', value: ref(913, 'location') } },
     parts,
     lots,
     notes: [],
@@ -190,7 +189,7 @@ const job = (n: number, subject: string, stage: string, proposals: object[]) => 
   questions: [],
 })
 const processing = (jobs: object[]) =>
-  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+  ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
 
 const matchLot = (lotId: string, values: object = {}) => ({
   lot_id: lotId,
@@ -242,7 +241,6 @@ const match = (lots: object[]) =>
   ({
     batch_id: id(1),
     capture_revision: '9',
-    pipeline: 'match',
     lots,
     questions: [],
   }) as unknown as BatchMatchDto
@@ -495,6 +493,129 @@ test('the merged identity proposes an MPN with the observed company its maker na
   })
 })
 
+describe('the maker Match names, among the companies the batch has read', () => {
+  const agreed = 'National Semiconductor'
+  const said = { sources: [note], confidence: 'medium' }
+  const supplierOnly = { ...ref(909, 'company'), observation_id: id(960), pk: '63' }
+  /** What Research gives as a lot's maker; `supplier_only` is a company the batch holds as one. */
+  const given = {
+    none: null,
+    proposed_new: { choice: 'proposed_new', name: agreed, reason: 'It may be another.', ...said },
+    supplier_only: { choice: 'existing', reference: supplierOnly, ...said },
+  }
+
+  /**
+   * The company a Part's proposed MPN goes under, or undefined when the operator must choose.
+   * `outputs` holds the makers in what Research published for each of the Part's lots, in order.
+   */
+  function filled(
+    makers: Record<number, string>,
+    outputs: (keyof typeof given)[][] = [],
+    named: (string | null)[] = [agreed, agreed],
+  ) {
+    const lots = [diodeLots[0], diodeLots[1]]
+    const blank = captureWith(
+      [
+        {
+          id: diodePart,
+          label: 'Diode',
+          revision: '2',
+          choice: { mode: 'create', spec: { ...diodeSpec, manufacturer: null } },
+        },
+      ],
+      lots.map((lot, index) => agentLot(lot, diodePart, `Reel ${index}`)),
+    )
+    const like = blank.observations.find(({ model }) => model === 'company')!
+    const company = (observationId: string, pk: string, label: string, manufacturer = true) => ({
+      ...like,
+      id: observationId,
+      pk,
+      label,
+      mapping: { kind: 'company' as const, manufacturer, supplier: !manufacturer },
+    })
+    const observations = [
+      ...blank.observations,
+      company(supplierOnly.observation_id, supplierOnly.pk, agreed, false),
+      ...Object.entries(makers).map(([pk, label], index) => company(id(950 + index), pk, label)),
+    ]
+    const jobs = outputs.map((published, index) => {
+      const lot = lots[index]!
+      const proposals = published.map((output, order) => {
+        const maker = given[output]
+        const manufacturer = { company: maker, mpn: 'NMC27C16Q', ...said }
+        const value = research(lot, maker ? { manufacturer } : {}) as typeof crystalResearch
+        validate('ResearchV1', value)
+        return proposal(710 + index * 10 + order, value)
+      })
+      return job(700 + index, lot, 'research', proposals)
+    })
+    const merged = (maker: string | null) =>
+      [
+        { field: 'mpn' as const, value: 'NMC27C16Q', stage: 'examine' as const },
+        ...(maker
+          ? [{ field: 'manufacturer' as const, value: maker, stage: 'examine' as const }]
+          : []),
+      ].map((field) => ({ ...field, proposal_id: id(730) }))
+    const result = project({
+      capture: { ...blank, observations },
+      processing: processing(jobs),
+      match: match(
+        lots.map((lot, index) => matchLot(lot, { merged: merged(named[index] ?? null) })),
+      ),
+    })
+    const mpn = byKey(result, `part:${diodePart}`).proposed_values?.find(
+      ({ field }) => field === 'mpn',
+    )
+    assert.strictEqual(mpn?.value, 'NMC27C16Q')
+    const operation = mpn?.confirm?.kind === 'record' ? mpn.confirm.operation : undefined
+    const chosen = operation && 'company' in operation ? operation.company : undefined
+    return chosen && 'pk' in chosen ? chosen.pk : undefined
+  }
+
+  test('one that differs only by an ending is filled in', () => {
+    assert.strictEqual(filled({ 72: 'National Semiconductor Corporation' }), '72')
+    assert.strictEqual(
+      filled({ 71: 'National Instruments', 72: agreed }, [['none', 'none'], ['none']]),
+      '72',
+    )
+  })
+
+  test('one that only starts the same is not', () => {
+    assert.isUndefined(filled({ 71: 'National Instruments' }))
+  })
+
+  test('two of the same name are left to the operator', () => {
+    assert.isUndefined(filled({ 72: agreed, 73: 'National Semiconductor Ltd' }))
+  })
+
+  test('two lots’ makers must name the same one', () => {
+    const both = { 71: 'National Instruments', 72: agreed }
+    const other = 'National Instruments'
+    assert.isUndefined(filled(both, [], [agreed, other]))
+    assert.isUndefined(filled(both, [], [other, agreed]))
+    assert.isUndefined(filled({ 72: agreed }, [], [agreed, other]))
+    assert.isUndefined(filled({ 72: agreed }, [], [other, agreed]))
+    assert.strictEqual(filled(both, [], [agreed, 'National Semiconductor Corp']), '72')
+    assert.isUndefined(filled({ 72: 'Acme' }, [], ['Acme Semiconductor', 'Acme Electronics']))
+    assert.strictEqual(filled({ 72: 'Acme' }, [], ['Acme Semiconductor', 'Acme']), '72')
+  })
+
+  test('it goes only with the MPN of a lot that names it', () => {
+    assert.strictEqual(filled({ 72: agreed }, [], [agreed, null]), '72')
+    assert.isUndefined(filled({ 72: agreed }, [], [null, agreed]))
+  })
+
+  test('none is, once any Research output for the Part gives a maker', () => {
+    for (const own of ['proposed_new', 'supplier_only'] as const) {
+      assert.isUndefined(filled({ 72: agreed }, [[own]]), own)
+      assert.isUndefined(filled({ 72: agreed }, [[own], ['none']]), own)
+      assert.isUndefined(filled({ 72: agreed }, [['none'], [own]]), own)
+      assert.isUndefined(filled({ 72: agreed }, [[own, 'none']]), own)
+      assert.isUndefined(filled({ 72: agreed }, [['none', own]]), own)
+    }
+  })
+})
+
 test('a proposed category, manufacturer and parameter keep Research’s reasons, at full length', () => {
   const reason = 'The other crystals are here.'
   // The longest a proposal can give, which the read must still carry.
@@ -529,36 +650,15 @@ test('a proposed category, manufacturer and parameter keep Research’s reasons,
   validate('BatchRecords', result)
 })
 
-test('a stale proposal and a retained /6 proposal fill no proposed value', () => {
-  const retained = {
-    schema_version: 'bench-intake-proposal/6',
-    subject_id: crystalLot,
-    summary: 'A 16 MHz crystal.',
-    sources: [note],
-    relies_on: relies,
-    catalogue: {
-      category: { choice: 'existing', reference: ref(901, 'category'), sources: [note] },
-      parameters: [
-        {
-          name: 'Frequency',
-          value: '16 MHz',
-          template: ref(903, 'parameter_template'),
-          category_mapping: ref(905, 'category_parameter'),
-          sources: [note],
-        },
-      ],
-      manufacturer: null,
-      supplier: null,
-    },
-  }
-  for (const proposals of [[proposal(710, crystalResearch, 'stale')], [proposal(711, retained)]]) {
-    const result = project({
-      processing: processing([job(700, crystalLot, 'research', proposals)]),
-    })
-    const part = byKey(result, `part:${crystalPart}`)
-    assert.strictEqual(part.proposed_values, undefined)
-    assert.strictEqual(part.confirm_all, undefined)
-  }
+test('a stale proposal fills no proposed value', () => {
+  const result = project({
+    processing: processing([
+      job(700, crystalLot, 'research', [proposal(710, crystalResearch, 'stale')]),
+    ]),
+  })
+  const part = byKey(result, `part:${crystalPart}`)
+  assert.strictEqual(part.proposed_values, undefined)
+  assert.strictEqual(part.confirm_all, undefined)
 })
 
 test('Examine’s estimate is a proposed quantity tied to its facts, withdrawn once they go stale', () => {
@@ -700,7 +800,7 @@ test('a confirmed datasheet fills what’s missing, while a description change s
   ])
 })
 
-test('a /7 batch proposes its matched Part’s stock location with its reason, and keeps no ask box', () => {
+test('a matched Part’s stock location is proposed with its reason', () => {
   const result = project({
     processing: processing([]),
     match: match([
@@ -712,7 +812,6 @@ test('a /7 batch proposes its matched Part’s stock location with its reason, a
       ),
     ]),
   })
-  assert.strictEqual(result.pipeline, 'match')
   const proposed = byKey(result, 'location:proposed:44')
   assert.strictEqual(proposed.state, 'choose')
   assert.deepEqual(proposed.lot_ids, [stockedLot])
@@ -744,8 +843,6 @@ test('a /7 batch proposes its matched Part’s stock location with its reason, a
     kept.records.some((record) => record.key === 'location:proposed:44'),
     false,
   )
-  // An earlier batch has no Match read, so it keeps the Inventory step's ask box.
-  assert.strictEqual(project({}).pipeline, undefined)
 })
 
 test('an agent-made lot with no Part yet gets a proposed Part, which Confirm all starts and links', () => {
@@ -1661,7 +1758,7 @@ test('an existing Part offers Research’s other values as changes only where th
     ['manufacturer', 'MCU-1'],
     ['parameter', 'Frequency: 16 MHz'],
   ])
-  assert.include(earlier.unsupported?.[2]?.why, 'fifth effects version')
+  assert.include(earlier.unsupported?.[2]?.why, 'isn’t set up to write those changes')
 
   // One Match found missing is a fill, not a change.
   const filled = partOf({

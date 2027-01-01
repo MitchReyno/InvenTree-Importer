@@ -28,6 +28,7 @@ function briefWith(instruction: { id: string; text: string }): SessionBriefDto {
     labels: new Map(media.evidence.map((item) => [item.id, item.label])),
     identities: [],
     matches: [],
+    dropped: [],
     targetContextId: capture.target_context_id,
   })
 }

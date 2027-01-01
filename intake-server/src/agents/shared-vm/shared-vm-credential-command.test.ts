@@ -475,7 +475,6 @@ describe('shared-vm-credential-command', () => {
       {
         checked: 'provider',
         modelCount: null,
-        contentHash: 'fixture',
       },
     )
     const homes: string[] = []

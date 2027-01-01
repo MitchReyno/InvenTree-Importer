@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { focusManager, onlineManager } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
@@ -9,6 +10,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { lostAnswers } from '#/components/changes/fixtures/catalogue-round'
+import { deferred } from '#/test/deferred'
 import { listedOptions, pickOption, picker } from '#/test/picker'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
@@ -47,6 +49,7 @@ const approvalId = 'c0000000-0000-4000-8000-000000000003'
 const observedPart = 'd0000000-0000-4000-8000-000000000004'
 const observedLocation = 'e0000000-0000-4000-8000-000000000005'
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: source,
   title: 'Distinct physical packets',
@@ -55,7 +58,7 @@ const batch: CaptureSnapshotDto = {
   updated_at: '2026-11-01T12:00:00Z',
   actor_id: actor,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+  defaults: { location: { mode: 'clear' } },
   parts: [
     {
       id: partId,
@@ -74,6 +77,7 @@ const batch: CaptureSnapshotDto = {
   ],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: a,
       label: 'Packet A',
       revision: '3',
@@ -91,6 +95,7 @@ const batch: CaptureSnapshotDto = {
       },
     },
     {
+      ...OPERATOR_LOT,
       id: b,
       label: 'Packet B',
       revision: '4',
@@ -315,6 +320,7 @@ const connectionTarget: Required<ConnectionStatusDto['target']> = {
   write_label: null,
   writer_username: null,
   stock_details: false,
+  purchase_orders: false,
   credential_source: 'environment',
   credential_saved_at: null,
 }
@@ -668,6 +674,9 @@ test.each([
   },
 )
 
+/** Passes the two seconds between polls, on fake timers; with 0, only what is already due. */
+const nextPoll = (ms = 2_000) => act(() => vi.advanceTimersByTimeAsync(ms))
+
 test('Approve pins the requested preparation through poll ordering/removal and requires explicit replacement choice', async () => {
   const laterId = 'a0000000-0000-4000-8000-000000000002'
   const later: ManualPreviewDto = {
@@ -712,18 +721,17 @@ test('Approve pins the requested preparation through poll ordering/removal and r
     client,
     navigate,
   }
-  const user = userEvent.setup()
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   const view = render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />, {
     cache: connectedCache(),
     commands: { edit: vi.fn(async () => undefined), reload: vi.fn(async () => undefined) },
   })
-  await screen.findByText('Packet A · 0.000001')
+  await nextPoll(0)
+  expect(screen.getByText('Packet A · 0.000001')).toBeVisible()
   preparations = [later, preview]
-  await waitFor(
-    // The picker appears once the poll lists a second preparation.
-    () => expect(picker('Prepared selection')).toBeInTheDocument(),
-    { timeout: 4000 },
-  )
+  // The picker appears once the poll lists a second preparation.
+  await nextPoll()
   await user.click(picker('Prepared selection'))
   expect(listedOptions()).toEqual(['Packet B', 'Packet A'])
   await user.keyboard('{Escape}')
@@ -732,17 +740,16 @@ test('Approve pins the requested preparation through poll ordering/removal and r
   expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeEnabled()
   expect(navigate).not.toHaveBeenCalled()
   preparations = [later]
-  await waitFor(
-    () => expect(screen.getByText(/This preparation can’t be approved here/)).toBeVisible(),
-    { timeout: 4000 },
-  )
+  await nextPoll()
+  expect(screen.getByText(/This preparation can’t be approved here/)).toBeVisible()
   expect(screen.getByText('Packet A · 0.000001')).toBeVisible()
   expect(screen.queryByText('Packet B · 23')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeDisabled()
   await pickOption(user, 'Prepared selection', 'Packet B')
   expect(navigate).toHaveBeenCalledWith('approve', laterId)
   view.rerender(<ManualWorkspace {...props} stage="approve" preparationId={laterId} />)
-  expect(await screen.findByText('Packet B · 23')).toBeVisible()
+  await nextPoll(0)
+  expect(screen.getByText('Packet B · 23')).toBeVisible()
   await user.click(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' }))
   expect(client.approve).toHaveBeenCalledWith(
     expect.objectContaining({ preparation_id: laterId, selected_lot_ids: [b] }),
@@ -750,7 +757,8 @@ test('Approve pins the requested preparation through poll ordering/removal and r
   )
   view.unmount()
   render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />)
-  await screen.findByText(/This preparation can’t be approved here/)
+  await nextPoll(0)
+  expect(screen.getByText(/This preparation can’t be approved here/)).toBeVisible()
   expect(screen.queryByText('Packet B · 23')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Approve 0 lots and add to InvenTree' })).toBeDisabled()
 })
@@ -778,7 +786,8 @@ test('poll failure retains the selected review and disables commands until a lat
     return retained
   })
   vi.mocked(client.workspace).mockClear()
-  const user = userEvent.setup()
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   render(
     <BatchCommandsProvider
       value={batchCommands({
@@ -789,11 +798,12 @@ test('poll failure retains the selected review and disables commands until a lat
       <ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />
     </BatchCommandsProvider>,
   )
-  await screen.findByRole('checkbox', { name: 'Select Packet A' })
+  await nextPoll(0)
   await user.click(screen.getByRole('checkbox', { name: 'Select Packet A' }))
   expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled()
   available = false
-  await screen.findByText(/Showing the last retained snapshot/, {}, { timeout: 4000 })
+  await nextPoll()
+  expect(screen.getByText(/Showing the last retained snapshot/)).toBeVisible()
   expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
   expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeDisabled()
   expect(client.workspace).toHaveBeenCalledTimes(2)
@@ -807,10 +817,8 @@ test('poll failure retains the selected review and disables commands until a lat
   expect(client.workspace).toHaveBeenCalledTimes(2)
   expect(client.review).not.toHaveBeenCalled()
   available = true
-  await waitFor(
-    () => expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled(),
-    { timeout: 4000 },
-  )
+  await nextPoll()
+  expect(screen.getByRole('button', { name: 'Mark selected reviewed' })).toBeEnabled()
   expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).toBeChecked()
   expect(client.review).not.toHaveBeenCalled()
 })
@@ -1124,7 +1132,10 @@ test('a cached preparation remains visible but cannot be approved before the mou
   await screen.findByText('Packet A · 0.000001')
   // The wait is quiet: no banner appears in the page while the mounted read lands.
   expect(screen.queryByText(/Verifying/)).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })).toBeDisabled()
+  const approve = screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
+  expect(approve).toHaveAttribute('aria-disabled', 'true')
+  expect(approve).toHaveAccessibleDescription('Updating…')
+  await userEvent.click(approve)
   expect(client.approve).not.toHaveBeenCalled()
   const complete = finish
   if (!complete) {
@@ -1133,11 +1144,8 @@ test('a cached preparation remains visible but cannot be approved before the mou
   await act(async () => {
     complete(snapshot)
   })
-  await waitFor(() =>
-    expect(
-      screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' }),
-    ).toBeEnabled(),
-  )
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
   expect(client.approve).not.toHaveBeenCalled()
 })
 
@@ -1258,6 +1266,7 @@ test.each([
   [500, 'internal_error', 'The command outcome is not confirmed.'],
   // An agent's flag raised after this page's read.
   [409, 'warning_unresolved', 'The command was not accepted.'],
+  [409, 'stored_data_damaged', 'so this attempt saved nothing'],
 ])('a command answered %i %s says “%s”', async (status, code, message) => {
   const client = fakeClient()
   const user = userEvent.setup()
@@ -1528,4 +1537,234 @@ test('blocked preparation loads each lot’s reason and additional issues on dem
   expect(await screen.findByText('Second fill changed')).toBeVisible()
   await user.click(reason)
   expect(screen.queryByText('Second fill changed')).toBeNull()
+})
+
+/** Holds the next read of the workspace; the returned function answers it as the fake then would. */
+function holdNextRead(client: ManualClient) {
+  const answer = vi.mocked(client.workspace).getMockImplementation()!
+  const held = deferred<ManualWorkspaceDto>()
+  vi.mocked(client.workspace).mockReturnValueOnce(held.promise)
+
+  return async (change: Partial<ManualWorkspaceDto> = {}) => {
+    const read = await answer(batchId)
+    await act(async () => held.resolve({ ...read, ...change }))
+  }
+}
+
+test('Changes reopened from cache says each command is updating until its own read lands', async () => {
+  const client = fakeClient()
+  await prepareA(client)
+  const cache = connectedCache()
+  const key = serverQueryKey(fixtureScope, 'manual', batchId)
+  cache.setQueryData(key, await client.workspace(batchId))
+  const landPreparations = holdNextRead(client)
+  const user = userEvent.setup()
+  const props = { batch, client, navigate: vi.fn() }
+
+  const view = render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />, {
+    cache,
+  })
+  const approve = await screen.findByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
+  await waitFor(() => expect(approve).toHaveAccessibleDescription('Updating…'))
+  expect(approve).toHaveAttribute('aria-disabled', 'true')
+  expect(screen.getByRole('checkbox', { name: 'Packet A' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  await user.click(approve)
+  expect(client.approve).not.toHaveBeenCalled()
+  await landPreparations()
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
+  view.unmount()
+
+  await client.approve(
+    {
+      preparation_id: prep,
+      expected_plan_sha256: preview.plan_sha256,
+      expected_review_fingerprint: preview.review_fingerprint,
+      selected_lot_ids: [a],
+      expected_target_revision: preview.target_revision,
+    },
+    crypto.randomUUID(),
+  )
+  cache.setQueryData(key, await client.workspace(batchId))
+  const landRounds = holdNextRead(client)
+  render(<ManualWorkspace {...props} stage="results" runId={runId} />, { cache })
+  const queue = await screen.findByRole('button', { name: 'Queue supervised apply' })
+  expect(queue).toHaveAccessibleDescription('Updating…')
+  act(() => queue.focus())
+  await user.keyboard('{Enter}')
+  expect(client.start).not.toHaveBeenCalled()
+  await landRounds()
+  await waitFor(() => expect(queue).not.toHaveAttribute('aria-disabled'))
+  expect(queue).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(client.start).toHaveBeenCalledTimes(1)
+})
+
+test('a new preparation and its round are not called unavailable before the list is read again', async () => {
+  const client = fakeClient()
+  await client.review(
+    batchId,
+    { expected_batch_revision: batch.revision, selected_lot_ids: [a] },
+    crypto.randomUUID(),
+  )
+  const user = userEvent.setup()
+  const navigate = vi.fn()
+  const props = { batch, client, navigate }
+  const view = render(<ManualWorkspace {...props} stage="approve" />, { cache: connectedCache() })
+  const show = await screen.findByRole('button', { name: 'Show what will change' })
+  await waitFor(() => expect(show).not.toHaveAttribute('aria-disabled'))
+
+  const landPreparation = holdNextRead(client)
+  await user.click(show)
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('approve', prep))
+  view.rerender(<ManualWorkspace {...props} stage="approve" preparationId={prep} />)
+  expect(screen.getByText('Packet A · 0.000001')).toBeVisible()
+  expect(screen.queryByText(/This preparation can’t be approved here/)).not.toBeInTheDocument()
+  await landPreparation()
+  const approve = screen.getByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
+
+  const landRound = holdNextRead(client)
+  await user.click(approve)
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('results', runId))
+  view.rerender(<ManualWorkspace {...props} stage="results" runId={runId} />)
+  expect(screen.getByText('Loading')).toBeInTheDocument()
+  expect(screen.queryByText(/Nothing has been added to InvenTree/)).not.toBeInTheDocument()
+  expect(screen.queryByText('Pending changes')).not.toBeInTheDocument()
+  expect(screen.queryByText(/That approval round is unavailable/)).not.toBeInTheDocument()
+  await landRound()
+  expect(await screen.findByRole('button', { name: 'Queue supervised apply' })).toBeEnabled()
+  expect(screen.queryByText('Loading')).not.toBeInTheDocument()
+})
+
+test('a round or preparation the list still lacks once read is called unavailable', async () => {
+  const client = fakeClient()
+  const cache = connectedCache()
+  cache.setQueryData(
+    serverQueryKey(fixtureScope, 'manual', batchId),
+    await client.workspace(batchId),
+  )
+  const land = holdNextRead(client)
+  const props = { batch, client, navigate: vi.fn() }
+  const view = render(<ManualWorkspace {...props} stage="results" runId={runId} />, { cache })
+  expect(screen.queryByText(/That approval round is unavailable/)).not.toBeInTheDocument()
+  await land()
+  expect(await screen.findByText(/That approval round is unavailable/)).toBeVisible()
+
+  view.rerender(<ManualWorkspace {...props} stage="approve" preparationId={prep} />)
+  expect(screen.getByText(/This preparation can’t be approved here/)).toBeVisible()
+})
+
+test('Review opened over an older cached read waits for its own before naming another client', async () => {
+  const client = fakeClient()
+  const cache = connectedCache()
+  const older = { ...(await client.workspace(batchId)), revision: '9007199254740992' }
+  cache.setQueryData(serverQueryKey(fixtureScope, 'manual', batchId), older)
+  const land = holdNextRead(client)
+  const view = render(
+    <ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />,
+    { cache },
+  )
+  expect(screen.queryByText(/Saved capture changed in another client/)).not.toBeInTheDocument()
+  await land()
+  const mark = screen.getByRole('button', { name: 'Mark selected reviewed' })
+  await waitFor(() => expect(mark).not.toHaveAttribute('aria-disabled'))
+  expect(screen.queryByText(/Saved capture changed in another client/)).not.toBeInTheDocument()
+  view.unmount()
+
+  // A read that lands at another revision is a change made elsewhere.
+  const landNewer = holdNextRead(client)
+  render(<ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} />)
+  await landNewer({ revision: '9007199254740994' })
+  expect(await screen.findByText(/Saved capture changed in another client/)).toBeVisible()
+})
+
+test('a warning the list has earned stays when a later read fails', async () => {
+  const client = fakeClient('9007199254740994')
+  const cache = connectedCache()
+  render(
+    <ManualWorkspace
+      batch={batch}
+      client={client}
+      stage="results"
+      runId={runId}
+      navigate={vi.fn()}
+    />,
+    { cache },
+  )
+  expect(await screen.findByText(/That approval round is unavailable/)).toBeVisible()
+  expect(screen.getByText(/Saved capture changed in another client/)).toBeVisible()
+
+  vi.mocked(client.workspace).mockRejectedValueOnce(new Error('offline'))
+  await act(async () => {
+    await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'manual', batchId) })
+  })
+  expect(await screen.findByText(/Status unavailable/)).toBeVisible()
+  expect(screen.getByText(/That approval round is unavailable/)).toBeVisible()
+  expect(screen.getByText(/Saved capture changed in another client/)).toBeVisible()
+  expect(screen.queryByText('Loading')).not.toBeInTheDocument()
+})
+
+test('an approved round is neither loading nor called unavailable when the read after it fails', async () => {
+  const client = fakeClient()
+  await prepareA(client)
+  const user = userEvent.setup()
+  const props = { batch, client, navigate: vi.fn() }
+  const view = render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />, {
+    cache: connectedCache(),
+  })
+  const approve = await screen.findByRole('button', { name: 'Approve 1 lot and add to InvenTree' })
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
+  vi.mocked(client.workspace).mockRejectedValueOnce(new Error('offline'))
+  await user.click(approve)
+  view.rerender(<ManualWorkspace {...props} stage="results" runId={runId} />)
+  expect(await screen.findByText(/Status unavailable/)).toBeVisible()
+  expect(screen.queryByText('Loading')).not.toBeInTheDocument()
+  expect(screen.queryByText(/That approval round is unavailable/)).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Refresh retained state' }))
+  expect(await screen.findByRole('button', { name: 'Queue supervised apply' })).toBeEnabled()
+})
+
+test('Approve says it is updating even when the cached list is from before its preparation', async () => {
+  const client = fakeClient()
+  const cache = connectedCache()
+  const older = await client.workspace(batchId)
+  await prepareA(client)
+  const props = { batch, client, navigate: vi.fn() }
+  render(<ManualWorkspace {...props} stage="approve" preparationId={prep} />, {
+    cache,
+  })
+  const name = 'Approve 1 lot and add to InvenTree'
+  const approve = await screen.findByRole('button', { name })
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
+
+  // A cache write is not a read, so the page waits for its own again.
+  const land = holdNextRead(client)
+  act(() => {
+    cache.setQueryData(serverQueryKey(fixtureScope, 'manual', batchId), {
+      ...older,
+      lots: older.lots.map((lot) => ({ ...lot, reviewed: lot.lot_id === a })),
+    })
+    void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'manual', batchId) })
+  })
+  await waitFor(() => expect(approve).toHaveAccessibleDescription('Updating…'))
+  await land()
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'))
+  expect(approve).toBeEnabled()
+})
+
+test('a batch drawn from the cache names no other client while its own read is to land', async () => {
+  const client = fakeClient('9007199254740994')
+  render(
+    <ManualWorkspace batch={batch} client={client} stage="review" navigate={vi.fn()} displayOnly />,
+  )
+  expect(await screen.findByRole('checkbox', { name: 'Select Packet A' })).toBeInTheDocument()
+  expect(screen.queryByText(/Saved capture changed in another client/)).not.toBeInTheDocument()
 })

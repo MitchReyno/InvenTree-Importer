@@ -11,7 +11,7 @@ import {
 import { canonicalRecord } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
-import { fail } from '#/processing/model.ts'
+import { fail, type StaleReason } from '#/processing/model.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.service.ts'
 import { lockBatchShared } from '#/capture/reads.service.ts'
@@ -31,6 +31,8 @@ import {
   selectDeliverableItems,
   selectInboxItem,
   selectItemByKey,
+  selectItemsKeyed,
+  selectToldStale,
   selectLastSeq,
   selectLineageBatch,
   selectLineageLive,
@@ -193,6 +195,30 @@ export async function revisionSent(client: PoolClient, lineageId: string, idempo
   return false
 }
 
+/**
+ * What items keyed `<prefix>:<id>` about these lots' identities called stale, with the reason told,
+ * to the batch's lead or to the lots' Research.
+ */
+export async function toldStale(
+  client: PoolClient,
+  batchId: string,
+  lotIds: readonly string[],
+  prefixes: readonly string[],
+) {
+  const keys = prefixes.map((prefix) => `${prefix}:%`)
+  const { rows } = await selectToldStale(client, batchId, lotIds, keys)
+  return new Map(rows.map(({ id, reason }) => [id, reason as StaleReason]))
+}
+
+/** The lineage's revision items whose key starts so, in order, with the proposals each names. */
+export async function itemsKeyed(
+  client: PoolClient,
+  lineageId: string,
+  prefixes: readonly string[],
+) {
+  return (await selectItemsKeyed(client, lineageId, prefixes)).rows
+}
+
 /** Whether the lineage has a session to tell, or a lot job one will claim. */
 export async function lineageLive(client: PoolClient, lineageId: string) {
   return Boolean((await selectLineageLive(client, lineageId)).rowCount)
@@ -228,15 +254,15 @@ export async function releaseInboxItems(client: PoolClient, itemIds: readonly st
 }
 
 /**
- * An item's payload as it is given now. A `/7` revision naming what an observation shows (its
+ * An item's payload as it is given now. A revision naming what an observation shows (its
  * reading, inline or left to the brief, crop, count or same-item mark) when the operator has since
  * removed its evidence names that evidence's removal instead, as the brief leaves it out; the stored item, and the history, keep what was recorded.
  */
 export async function deliverablePayload(client: PoolClient, kind: string, payload: unknown) {
-  const revision = payload as Partial<SessionRevisionV2Dto>
-  if (kind !== 'revision' || revision.schema_version !== 'bench-intake-revision/2') {
+  if (kind !== 'revision') {
     return payload
   }
+  const revision = payload as SessionRevisionV2Dto
 
   // Every change that says what an observation shows: its reading, its crop, its count or the
   // observation it shows the same item as.
@@ -296,6 +322,13 @@ export async function wakingSessionInbox(client: PoolClient, lineageId: string, 
   const acked = await ackedSeq(client, lineageId)
   const rows = await selectPendingCount(client, lineageId, reader, acked)
   return rows[0]?.waking ?? 0
+}
+
+/** Its pending value notices, which wake the session once they settle. */
+export async function settlingSessionInbox(client: PoolClient, lineageId: string, reader: string) {
+  const acked = await ackedSeq(client, lineageId)
+  const rows = await selectPendingCount(client, lineageId, reader, acked)
+  return rows[0]?.settling ?? 0
 }
 
 /**

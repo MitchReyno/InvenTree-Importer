@@ -19,7 +19,7 @@ import {
 } from '@invimport/contracts'
 import { canonicalMedia, idempotentMedia } from './encoding.service.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
-import { transaction } from '#/db/database.ts'
+import { answeredByRead } from '#/db/answered-by-read.ts'
 import { selectEvidenceId } from './evidence.repository.ts'
 import {
   insertDecodeCommand,
@@ -256,7 +256,7 @@ function mediaEventKind(change: Change): EventKind {
 }
 
 function activeLotIds(capture: CaptureSnapshotDto) {
-  return new Set(capture.lots.filter((lot) => lot.retired !== true).map((lot) => lot.id))
+  return new Set(capture.lots.filter((lot) => !lot.retired).map((lot) => lot.id))
 }
 
 /** Every item whose current group is this one, removed items included. */
@@ -274,7 +274,10 @@ export async function editMedia(
   input: MediaEditDto,
 ) {
   validate('MediaEdit', input)
-  return transaction(pool, (client) =>
+
+  const read = (client: PoolClient) => operatorMediaSnapshot(client, binding, batchId)
+
+  return answeredByRead(pool, read, (client, applied) =>
     idempotentMedia(
       client,
       {
@@ -387,8 +390,8 @@ export async function editMedia(
           batch_id: batchId,
           revision,
         })
-        // TODO(#1268): over 256 KiB this can't be retained, so no media edit can be saved.
-        return operatorMediaSnapshot(client, binding, batchId)
+        await applied()
+        return { revision }
       },
     ),
   )

@@ -95,8 +95,8 @@ An Images session's `images/1` crops (recipe `/2`, `bench-intake-view/2`) are re
 The operator confirms with the media edit `select_images` (`media/image-selections/image-selection-edit.service.ts`): each recipe `/2` must name a present, ready original of the batch with its digest and page size and fit its page; it becomes a derived crop through `media_derivation` and a decode command, reusing a queued or ready derivation of the same recipe.
 The set is appended to `media_image_selection` and its items (one Part image, up to eight ordered stock images); the latest row is the lot's current set, and an empty row clears it.
 The media worker derives a recipe `/2` as the decoder's lossless PNG crop. Removing a photo writes a new set without its crops for each affected lot; restoring it keeps them cleared.
-On a deployment whose capability is `owned-fake-effects/3`, preparation seals a `/7` lot's confirmed images into its `bench-effects-plan/3` plan (`review/stage-plan.service.ts`): each stock image becomes its own stock attachment, up to eight per lot with its ordinary attachment selection, and the Part image becomes one `part_image` effect for a Part the run creates or for an existing target that pass 3 read as having none.
-On `owned-fake-effects/1` or `/2` such a lot is blocked by name, and a retained `/6` lot keeps its single attachment. Planning is all that is active: no `/3` deployment is activated yet, so nothing runs these effects outside the owned-fake tests until the activation and cutover are done.
+On a deployment whose capability is `owned-fake-effects/3`, preparation seals a lot's confirmed images into its `bench-effects-plan/3` plan (`review/stage-plan.service.ts`): each stock image becomes its own stock attachment, up to eight per lot with its ordinary attachment selection, and the Part image becomes one `part_image` effect for a Part the run creates or for an existing target that pass 3 read as having none.
+On `owned-fake-effects/1` or `/2` such a lot is blocked by name. Only tests provision a `/3` deployment.
 
 ### PDF page extracts
 
@@ -114,7 +114,7 @@ A fetch goes on when the browser has gone. The same command sent again fetches a
 
 ### Field-question figures
 
-A `/7` Examine record's question material may carry figures for each doubtful field. `publish` checks them as `ask` checks its own, stores them in `processing_proposal_figure` (migration `0085`) by record, field and index, and queues each as a view render keyed by its recipe digest.
+An Examine record's question material may carry figures for each doubtful field. `publish` checks them as `ask` checks its own, stores them in `processing_proposal_figure` (migration `0085`) by record, field and index, and queues each as a view render keyed by its recipe digest.
 NOS signals never ask, so their figures are checked and then neither stored there nor rendered.
 The sweep keeps such a view while a row names it, and queues it again after a removed photo comes back, as it does for a question's. A field question shows each stored figure with its render state and leaves out one whose photo was removed.
 `GET /api/v1/batches/:batchId/processing/proposals/:proposalId/figures/:field/:index/:size` serves the `view` or `thumb` WebP under the batch's scope, 404 for an unknown field or figure or a removed photo and 409 while it is preparing or after it failed.
@@ -131,6 +131,7 @@ That marks `evidence_removed` on every current session proposal citing or relyin
 Both are refused in an archived batch, and record `media_removed` or `media_restored` events.
 
 `mediaSnapshot` leaves removed items and their derivations out of `evidence` and lists them in `removed` (label, first-page preview, each version's ID, kind and media type, so a value citing one still reads as a photo or document, and `position`, the item's index among all the batch's files in upload order, so clients number shared names over present and removed files alike), so every consumer built on it skips them: Processing inputs and their evidence notes, the Examine lead manifest, preparation and its `no_supporting_evidence` gate, records and operator review.
+A media edit is answered with the operator's snapshot but retains only the revision it made, so a batch whose snapshot is over 256 KiB can still be edited, and brought back under a limit.
 Removed items still count towards the 200-item capacity. The operator's snapshot (`operatorMediaSnapshot`, for the routes and edit responses) adds `pinned_by` (the earliest pinning approval, timed by its run's command), `lot_ids`, `sole_evidence_lot_ids` and `selected_attachment_of`, computed by `media/removal/removal-impact.ts` with the same supporting-evidence rule as Review.
 `GET /media/removal-impact?evidence_ids=…` (`MediaRemovalImpact`) computes the same fields for several items removed together, so a bulk delete can name a lot that only their combination leaves without evidence.
 

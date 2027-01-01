@@ -2,15 +2,14 @@ import { randomUUID } from 'node:crypto'
 import type {
   AgentSettingsDto,
   AgentSettingsUpdateDto,
-  SessionInputDto,
+  ProcessingInputV7Dto,
 } from '@invimport/contracts'
-import { processingFixture } from './processing.ts'
+
 import { transaction } from '#/db/database.ts'
 import { reserveProcessingMedia } from '#/processing/media.service.ts'
 import { createSessionAttempt } from '#/processing/sessions/session-attempts.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-
-export type Fixture = Awaited<ReturnType<typeof processingFixture>>
+import type { Fixture } from './lot-pipeline.ts'
 
 /** Claude on with subscription sign-in as the default, Codex on with an API key. */
 export function bothProviders(expected_revision: string): AgentSettingsUpdateDto {
@@ -43,15 +42,9 @@ export async function queueLotAttempt(
   lotId: string,
   stage: 'research' | 'images',
   settings?: AgentSettingsDto,
-  profileId:
-    | 'native-agent/2'
-    | 'synthetic-session/1'
-    | 'shared-vm-agent/1'
-    | 'shared-vm-agent/4' = 'native-agent/2',
+  profileId: 'native-agent/3' | 'shared-vm-agent/4' = 'native-agent/3',
 ) {
-  // The VM stage profile seals `/7`, and only under a configuration that runs it.
-  const stageProfile = profileId === 'shared-vm-agent/4'
-  const config = stageProfile ? { ...fixture.config, profileId } : fixture.config
+  const config = { ...fixture.config, profileId }
   return transaction(fixture.api.pool, async (client) => {
     const media = await reserveProcessingMedia(client, fixture.config, capture.batch, [lotId])
     const jobId = randomUUID()
@@ -64,7 +57,7 @@ export async function queueLotAttempt(
       '1',
       media.get(lotId)!,
       null,
-      { settings, ...(stageProfile ? { inputVersion: 'bench-intake-input/7' as const } : {}) },
+      { settings },
     )
     await client.query(
       `INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state)
@@ -75,7 +68,10 @@ export async function queueLotAttempt(
   })
 }
 
-export async function sealedInput(fixture: Fixture, inputId: string): Promise<SessionInputDto> {
+export async function inputManifest(
+  fixture: Fixture,
+  inputId: string,
+): Promise<ProcessingInputV7Dto> {
   const row = await fixture.db.pool.query<{ manifest_bytes: Buffer; manifest_digest: Buffer }>(
     'SELECT manifest_bytes,manifest_digest FROM processing_input WHERE id=$1',
     [inputId],

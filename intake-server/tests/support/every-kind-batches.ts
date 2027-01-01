@@ -1,24 +1,19 @@
 import { randomUUID } from 'node:crypto'
-import { assert, type TestContext } from 'vitest'
+import { type TestContext } from 'vitest'
 import type { EffectKind } from '#/execution/effects/effects-plan.ts'
+import type { OrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
 import { PART_144 } from './existing-part-batch.ts'
 import { confirmImages, crops, seedOriginal } from './stage-images.ts'
-import {
-  decided,
-  observe,
-  res0144,
-  selectDatasheet,
-  settle,
-  snapshot,
-  stageFixture,
-  type StageFixture,
-} from './stage-preparation.ts'
+import { decided, res0144, selectDatasheet, settle, stageFixture } from './stage-preparation.ts'
+import { observe, edit } from './batch-routes.ts'
+import type { ManualFixture } from './manual.ts'
 
 /** The fixture of each effects plan version that prepares a lot's Part, oldest first. */
 export const VERSIONS = ['stage', 'fourth', 'fifth'] as const
 export type Version = (typeof VERSIONS)[number]
 
-export type PlannedKind = EffectKind | 'create_stock'
+/** An order's own steps aren't here: neither batch asks for one. */
+export type PlannedKind = Exclude<EffectKind, OrderStepKind> | 'create_stock'
 
 /** The first version whose plan of each batch has the kind; a new kind doesn't compile without one. */
 const SINCE: Record<
@@ -61,24 +56,16 @@ export const kindsOf = (name: BatchName, version: Version) =>
     .sort()
 
 export interface KindsBatch {
-  fixture: StageFixture
+  fixture: ManualFixture
   batchId: string
   lotId: string
   /** Someone gives the existing Part what the lot would, so a round finds it taken; or undoes it. */
   taken?: (now: boolean) => Promise<void>
 }
 
-async function edit(fixture: StageFixture, batchId: string, change: object) {
-  const { status, value } = await fixture.http(`/batches/${batchId}/edits`, {
-    expected_revision: (await snapshot(fixture, batchId)).revision,
-    change,
-  })
-  assert.strictEqual(status, 200, JSON.stringify(value))
-}
-
 /** Gives the batch a new location and a new supplier, and the lot's stock a tag. */
 async function draftRecords(
-  fixture: StageFixture,
+  fixture: ManualFixture,
   batchId: string,
   lotId: string,
   version: Version,
@@ -120,7 +107,7 @@ async function draftRecords(
 }
 
 /** Confirms a Part image, a stock photo and a datasheet for the lot. */
-async function files(fixture: StageFixture, batchId: string, lotId: string) {
+async function files(fixture: ManualFixture, batchId: string, lotId: string) {
   const [part, stock] = await crops(fixture, batchId, lotId, 2)
   await confirmImages(fixture, batchId, lotId, part!, [stock!])
   const pdf = await seedOriginal(fixture, batchId, 'application/pdf')

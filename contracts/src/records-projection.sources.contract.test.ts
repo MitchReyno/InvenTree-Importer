@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
@@ -53,10 +54,11 @@ const ref = (n: number) => {
 
 function capture(lotExtra: object = {}): CaptureSnapshotDto {
   return {
+    ...EMPTY_CAPTURE,
     id: id(1),
     revision: '9',
     target_context_id: context,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'set', value: ref(913) } },
+    defaults: { location: { mode: 'set', value: ref(913) } },
     parts: [{ id: part, label: 'Regulator', revision: '1', choice: { mode: 'unset' } }],
     lots: [
       {
@@ -157,14 +159,13 @@ const job = (n: number, stage: string, proposals: object[]) => ({
   questions: [],
 })
 const processing = (jobs: object[]) =>
-  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+  ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
 
 /** Match's lot, first merged from Examine's identity, with the fields merged now. */
 const match = (merged: object[]) =>
   ({
     batch_id: id(1),
     capture_revision: '9',
-    pipeline: 'match',
     lots: [
       {
         lot_id: lot,

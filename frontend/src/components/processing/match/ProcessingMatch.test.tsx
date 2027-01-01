@@ -80,7 +80,6 @@ async function show({
       const read: BatchMatchDto = {
         batch_id: H.batch,
         capture_revision: '7',
-        pipeline: 'match',
         lots: server.lots,
         questions: server.questions,
       }
@@ -197,7 +196,7 @@ test.each([
     'renewed after a refusal',
     new IntakeRequestError(409, 'match_waiting'),
     false,
-    /^.?Match is still searching/,
+    /^.?Match can’t do that for this lot yet/,
   ],
 ])('a command’s key is %s', async (_case, failure, same, words) => {
   const { client } = await show({ lots: [] })

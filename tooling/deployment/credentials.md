@@ -55,8 +55,8 @@ If you enabled the setting after a code was shown, choose **Cancel sign-in** and
 Closing the dialog earlier makes one final check, releases a sign-in that check finds completed, and cancels a login still pending.
 **Sign out**, on the card, is applied by Save too. [Codex app-server authentication](https://developers.openai.com/codex/app-server#authentication)
 
-First install the browser policy and guest memory, as [native tools](dispatch.md#shared-vm-sessions-with-native-tools) describes. Then start a dedicated Codex subscription relay alongside any other relays. The guest’s persistent `codex-versions` directory holds sign-ins, including one in progress, and saved keys. `codex-threads` holds session data. `codex-state` holds a sign-in left by an older release or rebuilt by a rollback.
-Keep all three private and exclude them from backups. The subscription container receives a provider-specific HTTPS proxy that accepts `auth.openai.com` and `chatgpt.com` on port 443.
+First install the browser policy and guest memory, as [native tools](dispatch.md#shared-vm-sessions-with-native-tools) describes. Then start a dedicated Codex subscription relay alongside any other relays. The guest’s persistent `codex-versions` directory holds sign-ins, including one in progress, and saved keys. `codex-threads` holds session data.
+Keep both private and exclude them from backups. The subscription container receives a provider-specific HTTPS proxy that accepts `auth.openai.com` and `chatgpt.com` on port 443.
 
 ```sh
 INTAKE_VM_CODEX_SUBSCRIPTION=1 \
@@ -99,9 +99,6 @@ Migration `0068` adds `agent_session_raw_output`, where the session worker keeps
 Apply it, then refresh the coordinator and API roles' grants the way they were provisioned, before starting the new build's API and session worker: the coordinator stores and sweeps records, and the API role reads them for the Raw output dialog, which says raw output is unavailable right now without its grant.
 The coordinator role's grants also set that role's two parameter-logging limits to `0`, which needs a superuser; a provisioner without that right still grants the rest and logs `raw_output_parameter_logging_unset`.
 If its startup check finds a stored value could be logged (either limit isn't `0` for that role or its database, `auto_explain` or pgAudit is loaded, or an encoding isn't UTF-8), the worker logs `raw_output_logging_unsafe` at start and stores no raw output, though it still sweeps old records while its raw output connection stays open.
-
-When the earlier verify-only Apply runner and the stage writer share database roles, budget eight connections for their runner role and eight for their Apply role.
-With the session worker on the same scheduler role, allow twenty scheduler connections for the three processes, including SDK listeners and startup probes.
 
 The session worker opens one connection more than builds before raw output was kept, for raw output's store and sweep, and holds every connection open from startup rather than only while busy: the coordinator role's four for turns and one for raw output, the writer role's four when `INTAKE_AGENT_WRITER_DATABASE_URL` is set, and the scheduler's four (three system, one client).
 That is thirteen held at all times, or nine without the writer. Size the server's `max_connections`, net of its reserved slots, and any `CONNECTION LIMIT` on the database for those plus the API's and every other client's: the startup check counts only the room left when the worker starts, not connections the API opens later.

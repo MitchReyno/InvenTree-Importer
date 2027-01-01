@@ -24,7 +24,7 @@ function counted(id: string, research: Partial<typeof none> = {}) {
     batch_id: id,
     paused: false,
     lots: 1,
-    steps: { examine: none, research: { ...none, ...research }, images: none, inventory: none },
+    steps: { examine: none, research: { ...none, ...research }, images: none },
   }
 }
 

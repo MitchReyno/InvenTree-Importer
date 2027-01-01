@@ -31,7 +31,7 @@ describe('grants', () => {
     ])
   })
 
-  test('no purpose deletes, updates a whole table, or fences, switches or designates a target', () => {
+  test('no purpose deletes, updates a whole table, or designates a target', () => {
     for (const purpose of PURPOSES) {
       const held = requiredPrivileges(executorGrantPlan(purpose))
       assert.sameMembers(
@@ -44,9 +44,7 @@ describe('grants', () => {
       const writes = [...tables(purpose, 'INSERT'), ...tables(purpose, 'UPDATE')]
       assert.isEmpty(
         writes.filter((table) =>
-          /^(executor_effects_cutover|executor_effects_switch|executor_run_retirement|deployment_designation|executor_deployment|executor_source)/.test(
-            table,
-          ),
+          /^(deployment_designation|executor_deployment|executor_source)/.test(table),
         ),
       )
     }

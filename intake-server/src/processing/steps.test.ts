@@ -5,6 +5,7 @@ describe('steps', () => {
   const lot = '00000000-0000-4000-8000-000000000101'
   const retired = '00000000-0000-4000-8000-000000000102'
   const part = '00000000-0000-4000-8000-000000000103'
+  const waiting = '00000000-0000-4000-8000-000000000106'
 
   test('step counts keep the lead job, active lots and parts, and leave out retired lots', () => {
     const jobs = [
@@ -40,18 +41,18 @@ describe('steps', () => {
         state: 'interrupted',
         questions: [{ state: 'answered' }],
       },
-      { subject_id: lot, stage: 'inventory', state: 'waiting_for_capacity', questions: [] },
+      { subject_id: waiting, stage: 'research', state: 'waiting_for_capacity', questions: [] },
       { subject_id: null, stage: 'examine', state: 'waiting_for_login', questions: [] },
     ]
 
     const work = countStageWork(jobs, live)
 
     assert.deepEqual(work.research, {
-      jobs: 2,
+      jobs: 3,
       ready: 2,
       running: 0,
       waiting: 0,
-      queued: 0,
+      queued: 1,
       questions: 0,
       failed: 0,
       ready_lots: 1,
@@ -67,10 +68,16 @@ describe('steps', () => {
       failed: 0,
       ready_lots: 0,
     })
-    assert.strictEqual(work.inventory.queued, 1)
     assert.strictEqual(work.examine.waiting, 1)
     assert.deepEqual(
-      [...liveLotIds({ lots: [{ id: lot }, { id: retired, retired: true }] })],
+      [
+        ...liveLotIds({
+          lots: [
+            { id: lot, retired: false },
+            { id: retired, retired: true },
+          ],
+        }),
+      ],
       [lot],
     )
   })

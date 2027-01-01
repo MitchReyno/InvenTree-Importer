@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull, ne, notExists, notInArray, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, notExists, notInArray, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { agentBatchPauses, agentSessions, agentSlots } from '#/agents/schema.ts'
 import { captureBatches } from '#/capture/schema.ts'
@@ -133,10 +133,7 @@ export function selectQueuedAhead(
           notInArray(processingAttempts.state, ['cancelled', 'superseded']),
           isNull(agentSlots.slotIndex),
           sql`(${sql.join(claimOrder(), sql`, `)}) < (${lot}::boolean, ${queuedAt ? sql`${queuedAt.toISOString()}::timestamptz` : sql`now()`}, ${attemptId}::uuid)`,
-          // A queued Inventory may be waiting at its gate without a slot, so no session queues
-          // behind one: Research and Images it waits for, nor another lot's ready Inventory.
-          ne(processingJobs.stage, 'inventory'),
-          // Nor behind a lot stage Match holds, or a lot group all of whose lots it holds: it
+          // Nothing queues behind a lot stage Match holds, or a lot group all of whose lots it holds: it
           // waits at its gate without a slot too.
           attemptNotHeld(db, { slotOrder: true }),
         ),
@@ -231,15 +228,6 @@ export function updateConfirmedSlotReleased(
         ),
       )
       .returning({ slot: agentSlots.slotIndex }),
-  )
-}
-
-export function selectSlotTurnChild(client: PoolClient, attemptId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ turnChild: agentSlots.turnChild })
-      .from(agentSlots)
-      .where(eq(agentSlots.attemptId, attemptId)),
   )
 }
 

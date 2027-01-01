@@ -3,11 +3,8 @@ import type { PoolClient } from 'pg'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { matchGate } from '#/processing/match/gate.service.ts'
 import type { StageHolds } from '#/processing/field-questions.service.ts'
-import {
-  claimPinnedIdentity,
-  lotRetired,
-  pinnedIdentityCurrent,
-} from '#/processing/stable-identity.service.ts'
+import { lotMayRun, type LotSessionWork } from '#/processing/match/modes.service.ts'
+import { lotRetired, repairLotIdentity } from '#/processing/stable-identity.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { attemptMembers, type LotGroup } from '#/processing/lot-groups.service.ts'
 import {
@@ -46,20 +43,29 @@ export async function memberWork(client: PoolClient, attemptId: string): Promise
   })
 }
 
-/** Why one lot of a group can't run now: Match's gate, or a pinned identity no longer current. */
+/** Why one lot of a group can't run now: Match's gate, or its identity (`lotMayRun`). */
 export type MemberBlock = 'match' | 'identity'
 
+/** The lot's work, as `lotMayRun` reads it. */
+export function lotSessionWork(attemptId: string, member: MemberWork): LotSessionWork {
+  return {
+    lotId: member.lotId,
+    attemptId,
+    lineageId: member.jobId,
+    sealed: member.manifest.match,
+  }
+}
+
 /**
- * What stops one lot of the group running now, or null when nothing does: its gate must allow its
- * sealed or acknowledged mode (or a current `match` item is waiting to end its wait), and once the
- * session has run, its pinned identity must still be current. This only reads; session reads call
- * it to say why a lot's message waits.
+ * What stops one lot of the group running now, or null when nothing does: Match's gate must allow
+ * its sealed or acknowledged mode (or a current `match` item is waiting to end its wait), and its
+ * identity must let it run. This only reads; session reads call it to say why a lot's message waits.
  */
 export async function memberBlock(
   client: PoolClient,
   attemptId: string,
   member: MemberWork,
-  { started, holds }: { started: boolean; holds?: StageHolds },
+  { holds }: { holds?: StageHolds } = {},
 ): Promise<MemberBlock | null> {
   const gate = await matchGate(
     client,
@@ -72,48 +78,33 @@ export async function memberBlock(
   if (!gate.allowed) {
     return 'match'
   }
-  if (started && !(await pinnedIdentityCurrent(client, member.manifest.pinned_proposal_ids))) {
-    return 'identity'
-  }
-  return null
+  return (await lotMayRun(client, lotSessionWork(attemptId, member))) ? null : 'identity'
 }
 
-/** Whether Match lets one lot of the group run now (`memberBlock`). */
+/** Whether one lot of the group can run now (`memberBlock`). */
 export async function memberRunnable(
   client: PoolClient,
   attemptId: string,
   member: MemberWork,
-  options: { started: boolean; holds?: StageHolds },
+  options: { holds?: StageHolds } = {},
 ) {
   return (await memberBlock(client, attemptId, member, options)) === null
 }
 
-/** A pinned identity check: the claim's repairs a broken basis, a read's only looks. */
-export type PinCheck = (
-  client: PoolClient,
-  pinned: readonly string[],
-) => Promise<{ current: boolean; repaired: boolean }>
-
-/** The read-only pin check, for session reads. */
-export const lookAtPin: PinCheck = async (client, pinned) => ({
-  current: await pinnedIdentityCurrent(client, pinned),
-  repaired: false,
-})
+/** Repairs a lot's identity whose basis broke (`repairLotIdentity`), as only a claim does. */
+export type IdentityRepair = (client: PoolClient, lotId: string) => Promise<boolean>
 
 /**
- * What a group's claim does with one lot: a lot Review retired leaves it cancelled; before the
- * first turn, a lot whose pinned identity is no longer current leaves it released; after it, that
- * lot waits; otherwise it runs if Match lets it (`memberBlock`, before a turn).
+ * What a group's claim does with one lot: a lot Review retired leaves it cancelled; one that can't
+ * run waits (`memberBlock`), before the first turn as after it. A read passes no `repair`.
  */
 export async function memberClaim(
   client: PoolClient,
   attemptId: string,
   member: MemberWork,
-  turnCount: bigint,
-  pinCheck: PinCheck,
-  holds?: StageHolds,
+  { repair, holds }: { repair?: IdentityRepair; holds?: StageHolds } = {},
 ): Promise<{
-  outcome: 'retired' | 'released' | 'waits' | 'runnable'
+  outcome: 'retired' | 'waits' | 'runnable'
   /** What the lot waits for, with `waits`. */
   block?: MemberBlock
   repaired: boolean
@@ -121,42 +112,27 @@ export async function memberClaim(
   if (await lotRetired(client, member.lotId)) {
     return { outcome: 'retired', repaired: false }
   }
-  const pin = await pinCheck(client, member.manifest.pinned_proposal_ids)
-  if (!pin.current) {
-    return turnCount === 0n
-      ? { outcome: 'released', repaired: pin.repaired }
-      : { outcome: 'waits', block: 'identity', repaired: pin.repaired }
-  }
-  const block = await memberBlock(client, attemptId, member, { started: false, holds })
-  return block
-    ? { outcome: 'waits', block, repaired: pin.repaired }
-    : { outcome: 'runnable', repaired: pin.repaired }
+  const repaired = (await repair?.(client, member.lotId)) ?? false
+  const block = await memberBlock(client, attemptId, member, { holds })
+  return block ? { outcome: 'waits', block, repaired } : { outcome: 'runnable', repaired }
 }
 
 /**
- * The claim's per-lot checks for a group (`memberClaim`): a retired lot leaves it cancelled, and a
- * lot whose identity broke before its first turn leaves it released, as a one-lot session would be
- * cancelled, and waits for the next identity to requeue it. The session runs while any lot is
- * runnable, waits while all its lots wait, and is cancelled once it holds none. `changed` is
- * whether it changed Processing state: a pin repaired or a lot gone from the group.
+ * The claim's per-lot checks for a group (`memberClaim`): a retired lot leaves it cancelled. The
+ * session runs while any lot is runnable, waits while all its lots wait, and is cancelled once it
+ * holds none. `changed` is whether it changed Processing state: an identity repaired or a lot gone
+ * from the group.
  */
-export async function claimGroupLots(client: PoolClient, group: LotGroup, turnCount: bigint) {
+export async function claimGroupLots(client: PoolClient, group: LotGroup) {
   let changed = false
   let runnable = 0
   for (const member of await memberWork(client, group.attemptId)) {
-    const claim = await memberClaim(client, group.attemptId, member, turnCount, claimPinnedIdentity)
+    const claim = await memberClaim(client, group.attemptId, member, { repair: repairLotIdentity })
     changed ||= claim.repaired
     if (claim.outcome === 'retired') {
       await leaveGroup(client, group, member.jobId, 'cancelled')
       changed = true
-      continue
-    }
-    if (claim.outcome === 'released') {
-      await leaveGroup(client, group, member.jobId, 'released')
-      changed = true
-      continue
-    }
-    if (claim.outcome === 'runnable') {
+    } else if (claim.outcome === 'runnable') {
       runnable += 1
     }
   }
@@ -192,7 +168,7 @@ export async function lockGroupJobs(client: PoolClient, attemptId: string) {
 export async function retainHeldLotWaits(client: PoolClient, attemptId: string) {
   for (const member of await memberWork(client, attemptId)) {
     if (
-      (await memberRunnable(client, attemptId, member, { started: true })) ||
+      (await memberRunnable(client, attemptId, member)) ||
       (await finishedIn(client, attemptId, member.lotId))
     ) {
       continue

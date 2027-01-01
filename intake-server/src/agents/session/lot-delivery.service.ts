@@ -9,25 +9,31 @@ import {
   type InboxAcknowledgement,
   deliverablePayload,
   INBOX_READ_LIMIT,
-  pendingSessionInbox,
+  settlingSessionInbox,
   wakingSessionInbox,
   releaseInboxItems,
 } from '#/agents/tools/inbox.service.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
-import { continuationOwed, owedModes } from '#/processing/match/modes.service.ts'
+import { continuationOwed, identitySources, owedModes } from '#/processing/match/modes.service.ts'
 import type { LotGroup } from '#/processing/lot-groups.service.ts'
 import { brokenBases } from '#/processing/identity-basis.service.ts'
 import type { StageHolds } from '#/processing/field-questions.service.ts'
 import { memberRunnable, memberWork, type MemberWork } from './group/group-turn.service.ts'
-import { jobSubject, anyFreshProposal } from '#/processing/reads.service.ts'
+import { jobSubject, anyFreshProposal, watchedAttemptState } from '#/processing/reads.service.ts'
+import { TurnAttemptNotRunning } from './slots.service.ts'
 import {
+  selectGroupLaneCursor,
   selectLaneItems,
   selectLanePendingCount,
   selectWithdrawnOnly,
   upsertGroupLaneCursor,
   type LaneFilter,
 } from './group/group-lanes.repository.ts'
-import { lockLineageBatch } from '#/agents/tools/inbox.repository.ts'
+import {
+  lockLineageBatch,
+  selectAckedSeqs,
+  selectDeliverableAfter,
+} from '#/agents/tools/inbox.repository.ts'
 
 /** Precomputed group facts reused within one read transaction. */
 export interface PreparedGroupDelivery {
@@ -46,13 +52,12 @@ export interface PreparedGroupDelivery {
 export async function deliveryLineages(
   client: PoolClient,
   group: LotGroup,
-  started: boolean,
   work?: readonly MemberWork[],
   holds?: StageHolds,
 ) {
   const lineages = [group.lineageId]
   for (const member of work ?? (await memberWork(client, group.attemptId))) {
-    if (await memberRunnable(client, group.attemptId, member, { started, holds })) {
+    if (await memberRunnable(client, group.attemptId, member, { holds })) {
       lineages.push(member.jobId)
     }
   }
@@ -61,18 +66,17 @@ export async function deliveryLineages(
 
 /**
  * The group's pending items: every one for a session in a turn, and for a parked one only those
- * that may wake it now, or, with `waking` false, those that are still to. Value notices settle
- * across every lineage it reads, so edits to several of its lots wake it once.
+ * that may wake it now, or those `counting` says. Value notices settle across every lineage it
+ * reads, so edits to several of its lots wake it once.
  */
 export async function groupPendingInbox(
   client: PoolClient,
   group: LotGroup,
   activeTurn = false,
   prepared?: PreparedGroupDelivery,
-  waking = !activeTurn,
+  counting: 'pending' | 'waking' | 'settling' = activeTurn ? 'pending' : 'waking',
 ) {
-  const lineages =
-    prepared?.lineages ?? (await deliveryLineages(client, group, true, prepared?.work))
+  const lineages = prepared?.lineages ?? (await deliveryLineages(client, group, prepared?.work))
   // The group lineage alone cannot wake a parked conversation.
   if (lineages.length === 1 && !activeTurn) {
     return 0
@@ -84,7 +88,7 @@ export async function groupPendingInbox(
       await laneFilter(client, group, lane),
       lineages,
     )
-    pending += waking ? row.waking : row.pending
+    pending += row[counting]
   }
   return pending
 }
@@ -102,8 +106,11 @@ export async function groupNeedsWake(
     return true
   }
   const work = prepared?.work ?? (await memberWork(client, group.attemptId))
-  const pins = work.flatMap((member) => member.manifest.pinned_proposal_ids)
-  const broken = pins.length ? await brokenBases(client, pins) : []
+  const sources: string[] = []
+  for (const member of work) {
+    sources.push(...(await identitySources(client, member.lotId)))
+  }
+  const broken = sources.length ? await brokenBases(client, sources) : []
   if (!broken.length) {
     return false
   }
@@ -134,7 +141,8 @@ export async function resumeOwed(
 
 /**
  * Whether an idle session that isn't owed a turn yet holds value notices still settling, which will
- * wake it: every other pending item would have. Session reads show it as waiting for them.
+ * wake it: every other pending item would have, or waits for another turn (`wakingInboxItem`).
+ * Session reads show it as waiting for them.
  */
 export async function noticesSettling(
   client: PoolClient,
@@ -144,8 +152,8 @@ export async function noticesSettling(
   prepared?: PreparedGroupDelivery,
 ) {
   const pending = group
-    ? await groupPendingInbox(client, group, false, prepared, false)
-    : await pendingSessionInbox(client, lineageId, attemptId)
+    ? await groupPendingInbox(client, group, false, prepared, 'settling')
+    : await settlingSessionInbox(client, lineageId, attemptId)
   return pending > 0
 }
 
@@ -242,7 +250,8 @@ export async function acknowledgeGroupLane(
     : 'unchanged'
 }
 
-export class GroupDeliveries {
+/** What a turn was given and what its CLI took, by lane: a lineage, or a group's controls. */
+export class TurnDeliveries {
   #next = 0n
   readonly #byNumber = new Map<bigint, { lineageId: string; seq: bigint }>()
   readonly #given = new Map<string, bigint[]>()
@@ -267,8 +276,16 @@ export class GroupDeliveries {
     }
   }
 
-  /** Each lineage's acknowledgement point: its accepted prefix of what this turn gave. */
-  acknowledged() {
+  /** The lanes this turn gave an item from. */
+  lanes() {
+    return [...this.#given.keys()]
+  }
+
+  /**
+   * Each lane's acknowledgement point: its accepted prefix of what this turn gave. Items up to
+   * a lane's cursor in `cursors` count as accepted, as the agent read them for itself.
+   */
+  acknowledged(cursors: ReadonlyMap<string, bigint> = new Map()) {
     const accepted = new Map<string, Set<bigint>>()
     for (const number of this.#accepted) {
       const given = this.#byNumber.get(number)!
@@ -277,7 +294,8 @@ export class GroupDeliveries {
     const points: [string, bigint][] = []
     for (const [lineageId, seqs] of this.#given) {
       let upTo: bigint | undefined
-      for (const seq of seqs) {
+      const cursor = cursors.get(lineageId) ?? 0n
+      for (const seq of seqs.filter((given) => given > cursor)) {
         if (!accepted.get(lineageId)?.has(seq)) {
           break
         }
@@ -291,27 +309,131 @@ export class GroupDeliveries {
   }
 }
 
-export async function nextGroupDelivery(pool: Pool, group: LotGroup, deliveries: GroupDeliveries) {
-  return transaction(pool, async (client) => {
-    await lockLineageBatch(client, group.lineageId)
-    const lineages = await deliveryLineages(client, group, true)
-    for (const lane of deliveryLanes(lineages)) {
-      const [row] = await nextItems(client, group, lane, 1, deliveries.lastGiven(lane))
-      if (!row) {
-        continue
-      }
-      await releaseInboxItems(client, [row.id])
-      const payload = await deliverablePayload(client, row.kind, row.payload)
-      const lot =
-        lane === CONTROLS || lane === group.lineageId ? '' : `, lot ${await lotOfJob(client, lane)}`
-      const number = deliveries.give(lane, row.seq)
-      return {
-        text: `Inbox item ${row.id} (sequence ${row.seq}${lot}, ${row.kind}): ${JSON.stringify(payload)}`,
-        seq: number,
-      }
+/** The session a turn runs: a lot group's, or its job's own. */
+export interface DeliverySession {
+  attemptId: string
+  jobId: string
+  group?: LotGroup
+}
+
+/** An item to give, by the lane it is counted in. */
+interface LaneItem {
+  lane: string
+  seq: bigint
+  text: string
+}
+
+function itemText(row: { id: string; seq: bigint; kind: string }, payload: unknown, lot = '') {
+  return `Inbox item ${row.id} (sequence ${row.seq}${lot}, ${row.kind}): ${JSON.stringify(payload)}`
+}
+
+/**
+ * The next item for the turn. It counts as given only once its transaction has committed, so a
+ * read that fails, or whose commit's answer is lost, gives the same item again. A turn whose
+ * attempt no longer runs is read nothing: `TurnAttemptNotRunning`.
+ */
+export async function nextTurnDelivery(
+  pool: Pool,
+  session: DeliverySession,
+  deliveries: TurnDeliveries,
+) {
+  const next = await transaction(pool, async (client) => {
+    // Under the batch's share lock, so an ungroup either withdraws an item first or keeps it, and
+    // a cancel, which locks the batch, is either seen here or waits until the item is read.
+    await lockLineageBatch(client, session.group?.lineageId ?? session.jobId)
+    const [attempt] = await watchedAttemptState(client, session.attemptId)
+    if (attempt?.state !== 'running') {
+      throw new TurnAttemptNotRunning()
     }
-    return undefined
+    return session.group
+      ? nextGroupItem(client, session.group, deliveries)
+      : nextOwnItem(client, session, deliveries)
   })
+  return next && { text: next.text, seq: deliveries.give(next.lane, next.seq) }
+}
+
+async function nextOwnItem(
+  client: PoolClient,
+  { attemptId, jobId }: DeliverySession,
+  deliveries: TurnDeliveries,
+): Promise<LaneItem | undefined> {
+  // Read each time: the agent may have acknowledged more through read_inbox since.
+  const acked = await ackedSeq(client, jobId)
+  const lastGiven = deliveries.lastGiven(jobId) ?? 0n
+  const after = acked > lastGiven ? acked : lastGiven
+  const [row] = await selectDeliverableAfter(client, jobId, attemptId, after.toString())
+  if (!row) {
+    return undefined
+  }
+  await releaseInboxItems(client, [row.id])
+  // Given as read_inbox gives it: no reading of evidence removed since.
+  const payload = await deliverablePayload(client, row.kind, row.payload)
+  return { lane: jobId, seq: row.seq, text: itemText(row, payload) }
+}
+
+async function nextGroupItem(
+  client: PoolClient,
+  group: LotGroup,
+  deliveries: TurnDeliveries,
+): Promise<LaneItem | undefined> {
+  const lineages = await deliveryLineages(client, group)
+  for (const lane of deliveryLanes(lineages)) {
+    const [row] = await nextItems(client, group, lane, 1, deliveries.lastGiven(lane))
+    if (!row) {
+      continue
+    }
+    await releaseInboxItems(client, [row.id])
+    const payload = await deliverablePayload(client, row.kind, row.payload)
+    const lot =
+      lane === CONTROLS || lane === group.lineageId ? '' : `, lot ${await lotOfJob(client, lane)}`
+    return { lane, seq: row.seq, text: itemText(row, payload, lot) }
+  }
+  return undefined
+}
+
+/** How far each lane is acknowledged already, as by `read_inbox` during the turn. */
+async function laneCursors(client: PoolClient, session: DeliverySession, lanes: string[]) {
+  const cursors = new Map<string, bigint>()
+  const lineages = lanes.filter((lane) => lane !== CONTROLS)
+  if (lineages.length > 0) {
+    const { rows } = await selectAckedSeqs(client, lineages)
+    for (const row of rows) {
+      cursors.set(row.session_lineage_id, BigInt(row.acked_seq))
+    }
+  }
+  if (session.group && lanes.includes(CONTROLS)) {
+    const { rows } = await selectGroupLaneCursor(client, session.group.lineageId)
+    cursors.set(CONTROLS, BigInt(rows[0]?.acked_seq ?? 0))
+  }
+  return cursors
+}
+
+/**
+ * Acknowledges what the CLI took of the items a finished turn gave. An item it refused, and those
+ * after it in the same inbox, stay pending for a later turn.
+ */
+export async function acknowledgeDeliveries(
+  client: PoolClient,
+  session: DeliverySession,
+  deliveries: TurnDeliveries,
+) {
+  const { attemptId, group } = session
+  const points = deliveries.acknowledged(await laneCursors(client, session, deliveries.lanes()))
+  if (!group) {
+    for (const [lineageId, upTo] of points) {
+      await acknowledgeSessionInbox(client, lineageId, attemptId, upTo)
+    }
+    return
+  }
+  // Only the group's own lineage and lots it still holds: a lot that left took its pending items,
+  // except chat naming this session, to its next one, which acknowledges them itself.
+  const held = new Set([
+    group.lineageId,
+    ...(await memberWork(client, attemptId)).map((member) => member.jobId),
+  ])
+  for (const [lane, upTo] of points) {
+    await acknowledgeGroupLane(client, group, lane, upTo, held.has(lane))
+  }
 }
 
 async function lotOfJob(client: PoolClient, jobId: string) {
@@ -333,9 +455,7 @@ export async function turnOwed(
     return continuationOwed(client, attemptId)
   }
   const work = prepared?.work ?? (await memberWork(client, attemptId))
-  const runnable = new Set(
-    prepared?.lineages ?? (await deliveryLineages(client, group, true, work)),
-  )
+  const runnable = new Set(prepared?.lineages ?? (await deliveryLineages(client, group, work)))
   const lots = work.filter((lot) => runnable.has(lot.jobId)).map((lot) => lot.lotId)
   return (await owedModes(client, attemptId, lots)).length > 0
 }

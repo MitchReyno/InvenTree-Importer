@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, AGENT_LOT } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import {
@@ -10,7 +11,7 @@ import {
 import { materialize, type LotStageInputs } from '#/review/model.ts'
 import { EMPTY_REVIEW_CONTEXT } from '#/capture/review-context.service.ts'
 
-describe('a /7 lot’s agent values in its plan', () => {
+describe('a lot’s agent values in its plan', () => {
   const context = randomUUID()
 
   function observation(model: string, pk: string, mapping?: object) {
@@ -57,6 +58,7 @@ describe('a /7 lot’s agent values in its plan', () => {
       tags: [],
     } as unknown as CapturePartSpecDto
     const value = {
+      ...EMPTY_CAPTURE,
       id: randomUUID(),
       source_id: randomUUID(),
       title: 'Bench bag',
@@ -65,10 +67,11 @@ describe('a /7 lot’s agent values in its plan', () => {
       updated_at: '2026-12-01T00:00:00.000Z',
       actor_id: randomUUID(),
       target_context_id: context,
-      defaults: { quantity: { mode: 'unset' }, location: { mode: 'set', value: ref(location) } },
+      defaults: { location: { mode: 'set', value: ref(location) } },
       parts: [{ id: partId, label: 'Regulator', revision: '2', choice: { mode: 'create', spec } }],
       lots: [
         {
+          ...AGENT_LOT,
           id: lotId,
           label: 'Regulator tube',
           revision: '2',
@@ -76,7 +79,6 @@ describe('a /7 lot’s agent values in its plan', () => {
           part_subject_id: partId,
           quantity: { mode: 'inherit' },
           location: { mode: 'inherit' },
-          origin: 'agent',
           estimated_quantity: '50',
         },
       ],

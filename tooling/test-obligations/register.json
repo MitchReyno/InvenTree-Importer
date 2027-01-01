@@ -25,6 +25,10 @@
       "test": "intake-server/src/media/figure-renders.functional.test.ts"
     },
     {
+      "file": "intake-server/src/dev/qualification/qualify-main.ts",
+      "test": "intake-server/src/dev/qualification/qualify-main.functional.test.ts"
+    },
+    {
       "file": "intake-server/src/execution/worker-main.ts",
       "test": "intake-server/src/execution/executor.functional.test.ts"
     },
@@ -51,10 +55,6 @@
     {
       "file": "intake-server/src/operations/designate-main.ts",
       "test": "intake-server/tests/execution/designation.functional.test.ts"
-    },
-    {
-      "file": "intake-server/src/operations/effects-activation-main.ts",
-      "test": "intake-server/src/operations/effects-activation-main.functional.test.ts"
     },
     {
       "file": "intake-server/src/review/runner/runner-main.ts",
@@ -102,9 +102,9 @@
       "test": "intake-server/src/access/routes.integration.test.ts"
     },
     {
-      "file": "intake-server/src/agents/category-lookup/lookups.repository.ts",
+      "file": "intake-server/src/agents/catalogue-lookup/lookups.repository.ts",
       "kind": "integration-test",
-      "test": "intake-server/src/agents/category-lookup/serve.service.integration.test.ts"
+      "test": "intake-server/src/agents/catalogue-lookup/serve.service.integration.test.ts"
     },
     {
       "file": "intake-server/src/agents/session/lot-delivery.service.ts",
@@ -157,6 +157,11 @@
       "test": "intake-server/src/agents/session-tools.integration.test.ts"
     },
     {
+      "file": "intake-server/src/db/answered-by-read.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/media/edit.service.large-batch.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/execution/effects/identities.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/src/review/prepare-selection.service.released-catalogue.integration.test.ts"
@@ -182,9 +187,24 @@
       "test": "intake-server/src/agents/tools/handover.service.integration.test.ts"
     },
     {
+      "file": "intake-server/src/processing/identity-notices.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/processing/identity-notices.service.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/processing/jobs/lot-jobs.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/src/processing/lot-claim.service.pacing.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/processing/kept-outputs.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/tools/keep-output.service.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/processing/questions/question-closures.repository.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/agents/tools/close-question-tool.service.integration.test.ts"
     },
     {
       "file": "intake-server/src/processing/sessions/session-replacement.service.ts",
@@ -195,6 +215,16 @@
       "file": "intake-server/src/review/approve-preparation.service.ts",
       "kind": "integration-test",
       "test": "intake-server/src/access/access.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/review/purchase-order/order-settings.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/review/prepare-selection.service.purchase-order.integration.test.ts"
+    },
+    {
+      "file": "intake-server/src/review/read-journal.service.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/review/prepare-selection.service.purchase-order.integration.test.ts"
     },
     {
       "file": "intake-server/src/review/record-files.service.ts",
@@ -316,7 +346,7 @@
     {
       "id": "apply-cancel-recover",
       "name": "Cancel a run, stop on an unknown outcome, and recover the original run",
-      "specs": ["apply-execution"],
+      "specs": ["apply-execution", "command-refusals"],
       "process": true,
       "server": [
         "intake-server/src/access/access.integration.test.ts",
@@ -325,6 +355,17 @@
         "intake-server/src/review/manual.functional.test.ts"
       ],
       "ui": []
+    },
+    {
+      "id": "apply-purchase-order",
+      "name": "Order, receive and complete a purchase order over two rounds, going on after a stop",
+      "specs": ["apply-execution", "changes-commit"],
+      "process": true,
+      "server": [
+        "intake-server/src/review/prepare-selection.service.promised-orders.integration.test.ts",
+        "intake-server/src/review/purchase-order-runner.functional.test.ts"
+      ],
+      "ui": ["frontend/src/App.purchase-order.feature.test.tsx"]
     },
     {
       "id": "apply-run",
@@ -343,7 +384,7 @@
     {
       "id": "approval-prepare",
       "name": "Prepare the selected lots: read the target, freeze the plan and report blocking issues",
-      "specs": ["approval-preparation", "processing-match"],
+      "specs": ["approval-preparation", "command-refusals", "processing-match"],
       "process": false,
       "server": [
         "intake-server/src/access/access.integration.test.ts",
@@ -438,7 +479,10 @@
       "name": "An agent proposes a quantity from evidence, and the value stays a proposal until a person reviews it",
       "specs": ["capture-inference-preferences", "review-records"],
       "process": true,
-      "server": ["intake-server/src/processing/processing-suggestions.functional.test.ts"],
+      "server": [
+        "intake-server/src/processing/processing-suggestions.functional.test.ts",
+        "intake-server/src/records/reader.service.suggested-tags.integration.test.ts"
+      ],
       "ui": []
     },
     {
@@ -477,7 +521,11 @@
       "name": "`pnpm dev` brings up the stack and the agent VM, and stops what it started",
       "specs": ["development-launcher"],
       "process": true,
-      "server": ["intake-server/tests/dev/dev-stack.functional.serial.test.ts"]
+      "server": [
+        "intake-server/src/dev/setup.functional.test.ts",
+        "intake-server/tests/dev/dev-stack.functional.serial.test.ts",
+        "intake-server/tests/dev/live-app.functional.serial.test.ts"
+      ]
     },
     {
       "id": "live-updates",
@@ -521,6 +569,7 @@
       "process": true,
       "server": [
         "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
+        "intake-server/src/agents/tools/keep-output.service.integration.test.ts",
         "intake-server/tests/agents/image-tools.dispatcher.functional.test.ts"
       ],
       "ui": []
@@ -545,6 +594,7 @@
         "intake-server/src/agents/tools/image-tools.service.functional.test.ts",
         "intake-server/src/processing/facts-identity-sequence.integration.test.ts",
         "intake-server/src/processing/field-outcomes-sequence.integration.test.ts",
+        "intake-server/src/processing/stale-lots-sequence.integration.test.ts",
         "intake-server/src/processing/value-notices-sequence.integration.test.ts"
       ],
       "ui": []
@@ -555,7 +605,8 @@
       "specs": ["processing-stage-pipeline"],
       "process": true,
       "server": [
-        "intake-server/src/agents/category-lookup/serve.service.integration.test.ts",
+        "intake-server/src/agents/catalogue-lookup/serve.service.integration.test.ts",
+        "intake-server/src/agents/session/session-runner.service.synthetic.integration.test.ts",
         "intake-server/tests/processing/stage-briefs.functional.test.ts"
       ],
       "ui": []
@@ -639,11 +690,12 @@
     },
     {
       "id": "target-protection",
-      "name": "Writes go only to an owned loopback target, sent once, with reads on the allowlist",
+      "name": "Writes go only to an owned loopback target or a designated server, sent once, with reads on the allowlist",
       "specs": ["inventory-target-protection"],
       "process": false,
       "server": [
         "intake-server/src/capture/capture-catalogue.integration.test.ts",
+        "intake-server/src/dev/local-writer.integration.test.ts",
         "intake-server/src/review/manual.functional.test.ts",
         "intake-server/src/review/manual.integration.test.ts"
       ]

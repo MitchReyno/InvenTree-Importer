@@ -10,7 +10,7 @@ import { cancellationVersion } from './cancellation.service.ts'
 import { stockIndexBytes } from './effects/effects-output.service.ts'
 import { supportedStates } from './effects/effects-state.service.ts'
 import { retainSupportedIndex, requireSupportedIndex } from './effects/effects-index.service.ts'
-import { canonical as canonicalStock } from '@invimport/contracts/json'
+import { canonical as canonicalStock, DecodeError } from '@invimport/contracts/json'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient, Pool } from 'pg'
 import { canonical } from '@invimport/contracts/json'
@@ -27,7 +27,6 @@ import {
   retainAttachmentIndex,
   requireAttachmentIndex,
 } from './attachments/attachment-index.service.ts'
-import { requireApprovalBuild, requireEarlierWriteOpen } from './cutover-policy.service.ts'
 import { insertApproval, selectPreparedApproval } from './approvals.repository.ts'
 import { selectDeploymentBinding, selectDeploymentCapability } from './deployments.repository.ts'
 import {
@@ -49,6 +48,8 @@ import { selectFirstStockIntent, selectStockCreates } from './stock-journal.repo
 import { journalledStock, stockOf, type StockOutcome } from './stock-outcome.service.ts'
 import { selectFirstSupportedIntent } from './effects/supported-journal.repository.ts'
 import type { Reservation, RunAuthority } from './model.ts'
+import { Refusal } from '#/errors/refusal.ts'
+import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 /** The command an approved run queues, as the worker checks it. */
 const APPLY_KIND = 'apply'
 const APPLY_QUEUE = 'bench-apply'
@@ -91,7 +92,7 @@ export async function checkDeployment(client: Pick<PoolClient, 'query'>, plan: E
     row.continuity !== plan.continuity ||
     row.capability !== plan.capability
   ) {
-    throw new Error('deployment_binding_mismatch')
+    throw new Refusal(409, 'deployment_binding_mismatch')
   }
   return row as { origin: string; epoch: string; id: string; profile: string }
 }
@@ -131,7 +132,7 @@ export async function reserveApprovedStock(
   await checkDeployment(client, plan)
   const source = await selectApprovedSource(client, plan)
   if (!source.length) {
-    throw new Error('original_source_authority_missing')
+    throw new StoredDataDamaged('original_source_authority_missing')
   }
   await insertPlanGuard(client, plan)
   const guardRows = await lockPlanGuard(client, plan)
@@ -146,17 +147,15 @@ export async function reserveApprovedStock(
     await loadRun(client, row.run_id)
     return { runId: row.run_id, commandId: row.command_id, approvalId: row.id }
   }
-  // An approval that already committed replays above; a new earlier-build one meets the fence.
-  await requireApprovalBuild(client, plan)
   if (guard.active_run) {
-    throw new Error('source_reserved')
+    throw new Refusal(409, 'source_reserved')
   }
   // Never infer a clean source merely from its current guard pointer.
   const previousRuns = await selectSourceRuns(client, plan)
   for (const previous of previousRuns) {
     const state = (await snapshot(client, previous.id)).state
     if (state === 'recovery_required' || state === 'queued') {
-      throw new Error('source_history_unsettled')
+      throw new Refusal(409, 'source_history_unsettled')
     }
   }
   // An approved contribution blocks even when its stock no longer exists, until its run is over
@@ -167,7 +166,7 @@ export async function reserveApprovedStock(
     plan.operations.map((operation) => operation.contributionKey),
   )
   if ([...lots.values()].some((chain) => chain.live)) {
-    throw new Error('original_contribution_already_approved')
+    throw new Refusal(409, 'original_contribution_already_approved')
   }
   const mediaBatchId =
     plan.version === 'bench-media-plan/1' || (isEffectsPlan(plan) && plan.mediaConfigured)
@@ -222,7 +221,7 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
   const result = await selectRunAuthority(client, runId)
   const row = result[0]
   if (!row) {
-    throw new Error('run_authority_missing')
+    throw new StoredDataDamaged('run_authority_missing')
   }
   const plan = decodeExecutablePlan(row.plan_bytes, row.plan_digest)
   await checkDeployment(client, plan)
@@ -245,11 +244,11 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
     row.original_key !== plan.originalSourceKey ||
     row.deployment_id !== plan.deploymentId
   ) {
-    throw new Error('command_authority_mismatch')
+    throw new DecodeError('command_authority_mismatch')
   }
   const operations = await selectRunOperations(client, runId)
   if (operations.length !== plan.operations.length) {
-    throw new Error('operation_authority_missing')
+    throw new DecodeError('operation_authority_missing')
   }
   for (const operation of plan.operations) {
     const stored = operations.find((value) => value.operation_key === operation.operationKey)
@@ -259,11 +258,11 @@ export async function loadRun(client: Pool | PoolClient, runId: string): Promise
       stored.original_key !== plan.originalSourceKey ||
       stored.target_id !== plan.targetId
     ) {
-      throw new Error('operation_binding_mismatch')
+      throw new DecodeError('operation_binding_mismatch')
     }
     verifyBytes(stored.request_bytes, stored.request_digest)
     if (!stored.request_bytes.equals(stockIndexBytes(operation, stockBytes, canonicalStock))) {
-      throw new Error('operation_bytes_mismatch')
+      throw new DecodeError('operation_bytes_mismatch')
     }
   }
   if (isEffectsPlan(plan)) {
@@ -292,7 +291,7 @@ export async function lockRun(client: PoolClient, runId: string): Promise<RunAut
     throw new Error('source_guard_missing')
   }
   if (guard.active_run && guard.active_run !== runId) {
-    throw new Error('source_reserved')
+    throw new Refusal(409, 'source_reserved')
   }
   await lockRunRow(client, runId)
   await loadRun(client, runId)
@@ -320,15 +319,14 @@ export async function selectRecovery(
   ) {
     throw new Error('recovery_scope_mismatch')
   }
-  await requireEarlierWriteOpen(client, authority.plan)
   // Unknown sibling creates retain the SAME guard too; selecting another untouched
   // operation cannot be used to sneak additional creates past unresolved history.
   if ((await snapshot(client, runId)).state === 'recovery_required') {
-    throw new Error('create_not_recoverable')
+    throw new Refusal(409, 'create_not_recoverable')
   }
   const intents = await selectStockCreates(client, runId, operationKey)
   if (intents.some((row) => row.outcome !== 'proven_not_sent' || row.certainty !== 'none')) {
-    throw new Error('create_not_recoverable')
+    throw new Refusal(409, 'create_not_recoverable')
   }
   const recoveryId = randomUUID()
   const cancelVersion = await cancellationVersion(client, runId)

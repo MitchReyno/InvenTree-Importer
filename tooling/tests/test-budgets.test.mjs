@@ -152,6 +152,8 @@ test('every fast run has an enforced elapsed gate, and every gate a value', () =
     'elapsed:frontend unit',
     'elapsed:frontend unit-dom',
     'elapsed:frontend policy',
+    'elapsed:frontend component',
+    'elapsed:frontend feature',
   ])
   for (const gate of gates) {
     const limit = budgets.elapsedSeconds[gate.slice('elapsed:'.length)]
@@ -321,7 +323,7 @@ test('each job is scaled by its own runner’s speed', (t) => {
     { 'test-speed-frontend': at(1), 'test-speed-frontend-component': at(3) },
     {
       budgets: SCALED_BUDGETS,
-      reference: { frontend: Object.fromEntries(names.map((n) => [n, 1])) },
+      reference: { 'frontend component': Object.fromEntries(names.map((n) => [n, 1])) },
     },
   )
   assert.deepEqual(violations, [])
@@ -370,6 +372,7 @@ const {
   planRuns,
   projectArguments,
   selectedRuns,
+  timeProjects,
 } = require('../test-budgets/vitest-projects.cjs')
 const { PROJECTS } = require('../test-placement/vitest-collection.cjs')
 
@@ -475,7 +478,10 @@ test('a frontend project whose run ended without a report is named', (t) => {
   const paths = writeInputs(t, {
     'vitest.json': { testResults: [VITEST.testResults[1]] },
     'projects.json': [...VITEST_PROJECTS, { file: 'src/a.test.tsx', projectName: 'component' }],
-    'elapsed.json': { 'frontend unit-dom': 3, 'frontend feature': 20 },
+    'elapsed.json': {
+      elapsed: { 'frontend unit-dom': 3, 'frontend feature': 20 },
+      failed: ['frontend unit-dom'],
+    },
   })
   const { missing } = timingsOf([
     ...['--vitest', `frontend=${paths['vitest.json']}`],
@@ -490,7 +496,7 @@ test('the command writes every file and test, and fails only for a collected fil
   const paths = writeInputs(t, {
     'collection.json': COLLECTION,
     'test-kit.json': vitestReport([[`test-kit/${VITEST_FILE}`, 500]]),
-    'elapsed.json': { 'test-kit test:unit': 900 },
+    'elapsed.json': { elapsed: { 'test-kit test:unit': 900 }, failed: ['test-kit test:unit'] },
   })
   // As when a job failed before it made its report directory.
   const output = join(dirname(paths['elapsed.json']), 'reports/speed.json')
@@ -515,6 +521,7 @@ test('the command writes every file and test, and fails only for a collected fil
   assert.equal(slow.status, 0, slow.stderr)
   assert.equal(read().artifact, 'test-speed-a')
   assert.deepEqual(read().elapsed, { 'test-kit test:unit': 900 })
+  assert.deepEqual(read().failedRuns, ['test-kit test:unit'])
   assert.deepEqual(read().files[0].tests, [{ name: 'a case', seconds: 500 }])
 
   const short = command(
@@ -528,7 +535,7 @@ test('the command writes every file and test, and fails only for a collected fil
   assert.match(short.stderr, /not in the reports: test-kit: no node:test JUnit report/)
   assert.equal(read().unreported.length, 1)
 
-  // An earlier step's failure skips the one that writes the list; the timings are still kept.
+  // When the step that writes the list fails, the timings are still kept.
   const unlisted = command(
     ...reports,
     '--collection',
@@ -601,7 +608,12 @@ const SCALED_BUDGETS = {
   perFileSeconds: { component: 10 },
   elapsedSeconds: { 'frontend component': 100 },
   enforced: ['file:frontend:component', 'elapsed:frontend component'],
-  runSpeed: { minimumFileSeconds: 0.05, minimumFiles: 20, referenceMedianSeconds: { frontend: 1 } },
+  runSpeed: { minimumFiles: 20, groups: { frontend: ['frontend component'] } },
+}
+
+/** A reference in which each of the files takes `seconds`. */
+function referenceAt(seconds, files, group = 'frontend component') {
+  return { [group]: Object.fromEntries(files.map(({ file }) => [file, seconds])) }
 }
 
 test('a run slower across the board scales file budgets, but a file slow beyond that still fails', () => {
@@ -609,7 +621,13 @@ test('a run slower across the board scales file budgets, but a file slow beyond 
   const withinScaled = { ...slowRun[0], file: 'frontend/src/near.test.tsx', seconds: 14 }
   const beyondScaled = { ...slowRun[0], file: 'frontend/src/far.test.tsx', seconds: 16 }
 
-  const result = evaluate([...slowRun, withinScaled, beyondScaled], {}, SCALED_BUDGETS, [])
+  const result = evaluate(
+    [...slowRun, withinScaled, beyondScaled],
+    {},
+    SCALED_BUDGETS,
+    [],
+    referenceAt(1, slowRun),
+  )
   assert.equal(result.runSpeed.frontend, 1.5)
   assert.deepEqual(result.violations, [
     "frontend/src/far.test.tsx: 16.00 s over the component budget of 10 s × 1.50 for this run's speed",
@@ -618,25 +636,26 @@ test('a run slower across the board scales file budgets, but a file slow beyond 
 
 test('a fast run never tightens a budget, and a package with few timed files is not scaled', () => {
   const at = { ...timedFiles('frontend', 1, 0)[0], file: 'frontend/src/at.test.tsx', seconds: 9.9 }
-  const fastRun = evaluate([...timedFiles('frontend', 25, 0.5), at], {}, SCALED_BUDGETS, [])
-  assert.equal(fastRun.runSpeed.frontend, 1)
+  const timed = timedFiles('frontend', 25, 1)
+  const judge = (files) => evaluate(files, {}, SCALED_BUDGETS, [], referenceAt(1, timed))
+  const fastRun = judge([...timedFiles('frontend', 25, 0.5), at])
+  assert.equal(fastRun.runSpeed.frontend, 0.5)
   assert.deepEqual(fastRun.violations, [])
 
   const over = { ...at, file: 'frontend/src/over.test.tsx', seconds: 11 }
-  const fewFiles = evaluate([...timedFiles('frontend', 18, 3), over], {}, SCALED_BUDGETS, [])
+  const fewFiles = judge([...timedFiles('frontend', 18, 3), over])
   assert.equal(fewFiles.runSpeed.frontend, undefined)
   assert.deepEqual(fewFiles.violations, [
     'frontend/src/over.test.tsx: 11.00 s over the component budget of 10 s',
   ])
 })
 
-test('a package with reference times is judged by the same files, whatever else it runs', () => {
+test('a package is judged by its reference files alone, whatever else it runs', () => {
   const slowRun = timedFiles('frontend', 25, 3)
   // Each file took a different time in the reference run, and this run doubles them all.
-  const reference = {
-    frontend: Object.fromEntries(slowRun.map(({ file }, index) => [file, 1 + index / 10])),
-  }
-  const files = slowRun.map((file) => ({ ...file, seconds: reference.frontend[file.file] * 2 }))
+  const times = Object.fromEntries(slowRun.map(({ file }, index) => [file, 1 + index / 10]))
+  const reference = { 'frontend component': times }
+  const files = slowRun.map((file) => ({ ...file, seconds: times[file.file] * 2 }))
   const quick = timedFiles('frontend', 200, 0.06).map((file) => ({
     ...file,
     file: file.file.replace('/f', '/new'),
@@ -646,76 +665,357 @@ test('a package with reference times is judged by the same files, whatever else 
   assert.equal(factor(files), 2)
   assert.equal(factor([...files, ...quick]), 2)
   assert.equal(factor(files.slice(5)), 2)
-  // Too few of its reference files, or none slower than there.
+  // Nor do a few of its files that change speed on their own.
+  const few = (times) =>
+    files.map((file, index) => (index < 5 ? { ...file, seconds: file.seconds * times } : file))
+  assert.deepEqual([factor(few(10)), factor(few(0.1))], [2, 2])
+  // Too few of its reference files.
   assert.equal(factor([...files.slice(6), ...quick]), undefined)
   const notices = (given) => evaluate(given, {}, SCALED_BUDGETS, [], reference).notices
   assert.deepEqual(notices(files), [])
-  assert.match(notices(files.slice(6))[0], /^frontend: too few of its files are in reference\.json/)
-  assert.equal(factor(files.map((file) => ({ ...file, seconds: 0.1 }))), 1)
+  assert.match(
+    notices(files.slice(6))[0],
+    /^frontend: too few files that finished are in reference\.json/,
+  )
+})
+
+const GROUPED_BUDGETS = {
+  ...NO_BUDGETS,
+  perFileSeconds: { unit: 10 },
+  elapsedSeconds: { 'a test:unit': { atReferenceSpeed: 100, ceiling: 300 } },
+  enforced: ['file:a:unit', 'elapsed:a test:unit'],
+  runSpeed: { minimumFiles: 5, groups: { a: ['a unit', 'b unit', 'c test:unit'] } },
+}
+
+test('a package is as slow as its slowest-changing group, so one slowed group loosens nothing', () => {
+  const group = (pkg, seconds) =>
+    timedFiles(pkg, 5, seconds).map((file) => ({ ...file, kind: 'unit' }))
+  const reference = {
+    ...referenceAt(1, group('a', 1), 'a unit'),
+    ...referenceAt(1, group('b', 1), 'b unit'),
+    'c test:unit': 2,
+  }
+  const judge = (a, b, c, seconds) =>
+    evaluate(
+      [...group('a', a), ...group('b', b)],
+      { 'a test:unit': seconds, ...(c && { 'c test:unit': c }) },
+      GROUPED_BUDGETS,
+      [],
+      reference,
+    )
+
+  // A slow runner slows all three, and the gate with them.
+  assert.equal(judge(2, 2.1, 4.2, 199).runSpeed.a, 2)
+  assert.deepEqual(judge(2, 2.1, 4.2, 199).violations, [])
+  // A change that slows only the package's own files, or only another's, moves nothing.
+  for (const [a, b, c] of [
+    [2, 1, 2],
+    [1, 2, 2],
+    [2, 2, 2],
+  ]) {
+    assert.deepEqual(judge(a, b, c, 199).violations, [
+      "a test:unit: 199.00 s elapsed over its gate of 100 s × 1.00 for this run's speed",
+    ])
+  }
+  // A fast runner's gate is as much shorter.
+  assert.equal(judge(0.5, 0.6, 1.2, 51).violations.length, 1)
+  assert.deepEqual(judge(0.5, 0.6, 1.2, 49).violations, [])
+  // A group this job did not run is left out.
+  assert.equal(judge(2, 3, undefined, 1).runSpeed.a, 2)
+  assert.deepEqual(judge(2, 3, 5, 1).speedGroups.a, {
+    'a unit': 2,
+    'b unit': 3,
+    'c test:unit': 2.5,
+  })
+  // So is a whole run that failed, since one that ended early has a short time.
+  const short = evaluate(group('a', 2), { 'c test:unit': 0.3 }, GROUPED_BUDGETS, [], reference, [
+    'c test:unit',
+  ])
+  assert.equal(short.runSpeed.a, 2)
 })
 
 test('the report judges the frontend by the reference it is given', (t) => {
   const files = timedFiles('frontend', 25, 30)
-  const reference = { frontend: Object.fromEntries(files.map(({ file }) => [file, 10])) }
+  const reference = referenceAt(10, files)
   const artifacts = { 'test-speed-frontend': { files }, 'test-speed-frontend-component': {} }
 
   const given = reportOn(t, artifacts, { budgets: SCALED_BUDGETS, reference })
   assert.deepEqual(given.violations, [])
-  assert.match(given.text, /\| frontend \| 3\.00 \|/)
+  assert.match(given.text, /\| frontend \| 3\.00 \| frontend component 3\.00 \|/)
   const unscaled = { ...SCALED_BUDGETS, runSpeed: {} }
   assert.equal(reportOn(t, artifacts, { budgets: unscaled }).violations.length, 25)
 })
 
 test('a new reference keeps the budgets as strict, and takes in new files', () => {
   const files = timedFiles('frontend', 25, 1)
-  const reference = { frontend: Object.fromEntries(files.map(({ file }) => [file, 1])) }
-  const at = (speed) => [
-    ...files.map((file) => ({ ...file, seconds: speed })),
-    { ...files[0], file: 'frontend/src/new.test.tsx', seconds: 4 * speed },
-    { ...files[0], file: 'frontend/src/quick.test.tsx', seconds: 0.05 * speed },
-    { ...files[0], package: 'intake-server', file: 'intake-server/src/a.test.ts' },
-  ]
-  const { runSpeed } = SCALED_BUDGETS
-
-  assert.deepEqual(nextReference('frontend', [at(0.5), at(0.8), at(3)], runSpeed, reference), {
-    ...reference.frontend,
-    'frontend/src/new.test.tsx': 4,
+  const reference = referenceAt(1, files)
+  const at = (speed) => ({
+    files: [
+      ...files.map((file) => ({ ...file, seconds: speed })),
+      { ...files[0], file: 'frontend/src/new.test.tsx', seconds: 4 * speed },
+      { ...files[0], file: 'frontend/src/quick.test.tsx', seconds: 0.05 * speed },
+      { ...files[0], kind: 'policy', file: 'frontend/src/a.policy.test.ts' },
+      { ...files[0], package: 'intake-server', file: 'intake-server/src/a.test.ts' },
+    ],
   })
-  assert.throws(
-    () => nextReference('frontend', [files.slice(6)], runSpeed, reference),
-    /too few of frontend's reference files/,
+  const { runSpeed } = SCALED_BUDGETS
+  const other = { 'intake-server unit': { 'intake-server/src/b.test.ts': 1 } }
+
+  assert.deepEqual(
+    nextReference('frontend', [at(0.5), at(0.8), at(3)], runSpeed, { ...reference, ...other }),
+    {
+      ...other,
+      'frontend component': { ...reference['frontend component'], 'frontend/src/new.test.tsx': 4 },
+    },
   )
+  assert.throws(
+    () => nextReference('frontend', [{ files: files.slice(6) }], runSpeed, reference),
+    /too few of frontend component's reference times/,
+  )
+  assert.throws(() => nextReference('backend', [], runSpeed, reference), /no speed groups/)
 
   // A file the runs lack is dropped once it is gone, but not while it only ran in another job.
-  const wider = { frontend: { ...reference.frontend, 'frontend/src/other.test.ts': 1 } }
-  const refresh = (exists) => nextReference('frontend', [files], runSpeed, wider, exists)
+  const wider = referenceAt(1, [...files, { file: 'frontend/src/other.test.ts' }])
+  const refresh = (exists) => nextReference('frontend', [{ files }], runSpeed, wider, exists)
   assert.deepEqual(
     refresh(() => false),
-    reference.frontend,
+    reference,
   )
   assert.throws(
     () => refresh(() => true),
-    /no run has 1 reference files, such as .*other\.test\.ts/,
+    /no run has 1 reference files of frontend component, such as .*other\.test\.ts/,
   )
 })
 
-test('the checked-in frontend reference still names enough files of both its jobs', () => {
-  const { frontend } = JSON.parse(
-    readFileSync(join(ROOT, 'tooling/test-budgets/reference.json'), 'utf8'),
+test('a job whose test kit run ended early is not judged by that run’s time', (t) => {
+  const { files } = packagesRun(1)
+  // Its Vitest run failed, so its node:test run never started.
+  const elapsed = { 'test-kit test:unit': 0.8, [CONTRACTS_GATE]: 64 }
+  const over = (failedRuns) =>
+    reportOn(
+      t,
+      { 'test-speed-intake-packages': { files, elapsed, failedRuns } },
+      { suites: ['intake'], ...CHECKED_IN },
+    ).violations
+  assert.deepEqual(over(['test-kit test:unit']), [])
+  assert.equal(over([]).length, 1)
+})
+
+test('a file that failed tells no speed, whichever runner reports it', () => {
+  // As Vitest writes a file whose import throws, one whose hook throws, and one with a failed case.
+  const names = Object.keys(CHECKED_IN.reference['frontend feature'])
+  const row = (name, status, seconds, assertionResults) => ({
+    name: `${ROOT}/${name}`,
+    status,
+    startTime: 1000,
+    endTime: 1000 + seconds * 1000,
+    assertionResults,
+  })
+  const report = {
+    testResults: names.map((name, index) =>
+      index % 2 === 1
+        ? row(name, 'failed', 0.001, [{ fullName: 'x', status: 'failed', duration: 1 }])
+        : row(name, 'failed', 0, index % 4 ? [{ fullName: 'x', status: 'skipped' }] : []),
+    ),
+  }
+  const projects = names.map((file) => ({ file: `${ROOT}/${file}`, projectName: 'feature' }))
+  const features = readVitest(report, 'frontend', projects)
+  assert.ok(features.every((file) => file.failed))
+  const others = ['frontend unit', 'frontend unit-dom'].flatMap((group) => filesOf(group, 1.5))
+  const result = judge([...others, ...features], { 'frontend unit': 9.4 })
+  assert.deepEqual(Object.keys(result.speedGroups.frontend), ['frontend unit', 'frontend unit-dom'])
+  assert.deepEqual(result.violations, [])
+
+  // As Node 24 writes a failed case.
+  const junit = `<testsuites>
+<testcase name="ok" time="0.1" classname="test" file="${ROOT}/test-kit/src/a.test.ts"/>
+<testcase name="bad" time="0.1" classname="test" file="${ROOT}/test-kit/src/b.test.ts" failure="a &quot;q&quot; &lt;x>">
+<failure type="testCodeFailure" message="a &quot;q&quot; &lt;x>"></failure></testcase>
+</testsuites>`
+  assert.deepEqual(
+    readJunit(junit, 'test-kit').map((file) => file.failed),
+    [undefined, true],
   )
-  const present = Object.keys(frontend).filter((file) => existsSync(join(ROOT, file)))
-  const inComponentJob = present.filter((file) => /(?<!\.feature)\.test\.tsx$/.test(file))
-  // Under `minimumFiles` a job is not scaled at all; refresh the reference well before that.
-  assert.ok(inComponentJob.length >= 100, `${inComponentJob.length} component files`)
-  assert.ok(present.length - inComponentJob.length >= 24, `${present.length} files in all`)
+})
+
+test('a file that skipped every case tells no speed, and keeps its reference time', () => {
+  const files = timedFiles('a', 5, 1).map((file) => ({ ...file, kind: 'unit' }))
+  const [skipped, ...rest] = files
+  const given = [{ ...skipped, seconds: 0 }, ...rest]
+  const reference = referenceAt(1, files, 'a unit')
+  const speedOf = (own) => evaluate(own, {}, GROUPED_BUDGETS, [], reference).runSpeed.a
+  // Without it, the group is one file short of being measured.
+  assert.equal(speedOf(files), 1)
+  assert.equal(speedOf(given), undefined)
+
+  const runSpeed = { minimumFiles: 4, groups: { a: ['a unit'] } }
+  const refresh = (...runs) => nextReference('a', runs, runSpeed, reference, () => true)
+  assert.deepEqual(refresh({ files }, { files: given }), reference)
+  // It was reported, so the runs lack nothing, and it keeps the time it had.
+  assert.deepEqual(refresh({ files: given }), reference)
+  assert.throws(() => refresh({ files: rest }), /no run has 1 reference files of a unit/)
+  // One that moved to another group leaves this one.
+  assert.deepEqual(
+    refresh({ files: [{ ...skipped, kind: 'policy' }, ...rest] }),
+    referenceAt(1, rest, 'a unit'),
+  )
+})
+
+test('a new reference takes in one group that changed, slower or quicker, and keeps the others', () => {
+  const group = (pkg, seconds) =>
+    timedFiles(pkg, 5, seconds).map((file) => ({ ...file, kind: 'unit' }))
+  const reference = {
+    ...referenceAt(1, group('a', 1), 'a unit'),
+    ...referenceAt(1, group('b', 1), 'b unit'),
+    'c test:unit': 2,
+  }
+  const { runSpeed } = GROUPED_BUDGETS
+  for (const change of [0.5, 2]) {
+    // The same change on a runner of normal speed and one half as fast again.
+    const runs = [1, 1.5].map((speed) => ({
+      files: [...group('a', change * speed), ...group('b', speed)],
+      elapsed: { 'c test:unit': 2 * speed },
+    }))
+    assert.deepEqual(nextReference('a', runs, runSpeed, reference), {
+      ...reference,
+      ...referenceAt(change, group('a', 1), 'a unit'),
+    })
+  }
+  assert.throws(
+    () => nextReference('a', [{ files: group('a', 1) }], runSpeed, reference),
+    /no run has c test:unit's elapsed time/,
+  )
+
+  // The whole run alone, quicker or slower.
+  for (const change of [0.5, 2]) {
+    const runs = [1, 1.5].map((speed) => ({
+      files: [...group('a', speed), ...group('b', speed)],
+      elapsed: { 'c test:unit': 2 * change * speed },
+    }))
+    const expected = { ...reference, 'c test:unit': 2 * change }
+    assert.deepEqual(nextReference('a', runs, runSpeed, reference), expected)
+  }
+
+  // Without a group the job ran, one that changed would pass for the runner's speed.
+  const whole = { files: [...group('a', 1), ...group('b', 1)], elapsed: { 'c test:unit': 2 } }
+  for (const absent of [{ failedRuns: ['c test:unit'] }, { missing: ['reports/b.json'] }]) {
+    assert.throws(
+      () => nextReference('a', [whole, { ...whole, ...absent }], runSpeed, reference),
+      /a run did not finish (c test:unit|reports\/b\.json); use runs that passed/,
+    )
+  }
+  const skippedOne = whole.files.map((file) =>
+    file.file === group('b', 1)[0].file ? { ...file, seconds: 0 } : file,
+  )
+  assert.throws(
+    () => nextReference('a', [whole, { ...whole, files: skippedOne }], runSpeed, reference),
+    /too few of b unit's reference times/,
+  )
+})
+
+test('a group that became quick keeps its files in a new reference', () => {
+  const group = (pkg, seconds) =>
+    timedFiles(pkg, 5, seconds).map((file) => ({ ...file, kind: 'unit' }))
+  const reference = {
+    ...referenceAt(0.3, group('a', 1), 'a unit'),
+    ...referenceAt(1, group('b', 1), 'b unit'),
+    'c test:unit': 2,
+  }
+  const quickNew = { ...group('a', 0.05)[0], file: 'a/src/new.test.ts' }
+  const run = (seconds) => ({
+    files: [...group('a', seconds), quickNew, ...group('b', 1)],
+    elapsed: { 'c test:unit': 2 },
+  })
+  // The last is under the reference's own precision.
+  for (const [seconds, kept] of [
+    [0.05, 0.05],
+    [0.0004, 0.001],
+  ]) {
+    const next = nextReference('a', [run(seconds)], GROUPED_BUDGETS.runSpeed, reference)
+    assert.deepEqual(next['a unit'], referenceAt(kept, group('a', 1), 'a unit')['a unit'])
+  }
+})
+
+test('each frontend project is timed, and named when its command failed or left no report', (t) => {
+  const paths = writeInputs(t, {
+    'unit.json': vitestReport([['frontend/src/a.test.ts', 1]]),
+    'scripts.json': vitestReport([['frontend/scripts/b.test.ts', 1]]),
+    'projects.json': [
+      { file: join(ROOT, 'frontend/src/a.test.ts'), projectName: 'unit' },
+      { file: join(ROOT, 'frontend/scripts/b.test.ts'), projectName: 'scripts' },
+    ],
+  })
+  const outcomes = {
+    unit: { status: 0, reportFile: paths['unit.json'] },
+    // A worker that crashed may still leave a report, without the files it never reached.
+    scripts: { status: 1, reportFile: paths['scripts.json'] },
+    policy: { status: 0, reportFile: '/nonexistent/report.json' },
+  }
+  const directory = dirname(paths['unit.json'])
+  const planned = Object.keys(outcomes).map((project) => [project])
+  const failed = ['frontend scripts', 'frontend policy']
+  assert.deepEqual(
+    timeProjects(directory, planned, ([project]) => outcomes[project]),
+    failed,
+  )
+
+  const speed = join(directory, 'speed.json')
+  const { status, stderr } = spawnSync(
+    process.execPath,
+    [
+      join(ROOT, 'tooling/test-budgets/timings.cjs'),
+      speed,
+      ...['--artifact', 'test-speed-frontend'],
+      ...['--vitest', `frontend=${join(directory, 'vitest.json')}`],
+      ...['--vitest-projects', `frontend=${paths['projects.json']}`],
+      ...['--elapsed-file', join(directory, 'elapsed.json')],
+    ],
+    { encoding: 'utf8' },
+  )
+  assert.equal(status, 0, stderr)
+  const written = JSON.parse(readFileSync(speed, 'utf8'))
+  assert.deepEqual(Object.keys(written.elapsed), ['frontend unit', ...failed])
+  assert.deepEqual(written.failedRuns, failed)
+  assert.equal(written.files.length, 2)
+})
+
+test('renaming moved files in the reference lets it be refreshed', () => {
+  const files = timedFiles('a', 5, 1).map((file) => ({ ...file, kind: 'unit' }))
+  const moved = files.map((file) => ({ ...file, file: file.file.replace('/src/', '/src/moved/') }))
+  const runSpeed = { minimumFiles: 5, groups: { a: ['a unit'] } }
+  const refresh = (reference) => nextReference('a', [{ files: moved }], runSpeed, reference)
+  assert.throws(() => refresh(referenceAt(1, files, 'a unit')), /too few of a unit's reference/)
+  const renamed = referenceAt(1, moved, 'a unit')
+  assert.deepEqual(refresh(renamed), renamed)
+})
+
+test('every speed group has a checked-in reference with files to spare', () => {
+  const { minimumFiles, groups } = CHECKED_IN.budgets.runSpeed
+  const names = Object.values(groups).flat()
+  assert.deepEqual(Object.keys(CHECKED_IN.reference).sort(), [...names].sort())
+  for (const name of names) {
+    const times = CHECKED_IN.reference[name]
+    if (typeof times === 'number') {
+      assert.ok(times > 0, name)
+      continue
+    }
+    const present = Object.keys(times).filter((file) => existsSync(join(ROOT, file)))
+    // A group under `minimumFiles` measures nothing.
+    assert.ok(
+      present.length >= minimumFiles + 2,
+      `${name}: ${present.length} files left; rename moved files in reference.json, then refresh it`,
+    )
+  }
 })
 
 test('an elapsed gate that is a plain number is not scaled by the run speed', () => {
+  const files = timedFiles('frontend', 25, 2)
   const result = evaluate(
-    timedFiles('frontend', 25, 2),
+    files,
     { 'frontend component': 150 },
     SCALED_BUDGETS,
     [],
+    referenceAt(1, files),
   )
   assert.equal(result.runSpeed.frontend, 2)
   assert.deepEqual(result.violations, [
@@ -730,125 +1030,208 @@ const CHECKED_IN = Object.fromEntries(
   ]),
 )
 
-const FRONTEND_PROJECT = [
-  [/\.feature\.test\.tsx$/, 'feature'],
-  [/\.test\.tsx$/, 'component'],
-  [/\.dom\.test\.ts$/, 'unit-dom'],
-  [/\.policy\.test\.ts$/, 'policy'],
-  [/\.test\.ts$/, 'unit'],
-]
-
-/** The Frontend other job's reference files, each `speed` times slower than its reference time. */
-function frontendOtherFiles(speed) {
-  return Object.entries(CHECKED_IN.reference.frontend)
-    .map(([file, seconds]) => {
-      const [, project] = FRONTEND_PROJECT.find(([pattern]) => pattern.test(file))
-      const kind = project === 'unit-dom' ? 'unit' : project
-      return { file, package: 'frontend', project, kind, seconds: seconds * speed, tests: [] }
-    })
-    .filter((file) => file.project !== 'component')
+/** A checked-in group's files, each `speed` times slower than its reference time. */
+function filesOf(group, speed) {
+  const [packageName, project] = group.split(' ')
+  const kind = project === 'unit-dom' ? 'unit' : project
+  return Object.entries(CHECKED_IN.reference[group]).map(([file, seconds]) => ({
+    file,
+    package: packageName,
+    ...(packageName === 'frontend' && { project }),
+    kind,
+    seconds: seconds * speed,
+    tests: [],
+  }))
 }
 
-// What CI runs of the same tests took on 24 December 2026, by the run's speed factor.
-const FRONTEND_RUNS = {
-  1.74: { 'frontend unit': 9.9, 'frontend unit-dom': 41.3, 'frontend policy': 5.1 },
-  2.72: { 'frontend unit': 14.3, 'frontend unit-dom': 61.2, 'frontend policy': 8 },
+function judge(files, elapsed) {
+  return evaluate(files, elapsed, CHECKED_IN.budgets, CHECKED_IN.allow, CHECKED_IN.reference)
+}
+
+/** The scripts run's time on a runner of this speed. */
+function scriptsAt(speed) {
+  return { 'frontend scripts': CHECKED_IN.reference['frontend scripts'] * speed }
+}
+
+function failedGates(files, elapsed) {
+  return judge(files, elapsed).violations.filter((line) => line.includes(' s elapsed '))
 }
 
 function slowed(elapsed, times) {
   return Object.fromEntries(Object.entries(elapsed).map(([gate, s]) => [gate, s * times]))
 }
 
-function judgeFrontend(files, elapsed) {
-  return evaluate(files, elapsed, CHECKED_IN.budgets, CHECKED_IN.allow, CHECKED_IN.reference)
+const FRONTEND_OTHER = ['frontend unit', 'frontend unit-dom', 'frontend feature']
+
+function frontendOtherFiles(speed, changed = {}) {
+  return FRONTEND_OTHER.flatMap((group) => filesOf(group, speed * (changed[group] ?? 1)))
 }
 
+// What the elapsed gates took in CI runs of December 2026, by the runs' speed factor.
+const FRONTEND_RUNS = [
+  [
+    1.5,
+    {
+      'frontend unit': 9.36,
+      'frontend unit-dom': 36.7,
+      'frontend policy': 4.67,
+      'frontend feature': 68.7,
+    },
+  ],
+  [
+    2.69,
+    {
+      'frontend unit': 15.7,
+      'frontend unit-dom': 65.2,
+      'frontend policy': 8.73,
+      'frontend feature': 129.8,
+    },
+  ],
+]
+
 test('no enforced frontend gate fails for the runner’s speed alone', () => {
-  for (const [speed, elapsed] of Object.entries(FRONTEND_RUNS)) {
-    const result = judgeFrontend(frontendOtherFiles(Number(speed)), elapsed)
-    assert.equal(result.runSpeed.frontend.toFixed(2), speed)
-    assert.deepEqual(result.violations, [])
+  for (const [speed, elapsed] of FRONTEND_RUNS) {
+    assert.deepEqual(
+      failedGates(frontendOtherFiles(speed), { ...elapsed, ...scriptsAt(speed) }),
+      [],
+    )
+  }
+  for (const [speed, seconds] of [
+    [0.98, 436],
+    [1.82, 803],
+  ]) {
+    const files = filesOf('frontend component', speed)
+    assert.deepEqual(failedGates(files, { 'frontend component': seconds }), [])
   }
 })
 
-test('a frontend project that is really slower fails its gate, on a normal runner and a slow one', () => {
-  for (const [speed, elapsed] of Object.entries(FRONTEND_RUNS)) {
-    const files = frontendOtherFiles(Number(speed))
-    for (const project of ['unit', 'unit-dom', 'policy']) {
-      const gate = `frontend ${project}`
-      const slowGate = { ...elapsed, [gate]: elapsed[gate] * 2.5 }
-      const slowFiles = files.map((file) =>
-        file.project === project ? { ...file, seconds: file.seconds * 2.5 } : file,
-      )
-      const failedGates = (given) =>
-        judgeFrontend(given, slowGate).violations.filter((line) => line.includes(' s elapsed '))
-      for (const given of [slowFiles, files]) {
-        // Its cases, or only its import and setup, which no file's time includes.
-        assert.equal(failedGates(given).length, 1, `${gate} at ${speed}`)
-        assert.ok(failedGates(given)[0].startsWith(`${gate}: `))
+test('a frontend project that is really slower fails its own gate, on a fast runner and a slow one', () => {
+  for (const [speed, elapsed] of FRONTEND_RUNS) {
+    for (const gate of [...FRONTEND_OTHER, 'frontend policy']) {
+      const slowGate = { ...elapsed, ...scriptsAt(speed), [gate]: elapsed[gate] * 2.3 }
+      // Its cases, or only its import and setup, which no file's time includes.
+      for (const files of [frontendOtherFiles(speed, { [gate]: 2.3 }), frontendOtherFiles(speed)]) {
+        const failed = failedGates(files, slowGate)
+        assert.equal(failed.length, 1, `${gate} at ${speed}`)
+        assert.ok(failed[0].startsWith(`${gate}: `))
       }
     }
   }
 })
 
-test('one frontend file that is really slower fails on a normal runner', () => {
-  const files = frontendOtherFiles(1.74)
-  const slow = files.find((file) => file.project === 'unit')
-  const result = judgeFrontend(
-    files.map((file) => (file === slow ? { ...file, seconds: 6 } : file)),
-    FRONTEND_RUNS[1.74],
+test('every frontend file slower at once fails, because the scripts run is mostly start-up', () => {
+  const [speed, elapsed] = FRONTEND_RUNS[0]
+  const slow = { ...slowed(elapsed, 1.6), ...scriptsAt(speed) }
+  assert.deepEqual(
+    failedGates(frontendOtherFiles(speed * 1.6), slow).map((line) => line.split(':')[0]),
+    ['frontend unit-dom', 'frontend feature'],
   )
-  assert.deepEqual(result.violations, [
-    `${slow.file}: 6.00 s over the unit budget of 2.6 s × 1.74 for this run's speed`,
-  ])
 })
 
-test('every frontend file slower at once looks like a slow runner, until a gate’s ceiling', () => {
-  const at = (times) =>
-    judgeFrontend(frontendOtherFiles(1.74 * times), slowed(FRONTEND_RUNS[1.74], times))
-  const failedGates = (times) => at(times).violations.filter((line) => line.includes(' s elapsed '))
+test('one frontend file that is really slower fails, and slow feature files do not excuse it', () => {
+  const [speed, elapsed] = FRONTEND_RUNS[0]
+  for (const changed of [{}, { 'frontend feature': 3 }]) {
+    const files = frontendOtherFiles(speed, changed)
+    const slow = files.find((file) => file.project === 'unit')
+    const given = files.map((file) => (file === slow ? { ...file, seconds: 6 } : file))
+    assert.deepEqual(judge(given, { ...elapsed, ...scriptsAt(speed) }).violations, [
+      `${slow.file}: 6.00 s over the unit budget of 2.6 s × 1.50 for this run's speed`,
+    ])
+  }
+})
 
-  assert.deepEqual(failedGates(1.5), [])
-  assert.deepEqual(failedGates(4), [
-    'frontend unit: 39.60 s elapsed over its ceiling of 36 s',
-    'frontend unit-dom: 165.20 s elapsed over its ceiling of 102 s',
-    'frontend policy: 20.40 s elapsed over its ceiling of 18 s',
+test('a job with one group reads a slowdown of all of it as a slow runner, until its gate’s ceiling', () => {
+  const at = (times) =>
+    failedGates(filesOf('frontend component', times), { 'frontend component': 450 * times })
+  assert.deepEqual(at(2), [])
+  // Below the ceiling, 700 s is too long on a runner of normal speed and not on a slow one.
+  const seconds = { 'frontend component': 700 }
+  assert.deepEqual(failedGates(filesOf('frontend component', 1), seconds), [
+    "frontend component: 700.00 s elapsed over its gate of 580 s × 1.00 for this run's speed",
   ])
+  assert.deepEqual(failedGates(filesOf('frontend component', 1.5), seconds), [])
+  assert.deepEqual(at(2.3), ['frontend component: 1035.00 s elapsed over its ceiling of 1000 s'])
 })
 
 test('a scaled gate falls back to its ceiling, and says so, when the run’s speed is unknown', () => {
-  const few = frontendOtherFiles(1).slice(0, 5)
-  const judge = (seconds) => judgeFrontend(few, { 'frontend unit-dom': seconds })
-  assert.deepEqual(judge(61).violations, [])
+  const few = filesOf('frontend unit-dom', 1).slice(0, 4)
+  const at = (seconds) => judge(few, { 'frontend unit-dom': seconds })
+  assert.deepEqual(at(61).violations, [])
   assert.ok(
-    judge(61).notices.includes(
+    at(61).notices.includes(
       "frontend unit-dom: this run's speed is unknown, so only its ceiling of 102 s applies",
     ),
   )
-  assert.deepEqual(judge(103).violations, [
+  assert.deepEqual(at(103).violations, [
     'frontend unit-dom: 103.00 s elapsed over its ceiling of 102 s',
   ])
 })
 
-test('the intake unit run’s gate scales with its own files’ speed', () => {
-  const { referenceMedianSeconds } = CHECKED_IN.budgets.runSpeed
-  const judge = (speed, seconds) => {
-    const files = Array.from({ length: 25 }, (_, index) => ({
-      file: `intake-server/src/f${index}.test.ts`,
-      package: 'intake-server',
-      kind: 'unit',
-      seconds: referenceMedianSeconds['intake-server'] * speed,
-      tests: [],
-    }))
-    return evaluate(files, { 'intake-server test:unit': seconds }, CHECKED_IN.budgets, [])
-  }
+test('the feature gate ends at its ceiling, however slow the run', () => {
+  const at = (seconds) => failedGates(frontendOtherFiles(5), { 'frontend feature': seconds })
+  assert.deepEqual(at(189), [])
+  assert.deepEqual(at(191), ['frontend feature: 191.00 s elapsed over its ceiling of 190 s'])
+})
+
+const INTAKE_GATE = 'intake-server test:unit'
+
+test('the intake unit run’s gate scales with its own files’ speed, whatever quick files are added', () => {
+  const quick = timedFiles('intake-server', 400, 0.1).map((file) => ({ ...file, kind: 'unit' }))
+  const at = (speed, seconds) =>
+    failedGates([...filesOf('intake-server unit', speed), ...quick], { [INTAKE_GATE]: seconds })
   // The slowest CI run measured, and the same time on a runner of normal speed.
-  assert.deepEqual(judge(1.54, 551).violations, [])
-  assert.deepEqual(judge(1, 551).violations, [
-    "intake-server test:unit: 551.00 s elapsed over its gate of 500 s × 1.00 for this run's speed",
+  assert.deepEqual(at(1.76, 662), [])
+  assert.deepEqual(at(1, 662), [
+    `${INTAKE_GATE}: 662.00 s elapsed over its gate of 500 s × 1.00 for this run's speed`,
   ])
-  assert.deepEqual(judge(3, 801).violations, [
-    'intake-server test:unit: 801.00 s elapsed over its ceiling of 800 s',
+  assert.deepEqual(at(3, 801), [`${INTAKE_GATE}: 801.00 s elapsed over its ceiling of 800 s`])
+})
+
+const CONTRACTS_GATE = 'contracts test:unit'
+
+/** The Packages and tooling job at a runner's speed, with contracts' own files slowed further. */
+function packagesRun(speed, { contracts = 1 } = {}) {
+  return {
+    files: [
+      ...filesOf('contracts contract', speed * contracts),
+      ...filesOf('media-decoder unit', speed),
+    ],
+    elapsed: { 'test-kit test:unit': CHECKED_IN.reference['test-kit test:unit'] * speed },
+  }
+}
+
+test('the contracts gate allows for a slow runner, and not for slower contracts', () => {
+  const at = (speed, seconds, changed) => {
+    const { files, elapsed } = packagesRun(speed, changed)
+    return failedGates(files, { ...elapsed, [CONTRACTS_GATE]: seconds })
+  }
+  // The fastest and slowest CI runs measured; the second failed the old fixed gate of 90 s.
+  assert.deepEqual(at(0.7, 46.8), [])
+  assert.deepEqual(at(1.35, 94.5), [])
+  // As when the validators its files share take half as long again.
+  assert.equal(at(0.7, 46.8 * 1.5, { contracts: 1.5 }).length, 1)
+  assert.equal(at(1, 64 * 1.5, { contracts: 1.5 }).length, 1)
+  assert.deepEqual(at(1.35, 94.5 * 1.5, { contracts: 1.5 }), [
+    `${CONTRACTS_GATE}: 141.75 s elapsed over its gate of 85 s × 1.35 for this run's speed`,
+  ])
+  assert.deepEqual(at(2, 121), [`${CONTRACTS_GATE}: 121.00 s elapsed over its ceiling of 120 s`])
+})
+
+test('a contracts file’s budget scales with the runner, and not with slower contracts', () => {
+  const file = {
+    file: 'contracts/src/slow.test.ts',
+    package: 'contracts',
+    kind: 'unit',
+    seconds: 3.3,
+    tests: [],
+  }
+  const at = (speed, changed) => {
+    const { files, elapsed } = packagesRun(speed, changed)
+    return judge([...files, file], elapsed).violations
+  }
+  assert.deepEqual(at(1.35), [])
+  assert.deepEqual(at(1, { contracts: 1.5 }), [
+    'contracts/src/slow.test.ts: 3.30 s over the unit budget of 2.6 s',
   ])
 })
 
@@ -864,20 +1247,13 @@ test('the report shows the gate a run was held to', (t) => {
     CHECKED_IN,
   )
   assert.match(text, /\| frontend unit-dom \| 50\.00 \| 68\.00 \|/)
-  assert.match(text, /\| frontend feature \| 90\.00 \| 107\.00 \|/)
+  assert.match(text, /\| frontend feature \| 90\.00 \| 116\.00 \|/)
 })
 
-test('the checked-in budgets scale by unit files alone in the intake server, so its slow tiers cannot loosen them', () => {
-  const budgets = JSON.parse(readFileSync(join(ROOT, 'tooling/test-budgets/budgets.json'), 'utf8'))
-  const { referenceMedianSeconds } = budgets.runSpeed
-  assert.deepEqual(Object.keys(referenceMedianSeconds), ['intake-server'])
-
-  const slowIntegration = Array.from({ length: 40 }, (_, index) => ({
-    file: `intake-server/tests/a/f${index}.integration.test.ts`,
-    package: 'intake-server',
+test('the intake server’s slow tiers do not tell its unit files’ speed', () => {
+  const slowIntegration = timedFiles('intake-server', 40, 5).map((file) => ({
+    ...file,
     kind: 'integration',
-    seconds: 5,
-    tests: [],
   }))
   const unit = {
     file: 'intake-server/src/slow.test.ts',
@@ -886,35 +1262,14 @@ test('the checked-in budgets scale by unit files alone in the intake server, so 
     seconds: 3.1,
     tests: [],
   }
-  const result = evaluate([...slowIntegration, unit], {}, budgets, [])
-  assert.equal(result.runSpeed['intake-server'], undefined)
-  assert.deepEqual(result.violations, [
+  const alone = judge(slowIntegration, {})
+  assert.deepEqual([alone.runSpeed, alone.notices], [{}, []])
+  assert.deepEqual(judge([...slowIntegration, unit], {}).violations, [
     'intake-server/src/slow.test.ts: 3.10 s over the unit budget of 2.6 s',
   ])
-
-  const slowUnits = Array.from({ length: 25 }, (_, index) => ({
-    ...unit,
-    file: `intake-server/src/f${index}.test.ts`,
-    seconds: referenceMedianSeconds['intake-server'] * 1.5,
-  }))
-  const beyond = { ...unit, file: 'intake-server/src/beyond.test.ts', seconds: 4 }
-  const slowRun = evaluate([...slowIntegration, ...slowUnits, unit, beyond], {}, budgets, [])
+  const slowRun = judge([...slowIntegration, ...filesOf('intake-server unit', 1.5), unit], {})
   assert.equal(slowRun.runSpeed['intake-server'].toFixed(2), '1.50')
-  assert.deepEqual(slowRun.violations, [
-    "intake-server/src/beyond.test.ts: 4.00 s over the unit budget of 2.6 s × 1.50 for this run's speed",
-  ])
-
-  const reference = JSON.parse(
-    readFileSync(join(ROOT, 'tooling/test-budgets/reference.json'), 'utf8'),
-  )
-  const slowFrontend = Object.entries(reference.frontend).map(([file, seconds]) => ({
-    ...unit,
-    file,
-    package: 'frontend',
-    seconds: seconds * 1.5,
-  }))
-  const scaled = evaluate(slowFrontend, {}, budgets, [], reference)
-  assert.equal(scaled.runSpeed.frontend.toFixed(2), '1.50')
+  assert.ok(!slowRun.violations.some((line) => line.startsWith(unit.file)))
 })
 
 test('intake budgets follow the suffix in both roots', () => {

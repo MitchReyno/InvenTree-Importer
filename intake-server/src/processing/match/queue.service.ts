@@ -6,21 +6,22 @@ import type {
   MatchBindingDto,
   MatchIdentityDto,
   MatchOutcomeDto,
+  SealedMatchDto,
 } from '@invimport/contracts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { readAgentSettings } from '#/agents/settings.service.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { checkJobCapacity, queueJob } from '#/processing/jobs/job-queue.service.ts'
+import { decideGuidance, decisionChanges } from '#/processing/identity-notices.service.ts'
 import { endUnclaimedStages, finishedIn, finishLotWork } from '#/processing/lot-work.service.ts'
 import { sealedMatchFor, type MatchStage } from '#/processing/match-outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { pinsOf } from './identity.service.ts'
 import { bindingContinues, effectiveMatch, stageModeOf } from './modes.service.ts'
-import { notifyRevision } from '#/processing/currentness.service.ts'
+import { notifyRevisionOnce } from '#/processing/currentness.service.ts'
 import { currentBinding, readMatch, sameBinding, type MatchRow } from './state.service.ts'
-import { ownProposalsCount } from '#/processing/reads.service.ts'
-import { lockStageJob } from './stage-work.repository.ts'
+import { stageJob, type StageJob } from './stage-work.service.ts'
 
 const STAGES: readonly MatchStage[] = ['research', 'images']
 /** Attempt states that end a stage's work; anything else is still the stage's current work. */
@@ -35,104 +36,32 @@ export async function stageSettings(client: PoolClient, config: ProcessingConfig
   return readAgentSettings(client, config, false)
 }
 
-interface StageJob {
-  grouped: boolean
-  jobId: string
-  attemptId: string
-  attemptState: string
-  inputBytes: Buffer
-  inputDigest: Buffer
-  turnCount: string | null
-}
-
-async function stageJob(client: PoolClient, batchId: string, lotId: string, stage: MatchStage) {
-  const rows = await lockStageJob(client, batchId, lotId, stage)
-  const row = rows.rows[0]
-  if (!row) {
-    return undefined
-  }
-  if (!row.attempt_id || !row.manifest_bytes || !row.manifest_digest) {
-    return { state: row.job_state }
-  }
-  const work = {
-    grouped: row.grouped,
-    jobId: row.job_id,
-    attemptId: row.attempt_id,
-    attemptState: row.attempt_state,
-    inputBytes: row.manifest_bytes,
-    inputDigest: row.manifest_digest,
-    turnCount: row.turn_count,
-  } satisfies StageJob
-  return { state: row.job_state, work }
-}
-
 /** What the stage's current work was sealed with, and the mode it has applied since. */
 async function workOf(client: PoolClient, job: StageJob) {
   const manifest = decodeSessionInput(job.inputBytes, job.inputDigest)
-  if (manifest.schema_version !== 'bench-intake-input/7') {
-    return undefined
-  }
   const sealed = 'match' in manifest ? manifest.match : undefined
   return {
-    pins: manifest.pinned_proposal_ids,
-    sealed,
     effective: await effectiveMatch(
       client,
       job.attemptId,
       sealed,
-      'subject_id' in manifest ? (manifest.subject_id ?? undefined) : undefined,
+      manifest.subject_id ?? undefined,
     ),
   }
 }
 
 /** Whether the stage's current work is working under this outcome, identity and Capture binding. */
 function workingUnder(
-  work: NonNullable<Awaited<ReturnType<typeof workOf>>>,
+  work: Awaited<ReturnType<typeof workOf>>,
   outcome: MatchOutcomeDto,
-  pins: readonly string[],
+  identityRevision: bigint,
   binding: MatchBindingDto,
 ) {
   return (
     work.effective?.outcome?.revision === outcome.revision &&
     sameBinding(work.effective?.binding, binding) &&
-    samePins(work.pins, pins)
+    work.effective?.identity_revision === identityRevision.toString()
   )
-}
-
-/** Whether two pin lists name the same proposals; an input keeps its pins sorted. */
-function samePins(left: readonly string[], right: readonly string[]) {
-  const set = new Set(right)
-  return left.length === right.length && left.every((id) => set.has(id))
-}
-
-/**
- * Whether a session that has run can take the outcome as a `match` item rather than start again:
- * it was sealed for the same lot binding, and the lot's identity is its sealed identity with at
- * most the amendments it published itself added.
- */
-async function continuable(
-  client: PoolClient,
-  job: StageJob,
-  work: NonNullable<Awaited<ReturnType<typeof workOf>>>,
-  pins: readonly string[],
-  binding: MatchBindingDto,
-  outcome: MatchOutcomeDto,
-) {
-  const started = job.attemptState !== 'queued' || (job.turnCount ?? '0') !== '0'
-  if (!started || !bindingContinues(work.effective?.binding, binding, outcome.basis)) {
-    return false
-  }
-  const wanted = new Set(pins)
-  if (!work.pins.every((id) => wanted.has(id))) {
-    return false
-  }
-  const sealed = new Set(work.pins)
-  const added = pins.filter((id) => !sealed.has(id))
-  if (!added.length) {
-    return true
-  }
-  const own = await ownProposalsCount(client, added, job.jobId)
-  return own.rows[0]?.own === added.length
 }
 
 /**
@@ -150,6 +79,7 @@ export async function reconcileOutcomeStages(
 ) {
   const pins = pinsOf(identity)
   const binding = await currentBinding(client, lotId)
+  const row = await readMatch(client, lotId)
   const existing: MatchStage[] = []
   const fresh: MatchStage[] = []
   for (const stage of STAGES) {
@@ -186,7 +116,7 @@ export async function reconcileOutcomeStages(
       continue
     }
     const work = live ? await workOf(client, job) : undefined
-    if (work && workingUnder(work, outcome, pins, binding)) {
+    if (work && row && workingUnder(work, outcome, row.identityRevision, binding)) {
       // A search can hold a member mid-turn. Give its unfinished work a continuation when
       // the hold clears, including when the decision kept the very same outcome revision.
       const interrupted =
@@ -195,14 +125,11 @@ export async function reconcileOutcomeStages(
         continue
       }
     }
-    // A session already working on the lot gets its new mode as a `match` item, once per
-    // search, outcome and identity, and carries on in the same conversation.
-    if (work && job && (await continuable(client, job, work, pins, binding, outcome))) {
-      const row = await readMatch(client, lotId)
-      if (row) {
-        await sendMatchItem(client, snapshot, job.jobId, row, outcomeFrom(work), outcome, mode)
-        continue
-      }
+    // A session holding the lot, started or not, gets its new mode and identity as a `match` item,
+    // once per search, outcome and identity, and carries on in the same conversation.
+    if (work && job && row && bindingContinues(work.effective?.binding, binding, outcome.basis)) {
+      await sendMatchItem(client, snapshot, job.jobId, row, work.effective, outcome, mode)
+      continue
     }
     if (entry) {
       existing.push(stage)
@@ -237,7 +164,6 @@ export async function queuePlannedStages(
     await queueJob(client, config, snapshot, lotId, stage, media, pins, {
       lockSettings: false,
       settings,
-      inputVersion: 'bench-intake-input/7',
       match: {
         ...sealedMatchFor(outcome, stage, binding),
         ...(row ? { identity_revision: row.identityRevision.toString() } : {}),
@@ -247,35 +173,36 @@ export async function queuePlannedStages(
   return queueable
 }
 
-/** The outcome revision a session's work was under, for the `match` item's `from`. */
-function outcomeFrom(work: NonNullable<Awaited<ReturnType<typeof workOf>>>) {
-  return BigInt(work.effective?.outcome?.revision ?? '0')
-}
-
 /**
  * Sends a session already working on the lot its new mode, as a `match` item naming the search
  * generation, outcome and identity revision it is for, rather than starting it again. The item
- * applies only when the session acknowledges it while all three are still the lot's.
+ * applies only when the session acknowledges it while all three are still the lot's. It also names
+ * what the identity changed from and the outputs the session must decide on.
  */
 export async function sendMatchItem(
   client: PoolClient,
   snapshot: Pick<CaptureSnapshotDto, 'revision'>,
   lineageId: string,
-  row: Pick<MatchRow, 'lotId' | 'settledGeneration' | 'identityRevision'>,
-  from: bigint,
+  row: MatchRow,
+  /** The match the session works under now. */
+  under: SealedMatchDto | undefined,
   outcome: MatchOutcomeDto,
   mode: StageModeDto,
 ) {
   const to = outcome.revision
+  const from = BigInt(under?.outcome?.revision ?? '0')
+  const decision = await decisionChanges(client, row, lineageId, under?.identity_revision)
+  const guidance = decideGuidance(decision.changes)
   const generation = row.settledGeneration.toString()
   const identityRevision = row.identityRevision.toString()
-  await notifyRevision(
+  // Once: its list of outputs may differ by the next time the same settlement is read.
+  await notifyRevisionOnce(
     client,
     lineageId,
     `match:${row.lotId}:${generation}:${to}:${identityRevision}`,
     {
       fields: ['identity'],
-      reason: `Match settled the lot: work in ${mode.mode} mode from now on. Acknowledge this item (read_inbox again) before publishing in the new mode.`,
+      reason: `Match settled the lot: work in ${mode.mode} mode from now on. Acknowledge this item (read_inbox again) before publishing in the new mode.${guidance ? ` ${guidance}` : ''}`,
       changes: [
         {
           kind: 'match',
@@ -286,6 +213,7 @@ export async function sendMatchItem(
           identity_revision: identityRevision,
           mode,
         },
+        ...decision.changes,
       ],
     },
     { origin: { by: 'match' }, briefRevision: snapshot.revision },

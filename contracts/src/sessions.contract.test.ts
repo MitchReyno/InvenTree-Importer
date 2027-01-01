@@ -88,7 +88,14 @@ const inboxPayloads: Record<string, unknown> = {
   },
   chat: { text: 'The reel is 1k ohm.' },
   evidence: { evidence_id: id(11), version_id: id(12) },
-  revision: { fields: ['identity'], reason: 'Operator corrected the manufacturer.' },
+  revision: {
+    schema_version: 'bench-intake-revision/2',
+    fields: ['identity'],
+    reason: 'Operator corrected the manufacturer.',
+    changes: [{ kind: 'identity', lot_id: id(4), from: '1', to: '2', fields: ['manufacturer'] }],
+    source: { kind: 'operator', actor_id: id(31) },
+    brief_revision: '13',
+  },
 }
 
 test('the inbox carries answers, chat, new evidence and revisions only', () => {
@@ -102,7 +109,7 @@ test('the inbox carries answers, chat, new evidence and revisions only', () => {
     validate('SessionInboxItem', {
       ...inboxBase,
       kind: 'revision',
-      payload: { fields: [], reason: 'x' },
+      payload: { ...(inboxPayloads.revision as object), fields: [] },
     }),
   )
   validate('SessionInboxSubmission', { idempotency_key: id(30), text: 'Check the back label too.' })
@@ -175,78 +182,48 @@ const catalogue = {
     sources: [mediaSource],
     confidence: 'high',
   },
-  supplier: {
-    company: {
-      choice: 'existing',
-      reference: reference('company', 43),
-      sources: [noteSource],
-      confidence: 'high',
-    },
-    sku: '311-1.00KHRCT-ND',
-    price: { amount: '0.0123', currency: 'AUD' },
-    sources: [noteSource],
-    confidence: 'high',
-  },
   description: {
     text: 'Thick film resistor, 0603, 1%.',
     sources: [mediaSource],
     confidence: 'high',
   },
 }
-const proposalV5 = {
-  schema_version: 'bench-intake-proposal/5',
+const research = {
+  schema_version: 'research/1',
   subject_id: id(4),
   summary: 'A 0603 1k resistor reel from Yageo.',
   sources: [mediaSource],
-  quantity: { value: '5000', status: 'estimated' },
   relies_on: relies,
-  catalogue,
+  ...catalogue,
 }
+const refusesResearch = (change: object) =>
+  assert.throws(() => validate('ResearchV1', { ...research, ...change }), /invalid_contract/)
 
-test('proposal /5 carries a structured catalogue block with sourced choices', () => {
-  validate('ProcessingProposalV5', proposalV5)
-  validate('ProcessingProposal', proposalV5)
-  validate('ProcessingProposalV5', {
-    ...proposalV5,
-    catalogue: {
-      ...catalogue,
-      category: null,
-      manufacturer: null,
-      supplier: null,
-      description: null,
-      parameters: [],
-    },
+test('research/1 carries catalogue values as sourced choices', () => {
+  validate('ResearchV1', research)
+  const { category, parameters: _parameters, manufacturer: _maker, ...few } = research
+  validate('ResearchV1', few)
+  refusesResearch({ category: { ...category, sources: [] } })
+  refusesResearch({
+    category: { choice: 'proposed_new', name: 'Resistors', sources: [mediaSource] },
   })
-  assert.throws(() =>
-    validate('ProcessingProposalV5', {
-      ...proposalV5,
-      quantity: { value: '5000', status: 'counted' },
-    }),
-  )
-  assert.throws(() =>
-    validate('ProcessingProposalV5', {
-      ...proposalV5,
-      catalogue: { ...catalogue, category: { ...catalogue.category, sources: [] } },
-    }),
-  )
-  assert.throws(() =>
-    validate('ProcessingProposalV5', {
-      ...proposalV5,
-      catalogue: {
-        ...catalogue,
-        category: { choice: 'proposed_new', name: 'Resistors', sources: [mediaSource] },
-      },
-    }),
-  )
-  assert.throws(() =>
-    validate('ProcessingProposalV5', { ...proposalV5, relies_on: { ...relies, fields: [] } }),
-  )
-  assert.throws(() =>
-    validate('ProcessingProposalV5', {
-      ...proposalV5,
-      relies_on: { ...relies, sources: [{ kind: 'operator_whim', id: id(1) }] },
-    }),
-  )
+  refusesResearch({ relies_on: { ...relies, fields: [] } })
+  refusesResearch({ relies_on: { ...relies, sources: [{ kind: 'operator_whim', id: id(1) }] } })
+})
+
+test('a proposal without a kind it names is refused', () => {
+  const { schema_version: _version, ...unnamed } = research
+  for (const value of [
+    unnamed,
+    { ...research, schema_version: 'bench-intake-proposal/5' },
+    { ...research, schema_version: 'bench-intake-proposal/6' },
+  ]) {
+    assert.throws(() => validate('StageProposal', value), /invalid_contract/)
+    assert.throws(
+      () => validate('SessionStageProposeArgs', { proposal: value }),
+      /invalid_contract/,
+    )
+  }
 })
 
 const webPage = {
@@ -255,41 +232,16 @@ const webPage = {
   title: 'RC0603 datasheet',
   read_at: '2026-11-23T04:05:06.007Z',
 }
-const proposalV6 = {
-  ...proposalV5,
-  schema_version: 'bench-intake-proposal/6',
-  sources: [mediaSource, webPage],
-}
 
-test('proposal /6 may cite an agent-reported web page in its top-level sources only', () => {
-  validate('ProcessingProposalV6', proposalV6)
-  validate('ProcessingProposal', proposalV6)
-  validate('SessionProposeArgs', { proposal: proposalV6 })
-  validate('SessionProposeArgs', { proposal: proposalV5 })
-  validate('ProcessingProposalV6', {
-    ...proposalV6,
+test('research/1 may cite an agent-reported web page, but not rely on one', () => {
+  validate('ResearchV1', { ...research, sources: [mediaSource, webPage] })
+  validate('ResearchV1', {
+    ...research,
     sources: [{ kind: 'web_page', url: 'http://example.com' }],
+    category: { ...catalogue.category, sources: [webPage] },
   })
-  // `/5` stays exact.
-  assert.throws(() => validate('ProcessingProposalV5', { ...proposalV5, sources: [webPage] }))
-  assert.throws(() =>
-    validate('ProcessingProposalV6', {
-      ...proposalV6,
-      relies_on: { ...relies, sources: [webPage] },
-    }),
-  )
-  assert.throws(() =>
-    validate('ProcessingProposalV6', {
-      ...proposalV6,
-      catalogue: { ...catalogue, category: { ...catalogue.category, sources: [webPage] } },
-    }),
-  )
-  assert.throws(() =>
-    validate('ProcessingProposalV6', {
-      ...proposalV6,
-      sources: [{ ...webPage, saved_copy: 'yes' }],
-    }),
-  )
+  refusesResearch({ relies_on: { ...relies, sources: [webPage] } })
+  refusesResearch({ sources: [{ ...webPage, saved_copy: 'yes' }] })
 })
 
 test('a web page source is an absolute http(s) URL of at most 2048 characters, without credentials', () => {
@@ -331,128 +283,7 @@ test('a web page source is an absolute http(s) URL of at most 2048 characters, w
   assert.throws(() => validate('WebPageSource', { ...webPage, title: '' }))
 })
 
-const selection = { provider: 'claude', authentication: 'subscription', model: 'claude-sonnet-5-5' }
-const inputBase = {
-  schema_version: 'bench-intake-input/6',
-  batch_id: id(50),
-  source_id: id(51),
-  capture_revision: '9007199254740993',
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
-  notes: [],
-  observations: [],
-  profile_id: 'native-agent/2',
-  instruction_version: 'native-agent/2',
-  instruction_sha256: digest('d'),
-  tool_profile_version: 'native-session-tools/1',
-  media: { manifest: '{}', sha256: digest('e') },
-  agent: selection,
-  settings_revision: '3',
-  pinned_proposal_ids: [],
-  web: { public_pages: true, prefer_datasheets: false },
-}
-
-test('input /6 separates the batch-level lead session from per-lot sessions', () => {
-  validate('ProcessingInputV6', {
-    ...inputBase,
-    stage: 'examine',
-    subject_id: null,
-    subject: null,
-    linked_part: null,
-  })
-  validate('ProcessingInputV6', {
-    ...inputBase,
-    profile_id: 'synthetic-session/1',
-    instruction_version: 'synthetic-session/1',
-    agent: null,
-    settings_revision: null,
-    stage: 'examine',
-    subject_id: null,
-    subject: null,
-    linked_part: null,
-  })
-  assert.throws(() =>
-    validate('ProcessingInputV6', {
-      ...inputBase,
-      stage: 'examine',
-      subject_id: id(4),
-      subject: null,
-      linked_part: null,
-    }),
-  )
-  assert.throws(() =>
-    validate('ProcessingInputV6', {
-      ...inputBase,
-      stage: 'research',
-      subject_id: null,
-      subject: null,
-      linked_part: null,
-    }),
-  )
-  assert.throws(() =>
-    validate('ProcessingInputV6', {
-      ...inputBase,
-      profile_id: 'native-agent/1',
-      stage: 'examine',
-      subject_id: null,
-      subject: null,
-      linked_part: null,
-    }),
-  )
-})
-
-test('input /6 names only the profiles that seal it', () => {
-  const lead = {
-    ...inputBase,
-    stage: 'examine',
-    subject_id: null,
-    subject: null,
-    linked_part: null,
-  }
-  const sealedBy = (profile: string, tools = 'native-session-tools/1') => ({
-    ...lead,
-    profile_id: profile,
-    instruction_version: profile,
-    tool_profile_version: tools,
-  })
-  validate('ProcessingInputV6', sealedBy('shared-vm-agent/1'))
-  for (const input of [
-    sealedBy('shared-vm-agent/2'),
-    sealedBy('shared-vm-agent/3', 'native-session-web-tools/1'),
-    sealedBy('shared-vm-agent/3'),
-    sealedBy('shared-vm-agent/4', 'native-session-stage-tools/1'),
-  ]) {
-    assert.throws(() => validate('ProcessingInputV6', input), /invalid_contract/, input.profile_id)
-  }
-})
-
-test('a /6 input seals both web settings, for every profile', () => {
-  const lead = {
-    ...inputBase,
-    stage: 'examine',
-    subject_id: null,
-    subject: null,
-    linked_part: null,
-  }
-  const synthetic = {
-    ...lead,
-    profile_id: 'synthetic-session/1',
-    instruction_version: 'synthetic-session/1',
-    agent: null,
-    settings_revision: null,
-    web: { public_pages: false, prefer_datasheets: false },
-  }
-  for (const input of [lead, synthetic]) {
-    validate('ProcessingInputV6', input)
-    const { web: _web, ...withoutWeb } = input
-    assert.throws(() => validate('ProcessingInputV6', withoutWeb), /invalid_contract/)
-    assert.throws(
-      () => validate('ProcessingInputV6', { ...input, web: { prefer_datasheets: false } }),
-      /invalid_contract/,
-    )
-  }
-})
-
-test('earlier input versions still refuse the examine stage', () => {
+test('only the session stages include Examine', () => {
   assert.throws(() => validate('ProcessingStage', 'examine'))
   validate('ProcessingStageV2', 'examine')
   validate('ProcessingStageV2', 'research')
@@ -466,14 +297,14 @@ test('command /5 binds the session handler', () => {
     attempt_id: id(61),
     input_id: id(62),
     input_sha256: digest('f'),
-    profile_id: 'native-agent/2',
+    profile_id: 'native-agent/3',
     handler_version: 'processing/5',
     command_id: id(63),
   }
   validate('ProcessingCommandV5', command)
   validate('ProcessingCommandV5', { ...command, profile_id: 'synthetic-session/1' })
   validate('ProcessingCommandV5', { ...command, profile_id: 'shared-vm-agent/4' })
-  for (const profile of ['shared-vm-agent/2', 'shared-vm-agent/3']) {
+  for (const profile of ['native-agent/2', 'shared-vm-agent/1', 'shared-vm-agent/3']) {
     assert.throws(
       () => validate('ProcessingCommandV5', { ...command, profile_id: profile }),
       /invalid_contract/,
@@ -516,7 +347,11 @@ test('a lead job and its session have no subject', () => {
         stage: 'examine',
         state: 'running',
         latest_on_job: true,
-        selection,
+        selection: {
+          provider: 'claude',
+          authentication: 'subscription',
+          model: 'claude-sonnet-5-5',
+        },
         settings_revision: '3',
         queued_at: '2026-11-06T01:02:03.004Z',
         started_at: null,
@@ -580,7 +415,7 @@ test('tool results report the pending inbox and typed errors', () => {
     page: 2,
     region: { x: 10, y: 20, width: 300, height: 200, source_width: 768, source_height: 512 },
   })
-  validate('SessionProposeArgs', { proposal: proposalV5 })
+  validate('SessionStageProposeArgs', { proposal: research })
 })
 
 test('a question keeps when it was asked, and an older question without the time stays readable', () => {
@@ -607,53 +442,24 @@ test('a question keeps when it was asked, and an older question without the time
 
 test('readings and catalogue values say how sure the agent is, and may say what kind of source', () => {
   const said = { source_kind: 'packing_slip', confidence: 'low' }
-  validate('ProcessingProposalV5', {
-    ...proposalV5,
-    catalogue: {
-      ...catalogue,
-      category: { ...catalogue.category, ...said },
-      parameters: catalogue.parameters.map((item) => ({
-        ...item,
-        source_kind: 'label',
-      })),
-      manufacturer: {
-        ...catalogue.manufacturer,
-        source_kind: 'distributor_page',
-      },
-      description: {
-        text: 'Thick film resistor',
-        sources: [mediaSource],
-        source_kind: 'handwriting',
-        confidence: 'medium',
-      },
+  validate('ResearchV1', {
+    ...research,
+    category: { ...catalogue.category, ...said },
+    parameters: catalogue.parameters.map((item) => ({ ...item, source_kind: 'label' })),
+    manufacturer: { ...catalogue.manufacturer, source_kind: 'distributor_page' },
+    description: {
+      text: 'Thick film resistor',
+      sources: [mediaSource],
+      source_kind: 'handwriting',
+      confidence: 'medium',
     },
   })
-  assert.throws(() =>
-    validate('ProcessingProposalV5', {
-      ...proposalV5,
-      catalogue: { ...catalogue, category: { ...catalogue.category, source_kind: 'rumour' } },
-    }),
-  )
-  assert.throws(() =>
-    validate('ProcessingProposalV5', {
-      ...proposalV5,
-      catalogue: { ...catalogue, category: { ...catalogue.category, confidence: 'certain' } },
-    }),
-  )
+  refusesResearch({ category: { ...catalogue.category, source_kind: 'rumour' } })
+  refusesResearch({ category: { ...catalogue.category, confidence: 'certain' } })
   // The removed scale is refused, and a value without a level is refused.
-  assert.throws(() =>
-    validate('ProcessingProposalV5', {
-      ...proposalV5,
-      catalogue: { ...catalogue, category: { ...catalogue.category, agreement: 'read' } },
-    }),
-  )
+  refusesResearch({ category: { ...catalogue.category, agreement: 'read' } })
   const { confidence: _level, ...unlevelled } = catalogue.category
-  assert.throws(() =>
-    validate('ProcessingProposalV5', {
-      ...proposalV5,
-      catalogue: { ...catalogue, category: unlevelled },
-    }),
-  )
+  refusesResearch({ category: unlevelled })
 
   const region = {
     kind: 'pixels',

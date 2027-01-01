@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { check, fc } from '@invimport/test-kit/sequence'
-import { manualFixture } from '#test/support/manual.ts'
+import { manualFixture, type ManualFixture } from '#test/support/manual.ts'
 import { until } from '@invimport/test-kit/io'
 import type { ManualRunDto } from '@invimport/contracts'
 import {
@@ -22,12 +22,11 @@ import {
   startedDispatch,
   writer,
   type Check,
-  type Fixture,
   type LinkChoice,
   type StartedDispatch,
 } from '#test/support/manual-dispatch.ts'
 import { database } from '#/db/database.ts'
-import { settleRevokedDispatches } from './runner.service.ts'
+import { executeManualDispatch, settleRevokedDispatches } from './runner.service.ts'
 import { runnerLifecycle, type RunnerLifecycle } from './runner-lifecycle.ts'
 
 useSystemClock()
@@ -160,7 +159,7 @@ describe('runner.service', () => {
   })
 
   /** A run whose link reply the fake loses, applied by the runner: its read-back finds no owner. */
-  async function lostLink(fixture: Fixture) {
+  async function lostLink(fixture: ManualFixture) {
     const started = await startedDispatch(fixture)
     await fixture.fake.fault('link_deferred')
     assert.strictEqual((await attemptDispatch(fixture, started, writer('ok'))).kind, 'decided')
@@ -422,6 +421,29 @@ describe('runner.service', () => {
       }
     },
   )
+
+  test('executeManualDispatch without an injected apply runs the child apply process and settles the dispatch', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await startedDispatch(fixture)
+      const snapshot = await executeManualDispatch(
+        fixture.runner.pool,
+        fixture.runnerConfig,
+        dispatch.workflowId,
+        dispatch.payload,
+      )
+      assert.strictEqual(snapshot.runId, dispatch.runId)
+      assert.strictEqual(snapshot.state, 'settled_complete')
+      assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
+        state: 'finished',
+        safe_code: null,
+      })
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
+      assert.strictEqual((await fixture.fake.stocks()).length, 1)
+    } finally {
+      await fixture.dispose()
+    }
+  })
 })
 
 type SequenceKind = 'start' | 'recovery' | LinkChoice
@@ -430,7 +452,7 @@ function isLinkChoice(kind: SequenceKind): kind is LinkChoice {
   return kind === 'resend_link' || kind === 'settle_without_link'
 }
 
-function sequenceDispatch(fixture: Fixture, kind: SequenceKind): Promise<StartedDispatch> {
+function sequenceDispatch(fixture: ManualFixture, kind: SequenceKind): Promise<StartedDispatch> {
   if (isLinkChoice(kind)) {
     return linkDispatch(fixture, kind)
   }
@@ -457,12 +479,12 @@ interface SequenceRunner {
   lifecycle: RunnerLifecycle
 }
 
-function sequenceRunner(fixture: Fixture): SequenceRunner {
+function sequenceRunner(fixture: ManualFixture): SequenceRunner {
   return { db: database(fixture.runnerConfig.runnerDatabaseUrl), lifecycle: runnerLifecycle() }
 }
 
 /** A cancellation as the operator sends it, retried while a runner's publication moves the revision. */
-async function sendCancel(fixture: Fixture, runId: string) {
+async function sendCancel(fixture: ManualFixture, runId: string) {
   for (let tries = 0; ; tries += 1) {
     const current = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
     const sent = await fixture.http(`/runs/${runId}/cancel`, {
@@ -480,7 +502,7 @@ async function sendCancel(fixture: Fixture, runId: string) {
  * the sweep reads that run; its dispatch says which.
  */
 async function sequenceSweep(
-  fixture: Fixture,
+  fixture: ManualFixture,
   runner: SequenceRunner,
   runs: SequenceRun[],
   racingIndex: number | null,
@@ -501,7 +523,7 @@ async function sequenceSweep(
   }
 }
 
-async function cancelSequenceRun(fixture: Fixture, run: SequenceRun) {
+async function cancelSequenceRun(fixture: ManualFixture, run: SequenceRun) {
   await sendCancel(fixture, run.dispatch.runId)
   if (!run.decided) {
     run.cancelled = true
@@ -509,7 +531,7 @@ async function cancelSequenceRun(fixture: Fixture, run: SequenceRun) {
 }
 
 async function sequenceAttempt(
-  fixture: Fixture,
+  fixture: ManualFixture,
   runner: SequenceRunner,
   run: SequenceRun,
   step: { check: Check; cancel: string; stop: string },
@@ -602,7 +624,7 @@ async function sequenceAttempt(
   assert.strictEqual(writes, writesOf(run.kind))
 }
 
-async function assertSequenceInvariants(fixture: Fixture, runs: SequenceRun[]) {
+async function assertSequenceInvariants(fixture: ManualFixture, runs: SequenceRun[]) {
   assert.strictEqual(hostClaimed(fixture), false, 'no host claim is left behind')
   for (const run of runs) {
     const rows = await dispatchRows(fixture, run.dispatch.runId)
@@ -625,7 +647,7 @@ async function assertSequenceInvariants(fixture: Fixture, runs: SequenceRun[]) {
 }
 
 /** The writes the dispatch's journal authorised: each is sent once it is recorded. */
-async function writesSent(fixture: Fixture, run: SequenceRun) {
+async function writesSent(fixture: ManualFixture, run: SequenceRun) {
   const rows = isLinkChoice(run.kind)
     ? await fixture.db.pool.query(
         `SELECT count(*)::int AS n FROM executor_supported_intent
@@ -640,7 +662,7 @@ async function writesSent(fixture: Fixture, run: SequenceRun) {
 }
 
 /** Every link, or every stock create, that any run of the fixture journalled. */
-async function journalledWrites(fixture: Fixture, links: boolean) {
+async function journalledWrites(fixture: ManualFixture, links: boolean) {
   const rows = await fixture.db.pool.query(
     links
       ? `SELECT count(*)::int AS n FROM executor_supported_intent

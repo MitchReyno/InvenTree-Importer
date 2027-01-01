@@ -5,7 +5,7 @@
       "tables": [
         "agent_attempt_credential",
         "agent_batch_pause",
-        "agent_category_lookup",
+        "agent_catalogue_lookup",
         "agent_token_check",
         "agent_credential_check_list",
         "agent_credential_hold",
@@ -39,6 +39,7 @@
       "tables": [
         "batch_defaults",
         "capture_batch",
+        "capture_bought_as",
         "capture_catalogue_draft",
         "capture_catalogue_draft_identity",
         "capture_company_part_confirmation",
@@ -105,8 +106,6 @@
         "executor_cancel",
         "executor_deployment",
         "executor_effect",
-        "executor_effects_cutover",
-        "executor_effects_switch",
         "executor_guard",
         "executor_intent",
         "executor_operation",
@@ -121,9 +120,7 @@
         "executor_record_identity",
         "executor_recovery",
         "executor_result",
-        "executor_retained_deployment",
         "executor_run",
-        "executor_run_retirement",
         "executor_source",
         "executor_supported_assessment",
         "executor_supported_conflict",
@@ -203,10 +200,13 @@
         "processing_proposal",
         "processing_proposal_figure",
         "processing_proposal_image",
+        "processing_proposal_kept",
+        "processing_proposal_link",
         "processing_proposal_match",
         "processing_proposal_stale",
         "processing_question",
         "processing_question_basis",
+        "processing_question_closure",
         "processing_question_figure",
         "processing_question_replacement",
         "processing_stage_guide",
@@ -218,8 +218,10 @@
         "processing_lot_flag": "Processing's record beside its questions: agents raise and withdraw flags and the operator resolves them, all through its services.",
         "processing_proposal_figure": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_proposal_image": "Kept: processing's proposal record; agents write it through processing's services.",
+        "processing_proposal_kept": "Processing's record beside the proposal it describes; agents write it through processing's services.",
         "processing_proposal_match": "Kept: processing's proposal record; agents write it through processing's services.",
         "processing_question_basis": "Kept: processing's record of what a question rests on; agents write it through processing's services.",
+        "processing_question_closure": "Kept: processing's question record; agents write it through processing's services.",
         "processing_question_figure": "Kept: processing's question record; agents write it through processing's services.",
         "processing_question_replacement": "Kept: processing's question record; agents write it through processing's services."
       }
@@ -248,7 +250,9 @@
         "manual_list_read_result",
         "manual_match_finding_page",
         "manual_match_validation",
+        "manual_order_reading",
         "manual_preparation",
+        "manual_preparation_archive",
         "manual_preparation_issue_page",
         "manual_preparation_lot",
         "manual_preparation_media",
@@ -332,14 +336,14 @@
       "consumers": [
         {
           "file": "src/agents/instructions.repository.ts",
-          "function": "selectInstructionDestinations",
-          "fingerprint": "5892886acb64a4a1",
+          "function": "selectMissingInstructions",
+          "fingerprint": "31599142e320b82a",
           "count": 1
         },
         {
           "file": "src/agents/instructions.repository.ts",
-          "function": "selectMissingInstructions",
-          "fingerprint": "d29a54b2ce9efacb",
+          "function": "selectInstructionDestinations",
+          "fingerprint": "5892886acb64a4a1",
           "count": 1
         }
       ]
@@ -355,43 +359,14 @@
       "consumers": [
         {
           "file": "src/agents/instructions.repository.ts",
+          "function": "selectMissingInstructions",
+          "fingerprint": "31599142e320b82a",
+          "count": 1
+        },
+        {
+          "file": "src/agents/instructions.repository.ts",
           "function": "insertRetiredWithdrawals",
           "fingerprint": "55b996f8a185b57a",
-          "count": 1
-        },
-        {
-          "file": "src/agents/instructions.repository.ts",
-          "function": "selectMissingInstructions",
-          "fingerprint": "d29a54b2ce9efacb",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "agents",
-        "file": "src/agents/instructions.repository.ts",
-        "name": "stageLineageSql",
-        "fingerprint": "3aaadb67e129384b"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/agents/instructions.repository.ts",
-          "function": "insertGroupWithdrawals",
-          "fingerprint": "204f4fa5149be0ea",
-          "count": 1
-        },
-        {
-          "file": "src/agents/instructions.repository.ts",
-          "function": "selectIsStageLineage",
-          "fingerprint": "4daf9e904f8eb4b3",
-          "count": 1
-        },
-        {
-          "file": "src/agents/instructions.repository.ts",
-          "function": "selectMissingInstructions",
-          "fingerprint": "d29a54b2ce9efacb",
           "count": 1
         }
       ]
@@ -447,7 +422,7 @@
         "owner": "agents",
         "file": "src/agents/session/session-list.repository.ts",
         "name": "CLASSIFIED_SESSIONS",
-        "fingerprint": "96bd47302caa8127"
+        "fingerprint": "5c5f6593026c82a8"
       },
       "constants": [],
       "consumers": [
@@ -489,7 +464,7 @@
         {
           "file": "src/agents/session/slots.repository.ts",
           "function": "selectQueuedAhead",
-          "fingerprint": "42d95c482b16f166",
+          "fingerprint": "9c6176abdeed30c0",
           "count": 1
         }
       ]
@@ -518,7 +493,7 @@
         {
           "file": "src/agents/settings.repository.ts",
           "function": "updateSettings",
-          "fingerprint": "c63b719c369074f5",
+          "fingerprint": "a590f0169ab9ec2e",
           "count": 1
         },
         {
@@ -615,7 +590,7 @@
         "owner": "agents",
         "file": "src/agents/tools/inbox.repository.ts",
         "name": "wakingInboxItem",
-        "fingerprint": "41e1759231b56d6c"
+        "fingerprint": "0d3d89a85920af32"
       },
       "constants": [],
       "consumers": [
@@ -628,7 +603,7 @@
         {
           "file": "src/agents/session/session-reads.repository.ts",
           "function": "selectPendingGroups",
-          "fingerprint": "4eb806962a065215",
+          "fingerprint": "54776c18cbd665a3",
           "count": 1
         },
         {
@@ -657,7 +632,7 @@
         {
           "file": "src/agents/tools/history.repository.ts",
           "function": "selectHistoryRows",
-          "fingerprint": "ae77ff131c6093d0",
+          "fingerprint": "d321c7654f0f7b78",
           "count": 1
         }
       ]
@@ -925,12 +900,6 @@
         },
         {
           "file": "src/capture/evidence-observations.repository.ts",
-          "function": "selectLeadObservations",
-          "fingerprint": "af79ce9d887da698",
-          "count": 1
-        },
-        {
-          "file": "src/capture/evidence-observations.repository.ts",
           "function": "onRemovedEvidence",
           "fingerprint": "c2dbfa5f4126b283",
           "count": 1
@@ -1147,8 +1116,25 @@
       "producer": {
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
+        "name": "anyFailingSql",
+        "fingerprint": "1b8f9ce2ccacc327"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "STALE_AMENDMENT",
+          "fingerprint": "11f6b724af0f7749",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
         "name": "citedBy",
-        "fingerprint": "c7cf37cdc28ea11b"
+        "fingerprint": "fdf5cf8fd97c46e9"
       },
       "constants": [],
       "consumers": [
@@ -1164,21 +1150,61 @@
       "producer": {
         "owner": "processing",
         "file": "src/processing/inputs.repository.ts",
-        "name": "groupMemberPinFailuresSql",
-        "fingerprint": "11159bd8e8b65d64"
+        "name": "failingSql",
+        "fingerprint": "14fdf12887a5b3b5"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "anyFailingSql",
+          "fingerprint": "ceeb3ebf8e0f4ae0",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
+        "name": "identityFailuresSql",
+        "fingerprint": "b7043dd205c3ebf9"
       },
       "constants": [],
       "consumers": [
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
-          "fingerprint": "8c6223adabde7bde",
+          "fingerprint": "21282b6cdd33bf39",
           "count": 1
         },
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
-          "fingerprint": "db8f0969d4d21f94",
+          "fingerprint": "84ed4bc4c63ae4e6",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
+        "name": "identityPartsSql",
+        "fingerprint": "23ea2b6cbdcb8cb1"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "selectLineagesPinningProposals",
+          "fingerprint": "63b79d9535f16d32",
+          "count": 1
+        },
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "identityFailuresSql",
+          "fingerprint": "a47d843f84a20e37",
           "count": 1
         }
       ]
@@ -1195,13 +1221,36 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "856a7b96c7c302c7",
+          "fingerprint": "caa7404b19eeaf21",
           "count": 1
         },
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "insertIdentityBasis",
           "fingerprint": "f23729c03bcdc02e",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/inputs.repository.ts",
+        "name": "pastSetSql",
+        "fingerprint": "b22017aba3116063"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "selectProposalsOnPastSets",
+          "fingerprint": "9a430ea30296dcf2",
+          "count": 1
+        },
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "failingSql",
+          "fingerprint": "caa7404b19eeaf21",
           "count": 1
         }
       ]
@@ -1253,7 +1302,7 @@
         {
           "file": "src/processing/inputs.repository.ts",
           "function": "failingSql",
-          "fingerprint": "856a7b96c7c302c7",
+          "fingerprint": "caa7404b19eeaf21",
           "count": 1
         }
       ]
@@ -1289,10 +1338,33 @@
     },
     {
       "producer": {
+        "owner": "processing",
+        "file": "src/processing/kept-outputs.repository.ts",
+        "name": "lotOutputsSql",
+        "fingerprint": "b8c24ad6f812b842"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/identity-notices.repository.ts",
+          "function": "selectOutputsToDecide",
+          "fingerprint": "f97ceac24af4425f",
+          "count": 1
+        },
+        {
+          "file": "src/processing/kept-outputs.repository.ts",
+          "function": "selectHeldCopy",
+          "fingerprint": "200b39b745f8794f",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
         "owner": "processing/match",
         "file": "src/processing/match/held.repository.ts",
         "name": "attemptNotHeld",
-        "fingerprint": "d9aa783e345387d3"
+        "fingerprint": "ee2114bdaf3ed573"
       },
       "constants": ["processingAttempts", "processingJobs"],
       "consumers": [
@@ -1311,7 +1383,7 @@
         {
           "file": "src/agents/session/slots.repository.ts",
           "function": "selectQueuedAhead",
-          "fingerprint": "42d95c482b16f166",
+          "fingerprint": "9c6176abdeed30c0",
           "count": 1
         }
       ]
@@ -1327,8 +1399,37 @@
       "consumers": [
         {
           "file": "src/processing/match/held.repository.ts",
+          "function": "lotMayRunSql",
+          "fingerprint": "2acf2d0f7388c5c9",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/held.repository.ts",
           "function": "matchHolds",
-          "fingerprint": "e4c837c5c5edc18f",
+          "fingerprint": "d24c2efb7f00caf4",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/held.repository.ts",
+        "name": "lotMayRunSql",
+        "fingerprint": "9ebbc94a9aaefa6f"
+      },
+      "constants": ["processingJobs"],
+      "consumers": [
+        {
+          "file": "src/processing/match/held.repository.ts",
+          "function": "attemptNotHeld",
+          "fingerprint": "21282b6cdd33bf39",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/held.repository.ts",
+          "function": "attemptNotHeld",
+          "fingerprint": "84ed4bc4c63ae4e6",
           "count": 1
         }
       ]
@@ -1338,7 +1439,7 @@
         "owner": "processing/match",
         "file": "src/processing/match/held.repository.ts",
         "name": "matchHolds",
-        "fingerprint": "49533d2f1a1626a1"
+        "fingerprint": "504b9fbbf5a15c03"
       },
       "constants": ["processingJobs"],
       "consumers": [
@@ -1357,19 +1458,19 @@
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
+          "fingerprint": "21282b6cdd33bf39",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/held.repository.ts",
+          "function": "attemptNotHeld",
           "fingerprint": "4502f3e987ae03c2",
           "count": 1
         },
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "attemptNotHeld",
-          "fingerprint": "8c6223adabde7bde",
-          "count": 1
-        },
-        {
-          "file": "src/processing/match/held.repository.ts",
-          "function": "attemptNotHeld",
-          "fingerprint": "db8f0969d4d21f94",
+          "fingerprint": "84ed4bc4c63ae4e6",
           "count": 1
         },
         {
@@ -1384,15 +1485,218 @@
       "producer": {
         "owner": "processing/match",
         "file": "src/processing/match/held.repository.ts",
+        "name": "matchItemsApply",
+        "fingerprint": "900db0fd80a64331"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/held.repository.ts",
+          "function": "lotMayRunSql",
+          "fingerprint": "2acf2d0f7388c5c9",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/held.repository.ts",
         "name": "unseenSealed",
-        "fingerprint": "ed9c33cb9834cf23"
+        "fingerprint": "281a418645bc013a"
       },
       "constants": ["processingJobs"],
       "consumers": [
         {
           "file": "src/processing/match/held.repository.ts",
           "function": "matchHolds",
-          "fingerprint": "e4c837c5c5edc18f",
+          "fingerprint": "d24c2efb7f00caf4",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/match.repository.ts",
+        "name": "movedOutcomeSql",
+        "fingerprint": "0c5666b485c39c65"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "STALE_AMENDMENT",
+          "fingerprint": "11f6b724af0f7749",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "selectReliesOnMovedOutcome",
+          "fingerprint": "705675bb607f70d5",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/match.repository.ts",
+        "name": "STALE_AMENDMENT",
+        "fingerprint": "a36d3636868c8337"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "driftedLots",
+          "fingerprint": "7e0c212490d7602d",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposal-links.repository.ts",
+        "name": "builtOnSql",
+        "fingerprint": "12a0f8eb58c923b0"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsBuiltOn",
+          "fingerprint": "44634d10c889f07d",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempts.repository.ts",
+          "function": "selectProposalsMovedOnMatch",
+          "fingerprint": "44634d10c889f07d",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposal-links.repository.ts",
+        "name": "namesSql",
+        "fingerprint": "064d8d394286a541"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingProposals",
+          "fingerprint": "1f981515744bed9b",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingEvidence",
+          "fingerprint": "747e9d89ec028202",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsOnObservations",
+          "fingerprint": "8e68e147a707a0dd",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingObservation",
+          "fingerprint": "d342e2e6f0968842",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-state.repository.ts",
+          "function": "selectProposalsOnObservationSet",
+          "fingerprint": "210b40901455a358",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposal-links.repository.ts",
+        "name": "notStaleSql",
+        "fingerprint": "f864e22b6318d0a6"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsOnFields",
+          "fingerprint": "1837965cdff4b7ac",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingProposals",
+          "fingerprint": "1f981515744bed9b",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingEvidence",
+          "fingerprint": "747e9d89ec028202",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsOnObservations",
+          "fingerprint": "8e68e147a707a0dd",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectProposalsCitingObservation",
+          "fingerprint": "d342e2e6f0968842",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-currentness.repository.ts",
+          "function": "selectStableLotIdentity",
+          "fingerprint": "eb13b4b765a9ea00",
+          "count": 1
+        },
+        {
+          "file": "src/processing/attempts/attempt-state.repository.ts",
+          "function": "selectProposalsOnObservationSet",
+          "fingerprint": "210b40901455a358",
+          "count": 1
+        },
+        {
+          "file": "src/processing/proposal-links.repository.ts",
+          "function": "builtOnSql",
+          "fingerprint": "3f1f47051de3ca77",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing",
+        "file": "src/processing/proposal-links.repository.ts",
+        "name": "restsOnSql",
+        "fingerprint": "a6ca065b8c17d64b"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/inputs.repository.ts",
+          "function": "failingSql",
+          "fingerprint": "caa7404b19eeaf21",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "movedOutcomeSql",
+          "fingerprint": "b8fbeaac3a1dd26c",
           "count": 1
         }
       ]
@@ -1432,7 +1736,7 @@
         {
           "file": "src/agents/tools/history.repository.ts",
           "function": "selectHistoryRows",
-          "fingerprint": "ae77ff131c6093d0",
+          "fingerprint": "d321c7654f0f7b78",
           "count": 1
         }
       ]
@@ -1541,7 +1845,7 @@
     },
     {
       "file": "src/agents/instructions.repository.ts",
-      "fingerprint": "204f4fa5149be0ea",
+      "fingerprint": "7411129e9011d6a8",
       "count": 1,
       "access": "write",
       "tables": {
@@ -1551,11 +1855,11 @@
         "agent_session_inbox_withdrawal": "agents",
         "agent_session_lineage": "processing"
       },
-      "reason": "Withdraws, in the ungroup transaction, one group's instruction items that sit above each stage lineage's cursor in the batch and have no release record, finding the lineages through their batch."
+      "reason": "Withdraws, in the ungroup transaction, one group's instruction items that sit above each lineage's cursor in the batch and have no release record, finding the lineages through their batch."
     },
     {
       "file": "src/agents/instructions.repository.ts",
-      "fingerprint": "d29a54b2ce9efacb",
+      "fingerprint": "31599142e320b82a",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1836,7 +2140,7 @@
     },
     {
       "file": "src/agents/session/session-reads.repository.ts",
-      "fingerprint": "4eb806962a065215",
+      "fingerprint": "54776c18cbd665a3",
       "count": 1,
       "access": "read",
       "tables": {
@@ -1879,7 +2183,7 @@
     },
     {
       "file": "src/agents/session/slots.repository.ts",
-      "fingerprint": "42d95c482b16f166",
+      "fingerprint": "9c6176abdeed30c0",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2000,7 +2304,7 @@
     },
     {
       "file": "src/agents/tools/history.repository.ts",
-      "fingerprint": "ec5a13c929dc8453",
+      "fingerprint": "8432d13396b35092",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2011,13 +2315,15 @@
         "processing_job": "processing",
         "processing_lot_group": "processing",
         "processing_message": "processing",
-        "processing_proposal": "processing"
+        "processing_proposal": "processing",
+        "processing_proposal_kept": "processing",
+        "processing_proposal_match": "processing"
       },
       "reason": "Reads the proposals the given attempts published with their messages, sealed inputs and outbox entries, so each history entry shows the proposal as the session sent it."
     },
     {
       "file": "src/agents/tools/history.repository.ts",
-      "fingerprint": "ae77ff131c6093d0",
+      "fingerprint": "d321c7654f0f7b78",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2051,6 +2357,14 @@
     },
     {
       "file": "src/agents/tools/inbox.repository.ts",
+      "fingerprint": "1ee56bd9283de295",
+      "count": 1,
+      "access": "read",
+      "tables": { "agent_session_inbox": "agents", "processing_job": "processing" },
+      "reason": "Reads what the batch's Examine lead and these lots' Research were told went stale about these lots, finding their jobs in the same statement so the browser's reads stay within their query limit."
+    },
+    {
+      "file": "src/agents/tools/inbox.repository.ts",
       "fingerprint": "2ac6ed120a1938ab",
       "count": 1,
       "access": "lock",
@@ -2078,14 +2392,6 @@
         "processing_lot_group": "processing"
       },
       "reason": "Reads whether a lineage has a session, or is a job that is unclaimed or served by a lot group, so an inbox item is accepted only for a lineage that can read it."
-    },
-    {
-      "file": "src/capture/evidence-observations.repository.ts",
-      "fingerprint": "af79ce9d887da698",
-      "count": 1,
-      "access": "read",
-      "tables": { "capture_evidence_observation": "capture", "media_version": "media" },
-      "reason": "Reads the batch's observations whose evidence version is not removed, so the lead session's view drops observations on deleted evidence in one snapshot."
     },
     {
       "file": "src/capture/settings.repository.ts",
@@ -2337,7 +2643,7 @@
     },
     {
       "file": "src/processing/attempts/attempt-currentness.repository.ts",
-      "fingerprint": "44a0d842cc621456",
+      "fingerprint": "d342e2e6f0968842",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2346,14 +2652,13 @@
         "processing_attempt_lot": "processing",
         "processing_job": "processing",
         "processing_lot_group": "processing",
-        "processing_proposal": "processing",
-        "processing_proposal_stale": "processing"
+        "processing_proposal": "processing"
       },
       "reason": "Reads the unstale proposals in the lot's batch that cite an observation, finding the batch through Capture's lot, so the observation leaving the lot stales them and tells their sessions."
     },
     {
       "file": "src/processing/attempts/attempt-currentness.repository.ts",
-      "fingerprint": "650fd9f061a6e043",
+      "fingerprint": "eb13b4b765a9ea00",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2362,13 +2667,13 @@
         "processing_job": "processing",
         "processing_message": "processing",
         "processing_proposal": "processing",
-        "processing_proposal_stale": "processing"
+        "processing_proposal_link": "processing"
       },
       "reason": "Reads the lead's latest unstale identity proposal for a lot that relies on the lot's current observation-set version, compared with Capture's lot in one snapshot."
     },
     {
       "file": "src/processing/attempts/attempt-currentness.repository.ts",
-      "fingerprint": "7d52dbb32548c69b",
+      "fingerprint": "702a9d2f59506299",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2445,7 +2750,7 @@
     },
     {
       "file": "src/processing/attempts/attempt-state.repository.ts",
-      "fingerprint": "302c8c503b274fd1",
+      "fingerprint": "210b40901455a358",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2454,8 +2759,7 @@
         "processing_attempt_lot": "processing",
         "processing_job": "processing",
         "processing_lot_group": "processing",
-        "processing_proposal": "processing",
-        "processing_proposal_stale": "processing"
+        "processing_proposal": "processing"
       },
       "reason": "Reads the unstale proposals in the lot's batch that rely on its observation set, finding the batch through Capture's lot, so a regrouped lot stales them."
     },
@@ -2558,17 +2862,15 @@
     },
     {
       "file": "src/processing/attempts/attempts.repository.ts",
-      "fingerprint": "ed7708accec86f98",
+      "fingerprint": "5a63fc9ee627027b",
       "count": 1,
       "access": "read",
       "tables": {
         "capture_lot": "capture",
         "capture_lot_evidence_observation": "capture",
         "capture_selection": "capture",
-        "processing_attempt": "processing",
         "processing_match": "processing/match",
         "processing_match_own_part": "processing/match",
-        "processing_proposal": "processing",
         "processing_proposal_match": "processing"
       },
       "reason": "Reads the batch's proposals published under a Match outcome, identity revision or Capture binding their lot has moved on from, with everything built on them, in one snapshot."
@@ -2585,6 +2887,21 @@
       },
       "constants": ["commands"],
       "reason": "Reads the batches with active jobs whose current attempt's command belongs to the account, so the activity read lists only the account's own work."
+    },
+    {
+      "file": "src/processing/identity-notices.repository.ts",
+      "fingerprint": "bc4721152c7accbd",
+      "count": 1,
+      "access": "read",
+      "tables": {
+        "agent_session": "agents",
+        "capture_batch": "capture",
+        "processing_attempt_lot": "processing",
+        "processing_input": "processing",
+        "processing_job": "processing",
+        "processing_lot_group": "processing"
+      },
+      "reason": "Reads the lots group sessions hold with each session's lineage, sealed input and whether it has had a turn, archived batches apart, so a hold or decision goes to every session holding the lot at one snapshot."
     },
     {
       "file": "src/processing/inputs.repository.ts",
@@ -2609,30 +2926,14 @@
     },
     {
       "file": "src/processing/inputs.repository.ts",
-      "fingerprint": "856a7b96c7c302c7",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "capture_evidence_observation": "capture",
-        "capture_lot": "capture",
-        "capture_lot_retirement": "capture",
-        "processing_attempt": "processing",
-        "processing_identity_basis": "processing",
-        "processing_input": "processing",
-        "processing_proposal": "processing",
-        "processing_proposal_stale": "processing"
-      },
-      "reason": "Reads each scoped proposal with each proposal it rests on that fails: stale, citing a replaced note, or keeping lots, observations or observation sets that no longer match Capture."
-    },
-    {
-      "file": "src/processing/inputs.repository.ts",
-      "fingerprint": "e30a520197de61af",
+      "fingerprint": "0e9985999fb3ff5d",
       "count": 1,
       "access": "read",
       "tables": {
         "capture_lot_evidence_observation": "capture",
         "processing_identity_basis": "processing",
         "processing_proposal": "processing",
+        "processing_proposal_link": "processing",
         "processing_proposal_stale": "processing"
       },
       "reason": "Finds the stale outputs resting on a removed observation through a set of observations, as the lot has it now or an identity kept it, so a brief withholds them in one read of the same snapshot."
@@ -2651,18 +2952,11 @@
     },
     {
       "file": "src/processing/lot-groups.repository.ts",
-      "fingerprint": "192fbcd72167ceab",
+      "fingerprint": "9c32c9a2aa13d1c9",
       "count": 1,
       "access": "read",
-      "tables": {
-        "agent_session_lineage": "processing",
-        "capture_batch": "capture",
-        "processing_attempt": "processing",
-        "processing_input": "processing",
-        "processing_job": "processing",
-        "processing_lot_group": "processing"
-      },
-      "reason": "Reads a lineage's batch binding with its current attempt's input version, so a notice is bound to the session's own batch and shaped for its input at one snapshot."
+      "tables": { "agent_session_lineage": "processing", "capture_batch": "capture" },
+      "reason": "Reads the batch, and its account and target, that a lineage belongs to, so a notice is bound to the session's own batch."
     },
     {
       "file": "src/processing/lot-groups.repository.ts",
@@ -2764,22 +3058,6 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "5a355e3917eff7b5",
-      "count": 1,
-      "access": "read",
-      "tables": {
-        "capture_lot": "capture",
-        "capture_lot_evidence_observation": "capture",
-        "capture_selection": "capture",
-        "processing_match": "processing/match",
-        "processing_match_own_part": "processing/match",
-        "processing_proposal": "processing",
-        "processing_proposal_match": "processing"
-      },
-      "reason": "Reads whether any proposal in the relied-on chain was published under a Match outcome, identity or binding its lot has moved on from, so identity work resting on one is refused."
-    },
-    {
-      "file": "src/processing/match/match.repository.ts",
       "fingerprint": "65f1532947176dd1",
       "count": 1,
       "access": "read",
@@ -2806,7 +3084,7 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "853f36fd81e3d769",
+      "fingerprint": "7e0c212490d7602d",
       "count": 1,
       "access": "read",
       "tables": {
@@ -2819,11 +3097,11 @@
         "processing_match_own_part": "processing/match",
         "processing_match_question": "processing/match"
       },
-      "reason": "Compares Match's binding with Capture's current lots in one statement, and takes lots with an open question about an approval, so the drift page is consistent."
+      "reason": "Compares Match's binding with Capture's current lots in one statement, and takes lots with an open question about an approval or a stale amendment, so the drift page is consistent."
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "e7ba6640b6259306",
+      "fingerprint": "1c2d84803788dc2e",
       "count": 1,
       "access": "write",
       "tables": {
@@ -3102,24 +3380,6 @@
       },
       "constants": ["outbox"],
       "reason": "Asks in one read whether a deliverable dispatch of the runner's deployment waits, so files being sent give way to it."
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "73633b92fecd8cc7",
-      "count": 1,
-      "access": "lock",
-      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
-      "locks": ["FOR SHARE OF d"],
-      "reason": "Shares every dispatch of a target's runs, so a dispatch moving to running and the deployment switch wait for each other."
-    },
-    {
-      "file": "src/review/dispatches.repository.ts",
-      "fingerprint": "b9ad1c6de1c423f3",
-      "count": 1,
-      "access": "read",
-      "tables": { "executor_run": "execution", "manual_dispatch": "review" },
-      "constants": ["executorRuns"],
-      "reason": "Reads each of a target's runs' latest dispatch, found through the run's target."
     },
     {
       "file": "src/review/preparation/preparation-issues.repository.ts",

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -10,11 +11,12 @@ const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12,
 
 const lotId = id(101)
 const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   revision: '9',
   archived: false,
   target_context_id: id(3),
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: [],
   observations: [],

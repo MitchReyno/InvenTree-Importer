@@ -188,7 +188,7 @@ A stage's bar SHALL animate only while work is under way on that stage now: an a
 
 ### Requirement: The summary names what needs attention
 
-Inside a batch, the masthead's workflow summary SHALL name that batch's step that failed or waits for the operator, with a count, such as "Research failed · 1" or "Examine waiting for you · 2", failures first. When the work list is truncated, it SHALL name those steps without counts. It SHALL NOT claim that all work is done, and SHALL NOT use internal terms such as "Retained work".
+Inside a batch, the masthead's workflow summary SHALL name that batch's step that failed or waits for the operator, with a count, such as "Research failed · 1" or "Examine waiting for you · 2", failures first. A count taken from the work list SHALL be left out when the list is truncated. The open batch's own counts aren't, so those stay. It SHALL NOT claim that all work is done, and SHALL NOT use internal terms such as "Retained work".
 
 #### Scenario: A failed step
 
@@ -216,13 +216,19 @@ Inside a batch, the summary SHALL say the batch name with "no agents working" on
 
 - **GIVEN** a stale read, a failed read, or a fresh read whose work list is truncated with no failed or waiting step visible
 - **WHEN** the masthead summary renders
-- **THEN** it says "Updating…" for the stale read, "Status unavailable" for the failed one and "Status incomplete" for the truncated one, never "no agents working". A fresh truncated read that shows a failed or waiting step names it without a count instead.
+- **THEN** it says "Updating…" for the stale read, "Status unavailable" for the failed one and "Status incomplete" for the truncated one, never "no agents working". A fresh truncated read that shows a failed or waiting step names it instead.
 
 #### Scenario: A truncated work list
 
-- **GIVEN** the open batch with failed Research jobs, and a work list cut at its limit
+- **GIVEN** the open batch with failed Research jobs, its own counts not read, and a work list cut at its limit
 - **WHEN** the masthead summary renders
 - **THEN** it reads "Research failed" without a count, and doesn't say "no agents working".
+
+#### Scenario: A truncated work list beside the batch's own counts
+
+- **GIVEN** the open batch with one failed Research job in its own counts, and a work list cut at its limit
+- **WHEN** the masthead summary renders
+- **THEN** it reads "Research failed · 1".
 
 #### Scenario: A cancelled session still holding a lane
 
@@ -291,6 +297,67 @@ Whether a batch has a field question, and how many, SHALL be what the batch's ow
 - **GIVEN** that batch, listed for its field question
 - **WHEN** the operator answers it, or sets the value in Review
 - **THEN** the header no longer lists the batch.
+
+### Requirement: One unreadable batch never stops the header
+
+When a batch's own retained records can't be read, because they are over a limit or no longer decode, the header's read SHALL leave out what it can't read of that batch, answer for every other batch, and log the batch. It SHALL NOT guess the batch's counts. Any other failure, such as a database error, SHALL fail the whole read.
+
+The workflow details SHALL then say what is missing:
+
+- A batch whose jobs or import can't be read, or the open batch when it can't be read: that work coverage is partial.
+- An agent session that can't be read: that active-session coverage is partial.
+- A batch only waiting for the operator or an agent: that more batches have work waiting than are listed, with the link to Batches.
+- A batch still listed as at work or paused: the state of its listed jobs and how many are in it, with no step or question counts.
+
+#### Scenario: Another batch can't be read
+
+- **GIVEN** two batches that each ask about a field, one with a record that no longer decodes
+- **WHEN** the operator opens the workflow details on the Batches page
+- **THEN** the readable batch shows with its question, and the details say more batches have work waiting and link to Batches
+
+#### Scenario: The open batch can't be read
+
+- **GIVEN** the operator is in a batch whose records can't be read, while another batch works
+- **WHEN** the masthead renders
+- **THEN** the other batch's work is still listed, and nothing says that no agents are working in the open batch or shows counts from an earlier read
+
+#### Scenario: The database fails
+
+- **GIVEN** a query for one batch's records that times out
+- **WHEN** the header is read
+- **THEN** the whole read fails, and the header says its status is unavailable or stale
+
+### Requirement: The Batches page counts every question
+
+The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose last round needs recovery, or whose lots are all approved, SHALL say so rather than that it needs an answer.
+
+#### Scenario: Only a match question
+
+- **GIVEN** a batch with no agent at work, whose only open question is which match to use for a lot
+- **WHEN** the Batches page is opened
+- **THEN** the batch says "1 need you".
+
+#### Scenario: A question left on a finished batch
+
+- **GIVEN** a batch whose every lot is approved and whose last round completed, with a field question left open
+- **WHEN** the Batches page is opened
+- **THEN** the batch says "Complete".
+
+### Requirement: The Batches page marks a batch it can't read
+
+A batch whose saved records can't be read SHALL stay on the Batches page, marked "Can't be read", with its title, last activity and link but no counts. It SHALL NOT keep the page from listing the others. A database error SHALL still fail the whole read.
+
+#### Scenario: One unreadable batch
+
+- **GIVEN** two batches, one with a stored record that no longer decodes
+- **WHEN** the Batches page is opened
+- **THEN** that batch says "Can't be read" and keeps its link, and the other shows its counts.
+
+#### Scenario: The database fails
+
+- **GIVEN** a database error while one batch is read
+- **WHEN** the Batches page is opened
+- **THEN** the page says its summaries could not be loaded, and marks no batch as unreadable.
 
 ### Requirement: Outside a batch the summary claims no idle state
 

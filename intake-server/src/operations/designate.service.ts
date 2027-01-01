@@ -7,16 +7,16 @@ import { inventreeSupported } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import {
+  boundClaimRoot,
   insertDesignatedTargetClaim,
   selectOriginAndGateClaims,
-} from '#/execution/cutover.service.ts'
-import { boundClaimRoot } from '#/execution/cutover-policy.service.ts'
+} from '#/execution/target-claims.service.ts'
 import {
   insertDeploymentDesignation,
   insertDesignatedDeployment,
   selectDeploymentContinuity,
 } from '#/execution/deployments.service.ts'
-import { DESIGNATED_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { DESIGNATED_FIFTH_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { loadDesignation, type Designation } from '#/execution/designation.service.ts'
 import { publishExclusive } from '#/execution/ownership.service.ts'
 import { id } from '#/execution/plan.ts'
@@ -149,6 +149,7 @@ function requireRequest(input: DesignationInput) {
 
 /**
  * A designation already recorded for the target, refused unless its gate was never activated.
+ * One on an earlier effects version is refused either way: a target is never moved to a later one.
  * Without one, the target must be designatable.
  */
 async function priorDesignation(pool: Pool, input: DesignationInput) {
@@ -164,7 +165,11 @@ async function priorDesignation(pool: Pool, input: DesignationInput) {
   if (await activationExists(input.gateRoot)) {
     throw new DesignationRefusal('designation_exists')
   }
-  return loadDesignation(pool, row.deployment_id)
+  const prior = await loadDesignation(pool, row.deployment_id)
+  if (prior?.capability !== DESIGNATED_FIFTH_EFFECTS_CAPABILITY) {
+    throw new DesignationRefusal('designation_exists')
+  }
+  return prior
 }
 
 /**
@@ -216,7 +221,7 @@ async function checkServer(input: DesignationInput, send?: typeof fetch): Promis
 
   const writerReads = readsAs(input.writerToken)
   const server = await unlessUnreadable(() => readServerVersion(writerReads, binding))
-  if (!inventreeSupported(DESIGNATED_EFFECTS_CAPABILITY, server)) {
+  if (!inventreeSupported(DESIGNATED_FIFTH_EFFECTS_CAPABILITY, server)) {
     throw new DesignationRefusal('designation_version_unsupported')
   }
   const writer = await unlessUnreadable(() => readCurrentUser(writerReads, binding))
@@ -322,7 +327,7 @@ async function insertDesignation(
     targetId: input.targetId,
     contextId: target.current_context_id,
     origin: input.origin,
-    capability: DESIGNATED_EFFECTS_CAPABILITY,
+    capability: DESIGNATED_FIFTH_EFFECTS_CAPABILITY,
     kind: input.origin === LOCAL_DESIGNATED_ORIGIN ? 'local' : 'external',
     label: input.label,
     writerUsername: facts.writer.username,

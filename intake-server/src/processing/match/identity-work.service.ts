@@ -11,7 +11,7 @@ import {
   type ProcessingInputV7Dto,
   type ResearchIdentityV1Dto,
   type ResearchV1Dto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
@@ -55,6 +55,7 @@ import {
 import { lockLot } from '#/capture/reads.service.ts'
 import {
   leadJobOfBatch,
+  proposalJobId,
   proposalSealedValue,
   proposalMatchOfLot,
 } from '#/processing/reads.service.ts'
@@ -86,7 +87,7 @@ interface Publisher {
 }
 
 /** Whether a Research proposal is identity work: an amendment, or match notes adding keys. */
-function workKind(proposal: RetainedSessionProposalDto) {
+function workKind(proposal: StageProposalDto) {
   if (proposal.schema_version === 'research-identity/1') {
     return 'amendment' as const
   }
@@ -133,7 +134,7 @@ async function pendingWork(client: PoolClient, lotId: string) {
 export async function recordIdentityWork(
   client: PoolClient,
   publisher: Publisher,
-  proposal: RetainedSessionProposalDto,
+  proposal: StageProposalDto,
   proposalId: string,
 ) {
   const kind = workKind(proposal)
@@ -310,6 +311,11 @@ async function tellIdentity(
   )
 }
 
+/** The Research job whose proposal this work applies. */
+async function workJob(client: PoolClient, work: WorkRow) {
+  return (await proposalJobId(client, work.proposalId))[0]?.jobId
+}
+
 /** The batch's Examine lead lineage, which hears of the fields Research added. */
 async function leadLineage(client: PoolClient, batchId: string) {
   const rows = await leadJobOfBatch(client, batchId)
@@ -326,6 +332,7 @@ async function askWithoutSearch(
   config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
   row: MatchRow,
+  work: WorkRow,
   input: {
     identity: MatchIdentityDto
     keys: readonly MatchKeyDto[]
@@ -341,6 +348,7 @@ async function askWithoutSearch(
     keys: input.keys,
     coreKeys: input.coreKeys,
     reason: 'amendment_question',
+    asker: await workJob(client, work),
   })
   const generation = BigInt(requested.generation)
   const result = await settleWithoutReads(client, config, requested.request, input.notes)
@@ -427,7 +435,7 @@ async function applyAmendment(
   const { keys, coreKeys } = await searchKeysOf(client, amended, operator)
   if (kind === 'replacing') {
     // Not merged: the identity stands until the operator decides.
-    const asked = await askWithoutSearch(client, config, snapshot, row, {
+    const asked = await askWithoutSearch(client, config, snapshot, row, work, {
       identity,
       ...(await searchKeysOf(client, identity, operator)),
       kind: 'conflict',
@@ -437,7 +445,7 @@ async function applyAmendment(
   }
   const identifying = row.state === 'identifying'
   if (kind === 'unresolved' || (identifying && !searchable(keys))) {
-    const asked = await askWithoutSearch(client, config, snapshot, row, {
+    const asked = await askWithoutSearch(client, config, snapshot, row, work, {
       identity: amended,
       keys,
       coreKeys,
@@ -453,6 +461,7 @@ async function applyAmendment(
     keys,
     coreKeys,
     reason: 'amendment',
+    asker: await workJob(client, work),
   })
   const label = identifiedLabel(mergeIdentity(proposals, baseId, operator))
   return { settlement: 'merged' as const, revision: requested.identityRevision, label }
@@ -527,7 +536,7 @@ export async function applyIdentityWork(
   if (settled.length) {
     return undefined
   }
-  const live = snapshot.lots.some((lot) => lot.id === work.lotId && lot.retired !== true)
+  const live = snapshot.lots.some((lot) => lot.id === work.lotId && !lot.retired)
   if (!row || !live || snapshot.archived) {
     await settleWork(client, work, 'superseded', row?.identityRevision ?? work.baseRevision)
     return 'superseded' as const
@@ -652,6 +661,7 @@ async function applyNote(
     keys,
     coreKeys,
     reason: 'note',
+    asker: await workJob(client, work),
   })
   return { settlement: 'merged', revision: requested.identityRevision }
 }

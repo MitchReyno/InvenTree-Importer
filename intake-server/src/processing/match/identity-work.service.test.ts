@@ -1,10 +1,11 @@
 import {
   validate,
+  type ExamineIdentityV2Dto,
   type MatchIdentityDto,
   type ProcessingInputV7Dto,
   type ResearchIdentityV1Dto,
   type ResearchV1Dto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
 } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { examineIdentity, testId } from '@invimport/contracts/testing'
@@ -18,6 +19,7 @@ import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { lotInput, SEALED } from '#test/support/fake-lot-work.ts'
 import type { Row } from '#test/support/fake-tables.ts'
 import { UNBOUND } from '#test/support/match-results.ts'
+import { identityContent } from './identity.service.ts'
 import { applyPendingIdentityWork, recordIdentityWork } from './identity-work.service.ts'
 
 useSystemClock()
@@ -124,6 +126,8 @@ function world({ lead = false, batch = {} as object } = {}) {
         match: 'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
         reply: ([id]) => (proposals.has(id) ? [{ value_bytes: bytesOf(proposals.get(id)) }] : []),
       },
+      // `selectProposalJob`
+      { match: 'select public.processing_proposal_job("id")', reply: () => [[JOB]] },
       // `selectMergedRevisions`
       {
         match: "WHERE w.lot_id=$1 AND w.lineage_id=$2 AND s.outcome='merged'",
@@ -144,7 +148,7 @@ function world({ lead = false, batch = {} as object } = {}) {
       },
       // `selectReliesOnMovedOutcome`
       {
-        match: 'WITH RECURSIVE relied(id)',
+        match: 'WITH RECURSIVE rests(root, id)',
         reply: ([ids]) => [{ moved: (ids as unknown[]).some((id) => state.moved.includes(id)) }],
       },
       // `selectFailingProposals`
@@ -228,6 +232,9 @@ function world({ lead = false, batch = {} as object } = {}) {
   }
   const identify = (identity: MatchIdentityDto) => {
     row().identity_bytes = bytesOf(identity)
+    const base = proposals.get(BASE) as ExamineIdentityV2Dto
+    const says = identityContent(identity, { base, amendments: [], notes: [] }, [])
+    row().identity_content_digest = sha256(Buffer.from(says))
   }
   identify({ kind: 'examine', proposal_id: BASE })
   const sealed = lotInput(LOT, undefined, {
@@ -248,7 +255,7 @@ function world({ lead = false, batch = {} as object } = {}) {
         attemptId: GROUP.attempt,
         manifest: { ...manifest, ...change } as ProcessingInputV7Dto,
       },
-      value as RetainedSessionProposalDto,
+      value as StageProposalDto,
       id,
     )
   }

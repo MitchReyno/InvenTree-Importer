@@ -1,5 +1,11 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { receiptAttempts, requeueLot, running } from '#test/support/stage-sessions.ts'
+import {
+  receiptAttempts,
+  requeueLot,
+  running,
+  inputOf,
+  lotInputOf,
+} from '#test/support/stage-sessions.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { BatchMatchDto, SealedMatchDto, SessionRevisionV2Dto } from '@invimport/contracts'
@@ -14,16 +20,7 @@ import { pinnedIdentityCurrent, stableIdentityOf } from './stable-identity.servi
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
 import { currentBinding } from './match/state.service.ts'
-import {
-  citations,
-  edit,
-  inputOf,
-  result,
-  revisions,
-  snapshotOf,
-  stageJob,
-  tools,
-} from '#test/support/stage-outputs.ts'
+import { citations, result, revisions, stageJob, tools } from '#test/support/stage-outputs.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import {
   ledLot,
@@ -35,21 +32,22 @@ import {
   lotIdentity,
   lotFacts,
 } from '#test/support/lead-facts.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 // Edits to observations in Capture and Review, and what they make stale.
 describe('what an edit makes stale', () => {
   test('Examine revising its own observation stales what relied on the earlier revision', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
     const [identityId] = (
       await inputOf(fixture, (await stageJob(batch, '16 mhz crystal', 'research')).attemptId)
     ).manifest.pinned_proposal_ids
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     const long = {
       markings: Array.from({ length: 32 }, (_, index) => `${index % 10}${'𝄞'.repeat(255)}`),
@@ -99,13 +97,13 @@ describe('what an edit makes stale', () => {
   })
 
   test('an operator moving a crop on its photo stales what relied on it, as a correction does', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     assert.strictEqual(observation.region.kind, 'pixels')
     // One pixel narrower, within the page.
@@ -163,14 +161,14 @@ describe('what an edit makes stale', () => {
   })
 
   test('a count-only correction leaves the pinned identity current; Start fresh keeps a sealed mode', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const { manifest } = await inputOf(fixture, research.attemptId)
     const [identityId] = manifest.pinned_proposal_ids
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     await edit(fixture, batchId, {
       kind: 'observation',
@@ -234,7 +232,7 @@ describe('what an edit makes stale', () => {
     )) as { attempt_ids: string[]; job_ids: string[] }
     receipt.attempt_ids = await receiptAttempts(fixture, receipt)
     // Start fresh keeps the sealed mode, with the lot's identity revision the restart starts from.
-    assert.deepEqual((await inputOf(fixture, receipt.attempt_ids[0])).manifest.match, {
+    assert.deepEqual((await lotInputOf(fixture, receipt.attempt_ids[0])).manifest.match, {
       ...gapsMatch,
       identity_revision: '1',
     })
@@ -252,11 +250,11 @@ describe('what an edit makes stale', () => {
       attempt_ids: [],
     })
     assert.notStrictEqual(retry, replacement)
-    assert.deepEqual((await inputOf(fixture, retry)).manifest.match?.mode, gapsMatch.mode)
+    assert.deepEqual((await lotInputOf(fixture, retry)).manifest.match?.mode, gapsMatch.mode)
   })
 
   test('marking observations as the same item stales the facts that relied on them, not the identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId, leadJob, leadAttempt } = batch
     // A later photo of the same reel joins the LED lot, so it has two observations.
     await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
@@ -270,7 +268,7 @@ describe('what an edit makes stale', () => {
     )
     await settleClear(fixture)
     const led = await batch.lot('led 0603 red')
-    const [first, second] = led.evidence_observation_ids!
+    const [first, second] = led.evidence_observation_ids
     assert.ok(first && second)
     const research = await stageJob(batch, 'led 0603 red', 'research')
     const pinned = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
@@ -296,7 +294,7 @@ describe('what an edit makes stale', () => {
               { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
               {
                 ...reading,
-                revision: (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+                revision: (await snapshotOf(fixture, batchId)).evidence_observations.find(
                   (item) => item.id === second,
                 )!.revision,
               },
@@ -390,7 +388,7 @@ describe('what an edit makes stale', () => {
       observation_id: first,
       same_as: second,
     })
-    const reelVersion = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+    const reelVersion = (await snapshotOf(fixture, batchId)).evidence_observations.find(
       (item) => item.id === second,
     )!.evidence_version_id
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
@@ -423,11 +421,11 @@ describe('what an edit makes stale', () => {
   })
 
   test('a /7 Examine output can’t rely on an observation in no lot, whose correction still reaches the lead', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const led = await batch.lot('led 0603 red')
-    const sample = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === led.evidence_observation_ids![0],
+    const sample = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === led.evidence_observation_ids[0],
     )!
     const lead = await running(fixture, leadAttempt)
     const loose = await result(
@@ -464,7 +462,7 @@ describe('what an edit makes stale', () => {
               },
             ],
           },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
         },
       }),
@@ -493,7 +491,7 @@ describe('what an edit makes stale', () => {
   })
 
   test('a Review bulk edit of a lot’s quantity leaves the lead’s facts current, and its preview sets nothing', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt, leadJob } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
@@ -564,7 +562,7 @@ describe('what an edit makes stale', () => {
 
   describe('what an edit does to a lot’s facts', () => {
     test('moving an observation out of the lot stales its facts and tells the lead', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const session = tools(batch)
       const lead = await running(batch.fixture, batch.leadAttempt)
       const led = await ledLot(batch)
@@ -593,7 +591,7 @@ describe('what an edit makes stale', () => {
     })
 
     test('an observation moved into the lot stales its facts, and the lead is told to publish facts', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const session = tools(batch)
       const lead = await running(batch.fixture, batch.leadAttempt)
       const led = await ledLot(batch)
@@ -604,7 +602,7 @@ describe('what an edit makes stale', () => {
 
       await edit(batch.fixture, batch.batchId, {
         kind: 'observation_move',
-        observation_id: crystal.evidence_observation_ids![0],
+        observation_id: crystal.evidence_observation_ids[0],
         lot_id: led.lot.id,
       })
 
@@ -621,7 +619,7 @@ describe('what an edit makes stale', () => {
     })
 
     test('an operator’s quantity, by an edit or an answer, takes precedence over the facts and leaves them current', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const session = tools(batch)
       const lead = await running(fixture, batch.leadAttempt)

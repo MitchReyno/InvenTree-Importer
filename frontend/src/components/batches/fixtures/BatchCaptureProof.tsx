@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   BatchAttentionDto,
   CaptureEditDto,
@@ -119,16 +120,6 @@ const noSteps = {
     queued: 0,
     ready_lots: 0,
   },
-  inventory: {
-    questions: 0,
-    failed: 0,
-    jobs: 0,
-    ready: 0,
-    running: 0,
-    waiting: 0,
-    queued: 0,
-    ready_lots: 0,
-  },
 }
 
 /** Owned browser fixture: synthetic clients only, no API, provider or InvenTree traffic. */
@@ -152,6 +143,7 @@ const lotNames = [
 ]
 
 const batch: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -160,9 +152,10 @@ const batch: CaptureSnapshotDto = {
   revision: '7',
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: lotNames.map((label, index) => ({
+    ...OPERATOR_LOT,
     id: lotId(index + 1),
     label,
     revision: '1',
@@ -410,7 +403,7 @@ function applyEdit(change: Change) {
   if (!agents) {
     return batch
   }
-  const observations = batch.evidence_observations ?? []
+  const observations = batch.evidence_observations
   if (change.kind === 'observation') {
     const before = observations.find((item) => item.id === change.observation_id)
     const next = {
@@ -444,7 +437,7 @@ function applyEdit(change: Change) {
     )
     // Both lots' membership follows the move, and both count as edited.
     batch.lots = batch.lots.map((lot) => {
-      const ids = (lot.evidence_observation_ids ?? []).filter((id) => id !== change.observation_id)
+      const ids = lot.evidence_observation_ids.filter((id) => id !== change.observation_id)
       if (lot.id === change.lot_id) {
         return {
           ...lot,
@@ -524,7 +517,6 @@ const captureClient = {
             examine: { jobs: 1, ready: 1, running: 0 },
             research: { jobs: 5, ready: 3, running: 2 },
             images: { jobs: 0, ready: 0, running: 0 },
-            inventory: { jobs: 0, ready: 0, running: 0 },
           },
           evidence: { photos: 9, documents: 2, other: 0 },
           possible_duplicates: 1,

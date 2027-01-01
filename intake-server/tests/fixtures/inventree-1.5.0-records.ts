@@ -27,6 +27,7 @@ import {
 } from './inventree-1.5.0-shared.ts'
 import { locationCreated, locationRead } from './inventree-1.5.0-pickers.ts'
 import { initializeNotes } from './inventree-1.7.8-notes.ts'
+import { initializeOrders } from './inventree-1.7.8-order-links.ts'
 import { initializeStockDetails, sentTags, spelledTags } from './inventree-1.5.0-stock-details.ts'
 
 // Parts, company parts and locations under `/5`. A Part, a parameter and a company part each have
@@ -39,7 +40,11 @@ const MAX_DESCRIPTION_LENGTH = 250
 export const FIFTH_TABLES: MatchTables = {
   part: 'fake_listed_part',
   manufacturerPart: 'fake_listed_manufacturer_part',
-  supplierPart: 'fake_listed_supplier_part',
+  // `supplier_part_list_by_sku.json`: a pack of one with no packaging, unless a test says otherwise.
+  supplierPart: `(
+    SELECT listed.*, COALESCE(pack.pack_quantity, 1) AS pack_quantity, pack.packaging
+    FROM fake_listed_supplier_part listed LEFT JOIN fake_supplier_pack pack USING (pk)
+  ) AS packed`,
   stock: 'fake_listed_stock',
   parameter: 'fake_listed_parameter',
   attachment: 'fake_listed_attachment',
@@ -57,6 +62,7 @@ export const FIFTH_TABLES: MatchTables = {
 export async function initializeFifthFake(pool: Pool) {
   await initializeStockDetails(pool)
   await initializeNotes(pool)
+  await initializeOrders(pool)
   await initializeCatalogueFake(pool)
   // A Part someone locked, seeded or made by a run.
   await pool.query('CREATE TABLE IF NOT EXISTS fake_locked_part (pk bigint PRIMARY KEY)')
@@ -126,7 +132,7 @@ export async function recordReply(
   return row ?? null
 }
 
-type PartFlagTable = 'fake_locked_part' | 'fake_unpurchaseable_part'
+type PartFlagTable = 'fake_locked_part' | 'fake_unpurchaseable_part' | 'fake_virtual_part'
 
 async function markPart(pool: Pool, table: PartFlagTable, pk: string, marked: boolean) {
   await pool.query(
@@ -165,10 +171,11 @@ async function partChoice(client: Client, pk: string) {
 /** A Part, with its tags in the order a stock item's are read (`stockTags`) if they are wanted. */
 async function partReply(client: Client, pk: string, tagged: boolean): Promise<Json | null> {
   const listed = await recordReply(client, '/api/part/', pk)
-  // `part_read.json` has both.
+  // `part_read.json` has all three.
   const flags = {
     locked: await partLocked(client, pk),
     purchaseable: !(await partMarked(client, 'fake_unpurchaseable_part', pk)),
+    virtual: await partMarked(client, 'fake_virtual_part', pk),
   }
   const part = listed && { ...listed, ...flags }
   if (!part || !tagged) {

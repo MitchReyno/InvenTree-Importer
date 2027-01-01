@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import { cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { id, supportedState } from '#test/support/effects-run-plan.ts'
+import { suppliedPlan } from '#test/support/new-supplier.ts'
 import type { TargetRecord } from './deleted-records.ts'
 import type { SupportedState } from './effects-state.service.ts'
 import {
@@ -60,6 +61,7 @@ describe('state-rules', () => {
       ['create_template', 'ParameterTemplate'],
       ['create_category_link', 'PartCategoryParameterTemplate'],
       ['create_manufacturer', 'Company'],
+      ['create_company', 'Company'],
     ] as const) {
       assert.deepEqual(createdRecord({ kind, remotePks: ['5'] }), { model, pk: '5' })
     }
@@ -123,6 +125,28 @@ describe('state-rules', () => {
       'resistanceValue',
     ])
     assert.sameMembers(ruledOut({ model: 'Company', pk: '72' }, states), ['supplierPart'])
+  })
+
+  test('a new supplier deleted rules out the Part that names it, and not another’s stock', () => {
+    const supplied = suppliedPlan()
+    const steps = (sent: Record<string, Partial<SupportedState>>) =>
+      [
+        ...supplied.plan.effects,
+        ...supplied.plan.operations.map((line) => ({ ...line, kind: 'create_stock' })),
+      ].map(({ operationKey, kind }) =>
+        supportedState({ operationKey, kind, ...sent[operationKey] }),
+      )
+    const lost = { has: (record: TargetRecord | null) => record?.pk === '610' }
+    const ruled = (sent: Record<string, Partial<SupportedState>>) =>
+      withDeletedTargets(supplied.plan, steps(sent), lost)
+        .filter((state) => state.targetDeleted)
+        .map((state) => state.operationKey)
+
+    const { createCompany, createPart, supplier, stock, otherStock } = supplied.keys
+    const before = ruled({ [createCompany]: made('610') })
+    assert.includeMembers(before, [createPart, supplier, stock])
+    assert.notInclude(before, otherStock)
+    assert.deepEqual(ruled({ [createCompany]: made('610'), [createPart]: made('900') }), [supplier])
   })
 
   test('a create is not offered while one it names is unconfirmed', () => {

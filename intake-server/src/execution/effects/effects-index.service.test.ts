@@ -173,5 +173,25 @@ describe('effects-index.service', () => {
       assert.isFalse(await reusedRecordsUsable(client, later))
       await expect(approveLater(later)).rejects.toThrow('prior_record_unconfirmed')
     })
+
+    test('is still read, once approved, when that record is later found gone', async () => {
+      const { applyRun, approveLater, client, keys, later, loseRecord } = await reusing()
+      await approveLater(later)
+      await applyRun(LATER_RUN.runId, later)
+
+      await loseRecord(keys.createLocation)
+
+      assert.isFalse(await reusedRecordsUsable(client, later))
+      await requireSupportedIndex(client, LATER_RUN.runId, later)
+    })
+
+    test('writes stock without a supplier only Parts name, which their own creates read', async () => {
+      const { client, keys, later, loseRecord } = await reusing()
+      await loseRecord(keys.createCompany)
+
+      assert.isFalse(await reusedRecordsUsable(client, later))
+      const companies = later.companies!.map((item) => ({ ...item, onlyForParts: true as const }))
+      assert.isTrue(await reusedRecordsUsable(client, { ...later, companies }))
+    })
   })
 })

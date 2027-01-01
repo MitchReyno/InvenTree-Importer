@@ -1,25 +1,30 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { randomUUID } from 'node:crypto'
 import { runs } from '@invimport/test-kit'
-import { assert, describe, test, type TestContext } from 'vitest'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { assert, describe, expect, test, type TestContext } from 'vitest'
+import type { BatchMatchDto, CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { catalogue, type Batch } from '#test/support/field-figures.ts'
+import { captureLogs } from '#test/support/logs.ts'
+import { catalogue } from '#test/support/field-figures.ts'
 import { replace } from '#test/support/continuation.ts'
-import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
+import { formedBatch, settleClear, type Batch } from '#test/support/lot-pipeline.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
-import { citations, edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { transaction } from '#/db/database.ts'
+import { inboxProjection } from '#/inbox/projection.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
+import { unreadableBatches } from '#/processing/unreadable-batches.ts'
 import { waitingBatches } from '#/processing/match/work.service.ts'
-import { recordsReader } from '#/records/reader.service.ts'
 import { processingHeaderWork } from './processing.service.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -50,8 +55,42 @@ describe('field questions in the header', () => {
   /** What the batch's own page counts, from the read attention projects it from. */
   async function page(batch: Batch) {
     const { api, config } = batch.fixture
-    const read = await recordsReader(api.pool, config, config, true).withProcessing(batch.batchId)
+    const read = await recordsWithProcessing(api.pool, config, batch.batchId, {
+      mediaEnabled: true,
+    })
     return { asked: read.fieldQuestions.length, steps: read.stageWork!.steps }
+  }
+
+  /** The Batches page's rows, sharing the header's remembered counts. */
+  async function inbox({ fixture: { config, db } }: Batch, memory: Memory) {
+    const manual = { ...config, mediaEnabled: true }
+    const { batches } = await inboxProjection(
+      db.pool,
+      manual,
+      { archived: 'include' },
+      config,
+      memory,
+    )
+    return batches
+  }
+
+  /** What the Batches page counts for the batch. */
+  async function listed(batch: Batch, memory: Memory) {
+    const batches = await inbox(batch, memory)
+    return batches.find(({ id }) => id === batch.batchId)!.workflow!.open_questions
+  }
+
+  /** The questions of the batch that its own reads list as open, apart from its fields'. */
+  async function otherQuestions({ fixture, batchId }: Batch) {
+    const processing = (await fixture.http(`/batches/${batchId}/processing`))
+      .value as ProcessingSnapshotDto
+    const match = (await fixture.http(`/batches/${batchId}/match`)).value as BatchMatchDto
+    const open = (questions: readonly { state: string }[]) =>
+      questions.filter(({ state }) => state === 'open').length
+    return {
+      agents: open(processing.jobs.flatMap((job) => job.questions)),
+      match: open(match.questions),
+    }
   }
 
   const lotOf = (snapshot: CaptureSnapshotDto, label = LED) =>
@@ -61,8 +100,8 @@ describe('field questions in the header', () => {
   async function sourcesOf(batch: Batch) {
     const snapshot = await snapshotOf(batch.fixture, batch.batchId)
     const lot = lotOf(snapshot)
-    const observation = snapshot.evidence_observations?.find(
-      (item) => item.id === lot?.evidence_observation_ids?.[0],
+    const observation = snapshot.evidence_observations.find(
+      (item) => item.id === lot?.evidence_observation_ids[0],
     )
     if (!lot || lot.retired || !observation) {
       return undefined
@@ -134,15 +173,15 @@ describe('field questions in the header', () => {
   }
 
   async function twoBatches(t: TestContext) {
-    const first = await formedBatch(t, { stageInputs: true })
-    const second = await formedBatch(t, { stageInputs: true, fixture: first.fixture })
+    const first = await formedBatch(t)
+    const second = await formedBatch(t, { fixture: first.fixture })
     await quiet(first)
     await quiet(second)
     return [first, second] as const
   }
 
   test('a batch whose only work is a field question is counted from outside until it is answered', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     await quiet(batch)
     const memory = fieldQuestionMemory()
     assert.deepEqual((await outside(batch, memory)).batchSteps, [])
@@ -156,6 +195,7 @@ describe('field questions in the header', () => {
     )
     assert.deepEqual(asking.batchSteps[0].steps, (await page(batch)).steps)
     assert.isFalse(asking.waitingTruncated)
+    assert.strictEqual(await listed(batch, memory), 2)
 
     // A page open on the batch has it already, and an archived batch waits for nobody.
     await edit(batch.fixture, batch.batchId, { kind: 'batch', archived: true })
@@ -171,6 +211,64 @@ describe('field questions in the header', () => {
     })
     assert.strictEqual((await page(batch)).asked, 0)
     assert.deepEqual((await outside(batch, memory)).batchSteps, [])
+    assert.strictEqual(await listed(batch, memory), 0)
+  })
+
+  test('a batch whose records no longer decode doesn’t hide another’s question', async (t) => {
+    const { records } = captureLogs(t, {
+      keep: ({ event }) => event === 'batch_left_out_unreadable',
+    })
+    const [broken, healthy] = await twoBatches(t)
+    for (const batch of [broken, healthy]) {
+      assert.isTrue(await publish(batch, 'facts', 'low'))
+    }
+    // Retained records are immutable, so only a fault below the app changes one.
+    await transaction(broken.fixture.db.pool, async (client) => {
+      await client.query('SET LOCAL session_replication_role = replica')
+      const changed = await client.query(
+        `UPDATE processing_message SET envelope_bytes='\\x7b7d'
+         WHERE attempt_id IN (SELECT id FROM processing_attempt WHERE batch_id=$1)`,
+        [broken.batchId],
+      )
+      assert.isAbove(changed.rowCount!, 0)
+    })
+    const memory = fieldQuestionMemory()
+
+    for (let read = 0; read < 2; read += 1) {
+      const header = await outside(healthy, memory)
+      assert.deepEqual(
+        header.batchSteps.map(({ batch_id }) => batch_id),
+        [healthy.batchId],
+      )
+      assert.isTrue(header.waitingTruncated)
+    }
+    assert.deepEqual(
+      records.map(({ batch_id }) => batch_id),
+      [broken.batchId],
+    )
+
+    // The Batches page still lists it, marked, and it can be archived.
+    const questions = async () =>
+      new Map(
+        (await inbox(healthy, memory)).map(({ id, archived, workflow }) => [
+          id,
+          { archived, questions: workflow && workflow.open_questions },
+        ]),
+      )
+    const seen = await questions()
+    assert.deepEqual(seen.get(broken.batchId), { archived: false, questions: null })
+    assert.deepEqual(seen.get(healthy.batchId), { archived: false, questions: 2 })
+    await edit(broken.fixture, broken.batchId, { kind: 'batch', archived: true })
+    assert.isTrue((await questions()).get(broken.batchId)!.archived)
+  })
+
+  test('a database error in one batch’s read fails the header’s', async (t) => {
+    const { fixture, batchId } = await formedBatch(t)
+    await expect(
+      transaction(fixture.api.pool, (client) =>
+        unreadableBatches().readable(batchId, 'counts', () => client.query('SELECT 1/0')),
+      ),
+    ).rejects.toMatchObject({ code: '22012' })
   })
 
   const SEEDS = runs('intake/header-questions')
@@ -211,10 +309,12 @@ describe('field questions in the header', () => {
       return editLot(batch, { stock: { batch: value, base: { batch: base } } })
     },
     default_date_code: async (batch, next) => {
-      const { stock } = await snapshotOf(batch.fixture, batch.batchId)
-      const base = stock?.defaults.batch ?? { mode: 'unset' }
-      const value = pick(next, [{ mode: 'set', value: '2320' }, { mode: 'unset' }])
-      return change(batch, { kind: 'defaults', stock: { batch: value, base: { batch: base } } })
+      const read = await snapshotOf(batch.fixture, batch.batchId)
+      const value = pick(next, [
+        { mode: 'set' as const, value: '2320' },
+        { mode: 'unset' as const },
+      ])
+      return change(batch, settingsSave(read, { stock: { batch: value } }))
     },
     answer: async (batch, next) => {
       const read = await batch.fixture.http(`/batches/${batch.batchId}/field-questions`)
@@ -309,7 +409,9 @@ describe('field questions in the header', () => {
     merge: async (batch) => {
       const { fixture, batchId } = batch
       const snapshot = await snapshotOf(fixture, batchId)
-      const live = snapshot.lots.filter((lot) => !lot.retired && lot.evidence_observation_ids)
+      const live = snapshot.lots.filter(
+        (lot) => !lot.retired && lot.evidence_observation_ids.length,
+      )
       if (live.length < 2) {
         return false
       }
@@ -432,6 +534,13 @@ describe('field questions in the header', () => {
         moves.opened += Number(now.asked > was)
         moves.closed += Number(now.asked < was)
         pages.set(each.batchId, now)
+
+        const { agents, match } = await otherQuestions(each)
+        assert.strictEqual(
+          await listed(each, memory),
+          agents + (archived ? 0 : match) + now.asked,
+          'the Batches page',
+        )
       }
 
       for (const entry of header.batchSteps) {

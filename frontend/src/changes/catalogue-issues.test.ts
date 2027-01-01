@@ -62,6 +62,16 @@ test('a value its new parameter would refuse opens the draft and the Part that h
   ])
   expect(draftIssueLinks(withoutDrafts, valueIssue)).toEqual([part])
   expect(draftIssueLinks({ ...catalogueBatch, lots: [] }, valueIssue)).toHaveLength(1)
+  for (const code of ['part_text_unsupported', 'part_parameter_repeated']) {
+    const text = { ...valueIssue, code, catalogue: undefined }
+    expect(draftIssueLinks(catalogueBatch, text), code).toEqual([part])
+  }
+  // A supplier only Parts name has no draft record, so its issue opens the Part that chose it.
+  for (const code of ['prior_record_spec_changed', 'catalogue_record_exists']) {
+    const supplier = { ...valueIssue, code, catalogue: undefined }
+    expect(draftIssueLinks(catalogueBatch, supplier), code).toEqual([part])
+    expect(draftIssueLinks(catalogueBatch, { ...supplier, lot_id: null }), code).toEqual([])
+  }
 })
 
 test('every issue with a change to an existing Part opens that Part in Records', () => {
@@ -76,4 +86,12 @@ test('every issue with a change to an existing Part opens that Part in Records',
   // Another lot's Part is no answer, nor is any Part when the issue names no lot.
   expect(draftIssueLinks({ ...partBatch, lots: [] }, partIssues[0])).toEqual([])
   expect(draftIssueLinks(partBatch, { ...partIssues[0], lot_id: null })).toEqual([])
+})
+
+test('an issue about what a lot was bought as opens its stock item', () => {
+  for (const code of ['order_supplier_part_unclear', 'order_sku_required']) {
+    expect(
+      draftIssueLinks(catalogueBatch, { code, message: 'A', lot_id: LOT, run_id: null }),
+    ).toEqual([{ label: 'Open stock item', href: `#${BATCH_ID}/review/records/stock_item/${LOT}` }])
+  }
 })

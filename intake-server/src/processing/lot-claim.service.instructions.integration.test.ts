@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, type TestContext, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { openingText } from '#/agents/session/session-runner.service.ts'
 import { transaction } from '#/db/database.ts'
 import { decodeSessionInput } from './session-input.ts'
@@ -12,7 +12,6 @@ import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ser
 import { cancelProcessing, startProcessing } from './jobs/jobs.service.ts'
 import { replaceSession } from './sessions/session-replacement.service.ts'
 import {
-  type Fixture,
   RESEARCH_A,
   RESEARCH_B,
   IMAGES,
@@ -30,7 +29,6 @@ describe('grouping lots by their step instructions', () => {
   /** A `/4` batch whose three lots were queued and grouped for Research while it was A. */
   async function researchGroupBatch(t: TestContext) {
     return formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession: { research: 5, images: 8 },
@@ -205,7 +203,6 @@ describe('grouping lots by their step instructions', () => {
 
   test('a failed group queued with no text retries with none after a save', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession: { research: 5, images: 8 },
@@ -232,7 +229,6 @@ describe('grouping lots by their step instructions', () => {
 
   test('Start and Start fresh queue a lot with the text saved when they run, not at claim', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       note: THREE_LOTS,
       lotsPerSession: { research: 5, images: 8 },

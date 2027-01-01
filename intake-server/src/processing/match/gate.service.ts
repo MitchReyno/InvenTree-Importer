@@ -44,16 +44,15 @@ export type MatchGate =
  * held, Capture still binds the lot as Match last saw it, the lot has an outcome that runs the
  * stage, and, for sealed work, it was sealed under that outcome and binding. A changed binding
  * waits for the search the Match sweep requests for it. Work sealed without a Match outcome never
- * starts; a lot Match has never seen is allowed only for a `/6` input's work, which seals no Match
- * state. A doubtful MPN or manufacturer whose outcome is held holds full work too, with the
- * settings as they are now. A read only; claim, resume, Start and replacement each check it in
- * their own transaction.
+ * starts; a lot Match has never seen is allowed only where nothing is sealed yet, as at Start. A
+ * doubtful MPN or manufacturer whose outcome is held holds full work too, with the settings as they
+ * are now. A read only; claim, resume, Start and replacement each check it in their own transaction.
  */
 export async function matchGate(
   client: PoolClient,
   lotId: string,
   stage: MatchStage,
-  /** What queued or retained work was sealed with; a `/6` input seals none. */
+  /** What queued or retained work was sealed with; absent when nothing is sealed yet. */
   sealedMatch?: SealedMatchDto,
   /**
    * The attempt and lineage, when the gate checks work that may have run: its mode is the one it
@@ -88,8 +87,8 @@ export async function matchGate(
   }
   // The outcome rests on Research's amendments, so they must be current. A noted research/1
   // isn't asked: one that found a candidate moves the outcome it was published under, which
-  // mustn't hold the decision that answers it.
-  // TODO(#1282): some stale amendments hold the lot with nobody asked to replace them.
+  // mustn't hold the decision that answers it. Match's sweep searches again without a stale
+  // amendment, which ends this wait (`requestDriftedSearches`).
   const identity = decodeIdentity(row)
   if (
     !(await identityPartsCurrent(client, identity, { base: false })) ||

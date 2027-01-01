@@ -1,20 +1,20 @@
 import type {
-  ProcessingInputV6Dto,
+  ProcessingInputV7Dto,
   ProcessingRelianceDto,
   ValueSourceReferenceDto,
-  RetainedSessionProposalDto,
-  ResearchV1Dto,
-  SessionProposalDto,
-  ProcessingSourceDto,
   StageProposalDto,
+  ResearchV1Dto,
+  ProcessingSourceDto,
   WebPageSourceDto,
 } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs, type MediaInputVersion } from '#/media/inputs.service.ts'
+import type { processingProposalLinks } from './schema.ts'
+
 interface DeliveredEvidence {
   batchId: string
-  notes: ProcessingInputV6Dto['notes']
+  notes: ProcessingInputV7Dto['notes']
   media: { manifest: string; sha256: string }
 }
 
@@ -48,44 +48,11 @@ export function deliveredSourceCheck(
   }
 }
 
-/** Every source a session catalogue value cites, including choices, companies and alternatives. */
-export function catalogueSources(proposal: Pick<SessionProposalDto, 'catalogue'>) {
-  const catalogue = proposal.catalogue
-  if (!catalogue) {
-    return []
-  }
-  return [
-    ...(catalogue.category?.sources ?? []),
-    ...catalogue.parameters.flatMap((parameter) => [
-      ...parameter.sources,
-      ...(parameter.alternatives ?? []).flatMap((other) => other.sources),
-    ]),
-    ...(catalogue.manufacturer
-      ? [...catalogue.manufacturer.sources, ...catalogue.manufacturer.company.sources]
-      : []),
-    ...(catalogue.supplier
-      ? [...catalogue.supplier.sources, ...catalogue.supplier.company.sources]
-      : []),
-    ...(catalogue.description?.sources ?? []),
-  ]
-}
-
 /** A source a proposal cites: delivered evidence or a note, or an agent-reported web page. */
 export type ProposalCitation = ProcessingSourceDto | WebPageSourceDto
 
-/** Every source a session proposal cites: its top-level sources and those of each value. */
-export function proposalCitations(proposal: RetainedSessionProposalDto): ProposalCitation[] {
-  if (
-    proposal.schema_version === 'bench-intake-proposal/5' ||
-    proposal.schema_version === 'bench-intake-proposal/6'
-  ) {
-    return [...proposal.sources, ...catalogueSources(proposal)]
-  }
-  return stageOutputSources(proposal)
-}
-
-/** Every source a typed stage output cites, at the top level and in each of its values. */
-function stageOutputSources(proposal: StageProposalDto): ProposalCitation[] {
+/** Every source a proposal cites: its top-level sources and those of each value. */
+export function proposalCitations(proposal: StageProposalDto): ProposalCitation[] {
   const fromNotes = (
     proposal.schema_version === 'images/1' || proposal.schema_version === 'examine-facts/1'
       ? []
@@ -113,6 +80,67 @@ function stageOutputSources(proposal: StageProposalDto): ProposalCitation[] {
   }
 }
 
+/** The observations Examine's markings read, which its identity rests on. */
+export function markedObservations(proposal: StageProposalDto) {
+  if (proposal.schema_version !== 'examine-identity/2') {
+    return []
+  }
+  return proposal.markings.map((marking) => ({
+    kind: 'evidence_observation' as const,
+    evidence_observation_id: marking.observation_id,
+    revision: '1',
+  }))
+}
+
+type LinkedSource = ProposalCitation | ProcessingRelianceDto['sources'][number]
+type NamedSource = Pick<
+  typeof processingProposalLinks.$inferInsert,
+  'kind' | 'sourceId' | 'version'
+>
+
+/** The row a source names, or null for a web page, which nothing here holds. */
+function namedSource(source: LinkedSource): NamedSource | null {
+  switch (source.kind) {
+    case 'web_page':
+      return null
+    case 'evidence_observation':
+      return { kind: source.kind, sourceId: source.evidence_observation_id }
+    case 'media_version':
+      return { kind: source.kind, sourceId: source.version_id }
+    case 'note':
+      return { kind: source.kind, sourceId: source.note_id }
+    case 'inbox_item':
+      return { kind: source.kind, sourceId: source.inbox_item_id }
+    case 'proposal':
+      return { kind: source.kind, sourceId: source.proposal_id }
+    case 'observation_set':
+      return { kind: source.kind, sourceId: source.lot_id, version: BigInt(source.version) }
+  }
+}
+
+/**
+ * Every source a proposal names, once for each way it names it: relied on, cited or marked. An
+ * Examine value's sources are references to what the proposal relies on, so they add none.
+ */
+export function proposalLinks(proposal: StageProposalDto) {
+  const named = [
+    ...proposal.relies_on.sources.map((source) => ({ relation: 'relied' as const, source })),
+    ...proposalCitations(proposal).map((source) => ({ relation: 'cited' as const, source })),
+    ...markedObservations(proposal).map((source) => ({ relation: 'marked' as const, source })),
+  ]
+  const links = new Map<string, NamedSource & { relation: 'relied' | 'cited' | 'marked' }>()
+  for (const { relation, source } of named) {
+    const link = namedSource(source)
+    if (link) {
+      links.set([relation, link.kind, link.sourceId, link.version ?? ''].join(' '), {
+        relation,
+        ...link,
+      })
+    }
+  }
+  return [...links.values()]
+}
+
 function researchValueSources(proposal: ResearchV1Dto) {
   const datasheet = proposal.datasheet
   return [
@@ -134,11 +162,12 @@ function researchValueSources(proposal: ResearchV1Dto) {
     ]),
     ...(datasheet ? [...datasheet.sources, ...(datasheet.version ? [datasheet.version] : [])] : []),
     ...(proposal.conflicts ?? []).flatMap((conflict) => conflict.sources),
+    ...(proposal.tags ?? []).flatMap((tag) => tag.sources),
   ]
 }
 
 type ExamineValuesDto = Extract<
-  RetainedSessionProposalDto,
+  StageProposalDto,
   { schema_version: 'examine-identity/2' | 'examine-facts/1' }
 >
 
@@ -200,9 +229,7 @@ export function referenceRelied(
 }
 
 /** The relied-on entries an Examine output's values name as their sources, each once. */
-export function valueSourceEntries(
-  proposal: RetainedSessionProposalDto,
-): ProcessingRelianceDto['sources'] {
+export function valueSourceEntries(proposal: StageProposalDto): ProcessingRelianceDto['sources'] {
   if (
     proposal.schema_version !== 'examine-identity/2' &&
     proposal.schema_version !== 'examine-facts/1'

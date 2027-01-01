@@ -2,28 +2,21 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+import { requeueLot, running, inputOf } from '#test/support/stage-sessions.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
-import {
-  citations,
-  inputOf,
-  result,
-  revisions,
-  snapshotOf,
-  stageJob,
-  tools,
-} from '#test/support/stage-outputs.ts'
+import { citations, result, revisions, stageJob, tools } from '#test/support/stage-outputs.ts'
 import { numberStep, textStep, ask, question, answer } from '#test/support/answered-questions.ts'
-import { call, withSessions } from '#test/support/session-questions.ts'
+import { callOnce, withSessions } from '#test/support/session-questions.ts'
 import { toldValues } from '#test/support/value-notices.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 // A stage's questions: repeats, replacements and earlier sessions' asks.
 describe('stage-outputs-asks', () => {
-  test('a publishing /7 ask returns a question already asked unless it brings something new', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+  test('an ask returns a question already asked unless it brings something new', async (t) => {
+    const batch = await formedBatch(t, { images: true })
     const { fixture, batchId } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -115,7 +108,7 @@ describe('stage-outputs-asks', () => {
 
     // A conflict the earlier question didn't name asks again; evidence alone no longer does.
     const photo = (await inputOf(fixture, images.attemptId)).manifest
-    const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+    const version = (await snapshotOf(fixture, batchId)).evidence_observations[0]
     const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
       'SELECT evidence_id FROM media_version WHERE id=$1',
       [version.evidence_version_id],
@@ -250,24 +243,8 @@ describe('stage-outputs-asks', () => {
     assert.strictEqual(sameFigure.existing_question?.question.question_id, overlapping.id)
   })
 
-  test('an earlier session’s ask is never checked for repeats', async (t) => {
+  test('an ask may replace only its own open question, and its conflict must be storable', async (t) => {
     const batch = await formedBatch(t)
-    const session = tools(batch)
-    const research = await stageJob(batch, '16 mhz crystal', 'research')
-    const images = await stageJob(batch, '16 mhz crystal', 'images')
-    const question = syntheticQuestion(research.lot.id)
-    const first = await result(
-      session.ask(await running(batch.fixture, research.attemptId), question),
-    )
-    const second = await result(
-      session.ask(await running(batch.fixture, images.attemptId), question),
-    )
-    assert.strictEqual(second.ok, true, JSON.stringify(second))
-    assert.notStrictEqual(second.id, first.id)
-  })
-
-  test('a /7 ask may replace only its own open question, and its conflict must be storable', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
     const { fixture, batchId } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -320,8 +297,8 @@ describe('stage-outputs-asks', () => {
   describe('replacing an open question', () => {
     test('an ask may name the open question it replaces, and naming another is correctable', async () => {
       await withSessions(async ({ fixture, capture, url, a, b }) => {
-        const first = await call(url, a.token, 'ask', ask(capture.packetA.id, [numberStep]))
-        const second = await call(
+        const first = await callOnce(url, a.token, 'ask', ask(capture.packetA.id, [numberStep]))
+        const second = await callOnce(
           url,
           a.token,
           'ask',
@@ -334,7 +311,13 @@ describe('stage-outputs-asks', () => {
         assert.strictEqual(replaced.revision, '2')
         assert.strictEqual((await question(fixture, capture.batch.id, second.id!)).state, 'open')
 
-        const other = await call(url, b.token, 'ask', ask(capture.packetB.id, [textStep]))
+        const other = await callOnce(
+          url,
+          b.token,
+          'ask',
+          ask(capture.packetB.id, [textStep], { conflict: 'The bag and its label disagree.' }),
+        )
+        assert.strictEqual(other.ok, true, JSON.stringify(other))
         await answer(fixture, capture, a, second.id!, {
           schema_version: 'bench-intake-answer/2',
           steps: [{ step_id: 'count', value: { kind: 'number', value: '12', basis: 'counted' } }],
@@ -346,7 +329,7 @@ describe('stage-outputs-asks', () => {
           ['unknown', randomUUID()],
         ] as const
         for (const [label, replaces] of refusals) {
-          const refused = await call(
+          const refused = await callOnce(
             url,
             a.token,
             'ask',

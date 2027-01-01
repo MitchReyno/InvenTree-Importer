@@ -26,8 +26,12 @@ test('a field question names an asking field, at most eight readings and an opaq
   assert.isFalse(Value.Check(FieldQuestion, { ...question, read_as: ['x'.repeat(81)] }))
   assert.isFalse(Value.Check(FieldQuestion, { ...question, basis: 'not a digest' }))
   assert.isTrue(Value.Check(FieldQuestionChanged, { questions: [question] }))
-  assert.isTrue(Value.Check(FieldBasis, { lot_id: id, basis: 'b'.repeat(64) }))
-  assert.isFalse(Value.Check(FieldBasis, { lot_id: id }))
+  const basis = { lot_id: id, basis: 'b'.repeat(64) }
+  assert.isTrue(Value.Check(FieldBasis, { ...basis, manufacturer_name: 'Lite-On' }))
+  assert.isTrue(Value.Check(FieldBasis, { ...basis, manufacturer_name: null }))
+  // An answer can't leave out how its manufacturer was found.
+  assert.isFalse(Value.Check(FieldBasis, basis))
+  assert.isFalse(Value.Check(FieldBasis, { lot_id: id, manufacturer_name: null }))
 })
 
 test('the decision settings default to provisional Low values and an important quantity', () => {

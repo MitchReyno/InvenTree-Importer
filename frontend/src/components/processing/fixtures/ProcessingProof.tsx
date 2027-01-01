@@ -22,7 +22,12 @@ import { dateCodeFigures, packetLabelFigures, wornSuffixFigures } from './questi
 import { sessionList, sessionRow, withDisplay } from '#/test/agent-sessions'
 import { heyyySessions } from '#/components/agents/fixtures/heyyy'
 import { modelCatalog } from '#/test/model-catalog'
-import { continuationFor } from '@invimport/contracts/testing'
+import {
+  AGENT_LOT,
+  continuationFor,
+  EMPTY_CAPTURE,
+  OPERATOR_LOT,
+} from '@invimport/contracts/testing'
 import { ProcessingWorkspace } from '#/components/processing/ProcessingWorkspace'
 import { Main, PageContent } from '#/components/AppLayout'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
@@ -142,6 +147,7 @@ const examinedProposals = [
 const names = ['10 kΩ resistor 0603 — packet A', 'ATmega328P microcontroller', 'LM358 op-amp tube']
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: batchId,
   source_id: '20000000-0000-4000-8000-000000000002',
   actor_id: scope.actorId,
@@ -150,18 +156,18 @@ const batch = {
   revision: '7',
   archived: false,
   updated_at: '2026-11-06T09:00:00Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: names.map((label, index) => ({
     id: lot(index + 1),
     label,
     ...(examined && index === 0
       ? {
-          origin: 'agent',
+          ...AGENT_LOT,
           evidence_observation_ids: [labelReading, countReading],
           observation_set_version: '1',
         }
-      : {}),
+      : OPERATOR_LOT),
     revision: '1',
     contribution_key: id(80 + index),
     part_subject_id: null,
@@ -516,7 +522,7 @@ const imagesCrash =
     ? {
         state: 'interrupted' as const,
         // A host profile: `runsOn` and `sealedWeb` in `agents/tools/history.service.ts` give these.
-        host: { profile_id: 'native-agent/2', runs_on: 'host' as const, web: null },
+        host: { profile_id: 'native-agent/3', runs_on: 'host' as const, web: null },
       }
     : imagesVariant === 'vm-crash'
       ? {
@@ -616,7 +622,6 @@ const attention = {
       examine: { ...stepCounts, questions: 1, jobs: 2, ready: 1, running: 1 },
       research: { ...stepCounts, questions: 2, jobs: 2, running: 2 },
       images: { ...stepCounts, failed: 1, jobs: 1 },
-      inventory: stepCounts,
     },
   },
   review: { to_check: 3, changed_after_review: 0, needs_answer: 2, to_decide: 2, records: 4 },

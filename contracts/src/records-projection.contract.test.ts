@@ -1,9 +1,11 @@
+import { EMPTY_CAPTURE } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, test } from 'vitest'
 import {
   projectRecords,
   validate,
   type BatchRecordDto,
+  type CapturePartSpecDto,
   type CaptureSnapshotDto,
   type InventoryPartSpecDto,
   type ProcessingSnapshotDto,
@@ -96,10 +98,11 @@ const inBin = { mode: 'set' as const, value: ref(913, 'location') }
 const inherit = { mode: 'inherit' as const }
 
 const capture = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   revision: '7',
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   notes: [],
   parts: [
     { id: partA, label: 'A', revision: '1', choice: { mode: 'create', spec: specA } },
@@ -125,53 +128,83 @@ const capture = {
 
 const proposal = (n: number, value: object) => ({ id: id(n), message_id: id(n + 1), value })
 const noteSource = { kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }
-/** A `/5` proposal resting on the note, checked against the contract. */
-function tagProposal(subjectId: string, summary: string, tags?: string[]) {
+/** What every value a step gives carries, unless the test says otherwise. */
+const sourced = { sources: [noteSource], confidence: 'high' }
+/** A lot of each Part, as Research works on lots. */
+const lotOf: Record<string, string> = {
+  [partA]: id(101),
+  [partB]: id(103),
+  [partC]: id(104),
+  [partD]: id(105),
+}
+/** What Research gave a lot's Part; null leaves a value out. */
+type Catalogue = Record<string, unknown>
+
+/** A `research/1` output about the Part's lot, resting on the note. */
+function researched(partId: string, summary: string, catalogue: Catalogue) {
+  const given = Object.fromEntries(
+    Object.entries(catalogue).filter(
+      ([, value]) => value !== null && !(Array.isArray(value) && value.length === 0),
+    ),
+  )
   const value = {
-    schema_version: 'bench-intake-proposal/5',
-    subject_id: subjectId,
+    schema_version: 'research/1',
+    subject_id: lotOf[partId],
     summary,
     sources: [noteSource],
-    ...(tags ? { tags } : {}),
     relies_on: { fields: ['research'], sources: [noteSource] },
+    ...given,
   }
-  validate('ProcessingProposalV5', value)
+  validate('StageProposal', value)
   return value
 }
-const processing = {
-  jobs: [
-    {
-      id: id(700),
-      subject_id: partA,
-      stage: 'research',
-      proposals: [
-        proposal(710, {
-          schema_version: 'bench-intake-proposal/5',
-          subject_id: partA,
-          summary: 'Yageo carbon film resistor.',
-          sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
-          tags: ['SMD'],
-          relies_on: {
-            fields: ['research'],
-            sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
-          },
-          catalogue: {
-            category: { choice: 'existing', reference: ref(901, 'category'), sources: [] },
-            parameters: [],
-            manufacturer: {
-              company: { choice: 'existing', reference: ref(909, 'company'), sources: [] },
-              mpn: 'CF-47',
-              sources: [],
-            },
-            supplier: null,
-            description: null,
-          },
-        }),
-      ],
-      questions: [],
-    },
-  ],
-} as unknown as ProcessingSnapshotDto
+
+// TODO(#1447): no output fills a supplier, `required_missing` or `not_reused`.
+/** An output with values the projection reads and no step can give, so no contract covers it. */
+function unfilled(lotId: string, summary: string, catalogue: Catalogue | null) {
+  if (catalogue) {
+    validate('CatalogueProposal', catalogue)
+  }
+  return {
+    schema_version: 'unfilled',
+    subject_id: lotId,
+    summary,
+    sources: [noteSource],
+    relies_on: { fields: ['research'], sources: [noteSource] },
+    ...(catalogue ? { catalogue } : {}),
+  }
+}
+
+const partACatalogue: Catalogue = {
+  category: { choice: 'existing', reference: ref(901, 'category'), ...sourced },
+  parameters: [],
+  manufacturer: {
+    company: { choice: 'existing', reference: ref(909, 'company'), ...sourced },
+    mpn: 'CF-47',
+    ...sourced,
+  },
+  supplier: null,
+  description: null,
+}
+
+/** Research's one job about Part A's lot, holding the output given. */
+const partAJob = (value: object) =>
+  ({
+    jobs: [
+      {
+        id: id(700),
+        subject_id: lotOf[partA],
+        stage: 'research',
+        proposals: [proposal(710, value)],
+        questions: [],
+      },
+    ],
+  }) as unknown as ProcessingSnapshotDto
+const summaryA = 'Yageo carbon film resistor.'
+const partAProcessing = (catalogue: Catalogue) => partAJob(researched(partA, summaryA, catalogue))
+const partAUnfilled = (catalogue: Catalogue) =>
+  partAJob(unfilled(lotOf[partA], summaryA, catalogue))
+const processing = partAUnfilled(partACatalogue)
 
 const of = (records: BatchRecordDto[], type: BatchRecordDto['type']) =>
   records.filter((record) => record.type === type)
@@ -449,10 +482,10 @@ test('locations waiting on evidence groups are a decision with a reason', () => 
   assert.strictEqual(waiting?.decision?.code, 'location_groups_unavailable')
 })
 
-test('an AI lot taking the batch quantity shows its estimate and needs it accepted', () => {
+test('an AI lot given no quantity shows its estimate and needs it accepted', () => {
   const estimated = {
     ...capture,
-    defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: capture.lots.map((item) =>
       item.id === id(102)
         ? { ...item, quantity: { mode: 'inherit' }, origin: 'agent', estimated_quantity: '12' }
@@ -477,7 +510,7 @@ test('an AI lot taking the batch quantity shows its estimate and needs it accept
 test('an AI lot with no estimate asks for an exact quantity, not to accept one', () => {
   const unestimated = {
     ...capture,
-    defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     lots: capture.lots.map((item) =>
       item.id === id(102) ? { ...item, quantity: { mode: 'inherit' }, origin: 'agent' } : item,
     ),
@@ -537,14 +570,22 @@ test('a field still matching the latest proposal shows the step that proposed it
   })
   const part = of(result.records, 'part')[0]
   const origin = (name: string) => part.fields.find((field) => field.name === name)?.origin
-  // The category's proposal gave no level and no sources, so it shows none and no sources.
   assert.deepEqual(origin('category'), {
     kind: 'step',
     step: 'research',
     proposal_id: id(710),
-    sources: { count: 0, kinds: [], entries: [], conflict: false, conflicting: 0, others: [] },
+    confidence: 'high',
+    sources: {
+      count: 1,
+      kinds: [{ kind: 'note', count: 1 }],
+      entries: [{ kind: 'note', note_id: id(800) }],
+      conflict: false,
+      conflicting: 0,
+      others: [],
+    },
   })
-  assert.deepEqual(origin('tags'), { kind: 'step', step: 'research', proposal_id: id(710) })
+  // No step suggested the Part's tags.
+  assert.deepEqual(origin('tags'), { kind: 'operator' })
   assert.deepEqual(origin('name'), { kind: 'operator' })
   const manufacturer = of(result.records, 'manufacturer_part')[0]
   assert.deepEqual(
@@ -554,11 +595,6 @@ test('a field still matching the latest proposal shows the step that proposed it
       ['mpn', 'step'],
     ],
   )
-  // Part B's tags were never proposed.
-  const partBRecord = of(result.records, 'part')[1]
-  assert.deepEqual(partBRecord.fields.find((field) => field.name === 'tags')?.origin, {
-    kind: 'operator',
-  })
 })
 
 test('long names, codes and values still give labels within the contract', () => {
@@ -601,7 +637,7 @@ test('a field shows the step of any proposal it still matches, whatever their or
     ...processing.jobs[0],
     proposals: [
       processing.jobs[0].proposals[0],
-      proposal(720, tagProposal(partA, 'Earlier tags only.', ['THT'])),
+      proposal(720, unfilled(lotOf[partA], 'Nothing more.', null)),
     ],
   }
   const result = projectRecords({
@@ -611,7 +647,6 @@ test('a field shows the step of any proposal it still matches, whatever their or
     lotGroups: null,
   })
   const part = of(result.records, 'part')[0]
-  assert.strictEqual(part.fields.find((field) => field.name === 'tags')?.origin.kind, 'step')
   assert.strictEqual(part.fields.find((field) => field.name === 'category')?.origin.kind, 'step')
 })
 
@@ -648,19 +683,19 @@ test('a batch at the subject limit with every Part full stays within the contrac
   validate('BatchRecords', result)
 })
 
-test('a stock item that takes the batch quantity shows it', () => {
+test('a stock item whose lot was given no quantity shows none', () => {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture: {
       ...capture,
-      defaults: { quantity: { mode: 'set', value: '10' }, location: { mode: 'unset' } },
+      defaults: { location: { mode: 'unset' } },
       lots: [{ ...capture.lots[0], quantity: { mode: 'inherit' } }],
     } as unknown as CaptureSnapshotDto,
     processing: undefined,
     lotGroups: null,
   })
   const stock = result.records.find((record) => record.type === 'stock_item')!
-  assert.strictEqual(stock.fields.find((field) => field.name === 'quantity')?.value, '10')
+  assert.isNull(stock.fields.find((field) => field.name === 'quantity')!.value)
 })
 
 test('a Part’s field also shows the step when a proposal about one of its lots matches', () => {
@@ -672,7 +707,10 @@ test('a Part’s field also shows the step when a proposal about one of its lots
     proposals: [
       proposal(
         730,
-        tagProposal(id(103), 'Lot 3 looks like an SMD part in bin 4.', ['SMD', 'Bin 4']),
+        unfilled(id(103), 'Lot 3 is a resistor.', {
+          ...partACatalogue,
+          manufacturer: null,
+        }),
       ),
     ],
   }
@@ -682,9 +720,9 @@ test('a Part’s field also shows the step when a proposal about one of its lots
     processing: { ...processing, jobs: [lotProposal] } as ProcessingSnapshotDto,
     lotGroups: null,
   })
-  // Lot 3 belongs to Part B, whose tags are exactly the proposed ones.
+  // Lot 3 belongs to Part B, whose category is the proposed one.
   const partB = of(result.records, 'part')[1]
-  assert.deepEqual(partB.fields.find((field) => field.name === 'tags')?.origin, {
+  assert.deepInclude(partB.fields.find((field) => field.name === 'category')?.origin, {
     kind: 'step',
     step: 'examine',
     proposal_id: id(730),
@@ -695,37 +733,33 @@ const proposedNew = (name: string, reason: string) => ({
   choice: 'proposed_new',
   name,
   reason,
-  sources: [],
+  ...sourced,
 })
 
-function catalogueJob(subject: string, catalogue: object, extra: object = {}) {
+function catalogueJob(partId: string, catalogue: Catalogue, extra: object = {}) {
+  const summary = 'Thin-film resistor.'
+  const none = {
+    category: null,
+    parameters: [],
+    manufacturer: null,
+    supplier: null,
+    description: null,
+  }
   return {
     jobs: [
       {
         id: id(720),
-        subject_id: subject,
+        subject_id: lotOf[partId],
         stage: 'research',
         state: 'ready',
         ...extra,
         proposals: [
-          proposal(730, {
-            schema_version: 'bench-intake-proposal/5',
-            subject_id: subject,
-            summary: 'Thin-film resistor.',
-            sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
-            relies_on: {
-              fields: ['research'],
-              sources: [{ kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }],
-            },
-            catalogue: {
-              category: null,
-              parameters: [],
-              manufacturer: null,
-              supplier: null,
-              description: null,
-              ...catalogue,
-            },
-          }),
+          proposal(
+            730,
+            catalogue.supplier
+              ? unfilled(lotOf[partId], summary, { ...none, ...catalogue })
+              : researched(partId, summary, catalogue),
+          ),
         ],
         questions: [],
       },
@@ -753,7 +787,7 @@ test('a proposed new manufacturer is a decision, with a likely existing match by
       manufacturer: {
         company: proposedNew('GCT', 'The reel label reads GCT'),
         mpn: 'R-10',
-        sources: [],
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -791,7 +825,7 @@ test('a proposed new company has no likely match without a rule that finds one',
       manufacturer: {
         company: proposedNew('Acme Reels', 'Printed on the box'),
         mpn: 'A-1',
-        sources: [],
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -811,7 +845,7 @@ test('a role the Part already has is not asked about again', () => {
       manufacturer: {
         company: proposedNew('GCT', 'The reel label reads GCT'),
         mpn: 'R-10',
-        sources: [],
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -829,20 +863,20 @@ test('values the executor cannot create are listed on the Part as not supported 
     processing: catalogueJob(partB, {
       category: proposedNew('Thin-film resistors', 'The packet says thin film'),
       parameters: [
-        { name: 'Tolerance', value: '1%', template: null, category_mapping: null, sources: [] },
+        { name: 'Tolerance', value: '1%', template: null, category_mapping: null, ...sourced },
         {
           name: 'Resistance',
           value: '10 kΩ',
           template: ref(903, 'parameter_template'),
           category_mapping: null,
-          sources: [],
+          ...sourced,
         },
       ],
       supplier: {
-        company: { choice: 'existing', reference: ref(909, 'company'), sources: [] },
+        company: { choice: 'existing', reference: ref(909, 'company'), ...sourced },
         sku: 'S-10',
-        price: { amount: '0.10', currency: 'USD' },
-        sources: [],
+        price: { amount: '0.1', currency: 'USD' },
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -853,27 +887,27 @@ test('values the executor cannot create are listed on the Part as not supported 
     {
       field: 'category',
       value: 'Thin-film resistors',
-      why: 'This deployment can’t create categories: that needs the fifth effects version, which isn’t provisioned yet.',
+      why: 'This deployment can’t create categories: it isn’t set up to add catalogue records to InvenTree.',
       reason: 'The packet says thin film',
       nearest: 'Choose one of the existing categories.',
     },
     {
       field: 'parameter',
       value: 'Tolerance: 1%',
-      why: 'This deployment can’t create parameter templates: that needs the fifth effects version, which isn’t provisioned yet.',
+      why: 'This deployment can’t create parameter templates: it isn’t set up to add catalogue records to InvenTree.',
       reason: null,
       nearest: 'Use an existing parameter template, or leave the value out.',
     },
     {
       field: 'parameter',
       value: 'Resistance: 10 kΩ',
-      why: 'This deployment can’t link a template to a category: that needs the fifth effects version, which isn’t provisioned yet.',
+      why: 'This deployment can’t link a template to a category: it isn’t set up to add catalogue records to InvenTree.',
       reason: null,
       nearest: 'Map the template to the category in InvenTree, then read it again.',
     },
     {
       field: 'supplier',
-      value: '0.10 USD',
+      value: '0.1 USD',
       why: 'Supplier prices are not supported yet.',
       reason: null,
       nearest: 'Record the price in InvenTree after approval.',
@@ -898,21 +932,21 @@ test('every value the shared assessment cannot apply is listed, never dropped', 
           value: '10 kΩ',
           template: ref(903, 'parameter_template'),
           category_mapping: ref(905, 'category_parameter'),
-          sources: [],
+          ...sourced,
         },
       ],
       manufacturer: {
         company: proposedNew('GCT', 'The reel label reads GCT'),
         mpn: 'R-10',
-        sources: [],
+        ...sourced,
       },
       supplier: {
-        company: { choice: 'existing', reference: ref(909, 'company'), sources: [] },
+        company: { choice: 'existing', reference: ref(909, 'company'), ...sourced },
         sku: null,
         price: null,
-        sources: [],
+        ...sourced,
       },
-      description: { text: long, sources: [] },
+      description: { text: long, ...sourced },
     }),
     lotGroups: null,
   })
@@ -929,14 +963,14 @@ test('every value the shared assessment cannot apply is listed, never dropped', 
       [
         'category',
         'Thin-film resistors',
-        'This deployment can’t create categories: that needs the fifth effects version, which isn’t provisioned yet.',
+        'This deployment can’t create categories: it isn’t set up to add catalogue records to InvenTree.',
         'The packet says thin film',
       ],
       ['parameter', 'Resistance: 10 kΩ', 'This parameter waits for an existing category.', null],
       [
         'manufacturer',
         'GCT · R-10',
-        'This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet.',
+        'This deployment can’t create manufacturers: it isn’t set up to add catalogue records to InvenTree.',
         'The reel label reads GCT',
       ],
       ['supplier', 'Yageo', 'A supplier part needs a SKU.', null],
@@ -945,7 +979,7 @@ test('every value the shared assessment cannot apply is listed, never dropped', 
   )
 })
 
-const twoParts = (first: object, second: object) =>
+const twoParts = (first: Catalogue, second: Catalogue) =>
   ({
     jobs: [
       ...catalogueJob(partB, first).jobs,
@@ -964,8 +998,8 @@ test('each Part proposing the same new company gets its own decision with its ow
     settings: DEFAULT_DECISION_SETTINGS,
     capture: withC,
     processing: twoParts(
-      { manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'USB4105', sources: [] } },
-      { manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'USB4085', sources: [] } },
+      { manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'USB4105', ...sourced } },
+      { manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'USB4085', ...sourced } },
     ),
     lotGroups: null,
   })
@@ -985,7 +1019,7 @@ test('a Part already matched in InvenTree, or still unset, gets no company decis
       settings: DEFAULT_DECISION_SETTINGS,
       capture: withGct,
       processing: catalogueJob(subject, {
-        manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-1', sources: [] },
+        manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-1', ...sourced },
       }),
       lotGroups: null,
     })
@@ -1024,7 +1058,7 @@ test('names keep their identity in any script, and an empty match is no match', 
         settings: DEFAULT_DECISION_SETTINGS,
         capture,
         processing: catalogueJob(partB, {
-          manufacturer: { company: proposedNew(name, 'Label'), mpn: 'R-1', sources: [] },
+          manufacturer: { company: proposedNew(name, 'Label'), mpn: 'R-1', ...sourced },
         }),
         lotGroups: null,
       }).records,
@@ -1034,6 +1068,40 @@ test('names keep their identity in any script, and an empty match is no match', 
   assert.strictEqual(likely('東芝'), null)
   assert.strictEqual(likely('ADI'), null)
   assert.strictEqual(likely('Murata'), 'Murata Manufacturing')
+})
+
+test('no likely match is offered when several companies fit the same rule', () => {
+  const company = (n: number, pk: string, label: string, manufacturer = true) =>
+    observation(n, 'company', pk, label, { kind: 'company', manufacturer, supplier: !manufacturer })
+  const likely = (...observations: ReturnType<typeof observation>[]) =>
+    of(
+      projectRecords({
+        settings: DEFAULT_DECISION_SETTINGS,
+        capture: { ...withGct, observations } as unknown as CaptureSnapshotDto,
+        processing: catalogueJob(partB, {
+          manufacturer: { company: proposedNew('Yageo', 'Label'), mpn: 'R-1', ...sourced },
+        }),
+        lotGroups: null,
+      }).records,
+      'company',
+    ).find((record) => record.proposed)?.proposed?.likely?.reference ?? null
+
+  assert.isNull(likely(company(921, '41', 'Yageo'), company(922, '42', 'YAGEO')))
+  assert.isNull(likely(company(921, '41', 'Yageo Europe'), company(922, '42', 'Yageo Taiwan')))
+  // A closer fit is still offered over a looser one.
+  const closest = likely(company(921, '41', 'Yageo Europe'), company(922, '42', 'Yageo'))
+  assert.strictEqual(closest?.pk, '42')
+  // One company read twice is one company, as it was read last.
+  const again = likely(company(921, '41', 'Yageo'), company(922, '41', 'Yageo'))
+  assert.strictEqual(again?.observation_id, id(922))
+  // A company renamed since it was first read still fits by its earlier name, but isn't offered by it.
+  const renamed = [company(921, '41', 'Yageo'), company(923, '41', 'Resistor Works')]
+  assert.isNull(likely(...renamed, company(922, '42', 'YAGEO')))
+  assert.isNull(likely(...renamed))
+  // Nor does its earlier name leave a looser fit looking like the only one.
+  assert.isNull(likely(...renamed, company(922, '42', 'Yageo Taiwan')))
+  // One that is no longer a manufacturer isn't offered as it was.
+  assert.isNull(likely(company(921, '41', 'Yageo'), company(923, '41', 'Yageo', false)))
 })
 
 test('a current proposal wins over a superseded one', () => {
@@ -1048,14 +1116,14 @@ test('a current proposal wins over a superseded one', () => {
             manufacturer: {
               company: proposedNew('Old Co', 'Earlier guess'),
               mpn: 'R-1',
-              sources: [],
+              ...sourced,
             },
           },
           { state: 'superseded' },
         ).jobs,
         {
           ...catalogueJob(partB, {
-            manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-2', sources: [] },
+            manufacturer: { company: proposedNew('GCT', 'Label'), mpn: 'R-2', ...sourced },
           }).jobs[0],
           id: id(722),
         },
@@ -1083,7 +1151,7 @@ test('a superseded catalogue no longer counts once a current job has proposed', 
             manufacturer: {
               company: proposedNew('Old Co', 'Earlier guess'),
               mpn: 'R-1',
-              sources: [],
+              ...sourced,
             },
           },
           { state: 'superseded' },
@@ -1095,7 +1163,7 @@ test('a superseded catalogue no longer counts once a current job has proposed', 
             {
               id: id(740),
               message_id: id(741),
-              value: tagProposal(partB, 'Identity only.'),
+              value: researched(partB, 'Identity only.', {}),
             },
           ],
         },
@@ -1114,7 +1182,7 @@ test('a stale catalogue gives way to the current one from the same job', () => {
     manufacturer: {
       company: proposedNew('GCT', 'The reel label reads GCT'),
       mpn: 'R-10',
-      sources: [],
+      ...sourced,
     },
   })
   const job = stale.jobs[0]
@@ -1123,16 +1191,7 @@ test('a stale catalogue gives way to the current one from the same job', () => {
     ...first,
     id: id(731),
     message_id: id(732),
-    value: {
-      ...first.value,
-      catalogue: {
-        category: null,
-        parameters: [],
-        manufacturer: null,
-        supplier: null,
-        description: null,
-      },
-    },
+    value: researched(partB, 'Thin-film resistor.', {}),
     currentness: { state: 'current' },
   }
   const processing = {
@@ -1159,25 +1218,22 @@ test('a stale catalogue gives way to the current one from the same job', () => {
 })
 
 test('a field credited to a proposal carries its level, its medium and its sources summary', () => {
-  const said = structuredClone(processing) as unknown as {
-    jobs: { proposals: { value: { catalogue: Record<string, Record<string, unknown>> } }[] }[]
-  }
-  const catalogue = said.jobs[0].proposals[0].value.catalogue
-  Object.assign(catalogue.category, {
+  const catalogue = structuredClone(partACatalogue)
+  Object.assign(catalogue.category as object, {
     source_kind: 'label',
     confidence: 'high',
     sources: [noteSource],
   })
-  Object.assign(catalogue.manufacturer, {
+  Object.assign(catalogue.manufacturer as object, {
     source_kind: 'distributor_page',
     confidence: 'low',
     sources: [noteSource],
   })
-  Object.assign(catalogue.manufacturer.company as object, { confidence: 'medium' })
+  Object.assign((catalogue.manufacturer as Catalogue).company as object, { confidence: 'medium' })
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: said as unknown as ProcessingSnapshotDto,
+    processing: partAUnfilled(catalogue),
     lotGroups: null,
   })
   validate('BatchRecords', result)
@@ -1190,14 +1246,6 @@ test('a field credited to a proposal carries its level, its medium and its sourc
     conflicting: 0,
     others: [],
   } satisfies RecordSourcesDto
-  const none: RecordSourcesDto = {
-    count: 0,
-    kinds: [],
-    entries: [],
-    conflict: false,
-    conflicting: 0,
-    others: [],
-  }
   assert.deepEqual(part.fields.find((field) => field.name === 'category')?.origin, {
     kind: 'step',
     step: 'research',
@@ -1206,24 +1254,18 @@ test('a field credited to a proposal carries its level, its medium and its sourc
     confidence: 'high',
     sources: oneNote,
   })
-  // Tags were not given a kind, so their origin names the step alone.
-  assert.deepEqual(part.fields.find((field) => field.name === 'tags')?.origin, {
-    kind: 'step',
-    step: 'research',
-    proposal_id: id(710),
-  })
   const manufacturer = of(result.records, 'manufacturer_part')[0]
   assert.deepEqual(
     manufacturer.fields.map((field) => field.origin),
     [
-      // The company choice has its own level and no sources; its medium is the value's.
+      // The company choice has its own level; its medium is the value's.
       {
         kind: 'step',
         step: 'research',
         proposal_id: id(710),
         source_kind: 'distributor_page',
         confidence: 'medium',
-        sources: none,
+        sources: oneNote,
       },
       {
         kind: 'step',
@@ -1302,17 +1344,14 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     ...capture,
     observations: [...capture.observations, ...extra],
   } as unknown as CaptureSnapshotDto
-  const said = structuredClone(processing) as unknown as {
-    jobs: { proposals: { value: { catalogue: Record<string, unknown> } }[] }[]
-  }
-  const catalogue = said.jobs[0].proposals[0].value.catalogue
+  const catalogue = structuredClone(partACatalogue)
   catalogue.parameters = [
     {
       name: 'Resistance',
       value: '4.7 kΩ',
       template: ref(903, 'parameter_template'),
       category_mapping: ref(905, 'category_parameter'),
-      sources: [],
+      ...sourced,
       source_kind: 'label',
       confidence: 'high',
       alternatives: [
@@ -1355,7 +1394,7 @@ test('a parameter keeps the values it was not given and why, and a Part names th
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture: withPower,
-    processing: said as unknown as ProcessingSnapshotDto,
+    processing: partAUnfilled(catalogue),
     lotGroups: null,
   })
   validate('BatchRecords', result)
@@ -1368,9 +1407,9 @@ test('a parameter keeps the values it was not given and why, and a Part names th
     confidence: 'high',
     // Sure of a value whose sources conflict: the level stays High, the conflict is worked out.
     sources: {
-      count: 0,
-      kinds: [],
-      entries: [],
+      count: 1,
+      kinds: [{ kind: 'note', count: 1 }],
+      entries: [{ kind: 'note', note_id: id(800) }],
       conflict: true,
       conflicting: 2,
       others: [
@@ -1403,20 +1442,22 @@ test('a parameter keeps the values it was not given and why, and a Part names th
 })
 
 test('a Part names at most 32 missing templates, however many its proposals list', () => {
-  const said = structuredClone(processing) as unknown as {
-    jobs: { proposals: { value: { catalogue: Record<string, unknown> } }[] }[]
-  }
-  const catalogue = said.jobs[0].proposals[0].value.catalogue
-  catalogue.required_missing = Array.from({ length: 33 }, (_, index) => ({
-    name: `Template ${index}`,
-    template: { ...ref(903, 'parameter_template'), pk: String(1000 + index) },
-    category_mapping: { ...ref(905, 'category_parameter'), pk: String(2000 + index) },
-    reason: 'Not read.',
-  }))
+  // One proposal lists at most 32, so it takes two to pass the limit.
+  const listing = (first: number) => ({
+    ...partACatalogue,
+    required_missing: Array.from({ length: 20 }, (_, index) => ({
+      name: `Template ${first + index}`,
+      template: { ...ref(903, 'parameter_template'), pk: String(1000 + first + index) },
+      category_mapping: { ...ref(905, 'category_parameter'), pk: String(2000 + first + index) },
+      reason: 'Not read.',
+    })),
+  })
+  const [job] = partAUnfilled(listing(0)).jobs
+  const proposals = [...job.proposals, proposal(720, unfilled(lotOf[partA], summaryA, listing(20)))]
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: said as unknown as ProcessingSnapshotDto,
+    processing: { jobs: [{ ...job, proposals }] } as unknown as ProcessingSnapshotDto,
     lotGroups: null,
   })
   validate('BatchRecords', result)
@@ -1478,14 +1519,11 @@ test("a proposal may keep a value's alternatives and the templates its category 
 })
 
 test('a new Part says which existing Part it did not reuse and why its category was chosen', () => {
-  const said = structuredClone(processing) as unknown as {
-    jobs: { proposals: { value: { catalogue: Record<string, unknown> } }[] }[]
-  }
-  const catalogue = said.jobs[0].proposals[0].value.catalogue
+  const catalogue = structuredClone(partACatalogue)
   catalogue.category = {
     choice: 'existing',
     reference: ref(901, 'category'),
-    sources: [],
+    ...sourced,
     reason: '14 existing 0603 resistors live here and share its templates.',
     alternative: { name: 'Thick film', reason: 'A new sub-category for this composition.' },
   }
@@ -1497,7 +1535,7 @@ test('a new Part says which existing Part it did not reuse and why its category 
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: said as unknown as ProcessingSnapshotDto,
+    processing: partAUnfilled(catalogue),
     lotGroups: null,
   })
   validate('BatchRecords', result)
@@ -1524,19 +1562,17 @@ test('a new Part says which existing Part it did not reuse and why its category 
 })
 
 test('a category the Part has moved away from gives no reasoning for the one it has now', () => {
-  const said = structuredClone(processing) as unknown as {
-    jobs: { proposals: { value: { catalogue: Record<string, unknown> } }[] }[]
-  }
-  said.jobs[0].proposals[0].value.catalogue.category = {
+  const catalogue = structuredClone(partACatalogue)
+  catalogue.category = {
     choice: 'existing',
     reference: { ...ref(901, 'category'), pk: '99' },
-    sources: [],
+    ...sourced,
     reason: 'For another category.',
   }
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture,
-    processing: said as unknown as ProcessingSnapshotDto,
+    processing: partAProcessing(catalogue),
     lotGroups: null,
   })
   assert.strictEqual(
@@ -1550,14 +1586,14 @@ const tolerance = {
   value: '1%',
   template: null,
   category_mapping: null,
-  sources: [],
+  ...sourced,
 }
 const unlinked = {
   name: 'Resistance',
   value: '10 kΩ',
   template: ref(903, 'parameter_template'),
   category_mapping: null,
-  sources: [],
+  ...sourced,
 }
 
 test('with catalogue creation, a Part being created offers new records as drafts instead', () => {
@@ -1570,7 +1606,7 @@ test('with catalogue creation, a Part being created offers new records as drafts
       manufacturer: {
         company: proposedNew('GCT', 'The reel label reads GCT'),
         mpn: 'R-10',
-        sources: [],
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -1606,7 +1642,7 @@ test('without catalogue creation, a new manufacturer decision says this deployme
       manufacturer: {
         company: proposedNew('GCT', 'The reel label reads GCT'),
         mpn: 'R-10',
-        sources: [],
+        ...sourced,
       },
     }),
     lotGroups: null,
@@ -1615,7 +1651,7 @@ test('without catalogue creation, a new manufacturer decision says this deployme
   assert.strictEqual(gct?.proposed?.can_create, undefined)
   assert.strictEqual(
     gct?.decision?.detail,
-    'This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet. Use an existing company or pick another.',
+    'This deployment can’t create manufacturers: it isn’t set up to add catalogue records to InvenTree. Use an existing company or pick another.',
   )
 })
 
@@ -1725,6 +1761,97 @@ test('every draft is a new record, named as new, and says this deployment doesn�
   assert.strictEqual(parameter?.label, 'Tolerance (new): 1%')
 })
 
+test('a new supplier is one record, with every Part that names it, and exists once a round made it', () => {
+  const [chosen, named] = [960, 961]
+  const settings = { ...draftSettings(id(1)), default_location_draft: null }
+  const supplier = (n: number, name: string) =>
+    draft(n, 'company', { name, description: '', also_manufacturer: false, logo: null })
+  const input = {
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: {
+      ...capture,
+      settings_intent: {
+        ...settings,
+        value: {
+          ...settings.value,
+          supplier: { absent: false, selection: { mode: 'draft', draft_id: id(chosen) } },
+        },
+      },
+      reference_drafts: [
+        supplier(chosen, 'Rockby'),
+        supplier(named, 'Mouser'),
+        supplier(962, 'Old'),
+      ],
+      parts: capture.parts.map((part) =>
+        part.id === partB
+          ? {
+              ...part,
+              choice: {
+                mode: 'create',
+                spec: {
+                  ...specB,
+                  supplier: { company: { draft_id: id(named), kind: 'company' }, sku: 'M-1' },
+                },
+              },
+            }
+          : part,
+      ),
+    } as unknown as CaptureSnapshotDto,
+    processing: undefined,
+    lotGroups: null,
+  }
+  const result = projectRecords(input)
+  validate('BatchRecords', result)
+  const suppliers = (records: typeof result.records) =>
+    records
+      .filter((record) => record.supplier_draft)
+      .map((record) => [record.key, record.label, record.state, record.part_ids])
+  assert.deepEqual(suppliers(result.records), [
+    [`company:supplier:draft:${id(chosen)}`, 'Rockby (new)', 'new', []],
+    [`company:supplier:draft:${id(named)}`, 'Mouser (new)', 'new', [partB]],
+  ])
+  const field = (records: typeof result.records) =>
+    records
+      .find((record) => record.key === `supplier_part:${partB}`)
+      ?.fields?.find(({ name }) => name === 'company')?.value
+  assert.strictEqual(field(result.records), 'Mouser (new)')
+  // It needs no catalogue creation, so nothing says it can't be made.
+  assert.isFalse(
+    result.records.some((record) => record.supplier_draft && record.catalogue_unapplied),
+  )
+
+  // One chosen for an existing Part is in use too, though no Part's own spec names it.
+  const { capture: held } = input
+  const existing = projectRecords({
+    ...input,
+    capture: { ...held, settings_intent: null, parts: capture.parts },
+    companyParts: [
+      {
+        lot_id: held.lots[0]!.id,
+        part_pk: '144',
+        role: 'supplier',
+        choice: { company: { draft_id: id(named), kind: 'company' }, number: 'M-1' },
+      },
+    ],
+  })
+  assert.deepEqual(suppliers(existing.records), [
+    [`company:supplier:draft:${id(named)}`, 'Mouser (new)', 'new', []],
+  ])
+
+  const made = projectRecords({
+    ...input,
+    madeRecords: [
+      {
+        kind: 'draft',
+        subject_id: id(named),
+        round: { round_number: '1', run_id: id(980), outcome: 'made', pk: '64' },
+      },
+    ],
+  })
+  assert.deepEqual(suppliers(made.records)[1]!.slice(1, 3), ['Mouser', 'exists'])
+  assert.strictEqual(field(made.records), 'Mouser')
+})
+
 test('with catalogue creation, a value the Part already takes from a draft is not offered again', () => {
   const result = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
@@ -1744,4 +1871,109 @@ test('with catalogue creation, a value the Part already takes from a draft is no
       ?.catalogue_unapplied,
     undefined,
   )
+})
+
+test('what a round made exists, without “(new)”, and what it didn’t make is still new', () => {
+  const round = (outcome: 'made' | 'gone', pk: string) => ({
+    round_number: '1',
+    run_id: id(980),
+    outcome,
+    pk,
+  })
+  const draftMade = (n: number, pk: string) => ({
+    kind: 'draft' as const,
+    subject_id: id(n),
+    round: round('made', pk),
+  })
+  const lot = drafted.lots.find((item) => item.part_subject_id === partB)!
+  const input = {
+    settings: DEFAULT_DECISION_SETTINGS,
+    capture: drafted,
+    processing: undefined,
+    lotGroups: null,
+    catalogueCreation: true,
+  }
+  const result = projectRecords({
+    ...input,
+    madeRecords: [
+      draftMade(950, '61'),
+      draftMade(951, '62'),
+      draftMade(952, '63'),
+      { ...draftMade(953, '64'), round: round('gone', '64') },
+      { kind: 'part', subject_id: partB, round: round('made', '65') },
+      { kind: 'parameter', subject_id: partB, template: id(951), round: round('made', '66') },
+    ],
+    lotRounds: [
+      {
+        lot_id: lot.id,
+        approved: true,
+        claimed_by: { round_number: '1', run_id: id(980), outcome: 'made', live: true },
+        steps: [],
+      },
+    ],
+  })
+  validate('BatchRecords', result)
+  const read = (records: typeof result.records, key: string) => {
+    const found = records.find((record) => record.key === key)!
+    return [found.label, found.state, found.made_by?.pk]
+  }
+  const expected: [string, unknown[]][] = [
+    [`category:draft:${id(950)}`, ['Thin film', 'exists', '61']],
+    [`parameter_template:draft:${id(951)}`, ['Tolerance', 'exists', '62']],
+    [`category_parameter:draft:${id(952)}`, ['Tolerance in Thin film', 'exists', '63']],
+    [`company:manufacturer:draft:${id(953)}`, ['GCT (new)', 'new', '64']],
+    [`company:manufacturer:draft:${id(954)}`, ['Unused Co (new)', 'new', undefined]],
+    [`parameter:${partB}:draft:${id(951)}`, ['Tolerance: 1%', 'exists', '66']],
+  ]
+  for (const [key, record] of expected) {
+    assert.deepEqual(read(result.records, key), record, key)
+  }
+  const part = result.records.find((record) => record.key === `part:${partB}`)!
+  assert.deepEqual([part.state, part.made_by?.pk], ['exists', '65'])
+  // The Part was made, but not its manufacturer part.
+  assert.strictEqual(
+    result.records.find((record) => record.key === `manufacturer_part:${partB}`)?.state,
+    'new',
+  )
+  const newParts = (records: typeof result) =>
+    records.counts.find((count) => count.type === 'part')!.new
+  assert.strictEqual(newParts(projectRecords(input)) - newParts(result), 1)
+
+  const stock = (records: typeof result.records) =>
+    records.find((record) => record.key === `stock_item:${lot.id}`)?.state
+  assert.deepEqual([stock(projectRecords(input).records), stock(result.records)], ['new', 'exists'])
+})
+
+test('without Processing, any edit of a made Part says it no longer matches', () => {
+  const made = specB as unknown as CapturePartSpecDto
+  const changedBy = (description: string | undefined, withoutAgents: boolean) => {
+    const edited = {
+      ...capture,
+      parts: capture.parts.map((part) =>
+        part.id === partB
+          ? { ...part, choice: { mode: 'create', spec: { ...made, description } } }
+          : part,
+      ),
+    } as unknown as CaptureSnapshotDto
+    const { records } = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: edited,
+      processing: undefined,
+      withoutAgents,
+      lotGroups: null,
+      madeRecords: [
+        {
+          kind: 'part',
+          subject_id: partB,
+          approved: made,
+          round: { round_number: '1', run_id: id(980), outcome: 'made', pk: '65' },
+        },
+      ],
+    })
+    return records.find((record) => record.key === `part:${partB}`)?.made_by?.changed_since
+  }
+  assert.isTrue(changedBy('Counted again', true))
+  assert.isUndefined(changedBy(made.description, true))
+  // Processing that couldn't be read may hold the description a plan would use.
+  assert.isUndefined(changedBy('Counted again', false))
 })

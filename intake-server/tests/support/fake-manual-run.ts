@@ -127,6 +127,8 @@ function manualRows(plan: ExecutablePlan): Tables {
     manual_prepare_outcome: [
       { command_id: PREPARE, response_bytes: response, response_digest: sha256(response) },
     ],
+    // Empty for a round with no purchase order.
+    manual_order_reading: [],
     manual_preparation: [
       {
         ...bound,
@@ -316,7 +318,7 @@ function absent(prefixes: string, given: Tables) {
 
 /**
  * The tables whose rows raise their run's revision, by the triggers of migrations 0004, 0005, 0010,
- * 0053, 0065 and the record files'; a result names its run through its intent, in the table given.
+ * 0053 and the record files'; a result names its run through its intent, in the table given.
  */
 const PROJECTED: Record<string, string | null> = {
   executor_intent: null,
@@ -336,7 +338,6 @@ const PROJECTED: Record<string, string | null> = {
   executor_supported_assessment: null,
   executor_supported_recovery: null,
   executor_supported_conflict: null,
-  executor_run_retirement: null,
   executor_record_file_request: null,
 }
 
@@ -452,8 +453,6 @@ export function fakeManualRun({
         match: 'FROM public.manual_run WHERE id=$1',
         reply: ([id]) => db.tables.manual_run!.filter((row) => row.id === id),
       },
-      // `shareTargetDispatches`
-      { match: 'FOR SHARE OF d', reply: () => [] },
       // No agent ran, nor was a photo added unless `tables` holds some, so reading them finds nothing.
       {
         match: absent(photos ? ABSENT : WITHOUT_PHOTOS, tables),

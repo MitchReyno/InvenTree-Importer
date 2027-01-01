@@ -25,6 +25,8 @@ export type BriefView = {
   /** The operator's instructions for this step, as the attempt was queued with them. */
   stepGuidance: Entry<'step_guidance'> | null
   identities: Entry<'identity'>[]
+  /** Research's stale amendments that no longer count towards a lot's identity. */
+  dropped: Entry<'dropped_amendment'>[]
   /** The lot's current facts record from Examine, in Research's brief. */
   lotFacts: Entry<'facts'>[]
   /** The lot's facts as they stood, the operator's included, in Research's brief. */
@@ -45,6 +47,12 @@ export type BriefView = {
 
 function ofKind<K extends BriefEntryDto['kind']>(entries: readonly BriefEntryDto[], kind: K) {
   return entries.filter((entry): entry is Entry<K> => entry.kind === kind)
+}
+
+/** Names a lot by the label the brief lists it under, or by whether it is the brief's own. */
+export function briefLotLabel({ lots }: Pick<BriefView, 'lots'>, ownLotId: string | null) {
+  return (id: string) =>
+    lots.find((lot) => lot.lot_id === id)?.label ?? (id === ownLotId ? 'This lot' : 'A lot')
 }
 
 export function briefView(brief: SessionBriefDto): BriefView {
@@ -72,6 +80,7 @@ export function briefView(brief: SessionBriefDto): BriefView {
     batch: ofKind(entries, 'batch')[0] ?? null,
     stepGuidance: ofKind(entries, 'step_guidance')[0] ?? null,
     identities: ofKind(entries, 'identity'),
+    dropped: ofKind(entries, 'dropped_amendment'),
     lotFacts: ofKind(entries, 'facts'),
     values: ofKind(entries, 'values').flatMap((entry) => entry.values),
     observations,
@@ -136,7 +145,7 @@ export function quantityWords(quantity: LotEdit['quantity']) {
     case 'set':
       return `quantity ${quantity.value}`
     case 'inherit':
-      return 'quantity from the batch'
+      return 'quantity not given'
     case 'unknown':
       return 'quantity unknown'
     case 'clear':

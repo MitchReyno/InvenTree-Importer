@@ -1,40 +1,34 @@
 /** Helpers for the suites that seal, read and page a stage's brief. */
 
-import { receiptAttempts } from './stage-sessions.ts'
+import { receiptAttempts, call, inputOf } from './stage-sessions.ts'
 
 import { assert } from 'vitest'
 
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { Client } from '@modelcontextprotocol/client'
 import { randomUUID } from 'node:crypto'
 import type {
   BriefEntryDto,
   MediaEditDto,
   MediaSnapshotDto,
-  CaptureSnapshotDto,
   ProcessingInputV7Dto,
   SessionBriefPageDto,
-  SessionInputDto,
 } from '@invimport/contracts'
-import { formedBatch, type Fixture } from './lot-pipeline.ts'
+import { type Fixture, type Batch } from './lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 
-import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
-
 import { deliverInstructions } from '#/agents/instructions.service.ts'
 
-import { decodeSessionInput, briefScope } from '#/processing/session-input.ts'
+import { briefScope } from '#/processing/session-input.ts'
 import { assembleBrief } from '#/processing/brief/brief.service.ts'
 
 import {
-  closeWithin,
   syntheticSessionDriver,
   type SessionDriver,
 } from '#/agents/session/session-runner.service.ts'
-
-export type Batch = Awaited<ReturnType<typeof formedBatch>>
+import { snapshotOf, edit } from './batch-routes.ts'
 
 export interface ToolResult {
   ok: boolean
@@ -44,25 +38,7 @@ export interface ToolResult {
   batch?: { revision: string }
 }
 
-export async function sealedInput(fixture: Fixture, attemptId: string) {
-  const rows = await fixture.db.pool.query<{
-    id: string
-    manifest_bytes: Buffer
-    manifest_digest: Buffer
-  }>(
-    `SELECT i.id,i.manifest_bytes,i.manifest_digest FROM processing_attempt a
-   JOIN processing_input i ON i.id=a.input_id WHERE a.id=$1`,
-    [attemptId],
-  )
-  const row = rows.rows[0]
-  return {
-    inputId: row.id,
-    bytes: row.manifest_bytes,
-    manifest: decodeSessionInput(row.manifest_bytes, row.manifest_digest),
-  }
-}
-
-export function stageInput(manifest: SessionInputDto): ProcessingInputV7Dto {
+export function stageInput(manifest: ProcessingInputV7Dto): ProcessingInputV7Dto {
   assert.strictEqual(manifest.schema_version, 'bench-intake-input/7')
   return manifest as ProcessingInputV7Dto
 }
@@ -94,75 +70,19 @@ export async function packDigest(fixture: Fixture, stage: string) {
 }
 
 /** The session's brief as it would be read now, assembled on the runner's connection. */
-export async function currentBrief(fixture: Fixture, batchId: string, manifest: SessionInputDto) {
+export async function currentBrief(
+  fixture: Fixture,
+  batchId: string,
+  manifest: ProcessingInputV7Dto,
+) {
   return transaction(fixture.runner.pool, async (client) => {
     const capture = await captureInTransaction(client, fixture.config, batchId)
     return assembleBrief(client, fixture.config, capture.snapshot, briefScope(manifest))
   })
 }
 
-export async function snapshotOf(fixture: Fixture, batchId: string) {
-  return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-}
-
-export async function edit(fixture: Fixture, batchId: string, change: Record<string, unknown>) {
-  const before = await snapshotOf(fixture, batchId)
-  const response = await fixture.http(`/batches/${batchId}/edits`, {
-    expected_revision: before.revision,
-    change,
-  })
-  assert.strictEqual(response.status, 200, JSON.stringify(response.value))
-  return response.value as CaptureSnapshotDto
-}
-
-/** Puts a queued or settled session in a running turn and returns its capability. */
-export async function running(fixture: Fixture, attemptId: string) {
-  await fixture.db.pool.query("UPDATE processing_attempt SET state='running' WHERE id=$1", [
-    attemptId,
-  ])
-  await fixture.db.pool.query(
-    "UPDATE agent_session SET session_state='running' WHERE attempt_id=$1",
-    [attemptId],
-  )
-  return transaction(fixture.runner.pool, (client) => issueSessionCapability(client, attemptId))
-}
-
-export async function connect(url: string, token: string) {
-  const client = new Client({ name: 'stage-briefs-test', version: '1' })
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    }),
-  )
-  return client
-}
-
-export async function call(client: Client, name: string, args: Record<string, unknown>) {
-  const result = await client.callTool({ name, arguments: args })
-  return result.structuredContent as unknown as ToolResult
-}
-
 export async function toolNames(client: Client) {
   return (await client.listTools()).tools.map((tool) => tool.name).sort()
-}
-
-/**
- * Opens MCP clients for the test body and closes them before the fixtures go, so the tool
- * server's close never waits on an open connection.
- */
-export async function withClients(
-  work: (open: (url: string, token: string) => Promise<Client>) => Promise<void>,
-) {
-  const clients: Client[] = []
-  try {
-    await work(async (url, token) => {
-      const client = await connect(url, token)
-      clients.push(client)
-      return client
-    })
-  } finally {
-    await Promise.all(clients.map((client) => closeWithin(client, 5_000)))
-  }
 }
 
 /** Whether the session's read_batch accepts an argument, from the schema it is offered. */
@@ -202,7 +122,7 @@ export async function requeueResearch(fixture: Fixture, batchId: string, lotId: 
   return (await receiptAttempts(fixture, started.value))[0]
 }
 
-/** Every page of a `/7` lead's current brief, through read_batch. */
+/** Every page of a lead's current brief, through read_batch. */
 export async function allBatchPages(session: Client): Promise<SessionBriefPageDto[]> {
   const pages: SessionBriefPageDto[] = []
   let args: Record<string, unknown> = {}
@@ -246,7 +166,7 @@ export function recording(seen: { instructions: string; tools: string[] }[]): Se
 export async function stageInputsOf(fixture: Fixture, attemptIds: readonly string[]) {
   const versions: [string, string][] = []
   for (const attemptId of attemptIds) {
-    const { manifest } = await sealedInput(fixture, attemptId)
+    const { manifest } = await inputOf(fixture, attemptId)
     versions.push([manifest.stage, manifest.schema_version])
   }
   return versions.sort()

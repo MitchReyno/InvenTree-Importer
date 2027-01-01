@@ -1,14 +1,12 @@
 import { assert, test, describe } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+import { requeueLot, running, inputOf } from '#test/support/stage-sessions.ts'
 import { runSessionTurn } from './session-runner.service.ts'
 import { wakePendingSessions } from './session-execution.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import {
   UNKNOWN,
-  matchOf,
-  openQuestion,
   research,
   wake,
   readGroupPage,
@@ -18,13 +16,14 @@ import {
   identifying,
 } from '#test/support/identify-lots.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { inputOf, stageJob } from '#test/support/stage-outputs.ts'
+import { stageJob } from '#test/support/stage-outputs.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 describe('waking sessions Match holds', () => {
   test('the wake sweep passes over sessions Match holds and wakes the runnable ones behind them', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const led = await batch.lot('led 0603 red')
@@ -61,7 +60,7 @@ describe('waking sessions Match holds', () => {
   })
 
   test('a worker never starts /7 work queued before Match, and the wake sweep passes over it', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps } = batch
     // A batch with no lead: its lot was never searched, and its Research was queued without Match.
     const capture = await fixture.seedCapture()
@@ -128,7 +127,7 @@ describe('waking sessions Match holds', () => {
 
   describe('a successor whose identity moved on', () => {
     test('a /7 successor that has run waits, rather than resumes, once its identity no longer matches Capture', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const crystal = await batch.lot('16 mhz crystal')
       const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -139,7 +138,7 @@ describe('waking sessions Match holds', () => {
       )
       await fixture.db.pool.query(
         `UPDATE capture_evidence_observation SET readings=jsonb_set(readings, '{markings}', '["corrected"]'), revision=revision+1 WHERE id=$1`,
-        [crystal.evidence_observation_ids![0]],
+        [crystal.evidence_observation_ids[0]],
       )
       // Match also holds this member. The wake sweep must still dispatch its one repair,
       // without granting a provider turn or giving that repair a place ahead of runnable work.
@@ -178,7 +177,7 @@ describe('waking sessions Match holds', () => {
         (
           await fixture.db.pool.query<{ count: string }>(
             `SELECT count(*)::text FROM ui_event e JOIN capture_batch b ON b.stream_id=e.stream_id
-         WHERE b.id=$1`,
+           WHERE b.id=$1`,
             [batch.batchId],
           )
         ).rows[0].count
@@ -187,7 +186,7 @@ describe('waking sessions Match holds', () => {
         turnCapacity: () => assert.fail('a parked repair requested a slot'),
       }
       const eventsBefore = Number(await events())
-      // It stays queued, without a turn, until the lead's next identity releases it; the repair is
+      // It stays queued, without a turn, until Match settles the lead's next identity; the repair is
       // published once, and refusing again publishes nothing.
       assert.strictEqual(
         await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),

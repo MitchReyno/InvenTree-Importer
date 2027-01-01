@@ -1,9 +1,9 @@
-import type {
-  CaptureSnapshotDto,
-  ManualRunDto,
-  SupportedEffectResultDto,
+import {
+  type CaptureSnapshotDto,
+  type ManualRunDto,
+  type SupportedEffectResultDto,
 } from '@invimport/contracts'
-import { inputName, quoted, written } from './catalogue-results'
+import { companyPartNumber, inputName, quoted, written } from './catalogue-results'
 import { isMakerFile } from './existing-part-results'
 
 type Effect = SupportedEffectResultDto
@@ -31,6 +31,8 @@ type Model =
   | 'supplier_part'
   | 'attachment'
   | 'note'
+  | 'purchase_order'
+  | 'order_line'
 
 const MODELS: Record<Effect['kind'], Model | null> = {
   create_part: 'part',
@@ -51,12 +53,17 @@ const MODELS: Record<Effect['kind'], Model | null> = {
   datasheet_fill: 'attachment',
   stock_attachment: 'attachment',
   stock_note: 'note',
+  create_order: 'purchase_order',
+  order_note: 'note',
+  create_order_line: 'order_line',
   manufacturer_datasheet: 'attachment',
   // These change a record they name, so none is ever lost.
   parameter_change: null,
   part_image: null,
   link_stock_barcode: null,
   stock_tags: null,
+  issue_order: null,
+  complete_order: null,
 }
 
 const NOUNS: Record<Model, string> = {
@@ -72,6 +79,8 @@ const NOUNS: Record<Model, string> = {
   supplier_part: 'supplier part',
   attachment: 'attachment',
   note: 'note',
+  purchase_order: 'purchase order',
+  order_line: 'order line',
 }
 
 /** The words before the ID in a link to each record: InvenTree 1.5.0's pages, or its API's lists. */
@@ -88,6 +97,8 @@ const LINKS: Record<Model, readonly string[]> = {
   supplier_part: ['supplier-part'],
   attachment: ['attachment'],
   note: ['note'],
+  purchase_order: ['purchase-order', 'po'],
+  order_line: ['po-line'],
 }
 
 /** The Part an effect writes to, by its InvenTree ID when the run knows it. */
@@ -123,6 +134,19 @@ function parameterSought(
 ) {
   const template = inputName('template', effect, named, batch)
   return `the ${template ? `parameter “${template}”` : 'parameter'} with the value “${effect.inputs.data}” on ${partOf(effect, run).text}`
+}
+
+/** The purchase order an effect writes to, by its InvenTree ID when the run knows it. */
+function orderOf({ inputs }: Effect, run: ManualRunDto) {
+  const made = run.supported_effects?.find(
+    ({ operation_key: key }) => key === inputs.order_operation_key,
+  )
+  return inputs.order ?? made?.remote_pks[0]
+}
+
+function orderText(effect: Effect, run: ManualRunDto) {
+  const pk = orderOf(effect, run)
+  return pk ? `purchase order #${pk}` : 'the purchase order'
 }
 
 const itemOf = (effect: Effect) =>
@@ -171,13 +195,19 @@ function sought(
     case 'manufacturer_part':
       return `the manufacturer part “${effect.inputs.MPN}” of ${partOf(effect, run).text}`
     case 'supplier_part':
-      return `the supplier part “${effect.inputs.SKU}” of ${partOf(effect, run).text}`
+      return `the supplier part “${companyPartNumber(effect)}” of ${partOf(effect, run).text}`
     case 'attachment':
       return isMakerFile(effect)
         ? makerFileSought(effect, run, named, batch)
         : attachmentSought(effect, run)
     case 'note':
-      return `the note “${effect.inputs.title}” on ${itemOf(effect)}`
+      return `the note “${effect.inputs.title}” on ${effect.kind === 'order_note' ? orderText(effect, run) : itemOf(effect)}`
+    case 'purchase_order': {
+      const number = effect.inputs.supplier_reference
+      return `a purchase order${number ? ` with the supplier’s number “${number}”` : ''} described as “${effect.inputs.description}”`
+    }
+    case 'order_line':
+      return `a line of ${effect.inputs.quantity} on ${orderText(effect, run)}`
     case 'template':
     case 'category':
     case 'category_link':
@@ -203,6 +233,10 @@ const isOnParent = (model: Model): model is OnParent =>
 
 /** The path of InvenTree's own list of the records of one kind on what an effect writes to. */
 function listOnParent(effect: Effect, model: OnParent, run: ManualRunDto) {
+  if (effect.kind === 'order_note') {
+    const order = orderOf(effect, run)
+    return order ? `api/${model}/?model_type=purchaseorder&model_id=${order}` : null
+  }
   if (effect.stock_item) {
     return `api/${model}/?model_type=stockitem&model_id=${effect.stock_item}`
   }
@@ -214,7 +248,7 @@ function listOnParent(effect: Effect, model: OnParent, run: ManualRunDto) {
   return part ? `api/${model}/?model_type=part&model_id=${part}` : null
 }
 
-/** InvenTree has no page that shows the ID of these five, so its API's own list is where their IDs show. */
+/** InvenTree has no page that shows the ID of these six, so its API's own list is where their IDs show. */
 function listOf(effect: Effect, model: Model, run: ManualRunDto) {
   if (model === 'template') {
     return `api/parameter/template/?search=${encodeURIComponent(effect.inputs.name ?? '')}`
@@ -222,6 +256,10 @@ function listOf(effect: Effect, model: Model, run: ManualRunDto) {
   if (model === 'category_link') {
     const category = linkedCategory(effect, run.supported_effects ?? [])
     return category ? `api/part/category/parameters/?category=${category}` : null
+  }
+  if (model === 'order_line') {
+    const order = orderOf(effect, run)
+    return order ? `api/order/po-line/?order=${order}` : null
   }
   return isOnParent(model) ? listOnParent(effect, model, run) : null
 }

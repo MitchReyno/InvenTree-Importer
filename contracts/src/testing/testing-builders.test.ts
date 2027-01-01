@@ -949,7 +949,7 @@ test('a Capture step compares content, not key order, and a new observation need
   const withEvidence = nextCapture(lots, { events: 1, batch: 1 }, evidence)
   const rerevised = (read: CaptureSnapshotDto): CaptureSnapshotDto => ({
     ...read,
-    evidence_observations: read.evidence_observations!.map((row) => ({ ...row, revision: '3' })),
+    evidence_observations: read.evidence_observations.map((row) => ({ ...row, revision: '3' })),
   })
   assert.throws(
     () => nextCapture(withEvidence, { events: 1 }, rerevised),
@@ -1002,16 +1002,8 @@ test('a Processing read refuses an unclaimed job with attempt fields, and a live
       lots: read.lots.map((lot) => ({ ...lot, part_subject_id: partId })),
     }),
   )
-  assert.doesNotThrow(() =>
-    processingSnapshot(linked, { jobs: bothStages(blocked), pipeline: 'match' }),
-  )
-  assert.doesNotThrow(() =>
-    processingSnapshot(linked, { jobs: bothStages(bare), pipeline: 'match' }),
-  )
-  assert.throws(
-    () => processingJob({ state: 'unclaimed', stage: 'inventory' }),
-    /is inventory but unclaimed/,
-  )
+  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: bothStages(blocked) }))
+  assert.doesNotThrow(() => processingSnapshot(linked, { jobs: bothStages(bare) }))
   assert.throws(
     () => processingSnapshot(lots, { jobs: [{ ...waiting, blocked_code: 'media_not_ready' }] }),
     /is unclaimed but blocked by media_not_ready/,

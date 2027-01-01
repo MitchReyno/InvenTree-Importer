@@ -77,6 +77,64 @@ export async function seedOriginal(
 export type Original = Awaited<ReturnType<typeof seedOriginal>>
 
 /**
+ * `count` more photos of one ready original's bytes, as separate uploads leave them, each linked to
+ * the subject and with a note of `noteLength` characters when one is given. Decoding them is still
+ * waiting unless `decoded`.
+ */
+export async function seedLinkedPhotos(
+  fixture: Fixture,
+  batchId: string,
+  subjectId: string,
+  count: number,
+  { noteLength = 0, decoded = true } = {},
+) {
+  const { digest } = await seedOriginal(fixture, batchId)
+  const actor = fixture.identity.actor
+  const evidence = Array.from({ length: count }, () => randomUUID())
+  const versions = evidence.map(() => randomUUID())
+  const decodes = evidence.map(() => randomUUID())
+  const ids = () => evidence.map(() => randomUUID())
+  await transaction(fixture.db.pool, async (client) => {
+    await client.query(
+      `INSERT INTO media_evidence(id,batch_id,label,actor_id)
+       SELECT id,$2,'Bench photo',$3 FROM unnest($1::uuid[]) id`,
+      [evidence, batchId, actor],
+    )
+    await client.query(
+      `INSERT INTO media_version(id,batch_id,evidence_id,kind,blob_digest,media_type,actor_id)
+       SELECT version,$3,item,'original',decode($4,'hex'),'image/png',$5
+       FROM unnest($1::uuid[],$2::uuid[]) photo(version,item)`,
+      [versions, evidence, batchId, digest, actor],
+    )
+    await client.query(
+      `INSERT INTO media_decode_command(id,batch_id,version_id,build)
+       SELECT id,$3,version,'stage-preparation/1' FROM unnest($1::uuid[],$2::uuid[]) photo(id,version)`,
+      [decodes, versions, batchId],
+    )
+    if (decoded) {
+      await client.query(
+        `INSERT INTO media_decode_result(command_id,state,decoder_build)
+         SELECT id,'ready','stage-preparation/1' FROM unnest($1::uuid[]) id`,
+        [decodes],
+      )
+    }
+    await client.query(
+      `INSERT INTO media_subject_link(id,batch_id,evidence_id,subject_id,linked,revision,actor_id)
+       SELECT id,$3,item,$4,true,1,$5 FROM unnest($1::uuid[],$2::uuid[]) photo(id,item)`,
+      [ids(), evidence, batchId, subjectId, actor],
+    )
+    if (noteLength) {
+      await client.query(
+        `INSERT INTO media_evidence_note(id,batch_id,evidence_id,revision,text,actor_id)
+         SELECT id,$3,item,1,repeat('n',$4),$5 FROM unnest($1::uuid[],$2::uuid[]) photo(id,item)`,
+        [ids(), evidence, batchId, noteLength, actor],
+      )
+    }
+  })
+  return evidence
+}
+
+/**
  * A crop of the original as the media worker leaves it once decoded (or failed), with the recipe
  * `select_images` names to reuse it.
  */

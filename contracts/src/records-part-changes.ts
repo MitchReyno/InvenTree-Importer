@@ -45,8 +45,8 @@ export interface PartChangeInput {
 
 const NOUNS = { manufacturer: 'manufacturer part', supplier: 'supplier part' } as const
 
-const NEEDS_FIFTH =
-  'this deployment can’t change an existing Part yet: it needs the fifth effects version.'
+const CHANGES_NOT_SET_UP =
+  'this deployment can’t change an existing Part: it isn’t set up to write those changes.'
 
 /** A parameter by its template's latest read, which Records makes as it confirms a change. */
 function templateName(pk: string, { observations }: ObservedIn) {
@@ -191,7 +191,7 @@ export function deployedPartChanges(
               {
                 field: 'parameter',
                 value: clip(`${label}: ${proposed.value}`),
-                why: `Not supported yet: ${NEEDS_FIFTH}`,
+                why: `Not supported yet: ${CHANGES_NOT_SET_UP}`,
                 reason: null,
                 nearest: 'Change it in InvenTree.',
               },
@@ -205,7 +205,7 @@ export function deployedPartChanges(
       .map((item) => ({
         ...item,
         state: 'confirmed_unavailable' as const,
-        detail: `Confirmed, but ${NEEDS_FIFTH}`,
+        detail: `Confirmed, but ${CHANGES_NOT_SET_UP}`,
       }))
       .slice(0, MAX_PART_CHANGES),
     unsupported: [...named.values()],

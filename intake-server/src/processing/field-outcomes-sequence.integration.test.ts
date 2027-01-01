@@ -15,8 +15,8 @@ import {
 import { singleProvider } from '#test/support/agent-settings.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
@@ -27,9 +27,10 @@ import {
   readStageHolds,
   lotFieldState,
 } from '#/processing/field-questions.service.ts'
-import { recordsReader } from '#/records/reader.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { materializeWithMedia } from '#/review/media/media-material.service.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -164,12 +165,7 @@ function expectedIssues(fresh: Fresh) {
 
 async function shown(batch: Batch) {
   const { fixture, batchId } = batch
-  const read = await recordsReader(
-    fixture.api.pool,
-    fixture.config,
-    fixture.config,
-    false,
-  ).withProcessing(batchId)
+  const read = await recordsWithProcessing(fixture.api.pool, fixture.config, batchId)
   return { records: read.records.records, questions: read.fieldQuestions }
 }
 
@@ -250,10 +246,10 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
   /** What a publish for the lot relies on, from the lead's last read. */
   const reliance = (index: number) => {
     const lot = lotOf(read, index)
-    const observation = read.evidence_observations?.find(
-      (item) => item.id === lot.evidence_observation_ids?.[0],
+    const observation = read.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )
-    if (!observation || lot.observation_set_version === undefined) {
+    if (!observation || lot.observation_set_version === null) {
       return undefined
     }
     const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
@@ -443,7 +439,7 @@ async function run(batch: Batch, events: Event[], trace: string[]) {
               tags: [],
             },
           },
-          { field_basis: { lot_id: lot.id, basis } },
+          { field_basis: { lot_id: lot.id, basis, manufacturer_name: null } },
         )
         const code = (sent.value as { code?: string }).code
         trace.push(`  ${sent.status} ${code ?? ''}`)
@@ -649,7 +645,7 @@ describe('field-outcomes-sequence', () => {
         'lead-and-operator',
         [lowSetting, opening, fc.array(event, { minLength: STEPS - 3, maxLength: STEPS - 3 })],
         async (low, opened, events) => {
-          const batch = await formedBatch(t, { stageInputs: true })
+          const batch = await formedBatch(t)
           const trace: string[] = []
           try {
             await run(batch, [{ kind: 'settings', low }, ...opened, ...events], trace)

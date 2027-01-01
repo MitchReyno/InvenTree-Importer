@@ -1,4 +1,3 @@
-import { accessRefusal } from '#/operator/command-failure'
 import { useEffect, useRef } from 'react'
 import {
   questionView,
@@ -11,7 +10,7 @@ import { confirmedAnswerRefusal } from '#/processing/question-summary'
 import { steppedAnswerInput } from '#/processing/stepped-answer'
 import { questionFigureImage } from '#/media/types'
 import { QuestionFigures } from '#/components/processing/figures/QuestionFigures'
-import { SteppedAnswerForm, type SteppedRefusal } from './SteppedAnswerForm'
+import { SteppedAnswerForm } from './SteppedAnswerForm'
 
 interface Props {
   /** The batch the question belongs to, whose routes serve its pictures. */
@@ -99,7 +98,7 @@ export function QuestionAnswer({
         { label: 'Question revision', value: question.revision },
       ]}
       buildInput={(drafts) => steppedAnswerInput(question, captureRevision, drafts)}
-      refusalOf={sessionAnswerRefusal}
+      refusalOf={confirmedAnswerRefusal}
       standing={standing}
       disabled={disabled}
       readOnly={readOnly}
@@ -110,9 +109,4 @@ export function QuestionAnswer({
       answer={answer}
     />
   )
-}
-
-/** An answer the server refused, or null when its outcome is unknown. */
-function sessionAnswerRefusal(failure: unknown): SteppedRefusal | null {
-  return confirmedAnswerRefusal(failure) ?? accessRefusal(failure)
 }

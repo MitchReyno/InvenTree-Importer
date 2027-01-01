@@ -20,18 +20,24 @@ import {
   seedPhoto,
 } from '#test/support/sessions.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
+import { receiptAttempts, running } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { sealed } from '#/processing/model.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { submitSessionInbox, type InboxSubmission } from '#/agents/tools/inbox.service.ts'
 import { appendSessionOutbox } from '#/agents/tools/outbox.service.ts'
+import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
+import { recordLotEstimate } from '#/capture/evidence-observations.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import { deliverInstructions } from '#/agents/instructions.service.ts'
 import { retainSessionFailure } from '#/agents/failures/failures.service.ts'
 import { NativeSessionError, sessionFailure } from '#/agents/failures/failure-model.ts'
 import { readSessionHistory } from '#/agents/tools/history.service.ts'
+import { ledLot, facts, counted } from '#test/support/lead-facts.ts'
+import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 
 useSystemClock()
 
@@ -78,9 +84,9 @@ describe('session-history', () => {
     return history.entries.filter((entry) => entry.details.kind === kind)
   }
 
-  /** The session tools for runner and lead writes, called directly with a session's token. */
-  function tools(fixture: Fixture, deliveredMedia = new Map()) {
-    const handlers = sessionHandlers(fixture, deliveredMedia)
+  /** The session tools, called directly with a session's token, for writes that must be accepted. */
+  function acceptedTools(fixture: Fixture) {
+    const handlers = sessionHandlers(fixture)
     return async (name: keyof typeof handlers, token: string, args: unknown) => {
       const output = await handlers[name](token, args)
       assert.strictEqual(output.result.ok, true, JSON.stringify(output.result))
@@ -93,19 +99,47 @@ describe('session-history', () => {
     }
   }
 
-  function sessionHandlers(fixture: Fixture, deliveredMedia = new Map()) {
+  function sessionHandlers(fixture: Fixture) {
     return sessionTools({
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,
       config: fixture.config,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia,
     })
+  }
+
+  /** Shows an attempt a photo's first page, as a fetch and the provider's receipt record it. */
+  async function showPhoto(
+    fixture: Fixture,
+    attemptId: string,
+    photo: { evidence: string; version: string },
+  ) {
+    const seq = await transaction(fixture.runner.pool, (client) =>
+      appendSessionOutbox(client, attemptId, {
+        kind: 'photo_view',
+        payload: {
+          evidence_id: photo.evidence,
+          version_id: photo.version,
+          page: 1,
+          delivered: { width: 64, height: 48, media_type: 'image/png', sha256: 'a'.repeat(64) },
+        },
+      }),
+    )
+    await recordPhotoRelease(fixture.runner.pool, attemptId, seq.toString())
   }
 
   function issue(fixture: Fixture, attemptId: string) {
     return transaction(fixture.runner.pool, (client) => issueSessionCapability(client, attemptId))
+  }
+
+  async function inputDigest(fixture: Fixture, attemptId: string) {
+    const rows = await fixture.db.pool.query<{ sha256: string }>(
+      `SELECT encode(i.manifest_digest,'hex') AS sha256 FROM processing_input i
+       JOIN processing_attempt a ON a.input_id=i.id WHERE a.id=$1`,
+      [attemptId],
+    )
+    return rows.rows[0].sha256
   }
 
   function noteSource(
@@ -148,7 +182,7 @@ describe('session-history', () => {
         kind: 'evidence',
         payload: { evidence_id: photo.evidence, version_id: photo.version },
       })
-      const call = tools(fixture)
+      const call = acceptedTools(fixture)
       const token = await issue(fixture, lead.attempt)
       let revision = capture.batch.revision
       const observe = async (x: number, marking: string, observationId?: string) => {
@@ -175,18 +209,26 @@ describe('session-history', () => {
       const packetB = await proposeLot({
         label: '10 kΩ resistor — packet B',
         observation_ids: [front],
-        estimated_quantity: '380',
-        quantity_basis: 'Reel label says 400; some were used',
         separation_reason: 'Same MPN as packet A, date code 2407 vs 2341',
       })
       await proposeLot({ lot_id: packetB, observation_ids: [back] })
       const diodes = await proposeLot({
         label: 'Diodes',
         observation_ids: [loose, extra],
-        estimated_quantity: '12',
-        quantity_basis: 'Twelve visible',
       })
       const leds = await proposeLot({ label: 'LEDs', observation_ids: [spare] })
+      // The estimates Examine's facts give two lots.
+      const writer = { config: fixture.config, batchId, sessionId: lead.attempt }
+      const estimates = [
+        [packetB, { value: '380', basis: 'Reel label says 400; some were used' }],
+        [diodes, { value: '12', basis: 'Twelve visible' }],
+      ] as const
+      for (const [lotId, estimate] of estimates) {
+        await transaction(fixture.writer.pool, (client) =>
+          recordLotEstimate(client, writer, lotId, estimate),
+        )
+      }
+      revision = ((await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto).revision
       // The operator sets the diodes' quantity: an edit, so the lead session only suggests there.
       const edited = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: revision,
@@ -502,8 +544,8 @@ describe('session-history', () => {
         kind: 'evidence',
         payload: { evidence_id: photo.evidence, version_id: photo.version },
       })
-      const delivered = new Map([[photo.version, new Map([[lead.attempt, new Set([1])]])]])
-      const call = tools(fixture, new Map([[lead.job, delivered]]))
+      await showPhoto(fixture, lead.attempt, photo)
+      const call = acceptedTools(fixture)
       const token = await issue(fixture, lead.attempt)
       const record = async (base: string, x: number, marking: string) => {
         const result = await call('record_observation', token, {
@@ -520,8 +562,6 @@ describe('session-history', () => {
         base_revision: body.revision,
         label: 'Regulators',
         observation_ids: [label.id, body.id],
-        estimated_quantity: '2',
-        quantity_basis: 'Two visible',
       })
       const corrected = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: formed.revision,
@@ -535,7 +575,9 @@ describe('session-history', () => {
         },
       })
       assert.strictEqual(corrected.status, 200, JSON.stringify(corrected.value))
-      const held = (corrected.value as CaptureSnapshotDto).evidence_observations!
+      const snapshot = corrected.value as CaptureSnapshotDto
+      const held = snapshot.evidence_observations
+      const lot = snapshot.lots.find((item) => item.id === formed.id)!
       const stored = await fixture.db.pool.query<{ sha256: string }>(
         "SELECT encode(blob_digest,'hex') AS sha256 FROM media_version WHERE id=$1",
         [photo.version],
@@ -548,17 +590,22 @@ describe('session-history', () => {
       }
       await call('propose', token, {
         proposal: {
-          schema_version: 'bench-intake-proposal/6',
+          schema_version: 'examine-identity/2',
           subject_id: formed.id,
           summary: 'LM337T',
           sources: [source],
+          markings: held.map((item) => ({ observation_id: item.id, text: item.readings.markings })),
+          candidates: [],
           relies_on: {
             fields: ['identity'],
-            sources: held.map((item) => ({
-              kind: 'evidence_observation',
-              evidence_observation_id: item.id,
-              revision: item.revision,
-            })),
+            sources: [
+              { kind: 'observation_set', lot_id: formed.id, version: lot.observation_set_version },
+              ...held.map((item) => ({
+                kind: 'evidence_observation',
+                evidence_observation_id: item.id,
+                revision: item.revision,
+              })),
+            ],
           },
         },
       })
@@ -577,7 +624,7 @@ describe('session-history', () => {
         held.map(({ id, revision, region, readings }) => ({ id, revision, region, readings })),
       )
 
-      const added = ['authorship', 'cited_observations']
+      const added = ['authorship', 'cited_observations', 'revision_source', 'change_kinds']
       const reads = [
         ['SessionHistory', `/batches/${batchId}/processing/${lead.job}/history`],
         ['BatchActivity', `/batches/${batchId}/processing/activity`],
@@ -605,8 +652,8 @@ describe('session-history', () => {
   test('operator inputs and app notices read as theirs, placed by their time, with what was read', async () => {
     await withFixture(async (fixture, capture) => {
       const batchId = capture.batch.id
-      const session = await lotSession(fixture, capture, capture.packetA)
-      const call = tools(fixture)
+      const session = await leadSession(fixture, capture)
+      const call = acceptedTools(fixture)
       const token = await issue(fixture, session.attempt)
       const instructionId = randomUUID()
       await fixture.db.pool.query(
@@ -635,7 +682,7 @@ describe('session-history', () => {
         expected_question_revision: '1',
         expected_capture_revision: revision,
         attempt_id: session.attempt,
-        input_sha256: sealed(session.manifest).digest.toString('hex'),
+        input_sha256: await inputDigest(fixture, session.attempt),
         steps: [{ step_id: 'answer', value: { kind: 'number', value: '380', basis: 'estimated' } }],
       })
       assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
@@ -644,13 +691,20 @@ describe('session-history', () => {
         text: 'Check the Microchip PB datasheet first',
       })
       assert.strictEqual(chat.status, 200)
+      const source = { kind: 'operator', actor_id: fixture.identity.actor } as const
       const notices: Pick<InboxSubmission, 'kind' | 'payload'>[] = [
         { kind: 'evidence', payload: { evidence_id: randomUUID(), version_id: randomUUID() } },
         {
           kind: 'revision',
           payload: {
+            schema_version: 'bench-intake-revision/2',
             fields: ['identity'],
-            reason: "The lot's identity was revised: GE S2CN1 diode",
+            reason: 'The operator corrected the lot’s identity.',
+            changes: [
+              { kind: 'identity', lot_id: capture.packetA.id, from: '1', to: '2', fields: ['mpn'] },
+            ],
+            source,
+            brief_revision: capture.batch.revision,
           },
         },
       ]
@@ -704,8 +758,10 @@ describe('session-history', () => {
       assert.deepEqual([revisionNotice.who, evidenceNotice.who], ['app', 'app'])
       assert.strictEqual(
         revisionNotice.summary,
-        "Revision: The lot's identity was revised: GE S2CN1 diode",
+        'Revision: The operator corrected the lot’s identity.',
       )
+      const told = details(revisionNotice, 'revision')
+      assert.deepEqual([told.revision_source, told.change_kinds], [source, ['identity']])
       assert.deepEqual(evidenceNotice.links, [
         { kind: 'gone', target: 'evidence', label: 'Photo no longer exists' },
       ])
@@ -767,9 +823,8 @@ describe('session-history', () => {
         [randomUUID(), batchId, photo.evidence, capture.packetA.id, fixture.identity.actor],
       )
       const session = await lotSession(fixture, capture, capture.packetA)
-      // Delivered media is by job, then version, then the pages each attempt was shown.
-      const delivered = new Map([[photo.version, new Map([[session.attempt, new Set([1])]])]])
-      const call = tools(fixture, new Map([[session.job, delivered]]))
+      await showPhoto(fixture, session.attempt, photo)
+      const call = acceptedTools(fixture)
       const token = await issue(fixture, session.attempt)
       const leadToken = await issue(fixture, lead.attempt)
       const source = noteSource(session.manifest, capture.packetA.id)
@@ -792,23 +847,17 @@ describe('session-history', () => {
       const propose = (summary: string, sources: unknown[], catalogued?: unknown[]) =>
         call('propose', token, {
           proposal: {
-            schema_version: 'bench-intake-proposal/6',
+            schema_version: 'research/1',
             subject_id: capture.packetA.id,
             summary,
             sources,
             relies_on: { fields: ['identity'], sources: [source] },
             ...(catalogued
               ? {
-                  catalogue: {
-                    category: null,
-                    parameters: [],
-                    manufacturer: null,
-                    supplier: null,
-                    description: {
-                      text: 'AVR microcontroller',
-                      sources: catalogued,
-                      confidence: 'high',
-                    },
+                  description: {
+                    text: 'AVR microcontroller',
+                    sources: catalogued,
+                    confidence: 'high',
                   },
                 }
               : {}),
@@ -832,10 +881,8 @@ describe('session-history', () => {
           assumption: 'TQFP-32.',
         }),
       )
-      const leads = await call(
-        'ask',
-        leadToken,
-        oneStepAsk({
+      const leads = await call('ask', leadToken, {
+        ...oneStepAsk({
           kind: 'clarification',
           subject_id: capture.packetA.id,
           prompt: 'Is packet A one reel?',
@@ -843,7 +890,8 @@ describe('session-history', () => {
           fields: ['identity', 'quantity'],
           assumption: 'One reel.',
         }),
-      )
+        conflict: 'Two labels are visible.',
+      })
 
       const history = await readHistory(fixture, batchId, session.job)
       const proposals = entriesOf(history, 'proposal')
@@ -1058,7 +1106,7 @@ describe('session-history', () => {
       await setState(fixture, third.attempt, 'cancelled', 'cancelled')
       // Attempt 4 is live, superseding nothing yet.
       const fourth = await nextSessionAttempt(fixture, capture, session, capture.packetA, 4, {
-        id: 'native-agent/2',
+        id: 'native-agent/3',
         agent,
         settingsRevision: '2',
       })
@@ -1367,14 +1415,14 @@ describe('session-history', () => {
   test('resolution reads each kind once per page, however many entries it holds', async () => {
     await withFixture(async (fixture, capture) => {
       const session = await lotSession(fixture, capture, capture.packetA)
-      const call = tools(fixture)
+      const call = acceptedTools(fixture)
       const token = await issue(fixture, session.attempt)
       const source = noteSource(session.manifest, capture.packetA.id)
       const write = async (round: number) => {
         await call('status', token, { text: `Round ${round}` })
         await call('propose', token, {
           proposal: {
-            schema_version: 'bench-intake-proposal/6',
+            schema_version: 'research/1',
             subject_id: capture.packetA.id,
             summary: `Round ${round}`,
             sources: [source, { kind: 'web_page', url: `https://example.com/${round}` }],
@@ -1441,7 +1489,7 @@ describe('session-history', () => {
 
       // A settled session that can't resume is idle until Start fresh supersedes it; the new
       // attempt still starts after a failure.
-      const replaced = await lotSession(fixture, capture, capture.packetB)
+      const replaced = await leadSession(fixture, capture)
       await settle(replaced.attempt)
       await setState(fixture, replaced.attempt, 'interrupted', 'resume_unavailable')
       const job = await fixture.db.pool.query<{ revision: string }>(
@@ -1471,83 +1519,98 @@ describe('session-history', () => {
     })
   })
 
-  test('a message to a fresh session after an unended one is in the fresh session’s pinned history', async () => {
-    await withFixture(async (fixture, capture) => {
-      const batchId = capture.batch.id
-      const old = await lotSession(fixture, capture, capture.packetB)
-      await fixture.db.pool.query(
-        'UPDATE agent_session SET turn_count=1, finished_at=now() WHERE attempt_id=$1',
-        [old.attempt],
-      )
-      // A failed attempt isn't live, so Start fresh supersedes nothing and its membership stays open.
-      await setState(fixture, old.attempt, 'failed', 'failed')
-      const job = await fixture.db.pool.query<{ revision: string }>(
-        'SELECT revision::text FROM processing_job WHERE id=$1',
-        [old.job],
-      )
-      const current = ((await fixture.http(`/batches/${batchId}`)).value as { revision: string })
-        .revision
-      await replaceSession(fixture.api.pool, fixture.config, batchId, old.job, randomUUID(), {
+  test('a message to a fresh session after a failed one is only in the fresh session’s pinned history', async (t) => {
+    const { formedBatch } = await import('#test/support/lot-pipeline.ts')
+    const { fixture, batchId, lot, successors } = await formedBatch(t)
+    const led = await lot('led 0603 red')
+    const research = (await successors(led.id)).find((row) => row.stage === 'research')!
+    const old = { job: research.job_id, attempt: research.attempt_id }
+    await fixture.db.pool.query(
+      'UPDATE agent_session SET turn_count=1, finished_at=now() WHERE attempt_id=$1',
+      [old.attempt],
+    )
+    await setState(fixture, old.attempt, 'failed', 'failed')
+    const job = await fixture.db.pool.query<{ revision: string }>(
+      'SELECT revision::text FROM processing_job WHERE id=$1',
+      [old.job],
+    )
+    const current = ((await fixture.http(`/batches/${batchId}`)).value as { revision: string })
+      .revision
+    const receipt = await replaceSession(
+      fixture.api.pool,
+      fixture.config,
+      batchId,
+      old.job,
+      randomUUID(),
+      {
         expected_capture_revision: current,
         expected_revision: job.rows[0].revision,
         attempt_id: old.attempt,
-      })
-      const fresh = (await readHistory(fixture, batchId, old.job)).session.current_attempt_id
-      assert.notStrictEqual(fresh, old.attempt)
-      const kept = await fixture.db.pool.query<{ ended_at: Date | null }>(
-        'SELECT ended_at FROM processing_attempt_lot WHERE attempt_id=$1',
-        [old.attempt],
-      )
-      assert.strictEqual(kept.rows[0]?.ended_at ?? null, null)
-
-      const sent = await fixture.http(`/batches/${batchId}/processing/${old.job}/inbox`, {
-        idempotency_key: randomUUID(),
-        text: 'Count the reel again.',
-        attempt_id: fresh,
-      })
-      assert.strictEqual(sent.status, 200, JSON.stringify(sent.value))
-      const pinned = async (attemptId: string) => {
-        const read = await fixture.http(
-          `/batches/${batchId}/processing/${old.job}/history?attempt_id=${attemptId}`,
-        )
-        assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-        return entriesOf(read.value as SessionHistoryDto, 'chat').map((entry) => entry.summary)
-      }
-      assert.strictEqual((await pinned(fresh)).length, 1)
-      assert.deepEqual(await pinned(old.attempt), [])
+      },
+    )
+    const [fresh] = await receiptAttempts(fixture, receipt)
+    assert.notStrictEqual(fresh, old.attempt)
+    const sent = await fixture.http(`/batches/${batchId}/processing/${old.job}/inbox`, {
+      idempotency_key: randomUUID(),
+      text: 'Count the reel again.',
+      attempt_id: fresh,
     })
+    assert.strictEqual(sent.status, 200, JSON.stringify(sent.value))
+    const pinned = async (attemptId: string) => {
+      const read = await fixture.http(
+        `/batches/${batchId}/processing/${old.job}/history?attempt_id=${attemptId}`,
+      )
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+      return entriesOf(read.value as SessionHistoryDto, 'chat').map((entry) => entry.summary)
+    }
+    assert.strictEqual((await pinned(fresh)).length, 1)
+    assert.deepEqual(await pinned(old.attempt), [])
   })
 
   test('a lot identity revised by the lead session reaches Research as the app’s notice', async (t) => {
-    const { formedBatch, photoWithNote } = await import('#test/support/lot-pipeline.ts')
-    const { triggerExamine } = await import('#/processing/examine-trigger.service.ts')
-    const { queueSessionResume, runSessionTurn } =
-      await import('#/agents/session/session-runner.service.ts')
-    const { fixture, deps, batchId, leadJob, leadAttempt, lot, successors } = await formedBatch(t)
+    const { formedBatch } = await import('#test/support/lot-pipeline.ts')
+    const { fixture, batchId, leadAttempt, lot, successors, identities } = await formedBatch(t)
     const led = await lot('led 0603 red')
     const research = (await successors(led.id)).find((row) => row.stage === 'research')!
-    await setState(fixture, research.attempt_id, 'running', 'running')
-    await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
-    await triggerExamine(fixture.writer.pool, fixture.config, {
-      quietMs: 0,
-    })
-    await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
-    assert.strictEqual(
-      await runSessionTurn(deps, leadAttempt, new AbortController().signal),
-      'finished',
+    await running(fixture, research.attempt_id)
+    await fixture.db.pool.query('UPDATE agent_session SET turn_count=1 WHERE attempt_id=$1', [
+      research.attempt_id,
+    ])
+    const [identity] = await identities(led.id)
+    const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
+      "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+      [identity.id],
     )
+    const [evidence_observation_id] = led.evidence_observation_ids!
+    const revised = await result(
+      tools({ fixture }).propose(await running(fixture, leadAttempt), {
+        proposal: {
+          ...value.rows[0].value,
+          maker: {
+            name: 'Epson',
+            method: 'text',
+            confidence: 'high',
+            sources: [{ kind: 'evidence_observation', evidence_observation_id }],
+          },
+        },
+      }),
+    )
+    assert.strictEqual(revised.ok, true, JSON.stringify(revised))
 
     const history = await readHistory(fixture, batchId, research.job_id)
     const [revision] = entriesOf(history, 'revision')
     assert.strictEqual(revision.who, 'app')
     assert.ok(
-      revision.summary.startsWith("Revision: The lot's identity was revised:"),
+      revision.summary.startsWith("Revision: Examine revised the lot's identity:"),
       revision.summary,
     )
     const told = details(revision, 'revision')
     assert.deepEqual(told.fields, ['identity'])
-    // A session before `/7` is told without a source, so the entry credits no one.
-    assert.strictEqual(told.revision_source, undefined)
+    assert.deepEqual(told.revision_source, {
+      kind: 'session',
+      stage: 'examine',
+      attempt_id: leadAttempt,
+    })
     assert.strictEqual('read' in revision && revision.read, false)
   })
 
@@ -1600,7 +1663,7 @@ describe('session-history', () => {
       const page = { kind: 'web_page', url: 'https://example.com/shared.pdf' }
       const proposal = (summary: string) => ({
         proposal: {
-          schema_version: 'bench-intake-proposal/6',
+          schema_version: 'research/1',
           subject_id: capture.packetA.id,
           summary,
           sources: [source, page],
@@ -1616,12 +1679,11 @@ describe('session-history', () => {
         config: fixture.config,
         statusIntervalMs: 0,
         imageBudget: new Map(),
-        deliveredMedia: new Map(),
       })
       // The held call starts first but commits second, with the higher sequence.
       const started = late.propose(token, proposal('Started first'))
       await new Promise((resolve) => setTimeout(resolve, 200))
-      await tools(fixture)('propose', token, proposal('Committed first'))
+      await acceptedTools(fixture)('propose', token, proposal('Committed first'))
       release()
       assert.strictEqual((await started).result.ok, true)
 
@@ -1634,6 +1696,42 @@ describe('session-history', () => {
       const [read] = entriesOf(history, 'web_read')
       assert.strictEqual(entriesOf(history, 'web_read').length, 1)
       assert.strictEqual(details(read, 'web_read').proposal_entry_id, first.id)
+    })
+  })
+
+  describe('a fact’s label crop in session history', () => {
+    test('a quantity read from a label observation opens its crop from session history', async (t) => {
+      const batch = await formedBatch(t)
+      const { fixture, batchId } = batch
+      const session = tools(batch)
+      const lead = await running(fixture, batch.leadAttempt)
+      const led = await ledLot(batch)
+      const published = await result(session.propose(lead, facts(led, { quantity: counted(led) })))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+
+      const read = await fixture.http(`/batches/${batchId}/processing/${batch.leadJob}/history`)
+      assert.strictEqual(read.status, 200, JSON.stringify(read.value))
+      const history = read.value as SessionHistoryDto
+      const entry = history.entries.find(
+        (item) => item.details.kind === 'proposal' && item.details.proposal_id === published.id,
+      )
+      assert.ok(entry, JSON.stringify(history.entries.map((item) => item.summary)))
+      assert.ok(
+        entry.links.some(
+          (link) =>
+            JSON.stringify(link) ===
+            JSON.stringify({ kind: 'map', observation_id: led.observation.id }),
+        ),
+        JSON.stringify(entry.links),
+      )
+      assert.ok(
+        entry.links.some(
+          (link) =>
+            (link as { kind: string; version_id?: string }).kind === 'capture_evidence' &&
+            (link as { version_id: string }).version_id === led.observation.evidence_version_id,
+        ),
+        JSON.stringify(entry.links),
+      )
     })
   })
 })

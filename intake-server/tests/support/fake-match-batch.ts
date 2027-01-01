@@ -15,6 +15,7 @@ import { fakeManualBatch, observation, selection } from './fake-manual-batch.ts'
 import { FAKE_BINDING, FAKE_STREAM } from './fake-media-batch.ts'
 import type { Row } from './fake-tables.ts'
 import { matchResult, UNBOUND } from './match-results.ts'
+import { MPN } from './known-parts.ts'
 
 type PartChoice = CaptureSnapshotDto['parts'][number]['choice']
 type DraftSpec = Extract<PartChoice, { mode: 'create' }>['spec']
@@ -58,7 +59,6 @@ export const existing = {
 export const keysOf = (mpn: string): MatchKeyDto[] => [
   { kind: 'mpn', mpn, manufacturer: 'Yageo', manufacturer_pk: MAKER_PK },
 ]
-export const MPN = 'RC0603FR-0710KL'
 
 /** A company InvenTree has; a drafted one has no key yet. */
 const pkOf = (company?: object) => (company && 'pk' in company ? company.pk : null)
@@ -195,13 +195,14 @@ export function fakeMatchBatch() {
       // `upsertMatchSearching`
       {
         match: 'INSERT INTO public.processing_match\n',
-        reply: ([lot_id, , identity_bytes, identity_revision, , next, waits]) => {
+        reply: ([lot_id, , identity_bytes, identity_revision, digest, , next, waits]) => {
           const row = matchOf(lot_id) ?? entered(lot_id, { state: next, waits })
           const search_generation = String(Number(row.search_generation) + 1)
           Object.assign(row, {
             search_generation,
             identity_bytes,
             identity_revision,
+            identity_content_digest: digest,
             binding: bindingOf(lot_id),
           })
           return [{ generation: search_generation }]
@@ -238,35 +239,15 @@ export function fakeMatchBatch() {
         match: 'JOIN public.capture_lot l ON l.id=$2',
         reply: ([, lot]) => (state.stable.has(lot) ? [{ id: state.stable.get(lot) }] : []),
       },
-      // `selectRequestOf`, `selectRequestBytes`, `selectSearchResult` and `selectOpenQuestionRequest`
+      // `selectOpenQuestionRequest`
       {
-        match: "::jsonb->'identity'=$2::jsonb",
-        reply: ([lot_id, identity]) =>
-          claim
-            .find('processing_match_search', { lot_id })
-            .filter(
-              ({ request_bytes }) =>
-                canonicalRecord(
-                  (JSON.parse(String(request_bytes)) as { identity: unknown }).identity,
-                ) === canonicalRecord(JSON.parse(String(identity))),
-            )
-            .slice(-1),
-      },
-      {
-        match:
-          /^SELECT (request_bytes|result_bytes,result_digest) FROM public\.processing_match_search/,
-        reply: ([lot_id, generation]) =>
-          claim
-            .find('processing_match_search', { lot_id })
-            .filter((row) => String(row.generation) === generation),
-      },
-      {
-        match: 'SELECT q.binding, s.request_bytes FROM public.processing_match_question q',
+        match: 'SELECT q.binding, q.generation::text AS generation, s.request_bytes',
         reply: ([id]) =>
           claim
             .find('processing_match_question', { id, state: 'open' })
             .map(({ binding, lot_id, generation }) => ({
               binding,
+              generation: String(generation),
               request_bytes: searchAt(lot_id, generation)?.request_bytes,
             })),
       },

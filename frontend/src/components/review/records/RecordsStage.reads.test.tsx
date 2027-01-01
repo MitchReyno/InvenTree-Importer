@@ -271,7 +271,7 @@ describe('RecordsStage with saves that move the revision', () => {
   })
 })
 
-/** The first lot's stock item, the record that holds a `/7` lot's questions. */
+/** The first lot's stock item, the record that holds a lot's questions. */
 const { lot_ids: resistorLots } = records.records.find(
   (item) => item.label === 'Carbon film resistor',
 )!
@@ -298,7 +298,7 @@ describe('CompanyDecision', () => {
         likely={{ label: 'Global Connector Technology', reason: 'GCT is its trading name.' }}
         scope="Applies to USB-C socket, used by 1 lot."
         onUseLikely={useExisting}
-        note="This deployment can’t create manufacturers: that needs the fifth effects version, which isn’t provisioned yet. Use an existing company or pick another."
+        note="This deployment can’t create manufacturers: it isn’t set up to add catalogue records to InvenTree. Use an existing company or pick another."
       />,
     )
     const decision = screen.getByRole('region', { name: 'Proposed new manufacturer: GCT' })
@@ -403,7 +403,7 @@ describe('CompanyDecision', () => {
     await waitFor(() => expect(chat).toHaveBeenCalledOnce())
   })
 
-  it('reads a /7 record’s field questions on their own, without Processing’s snapshot', async () => {
+  it('reads a record’s field questions on their own, without Processing’s snapshot', async () => {
     const user = userEvent.setup()
     const lotId = stockItem.lot_ids[0]
     const processing = {
@@ -521,7 +521,7 @@ describe('CompanyDecision', () => {
           operation: expect.objectContaining({ op: 'set_mpn', mpn: 'CF-47B' }),
         }),
         undefined,
-        { lot_id: lotId, basis },
+        { lot_id: lotId, basis, manufacturer_name: 'Vishay' },
         expect.any(Function),
       ),
     )

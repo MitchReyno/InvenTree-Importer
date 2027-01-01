@@ -73,9 +73,7 @@ Guest OS packages are resolved during the build, so rebuilding the Dockerfiles c
 Keep the previous image pair and its manifest, with the launcher checkout that matches them, until the replacement has completed a turn.
 The runner's launch commands change with it, so an image-only rollback would leave bundle launchers on a runner without bundles.
 For a rollback, drain active sessions, stop the coordinator and then the relays, verify the previous pair, and check out the matching launchers.
-Rolling back across credential versions (`bi-040-save-agent-settings-together`) first needs `bridge/credential-rollback.sh VM GUEST_DIRECTORY IMAGE`, run from this release's checkout with this release's image.
-It closes and drains the turn keeper and removes both credential management containers. It converts only once Docker confirms both gone; a Docker listing that still fails after its retries, or a container still listed, stops it with admission closed.
-It then rebuilds `claude-store` and `codex-state/account`, threads included, from the guest defaults, which the older image reads.
+A runner from before BI-011 removed the credential import doesn't list sign-ins or keys saved since, so expect to save them again.
 Reprovision the provider services from that checkout (`personal-claude.sh` and `personal-codex.sh`, which replace their containers), then restart with those two references and the same pairing, session and credential directories.
 The API and the agent worker refuse, when they start, a database whose migrations differ from their own, so an older one can't start on a database a newer build migrated; rolling back across a migration, such as `0040`, needs the database backup taken before it.
 The check runs only at start: it does not stop a process that is already running.
@@ -144,31 +142,15 @@ Set `INTAKE_APPLY_CONFIG` to an owner-only runner configuration readable as UID 
 The service keeps gate evidence in its own volume and mounts blobs read-only. Its fake target must be reachable on the deployment namespace's loopback address.
 The API and coordinator do not receive its credential. The Apply entrypoint validates the existing target, role and configuration restrictions at startup.
 
-To activate the stage effects deployment, stop the earlier API, coordinator and Apply runner first. Keep the same Compose project and `apply-gates` volume across the switch.
-
-Place the existing runner configuration in the private directory mounted through `INTAKE_EFFECTS_CONFIG_DIR`. Point `INTAKE_EFFECTS_ENV` at a private environment file containing the explicit operations database URL for the disposable target. With the host and Apply manifests selected, run:
-
-```sh
-docker compose run --rm activate-effects --runner-config=/run/effects/config.json --actor="$INTAKE_ACTOR_ID"
-```
-
-For a retained `localhost` or `[::1]` inventory origin, also pass `--confirm-inventory` with the exact earlier origin. On success, point `INTAKE_APPLY_CONFIG` at the published stage configuration and `INTAKE_VERIFY_CONFIG` at its verify-only sibling.
-Restart the API, coordinator and Apply service, and run `docker compose --profile effects-verify up -d apply-verify` alongside them.
-On refusal, resolve the reported blocker before starting switched services.
-
-To upgrade an installed Apply service to a build with migration `0065`, stop `apply` and confirm its runner and any writer child have exited.
-Let `provision` apply the migration, then run the trusted upgrade step once with `INTAKE_EARLIER_WRITER_EXITED=1` and the `apply-upgrade` profile, for example `docker compose --profile apply-upgrade run --rm apply-upgrade`.
-It refreshes the runner and apply roles' grants and names the runner's own gate as its target's claim location. It prints `retained_apply_bound`, or `retained_apply_not_retained` for a deployment provisioned after the migration.
-Without the confirmation it refuses (`earlier_writer_exit_unconfirmed`), as it does while the gate still holds a writer claim (`earlier_writer_still_claimed`).
-Until it has run, Apply refuses to write (`claim_location_unbound`). Then start `apply` from the new image and keep its runner configuration, since nothing stops the earlier build from writing from another gate.
-The claim location is bound by path, so `apply`, `apply-upgrade` and whatever later runs the effects switch must mount the same `apply-gates` volume at `/var/lib/intake/apply`; never mount another volume or a copy of it there.
+After applying migrations, refresh the grants of its runner and Apply roles the way they were provisioned, so they can use the tables a migration adds.
+A target's first apply records its gate's path, and every later writer must use that path. Keep the same `apply-gates` volume mounted at `/var/lib/intake/apply`, and never mount another volume or a copy of it there.
 
 ## Designating a writable InvenTree
 
-Designation gives one target authority to write to a real InvenTree server. Approvals write through it with `bench-effects-plan/4` (capability `inventree-effects/1`), from a runner whose configuration holds the `designated-inventree` profile, as `pnpm dev` sets up for the [local development InvenTree](../../docs/development.md#writing-to-the-local-development-inventree).
-The Apply service above still runs owned fakes only, so an external server has no packaged runner yet.
+Designation gives one target authority to write to a real InvenTree server. Approvals write through it with `bench-effects-plan/5` (capability `inventree-effects/2`), from a runner whose configuration holds the `designated-inventree` profile, as `pnpm dev` sets up for the [local development InvenTree](../../docs/development.md#writing-to-the-local-development-inventree).
+The Apply service above still runs owned fakes only, so an external server has no packaged runner yet. From a checkout, `pnpm dev` can write to one as a [live app](../../docs/live-app.md), which has its own designation command.
 
-1. Create two InvenTree users: a writer with add and change on parts, stock, stock locations and purchase orders and view on part categories, and a separate reader. Only InvenTree 1.5 (API version 530) is supported until designation offers `bench-effects-plan/5`, which is for 1.7.8 and later 1.7 patches (API version 570).
+1. Create two InvenTree users: a writer with add and change on parts, stock, stock locations and purchase orders and view and add on part categories, and a separate reader. Only InvenTree 1.7.8 and later 1.7 patches (API version 570) are supported. A writer that isn't staff can't create parameter templates, so a batch that drafts one is blocked.
 
 2. Put each user's API token alone in its own file, owned by the operator and readable by nobody else (`chmod 600`).
 
@@ -195,7 +177,7 @@ The Apply service above still runs owned fakes only, so an external server has n
 
 The command makes only identity reads, and checks the target, origin and gate, before it writes anything. It prints `designation_complete` or one `designation_refused` line with a code (and, for `designation_permission_missing`, the missing rulesets).
 It never prints a token or a token file path, and refuses a server that sends a token back (`designation_token_echoed`).
-A target is designated once. If the command stops after recording the deployment but before publishing `activation.json`, run it again with the same origin, label, writer and gate to finish (`activation_completed`); nothing writes until then.
+A target is designated once. One designated on an earlier plan version is refused (`designation_exists`) and isn't moved. If the command stops after recording the deployment but before publishing `activation.json`, run it again with the same origin, label, writer and gate to finish (`activation_completed`); nothing writes until then.
 The activation appears whole or not at all.
 
 The runner sends nothing while the server runs an unsupported version (`server_version_unsupported`), its version can't be read (`server_version_unreadable`), its write token belongs to any user other than the designated writer (`writer_identity_changed`) or the server can't confirm whose it is (`writer_identity_unreadable`: no answer, or the token refused); the run stays queued and starts once the check passes. The runner reads its token at start, so restart it after replacing the token.

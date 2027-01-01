@@ -3,7 +3,7 @@
  * children understand. Pure: no files, network or processes.
  */
 
-const { join, isAbsolute } = require('node:path')
+const { join, isAbsolute, resolve, sep } = require('node:path')
 
 class DevelopmentSettingsError extends Error {
   /** @param {string} code @param {{ name: string, replacement?: string, hint?: string }[]} names */
@@ -101,13 +101,21 @@ function externalTarget(settings) {
   }
 }
 
+/** Settings that only mean something for an external server, besides its address. */
+const EXTERNAL_SETTINGS = [
+  'INTAKE_INVENTREE_TOKEN',
+  'INTAKE_CREDENTIAL_REF',
+  'INTAKE_INVENTREE_WRITE_ORIGIN',
+  'INTAKE_INVENTREE_WRITER_TOKEN_FILE',
+]
+
 /** Real-server settings an explicit mock overrides, in the order they are reported. */
 function overriddenByMock(settings) {
   const ignored = []
   if (switchValue(settings, 'INTAKE_USE_LOCAL_INVENTREE') === true) {
     ignored.push('INTAKE_USE_LOCAL_INVENTREE')
   }
-  for (const name of ['INTAKE_INVENTREE_URL', 'INTAKE_INVENTREE_TOKEN', 'INTAKE_CREDENTIAL_REF']) {
+  for (const name of ['INTAKE_INVENTREE_URL', ...EXTERNAL_SETTINGS]) {
     if (present(settings, name)) {
       ignored.push(name)
     }
@@ -119,9 +127,7 @@ function resolveInventory(settings) {
   const mock = switchValue(settings, 'INTAKE_USE_MOCK_INVENTREE')
   const local = switchValue(settings, 'INTAKE_USE_LOCAL_INVENTREE') === true
   const external = present(settings, 'INTAKE_INVENTREE_URL')
-  const externalCredentials = ['INTAKE_INVENTREE_TOKEN', 'INTAKE_CREDENTIAL_REF'].filter((name) =>
-    present(settings, name),
-  )
+  const externalSettings = EXTERNAL_SETTINGS.filter((name) => present(settings, name))
 
   if (mock === true) {
     return {
@@ -133,7 +139,7 @@ function resolveInventory(settings) {
   // The local stack owns its origin, key and database server; nothing may redirect them.
   const localConflicts = [
     ...(external ? ['INTAKE_INVENTREE_URL'] : []),
-    ...externalCredentials,
+    ...externalSettings,
     ...(present(settings, 'INTAKE_DEV_ADMIN_URL') ? ['INTAKE_DEV_ADMIN_URL'] : []),
   ]
   if (local && localConflicts.length > 0) {
@@ -143,10 +149,10 @@ function resolveInventory(settings) {
     )
   }
 
-  if (!external && externalCredentials.length > 0) {
+  if (!external && externalSettings.length > 0) {
     throw new DevelopmentSettingsError(
       'conflicting_development_target_settings',
-      externalCredentials.map((name) => ({ name })),
+      externalSettings.map((name) => ({ name })),
     )
   }
 
@@ -162,22 +168,61 @@ function resolveInventory(settings) {
   return { targetSettings: { INTAKE_TARGET_PROFILE: 'fake' }, ignored: [] }
 }
 
-/**
- * The mock and the local stack may be writable; `pnpm dev` designates the local stack itself. An
- * external server is written only by a runner set up after `pnpm apply:designate`.
- */
+/** Writes default to off for every server but the mock. */
 function resolveReadOnly(settings, targetKind) {
-  const requested = switchValue(settings, 'INTAKE_INVENTREE_READ_ONLY')
-  const mock = targetKind === 'fake'
-  if (targetKind === 'read-only' && requested === false) {
+  return switchValue(settings, 'INTAKE_INVENTREE_READ_ONLY') ?? targetKind !== 'fake'
+}
+
+/** Whether a path is the repository or in it, however it is written. */
+function insideRepository(path, repository) {
+  const resolved = resolve(path)
+  return resolved === repository || resolved.startsWith(repository + sep)
+}
+
+/**
+ * What a live app needs: `pnpm dev` writing to a designated external server. Naming the server a
+ * second time keeps a changed address from turning on writes to it. Every missing or wrong setting
+ * is refused together, by name.
+ */
+function resolveLive(settings, { access, mockAgents, repository }) {
+  const address = settings.INTAKE_INVENTREE_URL
+  const tokenFile = settings.INTAKE_INVENTREE_WRITER_TOKEN_FILE
+  const wrong = []
+  // One spelling, so the address typed to designate the server is the one compared here.
+  if (!/^https:/.test(address) || !URL.canParse(address) || new URL(address).origin !== address) {
+    wrong.push({
+      name: 'INTAKE_INVENTREE_URL',
+      hint: 'writing needs an HTTPS address in lower case, with nothing after the host and port',
+    })
+  }
+  if (settings.INTAKE_INVENTREE_WRITE_ORIGIN !== address) {
+    wrong.push({
+      name: 'INTAKE_INVENTREE_WRITE_ORIGIN',
+      hint: 'must be exactly the same as INTAKE_INVENTREE_URL',
+    })
+  }
+  if (!tokenFile || !isAbsolute(tokenFile) || insideRepository(tokenFile, repository)) {
+    wrong.push({
+      name: 'INTAKE_INVENTREE_WRITER_TOKEN_FILE',
+      hint: "the absolute path of a private file outside the repository, holding only the writer's token",
+    })
+  }
+  if (access.mode !== 'inventree-login') {
+    wrong.push({ name: 'INTAKE_ACCESS_MODE', hint: 'use inventree-login' })
+  }
+  if (mockAgents) {
+    wrong.push({ name: 'INTAKE_USE_MOCK_AI_AGENTS', hint: 'set false for real agents' })
+  }
+  if (wrong.length > 0) {
     throw new DevelopmentSettingsError('inventree_writes_need_designation', [
+      ...wrong,
       {
         name: 'INTAKE_INVENTREE_READ_ONLY',
-        hint: 'pnpm dev only reads an external InvenTree; designate it for writes with `pnpm apply:designate` (tooling/deployment/README.md) and leave this unset',
+        hint: 'unset it to only read the server; to write, fix the settings above and designate the server once with `pnpm dev:designate`',
       },
     ])
   }
-  return requested ?? !mock
+  return { writerTokenFile: tokenFile }
 }
 
 function resolveProcessing(settings) {
@@ -323,25 +368,6 @@ function resolveSecretsDir(settings) {
   return settings.INTAKE_SECRETS_DIR
 }
 
-/**
- * Whether the API admits catalogue creation for a local run: only with `owned_test`, and only
- * against the mock inventory, which the server checks again at startup.
- */
-function resolveCatalogueCreation(settings, targetSettings) {
-  if (!present(settings, 'INTAKE_TEST_CATALOGUE_CREATION')) {
-    return false
-  }
-  if (
-    settings.INTAKE_TEST_CATALOGUE_CREATION !== 'owned_test' ||
-    targetSettings.INTAKE_TARGET_PROFILE !== 'fake'
-  ) {
-    throw new DevelopmentSettingsError('invalid_development_setting', [
-      { name: 'INTAKE_TEST_CATALOGUE_CREATION', hint: 'use owned_test with the mock inventory' },
-    ])
-  }
-  return true
-}
-
 /** HTTPS, or an address on this computer, as the API requires of the server users sign in to. */
 function isPrivateAddress(address) {
   const { protocol, hostname } = new URL(address)
@@ -389,7 +415,7 @@ function resolveAccess(settings, targetKind) {
   }
 }
 
-function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
+function resolveDevelopmentSettings(settings, { stateDirectory, repository } = {}) {
   refuseRetiredSettings(settings)
   const evidenceDelivery = resolveEvidenceDelivery(settings)
   const evidenceImage = settings.INTAKE_VM_EVIDENCE_IMAGE || 'preview'
@@ -400,9 +426,10 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   }
   const { targetSettings, ignored } = resolveInventory(settings)
   const readOnly = resolveReadOnly(settings, targetSettings.INTAKE_TARGET_PROFILE)
-  const catalogueCreation = resolveCatalogueCreation(settings, targetSettings)
   const access = resolveAccess(settings, targetSettings.INTAKE_TARGET_PROFILE)
   const { profile, mockAgents, agentsInVm } = resolveProcessing(settings)
+  const writesExternally = targetSettings.INTAKE_TARGET_PROFILE === 'read-only' && !readOnly
+  const live = writesExternally ? resolveLive(settings, { access, mockAgents, repository }) : null
   const syntheticRoute = 'local'
   if (settings.INTAKE_SYNTHETIC_ROUTE && settings.INTAKE_SYNTHETIC_ROUTE !== syntheticRoute) {
     throw new DevelopmentSettingsError('synthetic_route_mismatch', [
@@ -419,8 +446,9 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   return {
     evidenceImage,
     evidenceDelivery,
-    targetSettings,
+    targetSettings: live ? { ...targetSettings, INTAKE_LIVE_APP: '1' } : targetSettings,
     readOnly,
+    live,
     access,
     profile,
     syntheticRoute,
@@ -431,7 +459,6 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
     vm,
     defaulted,
     secretsDir,
-    catalogueCreation,
   }
 }
 
@@ -450,11 +477,14 @@ function resolveVmSetup(settings, { stateDirectory } = {}) {
 /** User-facing and internal target names; only the resolved internal values may reach the policy. */
 const TARGET_SETTING_NAMES = [
   'INTAKE_TARGET_PROFILE',
+  'INTAKE_LIVE_APP',
   'INTAKE_READ_ORIGIN',
   'INTAKE_CREDENTIAL_REF',
   'INTAKE_DEV_API_KEY',
   'INTAKE_INVENTREE_URL',
   'INTAKE_INVENTREE_TOKEN',
+  'INTAKE_INVENTREE_WRITE_ORIGIN',
+  'INTAKE_INVENTREE_WRITER_TOKEN_FILE',
 ]
 
 /** The settings `developmentTarget` and the state helpers read, with the resolved target in place. */
@@ -529,8 +559,11 @@ function defaultedValues(resolved) {
 }
 
 /** What the app runs, in the terms of the switches that chose it. */
-function startupSummary(targetKind, resolved) {
+function startupSummary(targetKind, resolved, { commit } = {}) {
   let access = resolved.readOnly ? 'read-only' : 'writable'
+  if (resolved.live) {
+    access = 'LIVE: approvals add records to it'
+  }
   if (!resolved.readOnly && targetKind === 'local-inventree') {
     access = 'writable: approvals add records to it'
   }
@@ -539,6 +572,9 @@ function startupSummary(targetKind, resolved) {
     `Inventory: ${INVENTORY_NAMES[targetKind]} (${access}).`,
     `Processing: ${resolved.profile}${where}.`,
   ]
+  if (commit) {
+    lines.push(`Code: commit ${commit.slice(0, 12)}, on main.`)
+  }
   if (resolved.access.mode === 'inventree-login') {
     lines.push('Access: sign-in with InvenTree.')
   }

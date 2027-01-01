@@ -1,8 +1,9 @@
 import type { Pool, PoolClient } from 'pg'
-import { asc, eq } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { sha256 } from '#/digest.ts'
 import {
+  executorRuns,
   recordFileChecks,
   recordFileIntents,
   recordFileResults,
@@ -17,6 +18,7 @@ export function selectRunFiles(client: Pool | PoolClient, runId: string) {
     queryDatabase(client)
       .select({
         id: recordFiles.id,
+        purpose: recordFiles.purpose,
         recordModel: recordFiles.recordModel,
         recordPk: recordFiles.recordPk,
         outcomesDigest: recordFiles.outcomesDigest,
@@ -54,6 +56,49 @@ export function selectRunFileAttempts(client: Pool | PoolClient, runId: string) 
       .leftJoin(recordFileResults, eq(recordFileResults.intentId, recordFileIntents.id))
       .leftJoin(recordFileChecks, eq(recordFileChecks.intentId, recordFileIntents.id))
       .where(eq(recordFileIntents.runId, runId))
+      .orderBy(asc(recordFileIntents.sequence)),
+  )
+}
+
+/** An archive of this list confirmed on an order, by any round on the order's target. */
+export function selectConfirmedArchive(
+  client: Pool | PoolClient,
+  targetId: string,
+  orderPk: string,
+  listDigest: Buffer,
+) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ id: recordFiles.id })
+      .from(recordFiles)
+      .innerJoin(executorRuns, eq(executorRuns.id, recordFiles.runId))
+      .innerJoin(recordFileChecks, eq(recordFileChecks.fileId, recordFiles.id))
+      .where(
+        and(
+          eq(recordFiles.purpose, 'archive'),
+          eq(recordFiles.recordPk, orderPk),
+          eq(recordFiles.outcomesDigest, listDigest),
+          eq(executorRuns.targetId, targetId),
+          eq(recordFileChecks.outcome, 'attached'),
+        ),
+      )
+      .limit(1),
+  )
+}
+
+/** What each of a run's reads of a file's record was answered, in order. */
+export function selectRecordReads(client: Pool | PoolClient, runId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        requestBytes: recordFileIntents.requestBytes,
+        status: recordFileResults.status,
+        responseBytes: recordFileResults.responseBytes,
+        createdAt: recordFileIntents.createdAt,
+      })
+      .from(recordFileIntents)
+      .leftJoin(recordFileResults, eq(recordFileResults.intentId, recordFileIntents.id))
+      .where(and(eq(recordFileIntents.runId, runId), eq(recordFileIntents.kind, 'read')))
       .orderBy(asc(recordFileIntents.sequence)),
   )
 }

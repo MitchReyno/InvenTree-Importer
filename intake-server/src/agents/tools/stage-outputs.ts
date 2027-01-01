@@ -1,16 +1,18 @@
-import type {
-  BriefStageDto,
-  ProcessingInputV7Dto,
-  SealedMatchDto,
-  StageModeDto,
-  StageProposalDto,
-  ValidationIssue,
+import {
+  repeatedTag,
+  type BriefStageDto,
+  type ProcessingInputV7Dto,
+  type SealedMatchDto,
+  type StageModeDto,
+  type StageProposalDto,
+  type ValidationIssue,
 } from '@invimport/contracts'
+import { automationRequested } from '#/capture/context-input.ts'
 import { ToolRefusal } from './refusal.ts'
 
 type StageKind = StageProposalDto['schema_version']
 
-/** The kinds each `/7` stage publishes; Images publishes its recipes with its own tool. */
+/** The kinds each stage publishes; Images publishes its recipes with its own tool. */
 const STAGE_KINDS: Record<BriefStageDto, readonly StageKind[]> = {
   examine: ['examine-identity/2', 'examine-facts/1'],
   research: ['research-identity/1', 'research/1'],
@@ -40,6 +42,7 @@ const VALUE_FIELDS: Record<StageKind, readonly string[]> = {
     'datasheet',
     'notes',
     'conflicts',
+    'tags',
     'config_gaps',
     'match_notes',
   ],
@@ -74,6 +77,36 @@ export function foreignFieldRefusal(proposal: unknown): ToolRefusal | null {
   )
 }
 
+/**
+ * Refuses suggested tags when the batch has Auto tags off, or did when the session's input was
+ * sealed, and one tag given in two spellings.
+ */
+export function suggestedTagsRefusal(
+  manifest: ProcessingInputV7Dto,
+  proposal: StageProposalDto,
+  autoTags: boolean,
+): ToolRefusal | null {
+  if (proposal.schema_version !== 'research/1' || !proposal.tags) {
+    return null
+  }
+  if (!autoTags || !automationRequested(manifest)) {
+    return new ToolRefusal(
+      'validation_failed',
+      'This batch isn’t set to have tags suggested. Publish the same output without tags; when keeping one, remove them with a patch.',
+      fieldIssues(['tags'], 'Leave tags out.'),
+    )
+  }
+  const names = proposal.tags.map(({ name }) => name)
+  const repeated = repeatedTag(names)
+  return repeated === undefined
+    ? null
+    : new ToolRefusal(
+        'validation_failed',
+        `InvenTree takes “${names[repeated]}” and an earlier tag as one; give it once.`,
+        fieldIssues([`tags/${repeated}/name`], 'An earlier tag has this name.'),
+      )
+}
+
 /** `research/1`'s Part values, which gaps mode limits to the fields Match named. */
 const PART_VALUE_FIELDS = [
   'category',
@@ -83,6 +116,7 @@ const PART_VALUE_FIELDS = [
   'description',
   'parameters',
   'datasheet',
+  'tags',
 ] as const
 
 const STAGE_NAMES: Record<BriefStageDto, string> = {
@@ -159,7 +193,7 @@ function researchModeRefusal(mode: StageModeDto, proposal: StageProposalDto) {
 }
 
 /**
- * Refuses a `/7` proposal of a kind its stage doesn't publish, or with fields its stage or mode
+ * Refuses a proposal of a kind its stage doesn't publish, or with fields its stage or mode
  * may not propose, as a correctable result naming them. Null when the proposal may be published.
  */
 export function stageOutputRefusal(
@@ -169,10 +203,6 @@ export function stageOutputRefusal(
   current?: SealedMatchDto,
 ): ToolRefusal | null {
   const stage = manifest.stage
-  // A `/7` input is never sealed for Inventory; its type is wider than its schema.
-  if (stage === 'inventory') {
-    return new ToolRefusal('tool_not_allowed', 'This session publishes no stage output.')
-  }
   if (!STAGE_KINDS[stage].includes(proposal.schema_version)) {
     return wrongKind(stage, proposal)
   }

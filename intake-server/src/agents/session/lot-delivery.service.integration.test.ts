@@ -11,13 +11,15 @@ import {
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { transaction } from '#/db/database.ts'
 import { notifyRevision } from '#/processing/currentness.service.ts'
-import { ledLot, type Batch } from '#test/support/field-figures.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { edit, result, tools } from '#test/support/stage-outputs.ts'
+
+import { formedBatch, type Batch } from '#test/support/lot-pipeline.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import { ageNotices, publishFacts } from '#test/support/value-notices.ts'
 import { readContinuations, viewKey } from './continuation.service.ts'
 import { selectPendingGroups, selectPendingLineages } from './session-reads.repository.ts'
+import { edit } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -82,7 +84,7 @@ async function assertWoken(batch: Batch, session: Session) {
 
 /** The lead, finished, that counted the LED lot at 500. */
 async function finishedLead(t: TestContext, options: Parameters<typeof formedBatch>[1] = {}) {
-  const batch = await formedBatch(t, { stageInputs: true, ...options })
+  const batch = await formedBatch(t, { ...options })
   const led = await ledLot(batch)
   await publishFacts(batch, led, { quantity: '500' })
   const session = { attemptId: batch.leadAttempt, jobId: batch.leadJob, wakes: batch.leadJob }

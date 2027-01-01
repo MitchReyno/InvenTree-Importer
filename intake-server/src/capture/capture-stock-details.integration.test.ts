@@ -1,4 +1,5 @@
-import { DEFAULT_DECISION_SETTINGS } from '@invimport/contracts'
+import { settingsSave } from '@invimport/contracts/testing'
+import { DEFAULT_DECISION_SETTINGS, emptySettingsIntent } from '@invimport/contracts'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
@@ -96,10 +97,6 @@ describe('capture-stock-details', () => {
       const read = lotStockSelections(batch.stock, change.id)
       return { ...change, stock: { ...stock, base: baseOf(stock, read) } }
     }
-    if (change.kind === 'defaults' && change.stock && !('base' in change.stock)) {
-      const stock = change.stock as Selections
-      return { ...change, stock: { ...stock, base: baseOf(stock, stockDefaults(batch.stock)) } }
-    }
     if (
       change.kind === 'batch_settings' &&
       change.stock_defaults &&
@@ -170,7 +167,7 @@ describe('capture-stock-details', () => {
           packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } },
         },
       })
-      assert.deepEqual(saved.stock?.lots, [
+      assert.deepEqual(saved.stock.lots, [
         {
           lot_id: lots[0],
           batch: { mode: 'set', value: '8231' },
@@ -192,7 +189,7 @@ describe('capture-stock-details', () => {
         id: lots[0],
         stock: { condition: { mode: 'set', value: 'unopened' } },
       })
-      assert.deepEqual(later.stock?.lots[0].batch, { mode: 'set', value: '8231' })
+      assert.deepEqual(later.stock.lots[0].batch, { mode: 'set', value: '8231' })
       assert.strictEqual((await stockSelections(db.pool, saved.id)).length, 3)
       // A stock-only edit leaves the lot's other selections alone, but marks it edited, so the lead
       // can't move its observations away from the details set here.
@@ -220,10 +217,11 @@ describe('capture-stock-details', () => {
       assert.deepEqual(await stockSelections(db.pool, batch.id), [])
 
       // With a default currency the same price is accepted, and the default can't then be cleared.
-      const withDefault = await edit(repo, batch, {
-        kind: 'defaults',
-        stock: { currency: { mode: 'set', value: 'AUD' } },
-      })
+      const withDefault = await edit(
+        repo,
+        batch,
+        settingsSave(batch, { stock: { currency: { mode: 'set', value: 'AUD' } } }),
+      )
       const priced = await edit(repo, withDefault, {
         kind: 'lot',
         id: lots[0],
@@ -234,7 +232,7 @@ describe('capture-stock-details', () => {
         currency: 'AUD',
       })
       await refusedWith(
-        edit(repo, priced, { kind: 'defaults', stock: { currency: { mode: 'clear' } } }),
+        edit(repo, priced, settingsSave(priced, { stock: { currency: { mode: 'clear' } } })),
         'price_currency_required',
       )
       // InvenTree keeps six decimal places and would round a finer price.
@@ -260,7 +258,7 @@ describe('capture-stock-details', () => {
         id: lots[0],
         stock: { tags: { mode: 'set', value: ['NSN: 5961 00 123 4567', 'surplus', 'Surplus'] } },
       })
-      assert.deepEqual(saved.stock?.lots[0].tags, {
+      assert.deepEqual(saved.stock.lots[0].tags, {
         mode: 'set',
         value: ['nsn:5961-00-123-4567', 'surplus'],
       })
@@ -281,10 +279,11 @@ describe('capture-stock-details', () => {
   test('default and lot tags merge, a default cannot inherit, and packaging must fit', async () => {
     const { db, repo, batch, lots } = await setup()
     try {
-      let saved = await edit(repo, batch, {
-        kind: 'defaults',
-        stock: { tags: { mode: 'set', value: ['NOS'] } },
-      })
+      let saved = await edit(
+        repo,
+        batch,
+        settingsSave(batch, { stock: { tags: { mode: 'set', value: ['NOS'] } } }),
+      )
       saved = await edit(repo, saved, {
         kind: 'lot',
         id: lots[0],
@@ -295,7 +294,10 @@ describe('capture-stock-details', () => {
 
       // A default has nothing to inherit from, so the edit contract has no such mode for it.
       await expect(
-        edit(repo, saved, { kind: 'defaults', stock: { batch: { mode: 'inherit' } } as never }),
+        edit(repo, saved, {
+          ...settingsSave(saved),
+          stock_defaults: { batch: { mode: 'inherit' } },
+        }),
       ).rejects.toThrow(/invalid_contract/)
       await refusedWith(
         edit(repo, saved, {
@@ -325,7 +327,7 @@ describe('capture-stock-details', () => {
       })
       const rows = await stockSelections(db.pool, batch.id)
       assert.strictEqual(rows.length, before + 1)
-      assert.deepEqual(saved.stock?.defaults.batch, { mode: 'set', value: '7701' })
+      assert.deepEqual(saved.stock.defaults.batch, { mode: 'set', value: '7701' })
     } finally {
       await db.dispose()
     }
@@ -362,8 +364,8 @@ describe('capture-stock-details', () => {
           base: { tags: { mode: 'set', value: ['NOS'] }, batch: { mode: 'inherit' } },
         },
       })
-      assert.deepEqual(kept.stock?.lots[0].tags, { mode: 'set', value: ['spares'] })
-      assert.deepEqual(kept.stock?.lots[0].batch, { mode: 'set', value: '8231' })
+      assert.deepEqual(kept.stock.lots[0].tags, { mode: 'set', value: ['spares'] })
+      assert.deepEqual(kept.stock.lots[0].batch, { mode: 'set', value: '8231' })
     } finally {
       await db.dispose()
     }
@@ -398,7 +400,7 @@ describe('capture-stock-details', () => {
         ...confirm,
         stock: { add_tags: ['NOS'], base: { tags: { mode: 'set', value: ['a'] } } },
       })
-      assert.deepEqual(merged.stock?.lots[0].tags, { mode: 'set', value: ['a', 'c', 'NOS'] })
+      assert.deepEqual(merged.stock.lots[0].tags, { mode: 'set', value: ['a', 'c', 'NOS'] })
     } finally {
       await db.dispose()
     }
@@ -407,24 +409,13 @@ describe('capture-stock-details', () => {
   test('Batch settings refuse to undo a default saved since they were read, and unchanged ones write nothing', async () => {
     const { db, repo, batch } = await setup()
     try {
-      const settings = (stock: object) => ({
-        kind: 'batch_settings',
-        title: batch.title,
-        default_location: { mode: 'unset' },
-        intent: {
-          supplier: { absent: false, selection: { mode: 'unset' } },
-          order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-          shared_tags: { manual: [], auto: false },
-        },
-        notes: { batch: null, order: null },
-        drafts: [],
-        stock_defaults: stock,
-      })
+      const settings = (stock: object) => ({ ...settingsSave(batch), stock_defaults: stock })
       const readFirst = stockDefaults(batch.stock)
-      const other = await edit(repo, batch, {
-        kind: 'defaults',
-        stock: { currency: { mode: 'set', value: 'AUD' } },
-      })
+      const other = await edit(
+        repo,
+        batch,
+        settingsSave(batch, { stock: { currency: { mode: 'set', value: 'AUD' } } }),
+      )
       // Read before AUD was saved, the panel still holds no currency and would clear it.
       await changedFields(
         edit(repo, other, settings({ batch: { mode: 'set', value: '7701' }, base: readFirst })),
@@ -467,7 +458,7 @@ describe('capture-stock-details', () => {
         id: lots[0],
         stock: { price: { mode: 'set', value: { amount: '1.50', currency: 'AUD' } } },
       })
-      assert.deepEqual(saved.stock?.lots[0].price, {
+      assert.deepEqual(saved.stock.lots[0].price, {
         mode: 'set',
         value: { amount: '1.5', currency: 'AUD' },
       })
@@ -476,7 +467,7 @@ describe('capture-stock-details', () => {
         id: lots[1],
         stock: { price: { mode: 'set', value: { amount: '0.0', currency: 'AUD' } } },
       })
-      assert.deepEqual(free.stock?.lots[1].price, {
+      assert.deepEqual(free.stock.lots[1].price, {
         mode: 'set',
         value: { amount: '0', currency: 'AUD' },
       })
@@ -499,7 +490,7 @@ describe('capture-stock-details', () => {
         id: lots[0],
         stock: { add_tags: ['NOS', 'nos'] },
       })
-      assert.deepEqual(saved.stock?.lots[0].tags, { mode: 'set', value: ['spares', 'NOS'] })
+      assert.deepEqual(saved.stock.lots[0].tags, { mode: 'set', value: ['spares', 'NOS'] })
 
       const full = Array.from({ length: 31 }, (_, index) => `t${index}`)
       saved = await edit(repo, saved, {
@@ -514,7 +505,7 @@ describe('capture-stock-details', () => {
       assert.strictEqual((await checked(repo.read(batch.id))).revision, saved.revision)
       // One more fits: the lot then holds exactly 32.
       saved = await edit(repo, saved, { kind: 'lot', id: lots[1], stock: { add_tags: ['NOS'] } })
-      assert.strictEqual((saved.stock?.lots[1].tags as { value: string[] }).value.length, 32)
+      assert.strictEqual((saved.stock.lots[1].tags as { value: string[] }).value.length, 32)
     } finally {
       await db.dispose()
     }
@@ -523,10 +514,11 @@ describe('capture-stock-details', () => {
   test('split children keep the lot’s stock details, and a merge keeps only what every lot agrees on', async () => {
     const { db, binding, repo, batch, lots } = await setup()
     try {
-      let saved = await edit(repo, batch, {
-        kind: 'defaults',
-        stock: { currency: { mode: 'set', value: 'AUD' } },
-      })
+      let saved = await edit(
+        repo,
+        batch,
+        settingsSave(batch, { stock: { currency: { mode: 'set', value: 'AUD' } } }),
+      )
       const shared = {
         batch: { mode: 'set', value: '8231' },
         packaging: { mode: 'set', value: { kind: 'Tube', seal: 'sealed' } },
@@ -558,7 +550,7 @@ describe('capture-stock-details', () => {
       const children = split.lots.filter((lot) => !lots.includes(lot.id)).map((lot) => lot.id)
       assert.strictEqual(children.length, 2)
       const own = (snapshot: CaptureSnapshotDto, lotId: string) => {
-        const { lot_id: _id, ...rest } = snapshot.stock?.lots.find(
+        const { lot_id: _id, ...rest } = snapshot.stock.lots.find(
           (lot) => lot.lot_id === lotId,
         ) ?? {
           lot_id: lotId,
@@ -591,7 +583,7 @@ describe('capture-stock-details', () => {
       // Only the retired lot and the other child hold a price; the child still needs the currency,
       // but once it is merged away the default currency can be cleared.
       await refusedWith(
-        edit(repo, merged, { kind: 'defaults', stock: { currency: { mode: 'clear' } } }),
+        edit(repo, merged, settingsSave(merged, { stock: { currency: { mode: 'clear' } } })),
         'price_currency_required',
       )
       const last = await restructure(db.pool, binding, merged, {
@@ -602,7 +594,7 @@ describe('capture-stock-details', () => {
         part_subject_id: null,
         confirm_same_physical_contribution: true,
       })
-      await edit(repo, last, { kind: 'defaults', stock: { currency: { mode: 'clear' } } })
+      await edit(repo, last, settingsSave(last, { stock: { currency: { mode: 'clear' } } }))
     } finally {
       await db.dispose()
     }
@@ -871,16 +863,13 @@ describe('capture-stock-details', () => {
   }
 
   /** Defaults as the server must apply them; Batch settings send every one, an omitted one unset. */
-  function applyDefaultsWrite(model: Model, stock: Selections, complete: boolean): Outcome {
+  function applyDefaultsWrite(model: Model, stock: Selections): Outcome {
     const base = stock.base as Fields
     const next = structuredClone(model)
     const changed: string[] = []
     let written = 0
     for (const field of DEFAULT_FIELDS) {
-      const sent = (stock[field] as Value | undefined) ?? (complete ? UNSET : undefined)
-      if (sent === undefined) {
-        continue
-      }
+      const sent = (stock[field] as Value | undefined) ?? UNSET
       const read = base[field]
       if (read === undefined) {
         return { refusal: 'stock_base_missing' }
@@ -945,12 +934,10 @@ describe('capture-stock-details', () => {
     return base
   }
 
-  function defaultsBase(view: Model, sent: Selections, complete: boolean) {
+  function defaultsBase(view: Model) {
     const base: Fields = {}
     for (const field of DEFAULT_FIELDS) {
-      if (complete || sent[field] !== undefined) {
-        base[field] = defaultOf(view, field)
-      }
+      base[field] = defaultOf(view, field)
     }
     return base
   }
@@ -967,7 +954,6 @@ describe('capture-stock-details', () => {
   type Event =
     | { kind: 'lot' | 'editor'; stock: Fields; stale: boolean }
     | { kind: 'add'; tags: string[]; stale: boolean }
-    | { kind: 'defaults'; stock: Fields; stale: boolean }
     | { kind: 'settings'; stock: Fields; sharedTags: string[]; stale: boolean }
     | { kind: 'note'; lot: boolean }
     | { kind: 'confirm'; all: boolean; later: boolean }
@@ -987,13 +973,13 @@ describe('capture-stock-details', () => {
     return stock
   }
 
-  function defaultsStock(random: () => number, every: boolean) {
+  function defaultsStock(random: () => number) {
     const stock: Fields = {}
     for (const field of DEFAULT_FIELDS) {
-      if (random() < (every ? 0.6 : 0.4)) {
+      if (random() < 0.6) {
         const value = pick(random, DEFAULT_VALUES[field])
         // Batch settings leave out an unset default rather than send it.
-        if (!(every && value.mode === 'unset')) {
+        if (value.mode !== 'unset') {
           stock[field] = value
         }
       }
@@ -1018,12 +1004,9 @@ describe('capture-stock-details', () => {
     if (roll < 0.27) {
       return { kind: 'add', tags: pick(random, ADDED_TAGS), stale }
     }
-    if (roll < 0.33) {
-      return { kind: 'defaults', stock: defaultsStock(random, false), stale }
-    }
     if (roll < 0.41) {
       const sharedTags = random() < 0.5 ? [] : ['Surplus']
-      return { kind: 'settings', stock: defaultsStock(random, true), sharedTags, stale }
+      return { kind: 'settings', stock: defaultsStock(random), sharedTags, stale }
     }
     if (roll < 0.46) {
       return { kind: 'note', lot: random() < 0.6 }
@@ -1042,7 +1025,7 @@ describe('capture-stock-details', () => {
 
   const pinned = (n: number) => `5e0c7a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
 
-  /** Examine's current output for each active lot, as `/7`'s processing read shows it. */
+  /** Examine's current output for each active lot, as the processing read shows it. */
   function examineRead(
     batch: CaptureSnapshotDto,
     active: readonly string[],
@@ -1088,7 +1071,7 @@ describe('capture-stock-details', () => {
         questions: [],
       }
     })
-    return { batch_id: batch.id, jobs, pipeline: 'match' } as unknown as ProcessingSnapshotDto
+    return { batch_id: batch.id, jobs } as unknown as ProcessingSnapshotDto
   }
 
   /**
@@ -1236,38 +1219,21 @@ describe('capture-stock-details', () => {
           // The draft sends only the fields the operator changed, each with the value it read.
           const stock = { ...event.stock, base: lotBase(model, lotId, event.stock) }
           pending.push({ kind: 'editor', revision: current.revision, lotId, stock })
-        } else if (event.kind === 'defaults' || event.kind === 'settings') {
-          const complete = event.kind === 'settings'
+        } else if (event.kind === 'settings') {
           const stock = {
             ...event.stock,
-            base: defaultsBase(viewFor(event.stale), event.stock, complete),
+            base: defaultsBase(viewFor(event.stale)),
           }
-          const change: CaptureEditDto['change'] = complete
-            ? {
-                kind: 'batch_settings',
-                title: current.title,
-                default_location: { mode: 'unset' },
-                intent: {
-                  supplier: { absent: false, selection: { mode: 'unset' } },
-                  order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
-                  shared_tags: { manual: event.sharedTags, auto: false },
-                },
-                notes: { batch: null, order: null },
-                drafts: [],
-                stock_defaults: stock as never,
-              }
-            : { kind: 'defaults', stock: stock as never }
-          await send(
-            change,
-            current.revision,
-            applyDefaultsWrite(model, stock, complete),
-            (before) =>
-              assertReadBeforeWrite(
-                stockDefaults(before.stock),
-                stockDefaults(current.stock),
-                stock,
-                DEFAULT_FIELDS,
-              ),
+          const intent = emptySettingsIntent()
+          intent.shared_tags.manual = event.sharedTags
+          const change = { ...settingsSave(current, { intent }), stock_defaults: stock as never }
+          await send(change, current.revision, applyDefaultsWrite(model, stock), (before) =>
+            assertReadBeforeWrite(
+              stockDefaults(before.stock),
+              stockDefaults(current.stock),
+              stock,
+              DEFAULT_FIELDS,
+            ),
           )
         } else if (event.kind === 'note') {
           current = await edit(repo, current, {

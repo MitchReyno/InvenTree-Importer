@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import type {
   BriefVocabularyEntryDto,
+  CaptureObservationDto,
   ProcessingInputV7Dto,
   SessionReadGuideArgsDto,
   SessionReadVocabularyArgsDto,
@@ -8,8 +9,6 @@ import type {
 import { VOCABULARY_PAGE_MAX_ENTRIES } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import { observationsInTransaction } from '#/capture/capture.service.ts'
-import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { stageGuides } from '#/processing/stage-policy.service.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
 import { ToolRefusal } from './refusal.ts'
@@ -34,16 +33,14 @@ function guideDigest(rows: readonly GuideRow[]) {
 }
 
 /**
- * A `/7` stage's guide, in order. Each section must match its stored digest, and the whole guide
+ * A stage's guide, in order. Each section must match its stored digest, and the whole guide
  * the digest its profile was sealed with, so no section can be added, dropped or reordered later.
  */
 async function stageGuide(client: PoolClient, manifest: ProcessingInputV7Dto) {
   const rows = await readStageGuide(client, manifest.profile_id, manifest.stage)
-  // A `/7` input is never sealed for Inventory; its type is wider than its schema.
-  const stage = manifest.stage === 'inventory' ? undefined : manifest.stage
-  const sealed = stage && stageGuides[manifest.profile_id]?.[stage]
+  const sealed = stageGuides[manifest.profile_id][manifest.stage]
   const sectionsIntact = rows.rows.every((row) => sha256(row.text_bytes).equals(row.text_digest))
-  if (!sealed || !sectionsIntact || guideDigest(rows.rows) !== sealed) {
+  if (!sectionsIntact || guideDigest(rows.rows) !== sealed) {
     throw new Error('stage_guide_invalid')
   }
   return rows.rows
@@ -174,22 +171,22 @@ function matches(
 }
 
 /**
- * `read_vocabulary`: the batch's catalogue records as they stand now, read in one query, optionally of one kind and
+ * A page of `read_vocabulary`: the catalogue records among a batch's observations, optionally of one kind and
  * whose labels contain a search regardless of case, `VOCABULARY_PAGE_SIZE` to a page. A token
  * continues only the list it came from: once the matching records change, it is refused as
- * stale and the session reads again from the first page.
+ * stale and the session reads again from the first page. `leaveOut` is for a list that
+ * then fits one page.
  */
-export async function readVocabulary(
-  client: PoolClient,
-  config: ProcessingConfig,
-  batchId: string,
+export function vocabularyPage(
+  observations: readonly CaptureObservationDto[],
+  targetContextId: string,
   input: SessionReadVocabularyArgsDto,
+  leaveOut: (entry: BriefVocabularyEntryDto) => boolean = () => false,
 ) {
   const cursor = continuedCursor(input)
-  const observations = await observationsInTransaction(client, config, batchId)
   const search = searchPattern(input.search)
-  const found = catalogueVocabulary(observations, config.targetContextId).filter((entry) =>
-    matches(entry, input.kind, search),
+  const found = catalogueVocabulary(observations, targetContextId).filter(
+    (entry) => matches(entry, input.kind, search) && !leaveOut(entry),
   )
   const list = listDigest(found)
   if (cursor && cursor.list !== list) {

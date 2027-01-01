@@ -6,16 +6,14 @@ import { processingFixture } from '#test/support/processing.ts'
 import { headerWork, type HeaderReadConfig } from '#/header/work.service.ts'
 import { clientLevel } from '#test/support/client-level.ts'
 import { levelZeroIssues } from '#test/support/read-level-zero.ts'
-import { storedSessionQuestion, lotSession, nextSessionAttempt } from '#test/support/sessions.ts'
-import { type Fixture } from '#test/support/lot-pipeline.ts'
+import { leadSession, storedSessionQuestion } from '#test/support/sessions.ts'
+import { formedBatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { SessionResumeUnavailable } from './turn/turn-error.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
-import { supersedeJobAttempts } from '#/processing/supersede.service.ts'
-import { transaction } from '#/db/database.ts'
 import {
   SEED,
   CASES,
@@ -37,15 +35,18 @@ import {
   assertAgrees,
   key,
 } from '#test/support/continuation.ts'
-import { executedTuples } from '@invimport/test-kit'
+import { executedTuples, testCleanup } from '@invimport/test-kit'
 
 useSystemClock()
 
 describe('session-continuation', () => {
-  /** One-lot sessions' continuations against their gates; see `../../../support/continuation.ts`. */
+  /**
+   * A lead session's continuations against its gates; see `../../../support/continuation.ts`. The
+   * lead waits for no Match outcome and shares its session with no other job.
+   */
   type SingleCase = {
     outcome: Outcome
-    job: 'current' | 'moved_on' | 'unclaimed'
+    job: 'current' | 'moved_on'
     cancel: boolean
     paused: boolean
     archived: boolean
@@ -53,7 +54,9 @@ describe('session-continuation', () => {
 
   function singleCase(random: ReturnType<typeof generator>): SingleCase {
     const outcome = random.pick(OUTCOMES)
-    const job = random.pick(['current', 'current', 'current', 'moved_on', 'unclaimed'] as const)
+    // Start fresh is what moves a lead's job on, and it replaces only some outcomes.
+    const movesOn = REPLACEABLE.has(outcome) && random.chance(0.35)
+    const job = movesOn ? 'moved_on' : 'current'
     return {
       outcome,
       job,
@@ -118,41 +121,27 @@ describe('session-continuation', () => {
     }
   }
 
+  /** One copy of a case: the session's attempt, and the runner and server that settled it. */
+  interface Copy {
+    fixture: Fixture
+    runner: Runner
+    batchId: string
+    job: string
+    attempt: string
+  }
+
   /** Builds one case through the runner and the routes. */
-  async function arrange(fixture: Fixture, runner: Runner, facts: SingleCase) {
+  async function arrange(fixture: Fixture, runner: Runner, facts: SingleCase): Promise<Copy> {
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     const settled = await runner.claim(
       session.attempt,
       endingIn(fixture, facts.outcome, batchId, session, capture.packetA.id),
     )
     assert.strictEqual(settled, facts.outcome, `the turn settles ${facts.outcome}`)
     if (facts.job === 'moved_on') {
-      if (REPLACEABLE.has(facts.outcome)) {
-        assert.strictEqual(
-          await replace(fixture, batchId, session.job, session.attempt),
-          'accepted',
-        )
-      } else {
-        // A retry or restart takes over from a session Start fresh doesn't replace; the helper
-        // seals the next attempt as `nextSessionAttempt`'s callers' retries do.
-        await nextSessionAttempt(fixture, capture, session, capture.packetA, 2, {
-          id: 'synthetic-session/1',
-        })
-      }
-    }
-    if (facts.job === 'unclaimed') {
-      // A `/7` lot Start fresh or Match requeues waits unclaimed (`queueLotWork`); this fixture's
-      // session has no lot pipeline, so the requeue is written as `lot-groups.functional.test.ts` writes it.
-      await transaction(fixture.writer.pool, async (client) => {
-        await supersedeJobAttempts(client, session.job)
-        await client.query(
-          `UPDATE processing_job SET current_attempt_id=NULL, state='unclaimed', unclaimed_since=now(),
-           revision=revision+1 WHERE id=$1`,
-          [session.job],
-        )
-      })
+      assert.strictEqual(await replace(fixture, batchId, session.job, session.attempt), 'accepted')
     }
     if (facts.cancel) {
       const cancelled = await fixture.http(
@@ -167,7 +156,7 @@ describe('session-continuation', () => {
     if (facts.archived) {
       await setArchived(fixture, batchId, true)
     }
-    return { batchId, job: session.job, attempt: session.attempt }
+    return { fixture, runner, batchId, job: session.job, attempt: session.attempt }
   }
 
   /** Leaves a case's batch where no later case's sweep touches it. */
@@ -175,17 +164,14 @@ describe('session-continuation', () => {
     await setBatchPause(fixture.api.pool, fixture.config, batchId, true)
   }
 
-  async function checkSingleCase(
-    fixture: Fixture,
-    runner: Runner,
-    facts: SingleCase,
-    label: string,
-  ) {
-    const copies: { batchId: string }[] = []
+  /** Checks a case's continuation, each probe on a copy of its own that `build` makes. */
+  async function checkCase(build: () => Promise<Copy>, label: string) {
+    const copies: Copy[] = []
     try {
       // The replacement route on a copy of its own, so its answer doesn't change what is probed.
-      const copy = await arrange(fixture, runner, facts)
+      const copy = await build()
       copies.push(copy)
+      const { fixture } = copy
       const continuation = await readContinuation(
         fixture,
         copy.batchId,
@@ -201,14 +187,15 @@ describe('session-continuation', () => {
       }
       // Each probe on its own copy, read first so every copy is known to read alike.
       const probed = async (sender: 'viewer' | null) => {
-        const next = await arrange(fixture, runner, facts)
+        const next = await build()
         copies.push(next)
         assert.deepEqual(
-          await readContinuation(fixture, next.batchId, next.job, next.attempt, label),
+          await readContinuation(next.fixture, next.batchId, next.job, next.attempt, label),
           continuation,
           `${label}: every copy reads alike`,
         )
-        return probe(fixture, runner, next.batchId, next.attempt, sender && next.job)
+        const from = sender && next.job
+        return probe(next.fixture, next.runner, next.batchId, next.attempt, from)
       }
       const alone = await probed(null)
       const own = await probed('viewer')
@@ -219,21 +206,21 @@ describe('session-continuation', () => {
           alone,
           from: { [copy.job]: own },
           replacement: { before: replacedBefore, after: replacedAfter },
-          // A one-lot case holds nothing in Match and edits no evidence.
+          // No case here holds a lot in Match or edits evidence.
           causes: [],
         },
         label,
       )
       return continuation
     } finally {
-      for (const { batchId } of copies) {
+      for (const { fixture, batchId } of copies) {
         await retire(fixture, batchId)
       }
     }
   }
 
   test(
-    `the continuation of a one-lot session matches its gates (seed ${SEED}, ${CASES} cases)`,
+    `the continuation of a lead session matches its gates (seed ${SEED}, ${CASES} cases)`,
     { timeout: process.env.TEST_PROFILE === 'deep' ? 3_000_000 : 300_000 },
     async () => {
       const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
@@ -251,7 +238,7 @@ describe('session-continuation', () => {
           const facts = singleCase(random)
           const label = `seed ${SEED} case ${index} ${JSON.stringify(facts)}`
           try {
-            const continuation = await checkSingleCase(fixture, runner, facts, label)
+            const continuation = await checkCase(() => arrange(fixture, runner, facts), label)
             seen.set(key(continuation), (seen.get(key(continuation)) ?? 0) + 1)
           } catch (error) {
             process.stderr.write(`continuation case failed: ${label}\n`)
@@ -260,17 +247,14 @@ describe('session-continuation', () => {
         }
         process.stdout.write(`continuations seen: ${JSON.stringify(Object.fromEntries(seen))}\n`)
       } finally {
-        executedTuples('intake/continuation', 'one-lot').add(SEED, reached).report()
+        executedTuples('intake/continuation', 'lead').add(SEED, reached).report()
         await runner.dispose()
         await fixture.dispose()
       }
     },
   )
 
-  /**
-   * Hand-written regressions for each one-lot case review rounds 1 to 3 found, so a change to the
-   * generator can't lose one.
-   */
+  /** Cases kept whatever the generator draws. */
   const REGRESSIONS: [string, SingleCase, SessionContinuationDto][] = [
     [
       'an interruption a message resumes',
@@ -298,8 +282,8 @@ describe('session-continuation', () => {
       { action: 'fresh', needs: [], stopped: 'cancelled' },
     ],
     [
-      // Found by seed 4900. The replacement route refuses the archive first, then the session the
-      // sweep hasn't settled yet.
+      // The replacement route refuses the archive first, then the session the sweep hasn't
+      // settled yet.
       'an idle session cancelled in an archived batch is refused for the archive, then the sweep',
       { outcome: 'waiting_input', job: 'current', cancel: true, paused: false, archived: true },
       {
@@ -313,11 +297,6 @@ describe('session-continuation', () => {
       'a session Start fresh replaced is history',
       { outcome: 'interrupted', job: 'moved_on', cancel: false, paused: false, archived: false },
       { action: 'replaced', needs: [] },
-    ],
-    [
-      'a session whose lot went back to the queue is history',
-      { outcome: 'interrupted', job: 'unclaimed', cancel: false, paused: false, archived: false },
-      { action: 'history', needs: [] },
     ],
     [
       "a session that can't be resumed needs a fresh one",
@@ -357,13 +336,42 @@ describe('session-continuation', () => {
         toolUrl: 'http://127.0.0.1:1/unused',
       })
       try {
-        assert.deepEqual(await checkSingleCase(fixture, runner, facts, name), expected)
+        const build = () => arrange(fixture, runner, facts)
+        assert.deepEqual(await checkCase(build, name), expected)
       } finally {
         await runner.dispose()
         await fixture.dispose()
       }
     })
   }
+
+  test('regression: a session whose lot went back to the queue is history', async (t) => {
+    const build = async (): Promise<Copy> => {
+      const batch = await formedBatch(t)
+      const { fixture, batchId } = batch
+      const lot = await batch.lot('led 0603 red')
+      const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
+      const runner = await scriptedRunner(batch.deps)
+      testCleanup(t).after(() => runner.dispose())
+      const settled = await runner.claim(research.attempt_id, async () => {
+        throw new NativeSessionError('agent_process_failed')
+      })
+      assert.strictEqual(settled, 'interrupted')
+      // Start fresh leaves the lot unclaimed until a worker claims it into a group.
+      await fixture.beforeClaim(async () => {
+        const replaced = await replace(fixture, batchId, research.job_id, research.attempt_id)
+        assert.strictEqual(replaced, 'accepted')
+      })
+      const job = await fixture.db.pool.query<{ state: string }>(
+        'SELECT state FROM processing_job WHERE id=$1',
+        [research.job_id],
+      )
+      assert.strictEqual(job.rows[0].state, 'unclaimed')
+      return { fixture, runner, batchId, job: research.job_id, attempt: research.attempt_id }
+    }
+
+    assert.deepEqual(await checkCase(build, 'requeued lot'), { action: 'history', needs: [] })
+  })
 
   for (const outcome of ['interrupted', 'resume_unavailable'] as const) {
     test(`the header reads an interrupted session as ${outcome === 'interrupted' ? 'waiting' : 'failed'} when it ${outcome === 'interrupted' ? 'can' : 'can’t'} resume`, async () => {
@@ -421,7 +429,7 @@ describe('session-continuation', () => {
     try {
       const capture = await fixture.seedCapture()
       const batchId = capture.batch.id
-      const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+      const session = await leadSession(fixture, capture, { state: 'queued' })
       let during: SessionContinuationDto | undefined
       let sent = ''
       let woke = true

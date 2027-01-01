@@ -30,7 +30,7 @@ Match SHALL search InvenTree (Parts, manufacturer Parts, supplier Parts and stoc
 
 ### Requirement: Import reference lookup
 
-When a lot's identity becomes stable, before any identify-mode Research, Match SHALL look up its generated import reference (`bi1:<source>:<contribution>`) in this app's retained approvals of that original contribution, which decide the hit whatever became of its stock. A stock read by PK SHALL report the status of any known output. The import reference SHALL detect duplicates only, and SHALL NOT count as a strong identity key. A hit SHALL open the match question and hold Research and Images.
+When a lot's identity becomes stable, before any identify-mode Research, Match SHALL look up its generated import reference (`bi1:<source>:<contribution>`) in this app's approvals of that contribution. One whose run holds a live claim on the lot SHALL be a hit, whatever became of its stock. A stock read by PK SHALL report the status of any known output. The reference SHALL detect duplicates only, never as a strong identity key. A hit SHALL open the match question and hold Research and Images.
 
 #### Scenario: Stock this app created
 
@@ -40,17 +40,23 @@ When a lot's identity becomes stable, before any identify-mode Research, Match S
 
 #### Scenario: Approved but no stock now
 
-- **GIVEN** a lot whose original contribution was approved in a run the operator may read, and whose stock was never created, is uncertain, or was later deleted
+- **GIVEN** a lot whose original contribution was approved in a run the operator may read, and whose stock can still be sent, is uncertain, or was later deleted
 - **WHEN** Match looks it up
 - **THEN** it is still an original-contribution hit that links the earlier run and reports its stock status, and no stage runs for the lot.
 
+#### Scenario: Stock an earlier run never made
+
+- **GIVEN** a lot whose earlier run has settled, with its stock refused by InvenTree
+- **WHEN** Match looks it up
+- **THEN** it is no hit, because that run's claim is released, and the lot is searched as any other.
+
 ### Requirement: Original-contribution hits
 
-An import reference hit SHALL be an original-contribution hit, not an identity candidate. Its question SHALL offer only already imported (leave the lot out) and, when the operator may read the earlier run, inspecting or recovering it, never new Part or add stock, and no Research or Images SHALL run for the lot. The lot SHALL stay ineligible for another stock approval, as preparation's contribution history requires.
+An import reference hit SHALL be an original-contribution hit, not an identity candidate. Its question SHALL offer only already imported (leave the lot out) and, when the operator may read the earlier run, inspecting or recovering it, never new Part or add stock, and no Research or Images SHALL run for the lot. The lot SHALL stay ineligible for another stock approval while that claim is live, as preparation's contribution history requires.
 
 #### Scenario: Hit on an approved contribution
 
-- **GIVEN** a lot whose original contribution an earlier round the operator may read approved
+- **GIVEN** a lot whose original contribution an earlier round the operator may read approved, and still claims
 - **WHEN** Match's question for it opens
 - **THEN** it links the earlier run and offers already imported, and no stage is queued for the lot.
 
@@ -106,13 +112,19 @@ A lot still awaiting its first identify-mode amendment SHALL NOT be searched rem
 
 ### Requirement: Verdicts and sufficiency
 
-Match SHALL give each lot a verdict: no match, exact (a strong key and the manufacturer agree), possible (a weak key or partial agreement) or duplicate (the same generated import reference, or the candidate Part's stock with the same batch code). For a candidate Part it SHALL list what InvenTree is missing: datasheet, the category's key parameters, Part image, manufacturer Part, and supplier Part for this supplier.
+Match SHALL give each lot a verdict: no match, exact (a strong key and the manufacturer agree), possible (a weak key or partial agreement) or duplicate (the same generated import reference, or the candidate Part's stock with the same batch code). For a candidate Part it SHALL list what InvenTree is missing: datasheet, the category's key parameters, Part image, manufacturer Part, and supplier Part for this supplier. InvenTree refuses to list the manufacturer and supplier Parts of a Part it doesn't mark purchaseable. For such a Part Match SHALL NOT ask for them, SHALL still search and give its verdict, and the question SHALL say they weren't checked, showing them neither as missing nor as present.
 
 #### Scenario: What the Part is missing
 
 - **GIVEN** an exact candidate Part with an image and manufacturer Part but no datasheet and two key parameters empty
 - **WHEN** Match records it
 - **THEN** it lists "datasheet" and the two parameters as missing.
+
+#### Scenario: A Part that isn't purchaseable
+
+- **GIVEN** a candidate Part made in-house, which InvenTree doesn't mark purchaseable
+- **WHEN** Match searches for a lot that has it as a candidate
+- **THEN** the question offers the Part with its other gaps, and says its manufacturer and supplier Parts weren't checked.
 
 ### Requirement: Fillable gaps
 
@@ -236,7 +248,7 @@ A clear search that would change a lot's confirmed existing-Part target SHALL op
 
 ### Requirement: Validation before approval
 
-Preparation SHALL rerun Match's search for each selected lot of a `/7` batch with its final identifiers and import references, measured against its settled Match outcome (a clear verdict or a decision). A candidate Part or target-Part stock with its batch code that the outcome didn't cover, an approval of the lot's original contribution, or a final identity that no longer fits SHALL block until the operator decides again.
+Preparation SHALL rerun Match's search for each selected lot with its final identifiers and import references, against its settled Match outcome (a clear verdict or a decision). The Part an earlier run made for the lot's draft SHALL be covered, but not its stock. The lot SHALL block until the operator decides again when the outcome didn't cover another candidate Part, or a covered Part's stock with its batch code; when an earlier run holds a live claim on it; or when its identity no longer fits.
 
 #### Scenario: Existing Part newly matching
 
@@ -261,6 +273,18 @@ Preparation SHALL rerun Match's search for each selected lot of a `/7` batch wit
 - **GIVEN** a lot decided as a new Part 1N4148W-7-F
 - **WHEN** a Part with that MPN is added to InvenTree before preparation
 - **THEN** the Ready view shows a blocking item for the lot, and approval waits until the operator decides again.
+
+#### Scenario: The lot's own Part from an earlier round
+
+- **GIVEN** lots A and B on one draft with clear verdicts, and a round that created their Part and was refused A's stock
+- **WHEN** A is corrected, and A and B are prepared
+- **THEN** neither is blocked by that Part, and each adds its stock to it.
+
+#### Scenario: Another Part beside the lot's own
+
+- **GIVEN** the same lots, and a second Part that then gains their MPN
+- **WHEN** A is prepared
+- **THEN** it is blocked by the second Part only.
 
 ### Requirement: Validation without a searchable key
 
@@ -290,13 +314,19 @@ Match's validation searches SHALL be preparation target reads, each with its com
 
 ### Requirement: Validation compares the resolved target
 
-Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; an explicit New Part SHALL need a Part the run creates; a clear verdict SHALL take a new Part or the earlier run's Part for the same draft. Records SHALL apply the same rule.
+Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; a clear verdict and an explicit New Part SHALL each take a new Part or the earlier run's Part for the same draft, but not one the New Part's question showed. Records SHALL apply the same rule.
 
 #### Scenario: New Part against an earlier run's Part
 
 - **GIVEN** lots A and B on one draft, A approved so its run created Part 144, and B then decided New Part with 144 among its candidates
 - **WHEN** B is prepared
 - **THEN** it is blocked until the operator gives B a draft of its own, while B with a clear verdict would add its stock to 144.
+
+#### Scenario: New Part decided before its Part was made
+
+- **GIVEN** a lot decided New Part with 144 among its candidates, and a round that created Part 200 from its draft and was refused its stock
+- **WHEN** the lot is corrected and prepared again
+- **THEN** its stock is added to 200, and no second Part is created.
 
 ### Requirement: Unknown validation facts block
 
@@ -443,7 +473,7 @@ Each Match outcome SHALL record the lot's identity revision and the digest of th
 
 ### Requirement: No outcome carries across identities
 
-When the identity core changes, settlement SHALL decide afresh among identify, unresolved, clear and a candidates question. A decision SHALL carry forward only within the same identity revision. Research match notes SHALL expire when the identity revision or Capture binding changes. The next search SHALL use the new core keys. Decisions, answers and stage starts SHALL use only notes published under the outcome's identity revision and a binding under which its work continues.
+When the identity core changes, settlement SHALL decide afresh among identify, unresolved, clear and a candidates question. A decision SHALL carry forward only within the same identity revision. Research match notes SHALL expire when the identity revision changes, or when Capture rebinds the lot other than by an answer to its match question. The next search SHALL use the new core keys. Decisions, answers and stage starts SHALL use only notes that haven't expired.
 
 #### Scenario: New Part, then a new weak identity
 
@@ -462,6 +492,18 @@ When the identity core changes, settlement SHALL decide afresh among identify, u
 - **GIVEN** an operator lot decided as add stock on its confirmed MPN
 - **WHEN** the operator confirms another MPN that finds the same Part
 - **THEN** Match asks again rather than recording the earlier decision for the new identifiers.
+
+#### Scenario: Accepting the Part a note found
+
+- **GIVEN** a match question on a Part found only by a Research note's key
+- **WHEN** the operator answers add stock, or add stock and fill what's missing
+- **THEN** the note stands, the stages that answer runs may start, and Check again searches the note's key and keeps the decision.
+
+#### Scenario: Unlinked after accepting
+
+- **GIVEN** that decision
+- **WHEN** the operator moves the lot to another Part, or off every Part
+- **THEN** the lot's stages wait, and its next search leaves the note's key out.
 
 ### Requirement: One key derivation
 
@@ -488,3 +530,123 @@ A Research amendment SHALL NOT change an identifier the operator confirmed. An a
 - **GIVEN** an operator lot with the confirmed MPN 1N4148 and its manufacturer
 - **WHEN** Research's amendment names 1N4148W-7-F
 - **THEN** a conflict question opens and the merged identity keeps 1N4148.
+
+### Requirement: A stale match note leaves the lot in Match
+
+A Research output whose match note gave the lot a search key SHALL still go stale when what it relies on changes, and its session SHALL be told. While its note is valid for the lot's identity revision and Capture binding, its being stale SHALL NOT hold the lot's stages, refuse an answer to the lot's match question or block validation, and its keys SHALL still be searched.
+
+#### Scenario: Quantity edited after a note
+
+- **GIVEN** a cleared lot whose Research output added the cross-reference 1N914 and relies on the quantity
+- **WHEN** the operator changes the lot's quantity
+- **THEN** the output is stale and its session is told, Research and Images may still run, Check again still searches 1N914, and Research can publish again.
+
+#### Scenario: Quantity edited while the note's question is open
+
+- **GIVEN** a match question on a Part found only by that note's key
+- **WHEN** the operator changes the quantity and then answers new Part
+- **THEN** the answer is accepted and the lot's stages may run.
+
+### Requirement: What a lot is doesn't rely on its quantity
+
+A Research identity amendment SHALL NOT rely on the lot's quantity. The server SHALL refuse one that names it, as correctable, naming the field to remove.
+
+#### Scenario: Amendment naming the quantity
+
+- **WHEN** Research publishes an amendment whose relied-on fields include `quantity`
+- **THEN** it is refused, naming that field, and the same amendment without it is accepted and stays current when the quantity changes.
+
+### Requirement: Research match notes only add keys
+
+A new `research/1` SHALL add its match notes' keys to its lot's search and SHALL remove none. A key the lot already has at the same strength, however it is spelled, SHALL record no identity work and request no search. A key the output leaves out SHALL still be searched until the notes expire. An output going stale before its note is applied SHALL NOT lose its keys. A new key past what the lot can hold SHALL be refused as correctable, naming the limit.
+
+#### Scenario: A name left out
+
+- **GIVEN** a lot decided as new Part after Research's note 1N914 found a Part
+- **WHEN** Research publishes again naming only 1N4448, which finds nothing
+- **THEN** Match searches both names, keeps the decision and asks nothing.
+
+#### Scenario: The same names again
+
+- **GIVEN** a cleared lot whose note named 1N914
+- **WHEN** Research publishes again naming 1n914
+- **THEN** the output is stored, nothing is searched, and Research can publish again at once.
+
+#### Scenario: A house number that is a supplier's SKU
+
+- **GIVEN** a lot searched with TK-1N4148 as a house number
+- **WHEN** Research publishes a note naming TK-1N4148 as a SKU
+- **THEN** Match searches again with it as a SKU, which can find a Part alone.
+
+#### Scenario: A new name that finds a Part
+
+- **WHEN** Research publishes again with a new name that finds another InvenTree Part
+- **THEN** Match searches it and asks the operator about that Part.
+
+#### Scenario: Stale before it is applied
+
+- **GIVEN** an output with a new name, relying on the quantity, waiting to be applied
+- **WHEN** the operator changes the quantity
+- **THEN** the output is stale and its session is told, and the name is still searched.
+
+### Requirement: An operator's identifiers stay their own
+
+On a lot the operator added, Match SHALL keep the identifiers they confirmed apart from the keys Research adds. Once a decision puts the lot on an existing Part, those identifiers SHALL stay the lot's core keys, and a note's key SHALL NOT become the operator's.
+
+#### Scenario: A note while filling what's missing
+
+- **GIVEN** an operator's lot decided as add stock and fill what's missing on the Part its MPN found
+- **WHEN** Research publishes a note with a cross-reference that finds nothing
+- **THEN** the decision stays in force, and Check again keeps it.
+
+### Requirement: A stale amendment leaves the identity
+
+When an amendment merged into a lot's identity goes stale while the identity it was merged into is current, Match SHALL drop it from the identity and search again without it, with no action from the operator. Check again, and a correction by the operator that still stands, SHALL also leave it out. Amendments that are current SHALL stay. When the identity it was merged into is stale too, the identity published next SHALL start without it, and Match SHALL NOT start a search on its own before then.
+
+#### Scenario: Evidence behind an amendment deleted
+
+- **GIVEN** a cleared lot whose merged amendment cites a document that Examine's identity doesn't
+- **WHEN** the operator deletes that document
+- **THEN** the lot is matched again on Examine's identity alone, and its stages then follow that match.
+
+#### Scenario: One of two amendments goes stale
+
+- **GIVEN** a lot whose identity has two amendments, neither relying on the other
+- **WHEN** the first alone goes stale
+- **THEN** the lot is matched again with the second still merged.
+
+#### Scenario: Stale during a search
+
+- **GIVEN** a Check again in flight on a lot
+- **WHEN** its amendment alone goes stale before the search settles
+- **THEN** the lot is matched again without the amendment.
+
+### Requirement: A lot waits until it is matched without its stale amendment
+
+From when a merged amendment goes stale until the lot has been matched again without it, the lot's Research and Images SHALL wait, its match question SHALL NOT be answered and validation SHALL refuse it. Where the new match lets Research run, it SHALL then be able to amend the identity again.
+
+#### Scenario: An amendment waiting to be applied
+
+- **GIVEN** a lot whose amendment gave an MPN that Examine's identity didn't, and a second amendment from its Research that isn't applied yet
+- **WHEN** the first goes stale and is dropped, which changes what the identity says
+- **THEN** the second is superseded, and Research can publish it again on the new identity.
+
+#### Scenario: An amendment waiting while what the identity says stays the same
+
+- **GIVEN** a lot with two merged amendments giving the same identifiers, and a third that isn't applied yet
+- **WHEN** the first alone goes stale, and is dropped before the third is reached
+- **THEN** the third is still applied, because the identity it was built on says the same.
+
+#### Scenario: A waiting amendment reached before the drop
+
+- **GIVEN** that lot, with the first stale but not dropped yet
+- **WHEN** the server comes to apply the third
+- **THEN** the third is superseded, and Research is told in a turn that it wasn't applied, even when its work had finished
+- **AND** the first is still dropped, and Research can publish the third again.
+
+#### Scenario: Research that began with the dropped amendment had finished
+
+- **GIVEN** a lot with two merged amendments giving the same identifiers, whose Research began with both and has finished
+- **WHEN** the first goes stale and is dropped, and the new match lets Research run
+- **THEN** Research starts again on the new identity, once.
+- **AND** the same holds when its session had failed after finishing, whichever of the drop and the recovery comes first.

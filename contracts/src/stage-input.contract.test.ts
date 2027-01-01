@@ -58,7 +58,7 @@ function opens(...fields: object[]) {
         batch_id: batch,
         source_id: source,
         capture_revision: '2',
-        defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+        defaults: { location: { mode: 'unset' } },
         notes: [],
         observations: [],
         instruction_sha256: digest('d'),
@@ -99,6 +99,25 @@ describe('stage-input', () => {
     assert.isTrue(opens(PROFILES.vm, LOT, { stage: 'images', match }))
     assert.isFalse(opens(PROFILES.vm, LOT, { stage: 'inventory' }))
     assert.isFalse(opens(PROFILES.vm, LOT, { stage: 'examine' }))
+  })
+
+  test('both web settings are sealed', () => {
+    for (const web of [undefined, { prefer_datasheets: false }, { public_pages: false }]) {
+      assert.isFalse(opens(PROFILES.vm, LOT, { web }), JSON.stringify(web))
+    }
+  })
+
+  test('the operator’s step instructions are absent or 1 to 1,000 characters', () => {
+    // An astral character is two UTF-16 units and counts once.
+    const astral = '\u{1F50C}'
+    const guided = (stage_instructions: unknown) => opens(PROFILES.vm, LOT, { stage_instructions })
+
+    assert.isTrue(guided(undefined))
+    assert.isTrue(guided('Group reels by label.'))
+    assert.isTrue(guided(astral.repeat(1000)))
+    for (const text of ['', 'x'.repeat(1001), astral.repeat(1001), 3]) {
+      assert.isFalse(guided(text), String(text).slice(0, 12))
+    }
   })
 
   test('a group seals one to twenty different lots', () => {

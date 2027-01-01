@@ -1,25 +1,19 @@
+import { tools } from './stage-outputs.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from './claim-pacing.ts'
 import { assert, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import type {
-  BatchMatchDto,
-  CaptureSnapshotDto,
-  MatchQuestionDto,
-  ProcessingInputV7Dto,
-} from '@invimport/contracts'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { sessionTools } from '#/agents/tools/handlers.service.ts'
+
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { formedBatch, type Fixture } from './lot-pipeline.ts'
-
-/** A reel the label names only by the distributor's house number, which the note resolves. */
-export const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
+import { snapshotOf, matchOf } from './batch-routes.ts'
 
 /** A reel with nothing on it that names the part. */
 export const UNKNOWN = 'Reel TK-0000'
@@ -44,18 +38,8 @@ export async function fakeReader(t: TestContext, fixture: Fixture, records: Matc
   })
 }
 
-export async function matchOf(fixture: Fixture, batchId: string) {
-  const read = await fixture.http(`/batches/${batchId}/match`)
-  assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-  return read.value as BatchMatchDto
-}
-
 export async function lotMatch(fixture: Fixture, batchId: string, lotId: string) {
   return (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)!
-}
-
-export function openQuestion(match: BatchMatchDto, lotId: string): MatchQuestionDto | undefined {
-  return match.questions.find((question) => question.lot_id === lotId && question.state === 'open')
 }
 
 /** Every lot stage's job and current attempt, with what its input sealed. */
@@ -104,27 +88,14 @@ export async function wake(fixture: Fixture) {
   await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
 }
 
-/** The tool handlers, called with a session's capability as its tool server would. */
-export function tools(fixture: Fixture) {
-  return sessionTools({
-    pool: fixture.runner.pool,
-    writerPool: fixture.writer.pool,
-    config: fixture.config,
-    statusIntervalMs: 0,
-    imageBudget: new Map(),
-    deliveredMedia: new Map(),
-    figurePreviewWaitMs: 0,
-  })
-}
-
 export async function readGroupPage(fixture: Fixture, token: string) {
-  const { result } = await tools(fixture).read_inbox(token, { after_seq: '0' })
+  const { result } = await tools({ fixture }).read_inbox(token, { after_seq: '0' })
   assert.ok(result.ok && result.read_token, JSON.stringify(result))
   return result.read_token
 }
 
 export async function acknowledgePage(fixture: Fixture, token: string, readToken: string) {
-  const { result } = await tools(fixture).read_inbox(token, {
+  const { result } = await tools({ fixture }).read_inbox(token, {
     after_seq: '0',
     read_token: readToken,
   })
@@ -181,20 +152,16 @@ export function amendment(input: ProcessingInputV7Dto, values: Record<string, un
 }
 
 export async function propose(fixture: Fixture, token: string, proposal: Record<string, unknown>) {
-  const published = (await tools(fixture).propose(token, { proposal })) as {
+  const published = (await tools({ fixture }).propose(token, { proposal })) as {
     result: { ok: boolean; error?: string; id?: string; message?: string }
   }
   return published.result
 }
 
-export async function snapshot(fixture: Fixture, batchId: string) {
-  return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-}
-
 /** A batch whose one lot Match is identifying, with its Research session's first turn run. */
 export async function identifying(t: TestContext, note: string) {
-  const batch = await formedBatch(t, { stageInputs: true, identify: true, note })
+  const batch = await formedBatch(t, { identify: true, note })
   const { fixture, batchId } = batch
-  const lot = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+  const lot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
   return { batch, fixture, batchId, lot }
 }

@@ -9,10 +9,12 @@ import {
 import { Confidence, SourceKind } from './value-evidence.ts'
 import { SOURCE_SUMMARY_KINDS } from './sources-summary.ts'
 import { object } from './capture-primitives.ts'
+import type { CaptureReferenceDraftRecordDto } from './capture-intent.ts'
 import { CaptureLotStockEdit } from './capture-stock.ts'
 import { AskingFieldName } from './asking-fields.ts'
-import { LotRound, PlannedRound } from './round-steps.ts'
+import { LotRound, PlannedRound, RecordRound } from './round-steps.ts'
 import { CategoryCheck } from './category-check.ts'
+import { keptOutputFields } from './processing.ts'
 import {
   CapturePartSpec,
   CatalogueDraft,
@@ -21,11 +23,14 @@ import {
   CategoryReference,
   LinkReference,
   ManufacturerReference,
+  PartCompanyReference,
+  SupplierReference,
   TemplateReference,
   isDraftReference,
   referenceKey,
   sameReference,
   sameValue,
+  supplierDraft,
   type CaptureCatalogueDraftRecordDto,
   type CapturePartSpecDto,
 } from './capture-catalogue.ts'
@@ -126,11 +131,11 @@ export const RecordOperation = Type.Union([
   }),
   object({
     op: Type.Literal('set_sku'),
-    company: mappedReference('company'),
+    company: SupplierReference,
     sku: text,
     /** The supplier the edit was made from, null when none. */
     base: Type.Optional(
-      Type.Union([Type.Null(), object({ company: mappedReference('company'), sku: text })]),
+      Type.Union([Type.Null(), object({ company: SupplierReference, sku: text })]),
     ),
   }),
 ])
@@ -186,7 +191,7 @@ export const RECORD_TYPES = [
   'tag',
 ] as const
 export const RecordType = choice(RECORD_TYPES)
-/** Exists: already in InvenTree. Update: applied to records the batch creates. */
+/** Exists: already in InvenTree, or made there by an earlier round. Update: applied to records the batch creates. */
 export const RecordState = choice(['new', 'exists', 'update', 'choose', 'unsupported'])
 /**
  * One source of a value, resolved from its proposal: an evidence observation (with its region,
@@ -235,7 +240,7 @@ export const RecordSources = object({
       from: Type.Array(
         object({
           /** The stage that gave it: as its own value, or as an alternative of the shown one. */
-          step: choice(['examine', 'research', 'images', 'inventory']),
+          step: choice(['examine', 'research', 'images']),
           proposal_id: Id,
           alternative: Type.Boolean(),
           confidence: Type.Optional(Confidence),
@@ -275,7 +280,7 @@ export const RecordProvisionalReason = choice([
 const waitsOn = Type.Union([Type.Literal('mpn'), Type.Literal('manufacturer')])
 
 /**
- * A `/7` agent value that fills its field itself, not by the operator's edit: `accepted`, or
+ * An agent value that fills its field itself, not by the operator's edit: `accepted`, or
  * `provisional` and marked unconfirmed, with why.
  */
 const agentUse = {
@@ -294,7 +299,7 @@ export const RecordOrigin = Type.Union([
   object({ kind: Type.Literal('operator') }),
   object({
     kind: Type.Literal('step'),
-    step: choice(['examine', 'research', 'images', 'inventory']),
+    step: choice(['examine', 'research', 'images']),
     proposal_id: Id,
     /** The matched value's level, medium and sources, when the step gave them. */
     ...valueSaid,
@@ -313,14 +318,14 @@ export const RecordOrigin = Type.Union([
     ...agentUse,
   }),
   /**
-   * The Examine lead session's estimate, which the operator accepts or replaces; under `/7` it
+   * The Examine lead session's estimate, which the operator accepts or replaces; it
    * names the facts record that gave it, and is withdrawn once that record stops being current.
    */
   object({
     kind: Type.Literal('estimate'),
     step: Type.Literal('examine'),
     proposal_id: Type.Optional(Id),
-    /** The facts record's level and sources for it, under `/7`. */
+    /** The facts record's level and sources for it. */
     ...valueSaid,
     ...agentUse,
   }),
@@ -442,11 +447,11 @@ export const ConfirmFillChange = object({
 export const COMPANY_PART_NUMBER_MAX_CHARACTERS = 100
 
 /**
- * A company part to add: a manufacturer, which may be a draft, with an MPN, or a supplier with a
- * SKU.
+ * A company part to add: a manufacturer with an MPN, or a supplier with a SKU. Either company may
+ * be one of the batch's drafts, of that role's kind.
  */
 export const CompanyPartChoice = object({
-  company: ManufacturerReference,
+  company: PartCompanyReference,
   number: Type.String({ minLength: 1, maxLength: COMPANY_PART_NUMBER_MAX_CHARACTERS }),
 })
 
@@ -460,12 +465,17 @@ export const ConfirmCompanyPartChange = object({
   part_pk: PositivePk,
   role: CompanyRole,
   choice: Type.Union([CompanyPartChoice, Type.Null()]),
+  /**
+   * The name the company was filled in from, unless the operator chose it. Refused as
+   * `company_ambiguous` when several companies the batch has read in that role could have it.
+   */
+  company_name: Type.Optional(text),
   /** The choice the edit was made from, null when none. */
   base: Type.Optional(Type.Union([CompanyPartChoice, Type.Null()])),
 })
 
 /**
- * Confirms a location the app proposed for a `/7` lot from the existing Part's stock: refused
+ * Confirms a location the app proposed for a lot from the existing Part's stock: refused
  * unless the lot's Match decision in force still targets that Part and proposes that location.
  */
 export const ConfirmLocationChange = object({
@@ -509,7 +519,7 @@ export const RecordConfirmChange = Type.Union([
 const ProposingStep = choice(['examine', 'research', 'context'])
 
 /**
- * How a `/7` lot's proposed value is used (design D1): `provisional` until confirmed, `held` until
+ * How a lot's proposed value is used (design D1): `provisional` until confirmed, `held` until
  * its question is answered, `shown` and never imported. An accepted value fills its field instead.
  */
 const proposedUse = {
@@ -531,7 +541,7 @@ export const RecordIdentityValue = object({
 })
 
 /**
- * A value a `/7` stage proposed for a record, shown with its stage and source until the
+ * A value a stage proposed for a record, shown with its stage and source until the
  * operator confirms it. `proposed`: the record has no value of its own for the field yet;
  * `suggestion`: the operator's value stands and differs.
  */
@@ -550,6 +560,7 @@ export const RecordProposedValue = object({
     'condition',
     'stock_notes',
     'approximate',
+    'tag',
   ]),
   /** A parameter's template. */
   template_pk: Type.Optional(PositivePk),
@@ -576,12 +587,14 @@ export const RecordProposedValue = object({
   /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
   confirm: Type.Union([RecordConfirmChange, Type.Null()]),
   blocked: Type.Optional(reasonText),
+  /** What Research's searches established about a suggested Part tag, when known. */
+  tag_check: Type.Optional(CategoryCheck),
   /** Confirming it differs from the lot's merged identity, so Match searches again. */
   identity_correction: Type.Optional(Type.Literal(true)),
   ...proposedUse,
 })
 
-/** What one approval can add to an existing Part a `/7` lot adds stock to or fills. */
+/** What one approval can add to an existing Part a lot adds stock to or fills. */
 export const RecordFill = object({
   kind: choice(['part_image', 'datasheet', 'parameter']),
   label: text,
@@ -618,7 +631,7 @@ export const RecordFill = object({
 })
 
 /**
- * A change to what the existing Part a `/7` lot uses already holds: a new value for a parameter it
+ * A change to what the existing Part a lot uses already holds: a new value for a parameter it
  * has one for, or a manufacturer or supplier part to add. What InvenTree holds is read on request.
  */
 export const RecordPartChange = object({
@@ -646,7 +659,7 @@ export const RecordPartChange = object({
   claimed_by: Type.Optional(LotRound),
 })
 
-/** Where the app proposes a `/7` lot's stock goes, and why, until the operator confirms it. */
+/** Where the app proposes a lot's stock goes, and why, until the operator confirms it. */
 export const RecordLocationProposal = object({
   pk: PositivePk,
   /** The target context Match read it in; confirming in another is refused. */
@@ -664,6 +677,17 @@ export const RecordMapped = object({
   model: choice(['part', 'company', 'category', 'parameter_template', 'location']),
   pk: PositivePk,
 })
+/** A step's output that a record's values come from, which its session kept from an earlier one. */
+export const RecordKeptOutput = object({
+  proposal_id: Id,
+  step: choice(['research', 'images']),
+  lot_id: Id,
+  /** The session job whose history holds both outputs. */
+  job_id: Id,
+  ...keptOutputFields,
+  kept_from: Id,
+})
+export const MAX_RECORD_KEPT_OUTPUTS = 100
 export const BatchRecord = object({
   /** Stable within the projection, e.g. `company:supplier:12`. */
   key: Type.String({ minLength: 1, maxLength: 256 }),
@@ -698,12 +722,16 @@ export const BatchRecord = object({
   draft_offers: Type.Optional(Type.Array(RecordDraftOffer, { minItems: 1, maxItems: 34 })),
   /** The batch's catalogue draft this record is. */
   catalogue_draft: Type.Optional(object({ draft_id: Id, kind: CatalogueDraftKindSchema })),
+  /** The new supplier of the batch's settings this record is. */
+  supplier_draft: Type.Optional(object({ draft_id: Id })),
   /** On a draft: this deployment can't create catalogue records yet, so nothing is created. */
   catalogue_unapplied: Type.Optional(Type.Literal(true)),
-  /** Present when the record already exists in the target. */
+  /** Present when Capture maps the record to one in the target. */
   mapped: Type.Optional(RecordMapped),
+  /** On a new record: the round that made it, or may have. */
+  made_by: Type.Optional(RecordRound),
   /**
-   * A `/7` lot's fields with a question, each shown as a line under its row: a plain question, or
+   * A lot's fields with a question, each shown as a line under its row: a plain question, or
    * one whose value holds Research and Images, or approval.
    */
   asked: Type.Optional(
@@ -716,7 +744,7 @@ export const BatchRecord = object({
     ),
   ),
   /**
-   * On a `/7` lot's stock item: the agents' MPN and manufacturer, each as the lot uses it. They
+   * On a lot's stock item: the agents' MPN and manufacturer, each as the lot uses it. They
    * fill its Part, not the stock item, and one can stand here before the Part has a pair to show.
    */
   identity: Type.Optional(
@@ -725,8 +753,12 @@ export const BatchRecord = object({
       manufacturer: Type.Optional(RecordIdentityValue),
     }),
   ),
-  /** `/7` values proposed for the record until the operator confirms them. */
+  /** Values proposed for the record until the operator confirms them. */
   proposed_values: Type.Optional(Type.Array(RecordProposedValue, { minItems: 1, maxItems: 64 })),
+  /** The outputs its values come from that were kept from an earlier one. */
+  kept_outputs: Type.Optional(
+    Type.Array(RecordKeptOutput, { minItems: 1, maxItems: MAX_RECORD_KEPT_OUTPUTS }),
+  ),
   /** Confirms every proposed (not suggested) value in one edit. */
   confirm_all: Type.Optional(RecordConfirmChange),
   /**
@@ -813,8 +845,6 @@ export const BatchRecords = object({
   // supplier parts, 32 parameters) and up to 67 shared ones (32 templates, 32 tags, a category,
   // two companies): 102 × 100 = 10,200. A lot yields a stock item and at most one location.
   records: Type.Array(BatchRecord, { maxItems: 12000 }),
-  /** Present when the batch follows `/7`'s pipeline: Match in place of the Inventory step. */
-  pipeline: Type.Optional(Type.Literal('match')),
 })
 
 /** At most this many mapped records are read from the target in one request. */
@@ -908,6 +938,7 @@ export const recordSchemas = {
   RecordProposedValue,
   RecordSources,
   RecordDraftOffer,
+  RecordKeptOutput,
   BatchRecord,
   BatchRecords,
   RecordMapped,
@@ -935,6 +966,7 @@ export type RecordConfirmChangeDto = Static<typeof RecordConfirmChange>
 export type RecordProposedValueDto = Static<typeof RecordProposedValue>
 export type RecordSourcesDto = Static<typeof RecordSources>
 export type RecordSourceEntryDto = Static<typeof RecordSourceEntry>
+export type RecordKeptOutputDto = Static<typeof RecordKeptOutput>
 export type BatchRecordDto = Static<typeof BatchRecord>
 export type RecordDraftOfferDto = Static<typeof RecordDraftOffer>
 export type BatchRecordsDto = Static<typeof BatchRecords>
@@ -965,9 +997,10 @@ type Observation = {
 /** The parts of a capture snapshot a record edit reads. */
 export interface RecordSnapshot {
   parts: readonly { id: string; choice: { mode: string; spec?: CapturePartSpecDto } }[]
-  lots: readonly { id: string; part_subject_id: string | null; retired?: true }[]
+  lots: readonly { id: string; part_subject_id: string | null; retired: boolean }[]
   observations: readonly Observation[]
-  catalogue_drafts?: readonly CaptureCatalogueDraftRecordDto[]
+  catalogue_drafts: readonly CaptureCatalogueDraftRecordDto[]
+  reference_drafts: readonly CaptureReferenceDraftRecordDto[]
 }
 
 export interface RecordScope {
@@ -1073,7 +1106,7 @@ type CategoryRef = CapturePartSpecDto['category']
 type SpecParameterDto = CapturePartSpecDto['parameters'][number]
 
 function draftOf(snapshot: RecordSnapshot, draftId: string) {
-  return snapshot.catalogue_drafts?.find((draft) => draft.draft_id === draftId)
+  return snapshot.catalogue_drafts.find((draft) => draft.draft_id === draftId)
 }
 
 /**
@@ -1372,8 +1405,13 @@ export function applyRecordChange(
         if (target.kind !== 'supplier_part') {
           throw invalid()
         }
-        requireRole(snapshot, operation.company, 'supplier')
-        const supplier = { company: operation.company, sku: operation.sku }
+        const company = operation.company
+        if (!('draft_id' in company)) {
+          requireRole(snapshot, company, 'supplier')
+        } else if (!supplierDraft(snapshot, company.draft_id)) {
+          throw new RecordEditError('supplier_draft_missing')
+        }
+        const supplier = { company, sku: operation.sku }
         requireBase({ base: operation.base, current: spec.supplier, next: supplier }, partId)
         next.set(partId, { ...spec, supplier })
         break

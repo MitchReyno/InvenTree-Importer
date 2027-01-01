@@ -11,13 +11,11 @@ import {
   answer,
   besidePart,
   blockedCodes,
-  observe,
   plan,
-  prepared,
   selectDatasheet,
   settle,
-  snapshot,
 } from '#test/support/stage-preparation.ts'
+import { snapshotOf, observe, prepared } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -32,13 +30,13 @@ async function fileBatch(t: TestContext) {
   const { fixture, batchId, lotId } = await BATCHES.existing(t, 'fifth')
   const { pool } = fixture.db
   const edit = async (change: Record<string, unknown>) => {
-    const { revision } = await snapshot(fixture, batchId)
+    const { revision } = await snapshotOf(fixture, batchId)
     const path = `/batches/${batchId}/edits`
     const { status, value } = await fixture.http(path, { expected_revision: revision, change })
     assert.strictEqual(status, 200, JSON.stringify(value))
   }
   const price = async (to: typeof REFUSED_PRICE | typeof TAKEN_PRICE) => {
-    const { stock } = await snapshot(fixture, batchId)
+    const { stock } = await snapshotOf(fixture, batchId)
     const held = stock?.lots.find((lot) => lot.lot_id === lotId)?.price
     const base = { price: held ?? { mode: 'inherit' } }
     await edit({ kind: 'lot', id: lotId, stock: { price: to, base } })

@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe, type TestContext } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
@@ -13,27 +13,26 @@ import { stableIdentityOf } from './stable-identity.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   citations,
-  edit,
-  inputOf,
   researchOutput,
   result,
   revisions,
-  snapshotOf,
+  acknowledgeInbox,
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 // The revision notices sent to sessions, and how they name what changed.
 describe('telling sessions about a revision', () => {
   test('an operator’s reading correction tells the /7 lead and the lot’s sessions, and stales what relied on it', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob, leadAttempt } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const { manifest } = await inputOf(fixture, research.attemptId)
-    const observationId = research.lot.evidence_observation_ids![0]
+    const observationId = research.lot.evidence_observation_ids[0]
     const { note } = citations(manifest)
     const session = tools(batch)
     const researcher = await running(fixture, research.attemptId)
@@ -48,7 +47,7 @@ describe('telling sessions about a revision', () => {
     )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     const proposalId = String(published.id)
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
       (item) => item.id === observationId,
     )!
     const corrected = await edit(fixture, batchId, {
@@ -150,28 +149,8 @@ describe('telling sessions about a revision', () => {
     assert.strictEqual(await pending(), 0)
   })
 
-  test('a correction on an earlier input tells no session and stales nothing, as before', async (t) => {
-    const batch = await formedBatch(t)
-    const { fixture, batchId, leadJob } = batch
-    const crystal = await batch.lot('16 mhz crystal')
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
-    )!
-    await edit(fixture, batchId, {
-      kind: 'observation',
-      observation_id: observation.id,
-      evidence_version_id: observation.evidence_version_id,
-      page: observation.page,
-      region: observation.region,
-      readings: { markings: ['16.000 MHz ECS'] },
-    })
-    assert.deepEqual(await revisions(fixture, leadJob), [])
-    const stale = await fixture.db.pool.query('SELECT 1 FROM processing_proposal_stale')
-    assert.strictEqual(stale.rowCount, 0)
-  })
-
   test('each revision sender names its changes, who made them and the brief revision', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob, leadAttempt } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -263,7 +242,7 @@ describe('telling sessions about a revision', () => {
         proposal: {
           schema_version: 'examine-identity/2',
           subject_id: led.lot.id,
-          // Long enough that its release notice is cut where a surrogate pair would split.
+          // Long enough that its notice is cut where a surrogate pair would split.
           summary: `${'a'.repeat(2011)}💡`,
           sources: [note],
           relies_on: {
@@ -278,7 +257,7 @@ describe('telling sessions about a revision', () => {
             ],
           },
           markings: [
-            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+            { observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] },
           ],
           candidates: [
             {
@@ -292,7 +271,9 @@ describe('telling sessions about a revision', () => {
     )
     assert.strictEqual(identity.ok, true, JSON.stringify(identity))
     assert(identity.id)
-    const republished = (await revisions(fixture, led.jobId)).at(-1)!
+    const republished = (await revisions(fixture, led.jobId)).find((item) =>
+      item.changes?.some((change) => change.kind === 'proposal' && change.state === 'published'),
+    )!
     const [earlierIdentity] = ledInput.pinned_proposal_ids
     assert.deepEqual(republished.changes, [
       {
@@ -317,30 +298,17 @@ describe('telling sessions about a revision', () => {
       },
     ])
     await settleClear(fixture)
-    const requeued = await stageJob(batch, 'led 0603 red', 'research')
-    assert.strictEqual(requeued.jobId, led.jobId)
-    assert.notStrictEqual(requeued.attemptId, led.attemptId)
-    const old = await fixture.db.pool.query<{ state: string }>(
-      'SELECT state FROM processing_attempt WHERE id=$1',
-      [led.attemptId],
-    )
-    assert.strictEqual(old.rows[0].state, 'superseded')
-    const requeuedInput = (await inputOf(fixture, requeued.attemptId)).manifest
-    assert.deepEqual(requeuedInput.pinned_proposal_ids, [identity.id])
-    // The new attempt reads the revision from the lineage's inbox and publishes on the new identity.
-    const fresh = await running(fixture, requeued.attemptId)
-    const inbox = await result(session.read_inbox(fresh, { after_seq: '0' }))
-    assert.ok(
-      (inbox.items ?? []).some(
-        (item) => item.kind === 'revision' && 'schema_version' in item.payload,
-      ),
-    )
+    const still = await stageJob(batch, 'led 0603 red', 'research')
+    assert.strictEqual(still.attemptId, led.attemptId)
+    // The same session reads the revision and publishes on the new identity.
+    const onIdentity = { ...ledInput, pinned_proposal_ids: [identity.id] }
+    const fresh = await acknowledgeInbox(batch, led.attemptId)
     const onNew = await result(
       session.propose(fresh, {
-        proposal: researchOutput(led.lot.id, requeuedInput, {
+        proposal: researchOutput(led.lot.id, onIdentity, {
           description: {
             text: 'Red 0603 LEDs.',
-            sources: [citations(requeuedInput).note],
+            sources: [citations(onIdentity).note],
             confidence: 'high',
           },
         }),
@@ -367,14 +335,14 @@ describe('telling sessions about a revision', () => {
     // An observation the operator moves out of a lot reaches the lot's running session.
     const moved = await edit(fixture, batchId, {
       kind: 'observation_move',
-      observation_id: research.lot.evidence_observation_ids![0],
+      observation_id: research.lot.evidence_observation_ids[0],
       lot_id: led.lot.id,
     })
     const fromMove = (await revisions(fixture, research.jobId)).at(-1)!
     assert.deepEqual(fromMove.changes, [
       {
         kind: 'observation',
-        observation_id: research.lot.evidence_observation_ids![0],
+        observation_id: research.lot.evidence_observation_ids[0],
         lot_from: research.lot.id,
         lot_to: led.lot.id,
       },
@@ -388,7 +356,7 @@ describe('telling sessions about a revision', () => {
       'SELECT revision::text FROM media_batch WHERE batch_id=$1',
       [batchId],
     )
-    const evidenceId = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+    const evidenceId = (await snapshotOf(fixture, batchId)).evidence_observations[0]
     const version = await fixture.db.pool.query<{ evidence_id: string }>(
       'SELECT evidence_id FROM media_version WHERE id=$1',
       [evidenceId.evidence_version_id],
@@ -407,30 +375,12 @@ describe('telling sessions about a revision', () => {
     assert.strictEqual(fromRemoval.brief_revision, (await snapshotOf(fixture, batchId)).revision)
   })
 
-  test('a session on an earlier input keeps getting the earlier revision shape', async (t) => {
-    const batch = await formedBatch(t)
-    const { fixture, batchId } = batch
-    const crystal = await batch.lot('16 mhz crystal')
-    const images = (await batch.successors(crystal.id)).find((row) => row.stage === 'images')!
-    await edit(fixture, batchId, {
-      kind: 'lot',
-      id: crystal.id,
-      quantity: { mode: 'set', value: '3' },
-    })
-    // Images is pinned to the crystal's identity, which relies on no quantity: nothing to tell.
-    assert.deepEqual(await revisions(fixture, images.job_id), [])
-    await edit(fixture, batchId, { kind: 'lot', id: crystal.id, part_subject_id: null })
-    const told = await revisions(fixture, images.job_id)
-    assert.strictEqual(told.length, 1)
-    assert.deepEqual(Object.keys(told[0]).sort(), ['fields', 'reason'])
-  })
-
   test('a revision too long for the inbox names what changed and points to the brief', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadJob } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === research.lot.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === research.lot.evidence_observation_ids[0],
     )!
     // The longest readings a correction may hold: 32 markings of 256 four-byte characters.
     const long = {
@@ -473,7 +423,7 @@ describe('telling sessions about a revision', () => {
   })
 
   test('an answer too long to carry names the answer, which a later brief still holds', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
@@ -570,7 +520,7 @@ describe('telling sessions about a revision', () => {
   })
 
   test('a revision with more changes than one item holds arrives whole, in ordered parts', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const ids = Array.from({ length: 150 }, () => randomUUID())
@@ -647,7 +597,7 @@ describe('telling sessions about a revision', () => {
 
   /** The lead's facts count a crystal; Research asks its quantity and is answered in words. */
   async function answeredInWords(t: TestContext, counted?: string) {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt, leadJob } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')

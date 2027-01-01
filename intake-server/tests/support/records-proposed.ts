@@ -5,7 +5,6 @@ import type {
   BatchRecordsDto,
   CaptureObservationDto,
   CaptureSnapshotDto,
-  ManualPreviewDto,
   ProcessingInputV7Dto,
 } from '@invimport/contracts'
 import { recordsReader } from '#/records/reader.service.ts'
@@ -18,9 +17,7 @@ import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from './lot-pipeline.ts'
 import { manualFixture } from './manual.ts'
 import { confirmImages, crops } from './stage-images.ts'
-
-/** A reel whose note names its MPN and maker, which Research's amendment merges. */
-export const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
+import { edit, observe } from './batch-routes.ts'
 
 /** InvenTree's 1N4148W-7-F, with no image and stock in location 44. */
 export const DIODE_3104: MatchFakeRecords = {
@@ -38,16 +35,6 @@ export const DIODE_3104: MatchFakeRecords = {
   stock: [{ pk: 7201, part: 3104, quantity: '20', location: 44 }],
 }
 
-export async function snapshot(fixture: Fixture, batchId: string) {
-  return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-}
-
-export async function matchOf(fixture: Fixture, batchId: string) {
-  const read = await fixture.http(`/batches/${batchId}/match`)
-  assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-  return read.value as BatchMatchDto
-}
-
 export const revisionOf = (match: BatchMatchDto, lotId: string) =>
   match.lots.find((lot) => lot.lot_id === lotId)!
 
@@ -63,15 +50,6 @@ export async function records(fixture: Fixture, batchId: string): Promise<BatchR
     false,
   )
   return read(batchId)
-}
-
-export async function edit(fixture: Fixture, batchId: string, change: Record<string, unknown>) {
-  const before = await snapshot(fixture, batchId)
-  const saved = await fixture.http(`/batches/${batchId}/edits`, {
-    expected_revision: before.revision,
-    change,
-  })
-  assert.strictEqual(saved.status, 200, JSON.stringify(saved.value))
 }
 
 /**
@@ -133,37 +111,6 @@ export async function readyToPrepare(
   await confirmImages(manual, batchId, lotId, partImage, [stockImage])
 }
 
-/** Reviews and prepares the lots through the real routes, returning the response. */
-export async function prepareLots(fixture: Fixture, batchId: string, lotIds: string[]) {
-  const scope = {
-    expected_batch_revision: (await snapshot(fixture, batchId)).revision,
-    selected_lot_ids: lotIds,
-  }
-  const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
-  assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
-  const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
-  assert.strictEqual(prepared.status, 200, JSON.stringify(prepared.value))
-  return prepared.value as
-    | { status: 'prepared'; preparation: ManualPreviewDto }
-    | { status: 'blocked'; issues: { code: string; lot_id: string | null }[] }
-}
-
-export async function preparedLots(fixture: Fixture, batchId: string, lotIds: string[]) {
-  const result = await prepareLots(fixture, batchId, lotIds)
-  assert.strictEqual(result.status, 'prepared', JSON.stringify(result))
-  return (result as { preparation: ManualPreviewDto }).preparation
-}
-
-export function approve(fixture: Fixture, preview: ManualPreviewDto) {
-  return fixture.http(`/preparations/${preview.id}/approvals`, {
-    preparation_id: preview.id,
-    expected_plan_sha256: preview.plan_sha256,
-    expected_review_fingerprint: preview.review_fingerprint,
-    selected_lot_ids: preview.selected_lot_ids,
-    expected_target_revision: preview.target_revision,
-  })
-}
-
 /** Publish a weak identifier through the lot's active Research session and its normal note writer. */
 export async function publishBatchCode(
   batch: Pick<Awaited<ReturnType<typeof formedBatch>>, 'fixture' | 'successors'>,
@@ -193,7 +140,6 @@ export async function publishBatchCode(
     config: fixture.config,
     statusIntervalMs: 0,
     imageBudget: new Map(),
-    deliveredMedia: new Map(),
     figurePreviewWaitMs: 0,
   })
   const inbox = (await tools.read_inbox(token, { after_seq: '0' })) as {
@@ -239,17 +185,13 @@ export async function leadlessLot() {
   const { manual, fixture } = await pipelineFixture({})
   const capture = await manual.seedCapture()
   const batchId = capture.batch.id
-  const observe = async <M extends 'category' | 'company'>(model: M, pk: string) => {
-    const observed = await fixture.http(`/batches/${batchId}/observations`, { model, pk })
-    assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
-    const { id, target_context_id } = observed.value as CaptureObservationDto
-    return { observation_id: id, target_context_id, model, pk }
-  }
+  const observed = <M extends 'category' | 'company'>(model: M, pk: string) =>
+    observe(fixture, batchId, model, pk)
   const spec = {
     name: 'RC0603FR-0710KL',
-    category: await observe('category', '81'),
+    category: await observed('category', '81'),
     parameters: [],
-    manufacturer: { company: await observe('company', '61'), mpn: 'RC0603FR-0710KL' },
+    manufacturer: { company: await observed('company', '61'), mpn: 'RC0603FR-0710KL' },
     supplier: null,
     tags: [],
   }

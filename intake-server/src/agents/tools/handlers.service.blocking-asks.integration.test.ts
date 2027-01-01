@@ -1,10 +1,11 @@
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import type { Batch } from '#test/support/field-figures.ts'
+
 import { sessionIssues, splitLot } from '#test/support/lot-flags.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
-import { edit, inputOf, result, snapshotOf, stageJob, tools } from '#test/support/stage-outputs.ts'
+import { formedBatch, type Batch } from '#test/support/lot-pipeline.ts'
+import { requeueLot, running, inputOf } from '#test/support/stage-sessions.ts'
+import { result, stageJob, tools } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -53,7 +54,7 @@ describe('questions that block approval', () => {
   }
 
   test('a marked question blocks its lot until it is answered, and an unmarked one never does', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const led = await stageJob(batch, 'led 0603 red', 'research')
     const token = await running(batch.fixture, research.attemptId)
@@ -80,7 +81,7 @@ describe('questions that block approval', () => {
   })
 
   test('a blocking repeat marks the open question it matches, and an answered one blocks nothing', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
     const researcher = await running(batch.fixture, research.attemptId)
@@ -108,7 +109,7 @@ describe('questions that block approval', () => {
   })
 
   test('a question that closes unanswered stops blocking, and its replacement carries its own mark', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const lotId = research.lot.id
@@ -131,7 +132,7 @@ describe('questions that block approval', () => {
   })
 
   test('the lead may block on any live lot, and never on a Part, the batch or a retired lot', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const lot = await batch.lot('led 0603 red')
     const { parts } = await edit(batch.fixture, batch.batchId, { kind: 'add_part', label: 'LED' })
@@ -156,16 +157,5 @@ describe('questions that block approval', () => {
     )
     assert.strictEqual(retired.error, 'validation_failed', JSON.stringify(retired))
     assert.deepEqual(await sessionIssues(batch, lot.id), [])
-  })
-
-  test('an earlier session cannot ask one', async (t) => {
-    const batch = await formedBatch(t)
-    const lead = await running(batch.fixture, batch.leadAttempt)
-    const lot = await batch.lot('led 0603 red')
-    const refused = await result(
-      tools(batch).ask(lead, question(lot.id, { blocks_approval: true })),
-    )
-    assert.strictEqual(refused.error, 'validation_failed', JSON.stringify(refused))
-    await asked(batch, lead, question(lot.id))
   })
 })

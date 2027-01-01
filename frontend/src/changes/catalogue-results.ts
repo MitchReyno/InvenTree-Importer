@@ -1,4 +1,5 @@
 import {
+  shownSku,
   specReferenceLabel,
   type CaptureSnapshotDto,
   type CatalogueDraftKind,
@@ -82,6 +83,10 @@ function recordName(effect: Effect, effects: Effects, batch: CaptureSnapshotDto)
     : effect.inputs.name
 }
 
+/** The number of the manufacturer or supplier part an effect writes. */
+export const companyPartNumber = ({ inputs: { MPN, SKU } }: Pick<Effect, 'inputs'>) =>
+  SKU === undefined ? MPN : shownSku(SKU)
+
 /** A change to an existing Part, whose template or company may have only its number. */
 function changeName(effect: Effect, effects: Effects, batch: CaptureSnapshotDto) {
   const { inputs, kind } = effect
@@ -92,7 +97,7 @@ function changeName(effect: Effect, effects: Effects, batch: CaptureSnapshotDto)
   const role = kind === 'add_supplier_part' ? 'supplier' : 'manufacturer'
   const unnamed = inputs[role] ? `company #${inputs[role]}` : `a new ${role}`
   const company = inputName(role, effect, effects, batch) ?? unnamed
-  return `${inputs.MPN ?? inputs.SKU} · ${company}`
+  return `${companyPartNumber(effect)} · ${company}`
 }
 
 /** What an effect writes, worded as its row in the preparation; undefined when nothing names it. */
@@ -104,9 +109,9 @@ export function written(effect: Effect, effects: Effects, batch: CaptureSnapshot
   }
   if (kind === 'manufacturer' || kind === 'supplier') {
     const company = inputName(kind, effect, effects, batch)
-    return company && `${kind === 'supplier' ? inputs.SKU : inputs.MPN} · ${company}`
+    return company && `${companyPartNumber(effect)} · ${company}`
   }
-  if (kind === 'create_part') {
+  if (kind === 'create_part' || kind === 'create_company') {
     return inputs.name
   }
   if (isPartChange(effect)) {
@@ -205,6 +210,8 @@ const UNCHANGED: Partial<Record<Effect['kind'], string>> = {
   part_image: 'the Part’s image wasn’t changed',
   link_stock_barcode: 'the stock item’s barcode wasn’t changed',
   stock_tags: 'the stock item’s tags weren’t changed',
+  issue_order: 'the order wasn’t issued',
+  complete_order: 'the order wasn’t completed',
 }
 
 /** The same for an update, which is refused with the record it was sent to still named. */
@@ -222,6 +229,9 @@ const OTHER_NOUNS: Partial<Record<Effect['kind'], string>> = {
   create_location: 'location',
   create_company: 'supplier',
   stock_note: 'stock note',
+  create_order: 'purchase order',
+  order_note: 'order note',
+  create_order_line: 'order line',
 }
 
 /** Why nothing came of a write InvenTree answered as invalid; `ending` says what its round does now. */

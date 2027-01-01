@@ -1,6 +1,8 @@
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { OPERATION_KEY_SUFFIX } from '#/execution/effects/catalogue-plan.ts'
 import { companyCreateKey, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { orderCreateKey, orderLotOf } from '#/execution/effects/order-steps.ts'
+import type { OrderLot } from '#/execution/effects/purchase-order-plan.ts'
 import { STOCK_DETAIL_FIELDS } from '#/execution/effects/stock-line-details.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import type { PlanStep } from './targets.ts'
@@ -29,6 +31,13 @@ const REFERENCES: Readonly<Record<string, string>> = {
   manufacturer_part: 'manufacturer_part',
 }
 
+const ORDER_FIELDS = [
+  'supplier_reference',
+  'description',
+  'creation_date',
+  'order_currency',
+] as const
+const LINE_FIELDS = ['reference', 'quantity', 'purchase_price', 'purchase_price_currency'] as const
 /** The inputs a file repeats as they were sent. Every other input is the app's own bookkeeping. */
 const PLAIN = ['name', 'description', 'data', 'MPN', 'SKU', 'barcode', 'comment'] as const
 
@@ -58,6 +67,12 @@ function stockLine(plan: EffectsPlan, operationKey: string) {
   return line
 }
 
+/** The supplier part a lot is bought as on its order, if it is. */
+function supplierPartOf(lot: OrderLot | undefined): Record<string, SentValue> {
+  const part = lot?.supplierPart
+  return part ? { supplier_part: { record: { model: 'supplier_part', ...part } } } : {}
+}
+
 function sentStock(plan: EffectsPlan, step: PlanStep): Record<string, SentValue> {
   const { part, partOperationKey, location, locationOperationKey, quantity, details } = stockLine(
     plan,
@@ -72,10 +87,15 @@ function sentStock(plan: EffectsPlan, step: PlanStep): Record<string, SentValue>
         : undefined
 
   const placed = named('location', location, locationOperationKey)
+  const onOrder = orderLotOf(plan, step.operationKey)
+  const order =
+    onOrder && named('purchase_order', plan.purchaseOrder!.prior?.pk ?? null, orderCreateKey(plan))
   return {
     part: named('part', part, partOperationKey)!,
     ...(placed ? { location: placed } : {}),
     quantity,
+    ...(order ? { purchase_order: order } : {}),
+    ...supplierPartOf(onOrder),
     ...Object.fromEntries(
       STOCK_DETAIL_FIELDS.flatMap((field) => {
         const value = details?.[field]
@@ -88,9 +108,11 @@ function sentStock(plan: EffectsPlan, step: PlanStep): Record<string, SentValue>
 /** What a step sends, from the approved plan alone. */
 export function sentValues(plan: EffectsPlan, step: PlanStep): SentValues {
   const { kind, operationKey, partSubjectId, input } = step
-  const plain = Object.fromEntries(
-    PLAIN.flatMap((field) => (input[field] ? [[field, input[field]]] : [])),
-  )
+
+  const given = (fields: readonly string[]) =>
+    Object.fromEntries(fields.flatMap((field) => (input[field] ? [[field, input[field]]] : [])))
+
+  const plain = given(PLAIN)
   switch (kind) {
     case 'create_stock':
       return { sent: sentStock(plan, step) }
@@ -110,6 +132,18 @@ export function sentValues(plan: EffectsPlan, step: PlanStep): SentValues {
       )
       return { sent: { photo: fileOf(plan, attached?.versionId) } }
     }
+    case 'create_order':
+      return { sent: { ...Object.fromEntries(references(input)), ...given(ORDER_FIELDS) } }
+    case 'order_note':
+      // Sent as HTML too.
+      return { sent: { title: input.title, text: plan.purchaseOrder!.create!.note! } }
+    case 'create_order_line':
+      return {
+        sent: { ...supplierPartOf(orderLotOf(plan, partSubjectId)), ...given(LINE_FIELDS) },
+      }
+    case 'issue_order':
+    case 'complete_order':
+      return { sent: {} }
     case 'part_image':
       return { sent: { image: fileOf(plan, input.version_id) } }
     case 'part_attachment':

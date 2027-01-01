@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test, type TestContext } from 'vitest'
 import {
@@ -8,32 +9,38 @@ import {
   type FieldQuestionsDto,
 } from '@invimport/contracts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
+import { approveContribution } from '#test/support/contribution-approval.ts'
+import { formedBatch, settleClear, type Batch } from '#test/support/lot-pipeline.ts'
 import {
   estimate,
-  facts,
   fieldFigureBatch,
   catalogue,
-  ledLot,
-  type Batch,
   temporaryStore,
 } from '#test/support/field-figures.ts'
 import { mediaEditor } from '#test/support/media-removal.ts'
 import { mediaRole, patternedPage, seedPages } from '#test/support/question-figures.ts'
 import { sweepFigureRenders } from '#/media/figure-renders/figure-renders.service.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { edit, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { replace } from '#test/support/continuation.ts'
+import { lotInputOf, running } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
+import { setSessionState } from '#/agents/session/session-transition.service.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'
 import { processingHeaderWork } from '#/header/processing.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { recordsReader } from '#/records/reader.service.ts'
+import { grantManual } from '#/review/grants.ts'
+import { batchAgentState, lotAgentOutcomes } from './field-questions.service.ts'
+import { applyPendingIdentityWork } from './match/identity-work.service.ts'
 import { processingActivity } from './read.service.ts'
 import { RESULT_PROJECTION_BYTES } from './model.ts'
 import { batchResultBytes } from './reads.service.ts'
 import { processingService } from './processing.service.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot, facts } from '#test/support/lead-facts.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -51,12 +58,12 @@ describe('field questions', () => {
   /** The lot's asked fields as attention reads them, and the Examine step's question counts. */
   async function openCounts(batch: Batch, lotId: string) {
     // The read attention projects Needs you, Needs answer and the step counts from.
-    const read = await recordsReader(
+    const read = await recordsWithProcessing(
       batch.fixture.api.pool,
       batch.fixture.config,
-      batch.fixture.config,
-      true,
-    ).withProcessing(batch.batchId)
+      batch.batchId,
+      { mediaEnabled: true },
+    )
     // The header's Processing part; this pool has no grants for its import part.
     const header = await transaction(batch.fixture.api.pool, async (client) => {
       await prepareMediaTransaction(client)
@@ -72,7 +79,7 @@ describe('field questions', () => {
   }
 
   test('a field’s question opens, follows the settings, and ends with a newer record or the operator’s value', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -81,7 +88,9 @@ describe('field questions', () => {
     const before = await openCounts(batch, led.lot.id)
     assert.strictEqual(before.asked, 0)
 
-    const low = await result(session.propose(lead, facts(led, estimate(led, '50', 'low', ['100']))))
+    const low = await result(
+      session.propose(lead, facts(led, { quantity: estimate(led, '50', 'low', ['100']) })),
+    )
     assert.strictEqual(low.ok, true, JSON.stringify(low))
     const [asked] = await questionsOf(batch, led.lot.id)
     assert.strictEqual(asked.field, 'quantity')
@@ -113,11 +122,15 @@ describe('field questions', () => {
     assert.strictEqual(held.step.assumption, 'Held until answered')
     assert.notStrictEqual(held.basis, asked.basis)
 
-    const counted = await result(session.propose(lead, facts(led, estimate(led, '100', 'high'))))
+    const counted = await result(
+      session.propose(lead, facts(led, { quantity: estimate(led, '100', 'high') })),
+    )
     assert.strictEqual(counted.ok, true, JSON.stringify(counted))
     assert.deepEqual(await questionsOf(batch, led.lot.id), [])
 
-    const again = await result(session.propose(lead, facts(led, estimate(led, '60', 'low'))))
+    const again = await result(
+      session.propose(lead, facts(led, { quantity: estimate(led, '60', 'low') })),
+    )
     assert.strictEqual(again.ok, true, JSON.stringify(again))
     const [reopened] = await questionsOf(batch, led.lot.id)
     assert.deepEqual(reopened.step.answer, { kind: 'number' })
@@ -133,7 +146,7 @@ describe('field questions', () => {
   })
 
   test('question material takes no room from the batch’s results, and is served by its own read', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -149,7 +162,7 @@ describe('field questions', () => {
       const published = await result(
         session.propose(lead, {
           proposal: {
-            ...facts(led, estimate(led, `${n + 1}`, 'low')).proposal,
+            ...facts(led, { quantity: estimate(led, `${n + 1}`, 'low') }).proposal,
             packaging: doubtful({ kind: 'reel', seal: 'sealed' }, 'a sealed reel'),
             date_code: doubtful('2318', '2318'),
             condition: doubtful('new', 'new'),
@@ -177,14 +190,14 @@ describe('field questions', () => {
   })
 
   test('an answer shown with the current basis is the operator’s value; an old one is refused with the questions as they are', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
     const led = await ledLot(batch)
     const publish = async (value: string) => {
       const published = await result(
-        session.propose(lead, facts(led, estimate(led, value, 'low', ['100']))),
+        session.propose(lead, facts(led, { quantity: estimate(led, value, 'low', ['100']) })),
       )
       assert.strictEqual(published.ok, true, JSON.stringify(published))
     }
@@ -222,8 +235,51 @@ describe('field questions', () => {
     assert.deepEqual(await questionsOf(batch, led.lot.id), [])
   })
 
+  test('a lot asks nothing once a round is approved for it, and refuses an answer still on a page', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const led = await ledLot(batch)
+    const before = await openCounts(batch, led.lot.id)
+    const lead = await running(fixture, batch.leadAttempt)
+    const published = await result(
+      tools(batch).propose(lead, facts(led, { quantity: estimate(led, '50', 'low', ['100']) })),
+    )
+    assert.strictEqual(published.ok, true, JSON.stringify(published))
+    const [shown] = await questionsOf(batch, led.lot.id)
+    assert.strictEqual(shown.field, 'quantity')
+    // Records reads which round has the lot, as every deployment's API role may.
+    await grantManual(fixture.db.pool, fixture.api.name, 'api')
+    const recordAsks = async () => {
+      const { api, config } = fixture
+      const { records } = await recordsReader(api.pool, config, config, true)(batchId)
+      return records.find((record) => record.key === `stock_item:${led.lot.id}`)!.asked
+    }
+    assert.deepEqual(await recordAsks(), [{ field: 'quantity', line: 'question' }])
+
+    const { actorId, targetId, targetContextId } = fixture.config
+    await approveContribution(fixture.db.pool, targetId, led.lot.id, {
+      actorId,
+      contextId: targetContextId,
+    })
+
+    assert.deepEqual(await questionsOf(batch, led.lot.id), [])
+    assert.isUndefined(await recordAsks())
+    assert.deepEqual(await openCounts(batch, led.lot.id), before)
+    const { revision } = await snapshotOf(fixture, batchId)
+    const late = await fixture.http(`/batches/${batchId}/field-answers`, {
+      lot_id: led.lot.id,
+      field: 'quantity',
+      basis: shown.basis,
+      expected_capture_revision: revision,
+      answer: { kind: 'choice', option_id: '1' },
+    })
+    assert.strictEqual(late.status, 409, JSON.stringify(late.value))
+    assert.deepInclude(late.value as object, { code: 'field_question_changed', questions: [] })
+    assert.strictEqual((await snapshotOf(fixture, batchId)).revision, revision)
+  })
+
   test('an identity edit sent from its question applies only while the question is asked with that basis', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -237,7 +293,7 @@ describe('field questions', () => {
           sources: [led.note],
           relies_on: { fields: ['identity'], sources: led.sources },
           markings: [
-            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+            { observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] },
           ],
           candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'low', sources: [led.reading] }],
           questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
@@ -253,7 +309,7 @@ describe('field questions', () => {
     const start = async (basis: string) =>
       fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: (await snapshotOf(fixture, batchId)).revision,
-        field_basis: { lot_id: led.lot.id, basis },
+        field_basis: { lot_id: led.lot.id, basis, manufacturer_name: null },
         change: {
           kind: 'start_part',
           label: 'Red LED',
@@ -293,7 +349,7 @@ describe('field questions', () => {
   })
 
   test('packaging, condition and date-code answers are the operator’s stock details, each ending its question', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const lead = await running(fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -315,7 +371,7 @@ describe('field questions', () => {
     const published = await result(
       tools(batch).propose(lead, {
         proposal: {
-          ...facts(led, estimate(led, '500', 'high')).proposal,
+          ...facts(led, { quantity: estimate(led, '500', 'high') }).proposal,
           packaging: low(
             { kind: 'Cut tape', seal: 'opened' },
             [{ kind: 'Reel', seal: 'sealed' }],
@@ -385,7 +441,7 @@ describe('field questions', () => {
       edit: (change: object) => Promise<{ status: number; value: unknown }>,
     ) => Promise<void>,
   ) {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const lead = await running(fixture, batch.leadAttempt)
     const plainEdit = async (change: object) =>
@@ -406,7 +462,7 @@ describe('field questions', () => {
             sources: [led.note],
             relies_on: { fields: ['identity'], sources: led.sources },
             markings: [
-              { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+              { observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] },
             ],
             candidates: [
               {
@@ -427,10 +483,10 @@ describe('field questions', () => {
       assert.strictEqual(published.ok, true, JSON.stringify(published))
     }
     await publish({})
-    const edit = async (change: object, basis?: string) =>
+    const edit = async (change: object, basis?: string, name: string | null = null) =>
       fixture.http(`/batches/${batch.batchId}/edits`, {
         expected_revision: (await snapshotOf(fixture, batch.batchId)).revision,
-        ...(basis ? { field_basis: { lot_id: led.lot.id, basis } } : {}),
+        ...(basis ? { field_basis: { lot_id: led.lot.id, basis, manufacturer_name: name } } : {}),
         change,
       })
     const identityAsked = async () =>
@@ -475,6 +531,24 @@ describe('field questions', () => {
     assert.strictEqual(stale.status, 409, JSON.stringify(stale.value))
     assert.strictEqual((stale.value as { code: string }).code, 'field_question_changed')
     assert.deepEqual(await snapshotOf(fixture, batchId), before)
+
+    // A session reads a company named the same but for its case, which only the operator can settle.
+    const known = before.observations.find((item) => item.id === refs.company.observation_id)!
+    await fixture.db.pool.query(
+      `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+       SELECT $1,batch_id,target_id,target_context_id,model,'9062',upper(label),observed_at+interval '1 second',mapping
+       FROM capture_observation WHERE id=$2`,
+      [randomUUID(), known.id],
+    )
+    const several = await edit(create, asked[0].basis, known.label)
+    assert.strictEqual(several.status, 409, JSON.stringify(several.value))
+    assert.deepInclude(several.value as object, {
+      code: 'company_ambiguous',
+      companies: [
+        { pk: known.pk, name: known.label },
+        { pk: '9062', name: known.label.toUpperCase() },
+      ],
+    })
 
     const created = await edit(create, asked[0].basis)
     assert.strictEqual(created.status, 200, JSON.stringify(created.value))
@@ -595,7 +669,7 @@ describe('field questions', () => {
   })
 
   test('an ask about an asked field needs new evidence or a conflict, and one the operator gave needs a conflict', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
@@ -619,7 +693,7 @@ describe('field questions', () => {
       )
     const issues = (refused: { issues?: { path: string; rule: string }[] }) =>
       (refused.issues ?? []).map((issue) => `${issue.rule} ${issue.path}`)
-    const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+    const version = (await snapshotOf(fixture, batchId)).evidence_observations[0]
     const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
       'SELECT evidence_id FROM media_version WHERE id=$1',
       [version.evidence_version_id],
@@ -637,7 +711,7 @@ describe('field questions', () => {
           sources: [led.note],
           relies_on: { fields: ['identity'], sources: led.sources },
           markings: [
-            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+            { observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] },
           ],
           candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'low', sources: [led.reading] }],
           questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
@@ -674,12 +748,12 @@ describe('field questions', () => {
   })
 
   test('an asked field with evidence its question does not show is asked again', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
     const led = await ledLot(batch)
-    const version = (await snapshotOf(fixture, batchId)).evidence_observations![0]
+    const version = (await snapshotOf(fixture, batchId)).evidence_observations[0]
     const evidence = await fixture.db.pool.query<{ evidence_id: string }>(
       'SELECT evidence_id FROM media_version WHERE id=$1',
       [version.evidence_version_id],
@@ -693,7 +767,7 @@ describe('field questions', () => {
           sources: [led.note],
           relies_on: { fields: ['identity'], sources: led.sources },
           markings: [
-            { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
+            { observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] },
           ],
           candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'low', sources: [led.reading] }],
           questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
@@ -732,7 +806,12 @@ describe('field questions', () => {
         level === 'low'
           ? { value: ['Faded label'], confidence: 'low', sources: [led.reading], question }
           : { determined: false, why: 'The label is torn.', question }
-      return { proposal: { ...facts(led, estimate(led, '50', 'high')).proposal, nos_signals } }
+      return {
+        proposal: {
+          ...facts(led, { quantity: estimate(led, '50', 'high') }).proposal,
+          nos_signals,
+        },
+      }
     }
     const store = await temporaryStore(t, fixture.db.pool)
     const unread = await seedPages(fixture, store, batch.batchId, {
@@ -858,5 +937,98 @@ describe('field questions', () => {
       (await questionsOf(batch, led.lot.id)).flatMap((item) => item.figures ?? []),
       [],
     )
+  })
+
+  test('a part number Research wasn’t sure of stays out of the plan once its lot is started fresh', async (t) => {
+    const batch = await formedBatch(t, {
+      note: 'LED 0603 red ×500',
+      profileId: 'shared-vm-agent/4',
+    })
+    const { fixture, batchId } = batch
+    const { pool } = fixture.db
+    const [{ id: lotId }] = (await snapshotOf(fixture, batchId)).lots.filter(
+      (lot) => lot.origin === 'agent',
+    )
+    const { category } = await catalogue(batch)
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Red LED',
+      lot_ids: [lotId],
+      spec: {
+        name: 'Red LED',
+        category,
+        parameters: [],
+        manufacturer: null,
+        supplier: null,
+        tags: [],
+      },
+    })
+    await settleClear(fixture)
+    const { job_id: jobId } = (await batch.successors(lotId)).find(
+      (row) => row.stage === 'research',
+    )!
+    const attempt = async () =>
+      (
+        await pool.query<{ id: string }>(
+          'SELECT current_attempt_id AS id FROM processing_job WHERE id=$1',
+          [jobId],
+        )
+      ).rows[0].id
+    /** The lot's part number and maker as its plan uses them, and what its Part takes. */
+    const planned = async () => {
+      const capture = await snapshotOf(fixture, batchId)
+      const state = await transaction(fixture.api.pool, (client) =>
+        batchAgentState(client, fixture.config, capture, { lock: false, fillConfirmations: [] }),
+      )
+      const { outcomes, parts } = lotAgentOutcomes(state, capture, [lotId])
+      return {
+        used: outcomes
+          .get(lotId)!
+          .filter(({ field }) => field.field === 'mpn' || field.field === 'manufacturer')
+          .map(({ field, outcome }) => [field.text, outcome.used]),
+        filled: [...parts.values()].map((part) => part.filled?.spec.manufacturer),
+      }
+    }
+
+    const { manifest } = await lotInputOf(fixture, await attempt())
+    const { note, reliesOn } = citations(manifest)
+    const evidence = { confidence: 'low', sources: [note] }
+    const amended = await result(
+      tools(batch).propose(await running(fixture, await attempt()), {
+        proposal: {
+          schema_version: 'research-identity/1',
+          subject_id: lotId,
+          summary: 'A likely part number.',
+          sources: [note],
+          relies_on: reliesOn,
+          resolution: 'resolved',
+          mpn: 'LTST-C190KRKT',
+          mpn_evidence: evidence,
+          manufacturer: 'Lite-On',
+          manufacturer_evidence: evidence,
+        },
+      }),
+    )
+    assert.strictEqual(amended.ok, true, JSON.stringify(amended))
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'merged',
+    ])
+    await settleClear(fixture)
+    const unconfirmed = {
+      used: [
+        ['LTST-C190KRKT', 'provisional'],
+        ['Lite-On', 'provisional'],
+      ],
+      filled: [undefined],
+    }
+    assert.deepEqual(await planned(), unconfirmed)
+
+    const failed = await attempt()
+    await running(fixture, failed)
+    await transaction(fixture.runner.pool, (client) =>
+      setSessionState(client, failed, jobId, 'failed'),
+    )
+    assert.strictEqual(await replace(fixture, batchId, jobId, failed), 'accepted')
+    assert.deepEqual(await planned(), unconfirmed)
   })
 })

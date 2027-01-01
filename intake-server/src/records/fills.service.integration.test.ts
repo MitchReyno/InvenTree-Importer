@@ -1,51 +1,23 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, test, type TestContext, describe } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
-import type { BatchMatchDto, BatchRecordsDto, CaptureSnapshotDto } from '@invimport/contracts'
-import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader } from '#/inventory/match-reads.ts'
+
+import type { BatchRecordsDto } from '@invimport/contracts'
+
 import { transaction } from '#/db/database.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { confirmedFills, fillConfirmations } from '#/records/fills.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
-import { inventoryFake, type MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
+
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
+import { snapshotOf, matchOf } from '#test/support/batch-routes.ts'
+import { REEL } from '#test/support/known-parts.ts'
+import { fakeReader } from '#test/support/identify-lots.ts'
 
 useSystemClock()
 
 describe('confirming fills', () => {
-  /** A reel whose note names its MPN and maker, so Match searches it with a strong key. */
-  const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
-
-  async function fakeReader(t: TestContext, fixture: Fixture, records: MatchFakeRecords) {
-    const fake = await inventoryFake(fixture.db.pool)
-    testCleanup(t).after(() => fake.close())
-    await fake.seedMatch(records)
-    const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
-    const transport = inventoryTransport({
-      kind: 'protected-read-only',
-      origin: fake.origin,
-      ...binding,
-      protectedOrigins: [fake.origin],
-      credential: 'fake-only',
-    })
-    return matchReader({
-      matchList: (operation, timeoutMs) => transport.matchList(binding, operation, timeoutMs),
-      read: (operation) => transport.read(binding, operation),
-      targetContextId: fixture.config.targetContextId,
-    })
-  }
-
-  async function snapshot(fixture: Fixture, batchId: string) {
-    return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-  }
-
-  async function matchOf(fixture: Fixture, batchId: string) {
-    return (await fixture.http(`/batches/${batchId}/match`)).value as BatchMatchDto
-  }
-
   const binding = (fixture: Fixture) => ({
     actorId: fixture.config.actorId,
     targetId: fixture.config.targetId,
@@ -64,7 +36,7 @@ describe('confirming fills', () => {
   }
 
   async function edit(fixture: Fixture, batchId: string, change: Record<string, unknown>) {
-    const before = await snapshot(fixture, batchId)
+    const before = await snapshotOf(fixture, batchId)
     return fixture.http(`/batches/${batchId}/edits`, { expected_revision: before.revision, change })
   }
 
@@ -79,7 +51,7 @@ describe('confirming fills', () => {
    * Frequency value for its category's template 205: Match asks, and the lot is still undecided.
    */
   async function askedReel(t: TestContext, note = REEL) {
-    const batch = await formedBatch(t, { stageInputs: true, identify: true, note })
+    const batch = await formedBatch(t, { identify: true, note })
     const { fixture, batchId } = batch
     const reader = await fakeReader(t, fixture, {
       parts: [{ pk: 3104, name: 'XTAL-0016', category: 84, image: 'part.png' }],
@@ -95,7 +67,7 @@ describe('confirming fills', () => {
       categories: [{ pk: 84, name: 'Crystals' }],
       categoryParameters: [{ pk: 307, category: 84, template: 205 }],
     })
-    const agentLots = (await snapshot(fixture, batchId)).lots.filter(
+    const agentLots = (await snapshotOf(fixture, batchId)).lots.filter(
       (lot) => lot.origin === 'agent',
     )
     const reel = agentLots.find((lot) => lot.label.includes('tk-1n4148')) ?? agentLots[0]
@@ -317,7 +289,7 @@ describe('confirming fills', () => {
 
   test('a fill confirmed from a proposal needs the deciding lot’s current Research, and stops counting once it goes stale', async (t) => {
     const { fixture, batchId, reel, question } = await askedReel(t, `${REEL}; Reel TK-0000`)
-    const other = (await snapshot(fixture, batchId)).lots.find(
+    const other = (await snapshotOf(fixture, batchId)).lots.find(
       (lot) => lot.origin === 'agent' && lot.id !== reel.id,
     )!
     const answered = await fixture.http(

@@ -1,14 +1,8 @@
 import {
   stageInput,
   successorOf,
-  sealedInput,
   ofKind,
   currentBrief,
-  snapshotOf,
-  edit,
-  running,
-  call,
-  withClients,
   allBatchPages,
   inlineEntries,
   packDigest,
@@ -30,21 +24,27 @@ import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { assembleBrief } from './brief.service.ts'
 import { briefScope } from '#/processing/session-input.ts'
-import { attemptInput, observe, CATALOGUE } from '#test/support/stage-profile.ts'
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
+import { observe, CATALOGUE } from '#test/support/stage-profile.ts'
+import {
+  receiptAttempts,
+  running,
+  call,
+  withClients,
+  inputOf,
+} from '#test/support/stage-sessions.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { replaceSession } from '#/processing/sessions/session-replacement.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { randomUUID } from 'node:crypto'
 import { editMedia } from '#/media/edit.service.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 describe('brief.service', () => {
   test('a Research brief seals the vocabulary; Examine and Images briefs have no such section', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       profileId: 'shared-vm-agent/4',
       beforeExamine: async (fixture, batchId) => {
         await observe(fixture, batchId, CATALOGUE)
@@ -52,7 +52,7 @@ describe('brief.service', () => {
     })
     const { fixture, batchId, leadAttempt } = batch
     const sealedEntries = async (attemptId: string) => {
-      const manifest = stageInput((await attemptInput(fixture, attemptId)).manifest)
+      const manifest = stageInput((await inputOf(fixture, attemptId)).manifest)
       return manifest.brief.pages.flatMap((page) => page.entries ?? [])
     }
     const labels = (entries: readonly BriefEntryDto[]) =>
@@ -62,7 +62,7 @@ describe('brief.service', () => {
         .sort()
     const { row: research } = await successorOf(batch, 'led 0603 red', 'research')
     const { row: images } = await successorOf(batch, 'led 0603 red', 'images')
-    const sealed = stageInput((await attemptInput(fixture, research.attempt_id)).manifest)
+    const sealed = stageInput((await inputOf(fixture, research.attempt_id)).manifest)
     assert.strictEqual(
       sealed.brief.sections.find((section) => section.name === 'vocabulary')!.count,
       4,
@@ -94,7 +94,7 @@ describe('brief.service', () => {
 
   describe('what a brief seals', () => {
     test('human facts are marked human, and asked questions keep to the subject and the stage’s fields', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, deps, batchId, leadAttempt } = batch
       const { lot: led, row: ledResearch } = await successorOf(batch, 'led 0603 red', 'research')
       const { lot: crystal, row: crystalResearch } = await successorOf(
@@ -122,7 +122,7 @@ describe('brief.service', () => {
         'SELECT id FROM processing_question WHERE job_id=$1',
         [ledResearch.job_id],
       )
-      const asked = (await sealedInput(fixture, ledResearch.attempt_id)).manifest
+      const asked = (await inputOf(fixture, ledResearch.attempt_id)).manifest
       const answer = await fixture.http(
         `/batches/${batchId}/questions/${question.rows[0].id}/answers`,
         {
@@ -148,7 +148,7 @@ describe('brief.service', () => {
       const examine = await currentBrief(
         fixture,
         batchId,
-        (await sealedInput(fixture, leadAttempt)).manifest,
+        (await inputOf(fixture, leadAttempt)).manifest,
       )
       const [lead] = ofKind(examine.entries, 'question')
       assert.strictEqual(lead.state, 'answered')
@@ -182,7 +182,7 @@ describe('brief.service', () => {
       const crystalBrief = await currentBrief(
         fixture,
         batchId,
-        (await sealedInput(fixture, crystalResearch.attempt_id)).manifest,
+        (await inputOf(fixture, crystalResearch.attempt_id)).manifest,
       )
       assert.strictEqual(ofKind(crystalBrief.entries, 'answer').length, 0)
       const [crystalNote] = ofKind(crystalBrief.entries, 'note').filter(
@@ -193,7 +193,7 @@ describe('brief.service', () => {
     })
 
     test('a replacement seals its brief with the questions it supersedes as superseded', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
       // Research asks an identity question, then fails.
@@ -239,7 +239,7 @@ describe('brief.service', () => {
         },
       )) as { attempt_ids: string[]; job_ids: string[] }
       receipt.attempt_ids = await receiptAttempts(fixture, receipt)
-      const replaced = stageInput((await sealedInput(fixture, receipt.attempt_ids[0])).manifest)
+      const replaced = stageInput((await inputOf(fixture, receipt.attempt_ids[0])).manifest)
       const [question] = ofKind(
         replaced.brief.pages.flatMap((page) => page.entries ?? []),
         'question',
@@ -257,7 +257,7 @@ describe('brief.service', () => {
     })
 
     test('a same-item mark flags its lot with that reason and is not a reading correction', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, deps, batchId, leadJob, leadAttempt } = batch
       // A later photo of the same reel joins the LED lot, so it has two observations.
       await photoWithNote(fixture, batchId, 'Reel', 'LED 0603 red')
@@ -270,7 +270,7 @@ describe('brief.service', () => {
         'finished',
       )
       const led = await batch.lot('led 0603 red')
-      const [first, second] = led.evidence_observation_ids!
+      const [first, second] = led.evidence_observation_ids
       assert.ok(first && second)
       const marked = await edit(fixture, batchId, {
         kind: 'observation_same_item',
@@ -303,18 +303,18 @@ describe('brief.service', () => {
     })
 
     test('a lot flagged many times lists its latest reasons and counts the rest; pages still read', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId, leadAttempt } = batch
       const led = await batch.lot('led 0603 red')
-      const observation = led.evidence_observation_ids![0]
+      const observation = led.evidence_observation_ids[0]
       const revision = (await snapshotOf(fixture, batchId)).revision
       await fixture.db.pool.query('UPDATE capture_lot SET reexamine=true WHERE id=$1', [led.id])
       await fixture.db.pool.query(
         `INSERT INTO capture_lot_reexamine(id,batch_id,lot_id,revision,event,observation_id)
-     SELECT gen_random_uuid(),$1,$2,$3,'observation_edited',$4 FROM generate_series(1,1100)`,
+       SELECT gen_random_uuid(),$1,$2,$3,'observation_edited',$4 FROM generate_series(1,1100)`,
         [batchId, led.id, revision, observation],
       )
-      const sealed = stageInput((await sealedInput(fixture, leadAttempt)).manifest)
+      const sealed = stageInput((await inputOf(fixture, leadAttempt)).manifest)
       await withClients(async (open) => {
         const lead = await open(batch.deps.toolUrl, await running(fixture, leadAttempt))
         const [lot] = ofKind(
@@ -330,10 +330,10 @@ describe('brief.service', () => {
   })
 
   describe('human facts, questions and corrections in a brief', () => {
-    test('under the switch the lead and its successors seal briefs with their stages’ sections', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+    test('the lead and its successors seal briefs with their stages’ sections', async (t) => {
+      const batch = await formedBatch(t)
       const { fixture, leadAttempt } = batch
-      const lead = stageInput((await sealedInput(fixture, leadAttempt)).manifest)
+      const lead = stageInput((await inputOf(fixture, leadAttempt)).manifest)
       assert.strictEqual(lead.tool_profile_version, 'native-session-stage-tools/1')
       assert.strictEqual(lead.stage_instructions_sha256, await packDigest(fixture, 'examine'))
       assert.deepEqual(
@@ -344,8 +344,8 @@ describe('brief.service', () => {
       const { lot: led, row: researchRow } = await successorOf(batch, 'led 0603 red', 'research')
       const { row: imagesRow } = await successorOf(batch, 'led 0603 red', 'images')
       const crystal = await batch.lot('16 mhz crystal')
-      const research = stageInput((await sealedInput(fixture, researchRow.attempt_id)).manifest)
-      const images = stageInput((await sealedInput(fixture, imagesRow.attempt_id)).manifest)
+      const research = stageInput((await inputOf(fixture, researchRow.attempt_id)).manifest)
+      const images = stageInput((await inputOf(fixture, imagesRow.attempt_id)).manifest)
       assert.strictEqual(research.stage_instructions_sha256, await packDigest(fixture, 'research'))
       assert.strictEqual(images.stage_instructions_sha256, await packDigest(fixture, 'images'))
       assert.deepEqual(
@@ -415,14 +415,14 @@ describe('brief.service', () => {
     })
 
     test('a question its job has moved past reads as superseded in the brief', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, deps, batchId, leadAttempt } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
       assert.strictEqual(
         await runSessionTurn(deps, row.attempt_id, new AbortController().signal),
         'waiting_input',
       )
-      const lead = (await sealedInput(fixture, leadAttempt)).manifest
+      const lead = (await inputOf(fixture, leadAttempt)).manifest
       const stateOf = async () => {
         const [question] = ofKind((await currentBrief(fixture, batchId, lead)).entries, 'question')
         return question.state
@@ -442,10 +442,10 @@ describe('brief.service', () => {
     })
 
     test('an operator’s exclusion is a human lot edit with its own id', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { lot: crystal, row } = await successorOf(batch, '16 mhz crystal', 'research')
-      const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
+      const sealed = stageInput((await inputOf(fixture, row.attempt_id)).manifest)
       assert.strictEqual(ofKind(inlineEntries(sealed), 'lot_edit').length, 0)
       await edit(fixture, batchId, {
         kind: 'lot_exclusion',
@@ -487,10 +487,10 @@ describe('brief.service', () => {
     })
 
     test('the batch and order notes from batch settings are human facts in the brief', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
-      const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
+      const sealed = stageInput((await inputOf(fixture, row.attempt_id)).manifest)
       const settings = (notes: { batch: string | null; order: string | null }) => ({
         kind: 'batch_settings',
         title: 'Synthetic manual processing',
@@ -530,7 +530,7 @@ describe('brief.service', () => {
     })
 
     test('a sealed brief keeps a group’s instruction after the ungroup; its current view leaves it out', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { row } = await successorOf(batch, 'led 0603 red', 'research')
       const { ungroup } = await groupedInstructions(batch.fixture, batch.batchId)
@@ -559,7 +559,7 @@ describe('brief.service', () => {
         },
       )) as { attempt_ids: string[]; job_ids: string[] }
       receipt.attempt_ids = await receiptAttempts(fixture, receipt)
-      const sealed = (await sealedInput(fixture, receipt.attempt_ids[0])).manifest
+      const sealed = (await inputOf(fixture, receipt.attempt_ids[0])).manifest
       const texts = (entries: readonly BriefEntryDto[]) =>
         ofKind(entries, 'instruction')
           .map((entry) => entry.text)
@@ -570,7 +570,7 @@ describe('brief.service', () => {
       ])
       await ungroup()
       // The sealed brief is unchanged; the current view reflects the ungroup.
-      const after = (await sealedInput(fixture, receipt.attempt_ids[0])).manifest
+      const after = (await inputOf(fixture, receipt.attempt_ids[0])).manifest
       assert.deepEqual(texts(inlineEntries(stageInput(after))), [
         'Count every reel',
         'Keep the shelf together',
@@ -581,10 +581,10 @@ describe('brief.service', () => {
     })
 
     test('evidence and group notes keep what they are about, in the current view as read', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const { lot: led, row } = await successorOf(batch, 'led 0603 red', 'research')
-      const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
+      const sealed = stageInput((await inputOf(fixture, row.attempt_id)).manifest)
       const [tray] = ofKind(inlineEntries(sealed), 'evidence')
       // The operator groups the tray and gives the group an instruction (its note), and rewrites
       // the tray's own note.
@@ -643,13 +643,13 @@ describe('brief.service', () => {
     })
 
     test('a correction keeps the reading before and after; an earlier one shows only its current reading', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture, batchId, leadAttempt } = batch
       const led = await batch.lot('led 0603 red')
       const crystal = await batch.lot('16 mhz crystal')
-      const observations = (await snapshotOf(fixture, batchId)).evidence_observations!
+      const observations = (await snapshotOf(fixture, batchId)).evidence_observations
       const ledObservation = observations.find(
-        (item) => item.id === led.evidence_observation_ids![0],
+        (item) => item.id === led.evidence_observation_ids[0],
       )!
       const corrected = await edit(fixture, batchId, {
         kind: 'observation',
@@ -661,7 +661,7 @@ describe('brief.service', () => {
       })
       // A correction made before readings were kept: migration 0039 lists the observations the
       // operator had edited then, and none of them has a kept reading.
-      const crystalObservation = crystal.evidence_observation_ids![0]
+      const crystalObservation = crystal.evidence_observation_ids[0]
       await fixture.db.pool.query(
         'UPDATE capture_evidence_observation SET operator_edited=true WHERE id=$1',
         [crystalObservation],
@@ -674,7 +674,7 @@ describe('brief.service', () => {
       const brief = await currentBrief(
         fixture,
         batchId,
-        (await sealedInput(fixture, leadAttempt)).manifest,
+        (await inputOf(fixture, leadAttempt)).manifest,
       )
       const corrections = ofKind(brief.entries, 'correction')
       const kept = corrections.find((entry) => entry.observation_id === ledObservation.id)!
@@ -716,9 +716,9 @@ describe('brief.service', () => {
     })
 
     test('the brief is the same for an unchanged batch, and its entries stay within their sections', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { row } = await successorOf(batch, 'led 0603 red', 'research')
-      const manifest = stageInput((await sealedInput(batch.fixture, row.attempt_id)).manifest)
+      const manifest = stageInput((await inputOf(batch.fixture, row.attempt_id)).manifest)
       const first: SessionBriefDto = await currentBrief(batch.fixture, batch.batchId, manifest)
       const second = await currentBrief(batch.fixture, batch.batchId, manifest)
       assert.strictEqual(canonicalRecord(first), canonicalRecord(second))

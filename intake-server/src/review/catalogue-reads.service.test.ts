@@ -1,16 +1,23 @@
 import type { PoolClient } from 'pg'
 import { validate } from '@invimport/contracts'
-import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, expect, test } from 'vitest'
 import {
   draftBindings,
   DRAFTS,
+  DRAFTED_SPEC,
+  draftReference,
+  lotEffect,
+  partBinding,
+  SMALL,
   type CatalogueRecords,
   type DraftName,
 } from '#test/support/catalogue-plan.ts'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { id } from '#test/support/effects-run-plan.ts'
+import { listReadJournal } from '#test/support/list-read-journal.ts'
+import { SUPPLIER, suppliedSpec, supplierBinding } from '#test/support/new-supplier.ts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
+import { type CompanyBinding, type PartBinding } from '#/execution/effects/effects-plan.ts'
 import { sha256 } from '#/digest.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchListOperation } from '#/inventory/transport.ts'
@@ -30,49 +37,7 @@ const PRIOR = { runId: id(901), intentId: id(902), pk: '610' }
 const DEADLINE = 10_000
 
 type Row = Record<string, unknown>
-type Answer = { rows: Row[]; count?: number } | { reason: 'permission' | 'malformed' }
-
-/** A preparation's list read journal, its rows read back in the order they are asked for. */
-function journal() {
-  const intents: Row[] = []
-  const results: Row[] = []
-  const keep = (into: Row[]) => (values: readonly unknown[], text: string) => {
-    const [, columns] = /\((.*?)\) values/.exec(text)!
-    const names = columns!.split(', ').map((name) => name.replaceAll('"', ''))
-    const given = [...text.slice(text.indexOf('values')).matchAll(/\$\d+|default/g)]
-    let next = 0
-    into.push(
-      Object.fromEntries(
-        names.map((name, at) => [name, given[at]![0] === 'default' ? null : values[next++]]),
-      ),
-    )
-    return []
-  }
-  const rows = () =>
-    intents
-      .map((intent) => {
-        const read = results.find((result) => result.intent_id === intent.id)!
-        const { lot_id, sequence, intent_bytes, intent_digest } = intent
-        const { outcome, receipt_bytes, receipt_digest } = read
-        return [
-          lot_id,
-          sequence,
-          intent_bytes,
-          intent_digest,
-          outcome,
-          receipt_bytes,
-          receipt_digest,
-        ]
-      })
-      .sort((a, b) => `${a[0]}${a[1]}`.localeCompare(`${b[0]}${b[1]}`))
-  const { pool } = fakePool([
-    { match: /^(BEGIN|COMMIT|ROLLBACK)$/, reply: () => [] },
-    { match: 'insert into "manual_list_read_intent"', reply: keep(intents) },
-    { match: 'insert into "manual_list_read_result"', reply: keep(results) },
-    { match: 'from "manual_list_read_intent"', reply: rows },
-  ])
-  return { pool, intents, results }
-}
+type Answer = { rows: Row[]; count?: number } | { reason: 'status' | 'malformed' }
 
 /** InvenTree's lists, by kind; a kind not given is empty. Each read's operation is kept. */
 function inventory(lists: Partial<Record<MatchListOperation['kind'], Answer>> = {}) {
@@ -93,26 +58,60 @@ function inventory(lists: Partial<Record<MatchListOperation['kind'], Answer>> = 
   return { reader, asked }
 }
 
+/** These drafts, with the link a new template needs to the Part's category. */
 const catalogueOf = (records: CatalogueRecords, names: DraftName[]) => {
-  const bindings = draftBindings(records)
-  return names.map((name) => bindings.get(DRAFTS[name].draftId)!)
+  const linked = !names.includes('grade') || names.includes('gradeLink')
+  const category = names.includes('memory') ? { draftId: DRAFTS.memory.draftId } : { pk: '81' }
+  const gradeLink = { ...DRAFTS.gradeLink, spec: { ...DRAFTS.gradeLink.spec, category } }
+  const bindings = draftBindings(
+    linked ? records : { ...records, drafts: { gradeLink, ...records.drafts } },
+  )
+  const all: DraftName[] = linked ? names : [...names, 'gradeLink']
+  return all.map((name) => bindings.get(DRAFTS[name].draftId)!)
 }
-const materialOf = (catalogue: CatalogueBinding[]) => ({
-  catalogue: catalogue.map((record) => ({ record, lotIds: [LOT], names: [] })),
-})
+/** A new Part that needs each of these drafts and no other. */
+function partOf(catalogue: CatalogueBinding[]) {
+  const has = (name: DraftName) => catalogue.some(({ draftId }) => draftId === DRAFTS[name].draftId)
+  const { category, manufacturer } = SMALL.acme.spec!
+  const within = (['eprom', 'memory'] as const).find(has)
+  return partBinding({
+    ...DRAFTED_SPEC,
+    category: within ? draftReference(DRAFTS[within]) : category!,
+    parameters: has('grade')
+      ? [
+          {
+            template: draftReference(DRAFTS.grade),
+            category_mapping: draftReference(DRAFTS.gradeLink),
+            value: 'Military',
+          },
+        ]
+      : [],
+    manufacturer: has('acme') ? manufacturer! : null,
+  })
+}
+
+/** A preparation of one lot, whose new Part needs these drafts. */
+function plannedOf(
+  catalogue: CatalogueBinding[],
+  companies: CompanyBinding[] = [],
+  parts: PartBinding[] = [partOf(catalogue)],
+) {
+  const effects = parts.map((part) => lotEffect(LOT, part))
+  return { material: { effects, partChanges: new Map() }, parts, catalogue, companies }
+}
 
 async function observed(
   lists: Parameters<typeof inventory>[0],
   catalogue: CatalogueBinding[],
-  reads = inventory(lists),
+  planned = plannedOf(catalogue),
 ) {
-  const retained = journal()
+  const reads = inventory(lists)
+  const retained = listReadJournal()
   const issues = await observeCatalogueClashes(
     retained.pool,
     reads.reader,
     SCOPE,
-    materialOf(catalogue),
-    catalogue,
+    planned,
     DEADLINE,
   )
   issues.forEach((issue) => validate('ManualIssue', issue))
@@ -121,7 +120,8 @@ async function observed(
     asked: reads.asked,
     issues,
     found: issues.map(({ code, catalogue: draft }) => [code, draft?.draft_id, draft?.existing?.pk]),
-    retained: () => requireCatalogueReads(retained.pool as unknown as PoolClient, SCOPE, catalogue),
+    retained: (companies = planned.companies) =>
+      requireCatalogueReads(retained.pool as unknown as PoolClient, SCOPE, catalogue, companies),
   }
 }
 const named = (pk: number, name: string) => ({ pk: String(pk), name })
@@ -152,13 +152,13 @@ describe('catalogue-reads.service', () => {
 
   test('a record InvenTree already has is named, to use instead', async (t) => {
     useClock(t, manualClock().clock)
-    const maker = { ...named(9, 'Acme'), email: null }
+    const maker = { ...named(9, 'Acme'), email: '' }
     const taken = async (is_manufacturer: boolean) =>
       observed(
         {
           list_child_categories: { rows: [named(5, 'Memory')] },
           search_parameter_templates: { rows: [named(6, 'GRADE')] },
-          list_companies: { rows: [{ ...maker, is_manufacturer }] },
+          list_companies: { rows: [{ ...maker, is_manufacturer, is_supplier: !is_manufacturer }] },
         },
         catalogueOf({}, ['memory', 'grade', 'acme']),
       )
@@ -173,11 +173,92 @@ describe('catalogue-reads.service', () => {
     await retained()
   })
 
+  describe('a new supplier', () => {
+    const supplied = partBinding(suppliedSpec())
+    const company = { ...named(9, 'Rockby'), email: '', is_manufacturer: true, is_supplier: false }
+    const forParts = { onlyForParts: true } as const
+    const check = (rows: Row[], binding: CompanyBinding) =>
+      observed({ list_companies: { rows } }, [], plannedOf([], [binding], [supplied]))
+
+    test('InvenTree already has as a company is named, on a lot whose Part names it', async (t) => {
+      useClock(t, manualClock().clock)
+      for (const [is_supplier, fields, lot, said] of [
+        [
+          true,
+          forParts,
+          LOT,
+          '“Rockby”: it already has a company of that name with no email (#9). Use it instead.',
+        ],
+        [false, forParts, LOT, 'Mark it as a supplier there, then use it instead.'],
+        [true, {}, null, 'Use it instead in Batch settings and Parts.'],
+      ] as const) {
+        const { issues } = await check([{ ...company, is_supplier }], supplierBinding(fields))
+        assert.deepEqual(
+          issues.map(({ code, lot_id, catalogue }) => [code, lot_id, catalogue]),
+          [['catalogue_record_exists', lot, undefined]],
+        )
+        assert.include(issues[0]!.message, said)
+      }
+    })
+
+    test('no Part names is to be replaced in Batch settings alone', async (t) => {
+      useClock(t, manualClock().clock)
+      const planned = plannedOf([], [supplierBinding()], [partOf([])])
+      const { issues } = await observed({ list_companies: { rows: [company] } }, [], planned)
+      assert.include(issues[0]!.message, 'use it instead in Batch settings.')
+    })
+
+    test('with the longest name still fits an issue’s message', async (t) => {
+      useClock(t, manualClock().clock)
+      const name = 'R'.repeat(100)
+      const binding = supplierBinding({ spec: { ...supplierBinding().spec, name } })
+      const { issues } = await check(
+        [{ ...company, pk: String(Number.MAX_SAFE_INTEGER), name, is_supplier: false }],
+        binding,
+      )
+      // `observed` holds each issue to its contract, whose message has at most 256 characters.
+      assert.include(issues[0]!.message, 'Mark it as a supplier there')
+    })
+
+    test('is planned once the whole list was read without it, and only then', async (t) => {
+      useClock(t, manualClock().clock)
+      const binding = supplierBinding(forParts)
+      const { asked, intents, issues, retained } = await check([], binding)
+      assert.isEmpty(issues)
+      assert.deepEqual(asked, [{ kind: 'list_companies', name: 'Rockby', limit: 100, offset: 0 }])
+      assert.strictEqual(intents[0]!.lot_id, SUPPLIER.draftId)
+      await retained()
+      await retained([{ ...binding, prior: PRIOR }])
+      await expect(retained([])).rejects.toMatchObject({ message: 'retained_preparation_corrupt' })
+
+      const refused = { list_companies: { reason: 'status' } } as const
+      const unread = await observed(refused, [], plannedOf([], [binding], [supplied]))
+      assert.deepEqual(
+        unread.issues.map(({ code, lot_id }) => [code, lot_id]),
+        [['inventory_read_unavailable', LOT]],
+      )
+      assert.include(unread.issues[0]!.message, 'the new supplier “Rockby”')
+    })
+
+    test('an earlier run made is not looked for', async (t) => {
+      useClock(t, manualClock().clock)
+      const { asked, issues, retained } = await check(
+        [{ ...company, is_supplier: true }],
+        supplierBinding({ prior: PRIOR }),
+      )
+      assert.isEmpty([...asked, ...issues])
+      await retained()
+      await expect(retained([supplierBinding()])).rejects.toMatchObject({
+        message: 'retained_preparation_corrupt',
+      })
+    })
+  })
+
   test('a list that was refused, or not read in full, is never taken as empty', async (t) => {
     useClock(t, manualClock().clock)
     const twice = [...others(99), named(1, 'Grade 0'), named(400, 'Late')]
     for (const [name, answer] of [
-      ['refused', { reason: 'permission' }],
+      ['refused', { reason: 'status' }],
       ['malformed', { reason: 'malformed' }],
       ['short', { rows: others(3), count: 4 }],
       ['repeated', { rows: twice }],
@@ -218,20 +299,13 @@ describe('catalogue-reads.service', () => {
   test('without a reader, or with no time left, nothing is proven', async (t) => {
     const { clock } = manualClock()
     useClock(t, clock)
-    const { pool } = journal()
+    const { pool } = listReadJournal()
     const unread = [['inventory_read_unavailable', DRAFTS.memory.draftId]]
     for (const [reader, deadline] of [
       [undefined, clock.now() + DEADLINE],
       [inventory().reader, clock.now()],
     ] as const) {
-      const issues = await observeCatalogueClashes(
-        pool,
-        reader,
-        SCOPE,
-        materialOf(memory),
-        memory,
-        deadline,
-      )
+      const issues = await observeCatalogueClashes(pool, reader, SCOPE, plannedOf(memory), deadline)
       assert.deepEqual(
         issues.map((issue) => [issue.code, issue.catalogue?.draft_id]),
         unread,
@@ -266,7 +340,7 @@ describe('catalogue-reads.service', () => {
     const catalogue = catalogueOf({}, ['memory', 'grade', 'acme'])
     const lists = {
       list_child_categories: { rows: [named(5, 'MEMORY')] },
-      list_companies: { reason: 'permission' as const },
+      list_companies: { reason: 'status' as const },
     }
     const { reader, asked } = inventory(lists)
     const notes = await catalogueNotes(reader, catalogue, clock.now() + DEADLINE)

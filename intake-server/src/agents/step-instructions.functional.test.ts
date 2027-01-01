@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { guestTurn } from '#test/support/guest-turn.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -14,7 +14,7 @@ import { ownedResources, ownedTask } from '@invimport/test-kit/owned'
 useSystemClock()
 
 describe('step-instructions', () => {
-  const RESEARCH = 'Open the manufacturer’s own datasheet before any distributor page.'
+  const GUIDANCE = 'Open the manufacturer’s own datasheet before any distributor page.'
 
   type Opening = Record<string, unknown> & { instructions: string }
 
@@ -42,10 +42,10 @@ describe('step-instructions', () => {
     )
     await writeFile(executable, `#!/usr/bin/env node\n${source}`, { mode: 0o700 })
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, {
+    const session = await leadSession(fixture, capture, {
       state: 'queued',
       profile: {
-        id: 'native-agent/2',
+        id: 'native-agent/3',
         agent: { provider, authentication: 'api_key', model: `fake-${provider}-model` },
         settingsRevision: '1',
         stageInstructions,
@@ -96,15 +96,11 @@ describe('step-instructions', () => {
       `${provider}: a session's opening holds its step instructions after the app's rules`,
       { timeout: 60_000 },
       async (t) => {
-        const opening = await hostOpening(t, provider, RESEARCH)
-        assert.strictEqual(opening.stage_instructions, RESEARCH)
-        assert.strictEqual(Object.keys(opening).at(-1), 'stage_instructions')
-        assert.match(
-          opening.instructions,
-          /Operator guidance for this step: [^]*the rules above win\.$/,
-        )
+        const opening = await hostOpening(t, provider, GUIDANCE)
+        assert.include(JSON.stringify(opening.brief), GUIDANCE)
+        assert.match(opening.instructions, /Operator guidance for this step: [^]*those win\.$/)
         const plain = await hostOpening(t, provider)
-        assert.strictEqual('stage_instructions' in plain, false)
+        assert.notInclude(JSON.stringify(plain.brief), GUIDANCE)
         assert.strictEqual(plain.instructions.includes('Operator guidance for this step'), false)
       },
     )
@@ -114,7 +110,7 @@ describe('step-instructions', () => {
     'a guest validates an input sealing step instructions and its CLI opens with them',
     { timeout: 60_000 },
     async (t) => {
-      const run = await guestTurn(t, { stageInstructions: RESEARCH })
+      const run = await guestTurn(t, { stageInstructions: GUIDANCE })
       assert.strictEqual(run.served.status, 'fulfilled')
       assert.deepEqual(
         run.outcome,
@@ -125,7 +121,7 @@ describe('step-instructions', () => {
         { text: string } | undefined
       assert.ok(opening, JSON.stringify(run.events))
       const read = JSON.parse(opening.text) as Opening
-      assert.include(JSON.stringify(read.brief), RESEARCH)
+      assert.include(JSON.stringify(read.brief), GUIDANCE)
       assert.match(read.instructions, /Operator guidance for this step: [^]*those win\.$/)
     },
   )

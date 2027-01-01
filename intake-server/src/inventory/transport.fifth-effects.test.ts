@@ -1,8 +1,8 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, expect, test } from 'vitest'
 import { canonical } from '@invimport/contracts/json'
 import { stockCreateWire } from '#/execution/effects/stock-line-details.ts'
-import { MAX_RECORD_FILE_BYTES } from '#/execution/record-files/model.ts'
+import { INVENTREE_UPLOAD_LIMIT_BYTES } from '@invimport/contracts/media'
 import { inventoryTransport, type TargetProfile } from './transport.ts'
 
 useSystemClock()
@@ -25,13 +25,13 @@ const PROFILES = {
 type Capability = keyof typeof PROFILES
 
 /** The capability's transport, recording every request instead of sending it. */
-function recording(effectsCapability: Capability) {
+function recording(effectsCapability: Capability, answer?: typeof fetch) {
   const calls: string[] = []
   const send: typeof fetch = async (url, init) => {
     const { pathname, search } = new URL(String(url))
     const body = typeof init?.body === 'string' ? ` ${init.body}` : ''
     calls.push(`${init?.method} ${pathname}${search}${body}`)
-    return new Response('{}', { status: 200 })
+    return answer?.(url, init) ?? new Response('{}', { status: 200 })
   }
   const profile = {
     ...binding,
@@ -194,16 +194,6 @@ describe('transport-fifth', () => {
     assert.strictEqual(earlier.calls.length, 1)
   })
 
-  test('verification’s transport can read an item’s tags and not set them', async () => {
-    const { readOnlyTransport } = await import('#/execution/verification-entry.service.ts')
-    const { calls, transport } = recording('owned-fake-effects/5')
-    const reader = readOnlyTransport(transport)
-    await expect(reader.sendStockTags(binding, '812', ['NOS'])).rejects.toThrow(
-      /verification_is_read_only/,
-    )
-    await reader.readTaggedStock(binding, '812')
-    assert.deepEqual(calls, ['GET /api/stock/812/?tags=true'])
-  })
   test('a changed parameter replaces one row’s value, and company parts go to their own lists', async () => {
     for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
       const { calls, transport } = recording(capability)
@@ -260,7 +250,7 @@ describe('transport-fifth', () => {
     assert.isEmpty(calls)
   })
 
-  test('a provenance file goes to the attachments from the fifth version, as a bounded form', async () => {
+  test('a round’s own file goes to the attachments from the fifth version, as a bounded form', async () => {
     const type = 'multipart/form-data; boundary=bench-0a'
     const body = Buffer.from('file')
     for (const capability of ['owned-fake-effects/5', 'inventree-effects/2'] as const) {
@@ -273,7 +263,7 @@ describe('transport-fifth', () => {
       /effects_capability_refused/,
     )
     const { calls, transport } = recording('owned-fake-effects/5')
-    const large = Buffer.alloc(MAX_RECORD_FILE_BYTES + 8193)
+    const large = Buffer.alloc(INVENTREE_UPLOAD_LIMIT_BYTES + 8193)
     for (const [bytes, contentType] of [
       [body, 'application/json'],
       [large, type],
@@ -283,6 +273,33 @@ describe('transport-fifth', () => {
       )
     }
     assert.isEmpty([...earlier.calls, ...calls])
+  })
+
+  test('a file as large as InvenTree takes has time for a slow link, and nothing else waits longer', async (t) => {
+    const manual = manualClock()
+    useClock(t, manual.clock)
+    const { transport } = recording('owned-fake-effects/5', (_url, init) => {
+      return new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(new Error('timed out')))
+      })
+    })
+    const type = 'multipart/form-data; boundary=bench-0a'
+    const file = { pk: '7', partPk: '9101', path: '/media/attachments/purchaseorder/9101/e.zip' }
+    const large = Buffer.alloc(INVENTREE_UPLOAD_LIMIT_BYTES)
+    for (const [ask, seconds] of [
+      [() => transport.sendRecordFile(binding, large, type), 25],
+      [() => transport.readPartAttachmentFile(binding, file), 25],
+      [() => transport.readPartAttachmentMetadata(binding, '7'), 5],
+    ] as const) {
+      const asked = ask()
+      assert.deepEqual(
+        manual.pendingTimers().map(({ at }) => at - manual.clock.now()),
+        [seconds * 1000],
+      )
+      const refused = expect(asked).rejects.toThrow('timed out')
+      manual.advance(seconds * 1000)
+      await refused
+    }
   })
 
   test('a record’s newest files are one page of its own attachments', async () => {

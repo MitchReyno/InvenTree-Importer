@@ -84,9 +84,9 @@ describe('batch-settings-journey', () => {
           change: settings(capture.batch),
         })
         assert.ok(conflict.status >= 400 && conflict.status < 500, JSON.stringify(conflict.value))
-        assert.strictEqual(
+        assert.deepEqual(
           (await read()).settings_intent,
-          undefined,
+          capture.batch.settings_intent,
           'a refused save writes nothing',
         )
         const reconnected = await read()

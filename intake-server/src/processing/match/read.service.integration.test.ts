@@ -4,20 +4,15 @@ import type { BatchMatchDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { recordsReader } from '#/records/reader.service.ts'
 import { transaction } from '#/db/database.ts'
-import { ledLot } from '#test/support/field-figures.ts'
+
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { publishIdentity } from '#test/support/value-notices.ts'
 import { decidedPartOf } from './read.service.ts'
-import {
-  MPN,
-  RES_0144,
-  matchFixture,
-  operatorLots,
-  readMatch,
-  answer,
-  openQuestion,
-} from '#test/support/match-lots.ts'
+import { RES_0144, matchFixture, operatorLots, answer } from '#test/support/match-lots.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { MPN } from '#test/support/known-parts.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -32,7 +27,7 @@ describe('reading a batch’s Match', () => {
       'INSERT INTO capture_lot_retirement(batch_id,lot_id,revision,actor_id) VALUES ($1,$2,$3,$4)',
       [capture.batch.id, a.id, capture.batch.revision, fixture.config.actorId],
     )
-    const match = await readMatch(fixture, capture.batch.id)
+    const match = await matchOf(fixture, capture.batch.id)
     assert.deepEqual(
       match.lots.map((lot) => lot.lot_id),
       [b.id],
@@ -55,7 +50,7 @@ describe('reading a batch’s Match', () => {
     const batchId = capture.batch.id
     await settleMatch(fixture, reader)
     for (const lot of [a, b]) {
-      const question = openQuestion(await readMatch(fixture, batchId), lot.id)!
+      const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
       const answered = await fixture.http(
         `/batches/${batchId}/match/questions/${question.id}/answers`,
         answer(question, 'add_stock_1'),
@@ -102,7 +97,7 @@ describe('reading a batch’s Match', () => {
     }
     const moved = await edit({ kind: 'lot', id: a.id, part_subject_id: part.id })
     assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
-    const drifted = (await readMatch(fixture, batchId)).lots.find((item) => item.lot_id === a.id)!
+    const drifted = (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === a.id)!
     assert.strictEqual(drifted.state, 'searching')
     assert.strictEqual(drifted.target, undefined)
     assert.strictEqual(drifted.outcome, undefined)
@@ -143,7 +138,7 @@ describe('reading a batch’s Match', () => {
   })
 
   test('a decided lot’s Part has the LED_MPN and maker its latest search listed', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { fake, reader } = await fakeMatchReader(t, fixture)
     await fake.seedMatch({ parts: [{ pk: 415, name: LED_MPN }] })

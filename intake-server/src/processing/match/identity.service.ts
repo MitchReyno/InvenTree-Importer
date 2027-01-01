@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
+import { DecodeError, canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   MAX_MATCH_KEYS,
   validate,
@@ -47,7 +47,7 @@ export interface IdentityProposals {
 async function proposalValue(client: PoolClient, id: string): Promise<unknown> {
   const rows = await proposalValueBytes(client, id)
   if (!rows.rows[0]) {
-    throw new Error('match_identity_proposal_missing')
+    throw new DecodeError('match_identity_proposal_missing')
   }
   return strictJson(rows.rows[0].value_bytes.toString('utf8'))
 }
@@ -216,6 +216,15 @@ export function mergeIdentity(
   baseProposalId: string | undefined,
   operatorKeys: readonly MatchKeyDto[] = [],
 ): MergedIdentityFieldDto[] {
+  return mergedFields(proposals, baseProposalId, operatorKeys).slice(0, MAX_MERGED_FIELDS)
+}
+
+/** Every merged field, however many. */
+function mergedFields(
+  proposals: IdentityProposals,
+  baseProposalId: string | undefined,
+  operatorKeys: readonly MatchKeyDto[],
+) {
   let fields =
     proposals.base && baseProposalId
       ? examineFields(proposals.base, baseProposalId)
@@ -245,7 +254,61 @@ export function mergeIdentity(
       }
     }
   }
-  return fields.slice(0, MAX_MERGED_FIELDS)
+  return fields
+}
+
+/**
+ * What a lot's identity says, whoever said it: its merged values with aliases' kinds, an operator's
+ * SKU counted as an alias, and the fields Examine could not determine that no amendment gave since.
+ * Equal for two identities that say the same.
+ */
+export function identityContent(
+  identity: MatchIdentityDto,
+  proposals: IdentityProposals,
+  coreKeys: readonly MatchKeyDto[],
+) {
+  const { base } = proposals
+  const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
+  const merged = mergedFields(proposals, baseId, coreKeys).map(({ field, value, ...rest }) =>
+    canonicalRecord({ field, value, ...('kind' in rest && rest.kind ? { kind: rest.kind } : {}) }),
+  )
+  // A house number comes from an amendment's alias, which `merged` has with its own kind.
+  const skus = (base ? [] : coreKeys).flatMap((key) =>
+    key.kind === 'sku' && !key.house_number
+      ? [canonicalRecord({ field: 'alias', value: key.sku, kind: 'sku' })]
+      : [],
+  )
+  const undetermined = (['mpn', 'manufacturer'] as const).filter(
+    (field) =>
+      base?.undetermined?.[field] &&
+      !proposals.amendments.some((amendment) => keyText(amendment.value[field])),
+  )
+  return canonicalRecord({ fields: [...new Set([...merged, ...skus])].sort(), undetermined })
+}
+
+/** The fields in which two identities' contents differ; all of them when one isn't known. */
+export function changedIdentityFields(before: string | undefined, after: string | undefined) {
+  const parts = (content: string | undefined, field: string) => {
+    if (content === undefined) {
+      return undefined
+    }
+    const { fields, undetermined } = JSON.parse(content) as {
+      fields: string[]
+      undetermined: string[]
+    }
+    const values = fields.filter((text) => (JSON.parse(text) as { field: string }).field === field)
+    return JSON.stringify([values, undetermined.includes(field)])
+  }
+
+  const differs = (field: string) => {
+    const [left, right] = [parts(before, field), parts(after, field)]
+    return left === undefined || right === undefined || left !== right
+  }
+
+  return [
+    ...(['mpn', 'manufacturer'] as const).filter(differs),
+    ...(differs('alias') ? (['aliases'] as const) : []),
+  ]
 }
 
 /** How an amendment stands against the lot's identity before it. */
@@ -319,7 +382,9 @@ function overridesOperator(
 
 /** The fields an amendment adds or changes, as a revision names them. */
 export function amendedFields(amendment: ResearchIdentityV1Dto) {
-  const fields: ('mpn' | 'manufacturer' | 'aliases' | 'cross_references' | 'resolution')[] = []
+  const fields: (
+    'mpn' | 'manufacturer' | 'aliases' | 'cross_references' | 'resolution' | 'match_notes'
+  )[] = []
   if (amendment.mpn !== undefined) {
     fields.push('mpn')
   }
@@ -334,6 +399,9 @@ export function amendedFields(amendment: ResearchIdentityV1Dto) {
   }
   if (amendment.resolution === 'unresolved') {
     fields.push('resolution')
+  }
+  if (amendment.match_notes?.length) {
+    fields.push('match_notes')
   }
   return fields
 }

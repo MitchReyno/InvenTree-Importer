@@ -22,7 +22,6 @@ import { database } from '#/db/database.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { call, running, withClients } from '#test/support/stage-sessions.ts'
 import {
-  MPN,
   matchFixture,
   operatorLots,
   stageJobs,
@@ -31,6 +30,8 @@ import {
   sweepLog,
   dueNow,
 } from '#test/support/match-lots.ts'
+import { givenModes } from '#test/support/stage-outputs.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -242,7 +243,7 @@ describe('the Match sweep', () => {
   })
 
   test('a request the session worker committed settles through the API sweep after a restart', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const crystal = await batch.lot('16 mhz crystal')
     const before = await batch.successors(crystal.id)
@@ -251,10 +252,17 @@ describe('the Match sweep', () => {
       "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
       [identity.id],
     )
-    // Examine republishes the identity on the worker's writer role: only the request commits.
+    const [observation] = crystal.evidence_observation_ids
+    const sources = [{ kind: 'evidence_observation', evidence_observation_id: observation }]
+    // Examine names the lot's maker on the worker's writer role: only the request commits.
     await withClients(async (open) => {
       const lead = await open(batch.deps.toolUrl, await running(fixture, batch.leadAttempt))
-      const published = await call(lead, 'propose', { proposal: value.rows[0].value })
+      const published = await call(lead, 'propose', {
+        proposal: {
+          ...value.rows[0].value,
+          maker: { name: 'Epson', method: 'text', confidence: 'high', sources },
+        },
+      })
       assert.strictEqual(published.ok, true, JSON.stringify(published))
     })
     const pending = await fixture.db.pool.query(
@@ -268,26 +276,26 @@ describe('the Match sweep', () => {
     await fixture.start({
       matchSweep: { reader: undefined },
     })
-    const deadline = Date.now() + 30_000
-    const research = before.find((row) => row.stage === 'research')!
-    for (;;) {
-      const after = await batch.successors(crystal.id)
-      const queued = after.find((row) => row.stage === 'research')
-      if (queued && queued.attempt_id !== research.attempt_id) {
-        // A new identity with nothing to search with is identified first: Research identifies it
-        // and Images waits, its earlier work stopped.
-        assert.deepEqual(
-          after.map((row) => [row.stage, row.attempt_state]),
-          [
-            ['images', 'superseded'],
-            ['research', 'queued'],
-          ],
-        )
-        break
-      }
-      assert.ok(Date.now() < deadline, 'the API sweep settled nothing')
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
+    await until(
+      'the API sweep settles the request',
+      async () =>
+        (
+          await fixture.db.pool.query(
+            'SELECT 1 FROM processing_match_search WHERE lot_id=$1 AND settlement IS NULL',
+            [crystal.id],
+          )
+        ).rowCount,
+      (waiting) => waiting === 0,
+      { timeoutMs: 30_000, intervalMs: 100 },
+    )
+    // An identity with nothing to search with is identified first: Research is given that mode in
+    // the session it has, and Images waits in its own.
+    assert.deepEqual(await batch.successors(crystal.id), before)
+    const [images, research] = before
+    assert.deepEqual(await givenModes(fixture, research.job_id), [
+      { stage: 'research', mode: 'identify' },
+    ])
+    assert.deepEqual(await givenModes(fixture, images.job_id), [])
   })
 
   test('the sweep recovers its settle run only once every failed request has left', async (t) => {

@@ -10,7 +10,6 @@ import {
   EXISTING,
   fakeMatchBatch,
   keysOf,
-  MPN,
 } from '#test/support/fake-match-batch.ts'
 import { partCandidate } from '#test/support/match-results.ts'
 import {
@@ -19,6 +18,7 @@ import {
   reopenMatch,
   requestDriftedSearches,
 } from './match.service.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -147,13 +147,18 @@ describe('match.service', () => {
       })
     })
 
-    test('a batch of an earlier version is not matched', async () => {
-      const { config, pool, refusal } = world()
-      const earlier = { ...config, profileId: 'shared-vm-agent/1' as const }
+    test('it stands on an existing Part too, by what it was searched with', async () => {
+      const { bindingOf, check, lotRow, matchOf, relink, requested } = world()
+      Object.assign(lotRow(FIRST), { origin: 'agent', agent_session_id: testId('a', 6) })
+      relink(FIRST, EXISTING)
+      matchOf(FIRST).binding = bindingOf(FIRST)
 
-      const code = await refusal(checkMatches(pool, earlier, BATCH, 'check', { lot_ids: [FIRST] }))
+      await check([FIRST])
 
-      assert.strictEqual(code, 'unsupported_processing_profile')
+      assert.deepInclude(requested(FIRST), {
+        identity: { kind: 'operator', revision: '4' },
+        keys: keysOf(MPN),
+      })
     })
   })
 
@@ -327,22 +332,6 @@ describe('match.service', () => {
       assert.strictEqual(setup.searches(FIRST), 1)
       const read = setup.queries.slice(from).map(({ text }) => text)
       assert.isFalse(read.some((text) => text.includes('public.processing_match')))
-    })
-
-    test('a batch of an earlier version is left alone', async () => {
-      const setup = world()
-      setup.choose(DRAFTED, draftOf('RC0603FR-0722KL'))
-
-      await edited(
-        setup,
-        { kind: 'part', id: DRAFTED },
-        {
-          ...setup.config,
-          profileId: 'shared-vm-agent/1',
-        },
-      )
-
-      assert.strictEqual(setup.searches(FIRST), 1)
     })
   })
 })

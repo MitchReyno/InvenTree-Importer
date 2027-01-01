@@ -9,18 +9,17 @@ import {
   type MediaKinds,
   stockSources,
 } from '@invimport/contracts'
-import { lotAgentOutcomes, type PartAgentUse } from '#/processing/field-questions.service.ts'
-import type { SessionBlocks } from '#/processing/flags/session-blocks.ts'
-import { CaptureError } from '#/capture/model.ts'
+import { batchAgentState, lotAgentOutcomes } from '#/processing/field-questions.service.ts'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { mediaSnapshot } from '#/media/read.service.ts'
 import { mediaSupportedSubjects } from '#/media/supported-subjects.ts'
 import {
-  scopeMediaInputs,
+  assessMediaInputs,
   type MediaInputs,
   type MediaInputVersion,
 } from '#/media/inputs.service.ts'
-import type { MediaSnapshotDto } from '@invimport/contracts'
+import type { ManualIssueDto, MediaSnapshotDto } from '@invimport/contracts'
+import { quotedLabel } from '#/review/issue.ts'
 import { materialize, issue, type LotStageInputs, type ManualMaterial } from '#/review/model.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { fillsOf, parameterConfirmations, partAttachmentModes } from '#/records/fills.service.ts'
@@ -32,25 +31,11 @@ import { createsCatalogueDrafts, type ManualConfig } from '#/review/authority.se
 const MAX_APPROVED_MEDIA_VERSIONS = 64
 const MAX_APPROVED_MEDIA_BYTES = 256n * 1024n * 1024n
 
-async function unavailableMedia(
-  client: PoolClient,
-  config: ManualConfig,
-  snapshot: CaptureSnapshotDto,
-  material: ManualMaterial,
-) {
-  if (config.mediaEnabled === undefined) {
-    return material
-  }
-  const retained = await mediaBatch(client, snapshot.id)
-  if (retained.length) {
-    material.issues.push(
-      issue(
-        'media_storage_unavailable',
-        'Restore the configured private media store before preparing this batch. Retained selections cannot be omitted.',
-      ),
-    )
-  }
-  return material
+function storageUnavailable() {
+  return issue(
+    'media_storage_unavailable',
+    'Restore the configured private media store before preparing this batch. Retained selections cannot be omitted.',
+  )
 }
 
 /**
@@ -83,50 +68,41 @@ export function requireBoundedClosure(
   return unique.size <= MAX_APPROVED_MEDIA_VERSIONS && totalBytes <= MAX_APPROVED_MEDIA_BYTES
 }
 
-/**
- * The selected lots' confirmed images (with media) and confirmed key-parameter fills, which a
- * `/7` plan uses: each lot's own review facts bind them. A lot with neither has no entry.
- */
-async function lotStageInputs(
+/** What every lot's stage inputs are worked out from. */
+async function batchStageState(
   client: PoolClient,
   config: ManualConfig,
   snapshot: CaptureSnapshotDto,
-  selectedIds: readonly string[],
   options: { mediaEnabled: boolean; lock: boolean; mediaKinds?: MediaKinds },
-): Promise<{
-  inputs: Map<string, LotStageInputs>
-  parts: Map<string, PartAgentUse>
-  blocks: Map<string, SessionBlocks>
-}> {
+) {
   const batchId = snapshot.id
-  const selected = new Set(selectedIds)
   // Every lot's fills, as Records reads them: a shared Part's fills come from each of its lots.
-  const confirmed = await parameterConfirmations(
-    client,
-    batchId,
-    snapshot.lots.map((lot) => lot.id),
-  )
-  const allFills = fillsOf(confirmed)
-  const companies = await companyPartChoices(
-    client,
-    batchId,
-    snapshotTargets(snapshot, selectedIds),
-  )
-  const fills = allFills.filter((fill) => selected.has(fill.lot_id))
-  const { outcomes, parts, blocks } = await lotAgentOutcomes(
-    client,
-    config,
-    snapshot,
-    [...selected].sort(),
-    {
-      lock: options.lock,
-      fillConfirmations: allFills,
-      ...(options.mediaKinds ? { mediaKinds: options.mediaKinds } : {}),
-    },
-  )
+  const lotIds = snapshot.lots.map((lot) => lot.id)
+  const confirmed = await parameterConfirmations(client, batchId, lotIds)
+  const fills = fillsOf(confirmed)
+  const companies = await companyPartChoices(client, batchId, snapshotTargets(snapshot, lotIds))
+  const agents = await batchAgentState(client, config, snapshot, {
+    lock: options.lock,
+    fillConfirmations: fills,
+    ...(options.mediaKinds ? { mediaKinds: options.mediaKinds } : {}),
+  })
   const selections = options.mediaEnabled ? await currentImageSelections(client, batchId) : []
+  return { confirmed, fills, companies, agents, selections }
+}
+
+/**
+ * The selected lots' confirmed images (with media) and confirmed key-parameter fills, which a
+ * plan uses: each lot's own review facts bind them. A lot with neither has no entry.
+ */
+function lotStageInputs(
+  { confirmed, fills, companies, agents, selections }: Awaited<ReturnType<typeof batchStageState>>,
+  snapshot: CaptureSnapshotDto,
+  selectedIds: readonly string[],
+) {
+  const lotIds = [...new Set(selectedIds)].sort()
+  const { outcomes, parts } = lotAgentOutcomes(agents, snapshot, lotIds)
   const inputs = new Map<string, LotStageInputs>()
-  for (const lotId of [...selected].sort()) {
+  for (const lotId of lotIds) {
     const images = (selections.find((selection) => selection.lotId === lotId)?.images ?? []).map(
       (image) => ({
         role: image.role,
@@ -158,10 +134,69 @@ async function lotStageInputs(
       })
     }
   }
-  return { inputs, parts, blocks }
+  return { inputs, parts, blocks: agents.blocks }
 }
 
-/** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
+/** Reads on the first call and answers every later one from that read. */
+function once<T>(read: () => Promise<T>): () => Promise<T> {
+  let result: Promise<T> | undefined
+  return () => (result ??= read())
+}
+
+/** Builds the exact material of any selection of one batch's lots. */
+export type BatchMaterials = (selectedIds: string[]) => Promise<ManualMaterial>
+
+/**
+ * Materials for a transaction that asks about many selections of one batch. What they share is
+ * read once, on first use, so nothing may write to the batch between two calls. `lock` holds the
+ * media and settings, for a transaction that plans with them.
+ */
+export function batchMaterials(
+  client: PoolClient,
+  config: ManualConfig,
+  snapshot: CaptureSnapshotDto,
+  lock = false,
+): BatchMaterials {
+  const reviewContext = once(() => loadReviewContext(client, snapshot.id))
+  // A Part may name a new supplier in a batch with no catalogue draft.
+  const drafted =
+    snapshot.catalogue_drafts.length > 0 ||
+    snapshot.reference_drafts.some((draft) => draft.kind === 'company')
+  const catalogueDrafts = once(
+    async () => drafted && (await createsCatalogueDrafts(client, config)),
+  )
+  // A deployment that never had media has none to miss.
+  const mediaMissing = once(
+    async () =>
+      config.mediaEnabled !== undefined && (await mediaBatch(client, snapshot.id)).length > 0,
+  )
+  const batchMedia = once(async () => {
+    if (lock) {
+      await lockMediaRevision(client, snapshot.id)
+    }
+    return mediaSnapshot(client, config, snapshot.id)
+  })
+  const stageState = once(async () =>
+    batchStageState(
+      client,
+      config,
+      snapshot,
+      config.mediaEnabled
+        ? { mediaEnabled: true, lock, mediaKinds: mediaKindsOf(await batchMedia()) }
+        : { mediaEnabled: false, lock },
+    ),
+  )
+  return (selectedIds) =>
+    materialOf(snapshot, selectedIds, Boolean(config.mediaEnabled), {
+      reviewContext,
+      catalogueDrafts,
+      mediaMissing,
+      batchMedia,
+      stageState,
+    })
+}
+
+/** One selection's material, for a transaction that asks about no other. */
 export async function materializeWithMedia(
   client: PoolClient,
   config: ManualConfig,
@@ -169,14 +204,37 @@ export async function materializeWithMedia(
   selectedIds: string[],
   lock = true,
 ): Promise<ManualMaterial> {
-  const context = await loadReviewContext(client, snapshot.id)
-  const createsCatalogue =
-    Boolean(snapshot.catalogue_drafts?.length) && (await createsCatalogueDrafts(client, config))
-  if (!config.mediaEnabled) {
-    const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
-      mediaEnabled: false,
-      lock,
-    })
+  return batchMaterials(client, config, snapshot, lock)(selectedIds)
+}
+
+/** Each part of a batch's shared state, read when a material first needs it. */
+interface BatchReads {
+  reviewContext: () => ReturnType<typeof loadReviewContext>
+  catalogueDrafts: () => Promise<boolean>
+  mediaMissing: () => Promise<boolean>
+  batchMedia: () => Promise<MediaSnapshotDto>
+  stageState: () => ReturnType<typeof batchStageState>
+}
+
+/**
+ * The digest of media that can't be used yet. No usable media reads this way, so a review of it
+ * never counts, and it still changes with the media, so a dismissed warning doesn't outlive it.
+ */
+function unusableDigest(inputs: MediaInputs) {
+  return `unavailable:${inputs.digest.toString('hex')}`
+}
+
+/** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
+async function materialOf(
+  snapshot: CaptureSnapshotDto,
+  selectedIds: string[],
+  mediaEnabled: boolean,
+  reads: BatchReads,
+): Promise<ManualMaterial> {
+  const context = await reads.reviewContext()
+  const createsCatalogue = await reads.catalogueDrafts()
+  if (!mediaEnabled) {
+    const stage = lotStageInputs(await reads.stageState(), snapshot, selectedIds)
     const base = materialize(
       snapshot,
       selectedIds,
@@ -192,7 +250,10 @@ export async function materializeWithMedia(
     if (base.companies.some((company) => company.logo)) {
       base.issues.push(logoUnavailable())
     }
-    return unavailableMedia(client, config, snapshot, base)
+    if (await reads.mediaMissing()) {
+      base.issues.push(storageUnavailable())
+    }
+    return base
   }
   const base = materialize(
     snapshot,
@@ -206,48 +267,41 @@ export async function materializeWithMedia(
     undefined,
     createsCatalogue,
   )
-  if (lock) {
-    await lockMediaRevision(client, snapshot.id)
-  }
-  const media = await mediaSnapshot(client, config, snapshot.id)
+  const media = await reads.batchMedia()
   const inputsBySubject = new Map<string, MediaInputs>()
   const digests = new Map<string, string>()
-  for (const subject of base.subjects) {
-    let inputs: MediaInputs
-    try {
-      inputs = scopeMediaInputs(media, [subject.subjectId])
-    } catch (error) {
-      if (error instanceof CaptureError && error.code === 'media_not_ready') {
-        base.issues.push(
-          issue(
-            'media_not_ready',
-            'Wait for linked media preparation or remove that evidence link from this scope.',
-          ),
-        )
-        return base
-      }
-      // TODO(#1262): one subject over the media limit fails the whole read.
-      throw error
+  const mediaIssues: ManualIssueDto[] = []
+  // Media still being prepared counts towards the scope's limit too.
+  const unready: MediaInputVersion[] = []
+  let waiting = false
+  for (const { subjectId } of base.subjects) {
+    const { inputs, preparing, overLimit } = assessMediaInputs(media, [subjectId])
+    waiting ||= preparing
+    if (overLimit) {
+      mediaIssues.push(...subjectLimits(snapshot, selectedIds, subjectId))
+    } else if (preparing) {
+      unready.push(...inputs.versions)
     }
-    if (inputs.versions.length || inputs.attachments.length) {
-      inputsBySubject.set(subject.subjectId, inputs)
-      digests.set(subject.subjectId, inputs.digest.toString('hex'))
+    if (overLimit || preparing) {
+      digests.set(subjectId, unusableDigest(inputs))
+    } else if (inputs.versions.length || inputs.attachments.length) {
+      inputsBySubject.set(subjectId, inputs)
+      digests.set(subjectId, inputs.digest.toString('hex'))
     }
   }
-  if (!requireBoundedClosure(inputsBySubject)) {
-    base.issues.push(
+  if (waiting) {
+    mediaIssues.push(
       issue(
-        'media_scope_limit',
-        'Choose a smaller scope: one preparation supports at most 64 media versions and 256 MiB of exact retained bytes.',
+        'media_not_ready',
+        'Wait for linked media preparation or remove that evidence link from this scope.',
       ),
     )
-    return base
   }
-  const stage = await lotStageInputs(client, config, snapshot, selectedIds, {
-    mediaEnabled: true,
-    lock,
-    mediaKinds: mediaKindsOf(media),
-  })
+  const bounded = requireBoundedClosure(inputsBySubject, unready)
+  if (!bounded) {
+    mediaIssues.push(scopeLimit())
+  }
+  const stage = lotStageInputs(await reads.stageState(), snapshot, selectedIds)
   const material = materialize(
     snapshot,
     selectedIds,
@@ -260,6 +314,7 @@ export async function materializeWithMedia(
     stage.blocks,
     createsCatalogue,
   )
+  material.issues.push(...mediaIssues)
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject
   material.partAttachments = partAttachmentModes(media)
@@ -275,15 +330,42 @@ export async function materializeWithMedia(
   }
   // The approved closure includes a new supplier logo and its original.
   const logos = material.companies.flatMap((company) => company.logoVersions ?? [])
-  if (logos.length && !requireBoundedClosure(inputsBySubject, logos)) {
-    material.issues.push(
-      issue(
-        'media_scope_limit',
-        'Choose a smaller scope: one preparation supports at most 64 media versions and 256 MiB of exact retained bytes.',
-      ),
-    )
+  if (bounded && logos.length && !requireBoundedClosure(inputsBySubject, [...unready, ...logos])) {
+    material.issues.push(scopeLimit())
   }
   return material
+}
+
+function scopeLimit() {
+  return issue(
+    'media_scope_limit',
+    'Choose a smaller scope: one preparation supports at most 64 media versions and 256 MiB of exact retained bytes.',
+  )
+}
+
+/**
+ * Tells each selected lot that its own media, or its Part's, is over what one of them takes, and
+ * the way back under it.
+ */
+function subjectLimits(
+  snapshot: CaptureSnapshotDto,
+  selectedIds: readonly string[],
+  subjectId: string,
+) {
+  const part = snapshot.parts.find((item) => item.id === subjectId)
+  return snapshot.lots
+    .filter((lot) => selectedIds.includes(lot.id))
+    .filter((lot) => (part ? lot.part_subject_id === part.id : lot.id === subjectId))
+    .map((lot) => {
+      const named = part
+        ? `The shared Part “${quotedLabel(part.label)}”`
+        : `Lot “${quotedLabel(lot.label)}”`
+      return issue(
+        'media_scope_limit',
+        `${named} has too many photos and documents linked or attached, or too much text in their notes. Remove some of them, or shorten the notes.`,
+        lot.id,
+      )
+    })
 }
 
 function logoUnavailable() {

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 
 const context = '60000000-0000-4000-8000-000000000006'
@@ -10,6 +11,7 @@ export const VECTOR_LOT_B = '31000000-0000-4000-8000-000000000031'
 
 /** Fixed shape: two lots sharing one Part, an override and an inherited default. */
 export const reviewVectorSnapshot: CaptureSnapshotDto = {
+  ...EMPTY_CAPTURE,
   id: '10000000-0000-4000-8000-000000000001',
   source_id: '11000000-0000-4000-8000-000000000011',
   title: 'Frozen review vector',
@@ -19,7 +21,6 @@ export const reviewVectorSnapshot: CaptureSnapshotDto = {
   actor_id: '50000000-0000-4000-8000-000000000005',
   target_context_id: context,
   defaults: {
-    quantity: { mode: 'unset' },
     location: {
       mode: 'set',
       value: {
@@ -48,6 +49,7 @@ export const reviewVectorSnapshot: CaptureSnapshotDto = {
   ],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: VECTOR_LOT_A,
       label: 'Packet A',
       revision: '3',
@@ -57,6 +59,7 @@ export const reviewVectorSnapshot: CaptureSnapshotDto = {
       location: { mode: 'inherit' },
     },
     {
+      ...OPERATOR_LOT,
       id: VECTOR_LOT_B,
       label: 'Packet B',
       revision: '3',

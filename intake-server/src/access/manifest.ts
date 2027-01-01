@@ -4,7 +4,7 @@ import type { RoleMap } from '#/execution/server-identity.ts'
 export type Role = readonly [ruleset: string, permission: string]
 
 /** Raise when either list changes, so a check made for the old list no longer counts. */
-const MANIFEST_VERSION = 1
+const MANIFEST_VERSION = 2
 
 /** What reading the inventory takes, in any mode. */
 const READ_ROLES: readonly Role[] = [
@@ -26,6 +26,7 @@ export const WRITE_ROLES: readonly Role[] = [
   ['purchase_order', 'add'],
   ['purchase_order', 'change'],
   ['part_category', 'view'],
+  ['part_category', 'add'],
 ]
 
 /** Everything the running release needs of its user, and a name for that set. */

@@ -142,7 +142,7 @@ export async function recordOwnParts(
 ) {
   for (const lotId of [...lotIds].sort()) {
     const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
-    if (!lot || lot.retired === true || !lot.part_subject_id) {
+    if (!lot || lot.retired || !lot.part_subject_id) {
       continue
     }
     const row = await lockMatch(client, lotId)

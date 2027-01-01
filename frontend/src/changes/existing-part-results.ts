@@ -1,4 +1,8 @@
-import type { CaptureSnapshotDto, SupportedEffectResultDto } from '@invimport/contracts'
+import {
+  shownSku,
+  type CaptureSnapshotDto,
+  type SupportedEffectResultDto,
+} from '@invimport/contracts'
 
 type Effect = SupportedEffectResultDto
 type Kind = Pick<Effect, 'kind'>
@@ -39,7 +43,7 @@ function presentPart({ existing_record: found, inputs }: Effect, noun: string) {
   }
   return found.value === (inputs.MPN ?? inputs.SKU)
     ? `the Part already had this ${noun} (#${found.pk})`
-    : `the Part already had the ${noun} “${found.value}” from this company (#${found.pk})`
+    : `the Part already had the ${noun} “${shownSku(found.value)}” from this company (#${found.pk})`
 }
 
 /** Why a change to an existing Part was stopped, where its kind or what was found says more. */

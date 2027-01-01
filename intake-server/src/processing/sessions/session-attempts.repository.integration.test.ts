@@ -1,23 +1,24 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, describe, test } from 'vitest'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import { citations, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
 import { transaction } from '#/db/database.ts'
 import { RESULT_PROJECTION_BYTES } from '#/processing/model.ts'
 import { selectBatchResultBytes } from './session-attempts.repository.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 describe('the batch’s retained result bytes', () => {
   test('a record is charged its bytes and one allowance, whatever question material it gives', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)
     const lot = await batch.lot('led 0603 red')
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )!
     const { note } = citations((await inputOf(fixture, batch.leadAttempt)).manifest)
     const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }

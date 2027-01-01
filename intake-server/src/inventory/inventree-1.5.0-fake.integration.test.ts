@@ -1,3 +1,4 @@
+import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, afterAll, beforeAll, test, describe } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
@@ -35,14 +36,6 @@ describe('inventree-1.5.0-fake', () => {
     return sequenceNamed(name).steps
   }
 
-  function without(value: unknown, keys: string[]): Json {
-    const copy = { ...(value as Json) }
-    for (const key of keys) {
-      delete copy[key]
-    }
-    return copy
-  }
-
   /** A reply whose items' creation times keep only their form, since each run makes new items. */
   function untimed(value: unknown): unknown {
     return JSON.parse(JSON.stringify(value), (key, field: unknown) =>
@@ -64,7 +57,7 @@ describe('inventree-1.5.0-fake', () => {
 
   beforeAll(async () => {
     db = await isolatedDatabase({ migrate: false })
-    fake = await inventoryFake(db.pool, 0, false, false, true, true, '127.0.0.1', 'inventree-1.5.0')
+    fake = await inventoryFake(db.pool, 0, false, false, true, true, 'inventree-1.5.0')
   })
 
   afterAll(async () => {
@@ -425,7 +418,7 @@ describe('inventree-1.5.0-fake', () => {
     const { status, body } = await send('GET', `/api/part/${pk}/`)
     assert.strictEqual(status, 200)
     const recorded = recordedCase('part_read').response.body as Json
-    const read = ['IPN', 'description', 'image', 'active', 'variant_of']
+    const read = ['IPN', 'description', 'image', 'active', 'variant_of', 'purchaseable']
     const defaults = Object.fromEntries(read.map((name) => [name, recorded[name]]))
     assert.deepInclude(body, { ...defaults, pk, name: 'Made', category: 81 })
   })

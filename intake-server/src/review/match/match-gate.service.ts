@@ -1,17 +1,12 @@
 import { clock } from '#/time/clock.ts'
-import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
-import { transaction } from '#/db/database.ts'
 import { sha256, verifyBytes } from '#/db/authority.ts'
-import { fail } from '#/capture/model.ts'
-import type {
-  MatchListResult,
-  MatchReader,
-  MatchRecordResult,
-  MatchRowsByKind,
-} from '#/inventory/match-reads.ts'
+import { fail, failDamaged } from '#/capture/model.ts'
+import type { MatchListResult, MatchReader, MatchRowsByKind } from '#/inventory/match-reads.ts'
+import type { OrderReader } from '#/inventory/order-reads.ts'
+import type { MatchRecordResult } from '#/inventory/read-replies.ts'
 import {
   LIST_MAX_TIMEOUT_MS,
   type MatchListKind,
@@ -21,7 +16,6 @@ import {
 import { proveCompleteList } from '#/inventory/complete-list.ts'
 import { PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { batchInputVersion } from '#/processing/stage-policy.service.ts'
 import {
   pinnedValidationRefusal,
   validationFindings,
@@ -33,64 +27,54 @@ import {
 } from '#/processing/match/validation.service.ts'
 import { issue, type ManualMaterial } from '#/review/model.ts'
 import { resolvedTarget } from '#/review/resolved-target.ts'
+import {
+  listIntent,
+  listReceipt,
+  readJournal,
+  recordIntent,
+  recordReceipt,
+} from '#/review/read-journal.service.ts'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
 import { targetAgrees } from '@invimport/contracts'
 import { redactRuns } from '#/review/run-access.service.ts'
 import type { ConfirmedFillReader, StageFacts } from '#/review/stage-plan.service.ts'
 import { readChangeFacts, type ChangeReads } from './change-reads.service.ts'
-import { matchReadDigest, type MatchReadReceipt } from './match-receipts.service.ts'
+import { matchReadDigest } from './match-receipts.service.ts'
 import {
-  insertListReadIntent,
-  insertListReadResult,
   insertMatchFindingPage,
   insertMatchValidation,
   selectMatchValidations,
+  selectSubjectListReads,
   type ListReadScope,
 } from './match-validations.repository.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 
 /** What preparation and approval need for Match's gate and their list reads. */
 export interface MatchGateDeps {
-  /** The Processing configuration Start uses to tell a batch's pipeline version. */
+  /** The Processing configuration; without a profile there is no Match step. */
   processing?: ProcessingConfig
   /** InvenTree's list reads, bound to the configured target; none makes every read unavailable. */
   reader?: MatchReader
+  /** InvenTree's purchase orders, bound the same way. */
+  orders?: OrderReader
   /** The operator's confirmed key-parameter values for fill lots (the Records slice's reader). */
   confirmedFills?: ConfirmedFillReader
 }
 
-const LIST_READ_VERSION = 'bench-preparation-list-read/1'
-
 /**
- * Whether the batch follows the `/7` pipeline, by the rule Start uses: its lead's sealed input
- * version, or the configuration's for a batch with no lead. Without a Processing profile there is
- * no Match step, and the gate doesn't apply.
- */
-export async function matchPipelineActive(
-  client: PoolClient,
-  processing: ProcessingConfig | undefined,
-  batchId: string,
-) {
-  if (!processing?.profileId) {
-    return false
-  }
-  return (await batchInputVersion(client, processing, batchId)) === 'bench-intake-input/7'
-}
-
-/**
- * Preparation's first, locked step for a `/7` batch: each selected lot's settled Match outcome,
+ * Preparation's first, locked step for a batch: each selected lot's settled Match outcome,
  * taken under its Match lock in lot order, or the issue that blocks it without a validation
  * search. Unselected lots are never looked at.
  */
 export async function matchStandings(
   client: PoolClient,
   deps: MatchGateDeps,
-  batchId: string,
   material: ManualMaterial,
   /** The selected Parts with any earlier run's output (`knownPartBindings`). */
   parts: readonly PartBinding[],
 ): Promise<{ standings: ValidationStanding[]; issues: ManualIssueDto[] }> {
-  if (!(await matchPipelineActive(client, deps.processing, batchId))) {
+  // TODO(#1455): only test fixtures have no Processing profile, and they skip Match here.
+  if (!deps.processing?.profileId) {
     return { standings: [], issues: [] }
   }
   const effects = [...material.effects].sort((a, b) => (a.lot_id < b.lot_id ? -1 : 1))
@@ -107,132 +91,37 @@ export async function matchStandings(
   return { standings, issues }
 }
 
-type JournalOutcome = 'found' | 'empty' | 'unavailable'
-
-/** One read's committed intent: its kind, named filters and page. */
-export function listIntent(operation: MatchListOperation) {
-  const { kind, ...rest } = operation
-  const { limit, offset, ...filters } = rest as Record<string, unknown> & {
-    limit?: number
-    offset?: number
-  }
-  return {
-    schema_version: LIST_READ_VERSION,
-    read: kind,
-    filters,
-    page: limit === undefined ? null : { limit, offset: offset ?? 0 },
-  }
-}
-
-function recordIntent(read: ReadOperation['kind'], pk: string) {
-  return { schema_version: LIST_READ_VERSION, read, filters: { pk }, page: null }
-}
-
-/** A list read's retained receipt: how many rows matched and which this page brought. */
-function listReceipt(result: MatchListResult<{ pk: string }>): {
-  outcome: JournalOutcome
-  receipt: Record<string, unknown>
-} {
-  if (result.kind !== 'found') {
-    return { outcome: 'unavailable', receipt: { outcome: 'unavailable', reason: result.reason } }
-  }
-  const outcome = result.count === 0 && !result.rows.length ? 'empty' : 'found'
-  return {
-    outcome,
-    receipt: { outcome, count: result.count, pks: result.rows.map((row) => row.pk) },
-  }
-}
-
-function recordReceipt(result: MatchRecordResult<{ pk: string }>): {
-  outcome: JournalOutcome
-  receipt: Record<string, unknown>
-} {
-  if (result.kind === 'found') {
-    return { outcome: 'found', receipt: { outcome: 'found', pk: result.value.pk } }
-  }
-  if (result.kind === 'not_found') {
-    return { outcome: 'empty', receipt: { outcome: 'empty' } }
-  }
-  return { outcome: 'unavailable', receipt: { outcome: 'unavailable', reason: result.reason } }
-}
-
 /**
- * The list reader with every read journalled as a preparation target read: an intent committed
- * before the read and its result after, within the preparation's read budget. A read the budget
- * cuts short, or one asked for once it is spent, which is never sent, is retained as unavailable;
- * a list read's own timeout is at most the time left. `settled` waits for every result to be written, and
- * `anyUnavailable` says whether any read was unavailable.
+ * One preparation's list reads for one kind of subject, in each subject's order. It fails when one
+ * is altered or has no answer.
  */
+export async function answeredReads(
+  client: PoolClient,
+  { batchId, commandId, subjectKind }: Omit<ListReadScope, 'subjectId'>,
+) {
+  const reads = await selectSubjectListReads(client, batchId, commandId, subjectKind)
+  for (const read of reads) {
+    if (read.outcome === null || read.outcome === 'unavailable') {
+      failDamaged('retained_preparation_corrupt')
+    }
+    verifyBytes(read.intentBytes, read.intentDigest)
+    verifyBytes(read.receiptBytes!, read.receiptDigest!)
+    const receipt = strictJson(read.receiptBytes!.toString('utf8')) as { outcome?: unknown }
+    if (receipt.outcome !== read.outcome) {
+      failDamaged('retained_preparation_corrupt')
+    }
+  }
+  return reads
+}
+
+/** The list reader with every read journalled; a list's own timeout is at most the time left. */
 export function journalledReader(
   pool: Pool,
   reader: MatchReader,
   scope: ListReadScope,
   deadline: number,
 ) {
-  const receipts: MatchReadReceipt[] = []
-  let sequence = 0
-  let unavailableReads = 0
-  const pending = new Set<Promise<unknown>>()
-
-  async function journal<T>(
-    intent: Record<string, unknown>,
-    /** Sends the read, given the milliseconds of budget left. */
-    read: (remainingMs: number) => Promise<T>,
-    receiptOf: (result: T) => { outcome: JournalOutcome; receipt: Record<string, unknown> },
-    unavailable: T,
-  ): Promise<T> {
-    const intentId = randomUUID()
-    const readSequence = ++sequence
-    const bytes = Buffer.from(canonicalRecord(intent))
-    await transaction(pool, (client) =>
-      insertListReadIntent(client, intentId, scope, readSequence, bytes),
-    )
-    const refused = {
-      outcome: 'unavailable' as const,
-      receipt: { outcome: 'unavailable', reason: 'budget' },
-    }
-    let result: T = unavailable
-    let receipt: { outcome: JournalOutcome; receipt: Record<string, unknown> } = refused
-    // A read once the budget is spent is refused without being sent.
-    const remainingMs = Math.floor(deadline - clock.now())
-    if (remainingMs >= 1) {
-      let cancelTimer: (() => void) | undefined
-      const budget = new Promise<'budget'>((resolve) => {
-        cancelTimer = clock.after(remainingMs, () => resolve('budget'))
-      })
-      try {
-        const raced = await Promise.race([read(remainingMs), budget])
-        if (raced !== 'budget') {
-          result = raced
-          receipt = receiptOf(raced)
-        }
-      } finally {
-        cancelTimer?.()
-      }
-    }
-    if (receipt.outcome === 'unavailable') {
-      unavailableReads += 1
-    }
-    const receiptBytes = Buffer.from(canonicalRecord(receipt.receipt))
-    await transaction(pool, (client) =>
-      insertListReadResult(client, intentId, receipt, receiptBytes),
-    )
-    receipts[readSequence - 1] = {
-      id: intentId,
-      sequence: readSequence,
-      intent: sha256(bytes).toString('hex'),
-      outcome: receipt.outcome,
-      result: sha256(receiptBytes).toString('hex'),
-    }
-    return result
-  }
-
-  function tracked<T>(work: Promise<T>) {
-    pending.add(work)
-    // Callers hold `work` and see its rejection; this derived promise only must not go unhandled.
-    void work.finally(() => pending.delete(work)).catch(() => undefined)
-    return work
-  }
+  const journal = readJournal(pool, scope, deadline)
 
   /** One record read by PK, journalled as `read`. */
   function record<T extends { pk: string }>(
@@ -240,8 +129,11 @@ export function journalledReader(
     pk: string,
     send: () => Promise<MatchRecordResult<T>>,
   ) {
-    return tracked(
-      journal<MatchRecordResult<T>>(recordIntent(read, pk), send, recordReceipt, unavailableRecord),
+    return journal.read<MatchRecordResult<T>>(
+      recordIntent(read, pk),
+      send,
+      recordReceipt,
+      unavailableRecord,
     )
   }
 
@@ -253,14 +145,12 @@ export function journalledReader(
       operation: Extract<MatchListOperation, { kind: K }>,
       timeoutMs?: number,
     ): Promise<MatchListResult<MatchRowsByKind[K]>> {
-      return tracked(
-        journal(
-          listIntent(operation),
-          (remainingMs) =>
-            reader.list(operation, Math.min(timeoutMs ?? LIST_MAX_TIMEOUT_MS, remainingMs)),
-          (result) => listReceipt(result as MatchListResult<{ pk: string }>),
-          unavailableList as MatchListResult<MatchRowsByKind[K]>,
-        ),
+      return journal.read(
+        listIntent(operation),
+        (remainingMs) =>
+          reader.list(operation, Math.min(timeoutMs ?? LIST_MAX_TIMEOUT_MS, remainingMs)),
+        (result) => listReceipt(result as MatchListResult<{ pk: string }>),
+        unavailableList as MatchListResult<MatchRowsByKind[K]>,
       )
     },
     category: (pk) => record('get_category', pk, () => reader.category(pk)),
@@ -272,16 +162,9 @@ export function journalledReader(
   }
   return {
     reader: journalled,
-    digest: () => matchReadDigest(receipts),
-    async settled() {
-      while (pending.size) {
-        await Promise.allSettled([...pending])
-      }
-    },
-    /** Whether any read so far was unavailable: the validation can't stand on what it read. */
-    anyUnavailable() {
-      return unavailableReads > 0
-    },
+    digest: () => matchReadDigest(journal.receipts()),
+    settled: journal.settled,
+    anyUnavailable: journal.anyUnavailable,
   }
 }
 
@@ -657,7 +540,7 @@ export async function publishValidations(
 }
 
 /**
- * Approval's check that each `/7` lot's stock still goes where its validation's outcome decided,
+ * Approval's check that each lot's stock still goes where its validation's outcome decided,
  * by the rule preparation applies (`targetAgrees` on `resolvedTarget`), now that earlier runs'
  * outputs are read again.
  */
@@ -675,10 +558,9 @@ export function requireTargetsAgree(
 }
 
 /**
- * Approval's Match check for a `/7` batch, by the pipeline rule Start uses now: each selected lot
- * needs this preparation's recorded successful validation, and the Match state it pinned must
- * still be the lot's, checked under the lot's Match lock. A preparation made before the batch
- * followed `/7` has none, and is refused.
+ * Approval's Match check: each selected lot needs this preparation's recorded successful
+ * validation, and the Match state it pinned must still be the lot's, checked under the lot's
+ * Match lock.
  */
 export async function requireMatchValidations(
   client: PoolClient,
@@ -688,7 +570,8 @@ export async function requireMatchValidations(
   lotIds: readonly string[],
 ): Promise<Map<string, StageFacts>> {
   const facts = new Map<string, StageFacts>()
-  if (!(await matchPipelineActive(client, deps.processing, batchId))) {
+  // TODO(#1455): only test fixtures have no Processing profile, and they skip Match here.
+  if (!deps.processing?.profileId) {
     return facts
   }
   const rows = await selectMatchValidations(client, batchId, prepareCommandId)

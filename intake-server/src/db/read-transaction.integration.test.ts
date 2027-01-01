@@ -28,4 +28,23 @@ describe('readTransaction on PostgreSQL', () => {
       readTransaction(db.pool, (client) => client.query('DELETE FROM note')),
     ).rejects.toThrow('read-only transaction')
   })
+
+  test('a read made again under another search path reads that path’s table', async (t) => {
+    const db = await isolatedDatabase()
+    testCleanup(t).after(() => db.dispose())
+    await db.pool.query('CREATE TABLE public.note AS SELECT 1 AS id')
+    await db.pool.query('CREATE SCHEMA hiding')
+    await db.pool.query('CREATE TABLE hiding.note AS SELECT 2 AS id')
+
+    await readTransaction(db.pool, async (client) => {
+      const read = async () => (await client.query('SELECT id FROM note')).rows
+      await client.query('SET LOCAL search_path = hiding')
+      assert.deepEqual(await read(), [{ id: 2 }])
+      await client.query('SAVEPOINT before_public')
+      await client.query('SET LOCAL search_path = public')
+      assert.deepEqual(await read(), [{ id: 1 }])
+      await client.query('ROLLBACK TO SAVEPOINT before_public')
+      assert.deepEqual(await read(), [{ id: 2 }])
+    })
+  })
 })

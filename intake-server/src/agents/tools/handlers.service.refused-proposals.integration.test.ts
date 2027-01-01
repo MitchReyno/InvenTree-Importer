@@ -4,19 +4,20 @@ import type { ValidationIssue } from '@invimport/contracts'
 import { followRefusal, refusedProposals, type KnownSources } from '@invimport/contracts/testing'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 describe('refused proposals', () => {
   test('an Examine session that follows each refusal to the letter publishes its record', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+    const batch = await formedBatch(t, { images: true })
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const lot = await batch.lot('led 0603 red')
     const snapshot = await snapshotOf(batch.fixture, batch.batchId)
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
+    const observation = snapshot.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )!
     // The lead's own turn fetched this photo and was handed it, so the session may cite it.
     const versionId = observation.evidence_version_id

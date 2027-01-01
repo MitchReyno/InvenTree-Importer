@@ -7,21 +7,17 @@ import { registerMediaRoutes } from '#/media/routes.ts'
 import { currentDatasheetUrl } from '#/processing/research-datasheet.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { researchDatasheet } from '#test/support/research-datasheet.ts'
-import {
-  decided,
-  res0144,
-  stageFixture,
-  type StageFixture,
-} from '#test/support/stage-preparation.ts'
+import { decided, res0144, stageFixture } from '#test/support/stage-preparation.ts'
 import { fetchDatasheet } from './datasheet-fetch.service.ts'
 import { FetchRefusal } from './fetch-refusal.ts'
+import type { ManualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
 const URL_ = 'https://maker.example/res.pdf'
 const PDF = Buffer.from('%PDF-1.7 fetched')
 
-async function fetched(fixture: StageFixture, batchId: string, lotId: string, url = URL_) {
+async function fetched(fixture: ManualFixture, batchId: string, lotId: string, url = URL_) {
   const receipt = (await fetchDatasheet(
     fixture.api.pool,
     fixture.config,
@@ -37,12 +33,12 @@ async function fetched(fixture: StageFixture, batchId: string, lotId: string, ur
   return { receipt }
 }
 
-async function media(fixture: StageFixture, batchId: string) {
+async function media(fixture: ManualFixture, batchId: string) {
   return (await fixture.http(`/batches/${batchId}/media`)).value as MediaSnapshotDto
 }
 
 /** A batch whose first lot's Research found a datasheet address. */
-async function researched(fixture: StageFixture) {
+async function researched(fixture: ManualFixture) {
   const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
   await researchDatasheet(fixture, batchId, lots[0], { url: URL_ })
   return { batchId, lots }

@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { existingPartChangeKey } from '#/execution/effects/existing-part-changes.ts'
+import { existingPartChangeKey, supplierRef } from '#/execution/effects/existing-part-changes.ts'
 import { manufacturerDatasheetKey } from '#/execution/effects/manufacturer-datasheets.ts'
 import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
@@ -104,7 +104,9 @@ export function plannedKeys(plan: EffectsPlan): { key: PlannedKey; operationKey:
         return { operationKey, key }
       }
       case 'add_supplier_part': {
-        const { supplier: company, sku: number } = change
+        const supplier = supplierRef(change)
+        const company = 'pk' in supplier ? supplier.pk : supplier.draftId
+        const number = change.sku
         return {
           operationKey,
           key: { kind: 'company', part, role: 'supplier', company, number } as const,

@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
@@ -27,10 +28,11 @@ const location = {
 
 function capture(extra: object = {}, lotExtra: object = {}): CaptureSnapshotDto {
   return {
+    ...EMPTY_CAPTURE,
     id: id(1),
     revision: '9',
     target_context_id: context,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'set', value: location } },
+    defaults: { location: { mode: 'set', value: location } },
     parts: [
       {
         id: part,
@@ -161,7 +163,7 @@ const job = (n: number, stage: string, proposals: object[]) => ({
 })
 
 const processing = (jobs: object[]) =>
-  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+  ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
 
 function stockRecord(input: { capture: CaptureSnapshotDto; processing?: ProcessingSnapshotDto }) {
   const result: BatchRecordsDto = projectRecords({

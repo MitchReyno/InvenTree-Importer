@@ -109,15 +109,6 @@ export function includeLot(client: PoolClient, lotId: string) {
   )
 }
 
-export function selectLotOrigin(client: PoolClient, lotId: string) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ origin: captureLots.origin })
-      .from(captureLots)
-      .where(eq(captureLots.id, lotId)),
-  )
-}
-
 export function selectLotEstimate(client: PoolClient, lotId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -197,29 +188,6 @@ export function setLotOperatorEdited(
       .update(captureLots)
       .set({ operatorEdited, changedRevision: revision })
       .where(eq(captureLots.id, lotId)),
-  )
-}
-
-/** The batch's subjects with each lot's lead-facing facts and whether it is retired. */
-export function selectLeadSubjects(client: PoolClient, batchId: string) {
-  return client.query<{
-    id: string
-    kind: 'lot' | 'part'
-    label: string
-    origin: 'agent' | 'operator' | null
-    operator_edited: boolean | null
-    reexamine: boolean | null
-    part_subject_id: string | null
-    estimated_quantity: string | null
-    observation_set_version: string | null
-    retired: boolean
-  }>(
-    `SELECT s.id,s.kind,s.label,l.origin,l.operator_edited,l.reexamine,l.part_subject_id,l.estimated_quantity,
-       l.observation_set_version::text AS observation_set_version,
-       EXISTS (SELECT 1 FROM public.capture_lot_retirement r WHERE r.lot_id=s.id) AS retired
-     FROM public.capture_subject s LEFT JOIN public.capture_lot l ON l.id=s.id
-     WHERE s.batch_id=$1 ORDER BY s.id`,
-    [batchId],
   )
 }
 

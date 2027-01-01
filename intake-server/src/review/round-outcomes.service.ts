@@ -14,6 +14,8 @@ import type { SupportedState } from '#/execution/effects/effects-state.service.t
 import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { isStockStepKind } from '#/execution/effects/stock-steps.ts'
 import { linesNeeding } from '#/execution/effects/needing-lines.ts'
+import { isOrderStepKind } from '#/execution/effects/purchase-order-plan.ts'
+import { orderCreateKey } from '#/execution/effects/order-steps.ts'
 import {
   datasheetStep,
   deletedNeed,
@@ -22,20 +24,21 @@ import {
 } from '#/execution/effects/state-rules.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
+import { lastLook, recordOutcome, type LastLook } from './last-look.service.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 
-type Reader = Pick<ManualConfig, 'actorId' | 'targetContextId'>
+export type Reader = Pick<ManualConfig, 'actorId' | 'targetContextId'>
 type StepKind = NonNullable<LotRoundDto['ruled_out_by']>['kind']
 
-interface Round {
+export interface Round {
   ref: RoundRefDto
   number: bigint
   approvedAt: Date
 }
 
 /** The import rounds of these runs, each run named only when the reader may open it. */
-async function roundsOf(client: PoolClient, reader: Reader, runIds: readonly string[]) {
+export async function roundsOf(client: PoolClient, reader: Reader, runIds: readonly string[]) {
   const ids = [...new Set(runIds)]
   const rows = ids.length ? await selectRoundNumbers(client, ids) : []
   const readable = await readableRunIds(client, reader, ids)
@@ -73,8 +76,13 @@ function stepFacts(plan: EffectsPlan, states: readonly SupportedState[], state: 
   }
 }
 
-function lotRound({ plan, states, state, live, outcome }: Claim, round: Round): LotRoundDto {
-  const facts = state && isEffectsPlan(plan) ? stepFacts(plan, states, state) : { outcome }
+function lotRound(claim: Claim, round: Round, look: LastLook): LotRoundDto {
+  const { plan, states, live, outcome } = claim
+  const state = claim.state && look(claim, claim.state)
+  const facts =
+    state && isEffectsPlan(plan)
+      ? { ...stepFacts(plan, states, state), outcome: recordOutcome(state) }
+      : { outcome }
   const item = state?.remotePks.length === 1 ? { stock_item: state.remotePks[0] } : {}
   return { ...round.ref, ...facts, live, ...item }
 }
@@ -91,10 +99,14 @@ export async function lotRounds(
     reader,
     last.map(([, { runId }]) => runId),
   )
+  const look = await lastLook(
+    client,
+    last.map(([, claim]) => claim),
+  )
   return new Map(
     last.flatMap(([key, claim]) => {
       const round = rounds.get(claim.runId)
-      return round ? [[key, lotRound(claim, round)] as const] : []
+      return round ? [[key, lotRound(claim, round, look)] as const] : []
     }),
   )
 }
@@ -107,6 +119,8 @@ export interface PlannedStep {
 
 export interface LotRounds {
   lot_id: string
+  /** Whether a round has the lot, whoever may open that round. */
+  approved: boolean
   /** The round that has the lot, while no other may add it. */
   claimed_by: LotRoundDto | null
   steps: PlannedStep[]
@@ -148,8 +162,9 @@ export async function batchLotRounds(
   config: Reader & Pick<ManualConfig, 'targetId'>,
   batchId: string,
   lots: readonly { id: string; contribution_key: string }[],
+  reader: ClaimsReader = claimsReader(client),
 ): Promise<LotRounds[]> {
-  const chains = await claimsReader(client).lots(
+  const chains = await reader.lots(
     config.targetId,
     lots.map((lot) => lot.contribution_key),
   )
@@ -162,6 +177,8 @@ export async function batchLotRounds(
     config,
     claims.map(({ runId }) => runId),
   )
+  const live = [...chains.values()].flatMap((chain) => chain.live ?? [])
+  const look = await lastLook(client, live)
   const claimed = lots.filter((lot) => chains.has(lot.contribution_key))
   const confirmed = await confirmationTimes(
     client,
@@ -206,7 +223,8 @@ export async function batchLotRounds(
     const round = chain.live && rounds.get(chain.live.runId)
     return {
       lot_id: lot.id,
-      claimed_by: chain.live && round ? lotRound(chain.live, round) : null,
+      approved: Boolean(chain.live),
+      claimed_by: chain.live && round ? lotRound(chain.live, round, look) : null,
       steps: stepsOf(lot.id, chain),
     }
   })
@@ -234,6 +252,11 @@ async function ownClaims(
   const effect = plan.effects.find((item) => item.operationKey === operationKey)
   if (!effect) {
     return null
+  }
+  if (isOrderStepKind(kind)) {
+    // An order's note goes again only with the order, and its other steps with their lots.
+    const withOrder = kind === 'create_order' || kind === 'order_note'
+    return withOrder ? claims.record(plan, effect.partSubjectId) : null
   }
   const image = plan.partImages?.find((item) => item.partSubjectId === effect.partSubjectId)
   const ofNewPart =
@@ -355,7 +378,9 @@ export async function preparedAgain(
   const found: { state: SupportedState; later: string[]; may: boolean }[] = []
   for (const state of over) {
     const own = await ownClaims(claims, plan, state)
-    const needing = linesNeeding(plan, state.operationKey).flatMap((line) => {
+    // No lot needs an order's note, but a round that makes the order again is one of its lots'.
+    const needed = state.kind === 'order_note' ? orderCreateKey(plan) : state.operationKey
+    const needing = linesNeeding(plan, needed ?? state.operationKey).flatMap((line) => {
       const chain = lots.get(line.contributionKey)
       return chain ? [{ chain, retired: retired.has(line.operationKey) }] : []
     })

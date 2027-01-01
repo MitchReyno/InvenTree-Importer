@@ -4,6 +4,7 @@ import { Client, Pool, type PoolClient, type PoolConfig } from 'pg'
 import { DrizzleQueryError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { withoutLogContext } from '#/events/log.ts'
+import { IntakeError } from '#/errors/intake-error.ts'
 import { clock } from '#/time/clock.ts'
 import * as schema from './schema.ts'
 
@@ -182,6 +183,44 @@ export function discardClient(client: PoolClient) {
 function destroySocket(client: PoolClient) {
   const socket = client as unknown as { connection?: { stream?: { destroy(): void } } }
   socket.connection?.stream?.destroy()
+}
+
+/** A query no answer came to in time. Its code is a socket timeout's, so it counts as brief. */
+class QueryOverdue extends IntakeError {
+  readonly code = 'ETIMEDOUT'
+}
+
+/**
+ * Runs a query on its own connection, and fails once it has waited `limitMs` for the answer. The
+ * connection is then discarded, so a peer that stalls, which the server's own `statement_timeout`
+ * can't end, holds neither the caller nor a place in the pool.
+ */
+export async function queryWithin<T>(
+  pool: Pool,
+  limitMs: number,
+  query: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect()
+  let cancelLimit: (() => void) | undefined
+  const overdue = new Promise<never>((_, reject) => {
+    cancelLimit = clock.after(limitMs, () => reject(new QueryOverdue('query_overdue')))
+  })
+
+  const ignore = () => undefined
+
+  // A dropped connection rejects the query; its event needs a listener too.
+  client.on('error', ignore)
+  try {
+    const answer = await Promise.race([query(client), overdue])
+    client.release()
+    client.removeListener('error', ignore)
+    return answer
+  } catch (error) {
+    discardClient(client)
+    throw error
+  } finally {
+    cancelLimit?.()
+  }
 }
 
 /**

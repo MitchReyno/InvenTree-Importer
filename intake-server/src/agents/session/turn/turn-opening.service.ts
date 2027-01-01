@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { ProcessingInputV7Dto, SessionInputDto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { pendingSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
 import { lotGroupOf, type LotGroup } from '#/processing/lot-groups.service.ts'
@@ -21,13 +21,10 @@ export async function openQuestionsOf(client: PoolClient, attemptId: string, job
 }
 
 /**
- * The input the opening is rendered from: for `/7`, its sealed brief's inline pages without
+ * The input the opening is rendered from, with its sealed brief's inline pages without
  * evidence removed since sealing, which never reaches a session. The sealed bytes are unchanged.
  */
-export async function openingManifest(client: PoolClient, manifest: SessionInputDto) {
-  if (manifest.schema_version !== 'bench-intake-input/7') {
-    return manifest
-  }
+export async function openingManifest(client: PoolClient, manifest: ProcessingInputV7Dto) {
   return { ...manifest, brief: await openingBriefForInput(client, manifest) }
 }
 

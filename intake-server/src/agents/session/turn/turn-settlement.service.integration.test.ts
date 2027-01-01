@@ -1,7 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -48,7 +48,7 @@ describe('turn-settlement', () => {
       await rm(root, { recursive: true, force: true })
     })
     const capture = await fixture.seedCapture()
-    const session = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const session = await leadSession(fixture, capture, { state: 'queued' })
     return { fixture, root, capture, session }
   }
 

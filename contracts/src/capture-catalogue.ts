@@ -1,6 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox'
 import { Id, Revision } from './scalars.ts'
 import { object } from './capture-primitives.ts'
+import type { CaptureReferenceDraftRecordDto, CaptureSettingsIntentDto } from './capture-intent.ts'
 import { InventoryPartSpec, mappedReference, type InventoryPartSpecDto } from './effects.ts'
 
 /**
@@ -64,6 +65,16 @@ export const LinkReference = Type.Union([
 export const ManufacturerReference = Type.Union([
   mappedReference('company'),
   draftReference('manufacturer'),
+])
+
+/** Names a new supplier of this batch's settings, which is a reference draft. */
+const supplierDraftReference = object({ draft_id: Id, kind: Type.Literal('company') })
+export const SupplierReference = Type.Union([mappedReference('company'), supplierDraftReference])
+/** The company of a manufacturer or supplier part; a draft's kind says which it can be of. */
+export const PartCompanyReference = Type.Union([
+  mappedReference('company'),
+  draftReference('manufacturer'),
+  supplierDraftReference,
 ])
 
 export const CategoryDraftValue = object({
@@ -153,6 +164,10 @@ export const CapturePartSpec = object({
     Type.Null(),
     object({ company: ManufacturerReference, mpn: Type.String({ minLength: 1, maxLength: 256 }) }),
   ]),
+  supplier: Type.Union([
+    Type.Null(),
+    object({ company: SupplierReference, sku: Type.String({ minLength: 1, maxLength: 256 }) }),
+  ]),
 })
 
 export const captureCatalogueSchemas = {
@@ -170,12 +185,15 @@ export type CategoryReferenceDto = Static<typeof CategoryReference>
 export type TemplateReferenceDto = Static<typeof TemplateReference>
 export type LinkReferenceDto = Static<typeof LinkReference>
 export type ManufacturerReferenceDto = Static<typeof ManufacturerReference>
+export type SupplierReferenceDto = Static<typeof SupplierReference>
 export type CategoryDraftValueDto = Static<typeof CategoryDraftValue>
 export type TemplateDraftValueDto = Static<typeof TemplateDraftValue>
 export type LinkDraftValueDto = Static<typeof LinkDraftValue>
 export type ManufacturerDraftValueDto = Static<typeof ManufacturerDraftValue>
 
-export type DraftReferenceDto = { draft_id: string; kind: CatalogueDraftKind }
+export type CatalogueDraftReferenceDto = { draft_id: string; kind: CatalogueDraftKind }
+export type SupplierDraftReferenceDto = { draft_id: string; kind: 'company' }
+export type DraftReferenceDto = CatalogueDraftReferenceDto | SupplierDraftReferenceDto
 type MappedReference = {
   observation_id: string
   target_context_id: string
@@ -205,16 +223,20 @@ export function sameReference(left: AnyReference | null, right: AnyReference | n
  * Undefined when the observation or draft is no longer in the snapshot.
  */
 export function specReferenceLabel(
-  snapshot: {
+  snapshot: SupplierDrafts & {
     observations: readonly { id: string; label: string }[]
-    catalogue_drafts?: readonly CaptureCatalogueDraftRecordDto[]
+    catalogue_drafts: readonly CaptureCatalogueDraftRecordDto[]
   },
   reference: AnyReference,
 ): string | undefined {
   if (!isDraftReference(reference)) {
     return snapshot.observations.find((item) => item.id === reference.observation_id)?.label
   }
-  const draft = snapshot.catalogue_drafts?.find((item) => item.draft_id === reference.draft_id)
+  if (reference.kind === 'company') {
+    const supplier = supplierDraft(snapshot, reference.draft_id)
+    return supplier && `${supplier.value.name} (new)`
+  }
+  const draft = snapshot.catalogue_drafts.find((item) => item.draft_id === reference.draft_id)
   if (!draft) {
     return undefined
   }
@@ -228,7 +250,7 @@ export function specReferenceLabel(
   return `${name(draft.value.template)} in ${name(draft.value.category)} (new link)`
 }
 
-/** Every draft a Part spec names. */
+/** Every catalogue draft a Part spec names. Its supplier's is a reference draft. */
 export function partSpecDraftIds(spec: CapturePartSpecDto): string[] {
   const references: AnyReference[] = [
     spec.category,
@@ -238,9 +260,65 @@ export function partSpecDraftIds(spec: CapturePartSpecDto): string[] {
   return [...new Set(references.filter(isDraftReference).map((reference) => reference.draft_id))]
 }
 
+/** The new supplier a Part spec names, or null. */
+export function partSpecSupplierDraftId(spec: CapturePartSpecDto): string | null {
+  const company = spec.supplier?.company
+  return company && 'draft_id' in company ? company.draft_id : null
+}
+
+export type SupplierDraftRecord = Extract<CaptureReferenceDraftRecordDto, { kind: 'company' }>
+interface SupplierDrafts {
+  reference_drafts: readonly CaptureReferenceDraftRecordDto[]
+}
+
+/** A new supplier the batch still has, by its draft. */
+export function supplierDraft(
+  { reference_drafts: drafts }: SupplierDrafts,
+  draftId: string,
+): SupplierDraftRecord | undefined {
+  return supplierDrafts({ reference_drafts: drafts }).find((draft) => draft.draft_id === draftId)
+}
+
+/** Every new supplier the batch still has, which its Parts can name. */
+export function supplierDrafts({
+  reference_drafts: drafts,
+}: SupplierDrafts): SupplierDraftRecord[] {
+  return drafts.filter((draft): draft is SupplierDraftRecord => draft.kind === 'company')
+}
+
+/** The new supplier the batch's own settings choose, or null for none, an existing one or absence. */
+export function batchSupplierDraftId(
+  intent: Pick<CaptureSettingsIntentDto, 'supplier'> | null | undefined,
+): string | null {
+  const { absent, selection } = intent?.supplier ?? {}
+  return !absent && selection?.mode === 'draft' ? selection.draft_id : null
+}
+
+/**
+ * The new suppliers a batch works with: the one its settings choose, then any a new Part names, or
+ * a supplier part chosen for an existing one (`forExistingParts`). One set aside by "No supplier"
+ * stays in the batch, but nothing uses it.
+ */
+export function supplierDraftsInUse(
+  snapshot: SupplierDrafts & {
+    settings_intent: { value: Pick<CaptureSettingsIntentDto, 'supplier'> } | null
+    parts: readonly { choice: { mode: string; spec?: CapturePartSpecDto } }[]
+  },
+  forExistingParts: readonly string[] = [],
+): SupplierDraftRecord[] {
+  const chosen = batchSupplierDraftId(snapshot.settings_intent?.value)
+  const named = snapshot.parts.flatMap(({ choice }) =>
+    choice.mode === 'create' && choice.spec ? [partSpecSupplierDraftId(choice.spec)] : [],
+  )
+  return [...new Set([chosen, ...named, ...forExistingParts])].flatMap(
+    (draftId) => (draftId !== null && supplierDraft(snapshot, draftId)) || [],
+  )
+}
+
 /** The spec as plans before `/5` hold it, or null when it names a draft. */
 export function mappedPartSpec(spec: CapturePartSpecDto): InventoryPartSpecDto | null {
-  return partSpecDraftIds(spec).length ? null : (spec as InventoryPartSpecDto)
+  const drafted = partSpecDraftIds(spec).length > 0 || partSpecSupplierDraftId(spec) !== null
+  return drafted ? null : (spec as InventoryPartSpecDto)
 }
 
 /** Raised for a draft edit or a Part spec the batch's drafts refuse; `fields` names stale ones. */
@@ -482,6 +560,7 @@ export function checkCatalogueDrafts(
 export function checkPartSpecDrafts(
   spec: CapturePartSpecDto,
   drafts: readonly CaptureCatalogueDraftRecordDto[],
+  suppliers: SupplierDrafts,
 ) {
   const byId = new Map(drafts.map((draft) => [draft.draft_id, draft]))
 
@@ -494,6 +573,10 @@ export function checkPartSpecDrafts(
   named(spec.category, 'category')
   if (spec.manufacturer) {
     named(spec.manufacturer.company, 'manufacturer')
+  }
+  const supplierId = partSpecSupplierDraftId(spec)
+  if (supplierId !== null && !supplierDraft(suppliers, supplierId)) {
+    throw new CatalogueDraftError('supplier_draft_missing')
   }
   const templates = spec.parameters.map((item) => referenceKey(item.template))
   if (new Set(templates).size !== templates.length) {

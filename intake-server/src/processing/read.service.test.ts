@@ -37,7 +37,6 @@ describe('read.service', () => {
       assert.deepInclude(rest, {
         batch_id: BATCH,
         capture_revision: '2',
-        pipeline: 'match',
         runner_status: 'native_unverified',
       })
       assert.notProperty(rest, 'paused')

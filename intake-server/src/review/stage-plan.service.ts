@@ -35,7 +35,7 @@ import { evidenceVersion } from './media/media-plan.ts'
 import { currentDatasheet, researchDatasheet } from '#/processing/research-datasheet.service.ts'
 import { quotedLabel } from './issue.ts'
 import { issue, type ManualMaterial } from './model.ts'
-import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
+import type { DraftBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { ExistingPartChange } from '#/execution/effects/existing-part-changes.ts'
 import type { ManufacturerDatasheet } from '#/execution/effects/manufacturer-datasheets.ts'
 import { manufacturerDatasheetScope, newPartMakers } from './datasheet-placement.ts'
@@ -51,6 +51,8 @@ import {
   type LotChanges,
 } from './existing-part-scope.ts'
 import type { ManualConfig } from './authority.service.ts'
+import type { AskedRound } from './purchase-order/order-preparation.service.ts'
+import { orderedFrom } from './purchase-order/order-request.ts'
 import { NOTHING_MADE, type Made, type MadeByLot } from './earlier-rounds.service.ts'
 
 /**
@@ -64,7 +66,7 @@ export type MissingParameters =
   { state: 'known'; missing: { template: string; row: string | null }[] } | { state: 'unknown' }
 
 /**
- * What a `/7` lot's Match outcome and its pass 3 say the plan does with it: a new Part (a clear
+ * What a lot's Match outcome and its pass 3 say the plan does with it: a new Part (a clear
  * verdict or a New Part decision), or stock for an existing Part, with what pass 3 read of that
  * Part. Recorded with the lot's validation, so approval rebuilds the same plan.
  */
@@ -84,7 +86,7 @@ export interface StageFacts {
   changes?: ChangeFacts
 }
 
-/** The `/3` effects a preparation adds for its `/7` lots, or the issues that block them. */
+/** The `/3` effects a preparation adds for its lots, or the issues that block them. */
 export interface StageScope {
   partImages: PartImageBinding[]
   gapsFills: GapsFill[]
@@ -210,9 +212,11 @@ export interface StageOptions {
   /** Whether datasheets go on new Parts and manufacturer parts as such, as `/5` does. */
   placesDatasheets?: boolean
   /** The drafts the lots need, with any an earlier run made. */
-  catalogue?: readonly CatalogueBinding[]
+  drafts?: readonly DraftBinding[]
   /** What earlier rounds of each lot made of its changes to an existing Part. */
   madeBefore?: (lotId: string) => MadeByLot
+  /** What the batch asks of a purchase order. */
+  order?: Pick<AskedRound, 'request' | 'numbers'>
 }
 
 function changesUnavailable(material: Pick<ManualMaterial, 'partChanges'>, why: string) {
@@ -230,7 +234,7 @@ interface PlannedImage {
 }
 
 /**
- * The `/3` Part images, stock attachments and datasheet fills of a preparation's `/7` lots. An
+ * The `/3` Part images, stock attachments and datasheet fills of a preparation's lots. An
  * add-stock or fill lot needs a confirmed stock image, and a confirmed Part image only when its
  * Part has none and no other selected lot for that Part confirms one; a lot's stock attachments, its single selection included, stop at eight; each
  * target Part gets at most one image and one datasheet, so lots confirming different ones are
@@ -248,8 +252,9 @@ export async function stageScope(
     confirmedFills = noConfirmedFills,
     changesExistingParts = false,
     placesDatasheets = false,
-    catalogue = [],
+    drafts = [],
     madeBefore = () => NOTHING_MADE,
+    order,
   }: StageOptions = {},
 ): Promise<StageScope> {
   const newParts = placesDatasheets ? newPartMakers(material, parts) : []
@@ -621,11 +626,12 @@ export async function stageScope(
               changes,
               facts: lots.get(lotId)?.changes,
               made: madeBefore(lotId),
+              ...(order ? { orderedFrom: orderedFrom(order, lotId) } : {}),
             },
           ]
         : []
     })
-    const scope = existingPartScope(changed, parameters, catalogue, nameOf)
+    const scope = existingPartScope(changed, parameters, drafts, nameOf)
     existingPartChanges = scope.changes
     makers = [...makers, ...(placesDatasheets ? scope.makers : [])]
     issues.push(...scope.issues)
@@ -633,7 +639,7 @@ export async function stageScope(
     issues.push(
       ...changesUnavailable(
         material,
-        'This target can’t change what an existing Part already has: it needs the fifth effects version.',
+        'This target can’t change what an existing Part already has: it isn’t set up to write those changes.',
       ),
     )
   }

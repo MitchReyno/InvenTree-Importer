@@ -15,12 +15,9 @@ import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
 import {
-  REEL,
   UNKNOWN,
   fakeReader,
-  matchOf,
   lotMatch,
-  openQuestion,
   stages,
   research,
   wake,
@@ -29,9 +26,10 @@ import {
   noteSource,
   amendment,
   propose,
-  snapshot,
   identifying,
 } from '#test/support/identify-lots.ts'
+import { snapshotOf, matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { REEL } from '#test/support/known-parts.ts'
 
 useSystemClock()
 
@@ -97,7 +95,7 @@ describe('merging what identify mode found', () => {
       ],
     )
     // The agent-made, unedited lot takes the identified label.
-    const relabelled = (await snapshot(fixture, batchId)).lots.find((item) => item.id === lot.id)!
+    const relabelled = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === lot.id)!
     assert.strictEqual(relabelled.label, '1N4148W-7-F diodes (TK-1N4148)')
     // Examine hears of the fields Research added.
     const told = changesOf(await inbox(fixture, batch.leadJob)).find(
@@ -266,16 +264,20 @@ describe('merging what identify mode found', () => {
     const held = () => transaction(fixture.db.pool, (client) => identityHoldsStages(client, lot.id))
     assert.isTrue(await mpnAsked())
     assert.isTrue(await held())
-    return { batch, fixture, batchId, lot, mpnAsked, held }
+    return { batch, fixture, batchId, lot, mpnAsked, held, identity: published.id! }
   }
 
   test('an MPN Research identifies ends Examine’s question about it', async (t) => {
-    const { fixture, lot, mpnAsked, held } = await askedForMpn(t)
+    const { fixture, lot, mpnAsked, held, identity } = await askedForMpn(t)
     const session = await research(fixture, lot.id)
+    const token = await running(fixture, session.attemptId)
+    // Examine's identity is new to the session, which acknowledges it before it amends it.
+    await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
+    const input = { ...session.input, pinned_proposal_ids: [identity] }
     const published = await propose(
       fixture,
-      await running(fixture, session.attemptId),
-      amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
+      token,
+      amendment(input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
     )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
@@ -435,9 +437,9 @@ describe('merging what identify mode found', () => {
     assert.strictEqual(again.ok, false)
     assert.strictEqual(again.error, 'stale')
     // The operator corrects the reading Examine's identity rests on before the writer runs.
-    const before = await snapshot(fixture, batchId)
-    const observation = before.evidence_observations!.find(
-      (item) => item.id === lot.evidence_observation_ids![0],
+    const before = await snapshotOf(fixture, batchId)
+    const observation = before.evidence_observations.find(
+      (item) => item.id === lot.evidence_observation_ids[0],
     )!
     const corrected = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
@@ -462,7 +464,7 @@ describe('merging what identify mode found', () => {
     assert.strictEqual(stale.rowCount, 1)
     // The label stays, nothing is searched, and the session hears of the current revision.
     assert.strictEqual(
-      (await snapshot(fixture, batchId)).lots.find((item) => item.id === lot.id)!.label,
+      (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === lot.id)!.label,
       lot.label,
     )
     const told = changesOf(await inbox(fixture, session.jobId)).find(
@@ -517,7 +519,7 @@ describe('merging what identify mode found', () => {
     const { fixture, batchId, lot } = await identifying(t, REEL)
     const session = await research(fixture, lot.id)
     const token = await running(fixture, session.attemptId)
-    const before = await snapshot(fixture, batchId)
+    const before = await snapshotOf(fixture, batchId)
     const renamed = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
       change: { kind: 'lot', id: lot.id, label: 'Diode reel' },
@@ -540,7 +542,7 @@ describe('merging what identify mode found', () => {
       'merged',
     ])
     assert.strictEqual(
-      (await snapshot(fixture, batchId)).lots.find((item) => item.id === lot.id)!.label,
+      (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === lot.id)!.label,
       'Diode reel',
     )
     assert.strictEqual(
@@ -616,22 +618,21 @@ describe('merging what identify mode found', () => {
 
   test('an amendment to one of two lots sharing a draft Part leaves the Part and the other lot as they were', async (t) => {
     const batch = await formedBatch(t, {
-      stageInputs: true,
       identify: true,
       note: `${REEL}; ${UNKNOWN}`,
     })
     const { fixture, batchId } = batch
-    const lots = (await snapshot(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
+    const lots = (await snapshotOf(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
     const [a, b] = lots
     // The operator links B to A's draft Part, so they share it.
-    const before = await snapshot(fixture, batchId)
+    const before = await snapshotOf(fixture, batchId)
     const shared = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
       change: { kind: 'lot', id: b.id, part_subject_id: a.part_subject_id },
     })
     assert.strictEqual(shared.status, 200, JSON.stringify(shared.value))
     await settleMatch(fixture)
-    const partBefore = (await snapshot(fixture, batchId)).parts.find(
+    const partBefore = (await snapshotOf(fixture, batchId)).parts.find(
       (part) => part.id === a.part_subject_id,
     )
     const bBefore = await lotMatch(fixture, batchId, b.id)
@@ -650,7 +651,7 @@ describe('merging what identify mode found', () => {
     assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
       'merged',
     ])
-    const after = await snapshot(fixture, batchId)
+    const after = await snapshotOf(fixture, batchId)
     assert.deepEqual(
       after.parts.find((part) => part.id === a.part_subject_id),
       partBefore,
@@ -858,13 +859,13 @@ describe('merging what identify mode found', () => {
     )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     // The operator gives the lot a draft Part before the writer runs or the sweep notices.
-    const before = await snapshot(fixture, batchId)
+    const before = await snapshotOf(fixture, batchId)
     const added = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
       change: { kind: 'add_part', label: 'Diodes' },
     })
     assert.strictEqual(added.status, 200, JSON.stringify(added.value))
-    const withPart = await snapshot(fixture, batchId)
+    const withPart = await snapshotOf(fixture, batchId)
     const part = withPart.parts.find((item) => item.label === 'Diodes')!
     const linked = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: withPart.revision,
@@ -937,14 +938,24 @@ describe('merging what identify mode found', () => {
       kind: 'decision',
       decision: 'new_part',
     })
-    // Examine publishes the lot's identity again, still with no strong key.
+    // Examine now names a maker for the lot, still with no strong key.
     const [identity] = await batch.identities(lot.id)
     const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
       "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
       [identity.id],
     )
     const lead = await running(fixture, batch.leadAttempt)
-    const republished = await propose(fixture, lead, value.rows[0].value)
+    const { sources } = value.rows[0].value as { sources: { kind: string; note_id: string }[] }
+    const { note_id } = sources.find((source) => source.kind === 'note')!
+    const republished = await propose(fixture, lead, {
+      ...value.rows[0].value,
+      maker: {
+        name: 'Nexperia',
+        method: 'text',
+        confidence: 'high',
+        sources: [{ kind: 'note', note_id }],
+      },
+    })
     assert.strictEqual(republished.ok, true, JSON.stringify(republished))
     assert.deepEqual(await settleMatch(fixture), ['identify'])
     const after = await lotMatch(fixture, batchId, lot.id)
@@ -985,13 +996,13 @@ describe('merging what identify mode found', () => {
     const published = await propose(fixture, token, full)
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     // The operator gives the lot a draft Part before the drift sweep runs.
-    const before = await snapshot(fixture, batchId)
+    const before = await snapshotOf(fixture, batchId)
     const added = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
       change: { kind: 'add_part', label: 'Diodes' },
     })
     assert.strictEqual(added.status, 200, JSON.stringify(added.value))
-    const withPart = await snapshot(fixture, batchId)
+    const withPart = await snapshotOf(fixture, batchId)
     const linked = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: withPart.revision,
       change: {
@@ -1034,12 +1045,12 @@ describe('merging what identify mode found', () => {
         [id, batchId, fixture.config.targetId, context, model, pk, label, mapping],
       )
     }
-    const before = await snapshot(fixture, batchId)
+    const before = await snapshotOf(fixture, batchId)
     await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
       change: { kind: 'add_part', label: 'Diode' },
     })
-    const withPart = await snapshot(fixture, batchId)
+    const withPart = await snapshotOf(fixture, batchId)
     const part = withPart.parts.find((item) => item.label === 'Diode')!
     const ref = (id: string, model: 'category' | 'company', pk: string) => ({
       observation_id: id,
@@ -1066,7 +1077,7 @@ describe('merging what identify mode found', () => {
       },
     })
     assert.strictEqual(confirmed.status, 200, JSON.stringify(confirmed.value))
-    const linked = await snapshot(fixture, batchId)
+    const linked = await snapshotOf(fixture, batchId)
     const link = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: linked.revision,
       change: { kind: 'lot', id: lot.id, part_subject_id: part.id },
@@ -1093,7 +1104,7 @@ describe('merging what identify mode found', () => {
       [{ kind: 'mpn', mpn: '1N4148', manufacturer: 'Diodes Inc.', manufacturer_pk: '61' }],
     )
     await settleMatch(fixture)
-    // Research, sealed under Examine's identity, can't amend the operator's.
+    // Research keeps the lot, but can't amend the operator's identity before it is given it.
     const published = await propose(
       fixture,
       token,
@@ -1103,13 +1114,12 @@ describe('merging what identify mode found', () => {
         manufacturer: 'Diodes Inc.',
       }),
     )
-    assert.strictEqual(published.ok, false, JSON.stringify(published))
-    assert.strictEqual(published.error, 'validation_failed', JSON.stringify(published))
+    assert.strictEqual(published.error, 'stale', JSON.stringify(published))
     const membership = await fixture.db.pool.query(
       'SELECT state FROM processing_attempt_lot WHERE attempt_id=$1 AND job_id=$2',
       [session.attemptId, session.jobId],
     )
-    assert.notStrictEqual(membership.rows[0].state, 'active')
+    assert.strictEqual(membership.rows[0].state, 'active')
     assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [])
   })
 
@@ -1257,7 +1267,7 @@ describe('merging what identify mode found', () => {
         [published.id],
       )
       // Capture moves on between the two, so the notices carry different brief revisions.
-      const before = await snapshot(fixture, batchId)
+      const before = await snapshotOf(fixture, batchId)
       const added = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: before.revision,
         change: { kind: 'add_part', label },

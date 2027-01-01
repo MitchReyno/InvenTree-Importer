@@ -3,10 +3,13 @@ import { caseNamed } from '#test/support/inventree-recordings.ts'
 import {
   holdsValue,
   populatedValue,
+  newValueRefusal,
   storesExactly,
   templateValues,
   validChangedValue,
   valueRefusal,
+  sameUniqueValue,
+  valueSearch,
 } from './parameter-values.ts'
 
 describe('parameter-values', () => {
@@ -17,18 +20,21 @@ describe('parameter-values', () => {
     assert.deepEqual(recorded('template_create_choices'), {
       checkbox: false,
       choices: ['Commercial', 'Industrial', 'Military'],
-      selectionList: false,
+      units: null,
+      selectionList: null,
+      unique: 'none',
     })
     assert.isTrue(recorded('template_create_checkbox').checkbox)
     assert.deepEqual(recorded('template_create_plain').choices, [])
   })
 
   test('a template that does not state its rules has none to check', () => {
-    const row = { checkbox: false, choices: '', selectionlist: null }
+    const row = { checkbox: false, choices: '', units: '', selectionlist: null }
     assert.isNotNull(templateValues(row))
     assert.isNull(templateValues({ ...row, checkbox: 'false' }))
     assert.isNull(templateValues({ ...row, choices: 3 }))
-    assert.isNull(templateValues({ checkbox: false, choices: '' }))
+    assert.isNull(templateValues({ checkbox: false, choices: '', units: '' }))
+    assert.isNull(templateValues({ ...row, units: undefined }))
     assert.deepEqual(templateValues({ ...row, choices: null })!.choices, [])
   })
 
@@ -48,6 +54,29 @@ describe('parameter-values', () => {
     }
   })
 
+  test('a value with no number is refused by a template with units', () => {
+    const volts = recorded('template_create_units')
+    assert.strictEqual(volts.units, 'ohm')
+    for (const refusal of [valueRefusal, newValueRefusal]) {
+      assert.strictEqual(refusal(volts, 'typical'), 'units')
+      for (const value of ['5', '4k7', '10 kΩ', '½ ohm']) {
+        assert.isNull(refusal(volts, value), value)
+      }
+      const listed = { ...volts, choices: ['Low', '10'] }
+      assert.strictEqual(refusal(listed, 'High'), 'choices')
+      assert.strictEqual(refusal(listed, 'Low'), 'units')
+      assert.isNull(refusal(listed, '10'))
+    }
+  })
+
+  test('a new checkbox takes any word InvenTree reads, and no other', () => {
+    const checkbox = recorded('template_create_checkbox')
+    for (const value of ['True', 'yes', 'OFF', '0']) {
+      assert.isNull(newValueRefusal(checkbox, value), value)
+    }
+    assert.strictEqual(newValueRefusal(checkbox, 'maybe'), 'checkbox')
+  })
+
   test('a checkbox holds a word sent for the value InvenTree stored', () => {
     const holds = (data: unknown, sent: string, checkbox = true) =>
       holdsValue({ data, template_detail: { checkbox } }, sent)
@@ -64,9 +93,54 @@ describe('parameter-values', () => {
     assert.isFalse(holdsValue({ data: 'True' }, 'Yes'))
   })
 
-  test('a selection list cannot be checked, whatever the value', () => {
-    const listed = templateValues({ checkbox: false, choices: '', selectionlist: 4 })!
+  test('a selection list’s values are the list’s, not the choices beside it', () => {
+    const row = { checkbox: false, choices: 'Low', units: '', selectionlist: 4 }
+    const listed = templateValues(row)!
+    assert.strictEqual(listed.selectionList, '4')
     assert.strictEqual(valueRefusal(listed, 'Military'), 'selection_list')
+    assert.isNull(newValueRefusal(listed, 'Military'))
+    for (const selectionlist of ['Grades', 0, -4, 1.5]) {
+      assert.isNull(templateValues({ ...row, selectionlist }))
+    }
+  })
+
+  test('says which records a unique value must differ from', () => {
+    const row = { checkbox: false, choices: '', units: '', selectionlist: null }
+    const kinds = [undefined, 0, 1, 2].map((unique) => templateValues({ ...row, unique })?.unique)
+    assert.deepEqual(kinds, ['none', 'none', 'parts', 'all'])
+    assert.isNull(templateValues({ ...row, unique: 3 }))
+    assert.isNull(templateValues({ ...row, unique: null }))
+  })
+
+  test('two values are the same in any case, but a number with units only as a number', () => {
+    const text = { units: null }
+    assert.isTrue(sameUniqueValue(text, 'ab-1', 'AB-1'))
+    assert.isTrue(sameUniqueValue(text, '5 µm', '5 μM'), 'both micro signs have one capital')
+    assert.isFalse(sameUniqueValue(text, '1', '1.0'))
+    assert.isFalse(sameUniqueValue(text, 'ß', 'SS'))
+    assert.isFalse(sameUniqueValue(text, 'A 1', 'A  1'))
+    const ohms = { units: 'ohm' }
+    assert.isTrue(sameUniqueValue(ohms, '1', '1.0'))
+    assert.isTrue(sameUniqueValue(ohms, '1 k', '1 k'))
+    assert.isFalse(sameUniqueValue(ohms, '1 m', '1 M'))
+    assert.isTrue(sameUniqueValue(ohms, '1 k', '1.0k'))
+    assert.isTrue(sameUniqueValue(ohms, '1', '1.0 ohm'), 'its own units needn’t be written')
+    assert.isTrue(sameUniqueValue(ohms, '.5', '5e-1'))
+    assert.isFalse(sameUniqueValue(ohms, '1 k', '1'))
+    assert.isFalse(sameUniqueValue(ohms, '1 ohm', '1 Ω'), 'left to InvenTree')
+    assert.isTrue(sameUniqueValue(ohms, '100000000', '100000000.01'), 'within a billionth')
+    assert.isTrue(sameUniqueValue(ohms, '1.000000001', '1'), 'the range includes its ends')
+    assert.isFalse(sameUniqueValue(ohms, '100000000', '100000001'))
+    assert.isFalse(sameUniqueValue(ohms, 'k', 'K'))
+  })
+
+  test('a search holds only what InvenTree looks for as it is', () => {
+    const text = { units: null }
+    assert.strictEqual(valueSearch(text, 'A-1, "B" \\ 2'), 'A-1 B 2')
+    assert.strictEqual(valueSearch(text, '", "'), '')
+    assert.strictEqual(valueSearch(text, '𝄞'.repeat(256)), '𝄞'.repeat(100))
+    assert.strictEqual(valueSearch(text, '1.0'), '1.0')
+    assert.strictEqual(valueSearch({ units: 'V' }, '0.5'), '', 'it can be stored as 5e-1')
   })
 
   test('text InvenTree would change or refuse is not stored exactly', () => {

@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
-import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
+import type { RevisionChangeDto } from '@invimport/contracts'
+import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipeline.ts'
 import { transaction } from '#/db/database.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
@@ -70,7 +71,7 @@ describe('selective-rework', () => {
     assert.strictEqual(linked.status, 200)
   }
 
-  test('Unclear quantity: the estimate is provisional, and its answer leaves the identity current', async (t) => {
+  test('Unclear quantity: neither the question nor its answer makes the estimate or identity stale', async (t) => {
     const formed = await formedBatch(t)
     const led = await formed.lot('led 0603 red')
     const research = (await formed.successors(led.id)).find((row) => row.stage === 'research')!
@@ -83,7 +84,7 @@ describe('selective-rework', () => {
       )!
     let jobs = await processing(formed)
     // Research asked how many items the lot holds and keeps working on its assumption.
-    assert.strictEqual(forLed(jobs, 'Estimated').currentness?.state, 'provisional')
+    assert.strictEqual(forLed(jobs, 'Counted from the label').currentness?.state, 'current')
     assert.strictEqual(forLed(jobs, 'Identity').currentness?.state, 'current')
 
     const job = jobs.find((item) => item.id === research.job_id)!
@@ -104,29 +105,26 @@ describe('selective-rework', () => {
     )
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     jobs = await processing(formed)
-    assert.deepEqual(forLed(jobs, 'Estimated').currentness, {
-      state: 'stale',
-      reason: 'answer_received',
-    })
+    // The operator's count takes precedence over the estimate, so nothing has to be stated again.
+    assert.strictEqual(forLed(jobs, 'Counted from the label').currentness?.state, 'current')
     assert.strictEqual(forLed(jobs, 'Identity').currentness?.state, 'current')
-    // The asker has the answer; the lead session, whose estimate relied on it, is told.
     assert.deepEqual(
-      (await inbox(formed, formed.leadJob)).map((item) => [item.kind, item.payload.fields]),
-      [['revision', ['quantity']]],
+      (await inbox(formed, research.job_id)).map((item) => item.kind),
+      ['answer'],
     )
   })
 
-  test('an identity correction reaches Research and Images, including Research that has published nothing', async (t) => {
+  test('an identity correction reaches Research and Images, including Images that has published nothing', async (t) => {
     const formed = await formedBatch(t)
     const led = await formed.lot('led 0603 red')
     const crystal = await formed.lot('16 mhz crystal')
     const [images, research] = await formed.successors(led.id)
-    await run(formed, images.attempt_id)
+    await run(formed, research.attempt_id)
 
     await correctIdentity(formed, led.id)
     const jobs = await processing(formed)
-    const imagesJob = jobs.find((job) => job.id === images.job_id)!
-    assert.deepEqual(imagesJob.proposals[0].currentness, {
+    const researchJob = jobs.find((job) => job.id === research.job_id)!
+    assert.deepEqual(researchJob.proposals[0].currentness, {
       state: 'stale',
       reason: 'operator_correction',
     })
@@ -141,8 +139,8 @@ describe('selective-rework', () => {
     assert.deepEqual(
       states.map((row) => [row.attempt_id, row.attempt_state]),
       [
-        [images.attempt_id, 'waiting_for_user'],
-        [research.attempt_id, 'queued'],
+        [images.attempt_id, 'queued'],
+        [research.attempt_id, 'waiting_for_user'],
       ],
     )
     for (const lineage of [images.job_id, research.job_id]) {
@@ -161,43 +159,12 @@ describe('selective-rework', () => {
     assert.strictEqual(crystalIdentity.currentness?.state, 'current')
   })
 
-  test('a queued Inventory stays waiting after a correction makes Research and Images stale', async (t) => {
-    const formed = await formedBatch(t)
-    const led = await formed.lot('led 0603 red')
-    for (const row of await formed.successors(led.id)) {
-      await run(formed, row.attempt_id)
-    }
-    const started = await formed.fixture.http(`/batches/${formed.batchId}/processing`, {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: (await formed.read()).revision,
-      subject_ids: [led.id],
-      stages: ['inventory'],
-    })
-    assert.strictEqual(started.status, 202)
-    const inventory = (
-      await formed.fixture.db.pool.query<{ current_attempt_id: string }>(
-        "SELECT current_attempt_id FROM processing_job WHERE subject_id=$1 AND stage='inventory'",
-        [led.id],
-      )
-    ).rows[0].current_attempt_id
-    await correctIdentity(formed, led.id)
-    assert.strictEqual(
-      await runSessionTurn(formed.deps, inventory, new AbortController().signal),
-      'queued',
-    )
-    const held = await formed.fixture.db.pool.query(
-      'SELECT 1 FROM agent_slot WHERE attempt_id=$1',
-      [inventory],
-    )
-    assert.strictEqual(held.rowCount, 0)
-  })
-
   test('Evidence removed: an observation moved out of the lot makes proposals citing it stale', async (t) => {
     const formed = await formedBatch(t)
     const led = await formed.lot('led 0603 red')
     const crystal = await formed.lot('16 mhz crystal')
     const snapshot = await formed.read()
-    const observation = snapshot.evidence_observations!.find((item) => item.lot_id === led.id)!
+    const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
     const moved = await formed.fixture.http(`/batches/${formed.batchId}/edits`, {
       expected_revision: snapshot.revision,
       change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
@@ -216,7 +183,7 @@ describe('selective-rework', () => {
     assert.ok((await inbox(formed, formed.leadJob)).some((item) => item.kind === 'revision'))
   })
 
-  test('Photo added mid-run: a paused Research session gets the new evidence and is resumed', async (t) => {
+  test('Photo added mid-run: Research goes on in its session under the revised identity, with the new evidence', async (t) => {
     const formed = await formedBatch(t)
     const led = await formed.lot('led 0603 red')
     const research = (await formed.successors(led.id)).find((row) => row.stage === 'research')!
@@ -230,9 +197,10 @@ describe('selective-rework', () => {
       queueSessionResume(client, formed.leadJob),
     )
     await run(formed, formed.leadAttempt)
+    // The revised identity asks Match again, whose item tells Research how to go on.
+    await settleClear(formed.fixture)
 
     const after = (await formed.successors(led.id)).find((row) => row.stage === 'research')!
-    // The same session, not a fresh one: the revised identity arrives as a notice.
     assert.strictEqual(after.attempt_id, research.attempt_id)
     const items = await inbox(formed, research.job_id)
     assert.ok(
@@ -242,12 +210,25 @@ describe('selective-rework', () => {
           (item.payload as { version_id?: string }).version_id === back.version,
       ),
     )
-    assert.ok(items.some((item) => item.kind === 'revision'))
-    // The wake sweep's resume picks it up.
-    const resumed = await transaction(formed.fixture.runner.pool, (client) =>
-      queueSessionResume(client, research.job_id),
+    const published = (await processing(formed)).find((job) => job.id === research.job_id)!
+      .proposals[0]
+    const decided = items.flatMap((item) => {
+      const changes = (item.payload as { changes?: RevisionChangeDto[] }).changes ?? []
+      return changes.some((change) => change.kind === 'match') ? [changes] : []
+    })
+    assert.lengthOf(decided, 1)
+    assert.deepEqual(
+      decided[0].filter((change) => change.kind === 'proposal'),
+      [
+        {
+          kind: 'proposal',
+          proposal_id: published.id,
+          proposal_kind: 'research/1',
+          state: 'stale',
+          reason: 'lot_regrouped',
+        },
+      ],
     )
-    assert.strictEqual(resumed, research.attempt_id)
   })
 
   test('an operator move makes results relying on the moved-into lot’s identity stale and tells the lead', async (t) => {
@@ -257,7 +238,7 @@ describe('selective-rework', () => {
     const research = (await formed.successors(crystal.id)).find((row) => row.stage === 'research')!
     await run(formed, research.attempt_id)
     const snapshot = await formed.read()
-    const observation = snapshot.evidence_observations!.find((item) => item.lot_id === led.id)!
+    const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
     const moved = await formed.fixture.http(`/batches/${formed.batchId}/edits`, {
       expected_revision: snapshot.revision,
       change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
@@ -282,7 +263,7 @@ describe('selective-rework', () => {
       await run(formed, row.attempt_id)
     }
     const snapshot = await formed.read()
-    const observation = snapshot.evidence_observations!.find((item) => item.lot_id === led.id)!
+    const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
     await formed.fixture.http(`/batches/${formed.batchId}/edits`, {
       expected_revision: snapshot.revision,
       change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },

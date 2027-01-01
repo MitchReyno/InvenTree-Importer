@@ -1,14 +1,21 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { readFileSync } from 'node:fs'
+import { Client } from '@modelcontextprotocol/client'
 import {
+  contractAjv,
   HISTORY_HEADER,
   type AgentSessionListDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
-import { storedSessionQuestion, lotSession, oneStepAsk } from '#test/support/sessions.ts'
+import {
+  leadSession,
+  storedSessionQuestion,
+  lotSession,
+  oneStepAsk,
+} from '#test/support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
 import { transaction } from '#/db/database.ts'
 import {
@@ -18,22 +25,13 @@ import {
 import { submitSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { clientLevel, outdatedLevels } from '#test/support/client-level.ts'
+import { connect } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
 describe('session-tools', () => {
   type Fixture = Awaited<ReturnType<typeof processingFixture>>
   type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
-
-  async function connect(url: string, token: string) {
-    const client = new Client({ name: 'session-tools-test', version: '1' })
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: { headers: { Authorization: `Bearer ${token}` } },
-      }),
-    )
-    return client
-  }
 
   async function call(client: Client, name: string, args: Record<string, unknown>) {
     const result = await client.callTool({ name, arguments: args })
@@ -46,17 +44,25 @@ describe('session-tools', () => {
     }
   }
 
+  /** A validator of a frozen inbox schema, as the oldest tab a receipt is replayed to has it. */
+  function frozenInboxValidator(name: 'inbox-replay-request' | 'inbox-receipt-response') {
+    const file = new URL(`../../../contracts/tests/fixtures/${name}.json`, import.meta.url)
+    return contractAjv().compile(JSON.parse(readFileSync(file, 'utf8')) as object)
+  }
+
   async function counts(fixture: Fixture, attemptId: string, jobId: string) {
     const row = await fixture.db.pool.query<{
       outbox: string
       inbox: string
       cursor: string
       proposals: string
+      messages: string
     }>(
       `SELECT (SELECT count(*) FROM agent_session_outbox WHERE session_id=$1) AS outbox,
       (SELECT count(*) FROM agent_session_inbox WHERE session_lineage_id=$2) AS inbox,
       (SELECT count(*) FROM agent_session_cursor WHERE session_lineage_id=$2) AS cursor,
-      (SELECT count(*) FROM processing_proposal WHERE attempt_id=$1) AS proposals`,
+      (SELECT count(*) FROM processing_proposal WHERE attempt_id=$1) AS proposals,
+      (SELECT count(*) FROM processing_message WHERE attempt_id=$1) AS messages`,
       [attemptId, jobId],
     )
     return row.rows[0]
@@ -132,7 +138,21 @@ describe('session-tools', () => {
 
       const sessionA = await connect(url, a.token)
       const tools = (await sessionA.listTools()).tools.map((tool) => tool.name).sort()
-      assert.deepEqual(tools, ['ask', 'fetch_evidence', 'propose', 'read_inbox', 'reply', 'status'])
+      assert.deepEqual(tools, [
+        'ask',
+        'close_question',
+        'fetch_evidence',
+        'flag',
+        'keep_output',
+        'match_logo',
+        'propose',
+        'read_guide',
+        'read_inbox',
+        'read_lot',
+        'read_vocabulary',
+        'reply',
+        'status',
+      ])
       // Codex sessions may list resources only because this server declares none.
       assert.deepEqual(Object.keys(sessionA.getServerCapabilities() ?? {}), ['tools'])
       await sessionA.close()
@@ -160,25 +180,40 @@ describe('session-tools', () => {
         }
         const proposal = (sources: unknown[]) => ({
           proposal: {
-            schema_version: 'bench-intake-proposal/5',
+            schema_version: 'research/1',
             subject_id: capture.packetA.id,
-            summary: 'About 20 parts according to the label.',
+            summary: 'A 1k resistor according to the label.',
             sources,
-            quantity: { value: '20', status: 'estimated' },
-            relies_on: { fields: ['quantity'], sources },
+            name: { text: '1k resistor', sources, confidence: 'medium' },
+            relies_on: { fields: ['identity'], sources },
           },
         })
         const beforeInvalid = await counts(fixture, a.attempt, a.job)
         const invalid = await call(session, 'propose', {
-          proposal: { ...proposal([noteSource]).proposal, quantity: { status: 'estimated' } },
+          proposal: {
+            ...proposal([noteSource]).proposal,
+            name: { sources: [noteSource], confidence: 'medium' },
+          },
         })
         assert.strictEqual(invalid.error, 'validation_failed')
         assert.ok(
           invalid.issues?.some(
-            (issue) => issue.path === '/proposal/quantity/value' && issue.rule === 'required',
+            (issue) => issue.path === '/proposal/name/text' && issue.rule === 'required',
           ),
+          JSON.stringify(invalid.issues),
         )
         assert.deepEqual(await counts(fixture, a.attempt, a.job), beforeInvalid)
+        // A proposal names its stage output's version: without one, or with an unknown one,
+        // nothing is stored.
+        const { schema_version: _version, ...unversioned } = proposal([noteSource]).proposal
+        for (const unknown of [
+          unversioned,
+          { ...unversioned, schema_version: 'bench-intake-proposal/5' },
+        ]) {
+          const refused = await call(session, 'propose', { proposal: unknown })
+          assert.deepEqual([refused.ok, refused.error], [false, 'validation_failed'])
+          assert.deepEqual(await counts(fixture, a.attempt, a.job), beforeInvalid)
+        }
         const undelivered = {
           kind: 'media_version',
           evidence_id: randomUUID(),
@@ -251,7 +286,7 @@ describe('session-tools', () => {
           'SELECT relies_on FROM processing_proposal WHERE attempt_id=$1',
           [a.attempt],
         )
-        assert.deepEqual(reliance.rows[0].relies_on.fields, ['quantity'])
+        assert.deepEqual(reliance.rows[0].relies_on.fields, ['identity'])
       } finally {
         await session.close()
       }
@@ -350,11 +385,11 @@ describe('session-tools', () => {
           (
             await call(session, 'propose', {
               proposal: {
-                schema_version: 'bench-intake-proposal/5',
+                schema_version: 'research/1',
                 subject_id: capture.packetA.id,
-                summary: 'About 20 parts according to the label.',
+                summary: 'A 1k resistor according to the label.',
                 sources: [noteSource],
-                relies_on: { fields: ['quantity'], sources: [noteSource] },
+                relies_on: { fields: ['identity'], sources: [noteSource] },
               },
             })
           ).ok,
@@ -402,7 +437,7 @@ describe('session-tools', () => {
       assert.strictEqual(job.state, 'running')
       assert.deepEqual(
         job.proposals.map((item) => item.value.schema_version),
-        ['bench-intake-proposal/5'],
+        ['research/1'],
       )
       assert.strictEqual(job.questions[0].schema_version, 'bench-intake-question/2')
       assert.strictEqual(job.questions[0].steps[0].prompt, 'How many are in the packet?')
@@ -425,11 +460,12 @@ describe('session-tools', () => {
     await withSessions(async ({ fixture, url, a, capture }) => {
       const session = await connect(url, a.token)
       try {
-        for (const prompt of ['First: how many are in the packet?', 'Second: which reel is it?']) {
-          const asked = await call(
-            session,
-            'ask',
-            oneStepAsk({
+        for (const [prompt, conflict] of [
+          ['First: how many are in the packet?', 'The label and the bag disagree.'],
+          ['Second: which reel is it?', 'Two reels carry this label.'],
+        ]) {
+          const asked = await call(session, 'ask', {
+            ...oneStepAsk({
               kind: 'quantity',
               subject_id: capture.packetA.id,
               prompt,
@@ -437,7 +473,8 @@ describe('session-tools', () => {
               fields: ['quantity'],
               assumption: 'Using 20 until counted.',
             }),
-          )
+            conflict,
+          })
           assert.strictEqual(asked.ok, true)
         }
       } finally {
@@ -533,6 +570,13 @@ describe('session-tools', () => {
       )
       assert.deepEqual(resent.value, sent.value)
       const chatPath = `/batches/${capture.batch.id}/processing/${a.job}/inbox`
+      const pinned = {
+        idempotency_key: randomUUID(),
+        text: 'And the lead spacing.',
+        attempt_id: a.attempt,
+      }
+      const sentPinned = await fixture.http(chatPath, pinned)
+      assert.strictEqual(sentPinned.status, 200, JSON.stringify(sentPinned.value))
       const countInbox = async () =>
         (
           await fixture.db.pool.query<{ count: string }>(
@@ -551,31 +595,56 @@ describe('session-tools', () => {
       const eventsBefore = await countEvents()
       // A tab of an unsupported build still gets its committed receipt back, and nothing else,
       // whether it omits only the history header or also the client-level header.
-      const legacyNoHistoryLevels: Record<string, string | undefined>[] = [
+      const withoutHistoryLevels: Record<string, string | undefined>[] = [
         { [HISTORY_HEADER]: undefined },
         { ...clientLevel, [HISTORY_HEADER]: undefined },
       ]
-      for (const legacyLevel of legacyNoHistoryLevels) {
-        const replayed = await fixture.http(chatPath, chat, undefined, legacyLevel)
-        assert.strictEqual(replayed.status, 200, JSON.stringify(replayed.value))
-        assert.deepEqual(replayed.value, sent.value)
-        const freshLegacy = await fixture.http(
+      const oldTabSends = frozenInboxValidator('inbox-replay-request')
+      const oldTabReads = frozenInboxValidator('inbox-receipt-response')
+      const committed = [
+        { body: chat, receipt: sent.value },
+        { body: pinned, receipt: sentPinned.value },
+      ]
+      const { attempt_id: _attempt, ...unpinned } = pinned
+      const uncommitted = [
+        unpinned,
+        { ...pinned, attempt_id: randomUUID() },
+        { ...pinned, idempotency_key: randomUUID() },
+        { ...pinned, text: 'Changed text.' },
+      ]
+      for (const oldLevel of [...withoutHistoryLevels, ...outdatedLevels]) {
+        for (const { body, receipt } of committed) {
+          assert.isTrue(oldTabSends(body), JSON.stringify(oldTabSends.errors))
+          const replayed = await fixture.http(chatPath, body, undefined, oldLevel)
+          assert.strictEqual(replayed.status, 200, JSON.stringify(replayed.value))
+          assert.deepEqual(replayed.value, receipt)
+          assert.isTrue(oldTabReads(replayed.value), JSON.stringify(oldTabReads.errors))
+        }
+        // A message that differs in its session, key or text alone is not the one committed.
+        for (const body of uncommitted) {
+          const refused = await fixture.http(chatPath, body, undefined, oldLevel)
+          assert.strictEqual(refused.status, 409)
+          assert.strictEqual((refused.value as { code: string }).code, 'update_required')
+        }
+      }
+      for (const oldLevel of withoutHistoryLevels) {
+        const freshOld = await fixture.http(
           chatPath,
           { idempotency_key: randomUUID(), text: 'Sent without history header.' },
           undefined,
-          legacyLevel,
+          oldLevel,
         )
-        assert.strictEqual(freshLegacy.status, 409)
-        assert.strictEqual((freshLegacy.value as { code: string }).code, 'update_required')
-        assert.strictEqual((freshLegacy.value as { recovery: string }).recovery, 'refresh')
-        const changedLegacy = await fixture.http(
+        assert.strictEqual(freshOld.status, 409)
+        assert.strictEqual((freshOld.value as { code: string }).code, 'update_required')
+        assert.strictEqual((freshOld.value as { recovery: string }).recovery, 'refresh')
+        const changedOld = await fixture.http(
           chatPath,
           { ...chat, text: 'Changed text.' },
           undefined,
-          legacyLevel,
+          oldLevel,
         )
-        assert.strictEqual(changedLegacy.status, 409)
-        assert.strictEqual((changedLegacy.value as { code: string }).code, 'update_required')
+        assert.strictEqual(changedOld.status, 409)
+        assert.strictEqual((changedOld.value as { code: string }).code, 'update_required')
       }
       for (const level of outdatedLevels) {
         const fresh = { idempotency_key: randomUUID(), text: 'Sent from an outdated tab.' }
@@ -624,7 +693,7 @@ describe('session-tools', () => {
       assert.strictEqual(wrongOutdated.status, 409)
       assert.strictEqual((wrongOutdated.value as { code: string }).code, 'update_required')
       assert.strictEqual(await countInbox(), inboxBefore)
-      assert.strictEqual(await countInbox(), '2')
+      assert.strictEqual(await countInbox(), '3')
       assert.strictEqual(await countEvents(), eventsBefore)
     })
   })
@@ -768,26 +837,20 @@ describe('session-tools', () => {
           text_sha256: createHash('sha256').update(note.text, 'utf8').digest('hex'),
         }
         const base = {
-          schema_version: 'bench-intake-proposal/5',
+          schema_version: 'research/1',
           subject_id: capture.packetA.id,
-          summary: 'About 20 parts.',
+          summary: 'A 1k resistor.',
           sources: [noteSource],
-          relies_on: { fields: ['quantity'], sources: [noteSource] },
+          relies_on: { fields: ['identity'], sources: [noteSource] },
         }
         const undeliveredNested = {
           ...base,
-          catalogue: {
-            category: {
-              choice: 'proposed_new',
-              name: 'Resistors',
-              reason: 'Seen on the label.',
-              sources: [{ kind: 'note', note_id: randomUUID(), text_sha256: 'b'.repeat(64) }],
-              confidence: 'medium',
-            },
-            parameters: [],
-            manufacturer: null,
-            supplier: null,
-            description: null,
+          category: {
+            choice: 'proposed_new',
+            name: 'Resistors',
+            reason: 'Seen on the label.',
+            sources: [{ kind: 'note', note_id: randomUUID(), text_sha256: 'b'.repeat(64) }],
+            confidence: 'medium',
           },
         }
         assert.strictEqual(
@@ -797,7 +860,7 @@ describe('session-tools', () => {
         const otherLineage = {
           ...base,
           relies_on: {
-            fields: ['quantity'],
+            fields: ['identity'],
             sources: [noteSource, { kind: 'proposal', proposal_id: randomUUID() }],
           },
         }
@@ -845,10 +908,11 @@ describe('session-tools', () => {
 
   test('the wake sweep gives a queued session with no live workflow a fresh one', async () => {
     const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
-    await withSessions(async ({ fixture, a, b }) => {
+    await withSessions(async ({ fixture, capture, b }) => {
+      const lead = await leadSession(fixture, capture)
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='queued',turn_count=1 WHERE attempt_id=ANY($1)",
-        [[a.attempt, b.attempt]],
+        [[lead.attempt, b.attempt]],
       )
       // B was cancelled before any claim: it is settled, not woken.
       await fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
@@ -866,7 +930,7 @@ describe('session-tools', () => {
       }
       await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
       assert.strictEqual(enqueued.length, 1)
-      assert.match(enqueued[0], new RegExp(`^resume:${a.attempt}:1:`))
+      assert.match(enqueued[0], new RegExp(`^resume:${lead.attempt}:1:`))
       // A live workflow is left alone.
       await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
       assert.strictEqual(enqueued.length, 1)
@@ -880,7 +944,8 @@ describe('session-tools', () => {
 
   test('a claim needs the worker account and a live batch, and results stop at the snapshot limit', async () => {
     const { runSessionTurn } = await import('#/agents/session/session-runner.service.ts')
-    await withSessions(async ({ fixture, url, b, capture }) => {
+    await withSessions(async ({ fixture, url, capture }) => {
+      const lead = await leadSession(fixture, capture, { state: 'queued' })
       const host = {
         codexExecutable: 'unused',
         claudeExecutable: 'unused',
@@ -893,17 +958,10 @@ describe('session-tools', () => {
         host,
         toolUrl: url,
       })
-      await fixture.db.pool.query(
-        "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",
-        [b.attempt],
-      )
-      await fixture.db.pool.query("UPDATE processing_attempt SET state='queued' WHERE id=$1", [
-        b.attempt,
-      ])
       assert.strictEqual(
         await runSessionTurn(
-          deps({ ...fixture.config, profileId: 'shared-vm-agent/1' }),
-          b.attempt,
+          deps({ ...fixture.config, profileId: 'shared-vm-agent/4' }),
+          lead.attempt,
           new AbortController().signal,
         ),
         'queued',
@@ -911,19 +969,19 @@ describe('session-tools', () => {
       await expect(
         runSessionTurn(
           deps({ ...fixture.config, targetContextId: randomUUID() }),
-          b.attempt,
+          lead.attempt,
           new AbortController().signal,
         ),
       ).rejects.toThrow(/session_command_binding_invalid/)
       const untouched = await fixture.db.pool.query<{ session_state: string; turn_count: string }>(
         'SELECT session_state,turn_count::text FROM agent_session WHERE attempt_id=$1',
-        [b.attempt],
+        [lead.attempt],
       )
       assert.deepEqual(untouched.rows[0], { session_state: 'queued', turn_count: '0' })
 
       const chat = await submitSessionInbox(fixture.api.pool, {
         binding: fixture.config,
-        lineageId: b.job,
+        lineageId: lead.job,
         actorId: fixture.identity.actor,
         idempotencyKey: 'before-archive',
         kind: 'chat',
@@ -931,13 +989,13 @@ describe('session-tools', () => {
       })
       await capture.edit({ kind: 'batch', archived: true })
       assert.strictEqual(
-        await runSessionTurn(deps(), b.attempt, new AbortController().signal),
+        await runSessionTurn(deps(), lead.attempt, new AbortController().signal),
         'queued',
       )
       await expect(
         submitSessionInbox(fixture.api.pool, {
           binding: fixture.config,
-          lineageId: b.job,
+          lineageId: lead.job,
           actorId: fixture.identity.actor,
           idempotencyKey: 'after-archive',
           kind: 'chat',
@@ -948,7 +1006,7 @@ describe('session-tools', () => {
       assert.deepEqual(
         await submitSessionInbox(fixture.api.pool, {
           binding: fixture.config,
-          lineageId: b.job,
+          lineageId: lead.job,
           actorId: fixture.identity.actor,
           idempotencyKey: 'before-archive',
           kind: 'chat',
@@ -964,10 +1022,8 @@ describe('session-tools', () => {
       const session = await connect(url, a.token)
       try {
         const ask = (n: number) =>
-          call(
-            session,
-            'ask',
-            oneStepAsk({
+          call(session, 'ask', {
+            ...oneStepAsk({
               kind: 'clarification',
               subject_id: capture.packetA.id,
               prompt: `Question ${n}?`,
@@ -975,7 +1031,8 @@ describe('session-tools', () => {
               fields: ['identity'],
               assumption: 'Continuing as before. '.padEnd(2000, 'a'),
             }),
-          )
+            conflict: `Reading ${n} disagrees with the label.`,
+          })
         // Long questions, each also reserving room for its answer's summary, reach the batch
         // budget before the per-job count of 100.
         let accepted = 0
@@ -1004,10 +1061,8 @@ describe('session-tools', () => {
       try {
         // Questions fill part of the budget first, so the proposals reach it before their count.
         for (let n = 0; n < 40; n += 1) {
-          const asked = await call(
-            session,
-            'ask',
-            oneStepAsk({
+          const asked = await call(session, 'ask', {
+            ...oneStepAsk({
               kind: 'clarification',
               subject_id: capture.packetA.id,
               prompt: `Question ${n}?`,
@@ -1015,13 +1070,14 @@ describe('session-tools', () => {
               fields: ['identity'],
               assumption: 'Continuing as before. '.padEnd(2000, 'a'),
             }),
-          )
+            conflict: `Reading ${n} disagrees with the label.`,
+          })
           assert.ok(asked.ok, `question ${n}`)
         }
         for (let n = 0; n < 100; n += 1) {
           const result = await call(session, 'propose', {
             proposal: {
-              schema_version: 'bench-intake-proposal/5',
+              schema_version: 'research/1',
               subject_id: capture.packetA.id,
               summary: `${n} `.padEnd(2000, 'x'),
               sources: [source],
@@ -1051,10 +1107,8 @@ describe('session-tools', () => {
         const session = await connect(url, principal.token)
         try {
           for (let n = 0; n < 100 && !refused; n += 1) {
-            const result = await call(
-              session,
-              'ask',
-              oneStepAsk({
+            const result = await call(session, 'ask', {
+              ...oneStepAsk({
                 kind: 'clarification',
                 subject_id: principal === a ? capture.packetA.id : capture.packetB.id,
                 prompt: `Q${n}?`,
@@ -1062,7 +1116,8 @@ describe('session-tools', () => {
                 fields: ['identity'],
                 assumption: 'a',
               }),
-            )
+              conflict: `c${n}`,
+            })
             if (result.ok) {
               accepted += 1
             } else {
@@ -1127,24 +1182,25 @@ describe('session-tools', () => {
     const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
     const { setBatchPause, setAllPause } = await import('#/agents/pause.service.ts')
     const { listAgentSessions } = await import('#/agents/session/sessions.service.ts')
-    await withSessions(async ({ fixture, url, a, b, capture }) => {
+    await withSessions(async ({ fixture, url, b, capture }) => {
       const batchId = capture.batch.id
+      const lead = await leadSession(fixture, capture)
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='queued',turn_count=1 WHERE attempt_id=ANY($1)",
-        [[a.attempt, b.attempt]],
+        [[lead.attempt, b.attempt]],
       )
       await fixture.db.pool.query("UPDATE processing_attempt SET state='queued' WHERE id=ANY($1)", [
-        [a.attempt, b.attempt],
+        [lead.attempt, b.attempt],
       ])
       await submitSessionInbox(fixture.api.pool, {
         binding: fixture.config,
-        lineageId: a.job,
+        lineageId: lead.job,
         actorId: fixture.identity.actor,
         idempotencyKey: 'while-paused',
         kind: 'chat',
         payload: { text: 'Use the datasheet values.' },
       })
-      const before = await counts(fixture, a.attempt, a.job)
+      const before = await counts(fixture, lead.attempt, lead.job)
 
       assert.deepEqual(await setBatchPause(fixture.api.pool, fixture.config, batchId, true), {
         batch_id: batchId,
@@ -1159,7 +1215,7 @@ describe('session-tools', () => {
         toolUrl: url,
       }
       assert.strictEqual(
-        await runSessionTurn(deps, a.attempt, new AbortController().signal),
+        await runSessionTurn(deps, lead.attempt, new AbortController().signal),
         'queued',
       )
       const enqueued: string[] = []
@@ -1175,7 +1231,7 @@ describe('session-tools', () => {
       const states = await fixture.db.pool.query<{ session_state: string; state: string }>(
         `SELECT s.session_state, a.state FROM agent_session s JOIN processing_attempt a ON a.id=s.attempt_id
         WHERE s.attempt_id=ANY($1) ORDER BY s.attempt_id`,
-        [[a.attempt, b.attempt]],
+        [[lead.attempt, b.attempt]],
       )
       assert.deepEqual(
         states.rows.map((row) => [row.session_state, row.state]),
@@ -1184,7 +1240,7 @@ describe('session-tools', () => {
           ['queued', 'queued'],
         ],
       )
-      assert.deepEqual(await counts(fixture, a.attempt, a.job), before)
+      assert.deepEqual(await counts(fixture, lead.attempt, lead.job), before)
       const listed = await listAgentSessions(fixture.api.pool, fixture.config)
       assert.ok(
         listed.sessions.filter((item) => item.batch_id === batchId).every((item) => item.paused),
@@ -1196,7 +1252,9 @@ describe('session-tools', () => {
         paused: false,
       })
       await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
-      assert.strictEqual(enqueued.length, 2)
+      // The lot session waits for Match, so only the lead is woken.
+      assert.strictEqual(enqueued.length, 1)
+      assert.include(enqueued[0], lead.attempt)
       const resumed = await listAgentSessions(fixture.api.pool, fixture.config)
       assert.ok(resumed.sessions.every((item) => !item.paused))
       assert.deepEqual(resumed.paused_batch_ids, [])
@@ -1233,7 +1291,8 @@ describe('session-tools', () => {
   test('a saved batch instruction reaches the running session and wakes the finished one, once', async () => {
     const { wakePendingSessions } = await import('#/agents/session/session-execution.service.ts')
     const { deliverInstructions } = await import('#/agents/instructions.service.ts')
-    await withSessions(async ({ fixture, a, b, capture }) => {
+    await withSessions(async ({ fixture, a, capture }) => {
+      const lead = await leadSession(fixture, capture)
       const batchId = capture.batch.id
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='running' WHERE attempt_id=$1",
@@ -1241,7 +1300,7 @@ describe('session-tools', () => {
       )
       await fixture.db.pool.query(
         "UPDATE agent_session SET session_state='finished',turn_count=1 WHERE attempt_id=$1",
-        [b.attempt],
+        [lead.attempt],
       )
       const instruction = randomUUID()
       await fixture.db.pool.query(
@@ -1250,34 +1309,27 @@ describe('session-tools', () => {
         [instruction, batchId, 'Keep the two resistor packets apart.', fixture.identity.actor],
       )
       const delivered = await deliverInstructions(fixture.api.pool, fixture.config, batchId)
-      assert.deepEqual(delivered, { sessions: 2, woken: 1 })
+      assert.deepEqual(delivered, { sessions: 3, woken: 1 })
       const items = await fixture.db.pool.query<{ session_lineage_id: string; payload: unknown }>(
         "SELECT session_lineage_id,payload FROM agent_session_inbox WHERE kind='instruction' ORDER BY session_lineage_id",
       )
       assert.deepEqual(
         items.rows.map((row) => row.payload),
-        [
-          {
-            instruction_id: instruction,
-            text: 'Keep the two resistor packets apart.',
-            group_id: null,
-          },
-          {
-            instruction_id: instruction,
-            text: 'Keep the two resistor packets apart.',
-            group_id: null,
-          },
-        ],
+        Array.from({ length: 3 }, () => ({
+          instruction_id: instruction,
+          text: 'Keep the two resistor packets apart.',
+          group_id: null,
+        })),
       )
       // Delivering again sends nothing new.
       assert.deepEqual(await deliverInstructions(fixture.api.pool, fixture.config, batchId), {
-        sessions: 2,
+        sessions: 3,
         woken: 1,
       })
       assert.strictEqual(
         (await fixture.db.pool.query("SELECT 1 FROM agent_session_inbox WHERE kind='instruction'"))
           .rowCount,
-        2,
+        3,
       )
       // The finished session is woken to apply it; the running one reads it as it works.
       const enqueued: string[] = []
@@ -1289,17 +1341,17 @@ describe('session-tools', () => {
       } as never)
       const states = await fixture.db.pool.query<{ attempt_id: string; session_state: string }>(
         'SELECT attempt_id,session_state FROM agent_session WHERE attempt_id=ANY($1)',
-        [[a.attempt, b.attempt]],
+        [[a.attempt, lead.attempt]],
       )
       assert.strictEqual(
         states.rows.find((row) => row.attempt_id === a.attempt)?.session_state,
         'running',
       )
       assert.strictEqual(
-        states.rows.find((row) => row.attempt_id === b.attempt)?.session_state,
+        states.rows.find((row) => row.attempt_id === lead.attempt)?.session_state,
         'queued',
       )
-      assert.ok(enqueued.some((workflow) => workflow.includes(b.attempt)))
+      assert.ok(enqueued.some((workflow) => workflow.includes(lead.attempt)))
 
       await expect(
         deliverInstructions(

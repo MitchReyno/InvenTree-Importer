@@ -64,6 +64,8 @@ export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantState
       : []),
     ...both(['manual_match_finding_page'], 'manual_match_finding_page'),
     ...both(['manual_preparation_record_basis'], 'manual_preparation_record_basis'),
+    ...both(['manual_order_reading'], 'manual_order_reading'),
+    ...both(['manual_preparation_archive'], 'manual_preparation_archive'),
   ]
   if (api) {
     plan.push(
@@ -104,4 +106,13 @@ export function manualGrantPlan(purpose: 'api' | 'runner' | 'apply'): GrantState
 /** Trusted provisioning only. API may approve, scheduler may dispatch, apply may only journal. */
 export async function grantManual(pool: Pool, role: string, purpose: 'api' | 'runner' | 'apply') {
   await applyGrantPlan(pool, role, manualGrantPlan(purpose))
+}
+
+/** Reapplies an Apply runner's grants, so its logins can use tables a later migration adds. */
+export async function refreshApplyGrants(
+  pool: Pool,
+  config: { runnerDatabaseUrl: string; applyDatabaseUrl: string },
+): Promise<void> {
+  await grantManual(pool, new URL(config.runnerDatabaseUrl).username, 'runner')
+  await grantManual(pool, new URL(config.applyDatabaseUrl).username, 'apply')
 }

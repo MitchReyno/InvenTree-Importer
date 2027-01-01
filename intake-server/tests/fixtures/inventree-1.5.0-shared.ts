@@ -53,16 +53,18 @@ export function recorded(name: string, step?: number): Json {
 }
 
 /** The same from the 1.7.8 recordings, which `/5`'s behaviour follows. */
-export function recordedIn178(name: string): Json {
-  return recordingsOf('1.7.8').caseNamed(name).response.body as Json
+export function recordedIn178(name: string, step?: number): Json {
+  const { caseNamed, sequenceNamed } = recordingsOf('1.7.8')
+  const entry = step === undefined ? caseNamed(name) : sequenceNamed(name).steps[step]!
+  return entry.response.body as Json
 }
 
 export function recordedRow(name: string): Json {
   return (recorded(name) as unknown as Json[])[0]!
 }
 
-export function without(value: Json, keys: string[]): Json {
-  const copy = { ...value }
+export function without(value: unknown, keys: string[]): Json {
+  const copy = { ...(value as Json) }
   for (const key of keys) {
     delete copy[key]
   }
@@ -157,6 +159,9 @@ const NOT_FOUND = {
   Part: recorded('part_read_deleted'),
   Attachment: recorded('attachment_read_deleted'),
   Note: recordedIn178('note_read_without_view_role'),
+  PurchaseOrder: recordedIn178('sequence_order_deleted', 1),
+  // Not recorded: read from 1.7.8's source, whose order lines take the same `get_object`.
+  PurchaseOrderLineItem: { detail: 'No PurchaseOrderLineItem matches the given query.' },
   // Not recorded: read from 1.5.0's source. `ParameterDetail` (common/api.py) is the same
   // `RetrieveUpdateDestroyAPI` as `AttachmentDetail`, whose `get_object` names the model.
   Parameter: { detail: 'No Parameter matches the given query.' },

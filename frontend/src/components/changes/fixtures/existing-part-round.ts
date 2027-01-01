@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   CaptureSnapshotDto,
   ManualIssueDto,
@@ -48,6 +49,7 @@ const observation = (n: number, model: string, pk: string, label: string, mappin
 
 /** The batch never read Grade's template (212), so the pages have only its number. */
 export const partBatch = {
+  ...EMPTY_CAPTURE,
   id: BATCH_ID,
   source_id: id(4),
   actor_id: id(2),
@@ -56,7 +58,7 @@ export const partBatch = {
   revision: '7',
   archived: false,
   updated_at: '2026-12-20T10:00:00.000Z',
-  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [
     {
       id: PART,
@@ -70,6 +72,7 @@ export const partBatch = {
   ],
   lots: [
     {
+      ...OPERATOR_LOT,
       id: LOT,
       label: '10 kΩ resistors (reel)',
       revision: '1',
@@ -420,7 +423,7 @@ export const partIssues: ManualIssueDto[] = [
   ),
   issue(
     'existing_part_change_unavailable',
-    'This target can’t change what an existing Part already has: it needs the fifth effects version. Clear them in Records.',
+    'This target can’t change what an existing Part already has: it isn’t set up to write those changes. Clear them in Records.',
   ),
   issue(
     'target_choice_changed',

@@ -1,4 +1,4 @@
-import type { MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
+import type { MatchIdentityDto, MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
@@ -89,6 +89,8 @@ export function fakeLotClaim({
     /** How long each lot has waited, by its job. */
     waited: new Map<unknown, number>(),
     slots: 1,
+    /** How many groups a pass has slots for. */
+    perPass: Infinity,
     /** Examine's identities that went stale. */
     stale: [] as unknown[],
   }
@@ -133,6 +135,14 @@ export function fakeLotClaim({
     },
     routes: [
       ...routes,
+      // `selectSearchedAmendments`: Research never amended these lots
+      { match: 'SELECT m.lot_id, merged.id FROM public.processing_match m', reply: () => [] },
+      // `selectLeadJobOfBatch`
+      {
+        match: "SELECT id FROM public.processing_job WHERE batch_id=$1 AND stage='examine' LIMIT 1",
+        reply: ([batch]) => work.find('processing_job', { batch_id: batch, stage: 'examine' }),
+      },
+      { match: "SELECT change->>'proposal_id' AS id", reply: () => [] },
       // `selectUnclaimedBatchStages`
       {
         match: 'SELECT j.batch_id, j.stage FROM public.processing_job j',
@@ -195,13 +205,14 @@ export function fakeLotClaim({
       // `upsertMatchSearching`, for a lot Match knows
       {
         match: 'INSERT INTO public.processing_match\n',
-        reply: ([lot_id, , identity, revision]) => {
+        reply: ([lot_id, , identity, revision, digest]) => {
           const row = work.find('processing_match', { lot_id })[0]!
           const generation = String(Number(row.search_generation) + 1)
           Object.assign(row, {
             search_generation: generation,
             identity_bytes: identity,
             identity_revision: revision,
+            identity_content_digest: digest,
             binding: work.rebound.get(lot_id) ?? row.binding,
           })
           return [{ generation }]
@@ -216,7 +227,29 @@ export function fakeLotClaim({
             .find('processing_match_search', { lot_id })
             .filter((row) => String(row.generation) === String(generation)),
       },
-      // `selectLeadInput`: the batch has no lead, so it follows the configuration
+      // `selectRequestOf`, `selectRequestBytes` and `selectSearchResult`
+      {
+        match: "::jsonb->'identity')-'notes'=$2::jsonb",
+        reply: ([lot_id, identity]) =>
+          work
+            .find('processing_match_search', { lot_id })
+            .filter(({ request_bytes }) => {
+              const { notes: _notes, ...searched } = (
+                JSON.parse(String(request_bytes)) as { identity: MatchIdentityDto }
+              ).identity
+              return canonicalRecord(searched) === canonicalRecord(JSON.parse(String(identity)))
+            })
+            .slice(-1),
+      },
+      {
+        match:
+          /^SELECT (request_bytes|result_bytes,result_digest) FROM public\.processing_match_search/,
+        reply: ([lot_id, generation]) =>
+          work
+            .find('processing_match_search', { lot_id })
+            .filter((row) => String(row.generation) === generation),
+      },
+      // `selectLeadInput`: the batch has no lead, so Start asks whether Examine has yet to run
       { match: "WHERE j.batch_id=$1 AND j.stage='examine'", reply: () => [] },
       // `selectClaimableJobs`
       {
@@ -240,9 +273,6 @@ export function fakeLotClaim({
             FAKE_BINDING.targetId,
             FAKE_BINDING.targetContextId,
             '1',
-            'claude',
-            'subscription',
-            'claude-opus-5',
             3,
             cap,
             cap,
@@ -286,7 +316,8 @@ export function fakeLotClaim({
           { next: String(work.find('processing_attempt', { job_id: job }).length + 1) },
         ],
       },
-      { match: 'SAVEPOINT group_media', reply: () => [] },
+      { match: 'SAVEPOINT group_inputs', reply: () => [] },
+      { match: 'INSERT INTO public.processing_input_page', reply: () => [] },
       // The brief: nothing was asked, corrected or flagged in this batch
       { match: 'FROM public.processing_question q', reply: () => [] },
       {
@@ -360,14 +391,17 @@ export function fakeLotClaim({
     profileId: PROFILE,
   } as ProcessingConfig
   const runs = lotClaimRuns()
+  let made = 0
   const pacing: LotClaimPacing = {
     quietMs: 20_000,
     maxWaitMs: 60_000,
-    slotsToSpare: async () => state.slots,
+    slotsToSpare: async () => (groups().length - made < state.perPass ? state.slots : 0),
   }
   /** One pass, with how many groups it made. */
-  const claim = (change: Partial<ProcessingConfig> = {}) =>
-    claimLotGroups(work.pool, { ...config, ...change }, runs, pacing)
+  const claim = (change: Partial<ProcessingConfig> = {}) => {
+    made = groups().length
+    return claimLotGroups(work.pool, { ...config, ...change }, runs, pacing)
+  }
   /** The groups made since, each with its lots' sealed inputs in order. */
   const groups = () =>
     work.tables

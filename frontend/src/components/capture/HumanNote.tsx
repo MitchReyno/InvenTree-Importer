@@ -15,7 +15,9 @@ const NOTE_DELETE_LATER =
   'Deleting written notes comes later. A file’s note can be cleared by saving it empty.'
 
 export function HumanNote({ note, batch }: { note: Snapshot['notes'][number]; batch: Snapshot }) {
-  const subject = [...batch.lots, ...batch.parts].find((s) => s.id === note.subject_id)
+  const subject = [...batch.lots.filter((lot) => !lot.retired), ...batch.parts].find(
+    (s) => s.id === note.subject_id,
+  )
   const now = useMinute()
   const written = eventTimeText(note.created_at, now) ?? note.created_at
   return (

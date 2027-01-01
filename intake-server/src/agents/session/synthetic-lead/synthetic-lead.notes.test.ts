@@ -5,14 +5,20 @@ import { createHash, randomUUID } from 'node:crypto'
 import { sha256Hex } from '@invimport/test-kit'
 import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
+  fetches,
+  labelled,
+  leadOn,
+  photo,
+  proposesFacts,
+  proposesLot,
+} from '#test/support/synthetic-lead-batch.ts'
+import {
   EMPTY_BATCH,
-  FETCHED,
   LOT_PAGE,
   PHOTO,
   type Photo,
   type Reply,
   TOOL_FAILED,
-  batchView,
   citedIn,
   deliveredNotice,
   leadInput,
@@ -116,64 +122,32 @@ describe('synthetic-lead.notes', () => {
   })
 
   for (const error of ['tool_failed', 'outcome_uncertain']) {
-    test(`a /6 note unread at publication (${error}) keeps the lot for a replacement`, async () => {
+    test(`a label unread at publication (${error}) keeps the lot for a replacement`, async () => {
       await withCwd(async (cwd) => {
-        const { call, proposals } = scripted(
-          [batchView('1'), batchView('1'), batchView('1'), batchView('1')],
-          [batchView(), batchView()],
-          [],
-          { fetchReplies: [FETCHED, FETCHED, { ok: false, error }] },
-        )
-        await expect(syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])).rejects.toThrow(
-          /synthetic_note_unread/,
-        )
-        assert.deepEqual((await saved(cwd)).pending, [lotId])
+        const unread = labelled(1, 'LED 0603 red ×5')
+        const { batch, turn } = leadOn([unread, photo(2, 'Resistor 10k')], cwd)
+        batch.reviewBefore(proposesLot, () => batch.failWhile(fetches(unread), error))
+        await expect(turn()).rejects.toThrow(/synthetic_note_unread/)
+        assert.strictEqual((await saved(cwd)).pending.length, 2)
+        batch.failWhile(undefined)
 
-        await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+        await turn()
 
-        assert.strictEqual(proposals.length, 2)
-        assert.strictEqual('quantity' in proposals[1], true)
+        assert.deepEqual(batch.published(), ['identity L1', 'estimate L1 5', 'identity L2'])
       })
     })
   }
 
-  test('a /7 reading from a photo with no sealed note is not cited once its note changes', async () => {
+  test('a reading from a label is not cited once the operator writes a note for its photo', async () => {
     await withCwd(async (cwd) => {
-      const delivered: Photo = {
-        evidenceId: randomUUID(),
-        versionId: randomUUID(),
-        note: PHOTO.note,
-      }
-      const [sealedReading, deliveredReading] = [randomUUID(), randomUUID()]
-      const notes: Record<string, string> = {}
-      const { call: scripts, proposals } = scripted([LOT_PAGE], [EMPTY_BATCH], [], {
-        recordReplies: [
-          { ok: true, id: sealedReading, revision: '2' },
-          { ok: true, id: deliveredReading, revision: '2' },
-        ],
-        notes,
-      })
-      // Review corrects the delivered photo's note once it is recorded.
-      const call: typeof scripts = async (tool, args) => {
-        const reply = await scripts(tool, args)
-        if (tool === 'record_observation' && args.evidence_version_id === delivered.versionId) {
-          notes[delivered.versionId] = 'LED 0603 red ×9'
-        }
-        return reply
-      }
-      const notice = {
-        id: randomUUID(),
-        seq: '1',
-        kind: 'evidence',
-        payload: { evidence_id: delivered.evidenceId, version_id: delivered.versionId },
-      }
+      const unannotated = labelled(2, 'LED 0603 red')
+      const { batch, turn } = leadOn([photo(1, 'LED 0603 red'), unannotated], cwd)
+      // Both readings are recorded by the time the lead forms their lot.
+      batch.reviewBefore(proposesLot, () => batch.editNote(unannotated, 'LED 0805 red'))
 
-      await syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [notice])
+      await turn()
 
-      const cited = (proposals[0].markings as { observation_id: string }[]).map(
-        (marking) => marking.observation_id,
-      )
-      assert.deepEqual(cited, [sealedReading])
+      assert.deepEqual(batch.summary().proposals, ['identity L1 set 2 [photo1@2]'])
     })
   })
 
@@ -253,56 +227,23 @@ describe('synthetic-lead.notes', () => {
     })
   })
 
-  test('a /6 estimate is not sent on a fallback note corrected after the identity', async () => {
+  test('a count is not published on a fallback note corrected after the identity', async () => {
     await withCwd(async (cwd) => {
-      const first = pinned('0', 'Diode 1N4148')
-      const last = pinned('f', 'Diode 1N4148')
-      const labelled = pinned('8', '')
-      const crystalLot = randomUUID()
-      const both: Reply = {
-        ok: true,
-        batch: {
-          revision: '5',
-          lots: [
-            { id: lotId, observation_set_version: '1' },
-            { id: crystalLot, observation_set_version: '1' },
-          ],
-        },
-      }
-      const { call: scripts, proposals } = scripted(
-        [batchView(), both, both, both, both],
-        [batchView()],
-        [],
-        {
-          lotReplies: [
-            { ok: true, id: lotId, revision: '3' },
-            { ok: true, id: crystalLot, revision: '3' },
-          ],
-          notes: { [first.versionId]: first.note, [last.versionId]: last.note },
-          labels: { [labelled.versionId]: 'Photo 2: Crystal 16 MHz ×3' },
-        },
-      )
+      const first = photo(1, 'Diode 1N4148')
+      const last = photo(3, 'Diode 1N4148')
+      const { batch, turn } = leadOn([first, labelled(2, 'Crystal 16 MHz ×3'), last], cwd)
       // The first note, the crystal lot's fallback, is corrected as its identity is accepted.
-      let corrected = false
-      const call: typeof scripts = async (tool, args) => {
-        if (tool === 'fetch_evidence' && args.version_id === first.versionId && corrected) {
-          return { ...(await scripts(tool, args)), evidence_note: 'Diode 1N4007' }
-        }
-        const reply = await scripts(tool, args)
-        if (
-          tool === 'propose' &&
-          String((args.proposal as { summary: string }).summary).includes('crystal')
-        ) {
-          corrected = true
-        }
-        return reply
-      }
+      batch.reviewBefore(proposesFacts, () => batch.editNote(first, 'Diode 1N4007'))
+      await expect(turn()).rejects.toThrow(/synthetic_estimate_refused/)
 
-      await syntheticLeadTurn(call, leadInput([first, last, labelled], 6), cwd, [])
+      await turn()
 
-      const estimate = proposals.find((proposal) => 'quantity' in proposal)!
-      const notes = (estimate.sources as { note_id: string }[]).map((source) => source.note_id)
-      assert.deepEqual(notes, [noteIdOf(last)])
+      assert.deepEqual(batch.estimates(), ['3'])
+      const facts = batch.accepted.find((proposal) => 'quantity' in proposal)!
+      const notes = (facts.sources as { kind: string; note_id: string }[])
+        .filter((source) => source.kind === 'note')
+        .map((source) => source.note_id)
+      assert.deepEqual(notes, [last.noteId])
     })
   })
 
@@ -355,7 +296,7 @@ describe('synthetic-lead.notes', () => {
     })
   })
 
-  test('a /7 reading is not cited once the brief lists its note as replaced', async () => {
+  test('a reading is not cited once the brief lists its note as replaced', async () => {
     await withCwd(async (cwd) => {
       const first = pinned('0', PHOTO.note)
       const second = pinned('f', PHOTO.note)
@@ -412,7 +353,7 @@ describe('synthetic-lead.notes', () => {
     })
   })
 
-  test('a /7 fallback passes over a note saved again with the same text', async () => {
+  test('a fallback passes over a note saved again with the same text', async () => {
     await withCwd(async (cwd) => {
       const resaved = pinned('0', 'Diode 1N4148')
       const kept = pinned('f', 'Diode 1N4148')
@@ -446,7 +387,7 @@ describe('synthetic-lead.notes', () => {
     })
   })
 
-  test('a /7 reading is not cited once its note is cleared before publication', async () => {
+  test('a reading is not cited once its note is cleared before publication', async () => {
     await withCwd(async (cwd) => {
       const cleared = pinned('0', PHOTO.note)
       const kept = pinned('f', PHOTO.note)

@@ -14,6 +14,7 @@ import {
   projectRecords,
   validate,
   type BatchAttentionDto,
+  type BatchMatchDto,
   type CaptureSnapshotDto,
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
@@ -309,13 +310,14 @@ test('a same-ID head regression cancels a queued throttled snapshot write and le
 })
 
 test('a hard reload shows nothing restored until bootstrap, then the open tab fenced until Capture’s read lands', async () => {
-  // What the tab stored: the batch built, then its lot's Research session queued and claimed, one
-  // event each (`startProcessing` in `processing/jobs/jobs.service.ts`, `runSessionTurn` in
-  // `agents/session/session-runner.service.ts`). The server runs the synthetic session profile on
-  // its bridge route, which seals `/6` inputs (`configuredInputVersion` in
-  // `processing/stage-policy.service.ts`), so its reads carry no Match work; with no photo it has no
-  // Examine lead either (`selectExamineCandidates` in
-  // `processing/attempts/attempt-state.repository.ts`).
+  // What the tab stored: the batch built, then its lot matched and its Research session made and
+  // claimed, one event each. With no photo the batch has no Examine lead (`selectExamineCandidates`
+  // in `processing/attempts/attempt-state.repository.ts`), and the lot has no identifier, so Check
+  // again asks about it (`checkMatches` in `processing/match/match.service.ts`, `nextStep` in
+  // `processing/match/outcome.ts`). Answering new Part queues Research and Images (`applyAnswers` in
+  // `processing/match/answers.service.ts`). Research gets a session (`claimGroup` in
+  // `processing/lot-claim.service.ts`), whose turn takes the account's one slot (`runSessionTurn` in
+  // `agents/session/session-runner.service.ts`), so Images waits (`groupPace`).
   const origin: CaptureOrigin = {
     id: batchId,
     source_id: fixture.source_id,
@@ -336,7 +338,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
       note: 'Original approx.20; human count differs.',
     },
     { kind: 'lot', id: lotId, quantity: { mode: 'set', value: '0.000001' } },
-    ...events('queue', 'claim'),
+    ...events('check', 'asked', 'new_part', 'group_claim', 'claim'),
   ]
   const restored = captureFrom(origin, storedHistory)
   // The live batch, renamed while the tab was closed.
@@ -355,9 +357,10 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
         id: jobId,
         subject_id: lotId,
         stage: 'research',
-        // Inserted at 1 (`processingJobs` in `processing/schema.ts`), +1 when claimed
+        // Inserted at 1 (`processingJobs` in `processing/schema.ts`), +1 when its session is made
+        // (`updateJobClaimed` in `processing/jobs/lot-jobs.repository.ts`), +1 when claimed
         // (`transitionAttempt` in `processing/state.service.ts`).
-        revision: '2',
+        revision: '3',
         state: 'running',
         // A running job can be cancelled (`canCancelProcessingAttempt` in
         // `processing/state.service.ts`).
@@ -378,6 +381,16 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
         }),
         earlier_sessions: 0,
         start_fresh: { allowed: false, reason: 'session_not_replaceable' },
+        proposals: [],
+        questions: [],
+      },
+      {
+        id: 'c0000000-0000-4000-8000-00000000000e',
+        subject_id: lotId,
+        stage: 'images',
+        revision: '1',
+        state: 'unclaimed',
+        can_cancel: true,
         proposals: [],
         questions: [],
       },
@@ -451,12 +464,48 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     instructions: [],
     cursor: live.cursor,
   }
+  // The lot as Match has it after the answer (`lotOf` in `processing/match/read.service.ts`). The
+  // answered question is left out: the records don't read it.
+  const match: BatchMatchDto = {
+    batch_id: batchId,
+    capture_revision: live.revision,
+    lots: [
+      {
+        lot_id: lotId,
+        identity: { kind: 'operator', revision: '1' },
+        identity_revision: '1',
+        state: 'decided',
+        generation: '1',
+        settled_generation: '1',
+        keys: [],
+        searchable: false,
+        verdict: 'none',
+        candidates: [],
+        outcome: {
+          schema_version: 'bench-intake-match-outcome/1',
+          lot_id: lotId,
+          // Opening the question took revision 1 (`openMatchQuestion` in
+          // `processing/match/settle.service.ts`).
+          revision: '2',
+          basis: { kind: 'decision', decision: 'new_part' },
+          research: { stage: 'research', mode: 'full' },
+          images: { stage: 'images', mode: 'full' },
+        },
+        waits: [],
+        searched_at: timeOf(origin, storedHistory, 'asked'),
+        decided_at: timeOf(origin, storedHistory, 'new_part'),
+      },
+    ],
+    questions: [],
+  }
+  validate('BatchMatch', match)
   // With media off, the records are those `projectRecords` makes (`recordsReader` in
   // `records/reader.service.ts`).
   const { records } = projectRecords({
     settings: DEFAULT_DECISION_SETTINGS,
     capture: live,
     processing: liveProcessing,
+    match,
     lotGroups: null,
   })
   const decisions = records.filter((record) => record.state === 'choose')
@@ -474,15 +523,32 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   const steps = {
     examine: idleStep,
     research: { ...idleStep, jobs: 1, running: 1 },
-    images: idleStep,
-    inventory: idleStep,
+    images: { ...idleStep, jobs: 1, queued: 1 },
+  }
+  // Match has settled the lot, so it asks, searches and holds nothing (`matchWork` in
+  // `processing/match/work.service.ts`).
+  const noMatch = { questions: 0, waiting_questions: 0, searching: 0, unavailable: 0, unsettled: 0 }
+  const match_work = {
+    examine: noMatch,
+    research: noMatch,
+    open_questions: 0,
+    held: { research: { choice: 0, other: 0 }, images: { choice: 0, other: 0 } },
   }
   // Counted as `projectAttention` in `attention/projection.ts` counts them; the decision item is
   // `decisionItems`.
   const attention: BatchAttentionDto = {
     batch_id: batchId,
     revision: live.revision,
-    processing: { questions: 0, failed: 0, running: 1, lots: 1, paused: false, steps },
+    processing: {
+      questions: 0,
+      failed: 0,
+      running: 1,
+      lots: 1,
+      paused: false,
+      steps,
+      match: { questions: 0, searching: 0 },
+      match_work,
+    },
     review: {
       to_check: 1,
       changed_after_review: 0,
@@ -506,10 +572,10 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
   // The header lists the job as active work (`processingHeaderWork` in
   // `header/processing.service.ts`, `processingActivity` and `activityJob` in
   // `processing/read.service.ts`). A rename keeps the session's input current (`inputCurrency` in
-  // `processing/jobs/job-state.service.ts`); the batch's steps count the job (`countStageWork` in
-  // `processing/steps.ts`).
+  // `processing/jobs/job-state.service.ts`); the batch's steps count it and the waiting
+  // Images job, which has no attempt to list (`countStageWork` in `processing/steps.ts`).
   const [job] = processing.jobs
-  const queuedAt = timeOf(origin, storedHistory, 'queue')
+  const queuedAt = timeOf(origin, storedHistory, 'group_claim')
   const claimedAt = timeOf(origin, storedHistory, 'claim')
 
   const headerWork = () => ({
@@ -549,11 +615,9 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
         current: true,
       },
     ],
-    batch_steps: [{ batch_id: batchId, paused: false, lots: 1, steps }],
+    batch_steps: [{ batch_id: batchId, paused: false, lots: 1, steps, match_work }],
     paused_batches: [],
     paused_truncated: false,
-    // No listed batch goes through Match (`matchBatches` in `header/work.service.ts`).
-    match_batches: [],
     work_truncated: false,
     sessions_truncated: false,
   })
@@ -596,6 +660,18 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
         start_fresh: job.start_fresh,
         earlier_attempts: [],
         earlier_attempt_count: 0,
+        // Every lot session is a group, here of one (`readSessionLots` in
+        // `agents/session/session-lots.service.ts`).
+        lots: [
+          {
+            job_id: job.id,
+            lot_id: lotId,
+            state: job.state,
+            membership: 'active',
+            held: false,
+            continuation: job.continuation,
+          },
+        ],
       }),
     ],
     filter: 'all',
@@ -607,9 +683,9 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
     paused_batch_ids: [],
     next_before: null,
   })
-  // No settings saved (`unsavedAgentSettings` in `agents/settings.service.ts`), so each provider has
-  // its built-in list (`providerCatalog` in `agents/model-catalog/api.service.ts`).
-  const settingsReply = agentSettings('0', null)
+  // Saved with one session at a time and both providers off, so each provider has its built-in list
+  // (`providerCatalog` in `agents/model-catalog/api.service.ts`).
+  const settingsReply = agentSettings('1', null, { session_concurrency: 1 })
   const modelsReply = builtinModelCatalog(settingsReply)
   validate('ConnectionStatus', connectionReply)
   validate('ProcessingSnapshot', liveProcessing)

@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import type { CaptureSnapshotDto, SealedMatchDto } from '@invimport/contracts'
+import type { AgentSettingsDto, CaptureSnapshotDto, SealedMatchDto } from '@invimport/contracts'
 import { MEDIA_INPUT_MAX_VERSIONS, validate } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
@@ -21,7 +21,6 @@ import { matchGate } from './match/gate.service.ts'
 import { pinsOf } from './match/identity.service.ts'
 import { decodeIdentity, lockMatch, sameBinding } from './match/state.service.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
-import { configuredInputVersion } from './stage-policy.service.ts'
 import type { SessionProfileId } from './sessions/session-policy.ts'
 import {
   createLotGroupAttempt,
@@ -130,7 +129,7 @@ interface Candidate {
 }
 
 /**
- * Claims unclaimed `/7` lot jobs into lot groups: per batch and stage, oldest first, the lots Match
+ * Claims unclaimed lot jobs into lot groups: per batch and stage, oldest first, the lots Match
  * allows now, all in one mode and queued with the same step instructions, up to the stage's
  * lots-per-session cap and the media input limits, each sealed with what it is allowed under now
  * and the step text it was queued with. A group is sealed only once `pacing` lets it (see
@@ -145,9 +144,6 @@ export async function claimLotGroups(
   pacing: LotClaimPacing = WORKER_CLAIM_PACING,
 ) {
   const profileId = config.profileId
-  if (configuredInputVersion(config) !== 'bench-intake-input/7') {
-    return 0
-  }
   await settleFailedGroups(writerPool, config, runs.settle)
   // Every pair the actor has waiting, so pairs Match holds never keep a ready pair out of a pass.
   let pairs
@@ -253,9 +249,7 @@ async function claimGroup(
   if (jobs.rows.length < cap && needsFullGroup(jobs.rows[0].waited_ms)) {
     return 'waiting' as const
   }
-  const retired = new Set(
-    capture.snapshot.lots.filter((lot) => lot.retired === true).map((lot) => lot.id),
-  )
+  const retired = new Set(capture.snapshot.lots.filter((lot) => lot.retired).map((lot) => lot.id))
   const chosen: Candidate[] = []
   const versions = new Set<string>()
   for (const job of jobs.rows) {
@@ -288,75 +282,33 @@ async function claimGroup(
   if (!chosen.length || (chosen.length < cap && needsFullGroup(chosen[0].waitedMs))) {
     return 'waiting' as const
   }
-  let lotIds = chosen.map((candidate) => candidate.lotId)
-  // The command pins the group's whole media scope, the union of its lots' scopes.
-  const scope = [
-    ...new Set(lotIds.flatMap((lotId) => processingSubjectScope(capture.snapshot, lotId))),
-  ].sort()
-  // Each lot's scope fitted alone; if their union doesn't fit one input, the first lot goes alone.
-  await client.query('SAVEPOINT group_media')
-  let groupMedia: LockedMediaInputs | undefined
-  try {
-    ;[groupMedia] = await lockMediaInputScopes(client, config, batchId, [scope])
-  } catch (error) {
-    if (!(error instanceof MediaInputUnavailableError)) {
-      throw error
-    }
-    await client.query('ROLLBACK TO SAVEPOINT group_media')
-    // One lot alone is short of a full group, so it waits out the quiet period like any other.
+  await client.query('SAVEPOINT group_inputs')
+
+  const seal = (lots: readonly Candidate[]) =>
+    sealGroup(client, config, profileId, capture.snapshot, { stage, cap, settings }, lots)
+
+  let lots: readonly Candidate[] = chosen
+  let group = await seal(lots)
+  while ('refused' in group && lots.length > 1) {
+    // Together they are over a limit each may be within alone. The oldest lot goes alone if it was
+    // refused, and with the rest if not: a refused lot waits until it is the oldest.
+    await client.query('ROLLBACK TO SAVEPOINT group_inputs')
+    // Fewer lots are short of a full group, so they wait out the quiet period like any others.
     if (needsFullGroup(chosen[0].waitedMs)) {
       return 'waiting' as const
     }
-    chosen.splice(1)
-    lotIds = [chosen[0].lotId]
-    ;[groupMedia] = await lockMediaInputScopes(client, config, batchId, [
-      processingSubjectScope(capture.snapshot, chosen[0].lotId),
-    ])
+    const { refused } = group
+    lots = refused.includes(chosen[0]) ? [chosen[0]] : lots.filter((lot) => !refused.includes(lot))
+    group = await seal(lots)
   }
-  // Jobs after media, in the global lock order; the batch lock already orders every writer.
-  await lockUnclaimedJobs(
-    client,
-    chosen.map((candidate) => candidate.jobId),
-  )
-  const members: GroupMemberInput[] = []
-  for (const candidate of chosen) {
-    let prepared: SealedSessionInput
-    try {
-      prepared = await prepareSessionAttempt(
-        client,
-        config,
-        profileId,
-        capture.snapshot,
-        { id: candidate.jobId, subject_id: candidate.lotId, stage },
-        candidate.media,
-        {
-          lockSettings: false,
-          settings,
-          pinnedProposalIds: candidate.pins,
-          inputVersion: 'bench-intake-input/7',
-          match: candidate.match,
-          group: { lot_ids: lotIds, lots_per_session: cap },
-          queuedStep: { text: candidate.stepInstructions },
-        },
-      )
-    } catch (error) {
-      if (!(error instanceof ProcessingError && error.code === 'processing_input_capacity')) {
-        throw error
-      }
-      // Over the input limits, so it fails in this transaction: the batch lock still held keeps an
-      // edit that would make it fit from landing first.
-      // TODO(#1266): the group's lot IDs can take a lot that fits alone over the limits.
-      await client.query('ROLLBACK TO SAVEPOINT group_media')
-      const lot = { id: candidate.jobId, generation: candidate.generation }
-      await endQueuedLot(client, batchId, capture.streamId, lot, 'failed')
-      return 'ended' as const
-    }
-    members.push({
-      job: { id: candidate.jobId, subject_id: candidate.lotId, stage },
-      media: candidate.media,
-      prepared,
-      parentInputId: candidate.parentInputId,
-    })
+
+  if ('refused' in group) {
+    // Over the input limits, so it fails in this transaction: the batch lock still held keeps an
+    // edit that would make it fit from landing first.
+    await client.query('ROLLBACK TO SAVEPOINT group_inputs')
+    const lot = { id: chosen[0].jobId, generation: chosen[0].generation }
+    await endQueuedLot(client, batchId, capture.streamId, lot, 'failed')
+    return 'ended' as const
   }
   // A claim is always a group, of one lot or several (Mitch's decision, 2026-12-01).
   await createLotGroupAttempt(
@@ -366,12 +318,79 @@ async function claimGroup(
     capture.snapshot,
     stage,
     cap,
-    members,
-    groupMedia!,
-    chosen.map((candidate) => ({ jobId: candidate.jobId, generation: candidate.generation })),
+    group.members,
+    group.media,
+    lots.map((candidate) => ({ jobId: candidate.jobId, generation: candidate.generation })),
   )
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
   return 'created' as const
+}
+
+/**
+ * Locks the lots' media and jobs and seals an input for each. Gives the lots refused instead when
+ * the group is over a limit: the first for their combined media, or each whose own input, which
+ * names every lot of the group, is too large.
+ */
+async function sealGroup(
+  client: PoolClient,
+  config: ProcessingConfig,
+  profileId: SessionProfileId,
+  snapshot: CaptureSnapshotDto,
+  { stage, cap, settings }: { stage: LotGroupStage; cap: number; settings: AgentSettingsDto },
+  lots: readonly Candidate[],
+): Promise<{ media: LockedMediaInputs; members: GroupMemberInput[] } | { refused: Candidate[] }> {
+  const lotIds = lots.map((candidate) => candidate.lotId)
+  // The command pins the group's whole media scope, the union of its lots' scopes.
+  const scope = [
+    ...new Set(lotIds.flatMap((lotId) => processingSubjectScope(snapshot, lotId))),
+  ].sort()
+  let media: LockedMediaInputs
+  try {
+    ;[media] = await lockMediaInputScopes(client, config, snapshot.id, [scope])
+  } catch (error) {
+    if (lots.length > 1 && error instanceof MediaInputUnavailableError) {
+      return { refused: [lots[0]] }
+    }
+    throw error
+  }
+  // Jobs after media, in the global lock order; the batch lock already orders every writer.
+  await lockUnclaimedJobs(
+    client,
+    lots.map((candidate) => candidate.jobId),
+  )
+  const members: GroupMemberInput[] = []
+  const refused: Candidate[] = []
+  for (const candidate of lots) {
+    const job = { id: candidate.jobId, subject_id: candidate.lotId, stage }
+    let prepared: SealedSessionInput
+    try {
+      prepared = await prepareSessionAttempt(
+        client,
+        config,
+        profileId,
+        snapshot,
+        job,
+        candidate.media,
+        {
+          lockSettings: false,
+          settings,
+          pinnedProposalIds: candidate.pins,
+          match: candidate.match,
+          group: { lot_ids: lotIds, lots_per_session: cap },
+          queuedStep: { text: candidate.stepInstructions },
+        },
+      )
+    } catch (error) {
+      if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
+        refused.push(candidate)
+        continue
+      }
+
+      throw error
+    }
+    members.push({ job, media: candidate.media, prepared, parentInputId: candidate.parentInputId })
+  }
+  return refused.length ? { refused } : { media, members }
 }
 
 /**

@@ -7,6 +7,7 @@ import type { SupportedRecoveryKind } from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.service.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { resumable } from './state-rules.ts'
+import { isCheckable } from './order-recovery.ts'
 import {
   isStepChoice,
   onlyStepChoices,
@@ -15,7 +16,6 @@ import {
   type SelectedKind,
   type StepChoice,
 } from './step-recovery.ts'
-import { requireEarlierWriteOpen } from '#/execution/cutover-policy.service.ts'
 import { claimGuardForRun } from '#/execution/guards.repository.ts'
 import { selectOtherSourceRuns } from '#/execution/runs.repository.ts'
 import { clock } from '#/time/clock.ts'
@@ -25,11 +25,16 @@ import {
   insertSupportedRecovery,
   selectSupportedRecoveryKinds,
 } from './supported-recoveries.repository.ts'
+import { Refusal } from '#/errors/refusal.ts'
 
 const NOT_OFFERED: Record<StepChoice, string> = {
   resend_link: 'link_not_resendable',
   settle_without_link: 'link_not_settleable',
   resend_tags: 'tags_not_resendable',
+  resend_receive: 'receive_not_resendable',
+  settle_not_received: 'receive_not_settleable',
+  resend_order_action: 'order_action_not_resendable',
+  leave_order_as_is: 'order_action_not_settleable',
 }
 
 /** A recovery to select: a kind that names nothing more, or an answer with what it names. */
@@ -48,9 +53,6 @@ export async function selectSupportedRecovery(
   const authority = await lockRun(client, runId)
   if (authority.actorId !== actorId || !isEffectsPlan(authority.plan)) {
     throw new Error('recovery_scope_mismatch')
-  }
-  if (kind !== 'verify_effect') {
-    await requireEarlierWriteOpen(client, authority.plan)
   }
   const states = await supportedStates(client, runId, authority.plan)
   const state = states.find((item) => item.operationKey === key)
@@ -72,7 +74,7 @@ export async function selectSupportedRecovery(
       throw new Error(NOT_OFFERED[kind])
     }
   } else if (kind === 'verify_effect') {
-    if (!state.createIntentId || state.remotePks.length !== 1 || state.certainty === 'none') {
+    if (!state.createIntentId || !isCheckable(state)) {
       throw new Error('unattributed_effect_not_verifiable')
     }
   } else if (!resumable(state) || (await snapshot(client, runId)).state === 'recovery_required') {
@@ -82,7 +84,7 @@ export async function selectSupportedRecovery(
   for (const row of prior) {
     const state = await snapshot(client, row.id)
     if (state.state === 'recovery_required' || state.state === 'queued') {
-      throw new Error('source_history_unsettled')
+      throw new Refusal(409, 'source_history_unsettled')
     }
   }
   const version = await cancellationVersion(client, runId)
@@ -148,7 +150,7 @@ export async function supportedVerificationOnly(client: PoolClient, runId: strin
 }
 
 /**
- * Whether a dispatch asks only to resend or settle its run's links or tags, or gives an answer for
+ * Whether a dispatch asks only to resend or settle one of its run's own steps, or gives an answer for
  * an unknown effect, and whether the run still offers that. Anything `other` is known from its kinds alone, with no state read.
  */
 export type ChoiceSelection = 'offered' | 'withdrawn' | 'other'

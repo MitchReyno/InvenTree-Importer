@@ -1,11 +1,12 @@
 import type { RevisionChangeDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
-import { assert, describe, test } from 'vitest'
+import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, OWNER } from '#test/support/fake-lot-group.ts'
 import {
   EVIDENCE,
   fakeDependents,
+  type FakeProposal,
   IMAGES,
   LEAD,
   LOT,
@@ -22,6 +23,7 @@ import {
   observationAdded,
   observationCorrected,
   observationRemoved,
+  staleChanges,
   type RevisionContext,
 } from './currentness.service.ts'
 
@@ -53,7 +55,7 @@ const ANSWERED = {
  * The lead identified the lot from its photo, Research built on that and Images on Research. The
  * facts record and the other lot's Research rest on another photo.
  */
-async function world() {
+async function world(more: readonly FakeProposal[] = []) {
   const fake = fakeDependents([
     {
       id: IDENTITY,
@@ -74,6 +76,7 @@ async function world() {
       kind: 'examine-facts/1',
     },
     { id: OTHER_FOUND, by: OTHER_RESEARCH, on: [OTHER_PHOTO], fields: ['identity'] },
+    ...more,
   ])
   fake.state.lots = { [PHOTO]: LOT, [OTHER_PHOTO]: OTHER_LOT }
   const client = await fake.pool.connect()
@@ -141,6 +144,47 @@ describe('currentness.service', () => {
 
       await fieldsSuperseded(client, { ...counted, quantityUnset: true })
       assert.deepEqual(staled(), { [FACTS]: 'answer_received' })
+    })
+
+    test('is told to each session naming a value it was about, once, and not twice', async () => {
+      const steps: RevisionChangeDto = {
+        kind: 'answer',
+        question_id: testId('5', 1),
+        answer_id: testId('5', 2),
+        steps: [{ step_id: 'left', value: { kind: 'number', value: '480', basis: 'counted' } }],
+      }
+      const about = { ...ANSWERED, changes: [steps], about: ['quantity' as const] }
+      const named = { id: testId('7', 6), by: RESEARCH, on: [], names: { quantity: '480' } }
+      const kinds = (fake: Awaited<ReturnType<typeof world>>) =>
+        fake
+          .items(RESEARCH)
+          .map(({ changes }) => (changes as RevisionChangeDto[]).map(({ kind }) => kind))
+
+      const confirmed = await world([named])
+      await fieldsSuperseded(confirmed.client, { ...about, fields: ['quantity'] })
+      assert.deepEqual(kinds(confirmed), [['answer']])
+      assert.deepEqual(confirmed.staled(), {})
+
+      const other = await world([{ ...named, names: { packaging: { kind: 'bag' } } }])
+      await fieldsSuperseded(other.client, { ...about, fields: ['quantity'] })
+      assert.deepEqual(kinds(other), [])
+
+      const already = await world([named])
+      await fieldsSuperseded(already.client, { ...about, fields: ['quantity'], told: [RESEARCH] })
+      assert.deepEqual(kinds(already), [])
+      const moved: RevisionChangeDto = {
+        kind: 'field',
+        subject_id: LOT,
+        field: 'quantity',
+        from: '500',
+        to: '480',
+      }
+      await fieldsSuperseded(already.client, {
+        ...about,
+        changes: [steps, moved],
+        told: [RESEARCH],
+      })
+      assert.deepEqual(kinds(already), [['field', 'proposal']], 'all but the answer')
     })
 
     test('nothing relies on changes nothing', async () => {
@@ -259,18 +303,6 @@ describe('currentness.service', () => {
         region: moved,
       })
       assert.deepEqual(notified, [RESEARCH, IMAGES])
-    })
-
-    test('is not told to sessions of the earlier input', async () => {
-      const { client, state, told } = await world()
-      state.earlier = [RESEARCH]
-
-      await observationCorrected(client, {
-        ...corrected,
-        region: { before: region(0), after: region(5) },
-      })
-
-      assert.deepEqual(Object.keys(told()), [LEAD, IMAGES])
     })
 
     test('made by the lead itself says so, and why its work is stale', async () => {
@@ -424,6 +456,30 @@ describe('currentness.service', () => {
     assert.lengthOf(queries.slice(asked), 7, 'each asks only whether Processing is there')
   })
 
+  test('a stale proposal is told with its own kind, and one that is not stored is refused', async () => {
+    const { client } = await world()
+
+    assert.deepEqual(await staleChanges(client, [FOUND, IDENTITY], 'lot_regrouped'), [
+      {
+        kind: 'proposal',
+        proposal_id: IDENTITY,
+        proposal_kind: 'examine-identity/2',
+        state: 'stale',
+        reason: 'lot_regrouped',
+      },
+      {
+        kind: 'proposal',
+        proposal_id: FOUND,
+        proposal_kind: 'research/1',
+        state: 'stale',
+        reason: 'lot_regrouped',
+      },
+    ])
+    await expect(staleChanges(client, [testId('7', 9)], 'lot_regrouped')).rejects.toThrow(
+      'processing_proposal_missing',
+    )
+  })
+
   describe('a long revision', () => {
     const change = (n: number, value = 'x'): RevisionChangeDto => ({
       kind: 'proposal',
@@ -431,9 +487,8 @@ describe('currentness.service', () => {
       proposal_kind: value,
       state: 'published',
     })
-    const notify = async (changes: RevisionChangeDto[], earlier = false) => {
-      const { client, items, state } = await world()
-      state.earlier = earlier ? [RESEARCH] : []
+    const notify = async (changes: RevisionChangeDto[]) => {
+      const { client, items } = await world()
       await notifyRevision(
         client,
         RESEARCH,
@@ -481,12 +536,6 @@ describe('currentness.service', () => {
         { kind: 'reading_in_brief', observation_id: PHOTO, revision: '7' },
         change(1),
       ] as RevisionChangeDto[])
-    })
-
-    test('tells a session of the earlier input its fields and reason alone', async () => {
-      assert.deepEqual(await notify([change(1)], true), [
-        { fields: ['identity'], reason: 'Changed.' },
-      ])
     })
   })
 })

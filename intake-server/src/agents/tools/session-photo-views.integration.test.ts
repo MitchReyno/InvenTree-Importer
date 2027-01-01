@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { Pool, PoolClient } from 'pg'
 import sharp from 'sharp'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+
 import { validate, type SessionHistoryDto } from '@invimport/contracts'
 import { sha256Hex } from '@invimport/test-kit'
 import { processingFixture } from '#test/support/processing.ts'
@@ -28,6 +28,7 @@ import {
   type SessionToolOutput,
 } from '#/agents/tools/session-tool-context.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { connect } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
@@ -79,7 +80,6 @@ describe('session-photo-views', () => {
       evidenceDelivery: 'inline',
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       cropCacheDir: join(root, 'crops'),
     }
     const args = { evidence_id: photo.evidence, version_id: photo.version }
@@ -352,10 +352,6 @@ describe('session-photo-views', () => {
           before.length,
         )
         assert.strictEqual(context.imageBudget.get(run) ?? 0, 0)
-        assert.strictEqual(
-          context.deliveredMedia.get(session.job)?.has(args.version_id) ?? false,
-          false,
-        )
       })
     })
   }
@@ -442,10 +438,6 @@ describe('session-photo-views', () => {
         before.length,
       )
       assert.strictEqual(context.imageBudget.get(run) ?? 0, 0)
-      assert.strictEqual(
-        context.deliveredMedia.get(session.job)?.has(args.version_id) ?? false,
-        false,
-      )
     })
   })
 
@@ -508,7 +500,6 @@ describe('session-photo-views', () => {
         )
         assert.strictEqual(output.images, undefined)
         assert.ok((lost.imageBudget.get(capabilityRun(token)) ?? 0) > 0, 'reservation kept')
-        assert.strictEqual(lost.deliveredMedia.size, 0, 'a withheld image is not delivered')
         // The handler can't tell the two apart; a view exists only if the commit went through.
         const views = await photoViews(fixture, session.attempt)
         assert.strictEqual(views.length, outcome === 'committed' ? 1 : 0)
@@ -554,19 +545,8 @@ describe('session-photo-views', () => {
       )
       assert.strictEqual(failing.imageBudget.get(capabilityRun(token)) ?? 0, 0)
       assert.strictEqual((await photoViews(fixture, session.attempt)).length, 0)
-      assert.strictEqual(failing.deliveredMedia.size, 0)
     })
   })
-
-  async function connect(url: string, token: string) {
-    const client = new Client({ name: 'photo-views-test', version: '1' })
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(url), {
-        requestInit: { headers: { Authorization: `Bearer ${token}` } },
-      }),
-    )
-    return client
-  }
 
   test('through the MCP endpoint, an unknown commit returns the uncertain-outcome result and no image', async () => {
     await withPhotoSession(async ({ fixture, session, token, context, args }) => {
@@ -616,9 +596,9 @@ describe('session-photo-views', () => {
       note_id: note.id,
       text_sha256: createHash('sha256').update(note.text, 'utf8').digest('hex'),
     }
-    const v6 = (sources: unknown[], extra: Record<string, unknown> = {}) => ({
+    const research = (sources: unknown[], extra: Record<string, unknown> = {}) => ({
       proposal: {
-        schema_version: 'bench-intake-proposal/6',
+        schema_version: 'research/1',
         subject_id: setup.capture.packetA.id,
         summary: 'A 0603 1k resistor reel, matched to its datasheet.',
         sources,
@@ -626,7 +606,7 @@ describe('session-photo-views', () => {
         ...extra,
       },
     })
-    return { noteSource, v6 }
+    return { noteSource, research }
   }
 
   async function storedCounts(fixture: Fixture, attemptId: string, batchId: string) {
@@ -653,15 +633,15 @@ describe('session-photo-views', () => {
     await withPhotoSession(async (setup) => {
       const { fixture, capture, session, token, context } = setup
       const tools = sessionTools(context)
-      const { noteSource, v6 } = proposals(setup)
+      const { noteSource, research } = proposals(setup)
       const webPage = { kind: 'web_page', url: datasheet, title: 'RC0603 datasheet' }
 
       const before = await storedCounts(fixture, session.attempt, capture.batch.id)
       const refusals: [string, unknown][] = [
-        ['file URL', v6([{ kind: 'web_page', url: 'file:///etc/passwd' }])],
-        ['credentials', v6([{ kind: 'web_page', url: 'https://user:secret@example.com/' }])],
-        ['long URL', v6([{ kind: 'web_page', url: `${datasheet}?${'a'.repeat(2048)}` }])],
-        ['no host', v6([{ kind: 'web_page', url: 'https://:443/datasheet.pdf' }])],
+        ['file URL', research([{ kind: 'web_page', url: 'file:///etc/passwd' }])],
+        ['credentials', research([{ kind: 'web_page', url: 'https://user:secret@example.com/' }])],
+        ['long URL', research([{ kind: 'web_page', url: `${datasheet}?${'a'.repeat(2048)}` }])],
+        ['no host', research([{ kind: 'web_page', url: 'https://:443/datasheet.pdf' }])],
       ]
       for (const [label, args] of refusals) {
         const refused = await tools.propose(token, args)
@@ -675,49 +655,37 @@ describe('session-photo-views', () => {
       }
       const inReliance = await tools.propose(token, {
         proposal: {
-          ...v6([webPage]).proposal,
+          ...research([webPage]).proposal,
           relies_on: { fields: ['identity'], sources: [webPage] },
         },
       })
       assert.strictEqual(!inReliance.result.ok && inReliance.result.error, 'validation_failed')
-      const catalogue = (source: unknown) => ({
-        catalogue: {
-          category: null,
-          parameters: [],
-          manufacturer: null,
-          supplier: null,
-          description: { text: 'Thick film resistor', sources: [source], confidence: 'high' },
-        },
+      // A value may cite only a web page its proposal lists among its own sources.
+      const description = (source: unknown) => ({
+        description: { text: 'Thick film resistor', sources: [source], confidence: 'high' },
       })
-      validate('SessionProposeArgs', v6([noteSource], catalogue(noteSource)))
-      const inCatalogue = await tools.propose(token, v6([noteSource], catalogue(webPage)))
-      assert.strictEqual(!inCatalogue.result.ok && inCatalogue.result.error, 'validation_failed')
-      // `/5` stays exact.
-      const v5 = await tools.propose(token, {
-        proposal: {
-          ...v6([noteSource, webPage]).proposal,
-          schema_version: 'bench-intake-proposal/5',
-        },
-      })
-      assert.strictEqual(!v5.result.ok && v5.result.error, 'validation_failed')
+      const unlisted = research([noteSource], description(webPage))
+      validate('SessionStageProposeArgs', unlisted)
+      const inValue = await tools.propose(token, unlisted)
+      assert.strictEqual(!inValue.result.ok && inValue.result.error, 'validation_failed')
       assert.deepEqual(await storedCounts(fixture, session.attempt, capture.batch.id), before)
 
       // A web page doesn't excuse the other sources: the pinned photo was never fetched.
-      const mixed = await tools.propose(token, v6([webPage, setup.mediaSource]))
+      const mixed = await tools.propose(token, research([webPage, setup.mediaSource]))
       validate('SessionToolResult', mixed.result)
       assert.strictEqual(!mixed.result.ok && mixed.result.error, 'source_not_delivered')
       assert.deepEqual(await storedCounts(fixture, session.attempt, capture.batch.id), before)
 
       // Nothing was fetched or delivered, and a web page alone is still accepted.
-      const accepted = await tools.propose(token, v6([webPage]))
+      const accepted = await tools.propose(token, research([webPage], description(webPage)))
       assert.ok(accepted.result.ok, JSON.stringify(accepted.result))
     })
   })
 
-  test('a /6 proposal with a web page goes through the advertised tool and reads beside a /5 one', async () => {
+  test('a proposal with a web page goes through the advertised tool, and Processing reads it', async () => {
     await withPhotoSession(async (setup) => {
       const { fixture, capture, session, token, context } = setup
-      const { noteSource, v6 } = proposals(setup)
+      const { noteSource, research } = proposals(setup)
       const server = await startSessionToolServer({
         pool: fixture.runner.pool,
         config: fixture.config,
@@ -729,18 +697,8 @@ describe('session-photo-views', () => {
       try {
         const listed = await client.listTools()
         const propose = listed.tools.find((tool) => tool.name === 'propose')!
-        assert.match(propose.description ?? '', /WebFetch/)
-        assert.match(JSON.stringify(propose.inputSchema), /bench-intake-proposal\/6/)
-        const v5 = await client.callTool({
-          name: 'propose',
-          arguments: {
-            proposal: {
-              ...v6([noteSource]).proposal,
-              schema_version: 'bench-intake-proposal/5',
-            },
-          },
-        })
-        assert.strictEqual((v5.structuredContent as { ok: boolean }).ok, true)
+        assert.match(propose.description ?? '', /"kind":"web_page"/)
+        assert.match(JSON.stringify(propose.inputSchema), /research\/1/)
         const page = {
           kind: 'web_page',
           url: datasheet,
@@ -749,7 +707,7 @@ describe('session-photo-views', () => {
         }
         const published = await client.callTool({
           name: 'propose',
-          arguments: v6([noteSource, page]),
+          arguments: research([noteSource, page]),
         })
         assert.strictEqual((published.structuredContent as { ok: boolean }).ok, true)
       } finally {
@@ -770,31 +728,31 @@ describe('session-photo-views', () => {
           }[]
         }
       ).jobs.find((item) => item.id === session.job)!
-      const versions = job.proposals.map((item) => item.value.schema_version).sort()
-      assert.deepEqual(versions, ['bench-intake-proposal/5', 'bench-intake-proposal/6'])
-      const v6Read = job.proposals.find(
-        (item) => item.value.schema_version === 'bench-intake-proposal/6',
-      )!
       assert.deepEqual(
-        v6Read.value.sources.map((source) => source.kind),
+        job.proposals.map((item) => item.value.schema_version),
+        ['research/1'],
+      )
+      const [read] = job.proposals
+      assert.deepEqual(
+        read.value.sources.map((source) => source.kind),
         ['note', 'web_page'],
       )
-      assert.strictEqual(v6Read.value.sources[1]!.url, datasheet)
+      assert.strictEqual(read.value.sources[1]!.url, datasheet)
     })
   })
 
-  test('a /6 proposal within its field limits but over the sealed envelope limit is refused', async () => {
+  test('a proposal within its field limits but over the sealed envelope limit is refused', async () => {
     await withPhotoSession(async (setup) => {
       const { fixture, capture, session, token, context } = setup
-      const { noteSource, v6 } = proposals(setup)
+      const { noteSource, research } = proposals(setup)
       // Seventy long URLs fit every field limit but neither the 32,768-byte stored envelope nor
       // the batch's result budget; the envelope refusal comes first, as a correctable error.
       const pages = Array.from({ length: 70 }, (_, index) => ({
         kind: 'web_page',
         url: `https://example.com/${index}/${'a'.repeat(2000)}`,
       }))
-      const args = v6([noteSource, ...pages])
-      validate('SessionProposeArgs', args)
+      const args = research([noteSource, ...pages])
+      validate('SessionStageProposeArgs', args)
       const before = await storedCounts(fixture, session.attempt, capture.batch.id)
 
       const refused = await sessionTools(context).propose(token, args)

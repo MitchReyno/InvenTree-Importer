@@ -5,6 +5,7 @@ import { serverQueryKey } from '#/queries/scope'
 import { confirmedAnswerRefusal } from '#/processing/question-summary'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { answerReadIn } from '#/changes/answer-due'
+import type { OrderChoices } from '#/changes/order-choices'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import type {
@@ -18,12 +19,18 @@ import type { ProcessingAnswerDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import {
   MAX_SELECTED_LOTS,
+  type ListRead,
   type ManualClient,
   type ManualStage,
   type RunAction,
   type RunRecoverySelection,
 } from '#/manual/types'
-import { classifyFailure, failureMessage, refusedForAccess } from '#/operator/command-failure'
+import {
+  classifyFailure,
+  failureMessage,
+  refusedForAccess,
+  refusedForDamage,
+} from '#/operator/command-failure'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { ApprovalCheck } from './ApprovalCheck'
 import { PreparationIssues } from './PreparationIssues'
@@ -36,6 +43,7 @@ import { Added } from '#/components/changes/Added'
 import { useTargetNavigation } from '#/header/useTargetNavigation'
 import { useApprovalTarget } from '#/header/approval-target'
 import {
+  CommandWaitContext,
   useApiClients,
   useConfirmation,
   useReportRefreshing,
@@ -44,7 +52,7 @@ import {
   useBatchCommands,
 } from '#/context'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
-import { readReplacingCancels } from '#/queries/fresh-reads'
+import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 
 interface Props {
@@ -83,8 +91,8 @@ function recoveryOf(selection?: RunRecoverySelection) {
 }
 
 function commandMessage(error: unknown) {
-  // Refused before anything was recorded, here or by the server.
-  if (refusedForAccess(error)) {
+  // Refused before anything was recorded, here or by the server, or for damaged saved data.
+  if (refusedForAccess(error) || refusedForDamage(error)) {
     return failureMessage(classifyFailure(error))
   }
   if (error instanceof IntakeRequestError) {
@@ -115,7 +123,7 @@ function commandMessage(error: unknown) {
       prior_record_spec_changed:
         'An earlier round used the draft of a new record these lots need, and that draft has been edited since. Changes › Added shows what it was sent as. If it is a location or supplier, change the draft back or choose another in Capture › Batch settings. If it is any other record, prepare the lots again to see which draft to change.',
       record_files_not_offered:
-        'This round’s provenance files aren’t waiting for Try again now, so nothing was asked for. The round says how they are.',
+        'This round’s files aren’t waiting for Try again now, so nothing was asked for. The round says how they are.',
       run_writes_unavailable:
         'This server isn’t set up to start or recover runs, or attach their files, while you sign in with InvenTree. It needs a deployment ID.',
     }
@@ -195,6 +203,8 @@ export function ManualWorkspace({
   const [selected, setSelected] = useState<string[]>([])
   const [lastPreview, setLastPreview] = useState<ManualPreviewDto | null>(null)
   const [busy, setBusy] = useState('')
+  // The last command's place in the order reads start in: only a later read shows what it made.
+  const [commandOrder, setCommandOrder] = useState(0)
   const confirm = useConfirmation()
   const [error, setError] = useState('')
   const [issueGroups, setIssueGroups] = useState<{ batchId: string; pageId: string } | null>(null)
@@ -291,6 +301,7 @@ export function ManualWorkspace({
       }
     }
 
+    setCommandOrder(freshReads(queryClient).nextOrder())
     void queryClient.invalidateQueries({
       queryKey: serverQueryKey(scope, 'operator-review', batch.id),
     })
@@ -369,17 +380,21 @@ export function ManualWorkspace({
   }
 
   function prepare() {
-    prepareLots(validSelected)
+    prepareLots(validSelected, {})
   }
 
-  function prepareLots(lotIds: string[]) {
+  function prepareLots(lotIds: string[], choices: OrderChoices) {
     if (!commandsReadyNow()) {
       return
     }
     void perform('Reading the fixed target and preparing selected effects…', async () => {
       const result = await client.prepare(
         batch.id,
-        { expected_batch_revision: batch.revision, selected_lot_ids: lotIds },
+        {
+          expected_batch_revision: batch.revision,
+          selected_lot_ids: lotIds,
+          ...choices,
+        },
         crypto.randomUUID(),
       )
       if (result.status === 'blocked') {
@@ -459,7 +474,17 @@ export function ManualWorkspace({
     })
   }
 
+  const { lastRead } = workspaceFresh
+  // A command opens what it made before the list is read again, so nothing is missing until then.
+  const listLanded = !busy && lastRead !== undefined && lastRead > commandOrder
+  const notLanded: ListRead = connectionLost ? 'failed' : 'waiting'
+  const listRead = listLanded ? 'landed' : notLanded
+  // A wait alone is said on each command; a command under way or a lost connection has its banner.
+  const waitReason =
+    waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined
   const disabled = Boolean(busy) || connectionLost || waitingForFirstRead
+  // Changes' commands give the wait as their reason, so it doesn't also disable them.
+  const changesDisabled = disabled && waitReason === undefined
   let content: ReactNode
   if (!workspace) {
     content = null
@@ -476,9 +501,7 @@ export function ManualWorkspace({
         processing={processingFresh.data}
         fieldQuestions={fieldQuestions}
         displayOnly={displayOnly}
-        waitReason={
-          waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined
-        }
+        waitReason={waitReason}
         selected={validSelected}
         setSelection={setSelected}
         maxSelected={MAX_SELECTED_LOTS}
@@ -501,7 +524,8 @@ export function ManualWorkspace({
         batch={batch}
         workspace={workspace}
         preview={displayedPreview}
-        busy={disabled}
+        busy={changesDisabled}
+        listRead={listRead}
         choose={choosePreparation}
         pinnedPreparationId={preparationId}
         prepareLots={prepareLots}
@@ -518,7 +542,8 @@ export function ManualWorkspace({
         workspace={workspace}
         media={mediaQuery.data}
         focusedRunId={runId}
-        busy={disabled}
+        busy={changesDisabled}
+        listRead={listRead}
         command={command}
         targetUrl={targetUrl}
         writesTo={writesTo}
@@ -579,7 +604,7 @@ export function ManualWorkspace({
           read={client.issuePage}
         />
       )}
-      {stale && workspace && (
+      {stale && workspace && lastRead !== undefined && !displayOnly && (
         <Banner tone="warn">
           Saved capture changed in another client. Your review display has not silently changed.
           <br />
@@ -598,7 +623,7 @@ export function ManualWorkspace({
         hasData={workspace !== undefined}
         skeleton={stage === 'review' ? <ReviewSkeleton /> : <ChangesSkeleton />}
       >
-        {content}
+        <CommandWaitContext.Provider value={waitReason}>{content}</CommandWaitContext.Provider>
       </ReadState>
     </>
   )

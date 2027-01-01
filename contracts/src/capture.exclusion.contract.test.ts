@@ -2,10 +2,10 @@ import { assert, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { validate, type CaptureSnapshotDto } from './index.ts'
 
-const legacy = JSON.parse(
-  readFileSync(new URL('../tests/fixtures/legacy-capture-snapshot.json', import.meta.url), 'utf8'),
+const snapshot = JSON.parse(
+  readFileSync(new URL('../tests/fixtures/capture-snapshot.json', import.meta.url), 'utf8'),
 ) as CaptureSnapshotDto
-const lotId = legacy.lots[0].id
+const lotId = snapshot.lots[0].id
 
 test('a lot is excluded with a reason and included again', () => {
   const edit = (change: unknown) => ({ expected_revision: '1', change })
@@ -27,19 +27,22 @@ test('a lot is excluded with a reason and included again', () => {
   }
 })
 
-test('an excluded lot carries its reason, and an older snapshot without it stays readable', () => {
-  validate('CaptureSnapshot', legacy)
+test('an excluded lot carries its reason, and one never excluded may leave it out', () => {
+  validate('CaptureSnapshot', snapshot)
   const excluded = {
-    ...legacy,
+    ...snapshot,
     lots: [
-      { ...legacy.lots[0], excluded: { reason: 'Damaged leads', at: '2026-11-08T05:00:00.000Z' } },
+      {
+        ...snapshot.lots[0],
+        excluded: { reason: 'Damaged leads', at: '2026-11-08T05:00:00.000Z' },
+      },
     ],
   }
   validate('CaptureSnapshot', excluded)
   assert.throws(() =>
     validate('CaptureSnapshot', {
-      ...legacy,
-      lots: [{ ...legacy.lots[0], excluded: { reason: '', at: '2026-11-08T05:00:00.000Z' } }],
+      ...snapshot,
+      lots: [{ ...snapshot.lots[0], excluded: { reason: '', at: '2026-11-08T05:00:00.000Z' } }],
     }),
   )
 })

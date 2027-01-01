@@ -5,12 +5,14 @@ import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { randomUUID } from 'node:crypto'
-import { catalogue, ledLot, observeMaker } from '#test/support/field-figures.ts'
+import { catalogue, observeMaker } from '#test/support/field-figures.ts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
-import { citations, edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { citations, result, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { publishIdentity, toldValues } from '#test/support/value-notices.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -35,7 +37,7 @@ const part = (maker: object | undefined) => ({
 
 /** A lot Research is identifying, against an InvenTree holding `seed`. */
 async function identifying(t: TestContext, seed?: ReturnType<typeof part>) {
-  const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })
+  const batch = await formedBatch(t, { identify: true, note: REEL })
   const { fixture, batchId } = batch
   const { fake, reader } = await fakeMatchReader(t, fixture)
   if (seed) {
@@ -160,7 +162,7 @@ describe('value notices for a Match decision', () => {
   })
 
   test('the maker the lead wrote is told once, whatever companies are observed later', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { fake, reader } = await fakeMatchReader(t, fixture)
     await fake.seedMatch(part({}))
@@ -246,7 +248,7 @@ describe('value notices for a Match decision', () => {
 
 describe('value notices for Match answered in one batch', () => {
   test('a Part found by its IPN replaces an MPN the lead gave otherwise', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { fake, reader } = await fakeMatchReader(t, fixture)
     await fake.seedMatch(part({}))
@@ -278,7 +280,7 @@ describe('value notices for Match answered in one batch', () => {
   })
 
   test('a lead that names another of the Part’s makers once it is decided is told nothing', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { fake, reader } = await fakeMatchReader(t, fixture)
     const row = { part: 415, manufacturer: 3, manufacturer_name: 'Texas Instruments' }
@@ -308,7 +310,7 @@ describe('value notices for Match answered in one batch', () => {
   })
 
   test('an exact match is the agent’s own MPN and maker, so nobody is told', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { fake, reader } = await fakeMatchReader(t, fixture)
     await fake.seedMatch(part({}))
@@ -318,8 +320,8 @@ describe('value notices for Match answered in one batch', () => {
     const lots = [await batch.lot('led 0603 red'), await batch.lot('16 mhz crystal')]
     for (const lot of lots) {
       const snapshot = await snapshotOf(fixture, batchId)
-      const [observationId] = lot.evidence_observation_ids!
-      const observation = snapshot.evidence_observations!.find((item) => item.id === observationId)!
+      const [observationId] = lot.evidence_observation_ids
+      const observation = snapshot.evidence_observations.find((item) => item.id === observationId)!
       const reading = { kind: 'evidence_observation', evidence_observation_id: observationId }
       const published = await result(
         tools(batch).propose(lead, {
@@ -363,7 +365,7 @@ describe('value notices for Match answered in one batch', () => {
 
 describe('value notices for Research’s identity', () => {
   test('each lot of a shared Part is told of its own Research’s choice, once', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, identify: true })
+    const batch = await formedBatch(t, { identify: true })
     const { fixture, batchId } = batch
     const { reader } = await fakeMatchReader(t, fixture)
     const lots = [await batch.lot('led 0603 red'), await batch.lot('16 mhz crystal')]

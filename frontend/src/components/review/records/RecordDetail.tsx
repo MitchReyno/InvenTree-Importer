@@ -33,6 +33,7 @@ import { FIELD_LABELS } from '#/records/field-rows'
 import { proposedStart, startCategory } from '#/records/start-category'
 import { STATE_LABELS, scopeText, specOf } from '#/records/model'
 import { color, radius, space, type } from '#/theme/generated/tokens'
+import { BoughtAs } from './BoughtAs'
 import { CompanyEditor } from './CompanyEditor'
 import { ParameterEditor } from './ParameterEditor'
 import { CatalogueDraftEditor } from './CatalogueDraftEditor'
@@ -42,7 +43,9 @@ import { PartDecision } from './PartDecision'
 import { PartEditor } from './PartEditor'
 import { SourcingEditor } from './SourcingEditor'
 import { TemplateEditor } from './TemplateEditor'
+import { KeptOutputs } from './KeptOutputs'
 import { RecordFields } from './RecordFields'
+import { RecordRoundNote } from './RecordRoundNote'
 import { RecordDescription } from './RecordDescription'
 import { LocationDetail } from './LocationDetail'
 import { LocationProposal } from './LocationProposal'
@@ -50,6 +53,7 @@ import { ProposedValues } from './ProposedValues'
 import { DatasheetFetch } from './DatasheetFetch'
 import { ExistingPartFills } from './ExistingPartFills'
 import { ExistingPartChanges } from './ExistingPartChanges'
+import { SupplierDraftNote } from './SupplierDraftNote'
 import { StockDetailsEditor } from './StockDetailsEditor'
 import type { Save } from './draft'
 
@@ -80,6 +84,8 @@ type Props = {
   existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
   /** Reads what an existing Part holds, for the changes one approval can make to it. */
   readPart?: RecordsClient['existingPart']
+  /** Reads what a lot on the batch's order was bought as. */
+  readBoughtAs?: RecordsClient['boughtAs']
   /** The record's lots' field questions, read once it has an asked field. */
   questions?: readonly FieldQuestionDto[]
   /** The batch no longer has the record, which stays open for its unsaved changes. */
@@ -206,6 +212,7 @@ export function RecordDetail({
   ask,
   existing,
   readPart,
+  readBoughtAs,
   questions,
   dropped = false,
   rounds,
@@ -241,6 +248,7 @@ export function RecordDetail({
         </Title>
         <RecordStatePill state={record.state}>{STATE_LABELS[record.state]}</RecordStatePill>
       </Head>
+      <RecordRoundNote batchId={batch.id} round={record.made_by} />
       {target && <Small>{scopeText(batch, target)}</Small>}
       {record.lot_ids.length > 0 && record.type !== 'location' && (
         <Small>
@@ -327,6 +335,20 @@ export function RecordDetail({
       {stockLot && (
         <LotFlags batch={batch} lotId={stockLot.id} report={reportFor(`${record.key}:flags`)} />
       )}
+      {/* A lot a round has is on its order already, or on none. */}
+      {stockLot &&
+        readBoughtAs &&
+        batch.settings_intent?.value.purchase_order?.enabled &&
+        !rounds?.get(stockLot.id)?.live && (
+          <BoughtAs
+            batch={batch}
+            lotId={stockLot.id}
+            readBoughtAs={readBoughtAs}
+            save={save}
+            disabled={disabled}
+            report={reportFor(`${record.key}:bought-as`)}
+          />
+        )}
       <RecordFields
         batch={batch}
         record={record}
@@ -341,6 +363,7 @@ export function RecordDetail({
         }
       />
       <ProposedValues batch={batch} record={record} save={save} disabled={disabled} />
+      <KeptOutputs batchId={batch.id} lots={batch.lots} outputs={record.kept_outputs} />
       {/* TODO(#1427): an unsaved edit is lost when its lot is retired. */}
       {stockLot && (
         <StockDetailsEditor
@@ -405,7 +428,7 @@ export function RecordDetail({
         />
       )}
       {/* TODO(#1427): an unsaved edit is lost when the Part stops being one to create. */}
-      {/* TODO(#1503): a Part an earlier round made still reads as new, and can be edited here. */}
+      {/* TODO(#1503): a Part an earlier round made can still be edited here. */}
       {target?.kind === 'part' && spec && (
         <PartEditor
           batch={batch}
@@ -445,6 +468,13 @@ export function RecordDetail({
           save={save}
           disabled={disabled}
           report={report}
+        />
+      )}
+      {record.supplier_draft && (
+        <SupplierDraftNote
+          batch={batch}
+          draftId={record.supplier_draft.draft_id}
+          made={record.state === 'exists'}
         />
       )}
       {target?.kind === 'part' && spec && record.draft_offers && (

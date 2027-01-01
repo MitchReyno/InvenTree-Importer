@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MatchAnswerRecordDto, MatchQuestionDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { matchPart, matchQuestion } from '#/test/match'
 import {
   answerWords,
@@ -56,6 +57,10 @@ describe('a refused answer', () => {
     expect(matchAnswerRefusal(refused(409, 'stale_question'))).toEqual({ kind: 'stale' })
     expect(matchAnswerRefusal(refused(409, 'match_waiting'))).toMatchObject({ kind: 'retry' })
     expect(matchAnswerRefusal(refused(422, 'invalid_match_answer'))).toEqual({ kind: 'invalid' })
+    expect(matchAnswerRefusal(refused(409, 'subject_retired'))).toMatchObject({
+      kind: 'retry',
+      beforeLookup: false,
+    })
     expect(matchAnswerRefusal(refused(500, 'stale_question'))).toBeNull()
     expect(matchAnswerRefusal(refused(500, 'match_waiting'))).toBeNull()
     expect(matchAnswerRefusal(refused(500, 'invalid_match_answer'))).toBeNull()
@@ -65,15 +70,27 @@ describe('a refused answer', () => {
   it.each([
     ['match_waiting', /still searching/],
     ['match_not_searchable', /nothing to search/],
-    ['stale_question', /newer search/],
+    ['stale_question', /answered or replaced/],
     ['batch_archived', /archived/],
-    ['internal_error', /^Not confirmed/],
+    ['subject_retired', /split or merged/],
+    ['a_code_added_later', /did not accept/],
   ])('of a command says what %s means', (code, words) => {
     expect(matchCommandFailure(refused(409, code))).toMatch(words)
   })
 
-  it('without a reply is not confirmed', () => {
+  it('says a first send that was blocked wasn’t sent', () => {
+    expect(matchCommandFailure(new WritesBlocked('update_required'))).toMatch(/reload the page/)
     expect(matchCommandFailure(new TypeError('Failed to fetch'))).toMatch(/^Not confirmed/)
+  })
+
+  it('is not confirmed without a reply, after a server error, or when it says nothing of an earlier send', () => {
+    for (const failure of [
+      new TypeError('Failed to fetch'),
+      refused(500, 'internal_error'),
+      new WritesBlocked('update_required'),
+    ]) {
+      expect(matchCommandFailure(failure, true)).toMatch(/^Not confirmed/)
+    }
   })
 })
 

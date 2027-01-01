@@ -1,7 +1,7 @@
-import { assert, describe, expect, test } from 'vitest'
+import { assert, describe, test } from 'vitest'
 import type { AgentSelectionDto } from '@invimport/contracts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import { openClaudeTurn, openCodexTurn, withSendGate } from './opening.ts'
+import { openClaudeTurn, openCodexTurn } from './opening.ts'
 
 describe('turn-opening', () => {
   const STARTED = { providerSessionId: 'thread-1', actualModel: 'model' }
@@ -109,14 +109,5 @@ describe('turn-opening', () => {
 
   test('a turn on Default reports no effort', async () => {
     assert.deepEqual((await open('claude', { gated: true, effort: '' })).order, ['write'])
-  })
-
-  test('only a stage input takes the gate', () => {
-    const turn = {} as SessionTurn
-    const sendGate = async () => {}
-    const at = (version: string) =>
-      withSendGate(turn, { manifest: { schema_version: version } as never, sendGate }).sendGate
-    expect(at('bench-intake-input/7')).toBe(sendGate)
-    expect(at('bench-intake-input/6')).toBeUndefined()
   })
 })

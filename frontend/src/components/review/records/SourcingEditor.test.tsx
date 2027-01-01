@@ -50,7 +50,7 @@ test('a supplier part is saved over the one it replaces', async () => {
   const { save } = show({})
   expect(screen.queryByRole('group', { name: /changed since/ })).toBeNull()
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-  await pickOption(user, 'Supplier', 'DigiKey')
+  await pickOption(user, 'Supplier', 'DigiKey (#602)')
   const sku = screen.getByRole('textbox', { name: 'SKU' })
   await user.clear(sku)
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
@@ -100,8 +100,8 @@ test('a manufacturer part can use a manufacturer the batch drafted', async () =>
 })
 
 test.each([
-  ['supplier', 'Supplier', ['Yageo', 'DigiKey']],
-  ['manufacturer', 'Manufacturer', ['Yageo', 'Vishay', 'Kemet (new)']],
+  ['supplier', 'Supplier', ['Yageo (#12)', 'DigiKey (#602)']],
+  ['manufacturer', 'Manufacturer', ['Yageo (#12)', 'Vishay (#601)', 'Kemet (new)']],
 ] as const)('only companies that can be a %s are offered', async (role, name, offered) => {
   show({ role, batch: drafted })
   await userEvent.click(picker(name))

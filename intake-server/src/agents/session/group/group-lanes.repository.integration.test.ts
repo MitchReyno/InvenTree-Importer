@@ -15,7 +15,7 @@ useSystemClock()
 
 describe('group-lanes.repository', () => {
   test('a young value notice counts as pending and not as waking, and settles', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { pool } = batch.fixture.db
     const latest = await pool.query<{ seq: string }>(
       'SELECT coalesce(max(seq),0)::text AS seq FROM agent_session_inbox WHERE session_lineage_id=$1',
@@ -61,20 +61,54 @@ describe('group-lanes.repository', () => {
       }))
 
     await notify(`value:${randomUUID()}`)
-    assert.deepEqual(await read(), { pending: 1, waking: 0, items: 1, withdrawn: false })
+    assert.deepEqual(await read(), {
+      pending: 1,
+      waking: 0,
+      settling: 1,
+      items: 1,
+      withdrawn: false,
+    })
 
     // An item taken back leaves nothing to wake for, whatever is still settling beside it.
     const key = `other:${randomUUID()}`
     await notify(key)
-    assert.deepEqual(await read(), { pending: 2, waking: 1, items: 2, withdrawn: false })
+    assert.deepEqual(await read(), {
+      pending: 2,
+      waking: 1,
+      settling: 1,
+      items: 2,
+      withdrawn: false,
+    })
     await pool.query(
       `INSERT INTO agent_session_inbox_withdrawal(item_id)
        SELECT id FROM agent_session_inbox WHERE idempotency_key=$1`,
       [key],
     )
-    assert.deepEqual(await read(), { pending: 1, waking: 0, items: 1, withdrawn: true })
+    assert.deepEqual(await read(), {
+      pending: 1,
+      waking: 0,
+      settling: 1,
+      items: 1,
+      withdrawn: true,
+    })
 
     await ageNotices(batch, batch.leadJob, 61)
-    assert.deepEqual(await read(), { pending: 1, waking: 1, items: 1, withdrawn: false })
+    assert.deepEqual(await read(), {
+      pending: 1,
+      waking: 1,
+      settling: 1,
+      items: 1,
+      withdrawn: false,
+    })
+
+    // A hold only says to stop work, so it wakes no one.
+    await notify(`identity_hold:${randomUUID()}:1:stale`)
+    assert.deepEqual(await read(), {
+      pending: 2,
+      waking: 1,
+      settling: 1,
+      items: 2,
+      withdrawn: false,
+    })
   })
 })

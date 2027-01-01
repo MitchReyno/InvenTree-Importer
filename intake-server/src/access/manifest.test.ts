@@ -7,7 +7,7 @@ describe('role manifest', () => {
   const everything = ['view', 'add', 'change']
   const full = {
     part: everything,
-    part_category: ['view'],
+    part_category: ['view', 'add'],
     stock: everything,
     stock_location: everything,
     purchase_order: everything,
@@ -17,6 +17,12 @@ describe('role manifest', () => {
     assert.isTrue(neededRoles(false).roles.every(([, permission]) => permission === 'view'))
     assert.includeDeepMembers([...neededRoles(true).roles], [...neededRoles(false).roles])
     assert.deepStrictEqual(missingRoles(held(full), neededRoles(true).roles), [])
+  })
+
+  test('writing takes part_category.add, for the categories and links a run creates', () => {
+    const roles = held({ ...full, part_category: ['view'] })
+    assert.deepStrictEqual(missingRoles(roles, neededRoles(true).roles), ['part_category.add'])
+    assert.deepStrictEqual(missingRoles(roles, neededRoles(false).roles), [])
   })
 
   test('each missing role is named, one at a time', () => {

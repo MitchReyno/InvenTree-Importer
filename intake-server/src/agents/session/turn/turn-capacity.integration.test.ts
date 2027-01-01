@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { processingFixture } from '#test/support/processing.ts'
-import { lotSession } from '#test/support/sessions.ts'
+import { leadSession } from '#test/support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.service.ts'
 import { claimSessionSlot, TurnAttemptNotRunning } from '#/agents/session/slots.service.ts'
 import { transaction } from '#/db/database.ts'
@@ -45,7 +45,7 @@ describe('turn-capacity', () => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const { attempt } = await leadSession(fixture, capture, { state: 'queued' })
     // A woken session keeps the state its wake came from until a turn runs.
     await fixture.db.pool.query(
       "INSERT INTO agent_session_resume(attempt_id,from_state) VALUES($1,'finished')",
@@ -166,7 +166,7 @@ describe('turn-capacity', () => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const { attempt } = await leadSession(fixture, capture, { state: 'queued' })
     let child: string | undefined
 
     const state = await runWith(fixture, attempt, async (_turn, context) => {
@@ -192,7 +192,7 @@ describe('turn-capacity', () => {
     const fixture = await processingFixture()
     testCleanup(t).after(() => fixture.dispose())
     const capture = await fixture.seedCapture()
-    const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+    const { attempt } = await leadSession(fixture, capture, { state: 'queued' })
 
     const state = await runWith(fixture, attempt, async () => {
       await cancel(fixture, attempt)
@@ -218,7 +218,7 @@ describe('turn-capacity', () => {
         await rm(root, { recursive: true, force: true })
       })
       const capture = await fixture.seedCapture()
-      const { attempt } = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
+      const { attempt } = await leadSession(fixture, capture, { state: 'queued' })
       const before = await sessionRow(fixture, attempt)
       const shutdown = new AbortController()
       let claims = 0
@@ -277,8 +277,8 @@ describe('turn-capacity', () => {
       }),
     )
     const capture = await fixture.seedCapture()
-    const older = await lotSession(fixture, capture, capture.packetA, { state: 'queued' })
-    const younger = await lotSession(fixture, capture, capture.packetB, { state: 'queued' })
+    const older = await leadSession(fixture, capture, { state: 'queued' })
+    const younger = await leadSession(fixture, await fixture.seedCapture(), { state: 'queued' })
 
     assert.strictEqual(
       await runWith(fixture, older.attempt, async () => {

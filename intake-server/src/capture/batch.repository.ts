@@ -60,8 +60,15 @@ export function selectBatch(client: PoolClient, scope: Scope, id: string) {
   return executeDatabaseQuery(scopedBatch(client, scope, id))
 }
 
+/**
+ * Every exclusive batch lock is `no key update`: it excludes other holders, sharers and edits, but
+ * not a foreign-key check. `update` would block that check in a transaction that already holds the
+ * stream the batch's holder wants next, and the two would deadlock.
+ */
+const EXCLUSIVE = 'no key update'
+
 export function lockBatch(client: PoolClient, scope: Scope, id: string) {
-  return executeDatabaseQuery(scopedBatch(client, scope, id).for('update'))
+  return executeDatabaseQuery(scopedBatch(client, scope, id).for(EXCLUSIVE))
 }
 
 /** A page of the scope's batches, most recently updated first. */
@@ -109,16 +116,6 @@ export function insertSource(
 
 export function insertBatch(client: PoolClient, batch: typeof captureBatches.$inferInsert) {
   return executeDatabaseQuery(queryDatabase(client).insert(captureBatches).values(batch))
-}
-
-/** Sets the title, keeping the current one where `title` is null. */
-export function updateBatchTitle(client: PoolClient, id: string, title: string | null) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .update(captureBatches)
-      .set({ title: sql`coalesce(${title}, ${captureBatches.title})` })
-      .where(eq(captureBatches.id, id)),
-  )
 }
 
 /** Sets the title and archive state, keeping each current one where its value is null. */
@@ -303,7 +300,7 @@ export function shareLiveBatches(client: PoolClient, batchIds: string[]) {
   )
 }
 
-/** Locks the scoped batch for update and returns its stream. */
+/** Locks the scoped batch exclusively and returns its stream. */
 export function lockScopedBatch(client: PoolClient, scope: BatchScope, batchId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -320,11 +317,11 @@ export function lockScopedBatch(client: PoolClient, scope: BatchScope, batchId: 
           ),
         ),
       )
-      .for('update'),
+      .for(EXCLUSIVE),
   )
 }
 
-/** Locks up to `limit` of the scope's live batches for update, in ID order. */
+/** Locks up to `limit` of the scope's live batches exclusively, in ID order. */
 export function lockLiveScopedBatches(client: PoolClient, scope: BatchScope, limit: number) {
   return executeDatabaseQuery(
     queryDatabase(client)
@@ -342,7 +339,7 @@ export function lockLiveScopedBatches(client: PoolClient, scope: BatchScope, lim
       )
       .orderBy(asc(captureBatches.id))
       .limit(limit)
-      .for('update'),
+      .for(EXCLUSIVE),
   )
 }
 

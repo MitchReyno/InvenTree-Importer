@@ -5,19 +5,9 @@ import { decodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { applyInProcess, type InProcessApply } from './in-process-apply.ts'
 import { approveOf } from './rounds.ts'
 import { confirmImages, crops } from './stage-images.ts'
-import {
-  answer,
-  decided,
-  matchOf,
-  observe,
-  prepare,
-  prepared,
-  res0144,
-  settle,
-  snapshot,
-  stageFixture,
-  type StageFixture,
-} from './stage-preparation.ts'
+import { answer, decided, res0144, settle, stageFixture } from './stage-preparation.ts'
+import { snapshotOf, matchOf, observe, prepare, prepared } from './batch-routes.ts'
+import type { ManualFixture } from './manual.ts'
 
 /** Part 144 as InvenTree holds it: an image, two values, and room for two makers and a supplier. */
 export const PART_144 = {
@@ -33,10 +23,12 @@ interface Options {
   /** The lots' decision for Part 144. */
   option?: 'add_stock_1' | 'fill_gaps_1'
   version?: 'fourth' | 'fifth'
+  /** Lots beside `a` and `b`. */
+  extraLots?: number
   reader?: (reader: MatchReader) => MatchReader
 }
 
-async function seedPart(fixture: StageFixture) {
+async function seedPart(fixture: ManualFixture) {
   const { tolerance, grade, power, maker, supplier } = PART_144
   await fixture.fake.seedCatalogue({
     templates: [
@@ -51,10 +43,10 @@ async function seedPart(fixture: StageFixture) {
   })
 }
 
-/** Two lots of a `/7` batch, both decided as stock for Part 144, each with its stock photo. */
+/** Two lots of a batch, both decided as stock for Part 144, each with its stock photo. */
 export async function existingPartBatch(
   t: TestContext,
-  { option = 'add_stock_1', version = 'fifth', reader }: Options = {},
+  { option = 'add_stock_1', version = 'fifth', extraLots, reader }: Options = {},
 ) {
   const { tolerance, grade, power } = PART_144
   const fixture = await stageFixture(
@@ -72,7 +64,7 @@ export async function existingPartBatch(
   if (version === 'fifth') {
     await seedPart(fixture)
   }
-  const { capture, batchId, lots } = await decided(fixture, option)
+  const { capture, batchId, lots } = await decided(fixture, option, extraLots)
   for (const lotId of lots) {
     await confirmImages(fixture, batchId, lotId, null, await crops(fixture, batchId, lotId, 1))
   }
@@ -85,7 +77,7 @@ export async function existingPartBatch(
   /** Edits the batch at its current revision, and gives the answer. */
   const edit = async (change: object) =>
     fixture.http(`/batches/${batchId}/edits`, {
-      expected_revision: (await snapshot(fixture, batchId)).revision,
+      expected_revision: (await snapshotOf(fixture, batchId)).revision,
       change,
     })
   const accepted = async (change: object) => {
@@ -155,6 +147,7 @@ export async function existingPartBatch(
     batchId,
     a,
     b,
+    lots,
     setValue,
     edit,
     accepted,

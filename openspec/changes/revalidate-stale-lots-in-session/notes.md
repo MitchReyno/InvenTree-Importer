@@ -1,6 +1,6 @@
 # Notes: revalidate stale lots in session
 
-Planning only so far: no implementation has started. This file holds Mitch's decisions (none is open), what planning found in the code, and the adversarial pass before the first review round.
+This file holds Mitch's decisions (none is open), what planning found in the code, and the adversarial pass before the first review round.
 
 ## Decisions
 
@@ -80,6 +80,19 @@ The operator can answer a session's question after the lot's identity changed an
 - **C. The answer is refused until the session keeps or closes the question.** Needs a "keep" for questions too, and holds the operator on the session, which may be idle until the lot runs again.
 
 Design D8. Task 5.
+
+### RV-8. How a lot whose Research amendment went stale is released
+
+Status: decided 2026-12-29 — A, with a condition. Raised by the re-evaluation. Mitch answered in the session that owns #1282, which passed the answer on.
+
+Mitch's words: "Can we drop it, but ensure that each agent who then may propose any new identity is informed of the drop as a result of the stale state, the stale value, and why it went stale? It would help provide context to the other agent to make a better-informed call on proposing the new identity."
+
+- **A. The stale amendment leaves the lot's identity, and Match searches again without it (chosen).**
+- B. The lot stays held until Research publishes a replacement, which the app then lets replace the stale one.
+
+Two limits come from the #1282 session, not from Mitch: a value from deleted evidence is not sent, and a dropped value can't be cited.
+
+Design D14.
 
 ## Planning
 
@@ -186,7 +199,7 @@ Four blocking and thirteen non-blocking findings. All were fixed in the plan; no
 1. **No single "lot may run" rule.** D3's table left out two SQL readers of the sealed pins that its own grep returns. The first is `groupMemberPinFailuresSql` (`processing/inputs.repository.ts:212`), which feeds `attemptNotHeld` (`processing/match/held.repository.ts:105-125`). The second is `selectLineagesPinningProposals` (`:71`), which feeds `addPinned` (`processing/currentness.service.ts:304-318`). Also, `memberClaim` checks the pins before `memberBlock` (`agents/session/group/group-turn.service.ts:103-130`), so D3's pending-`match`-item exception never reached the claim. Fix (D3, task 3):
 
    - one rule in `processing/stable-identity.service.ts`: `identityPinCurrent` for stores, and `lotMayRun` for waits, claims and wakes (the row's identity is current, and either the revision equals the session's or a current `match` item carries the row's revision);
-   - an SQL twin, `lotMayRunSql`, replaces `groupMemberPinFailuresSql` in `attemptNotHeld`, and one decision table runs against both forms (`processing/lot-may-run.integration.test.ts`);
+   - an SQL twin, `lotMayRunSql`, replaces `groupMemberPinFailuresSql` in `attemptNotHeld`, and one decision table runs against both forms (`processing/match/held.repository.integration.test.ts`);
    - `memberClaim` runs it first; `lookAtPin`, `claimGate` and `groupNeedsWake` use it;
    - `addPinned` reads each lot session's lot's current identity sources;
    - both SQL readers and `lookAtPin` are in D3's table;
@@ -548,12 +561,174 @@ BI-072 design D13 (NS-9) decided that a stale `research/1` that only gave a sear
 
 BI-072 design D15 (NS-10) decided that a lot's match notes stand until its identity revision or Capture binding changes. D1 keeps the revision for an equal identity, but `onLeadIdentity` requests the search with no notes, so the lot would have lost them. D1, task 2's cases and the `processing-match` requirement now say that a kept revision keeps the notes.
 
+## Re-evaluation against main (2026-12-29)
+
+Checked at `6648a6699`, 186 commits after the plan's own check. Read from the code; no test was run for it.
+
+**Still right.** Both release paths, the claim's release before a first turn and the revision that counts proposals are all still there, so the problem stands. RV-1 to RV-7 and the PR order stand. BI-071 is archived and BI-072's PR-A to PR-E are merged, so PR-A and PR-B can start.
+
+**Corrected in the plan:**
+
+- A stale amendment has no way out, so a hold could go unanswered. Raised as RV-8 (design D14), before PR-C.
+- Undetermined fields are on Examine's proposal and not in the merged identity (design D1).
+- `native-agent/3` also runs Research and Images, so its packs change too (design D12, tasks 6 and 10).
+- `LOT_ONLY` and the session runner's tool lists replace `STAGE_LOT_ONLY` and `STAGE_ONLY`. A new tool must be in both files.
+- A patch path's index goes to 99, not 63: `sources` holds up to 100 entries.
+- The `/6` pipeline is gone, so the non-goal about earlier inputs is removed. The `processing-coordination` delta keeps the main spec's words about them; BI-011 owns removing those.
+- `RESPONSE_GUIDANCE` and "override judgement" were BI-072's planned names. The code has `valueNotices`, which a kept output must reach through `publish`'s shared store. Task 4.1 finds the notices' current response wording.
+
+**Answered since the plan was written:** a message that arrives after a turn's last tool call is not lost (BI-072's live check, with a chat message on Claude; Codex was not checked).
+
+**Overlaps:** `link-proposal-sources` moves the queries that `groupMemberPinFailuresSql` is built from, and whichever merges second rebases. BI-079's PR-B waits for this change's PR-C.
+
+## Implementation
+
+### PR-A (task 1)
+
+- **2026-12-29T17:40+11:00, readers (1.1).** Only `changeWords` (`frontend/src/processing/revision-words.ts`) switches over every change kind. The control lane's SQL (`group-lanes.repository.ts`, `session-reads.repository.ts`) and the group prompt (`session-runner.service.ts`) name `match_hold` themselves and learn `identity_hold` in task 4. Tools are declared in `TOOLS` (`agents/tools/server.ts`) and offered by the lists in `session-runner.service.ts`.
+
+- **2026-12-29T17:40+11:00, departures.** The applier refuses a protected path, not the schema (design D6). No fixture builders, since nothing would call one yet. The kept and closure fields are on session history's entries as well as the Processing read, because task 9 shows them in both. `closure` carries the reason, the note and the time; the closing attempt and revision stay in the table.
+
+- **2026-12-29T17:40+11:00, impact check.** Every new field is optional and no server code writes one, so today's replies are unchanged. A test walks both output schemas and fails if a later field is out of a patch path's reach. Tried on the applier: inherited member names, an index on an object, a member name on a list, an index past the end, and a value shared between the patch and the result.
+
+- **2026-12-29T18:20+11:00, review round 1** (Opus 5.6 subagent on `92eef71a1`): two blocking findings, both fixed here. The answer payload had no place for the two identity revisions design D8 promises, and a retained kept output did not say which revision it was kept under. Of six others, all fixed: the decision notice's questions and flags became change kinds, since `reason` is cut without an error; D14 now follows Match's sweep, which also covers the claim's basis repair; the drop's decision notice follows D5; documents that disagreed; the schema walk fails on a keyword it can't follow; and a patch value's missing type is checked live in task 12.
+
+- **2026-12-29T18:20+11:00, #1282's PR changed shape.** Its drop runs in Match's sweep (`requestDriftedSearches`), not in the transaction that staled the amendment. Checked against the hold rule: a `stale` hold at `g` is answered at the drop's later generation, and a drop no currentness call saw sends its own `search` hold when it moves the revision.
+
+- **2026-12-29T18:20+11:00, impact check for round 2.** The added fields are optional and unwritten. The two new kinds reach only `changeWords`, which now words them.
+
+- **2026-12-29T19:00+11:00, review round 2** (same reviewer, on `4b0f3cea4`): nothing blocking. Four wording points in the plan, all fixed: which item answers a hold when the dropped amendment had added nothing, a cause the store check does not see and why that is safe, the basis repair's hold, and the lists that omitted the new shapes. #1282's PR should check that `claimPinnedIdentity`'s request to publish again does not contradict its drop notice.
+
+- **2026-12-29T19:30+11:00, review round 3** (same reviewer, on `c2a705089`): nothing blocking. One gap in the plan, fixed: no PR gave the fields it returns a read level, so a tab open across the deploy would have refused the whole response. PR-C and PR-D now each add one. PR-A needs none, since nothing returns the fields yet.
+
+### PR-B (task 2)
+
+- **2026-12-29T21:30+11:00, callers and readers (2.1).** `nextIdentityRevision` has one caller, `requestSearch`. Its ten callers pass the identity's own keys as `coreKeys`, or as `keys` for an identity without notes. `undetermined` is on Examine's proposal. The revision's readers are the outcome pin (`outcomePinned`, `held.repository.ts`), what an output was published under (`processing_proposal_match`, read by `selectProposalsMovedOnMatch`, `selectReliesOnMovedOutcome`, `selectLotProposals`, `selectCurrentLotProposals` and `selectProposalForFill`), match items (`modes.service.ts`, `queue.service.ts`), identity work (`stillBuildsOn`, what a session knows), restarts, validation's pin and the claim's sealed match.
+
+- **2026-12-29T21:30+11:00, the readers under a kept revision.** Each one that could now take an output of the replaced identity also checks that output is not stale, which the replacement makes it. The exception is a `research/1` whose match note waits to be merged: its keys now merge instead of being superseded, as D1's rule for notes says.
+
+- **2026-12-29T21:30+11:00, departures.** The merge stays synchronous: `requestSearch` reads the proposals and `identityContent` is a pure function. `propose`'s description explains `unchanged`, since a tool result has no text of its own (design D2). The equal-identity flow is tested in `stable-identity.service.integration.test.ts`, where the lead publishes, not in the settle tests. The 64-field, reordered-alias and SKU-as-alias cases are unit tests of `identityContent`. The operator's MPN and SKU corrections were already integration tests that expect the revision to advance.
+
+- **2026-12-29T21:30+11:00, consequences.** A stage the operator cancelled, or that failed, stays so when an equal identity keeps the outcome, since Match keeps such a stage's state with a kept outcome; Start fresh restarts it. A finished stage, or one stopped by its stale identity, starts again. An open match question is still asked afresh after an equal identity, because `questionPinned` compares the identity itself.
+
+- **2026-12-29T21:30+11:00, impact check.** Four existing tests republished a current identity word for word, which now stores nothing; those now change its summary, or its maker where the test needs a new revision. Removing the publish check, or capping the content at 64 fields, fails the test written for it.
+
+- **2026-12-29T23:40+11:00, review round 1** (Opus 5.6 subagent on `3fecdcdaa`): two blocking findings, both introduced here and both fixed.
+  - An operator identity that kept the lot's notes was never searched without them, so Match lost which identifiers were the operator's, and Research's next note dropped their MPN from the search. A request with notes now also seals the identity's own keys (`core_keys`).
+  - Start fresh on a failed or cancelled stage waited for an identity that had already been replaced by one saying the same. It now takes the lot's current identity when the attempt works under the same revision.
+  - Also fixed: an identical identity is stored when a merged amendment is stale, since that drops it. A seeded sequence test of search requests (`state.service.sequence.test.ts`) checks the revision, the notes and the operator's identifiers; the wider sequence test stays in task 7.
+
+- **2026-12-29T23:45+11:00, impact check for round 2.** Every reader of a request's bytes goes through `decodeRequest`, and only `operatorKeysOf` looks one up by identity. `restartIdentity` has four callers: the two with a sealed input pass its revision, and the two for a stage no session claimed pin the current identity already. Each fix, taken out, fails its test.
+
+- **2026-12-29T23:57+11:00, merged `main` with #1576.** It keeps an operator's correction on an existing Part by reading its identifiers with `operatorKeysOf`, so it depends on the round 1 fix to that function. Its tests pass on the merged code; one now gives each republished identity its own summary.
+
+- **2026-12-30T00:15+11:00, review round 2** (same reviewer, on `047a6ab27`): nothing blocking. Five small points, all fixed: searches stored before `core_keys` are named as incompatible test rows in task 2 and the PR; the fake batch leaves notes out as the query does; the sequence test restarts the operator's revision after an Examine identity and keeps it for the same identifiers; `decodeRequest` checks `core_keys`; and D2's wording about stale amendments covers only lots on Examine's identity. The sequence test has no amendments; task 7's does.
+
+- **2026-12-30T00:32+11:00, review round 3 and CI.** Round 3 (same reviewer, on `f87c9071d`) was clean. CI's policy job then failed: `table-ownership.json` pins the statement that stores the lot's Match row, which gained the digest column. Its fingerprint is updated; its tables and access are the same. The policy tests now run locally too.
+
+### PR-C (tasks 3 to 7)
+
+- **2026-12-30T09:29+11:00, readers of the sealed pins (3.1).** Search: the grep in task 3.1 on `main` at `4d70d4e4d`. Every match is in design D3's table, which gains three:
+  - `finishedIn` (#1587) asks whether a finished session's sealed pins that left the identity are current.
+  - `workRestsOn` (#1602) keeps work an operator's correction covers when Examine names the lot again.
+  - The claim of an unclaimed lot already reads the row's own identity, so it doesn't change.
+- **2026-12-30T09:29+11:00, what seals a revision (3.1).** Every `/7` lot input seals `match.identity_revision`: the claim, `queuePlannedStages`, Start (`match/start.service.ts`) and replacement.
+- **2026-12-30T09:29+11:00, causes of a drop (3.1).** `staleAmendments` acts on a stale row, a broken basis or replaced note at any depth, and an output whose outcome moved. `pinnedIdentityCurrent` sees the first three. The last can't arise, since publishing refuses an amendment resting on the lot's own outputs.
+- **2026-12-30T09:29+11:00, departure.** #1587's restart of finished work and #1602's `workRestsOn` exist because a session is tied to the proposals it was sealed with. PR-C removes that tie, so it removes both and keeps their tests' outcomes, except that finished Research now stays finished after a drop instead of starting again (design D14, and the modified scenario in `processing-match`).
+- **2026-12-30T12:10+11:00, paths that end or requeue a lot's work (4.1).** Search: `supersedeJobAttempts(`, `queueLotWork(`, `leaveGroup(` and `endGroupMembership(` in `intake-server/src`. An identity change reaches none of them now. What still does:
+  - a regroup or retirement (`regroup.service.ts`, `group-turn.service.ts`) and a cancel (`jobs.service.ts`);
+  - Start fresh (`session-replacement.service.ts`) and finished or failed work (`lot-work.service.ts`);
+  - an outcome that skips the stage or a binding the session can't continue (`match/queue.service.ts`, through `job-queue.service.ts`).
+- **2026-12-30T12:10+11:00, who holds a lot (4.1).** Search: `cascadeAll(`, `requestSearch(` and the claim's repair. `holdStoppedLots` runs last in the three currentness writers, in `bumpObservationSet` and in the claim's repair. `requestSearch` covers the rest: holds first, then same-revision items. Its lock order is the capture's, then the jobs', then the inbox rows', as `notifyRevision` has it. A decision's changes go through `notifyRevision`, which splits a long one.
+- **2026-12-30T12:10+11:00, questions (5.1).** A group's question is stored on the lot's job. `close_question` locks the capture, the job, attempt and session, then the question, and writes the stream head last, as `answerSessionQuestion` does. Each reader of `processing_question.state` asks for `open`, or shows the state, so a closed question reads as `superseded` already did.
+- **2026-12-30T12:10+11:00, packs (6.1).** The pack rows changed; no guide row did, since none said that an identity change releases a lot. A session sealed under the old digests is refused at its claim, so existing batches must be removed first.
+- **2026-12-30T12:10+11:00, departures.**
+  - `identityPinCurrent` and `lotMayRun` are in `match/modes.service.ts`, beside the mode they compare with, and the notices in `identity-notices.service.ts`.
+  - `holdStoppedLots` takes the batch and asks about each lot its sessions hold, so no writer has to say which lots it touched.
+  - Start fresh with an unread `match` item starts from that item's outcome (`restartMatch`).
+  - The decision table for `lotMayRun` is `match/held.repository.integration.test.ts`, beside the SQL it checks.
+  - In the sequence test Images publishes nothing; the synthetic turn's tests cover its output.
+- **2026-12-30T12:10+11:00, found by the sequence test and the task 4 cases; all fixed.**
+  - A publish citing the replaced identity was refused as `source_not_delivered`, which reads as a mistake in the citation. The identity check now runs before the source check, and a proposal that was once part of the lot's identity is refused as `stale`.
+  - A hold woke an idle group whenever another of its lots could run. `wakingInboxItem` now leaves holds out, and the sequence test checks that something else was unread. A group with only a hold unread would then have shown as waiting for notices to settle, so a group counts value notices alone, as a single session does.
+- **2026-12-30T12:10+11:00, the sequence test's databases.** Its first version kept every run's database until the end, which could have filled the shared test server. Each run now drops its own, and so does the facts and identity sequence, which had the same fault.
+- **2026-12-30T13:20+11:00, tests that expected a released lot (4.4).** The facts and identity sequence now checks that a republish or a correction ends no membership. Its model of flags and questions expects a refusal while the session is behind its lot's identity. Two Match gate tests expected a held lot to have no session; it now waits in the ones it had.
+- **2026-12-30T14:00+11:00, the functional case waits for PR-D.** The design extends `stage-briefs.functional.test.ts` with a reading corrected mid-turn, after which the session keeps an output. Keeping needs `keep_output`, so the case lands with it. Until then the stale-lots sequence test covers the lot staying and the other lot publishing.
+- **2026-12-30T14:50+11:00, PR-C review round 1 (Opus 5.6 subagent, `c0eef9af8`).** Nothing blocking. Three integration files not run before the review failed: two expected the lot to leave its session, and the Records read sends one more query for the closures, so its limit is now 170. Fixed as well:
+  - A second search of an identity the session hadn't read yet said the lot could be worked on again. It can't until Match's item moves the session to that revision, so the same-revision item is no longer sent to a session behind it.
+  - A decision item gave every output the reason `source_superseded`. It now gives the reason stored for it.
+  - The sequence test gains an operator's stated identity, evidence removal and restore, same-item marks, Check again and an unavailable Match. It checks that each hold had its cause, and that the slot scan and the claim agree. A retired lot stays out of it: retirement ends the membership, which the group turn tests cover.
+  - Not a defect: an output published after Match's item but before the session reads it is stale at once, because it was worked out under the earlier outcome. The item says to acknowledge it before publishing. This was so before the change.
+  - Left for follow-up, pre-existing: a search that settles while its batch is archived tells the lot's sessions nothing, so the lot waits after a restore until Check again (#1650). Reproduced.
+- **2026-12-30T15:40+11:00, migrations 0120 and 0121, read level 24.** `main` took 0118 and 0119, and #1618 holds 0117 and read level 23. `main`'s 0118 also changes Research's packs, so their digests were read again from a database with both applied. Check the numbers again before merging.
+- **2026-12-30T16:20+11:00, review round 2** (Opus 5.6 subagent, `475292ed4`): nothing blocking.
+  - The events added after round 1 rarely ran at CI's four cases, and none was required. A fixed run now takes each kind once and requires its result. It fails when `tellSameRevision` tells a session behind the revision to go on, checked by removing that return.
+  - A lot excused from the membership check stayed excused. It is now excused until Match records its next outcome. One settlement is too short: a changed draft Part takes effect at the lot's next search.
+  - Read level 24 was safe only behind #1618, which has since merged with 23.
+- **An observation added to or moved from a lot still releases it from a session that hasn't started** (`lotRegrouped`), as the proposal keeps it. The fixed run covers it.
+- **2026-12-30T16:35+11:00, migrations now 0121 and 0122.** `main` took 0120. Read level 24 stands, as #1618 merged with 23. Its 0120 refuses a database holding proposals, so existing batches must go before either change starts.
+- **2026-12-30T17:10+11:00, review round 3** (same reviewer, `950b48463`): nothing blocking. Four nits, fixed: these entries sat under open items, the architecture guide read as if a held lot's question couldn't be closed, and two required results in the fixed run were too loose or too exact.
+- **2026-12-30T17:40+11:00, a deep run left a lot held.** Its last search found InvenTree unavailable, so it waited for Check again, as Match's spec says. The test's final step only republished the same identity, which starts no search; it now checks such a lot again.
+- **2026-12-30T18:30+11:00, migrations now 0122 and 0123.** `main` took 0121.
+- **2026-12-30T19:20+11:00, review round 4** (same reviewer, `9fa845f8d`): no product fault. The merge broke `held.repository.integration.test.ts`, whose proposals are written by hand and had none of the links `main`'s staleness queries now read. They get them now. The files run after a merge must include every test this branch adds, not only those near the conflict.
+- **2026-12-30T19:50+11:00, review round 5** (`b78084022`): clean. **Read level is now 25**, as `main` took 24 before CI finished.
+- **2026-12-30T20:50+11:00, first full CI run** (`2df68aae7`), after review round 6 was clean. Two tests still expected the old behaviour, and are changed:
+  - `lot-groups-more.functional.test.ts` expected a new decision to move an unstarted lot to another session. It keeps its session.
+  - The host releases sequence expected an undelivered photo to be refused before a changed identity. `publish` checks the identity first, so a held lot's session hears the reason that applies.
+  - The Coverage job found the new notices service one line short of the written-lines rule. The rule for when a decision answers a hold is now `holdAnswered`, with unit cases.
+- **2026-12-30T21:00+11:00, migrations now 0123 and 0124.** `main` took 0122.
+- **2026-12-30T21:20+11:00, read level now 26.** `main` took 25.
+- **2026-12-30T21:35+11:00, review round 7** (`ebfcad1e0`): clean on the code. One nit, fixed: #1660 halved the Records read to 78 queries, so its limit is now 85, not the 170 this change had raised it to.
+
+### PR-D (tasks 8 to 11)
+
+- **2026-12-30T19:00+11:00, task 8.1: `publish`'s steps, all of which a keep repeats.** The tool's own checks (kind, mode, text, web sources; for images, repeated and uncited recipes, page scope and lot scope), then `publish`: web pages, the lot, misplaced values, retirement, the changed identity, delivered sources, current reliance, current values, the hold, markings, reference rules, removed sources, room, then the store and its notices. A keep calls the same functions with one more argument, the earlier output, so no step can differ. A retained proposal is read by the Processing read (`selectCurrentProposalsByJob`) and the session history (`selectAttemptProposals`); both now say what an output was kept from.
+- **A whole copy is found at any remove.** The design returns an output's plain kept copy when it is current. A copy can itself be kept at a later change, so `keep_output` follows the chain from the output named.
+- **A changed source is named by the keep, not by `publish`.** `requireCurrentReliance` moved to its own module so a keep can ask about one source at a time. That runs only for a reliance taken from the earlier output; a restated one gets `publish`'s own message.
+- **2026-12-30T18:55+11:00: the kept `images/1` cases moved to the integration file.** They are in `keep-output.service.integration.test.ts`, not `image-tools.service.functional.test.ts` as planned. A keep renders nothing, so it needs no decoder, and the integration file runs before a push. The keep in `stage-briefs.functional.test.ts` waits for task 10, whose synthetic turns make one.
+- **"The lot stays reviewed" is tested on the bytes a review binds.** The case reads them from `materializeWithMedia`, for a lot whose new Part takes its description from Research. The seeded lot can't be marked reviewed without more choices that have nothing to do with keeping. A reworded summary leaves those bytes alone; a new description, or a lower level on it, changes them.
+- **2026-12-30T19:24+11:00, task 9: a record names its kept outputs itself.** The records read gives each record `kept_outputs`: the outputs its values come from that were kept, with their session's job. The Records page doesn't always read Processing, so it can't look them up. One line per output, not per value, says what it was kept from.
+- **An earlier output is named by a way to it, not by its ID.** History leads to its entry when that is loaded; a record's line leads to the session. The app shows IDs only in debug mode.
+- **Whether a question predates the identity comes from the Match read.** That read has the lot's revision now. Review reads it only for a lot whose open question has a revision, under the key the Match step uses.
+- **2026-12-30T19:32+11:00, task 10: the scripted session keeps what a decision item lists.** Images keeps its output whole. Research patches the summary, in full mode only, since gaps mode takes fewer fields than an earlier output may have. A keep refused as `stale` is published anew; any other refusal fails the turn. A stale output with no identity change (a changed quantity) is still published anew.
+- **The decision item's own reason now names `keep_output`.** It said to publish a revised output, which would have contradicted the pack.
+- **2026-12-30T19:46+11:00, task 11: the sequence test keeps Research outputs only.** Its Images group publishes nothing, so it has nothing to keep; the integration file covers kept images. Outputs there rely on the lot's note and identity alone, so a keep without `relies_on` must be accepted exactly when the session is under the lot's current identity, and the test requires that.
+- **2026-12-30T20:00+11:00, PR-D review round 1 (Opus 5.6, `eac91e08b`): one blocking finding and four smaller ones, all fixed.**
+  - An output that relied on nothing but the earlier identity was refused with another tool's error once the operator gave the identity, which has no proposal to cite. The refusal now asks for `relies_on`.
+  - A plain keep after a patched one returned the older whole copy and left the patched one newest. It now stores a new copy.
+  - The scripted Images session kept before fetching its photo. A refusal with no issues sent an empty list. Three guides didn't name the tool.
+  - Impact check: `selectHeldCopy` has one caller, `currentCopy`, and that has one, `prepareKeep`. `listIssues` has two, the tool reply and the keep's wrapper, and both take none. A repeated plain keep still returns the first one's copy.
+- **2026-12-30T20:29+11:00, PR-D review round 2 (Opus 5.6, `3bc7f80d8`): three blocking findings and two smaller ones, all fixed.**
+  - Two queries took a lot's newest output by attempt number and message sequence. A group's number comes from its anchor lot's job and the sequence starts again in each session, so after Start fresh the older session's output could win. A keep of the current output then stored a copy each time, and the decision item (merged in #1645) listed the replaced session's output. Both now read `lotOutputsSql`, which orders by when the lot joined each session. The regression fails under the old order.
+  - The ownership map hadn't followed the first round's query, so the policy suite failed. The spec's scenario still gave the old rule. A keep that restated `relies_on` dropped it when a copy was current.
+  - Impact check: every `number DESC` order in `intake-server/src` was read. Those left are on one job's own attempts (Examine's lead), already order by `joined_at` first, or are the two datasheet reads in #1690.
+  - The sequence test now takes the newest output from the order it saw them stored, not from the query.
+- **2026-12-30T20:45+11:00, PR-D review round 3 (Opus 5.6, `86c7d599f`): nothing blocking; three small findings, fixed.**
+  - A kept output was said to follow an identity change, but a changed Part decision or a patch of a current output can also lead to a keep. The line now says which identity revision it holds for.
+  - A Part record shared by two lots could show two identical lines. Each now names its lot.
+  - The sequence test picked the output to keep by message sequence alone, so a tie could change what a seed did. It now uses the order it saw them stored.
+  - Records can show an earlier current output of a lot instead of its newest (#1609, pre-existing). Keeping an output whole and then patching it is one more way there.
+  - A random seed then failed: a lot moved to another Part left its session after Match had asked about it. That is the designed release. The test took Match's question for its decision, so it expected the lot to stay; it now waits for the decision. The failing seed passes.
+- **2026-12-30T21:03+11:00, PR-D is now migrations 0126 and 0127 and read level 28.** `main` took 0125 and level 27 for suggested tags (#1671).
+  - Keeping an output runs publish's checks, so one with suggested tags is refused once the operator turns Auto tags off. The refusal now says to remove them with a patch, and a test covers both.
+  - The scripted session stops on that refusal instead of patching. Only a developer who turns Auto tags off between two scripted turns meets it.
+- **2026-12-30T21:15+11:00, PR-D review round 4 (Opus 5.6, `ccb80a15d`): nothing blocking; three small findings.**
+  - The line on a kept output could be read as naming the earlier output's identity revision, and one kept output on a shared Part didn't say whose it was. The revision has its own sentence now, and the lot is always named.
+  - A keep after Start fresh marks a new category or suggested tag as unchecked when the new session hasn't searched for it by then, even if the replaced session had, and the copy stays marked so. Left as it is and written in design D6: a check belongs to the session that made it, and the mark only asks for more care.
+  - The server's release code was compared with the sequence test's new rule, and they match.
+- **2026-12-30T21:22+11:00, PR-D review round 5 (Opus 5.6, `4e548ea6e`): nothing blocking.** Design D6 said a copy's unchecked mark ends when the session searches; it stays, since the mark is stored with the copy. Corrected.
+- **2026-12-30T21:32+11:00, the deep sequence run found the test too strict about a keep.** It expected one to succeed whenever the lot's identity was current. Match can ask about a lot again under the same identity, such as after its Part is added to InvenTree, and then nothing may be stored for it (design D6). The test now asks Match's gate, fails if anything is stored for a held lot, and a direct case covers the refusal.
+- **2026-12-30T21:51+11:00, the scripted keep moved from the functional file to an integration test.** Its first CI run failed: the functional case waited for the scripted Examine session to identify the lot again after the operator corrected its reading, and that session leaves a corrected reading alone. The integration test gives the new identity itself, and runs the session's real turn and tool server without a worker. `stage-briefs.functional.test.ts` is as it was on `main`. The case planned for `lot-groups.functional.test.ts` is the fixed start of the stale-lots sequence test, so the design now names that.
+- **2026-12-30T21:58+11:00, PR-D is now migrations 0127 and 0128 and read level 29.** `main` took 0126 and level 28 for the zip of a batch's files (#1681).
+- **2026-12-30T22:04+11:00, the deep sequence run moved to CI.** A local run stopped after 19 clean cases when the shared test server's disk filled. The Deep workflow's PostgreSQL list also left this sequence test out since PR-C added it (introduced by this change), so its nightly run never searched it. It is now in the list, and changing the workflow makes this PR run it. The other files the list leaves out are pre-existing and belong to #788.
+- **2026-12-30T22:09+11:00, PR-D review round 6 (Opus 5.6 subagent, `ff47627a7`).** Nothing blocking. Both findings were introduced by this PR.
+  - The keep tests the design names for `processing-stages` and `processing-images` weren't in those flows' lists in the test register. They are now. No test has a running worker wake a session that then keeps: the integration test queues the resume itself.
+  - The sequence test asks `matchGate` whether Match holds a lot, as the server does, so it can't catch a fault inside that function. Accepted: the gate has three test files of its own, and the fixed-order case must still store a whole and a patched keep.
+- **2026-12-30T22:42+11:00, the deep sequence run passed in CI on `845a7f641`.** Forty random orders from seed 1938467535, with keeps stored whole, stored patched, refused as stale and already current among them. The tooling test that counts Deep's PostgreSQL files failed in the same run and now expects nine.
+
 ## Open items
 
 - The Examine lead's open questions on a lot are not listed in any notice after an identity change (design D5); Review marks them and the lead can close them. A deliberate limit of this change; a later change that sends the lead a decision notice would own it.
-- RV-1 to RV-7 were decided on 2026-12-21.
-- Not verified: where a group session's question about a lot is stored, and `close_question`'s lock order (task 5.1).
-- Not verified: where BI-071 records an undetermined identity field (task 2.1).
-- Not verified: whether a hold steered as a turn ends is lost; BI-072 task 12's (b) answers it for every steered item, and design D3 makes a lost hold harmless.
+- `drop-stale-amendments` must be archived before this change: PR-C's `processing-match` delta modifies a requirement it adds.
 - The three MODIFIED blocks drafted from BI-072's delta are re-copied from the main specs at PR-Z (task 13.2); until BI-072 is archived, `openspec validate` notes that archive would refuse "A session can ask a question that blocks approval".
 - BI-068's open question "whether a released lot may rejoin the session it left" now arises only from Start fresh and failures; its plan should say so.

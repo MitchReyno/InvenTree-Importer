@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { describe, expect, it } from 'vitest'
 import type { CaptureSnapshotDto, MediaSnapshotDto, OperatorReviewDto } from '@invimport/contracts'
 import { reviewMap } from './review-map'
@@ -10,6 +11,7 @@ const lot = (id: string, label: string, part: string | null = null) => ({
 })
 
 const batch = {
+  ...EMPTY_CAPTURE,
   lots: [
     lot('a', 'Packet A', 'p1'),
     lot('b', 'Packet B', 'p1'),
@@ -83,6 +85,7 @@ describe('reviewMap', () => {
 
   it('counts evidence of a split or merged lot as support for its successors', () => {
     const lineage = {
+      ...EMPTY_CAPTURE,
       lots: [lot('s1', 'Half one'), lot('s2', 'Half two'), lot('m', 'Merged')],
     } as unknown as CaptureSnapshotDto
     const files = [
@@ -193,7 +196,7 @@ describe('reviewMap at region level', () => {
       region: { kind: 'lines', from_line: 8, to_line: 8 },
     }
     const map = reviewMap(
-      { ...observed, evidence_observations: [...observed.evidence_observations!, lines] } as never,
+      { ...observed, evidence_observations: [...observed.evidence_observations, lines] } as never,
       [...withVersions, evidence[1]] as never,
       new Set(['old']),
     )
@@ -215,7 +218,7 @@ describe('reviewMap at region level', () => {
     const twoOfOne = {
       ...observed,
       evidence_observations: [
-        ...observed.evidence_observations!,
+        ...observed.evidence_observations,
         observation('o6', 'v4', 'c', ['1N4148 again']),
       ],
     } as unknown as CaptureSnapshotDto

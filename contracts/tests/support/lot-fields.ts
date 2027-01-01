@@ -6,6 +6,7 @@ import {
   type CaptureSnapshotDto,
   type ProcessingSnapshotDto,
 } from '../../src/index.ts'
+import { AGENT_LOT, EMPTY_CAPTURE } from '../../src/testing/index.ts'
 import { lotFields, type LotField, type LotFieldsInput } from '../../src/lot-fields.ts'
 
 export const context = '3c8d2e51-6e3b-4f9c-8d22-8b7c6d5e4f03'
@@ -64,6 +65,7 @@ export interface CaptureShape {
 
 export function capture(shape: CaptureShape = {}): CaptureSnapshotDto {
   const base = (lotId: string, extra: object = {}) => ({
+    ...AGENT_LOT,
     id: lotId,
     label: 'Regulator tube',
     revision: '1',
@@ -71,14 +73,14 @@ export function capture(shape: CaptureShape = {}): CaptureSnapshotDto {
     part_subject_id: part,
     quantity: { mode: 'inherit' },
     location: { mode: 'inherit' },
-    origin: 'agent',
     ...extra,
   })
   const value = {
+    ...EMPTY_CAPTURE,
     id: id(1),
     revision: '9',
     target_context_id: context,
-    defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+    defaults: { location: { mode: 'unset' } },
     parts: [
       { id: part, label: 'Regulator', revision: '1', choice: shape.choice ?? { mode: 'unset' } },
     ],
@@ -166,7 +168,7 @@ export const job = (n: number, stage: string, proposals: object[]) => ({
   questions: [],
 })
 export const processing = (jobs: object[]) =>
-  ({ batch_id: id(1), jobs, pipeline: 'match' }) as unknown as ProcessingSnapshotDto
+  ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto
 
 export interface MatchShape {
   merged?: object[]
@@ -183,7 +185,6 @@ export const match = (shape: MatchShape = {}) =>
   ({
     batch_id: id(1),
     capture_revision: '9',
-    pipeline: 'match',
     lots: [
       {
         lot_id: lot,

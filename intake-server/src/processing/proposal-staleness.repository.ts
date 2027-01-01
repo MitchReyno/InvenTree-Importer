@@ -17,6 +17,14 @@ export function selectProposalStaleRow(client: PoolClient, proposalId: string) {
   ])
 }
 
+export function selectStaleReasons(client: PoolClient, ids: readonly string[]) {
+  return client.query<{ id: string; reason: StaleReason }>(
+    `SELECT proposal_id AS id, reason FROM public.processing_proposal_stale
+     WHERE proposal_id=ANY($1::uuid[])`,
+    [[...ids]],
+  )
+}
+
 export function insertStaleProposals(
   client: PoolClient,
   ids: string[],

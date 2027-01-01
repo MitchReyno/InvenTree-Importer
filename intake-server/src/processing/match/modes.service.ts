@@ -29,8 +29,13 @@ import {
   updateModesContinued,
 } from './attempt-modes.repository.ts'
 import { selectOutcomeBasis } from './outcomes.repository.ts'
-import { selectIdentityWorkPending, selectQuestionProposals } from './identity-work.repository.ts'
+import {
+  selectIdentityWorkPending,
+  selectMergedRevisions,
+  selectQuestionProposals,
+} from './identity-work.repository.ts'
 import { selectReliesOnMovedOutcome } from './match.repository.ts'
+import { searchedIdentityCited } from './searches.repository.ts'
 
 /** The mode an outcome sets for a stage, or none when it skips the stage or holds it. */
 export function stageModeOf(outcome: MatchOutcomeDto, stage: MatchStage): StageModeDto | undefined {
@@ -282,9 +287,8 @@ export async function markModesContinued(
 }
 
 /**
- * What a restarted `/7` lot attempt starts from: the lot's merged identity (Examine's identity and
- * the amendments merged since) and its identity revision, when it is still the identity the
- * attempt was sealed with plus amendments; otherwise the sealed pins as they were.
+ * What a restarted lot attempt starts from: the lot's identity now, with the amendments merged into
+ * it, and its revision; the sealed pins for work with no lot, or one Match hasn't seen.
  */
 export async function restartIdentity(
   client: PoolClient,
@@ -292,16 +296,9 @@ export async function restartIdentity(
   sealedPins: readonly string[],
 ) {
   const row = lotId ? await readMatch(client, lotId) : undefined
-  if (!row) {
-    return { pins: [...sealedPins], identityRevision: undefined }
-  }
-  const identity = decodeIdentity(row)
-  const merged = pinsOf(identity)
-  const wanted = new Set(merged)
-  if (!sealedPins.every((id) => wanted.has(id))) {
-    return { pins: [...sealedPins], identityRevision: undefined }
-  }
-  return { pins: merged, identityRevision: row.identityRevision.toString() }
+  return row
+    ? { pins: pinsOf(decodeIdentity(row)), identityRevision: row.identityRevision.toString() }
+    : { pins: [...sealedPins], identityRevision: undefined }
 }
 
 /**
@@ -316,6 +313,71 @@ export async function identityPartsCurrent(
   { base = true }: { base?: boolean } = {},
 ) {
   return pinnedIdentityCurrent(client, base ? pinsOf(identity) : (identity.amendments ?? []))
+}
+
+/** A lot session's work: the lot, and the attempt, lineage and Match outcome it was sealed with. */
+export interface LotSessionWork {
+  lotId: string
+  attemptId: string
+  lineageId: string
+  sealed: SealedMatchDto | undefined
+}
+
+/**
+ * Whether what the session stores for the lot rests on the lot's identity now: that identity is
+ * current, and the session works under its revision, sealed or acknowledged. A lot Match has never
+ * seen has no identity to compare.
+ */
+export async function identityPinCurrent(client: PoolClient, work: LotSessionWork) {
+  const row = await readMatch(client, work.lotId)
+  return !row || ((await worksUnder(client, row, work)) && (await rowIdentityCurrent(client, row)))
+}
+
+/**
+ * Whether the lot's identity lets its session run, be claimed or be woken: it is current, and the
+ * session works under its revision or has a current `match` item waiting that moves it there.
+ * `lotMayRunSql` is the same rule for the queue scans; `held.repository.integration.test.ts` keeps the
+ * two equal.
+ */
+export async function lotMayRun(client: PoolClient, work: LotSessionWork) {
+  const row = await readMatch(client, work.lotId)
+  if (!row) {
+    return true
+  }
+  const moved =
+    (await worksUnder(client, row, work)) ||
+    (await currentMatchItemPending(client, work.lineageId, work.lotId))
+  return moved && (await rowIdentityCurrent(client, row))
+}
+
+/** The proposals a lot's identity is made of now, which its sessions may rely on; none before one. */
+export async function identitySources(client: PoolClient, lotId: string) {
+  const row = await readMatch(client, lotId)
+  return row ? pinsOf(decodeIdentity(row)) : []
+}
+
+/** Whether the proposal was ever part of an identity a search was made for. */
+export function wasIdentitySource(client: PoolClient, lotId: string, proposalId: string) {
+  return searchedIdentityCited(client, lotId, proposalId)
+}
+
+/** Whether the session has the row's revision: sealed, acknowledged, or made by its own amendment. */
+async function worksUnder(
+  client: PoolClient,
+  row: MatchRow,
+  { attemptId, sealed, lotId, lineageId }: LotSessionWork,
+) {
+  const now = row.identityRevision.toString()
+  const effective = await effectiveMatch(client, attemptId, sealed, lotId)
+  if (effective?.identity_revision === now) {
+    return true
+  }
+  const own = await selectMergedRevisions(client, lotId, lineageId)
+  return own.rows.some(({ revision }) => revision === now)
+}
+
+function rowIdentityCurrent(client: PoolClient, row: MatchRow) {
+  return identityPartsCurrent(client, decodeIdentity(row))
 }
 
 /**

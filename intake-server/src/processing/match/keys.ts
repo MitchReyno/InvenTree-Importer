@@ -4,7 +4,9 @@ import {
   companyKey,
   companyWords,
   isDraftReference,
+  isPlaceholderSku,
   partNumber,
+  supplierDraft,
 } from '@invimport/contracts'
 import type {
   CaptureSnapshotDto,
@@ -15,7 +17,6 @@ import type {
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'
 
-/** A lot's identity carries at most this many keys into a search. */
 /** The longest identity text Examine or a draft can give, so no key is dropped as too long. */
 const KEY_MAX_CHARACTERS = 256
 
@@ -53,13 +54,16 @@ export function searchable(keys: readonly MatchKeyDto[]) {
   return keys.some(strongKey)
 }
 
-/** Trimmed text a key can carry, or nothing when it is blank or too long to search with. */
+/**
+ * Trimmed text a key can carry, or nothing when it is blank or too long to search with, or a
+ * number the app made up, which names no Part.
+ */
 export function keyText(value: string | undefined) {
   const trimmed = value?.trim().replace(/\s+/g, ' ')
   if (!trimmed || [...trimmed].length > KEY_MAX_CHARACTERS || /[\x00-\x1f\x7f]/.test(trimmed)) {
     return undefined
   }
-  return trimmed
+  return isPlaceholderSku(trimmed) ? undefined : trimmed
 }
 
 function identityOf(key: MatchKeyDto) {
@@ -223,9 +227,7 @@ type Lot = CaptureSnapshotDto['lots'][number]
 
 /** A lot the operator added with no evidence for Examine, whose identity is theirs. */
 export function operatorLot(lot: Lot) {
-  return (
-    lot.retired !== true && lot.origin !== 'agent' && !(lot.evidence_observation_ids ?? []).length
-  )
+  return !lot.retired && lot.origin !== 'agent' && !lot.evidence_observation_ids.length
 }
 
 /**
@@ -233,9 +235,11 @@ export function operatorLot(lot: Lot) {
  * manufacturer's MPN and the supplier's SKU, with the companies they chose. A name with no
  * manufacturer may be the MPN, but alone it isn't a strong key.
  */
-function draftManufacturerName(snapshot: CaptureSnapshotDto, draftId: string) {
-  const draft = snapshot.catalogue_drafts?.find((item) => item.draft_id === draftId)
-  return draft?.kind === 'manufacturer' ? draft.value.name : undefined
+function companyDraftName(snapshot: CaptureSnapshotDto, draftId: string) {
+  const draft = snapshot.catalogue_drafts.find((item) => item.draft_id === draftId)
+  return draft?.kind === 'manufacturer'
+    ? draft.value.name
+    : supplierDraft(snapshot, draftId)?.value.name
 }
 
 export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
@@ -255,7 +259,7 @@ export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDt
     // A new manufacturer is matched by its drafted name; it has no PK yet.
     const manufacturer = keyText(
       isDraftReference(company)
-        ? draftManufacturerName(snapshot, company.draft_id)
+        ? companyDraftName(snapshot, company.draft_id)
         : companyName(company.observation_id),
     )
     keys.push({
@@ -267,12 +271,18 @@ export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDt
   }
   const sku = keyText(spec.supplier?.sku)
   if (spec.supplier && sku) {
-    const supplier = keyText(companyName(spec.supplier.company.observation_id))
+    const { company } = spec.supplier
+    // A new supplier, like a new manufacturer, is matched by its name.
+    const supplier = keyText(
+      isDraftReference(company)
+        ? companyDraftName(snapshot, company.draft_id)
+        : companyName(company.observation_id),
+    )
     keys.push({
       kind: 'sku',
       sku,
       ...(supplier ? { supplier } : {}),
-      supplier_pk: spec.supplier.company.pk,
+      ...(isDraftReference(company) ? {} : { supplier_pk: company.pk }),
     })
   }
   const name = keyText(spec.name)

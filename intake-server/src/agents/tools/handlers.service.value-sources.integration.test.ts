@@ -3,30 +3,22 @@ import { startSessionToolServer } from './server.ts'
 import { assert, test, describe } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { settleMatch, formedBatch } from '#test/support/lot-pipeline.ts'
-import { call, running, withClients } from '#test/support/stage-sessions.ts'
-import {
-  citations,
-  inputOf,
-  researchOutput,
-  stageJob,
-  result,
-  tools,
-} from '#test/support/stage-outputs.ts'
+import { call, running, withClients, inputOf } from '#test/support/stage-sessions.ts'
+import { citations, researchOutput, stageJob, result, tools } from '#test/support/stage-outputs.ts'
 import { saveAgentSettings } from '#/agents/settings.service.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
 import {
-  MPN,
   RES_0144,
   matchFixture,
   operatorLots,
-  readMatch,
   stageJobs,
   answer,
-  openQuestion,
 } from '#test/support/match-lots.ts'
 import { labelledLot } from '#test/support/host-releases.ts'
 import { linkToLot, patternedPage, seedPages } from '#test/support/question-figures.ts'
 import { recordsReader } from '#/records/reader.service.ts'
+import { matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { MPN } from '#test/support/known-parts.ts'
 
 useSystemClock()
 const HOST = 'native-agent/3'
@@ -60,7 +52,7 @@ describe('a host session’s datasheet address', () => {
     )
     const { capture, a } = await operatorLots(fixture, MPN)
     await settleMatch(fixture, reader)
-    const question = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+    const question = openQuestion(await matchOf(fixture, capture.batch.id), a.id)!
     const answered = await fixture.http(
       `/batches/${capture.batch.id}/match/questions/${question.id}/answers`,
       answer(question, 'fill_gaps_1'),
@@ -95,7 +87,7 @@ describe('a host session’s datasheet address', () => {
 
   describe('sources a host publication may cite', () => {
     test('a host publication carrying a web address is refused, wherever it is', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true, profileId: HOST })
+      const batch = await formedBatch(t, { profileId: HOST })
       const { fixture } = batch
       const research = await stageJob(batch, '16 mhz crystal', 'research')
       const { manifest } = await inputOf(fixture, research.attemptId)
@@ -176,7 +168,6 @@ describe('a host session’s datasheet address', () => {
     test('a host session may give a PDF of the batch as its datasheet', async (t) => {
       let pdf: Awaited<ReturnType<typeof seedPages>> | undefined
       const batch = await formedBatch(t, {
-        stageInputs: true,
         images: true,
         profileId: HOST,
         beforeMatch: async (formed, batchId, store) => {
@@ -210,7 +201,7 @@ describe('a host session’s datasheet address', () => {
     })
 
     test('the scripted profile may still cite a listed web page', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const research = await stageJob(batch, '16 mhz crystal', 'research')
       const { manifest } = await inputOf(batch.fixture, research.attemptId)
       const { note } = citations(manifest)
@@ -230,7 +221,7 @@ describe('a host session’s datasheet address', () => {
   // A Research value's own sources: the web pages it may cite, and a level beside a conflict.
   describe('the sources a Research value may cite', () => {
     test('a value may cite a web page the proposal lists, and is refused citing one it does not', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const session = tools(batch)
       const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -314,7 +305,7 @@ describe('a host session’s datasheet address', () => {
     })
 
     test('a value’s source kind must be one its own sources can be, and is refused otherwise', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const session = tools(batch)
       const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -364,7 +355,7 @@ describe('a host session’s datasheet address', () => {
     })
 
     test('an identity amendment’s alias may cite a listed web page, and not an unlisted one', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const session = tools(batch)
       const research = await stageJob(batch, '16 mhz crystal', 'research')

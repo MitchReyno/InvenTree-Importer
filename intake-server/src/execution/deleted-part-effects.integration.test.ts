@@ -17,7 +17,6 @@ import {
   partEffect,
   partEffectsFixture,
   ownModel,
-  stateOf,
   verify,
   writes,
   UNPROVING_OWN_READS,
@@ -26,6 +25,7 @@ import {
   type PartEffects,
   type PartEffectsVersion,
 } from '#test/support/part-effects.ts'
+import { stateOf } from '#test/support/fourth-effects-runs.ts'
 
 useSystemClock()
 

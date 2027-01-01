@@ -1,15 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { assert, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import type {
-  CapturePartSpecDto,
-  ManualPreparationResultDto,
-  ManualPreviewDto,
-  ManualWorkspaceDto,
-  PreparationTreeDto,
+import {
+  isDraftReference,
+  type CapturePartSpecDto,
+  type ManualPreparationResultDto,
+  type ManualPreviewDto,
+  type ManualWorkspaceDto,
+  type PreparationTreeDto,
 } from '@invimport/contracts'
+import type { MatchReader } from '#/inventory/match-reads.ts'
 import { applyInProcess } from './in-process-apply.ts'
+import { observe } from './batch-routes.ts'
 import { manualFixture } from './manual.ts'
+import { approveOf } from './rounds.ts'
 
 /** An existing category the batch's new one goes under. */
 export const COMPONENTS = 81
@@ -29,20 +33,23 @@ export async function catalogueBatch(
   t: TestContext,
   version: 'fourth' | 'fifth' = 'fifth',
   designated = false,
+  wrapMatchReader?: (reader: MatchReader) => MatchReader,
 ) {
-  const fixture = await manualFixture({ media: true, [version]: true, designated })
+  const fixture = await manualFixture({
+    media: true,
+    [version]: true,
+    designated,
+    orders: true,
+    wrapMatchReader,
+  })
   testCleanup(t).after(() => fixture.dispose())
   const { fake } = fixture
   await fake.seedMatch({ categories: [{ pk: COMPONENTS, name: 'Components' }] })
   const capture = await fixture.seedCapture()
   const path = `/batches/${capture.batch.id}`
   /** Reads an existing record into the batch, as choosing one in Review does. */
-  const existing = async (model: 'category' | 'parameter_template', pk: string) => {
-    const observed = await fixture.http(`${path}/observations`, { model, pk })
-    assert.strictEqual(observed.status, 201, JSON.stringify(observed.value))
-    const { id: observation_id, target_context_id } = observed.value
-    return { observation_id, target_context_id, model, pk }
-  }
+  const existing = <M extends 'category' | 'parameter_template'>(model: M, pk: string) =>
+    observe(fixture, capture.batch.id, model, pk)
   const category = (pk: string) => existing('category', pk)
   const components = await category(String(COMPONENTS))
   const ids = drafts()
@@ -109,22 +116,43 @@ export async function catalogueBatch(
     return id
   }
 
-  /** Gives A's Part a template InvenTree has in place of the drafted one, with the same value. */
-  const useTemplate = async (pk: string) => {
+  const links = new Map<string, string>()
+  /** A value for a template InvenTree has, whose new link to the category is drafted once. */
+  const templateValue = async (
+    into: CapturePartSpecDto['category'],
+    pk: string,
+    value: string,
+  ): Promise<CapturePartSpecDto['parameters'][number]> => {
     const template = await existing('parameter_template', pk)
-    const draft_id = randomUUID()
-    const value = { category: reference('memory', 'category'), template }
-    await edit({
-      kind: 'catalogue_draft',
-      op: 'create',
-      drafts: [{ draft_id, kind: 'category_parameter', value }],
-    })
-    const category_mapping = { draft_id, kind: 'category_parameter' }
-    const [parameter] = graded.parameters
+    const key = `${isDraftReference(into) ? into.draft_id : into.pk} ${pk}`
+    const draft_id = links.get(key) ?? randomUUID()
+    const link = { draft_id, kind: 'category_parameter' as const }
+    if (!links.has(key)) {
+      links.set(key, draft_id)
+      await edit({
+        kind: 'catalogue_draft',
+        op: 'create',
+        drafts: [{ ...link, value: { category: into, template } }],
+      })
+    }
+    return { template, category_mapping: link, value }
+  }
+
+  /** Gives A's Part a template InvenTree has in place of the drafted one. */
+  const useTemplate = async (pk: string, value = 'Military') => {
+    const memory = { draft_id: ids.memory, kind: 'category' as const }
     await create(capture.partId, {
       ...graded,
-      parameters: [{ ...parameter, template, category_mapping }],
+      parameters: [await templateValue(memory, pk, value)],
     })
+  }
+
+  /** Gives another lot's Part, which has no parameter, a template InvenTree has. */
+  const useTemplateIn = async (lot: string, pk: string, value: string) => {
+    const id = capture.batch.lots.find((item) => item.id === lot)!.part_subject_id!
+    const { choice } = capture.batch.parts.find((part) => part.id === id)!
+    const { spec } = choice as { spec: CapturePartSpecDto }
+    await create(id, { ...spec, parameters: [await templateValue(spec.category, pk, value)] })
   }
 
   const scope = (lots: string[]) => ({
@@ -144,18 +172,7 @@ export async function catalogueBatch(
     assert(result.status === 'prepared', JSON.stringify(result))
     return result.preparation
   }
-  const approve = (preview: ManualPreviewDto) =>
-    fixture.http(
-      `/preparations/${preview.id}/approvals`,
-      {
-        preparation_id: preview.id,
-        expected_plan_sha256: preview.plan_sha256,
-        expected_review_fingerprint: preview.review_fingerprint,
-        selected_lot_ids: preview.selected_lot_ids,
-        expected_target_revision: preview.target_revision,
-      },
-      randomUUID(),
-    )
+  const approve = approveOf(fixture)
   const applied = async (preview: ManualPreviewDto) => {
     const approved = await approve(preview)
     assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
@@ -193,6 +210,7 @@ export async function catalogueBatch(
     edit,
     addLotIn,
     useTemplate,
+    useTemplateIn,
     review,
     prepare,
     prepared,

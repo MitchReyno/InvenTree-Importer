@@ -8,7 +8,7 @@ import type { ExecutablePlan } from './media-plan.ts'
 import { checkDeployment } from './authority.service.ts'
 import { selectWitnessedCreates, selectWitnessFamilies } from './stock-journal.repository.ts'
 import { lockStockWriter, pingWriterConnection } from './writer-lock.repository.ts'
-import { requireCutoverWriter, requireWriterClaimLocation } from './cutover-policy.service.ts'
+import { requireWriterClaimLocation } from './target-claims.service.ts'
 
 /** How many witnesses are read at once, which is also how many files are open at once. */
 const WITNESS_BATCH = 200
@@ -87,11 +87,6 @@ export async function privateWitnesses(root: string): Promise<string[]> {
     intentIds.push(intentId)
   }
   return intentIds
-}
-
-/** The gate root as a writer names it: a private directory, never reached through a final symlink. */
-export async function requireGateRoot(root: string): Promise<void> {
-  await privatePath(resolve(root), true)
 }
 
 /**
@@ -185,7 +180,6 @@ export class ExternalGate {
     if (canonical(active) !== canonical(expected)) {
       throw new Error('external_epoch_mismatch')
     }
-    await requireCutoverWriter(pool, plan)
     await reconcileWitnesses(pool, this.root)
     // Registered only once the whole gate is valid, so a rejected gate never becomes the location.
     await requireWriterClaimLocation(pool, plan, this.root)

@@ -1,6 +1,6 @@
 import { clock, sleep } from '#/time/clock.ts'
 import { NativeSessionError } from '#/agents/failures/failure-model.ts'
-import { claimPinnedIdentity } from '#/processing/stable-identity.service.ts'
+import { repairLotIdentity } from '#/processing/stable-identity.service.ts'
 import { claimGate } from '../claim-gate.service.ts'
 import { owedModes } from '#/processing/match/modes.service.ts'
 import { supersedeJobAttempts } from '#/processing/jobs/job-queue.service.ts'
@@ -8,12 +8,11 @@ import { lotGroupOf } from '#/processing/lot-groups.service.ts'
 import { claimGroupLots, memberWork } from '../group/group-turn.service.ts'
 import { deliveryLineages, resumeWithdrawn } from '../lot-delivery.service.ts'
 import type { Pool, PoolClient } from 'pg'
-import type { SessionInputDto, SessionStateDto } from '@invimport/contracts'
+import type { ProcessingInputV7Dto, SessionStateDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
-import { expectedToolProfile } from '#/processing/stage-policy.service.ts'
 import { requireSupervisorFence, type SupervisorFence } from '#/agents/supervisor-fence.service.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { claimSessionSlot, recordSlotTurn, releaseSessionSlot } from '../slots.service.ts'
@@ -43,19 +42,11 @@ export interface TurnClaimDeps {
   turnCapacity?: () => number
 }
 
-/** The tool profile a session's input must seal: its profile's for `/6`, the stage one for `/7`. */
-function sealedToolProfile(manifest: SessionInputDto) {
-  return expectedToolProfile(manifest.profile_id, manifest.schema_version)
-}
-
 /**
- * A `/7` session's stage pack, checked against the digest its input sealed, as the profile's
- * instructions are; null for `/6`, which has none.
+ * A session's stage pack, checked against the digest its input sealed, as the profile's
+ * instructions are.
  */
-async function sealedStagePack(client: PoolClient, manifest: SessionInputDto) {
-  if (manifest.schema_version !== 'bench-intake-input/7') {
-    return null
-  }
+async function sealedStagePack(client: PoolClient, manifest: ProcessingInputV7Dto) {
   const rows = await readStageInstructions(client, manifest.profile_id, manifest.stage)
   const pack = rows.rows[0]
   if (
@@ -130,23 +121,13 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
     const manifest = decodeSessionInput(row.inputBytes, row.inputDigest)
     // Drain a sealed VM turn on its paired deployment. A VM worker must also leave
     // pre-existing host turns for their original worker.
-    // TODO(BI-011): the `bridge` wait serves only tests; remove it with that route.
-    if (
-      !workerRuns(config.profileId, manifest.profile_id) ||
-      (manifest.schema_version === 'bench-intake-input/7' &&
-        manifest.profile_id === 'synthetic-session/1' &&
-        config.syntheticRoute === 'bridge')
-    ) {
+    if (!workerRuns(config.profileId, manifest.profile_id)) {
       return 'waiting' as const
     }
     if (
       row.instructionDigest.toString('hex') !== manifest.instruction_sha256 ||
       !sha256(row.instructions).equals(row.instructionDigest)
     ) {
-      throw new NativeSessionError('agent_input_invalid')
-    }
-    // The sealed tool profile, and for `/7` the stage pack, are checked as the profile is.
-    if (manifest.tool_profile_version !== sealedToolProfile(manifest)) {
       throw new NativeSessionError('agent_input_invalid')
     }
     const stagePack = await sealedStagePack(client, manifest)
@@ -160,9 +141,9 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
     if (row.state !== 'queued') {
       throw new Error('session_not_queued')
     }
-    // A lot group checks each of its lots: one that can't go on leaves the group, one Match
-    // holds waits, and the session runs while any lot can.
-    const groupLots = group ? await claimGroupLots(client, group, row.turnCount) : undefined
+    // A lot group checks each of its lots: a retired one leaves the group, one that
+    // can't run waits, and the session runs while any lot can.
+    const groupLots = group ? await claimGroupLots(client, group) : undefined
     if (groupLots?.state === 'cancelled') {
       await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
       await publish(client, row.batchId, 'processing_changed')
@@ -174,19 +155,17 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
       }
       return 'waiting' as const
     }
-    // The claim's prerequisites (`claimGate`): a retired lot's session, or a first turn whose
-    // identity broke, is settled for good; Match, a broken identity or Inventory's successors wait.
+    // The claim's prerequisites (`claimGate`): a retired lot's session is settled for good;
+    // one Match or its identity holds waits.
     const gate = await claimGate(
       client,
       {
         manifest,
         grouped: group !== undefined,
-        turnCount: row.turnCount,
         attemptId,
         jobId: row.jobId,
-        batchId: row.batchId,
       },
-      claimPinnedIdentity,
+      { repair: repairLotIdentity },
     )
     if (gate.kind === 'cancel') {
       await supersedeJobAttempts(client, row.jobId)
@@ -236,9 +215,7 @@ export async function claimTurn(deps: TurnClaimDeps, attemptId: string) {
     const claimedTurn = claimedRows[0].turnCount
     await recordSlotTurn(client, attemptId, claimedTurn)
     const capability = await issueSessionCapability(client, attemptId)
-    const runnableLineages = new Set(
-      group ? await deliveryLineages(client, group, row.turnCount > 0n) : [],
-    )
+    const runnableLineages = new Set(group ? await deliveryLineages(client, group) : [])
     const lots = group ? await memberWork(client, attemptId) : undefined
     const openingLots =
       lots && claimedRows[0].providerSessionId === null

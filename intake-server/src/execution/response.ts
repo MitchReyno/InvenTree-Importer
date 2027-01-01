@@ -1,16 +1,24 @@
 import { strictJson } from '@invimport/contracts/json'
 import { clock } from '#/time/clock.ts'
+import { transferTimeoutMs } from '#/inventory/transport.ts'
 import { pk, type StockOperation } from './plan.ts'
 
+const MAX_BODY_BYTES = 20 * 1024 * 1024 + 8192
+
+/** A reply's body, read whole. Its time follows from the most it may hold. */
 export async function inventoryBody(
   response: Response,
   maxBytes = 65536,
-  timeoutMs = 5000,
+  timeoutMs = transferTimeoutMs(maxBytes),
 ): Promise<Buffer> {
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 5000) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || maxBytes > MAX_BODY_BYTES) {
     throw new Error('inventory_body_policy_invalid')
   }
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || maxBytes > 20 * 1024 * 1024 + 8192) {
+  if (
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > transferTimeoutMs(MAX_BODY_BYTES)
+  ) {
     throw new Error('inventory_body_policy_invalid')
   }
   const reader = response.body?.getReader()
@@ -89,6 +97,8 @@ export type GoneModel =
   | 'ParameterTemplate'
   | 'PartCategoryParameterTemplate'
   | 'Note'
+  | 'PurchaseOrder'
+  | 'PurchaseOrderLineItem'
 
 /**
  * Whether a read says its record was deleted: exactly the 404 InvenTree 1.5.0 answers for one

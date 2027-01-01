@@ -197,6 +197,24 @@ export function openQuestionsByLot(
   return byLot
 }
 
+/** The questions about a lot or its Part that the session asking them closed, newest first. */
+export function closedBySession(
+  processing: ProcessingSnapshotDto | undefined,
+  lot: Pick<CaptureSnapshotDto['lots'][number], 'id' | 'part_subject_id'>,
+) {
+  return (processing?.jobs ?? [])
+    .flatMap((job) => job.questions)
+    .flatMap((question) =>
+      question.closure &&
+      question.subject_id &&
+      [lot.id, lot.part_subject_id].includes(question.subject_id)
+        ? [{ question, closedAt: Date.parse(question.closure.closed_at) }]
+        : [],
+    )
+    .sort((a, b) => b.closedAt - a.closedAt)
+    .map(({ question }) => question)
+}
+
 /**
  * Lots with something to answer: an asked field of their own, or an open Processing question on the
  * lot or its Part.
@@ -296,7 +314,7 @@ export function retiredLotIds(
   batch?: CaptureSnapshotDto,
 ): ReadonlySet<string> {
   const fromReview = review?.retired_lots.map((lot) => lot.lot_id) ?? []
-  const fromSnapshot = batch?.lots.filter((lot) => lot.retired === true).map((lot) => lot.id) ?? []
+  const fromSnapshot = batch?.lots.filter((lot) => lot.retired).map((lot) => lot.id) ?? []
   return new Set([...fromReview, ...fromSnapshot])
 }
 
@@ -423,12 +441,17 @@ export function lotLocationFact(
   }
 }
 
+/** A lot's quantity has no batch default, so one not given is unset. */
+export function quantityProvenance(quantity: CaptureSnapshotDto['lots'][number]['quantity']) {
+  return quantity.mode === 'inherit' ? 'unset' : lotProvenance(quantity, { mode: 'unset' })
+}
+
 type Selection = CaptureSnapshotDto['lots'][number]['quantity' | 'location']
 
 /** An explicit lot value overriding a set batch default is an override, not just human input. */
 export function lotProvenance(
   value: Selection,
-  defaultValue: CaptureSnapshotDto['defaults']['quantity' | 'location'],
+  defaultValue: CaptureSnapshotDto['defaults']['location'],
 ): Provenance {
   if (value.mode === 'inherit') {
     return 'inherited'

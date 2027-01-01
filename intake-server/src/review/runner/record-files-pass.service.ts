@@ -22,7 +22,10 @@ import type { RecordFileEnd } from '#/execution/schema.ts'
 import { startRecordFiles } from '#/execution/supervisor.ts'
 import { lockRunDispatchDecision, selectWaitingDispatch } from '#/review/dispatches.repository.ts'
 import { publishManualRun } from '#/review/events.service.ts'
-import { selectPreparationBasis } from '#/review/preparation/preparations.repository.ts'
+import {
+  selectPreparationArchive,
+  selectPreparationBasis,
+} from '#/review/preparation/preparations.repository.ts'
 import {
   selectNextRecordFileRound,
   type RecordFileRound,
@@ -63,8 +66,8 @@ export interface RecordFilesPasses {
 
 /**
  * Starts one pass in the background whenever the turn is free, so the runner's loop never waits for
- * files. A verify-only runner never writes, so it sends none. After a pass that failed it waits, as
- * long as a dispatch would, so a server that is down isn't asked at every turn of the loop.
+ * files. After a pass that failed it waits, as long as a dispatch would, so a server that is down
+ * isn't asked at every turn of the loop.
  */
 export function recordFilesPasses(
   turns: WriterTurns,
@@ -81,7 +84,7 @@ export function recordFilesPasses(
 
   const next = () => {
     const started =
-      pass.config.verifyOnly || pass.stopping() || clock.now() < retryAt
+      pass.stopping() || clock.now() < retryAt
         ? null
         : turns.files((stop) => sendNextRecordFiles(pass, stop))
     if (started) {
@@ -269,16 +272,22 @@ async function endsUnsent(
   if (automatic && (await cancellationVersion(client, round.run_id)) !== '0') {
     return 'cancelled'
   }
-  const { plan } = await loadRun(client, round.run_id)
-  if (!isEffectsPlan(plan)) {
-    return 'done'
-  }
-  const states = await supportedStates(client, round.run_id, plan)
-  const { settled, files } = await roundFiles(client, round.run_id, plan, states)
+  const { settled, over } = await filesOf(client, round.run_id)
   if (!settled) {
     return 'not_settled'
   }
-  return files.every((file) => file.over) ? 'done' : null
+  return over ? 'done' : null
+}
+
+/** Whether a round is settled, and nothing more can be done for any file it has or owes. */
+async function filesOf(client: PoolClient, runId: string) {
+  const { plan } = await loadRun(client, runId)
+  if (!isEffectsPlan(plan)) {
+    return { settled: true, over: true }
+  }
+  const states = await supportedStates(client, runId, plan)
+  const { settled, files } = await roundFiles(client, runId, plan, states)
+  return { settled, over: files.every((file) => file.over) }
 }
 
 /** How a round's sending ended; `gave_way` leaves it to be taken up again. */
@@ -293,6 +302,7 @@ async function sendRound(
   let child: FilesChild
   try {
     const [basis] = await selectPreparationBasis(pool, round.preparation_id)
+    const [archive] = await selectPreparationArchive(pool, round.preparation_id)
     if (stop.aborted || stopping()) {
       return 'gave_way'
     }
@@ -301,11 +311,13 @@ async function sendRound(
       gateRoot: config.gateRoot,
       runId,
       profile: config.profile,
+      mediaBlobRoot: config.mediaBlobRoot,
       recordFiles: {
         requestId,
         round: round.round_number,
         approvedAt: round.approved_at.toISOString(),
         basis: basis!.basis_bytes.toString('utf8'),
+        archive: archive?.listBytes.toString('utf8') ?? null,
       },
     })
   } catch (error) {
@@ -323,8 +335,8 @@ async function sendRound(
     if (ended !== 'sent') {
       return ended
     }
-    const files = latestFiles(await runFiles(pool, runId))
-    return files.every((file) => file.state.over) ? 'done' : 'failed'
+    const { over } = await transaction(pool, (client) => filesOf(client, runId))
+    return over ? 'done' : 'failed'
   } catch (error) {
     log.error({ event: 'manual_record_files_interrupted', run_id: runId, error })
     return 'interrupted'

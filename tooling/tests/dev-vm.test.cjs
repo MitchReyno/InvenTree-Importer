@@ -381,10 +381,27 @@ test('a second Ctrl-C while the VM still needs stopping is held, a third forces 
   assert.equal(source.listenerCount('SIGHUP'), 0)
 })
 
+test('a live app holds a second Ctrl-C too, with or without a VM', () => {
+  for (const [plan, booted] of [
+    [null, false],
+    [PLAN, false],
+  ]) {
+    const { source, on, off } = signalSource()
+    const { lines, write } = recordingWrites()
+    const exit = () => assert.fail('the first one is held')
+    const release = guardVmStop(plan, booted, { liveApp: true, on, off, write, exit })
+    source.emit('SIGINT', 'SIGINT')
+    assert.match(lines.err[0], /^Stopping the app first;/)
+    release()
+    assert.equal(source.listenerCount('SIGINT'), 0)
+  }
+})
+
 test('no guard is installed when the VM will not be stopped', () => {
   for (const [plan, booted] of [
     [PLAN, false],
     [{ ...PLAN, keepRunning: true }, true],
+    [null, false],
   ]) {
     const { source, on, off } = signalSource()
     const release = guardVmStop(plan, booted, { on, off, write: recordingWrites().write })

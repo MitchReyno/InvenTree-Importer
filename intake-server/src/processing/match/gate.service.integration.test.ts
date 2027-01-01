@@ -1,10 +1,10 @@
 import { assert, describe, test, vi } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
-import { catalogue, ledLot, type Batch, type Led } from '#test/support/field-figures.ts'
-import { formedBatch, settleClear, settleMatch } from '#test/support/lot-pipeline.ts'
+import { catalogue } from '#test/support/field-figures.ts'
+import { formedBatch, settleClear, settleMatch, type Batch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { edit, result, tools } from '#test/support/stage-outputs.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { transaction } from '#/db/database.ts'
@@ -12,6 +12,8 @@ import { readStageHolds } from '#/processing/field-questions.service.ts'
 import { processingSnapshot } from '#/processing/read.service.ts'
 import { matchGate } from './gate.service.ts'
 import { readMatch } from './state.service.ts'
+import { edit } from '#test/support/batch-routes.ts'
+import { ledLot, type Led } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -39,9 +41,7 @@ async function identity(batch: Batch, led: Led, extra: object) {
         summary: 'Red LEDs.',
         sources: [led.note],
         relies_on: { fields: ['identity'], sources: led.sources },
-        markings: [
-          { observation_id: led.lot.evidence_observation_ids![0], text: ['LED 0603 red'] },
-        ],
+        markings: [{ observation_id: led.lot.evidence_observation_ids[0], text: ['LED 0603 red'] }],
         candidates: [],
         ...extra,
       },
@@ -58,9 +58,18 @@ async function gate(batch: Batch, lotId: string, stage: 'research' | 'images') {
   return transaction(batch.fixture.api.pool, (client) => matchGate(client, lotId, stage))
 }
 
+/** The lot's sessions, and whether each has started. */
+async function sessionsOf(batch: Batch, lotId: string) {
+  return (await batch.successors(lotId)).map((row) => [
+    row.stage,
+    row.attempt_id,
+    row.attempt_state,
+  ])
+}
+
 describe('match gate', () => {
   test('a Low identity holds Research and Images, not Match, while Low values hold; a newer identity releases them', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     const low = {
       candidates: [
@@ -73,6 +82,7 @@ describe('match gate', () => {
       ],
       questions: { ...material('mpn'), ...material('manufacturer') },
     }
+    const before = await sessionsOf(batch, led.lot.id)
     await lowValues(batch, 'holding')
     await identity(batch, led, low)
     await settleClear(batch.fixture)
@@ -82,8 +92,8 @@ describe('match gate', () => {
     for (const stage of ['research', 'images'] as const) {
       assert.deepEqual(await gate(batch, led.lot.id, stage), { allowed: false, reason: 'held' })
     }
-    // The claim holds on it: neither stage is claimed.
-    assert.deepEqual(await batch.successors(led.lot.id), [])
+    // It waits in the sessions it had, and gets no others.
+    assert.deepEqual(await sessionsOf(batch, led.lot.id), before)
 
     // Provisional Low values hold nothing: the gate reads the settings as they are.
     await lowValues(batch, 'provisional')
@@ -111,8 +121,9 @@ describe('match gate', () => {
   })
 
   test('the operator’s answer releases a held lot', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
+    const before = await sessionsOf(batch, led.lot.id)
     await lowValues(batch, 'holding')
     await identity(batch, led, {
       candidates: [
@@ -126,7 +137,7 @@ describe('match gate', () => {
       questions: { ...material('mpn'), ...material('manufacturer') },
     })
     await settleClear(batch.fixture)
-    assert.deepEqual(await batch.successors(led.lot.id), [])
+    assert.deepEqual(await sessionsOf(batch, led.lot.id), before)
     // A read of both lots gives each its own answer.
     const crystal = await batch.lot('16 mhz crystal')
     await transaction(batch.fixture.api.pool, async (client) => {
@@ -155,7 +166,7 @@ describe('match gate', () => {
   })
 
   test('an undetermined manufacturer holds until Match settles with nobody able to settle it', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await identity(batch, led, {
       candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'high', sources: [led.reading] }],
@@ -168,7 +179,7 @@ describe('match gate', () => {
   })
 
   test('one Processing read works out a batch’s holds once, however many sessions ask', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await identity(batch, led, {
       candidates: [{ mpn: 'LTST-C191KRKT', confidence: 'high', sources: [led.reading] }],
@@ -198,7 +209,7 @@ describe('match gate', () => {
   })
 
   test('identify-mode Research is not held by an undetermined identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await identity(batch, led, {
       undetermined: {

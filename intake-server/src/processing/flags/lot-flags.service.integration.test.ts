@@ -5,7 +5,7 @@ import { recordsReader } from '#/records/reader.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { randomUUID } from 'node:crypto'
 import { useSystemClock } from '#test/support/clocks.ts'
-import type { Batch } from '#test/support/field-figures.ts'
+
 import {
   problem,
   resolve,
@@ -14,16 +14,17 @@ import {
   splitLot,
   suggestion,
 } from '#test/support/lot-flags.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
+import { formedBatch, type Batch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { edit, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 describe('Review’s flags', () => {
   /** A formed batch whose lead flagged the LED lot. */
   async function flagged(t: TestContext, ...flags: ((lotId: string) => object)[]) {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const lot = await batch.lot('led 0603 red')
     const raised = []

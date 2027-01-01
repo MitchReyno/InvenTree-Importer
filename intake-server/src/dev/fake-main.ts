@@ -14,17 +14,8 @@ async function main() {
   const db = database(state.fakeUrl)
   await seedMockCatalogue(db.pool)
   const port = Number(new URL(state.runnerConfig.profile.origin).port)
-  // The mock runs `owned-fake-effects/4`, so the fake answers as InvenTree 1.5.0.
-  const fake = await inventoryFake(
-    db.pool,
-    port,
-    true,
-    true,
-    true,
-    false,
-    '127.0.0.1',
-    'inventree-1.5.0',
-  )
+  // The mock runs `owned-fake-effects/5`, so the fake answers as InvenTree 1.7.8.
+  const fake = await inventoryFake(db.pool, port, true, true, true, false, 'inventree-1.5.0-fifth')
   writeMarker('stdout', 'DEV_FAKE_READY')
   await new Promise<void>((resolve) => {
     process.once('SIGINT', resolve)

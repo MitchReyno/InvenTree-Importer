@@ -5,7 +5,14 @@ import {
   type PlannedRoundDto,
 } from '@invimport/contracts'
 import { PROMISES } from '#/changes/promises'
-import { beforeAgain, isThere, onceNeeded, sentenceCase, whyNotMade } from '#/changes/round-words'
+import {
+  beforeAgain,
+  isThere,
+  mayBeAdded,
+  onceNeeded,
+  sentenceCase,
+  whyNotMade,
+} from '#/changes/round-words'
 import type { Advice, StepKind } from '#/changes/round-words'
 import { both, say, type Found, type Said, type Standing } from './change-standing'
 import type { PartChange } from './part-lots'
@@ -134,6 +141,9 @@ function takenUp({ claim, ofLot }: Item) {
   if (!ofLot) {
     return 'every lot it could go with is in a round already'
   }
+  if (mayBeAdded(claim!)) {
+    return 'this lot may be in InvenTree already'
+  }
   return alreadyAdded(claim!) ? 'this lot is already added' : `${inRound(claim!)} has this lot`
 }
 
@@ -142,10 +152,14 @@ const byHand = ({ claim, claimSaid }: Item, there: boolean) =>
   alreadyAdded(claim!) && !claimSaid ? onThePart(there) : null
 
 /** What a lot a round has says of every change it could have sent. */
-export const claimedText = (claim: LotRoundDto, instead: string): Said =>
-  alreadyAdded(claim)
+export function claimedText(claim: LotRoundDto, instead: string): Said {
+  if (mayBeAdded(claim)) {
+    return say(`${nameOf(claim)} may have added this lot already.`, instead)
+  }
+  return alreadyAdded(claim)
     ? say(`${nameOf(claim)} already added this lot.`, instead)
     : say(`${nameOf(claim)} has this lot, so nothing more can be sent from it now.`)
+}
 
 function notSendable(item: Item): Standing {
   const { claim, ofLot, claimSaid } = item

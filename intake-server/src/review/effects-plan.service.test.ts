@@ -1,15 +1,20 @@
 import { assert, describe, test } from 'vitest'
-import { legacyContextFromIntent, validate, type CaptureSnapshotDto } from '@invimport/contracts'
+import { batchContextFromIntent, validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { captureNote, testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { sha256 } from '#/db/authority.ts'
-import { decodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { suppliedSpec } from '#test/support/new-supplier.ts'
+import {
+  decodeEffectsPlan,
+  partSpecDigest,
+  type PartBinding,
+} from '#/execution/effects/effects-plan.ts'
 import type { EffectsDeployment } from '#/execution/effects/effects-source.service.ts'
 import type { MediaInputVersion } from '#/media/inputs.service.ts'
 import { reviewVectorSnapshot, VECTOR_LOT_A } from '#test/support/review-vectors.ts'
 import { knownRecordBindings, supportedPlan } from './effects-plan.service.ts'
-import { namingBasis } from './record-basis.service.ts'
+import { namingFiles } from './record-basis.service.ts'
 import { materialize, type ManualMaterial } from './model.ts'
 
 describe('effects plan', () => {
@@ -84,7 +89,7 @@ describe('effects plan', () => {
       {
         id: testId('a', 6),
         subject_id: null,
-        value: legacyContextFromIntent(snapshot.settings_intent.value),
+        value: batchContextFromIntent(snapshot.settings_intent.value),
         ...saved,
       },
     ]
@@ -118,23 +123,27 @@ describe('effects plan', () => {
   }
 
   /** Bindings on a target where no earlier run created a record. */
-  async function bindings(value: ManualMaterial) {
+  async function bindings(value: ManualMaterial, parts: PartBinding[] = []) {
     const database = fakePool([{ match: /^select /, reply: () => [] }])
-    return knownRecordBindings(await database.pool.connect(), SOURCE, value)
+    return knownRecordBindings(await database.pool.connect(), SOURCE, value, parts)
   }
 
-  /** The plan for one lot, read back as the executor reads it. */
-  async function decodedPlan(version: 1 | 2 | 4 | 5, value: ManualMaterial) {
-    const plan = supportedPlan(
+  async function planned(version: 1 | 2 | 4 | 5, value: ManualMaterial, parts: PartBinding[] = []) {
+    return supportedPlan(
       deployment(version),
       reviewVectorSnapshot.source_id,
       SOURCE.originalSourceKey,
       value,
+      parts,
       [],
-      [],
-      await bindings(value),
+      await bindings(value, parts),
     )
-    const bytes = Buffer.from(canonical(namingBasis(plan, 'b'.repeat(64))))
+  }
+
+  /** The plan for one lot, read back as the executor reads it. */
+  async function decodedPlan(version: 1 | 2 | 4 | 5, value: ManualMaterial) {
+    const plan = await planned(version, value)
+    const bytes = Buffer.from(canonical(namingFiles(plan, { basisDigest: 'b'.repeat(64) })))
     return decodeEffectsPlan(bytes, sha256(bytes))
   }
 
@@ -162,6 +171,26 @@ describe('effects plan', () => {
       plan.evidence.map((version) => version.versionId),
       [logo.versionId],
     )
+  })
+
+  test('a supplier only Parts name is planned while one still to be made names it', async () => {
+    const chosen = material(draftSnapshot())
+    const [company] = chosen.companies
+    const named = { ...chosen, companies: [{ ...company!, onlyForParts: true as const }] }
+    const supplied = (prior: PartBinding['prior']) => {
+      const spec = suppliedSpec(COMPANY_DRAFT)
+      return [{ subjectId: testId('a', 7), spec, specDigest: partSpecDigest(spec), prior }]
+    }
+    const first = await planned(5, named, supplied(null))
+    assert.deepInclude(first.companies![0], { draftId: COMPANY_DRAFT, onlyForParts: true })
+    assert.deepEqual(
+      first.evidence.map((version) => version.versionId),
+      [logo.versionId],
+    )
+    // A Part an earlier run made has its supplier part, so neither supplier nor logo is needed.
+    const made = { runId: testId('b', 8), intentId: testId('b', 9), pk: '900' }
+    const later = await planned(5, named, supplied(made))
+    assert.isEmpty([...later.companies!, ...later.evidence])
   })
 
   test('a deployment that cannot create records plans a lot at an existing location', async () => {

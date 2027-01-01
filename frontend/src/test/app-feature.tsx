@@ -81,7 +81,7 @@ function sharedBatch(): CaptureSnapshotDto {
   const defaults = nextCapture(created, { events: 1, batch: 1 }, (read) => ({
     ...read,
     updated_at: minute(1),
-    defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+    defaults: { location: { mode: 'clear' } },
   }))
   const withPart = nextCapture(defaults, { events: 1, batch: 1 }, (read) => ({
     ...read,
@@ -323,7 +323,7 @@ export function attentionOf(read: CaptureSnapshotDto): BatchAttentionDto {
       running: 0,
       lots: read.lots.length,
       paused: false,
-      steps: { examine: idleStep, research: idleStep, images: idleStep, inventory: idleStep },
+      steps: { examine: idleStep, research: idleStep, images: idleStep },
     },
     review: {
       to_check: read.lots.length,

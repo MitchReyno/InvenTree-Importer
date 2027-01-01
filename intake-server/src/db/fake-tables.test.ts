@@ -48,6 +48,7 @@ describe('fake-tables', () => {
     // A null is neither in a list nor out of one.
     assert.deepEqual(ids(await select().where(notInArray(lots.bag, [1]))), [10])
     assert.deepEqual(ids(await select().where(eq(lots.bag, 1)).for('update')), [1])
+    assert.deepEqual(ids(await select().where(eq(lots.bag, 1)).for('no key update')), [1])
     assert.deepEqual(await select().where(inArray(lots.id, [])), [])
     const red = db.select({ id: bags.id }).from(bags).where(eq(bags.label, 'red'))
     assert.deepEqual(ids(await select().where(inArray(lots.bag, red))), [1])

@@ -18,7 +18,7 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { claimGate } from './claim-gate.service.ts'
 import { readStageHolds, type StageHolds } from '#/processing/field-questions.service.ts'
 import { groupMembers, type GroupMember } from './group/group-members.service.ts'
-import { lookAtPin, memberBlock, memberClaim, memberWork } from './group/group-turn.service.ts'
+import { memberBlock, memberClaim, memberWork } from './group/group-turn.service.ts'
 import {
   deliveryLineages,
   noticesSettling,
@@ -442,7 +442,7 @@ function jobStanding(currentAttemptId: string | null, attemptId: string): JobSta
 /**
  * The runner's own gates for one view, past the batch's pause and archive (the steps in `needs`):
  * whether the inbox takes each lot's send, what keeps its items from waking a turn, and what the
- * queued scan and the claim would do with a queued turn. Reads only; the claim's pin repair is
+ * queued scan and the claim would do with a queued turn. Reads only; the claim's identity repair is
  * left to the claim.
  */
 async function readGates(
@@ -462,13 +462,10 @@ async function readGates(
       {
         manifest: await sealedInput(client, attemptId),
         grouped: false,
-        turnCount: fact.turnCount,
         attemptId,
         jobId: fact.view.jobId,
-        batchId: fact.batchId,
       },
-      lookAtPin,
-      holds,
+      { holds },
     )
     if (gate.kind === 'cancel') {
       return { lots: [], claim: 'settles', wakes: false, idles: false, settling: false }
@@ -485,14 +482,14 @@ async function readGates(
   }
   const work = await memberWork(client, attemptId)
   // The lots whose items wake the group (`groupPendingInbox`), and why each other one doesn't.
-  const deliveredLineages = await deliveryLineages(client, group, true, work, holds)
+  const deliveredLineages = await deliveryLineages(client, group, work, holds)
   const delivered = new Set(deliveredLineages)
   const lots: LotGate[] = []
   for (const member of fact.group?.members ?? []) {
     const lot = work.find((item) => item.jobId === member.jobId)
     const block =
       lot && !delivered.has(member.jobId)
-        ? await memberBlock(client, attemptId, lot, { started: true, holds })
+        ? await memberBlock(client, attemptId, lot, { holds })
         : null
     lots.push({
       jobId: member.jobId,
@@ -507,11 +504,9 @@ async function readGates(
   // The claim runs while any lot is runnable, and settles a group none remains in (`claimGroupLots`).
   const claims = []
   for (const lot of work) {
-    claims.push(await memberClaim(client, attemptId, lot, fact.turnCount, lookAtPin, holds))
+    claims.push(await memberClaim(client, attemptId, lot, { holds }))
   }
-  const remaining = claims.filter(
-    (claim) => claim.outcome !== 'retired' && claim.outcome !== 'released',
-  )
+  const remaining = claims.filter((claim) => claim.outcome !== 'retired')
   if (!remaining.length) {
     return { lots, claim: 'settles', wakes: false, idles: false, settling: false }
   }

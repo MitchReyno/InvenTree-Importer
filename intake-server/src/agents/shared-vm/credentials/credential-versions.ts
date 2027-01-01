@@ -5,7 +5,7 @@ import { registerSecret } from '#/redaction/secrets.ts'
 // store's epoch and generation, and records the intent of a multi-step change before its first
 // effect. Only the provider's management process writes here, one change at a time; the turn
 // keeper reads only `default` from `store.json`.
-import { createHash, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -19,13 +19,14 @@ export const OWNER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 /** A Codex device login's ID, as app-server reports it. */
 export const LOGIN_ID_PATTERN = /^[a-fA-F0-9-]{36}$/
 const STORE_FILE = 'store.json'
-/** Round 1's rollback marker; `store.json`'s `rolled_back` replaces it on the next write. */
-const LEGACY_ROLLED_BACK_FILE = 'rolled-back'
 /** The file a token or key version keeps its secret in; a turn reads it from the mounted version. */
 export const SECRET_FILE = 'secret'
 const INCOMING_PREFIX = '.incoming-'
 
-/** How a version was checked; `unchecked` is a token an earlier build stored without a check. */
+/**
+ * How a version was checked. Only an earlier build made the last two: `imported` is a credential
+ * it moved in from an older image, `unchecked` a token it stored without a check.
+ */
 export type CheckedBy = 'provider' | 'shape_only' | 'imported' | 'unchecked'
 
 export interface VersionFacts {
@@ -36,10 +37,6 @@ export interface VersionFacts {
   owner_id: string | null
 }
 
-interface VersionRecord extends VersionFacts {
-  content_hash: string
-}
-
 export interface StoreState {
   epoch: string
   generation: number
@@ -47,17 +44,15 @@ export interface StoreState {
 }
 
 /** The one multi-step change under way, recorded before its first effect (design decision 3). */
-export type PendingChange =
-  | { op: 'import'; version_id: string }
-  | {
-      op: 'complete_login'
-      login_id: string
-      version_id: string
-      /** The device code's deadline, in epoch milliseconds; the answer is kept until then. */
-      expires: number
-      /** The database that started the login, or null in a record an earlier build left. */
-      owner_id: string | null
-    }
+export interface PendingChange {
+  op: 'complete_login'
+  login_id: string
+  version_id: string
+  /** The device code's deadline, in epoch milliseconds; the answer is kept until then. */
+  expires: number
+  /** The database that started the login, or null in a record an earlier build left. */
+  owner_id: string | null
+}
 
 /** A completed login's answer, never its device code, so a repeated poll gets the same version. */
 export interface CompletedLogin {
@@ -70,15 +65,7 @@ export interface CompletedLogin {
 /** Everything `store.json` holds. The keeper reads only `default`. */
 interface StoreFile extends StoreState {
   pending: PendingChange | null
-  /** Set by the rollback conversion: the legacy layout is authoritative until the import. */
-  rolled_back: boolean
   completed: CompletedLogin[]
-}
-
-/** What a start must finish, and whether the older release owned the credential. */
-export interface StoreIntent {
-  pending: PendingChange | null
-  rolledBack: boolean
 }
 
 /** Called after each step of a change; a test throws from it to stop the change there. */
@@ -132,10 +119,8 @@ export interface NewSecretVersion {
   secret: string
   checked: CheckedBy
   modelCount: number | null
-  /** Owning database UUID, or null for imported/legacy versions. */
+  /** Owning database UUID, or null for a version no database owns. */
   ownerId?: string | null
-  /** The import's match; a checked secret's hash is worked out from it. */
-  contentHash?: string
   /** Make any initial check result before the version is listed. */
   prepareCheck?: (id: string) => Promise<void>
 }
@@ -150,18 +135,13 @@ export class VersionLimitError extends IntakeError {
   }
 }
 
-/** The store holds a removal an earlier build recorded, which this build can't finish. */
+/** The store holds a change an earlier build recorded, which this build can't finish. */
 export class VersionStoreUnfinishedChangeError extends IntakeError {
   readonly code = 'version_store_unfinished_change'
 
   constructor(op: string) {
     super('version_store_unfinished_change', { context: { op } })
   }
-}
-
-/** The hash the import matches legacy material by; it never leaves the guest. */
-export function contentHash(content: string | Buffer) {
-  return createHash('sha256').update(content).digest('hex')
 }
 
 function newVersionId() {
@@ -230,13 +210,8 @@ function decodePending(value: unknown): PendingChange | null | undefined {
     return undefined
   }
   const change = value as Record<string, unknown>
-  if (change.op === 'sign_out' || change.op === 'remove_replaced') {
+  if (change.op === 'sign_out' || change.op === 'remove_replaced' || change.op === 'import') {
     throw new VersionStoreUnfinishedChangeError(change.op)
-  }
-  if (change.op === 'import') {
-    return isVersionId(change.version_id)
-      ? { op: change.op, version_id: change.version_id }
-      : undefined
   }
   const login = decodeLogin(change)
   if (change.op !== 'complete_login' || !login) {
@@ -265,7 +240,7 @@ function decodeCompleted(value: unknown): CompletedLogin[] | undefined {
 }
 
 /** A store written before the intent fields existed reads as having none. */
-function decodeState(value: unknown, legacyRolledBack: boolean): StoreFile {
+function decodeState(value: unknown): StoreFile {
   const state = value as Partial<Record<keyof StoreFile, unknown>> | null
   const validEpoch = isVersionId(state?.epoch)
   const validGeneration = isNonNegativeInteger(state?.generation)
@@ -273,10 +248,13 @@ function decodeState(value: unknown, legacyRolledBack: boolean): StoreFile {
   const validDefault = chosen === null || isVersionId(chosen)
   const pending = decodePending(state?.pending)
   const completed = decodeCompleted(state?.completed)
-  const rolledBack = state?.rolled_back ?? false
-  const validIntent =
-    pending !== undefined && completed !== undefined && typeof rolledBack === 'boolean'
-  if (!validEpoch || !validGeneration || !validDefault || !validIntent) {
+  if (
+    !validEpoch ||
+    !validGeneration ||
+    !validDefault ||
+    pending === undefined ||
+    completed === undefined
+  ) {
     throw new Error('version_store_corrupt')
   }
   return {
@@ -284,7 +262,6 @@ function decodeState(value: unknown, legacyRolledBack: boolean): StoreFile {
     generation: state!.generation as number,
     default: (chosen as string | null | undefined) ?? null,
     pending,
-    rolled_back: rolledBack || legacyRolledBack,
     completed,
   }
 }
@@ -293,16 +270,8 @@ function publicState(state: StoreFile): StoreState {
   return { epoch: state.epoch, generation: state.generation, default: state.default }
 }
 
-/** The state with `versionId` as its default; a change of default bumps the generation. */
-function withDefault(state: StoreFile, versionId: string | null): StoreFile {
-  if (state.default === versionId) {
-    return state
-  }
-  return { ...state, generation: state.generation + 1, default: versionId }
-}
-
-function decodeRecord(id: string, value: unknown): VersionRecord | undefined {
-  const record = value as Partial<VersionRecord> | null
+function decodeRecord(id: string, value: unknown): VersionFacts | undefined {
+  const record = value as Partial<VersionFacts> | null
   const checked = record?.checked
   const knownCheck =
     checked === 'provider' ||
@@ -318,8 +287,7 @@ function decodeRecord(id: string, value: unknown): VersionRecord | undefined {
     typeof record.created_at !== 'string' ||
     !knownCheck ||
     !validCount ||
-    !validOwner ||
-    typeof record.content_hash !== 'string'
+    !validOwner
   ) {
     return undefined
   }
@@ -329,7 +297,6 @@ function decodeRecord(id: string, value: unknown): VersionRecord | undefined {
     checked: checked!,
     model_count: count ?? null,
     owner_id: owner,
-    content_hash: record.content_hash,
   }
 }
 
@@ -353,47 +320,13 @@ export class VersionStore {
     this.onCheckpoint(step)
   }
 
-  /** The change a start must finish, and whether the older release owned the credential. */
-  async intent(): Promise<StoreIntent> {
-    return this.serially(async () => {
-      const state = await this.readState()
-      return { pending: state.pending, rolledBack: state.rolled_back }
-    })
-  }
-
-  /**
-   * Marks the kind as handed to an older release by the rollback conversion. A pending import is
-   * dropped: the conversion rebuilt the legacy layout, which the older release now owns.
-   */
-  async markRolledBack() {
-    await this.change((state) => {
-      const pending = state.pending?.op === 'import' ? null : state.pending
-      return { ...state, pending, rolled_back: true }
-    })
-  }
-
-  /**
-   * The import's decision, in one write: `versionId` becomes the default, the handoff to an older
-   * release ends, and the legacy material is recorded as still to remove.
-   */
-  async beginImport(versionId: string) {
-    await this.change(async (state) => {
-      this.refuseSecondChange(state)
-      if (!(await this.exists(versionId))) {
-        throw new Error('unknown_version')
-      }
-      const pending: PendingChange = { op: 'import', version_id: versionId }
-      return { ...withDefault(state, versionId), rolled_back: false, pending }
-    })
-  }
-
-  /** After a rollback, missing legacy material is a removal made on the older release. */
-  async recordOlderReleaseRemoval() {
-    await this.change((state) => ({ ...withDefault(state, null), rolled_back: false }))
+  /** The change a start must finish, if one is recorded. */
+  async pending(): Promise<PendingChange | null> {
+    return this.serially(async () => (await this.readState()).pending)
   }
 
   /** Records a login's completion before its first effect. */
-  async beginChange(pending: Extract<PendingChange, { op: 'complete_login' }>) {
+  async beginChange(pending: PendingChange) {
     await this.change((state) => {
       this.refuseSecondChange(state)
       return { ...state, pending }
@@ -410,7 +343,7 @@ export class VersionStore {
     return this.serially(async () => {
       const state = await this.readState()
       const login = state.pending
-      if (login?.op !== 'complete_login' || !(await this.exists(login.version_id))) {
+      if (!login || !(await this.exists(login.version_id))) {
         throw new Error('no_completed_login')
       }
       const now = clock.wallNow().getTime()
@@ -483,10 +416,7 @@ export class VersionStore {
   async list(material: 'directory' | 'secret' = 'directory'): Promise<VersionList> {
     return this.serially(async () => {
       const state = publicState(await this.readState())
-      const versions = (await this.records(material)).map(
-        ({ content_hash: _hash, ...facts }) => facts,
-      )
-      return { ...state, versions }
+      return { ...state, versions: await this.records(material) }
     })
   }
 
@@ -500,7 +430,7 @@ export class VersionStore {
     const placed: string[] = []
     await this.serially(async () => {
       const { pending } = await this.readState()
-      const completing = pending?.op === 'complete_login' ? pending.version_id : undefined
+      const completing = pending?.version_id
       const names = await readdir(this.directory)
       const present = new Set(names)
       for (const name of names) {
@@ -529,7 +459,6 @@ export class VersionStore {
       {
         checked: version.checked,
         modelCount: version.modelCount,
-        contentHash: version.contentHash ?? contentHash(version.secret),
         ownerId: version.ownerId ?? null,
       },
       version.kind === 'key' ? 'secret' : 'directory',
@@ -545,7 +474,6 @@ export class VersionStore {
     facts: {
       checked: CheckedBy
       modelCount: number | null
-      contentHash: string
       ownerId?: string | null
     },
     material: 'directory' | 'secret' = 'directory',
@@ -597,9 +525,8 @@ export class VersionStore {
 
   /**
    * Places a reserved directory as its version, each step safe to repeat: renamed into place if it
-   * is still in staging, then its record written if missing, with the hash `hashOf` works out from
-   * the placed directory. False when nothing usable is left of it: no directory, or no hash, in
-   * which case what is left is removed.
+   * is still in staging, then its record written if missing. False when nothing usable is left of
+   * it: no directory, or one `usable` refuses, which is removed.
    */
   async adopt(
     versionId: string,
@@ -607,7 +534,7 @@ export class VersionStore {
       checked: CheckedBy
       modelCount: number | null
       ownerId?: string | null
-      hashOf: (directory: string) => Promise<string | undefined>
+      usable: (directory: string) => Promise<boolean>
     },
   ): Promise<boolean> {
     return this.serially(async () => {
@@ -625,15 +552,13 @@ export class VersionStore {
       if (!existsSync(this.path(versionId))) {
         return false
       }
-      const hash = await facts.hashOf(this.path(versionId))
-      if (hash === undefined) {
+      if (!(await facts.usable(this.path(versionId)))) {
         await rm(this.path(versionId), { recursive: true, force: true })
         return false
       }
       await this.writeRecord(versionId, {
         checked: facts.checked,
         modelCount: facts.modelCount,
-        contentHash: hash,
         ownerId: facts.ownerId ?? null,
       })
       this.checkpoint('record')
@@ -646,13 +571,6 @@ export class VersionStore {
     await rm(join(this.directory, `${INCOMING_PREFIX}${versionId}`), {
       recursive: true,
       force: true,
-    })
-  }
-
-  async findByContentHash(hash: string): Promise<string | undefined> {
-    return this.serially(async () => {
-      const match = (await this.records()).find((record) => record.content_hash === hash)
-      return match?.version_id
     })
   }
 
@@ -722,7 +640,7 @@ export class VersionStore {
         if (!hasRecord) {
           return 'not_owned'
         }
-        let record: VersionRecord | undefined
+        let record: VersionFacts | undefined
         try {
           record = decodeRecord(versionId, JSON.parse(await readFile(recordPath, 'utf8')))
         } catch {
@@ -754,17 +672,15 @@ export class VersionStore {
     facts: {
       checked: CheckedBy
       modelCount: number | null
-      contentHash: string
       ownerId?: string | null
     },
   ) {
-    const record: VersionRecord = {
+    const record: VersionFacts = {
       version_id: versionId,
       created_at: clock.wallNow().toISOString(),
       checked: facts.checked,
       model_count: facts.modelCount,
       owner_id: facts.ownerId ?? null,
-      content_hash: facts.contentHash,
     }
     await replaceDurably(join(this.directory, `${versionId}.json`), JSON.stringify(record))
   }
@@ -787,7 +703,6 @@ export class VersionStore {
 
   private async readState(): Promise<StoreFile> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 })
-    const legacyRolledBack = existsSync(join(this.directory, LEGACY_ROLLED_BACK_FILE))
     let text: string
     try {
       text = await readFile(join(this.directory, STORE_FILE), 'utf8')
@@ -800,21 +715,15 @@ export class VersionStore {
         generation: 0,
         default: null,
         pending: null,
-        rolled_back: legacyRolledBack,
         completed: [],
       })
     }
-    return decodeState(JSON.parse(text), legacyRolledBack)
+    return decodeState(JSON.parse(text))
   }
 
-  /** Writes the whole store; round 1's marker goes once `rolled_back` holds what it said. */
+  /** Writes the whole store. */
   private async writeState(state: StoreFile): Promise<StoreFile> {
     await replaceDurably(join(this.directory, STORE_FILE), JSON.stringify(state))
-    const marker = join(this.directory, LEGACY_ROLLED_BACK_FILE)
-    if (existsSync(marker)) {
-      await rm(marker, { force: true })
-      await syncDirectory(this.directory)
-    }
     this.checkpoint('store')
     return state
   }
@@ -824,11 +733,11 @@ export class VersionStore {
   }
 
   /** Every whole version, oldest first; a version without a readable record isn't listed. */
-  private async records(material: 'directory' | 'secret' = 'directory'): Promise<VersionRecord[]> {
+  private async records(material: 'directory' | 'secret' = 'directory'): Promise<VersionFacts[]> {
     await mkdir(this.directory, { recursive: true, mode: 0o700 })
     const names = await readdir(this.directory)
     const present = new Set(names)
-    const records: VersionRecord[] = []
+    const records: VersionFacts[] = []
     for (const name of names) {
       if (!VERSION_ID_PATTERN.test(name) || !present.has(`${name}.json`)) {
         continue

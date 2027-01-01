@@ -83,7 +83,7 @@ export function resolveLotLocation(
   if (part?.location) {
     return { status: 'resolved', source: 'part', location: part.location }
   }
-  const assignments = snapshot.group_locations ?? []
+  const assignments = snapshot.group_locations
   if (assignments.length) {
     if (!lotGroups) {
       return { status: 'groups_unavailable' }
@@ -112,7 +112,7 @@ export function resolveLotLocation(
  */
 export function defaultLocationDraft(snapshot: CaptureSnapshotDto) {
   const draftId = snapshot.settings_intent?.default_location_draft
-  const draft = snapshot.reference_drafts?.find(
+  const draft = snapshot.reference_drafts.find(
     (record) => record.draft_id === draftId && record.kind === 'location',
   )
   if (!draft || draft.kind !== 'location' || snapshot.defaults.location.mode !== 'unset') {

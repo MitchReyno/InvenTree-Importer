@@ -22,12 +22,11 @@ const {
   agentChildEnvironment,
   apiChildEnvironment,
   apiTargetEnv,
+  setupWriterEnvironment,
   applyRunnerConfigPath,
   startsApplyRunner,
-  developmentNeedsDocker,
   startSupervision,
   supervisedEnv,
-  recoverOnlyEnv,
 } = require('./dev/stack.cjs')
 const { readTailnetIdentity, tailscaleOption } = require('./dev/tailnet.cjs')
 const {
@@ -41,6 +40,7 @@ const { claimSupervisorLock, processStartedAt } = require('./dev/supervisor-lock
 const { bindSessionEnd, finishOwnedRun } = require('./dev/session.cjs')
 const { checkPairing, finishVm, guardVmStop, VM_CHILD_NAMES } = require('./dev/vm.cjs')
 const { openSavedLogs } = require('./dev/saved-logs.cjs')
+const { designationRequest, openLiveApp, refusalLines } = require('./dev/live-app.cjs')
 
 const repository = resolve(__dirname, '..')
 const intake = join(repository, 'intake-server')
@@ -202,7 +202,7 @@ for (const stream of [process.stdout, process.stderr]) {
 async function main() {
   if (process.argv.includes('--help')) {
     process.stdout.write(
-      'pnpm dev — retained local app on http://127.0.0.1:4330; Ctrl-C or closing the terminal stops app processes and keeps data/PostgreSQL. --tailscale also serves it over HTTPS on your tailnet. --reap-agents (pnpm agents:reap) only checks agent slots a stopped run left held, releasing those confirmed gone. See docs/development.md.\n',
+      'pnpm dev — retained local app on http://127.0.0.1:4330; Ctrl-C or closing the terminal stops app processes and keeps data/PostgreSQL. --tailscale also serves it over HTTPS on your tailnet. --designate (pnpm dev:designate) lets a live app write to the external InvenTree its settings name. See docs/development.md.\n',
     )
     return
   }
@@ -210,7 +210,6 @@ async function main() {
   if (major !== 24) {
     throw new Error('pinned_node_24_required')
   }
-  const reapAgents = process.argv.includes('--reap-agents')
   const settings = await developmentEnvironment(repository)
   registerEnvironmentSecrets(settings)
   // The same state directory rule as the database identity; it holds the default VM pairing.
@@ -221,6 +220,7 @@ async function main() {
   const developmentState = developmentStateDirectory(settings)
   const resolved = resolveDevelopmentSettings(settings, {
     stateDirectory: developmentState,
+    repository,
   })
   const targetValues = targetEnvironment(settings, resolved.targetSettings)
   // Pure config only; application processes keep their existing pinned tsx entrypoints.
@@ -232,23 +232,28 @@ async function main() {
     () => developmentCredential(targetValues, target),
     settings,
   )
+  const designation = designationRequest(process.argv.slice(2), target)
+  const writerFiles = await import(pathToFileURL(join(intake, 'src/dev/writer-files.ts')).href)
+  const live = await openLiveApp({
+    target,
+    designation,
+    repository,
+    env: baseEnv,
+    writerFiles,
+    writerTokenFile: resolved.live?.writerTokenFile,
+  })
+  // A designation starts no process of the app, so it needs no VM.
+  const managedVm = designation ? null : resolved.vm
   // Printed before setup, so an overridden setting is visible even if startup later fails.
-  process.stdout.write(startupSummary(target.kind, resolved))
+  process.stdout.write(startupSummary(target.kind, resolved, { commit: live?.commit }))
   // The same PATH and HOME the service child gets. A shell DOCKER_HOST that the child never
   // receives must not make this check pass while startup then fails.
-  if (
-    developmentNeedsDocker(settings, target, {
-      reapAgents,
-      managedVm: Boolean(resolved.vm),
-    })
-  ) {
-    const docker = await dockerPath(baseEnv)
-    requireDockerDaemon(docker, baseEnv)
-  }
-  if (resolved.vm) {
+  const docker = await dockerPath(baseEnv)
+  requireDockerDaemon(docker, baseEnv)
+  if (managedVm) {
     // A missing pairing is refused before any service starts or the VM boots.
     await checkPairing(resolved.vm.pair)
-  } else if (resolved.agentsInVm && !resolved.mockAgents) {
+  } else if (!designation && resolved.agentsInVm && !resolved.mockAgents) {
     await warnIfRunnerStale(settings, developmentState)
   }
   // An empty value counts as unset.
@@ -263,7 +268,7 @@ async function main() {
     if (error.code !== 'EADDRINUSE') throw error
     addressInUse = true
   }
-  const tailscale = tailscaleOption(settings)
+  const tailscale = designation ? undefined : tailscaleOption(settings)
   // Fail before any setup when the tailnet cannot be served.
   const tailnet = tailscale && (await readTailnetIdentity('tailscale', tailscale.port, baseEnv))
   const { serverIdentity, stateDirectory } = await import(
@@ -357,7 +362,7 @@ async function main() {
     reportStop = true
     if (closing) return
     // Orphans can hold the public port; reclaim stops them before this second check.
-    if (addressInUse) {
+    if (addressInUse && !designation) {
       await freePort(port)
     }
     const { serviceEnv, prepared } = started
@@ -366,10 +371,22 @@ async function main() {
       registerSecret(prepared.key, 'inventory token')
     }
     const root = prepared.root
+    if (live) {
+      await live.claim(root)
+      await live.watch((error) => {
+        process.stderr.write(
+          error
+            ? 'Source watcher failed; stopping safely.\n'
+            : 'Source code changed. A live app runs only code that is on main, so it is stopping.\n',
+        )
+        process.exitCode = 1
+        shutdown()
+      })
+    }
     const publicOrigin = `http://127.0.0.1:${port}`
-    if (resolved.vm) {
+    if (managedVm) {
       startup.signal.throwIfAborted()
-      const vmSide = await startManagedVm(resolved.vm, {
+      const vmSide = await startManagedVm(managedVm, {
         signal: startup.signal,
         env: vmEnv,
         repository,
@@ -377,11 +394,11 @@ async function main() {
         execPath: process.execPath,
         onBoot: () => {
           vmBooted = true
-          process.stdout.write(`Starting VM ${resolved.vm.name}.\n`)
+          process.stdout.write(`Starting VM ${managedVm.name}.\n`)
         },
         onRefreshed: () => {
           process.stdout.write(
-            `Runner image and guest services in VM ${resolved.vm.name} are current.\n`,
+            `Runner image and guest services in VM ${managedVm.name} are current.\n`,
           )
         },
       })
@@ -392,7 +409,7 @@ async function main() {
       // Recorded now, so a run killed during the long setup below still has them reclaimed.
       await publishRunning(root, publicOrigin, children)
     }
-    // The local read key exists only once `inventree:dev up` has run.
+    // The local read key exists only once `dev:inventree up` has run.
     const readKey = target.kind === 'local-inventree' ? prepared.key : targetKey
     const env = { ...serviceEnv, INTAKE_APP_STATE: root }
     const setupEnv = {
@@ -403,14 +420,19 @@ async function main() {
       ...(target.kind === 'read-only'
         ? { INTAKE_READ_ORIGIN: target.origin, INTAKE_CREDENTIAL_REF: target.credentialRef }
         : {}),
-      // Setup designates the local stack and writes the runner's private config from these.
-      ...(target.kind === 'local-inventree' && !resolved.readOnly
-        ? { INTAKE_INVENTREE_WRITABLE: '1', INTAKE_ORIGIN: publicOrigin }
-        : {}),
+      ...(target.live ? { INTAKE_LIVE_APP: '1' } : {}),
+      ...setupWriterEnvironment({
+        target,
+        resolved,
+        publicOrigin,
+        readKey,
+        designation,
+      }),
       ...(settings.INTAKE_DEV_ADMIN_URL
         ? { INTAKE_DEV_ADMIN_URL: settings.INTAKE_DEV_ADMIN_URL }
         : {}),
     }
+    await live?.requireSameSource()
     await run(
       process.execPath,
       applicationArgs('src/dev/setup.ts'),
@@ -418,6 +440,10 @@ async function main() {
       intake,
       startup.signal,
     )
+    if (designation) {
+      process.stdout.write('Designated for writing. Start the live app with `pnpm dev`.\n')
+      return
+    }
     const state = JSON.parse(await readFile(join(root, 'app.json'), 'utf8'))
     registerConfigSecrets(state)
     const sourceRoots = [
@@ -430,8 +456,7 @@ async function main() {
     const decoderRoots = [join(repository, 'media-decoder/src'), join(repository, 'contracts/src')]
     let decoderDigest = (await Promise.all(decoderRoots.map(snapshot))).join(':')
     let image = settings.INTAKE_MEDIA_DECODER_IMAGE
-    // The reap check starts no media child, so it needs no decoder image.
-    if (!image && !reapAgents) {
+    if (!image) {
       const file = join(root, `decoder-${randomUUID()}.txt`)
       await run(
         process.execPath,
@@ -442,7 +467,7 @@ async function main() {
       )
       image = (await readFile(file, 'utf8')).trim()
     }
-    if (!reapAgents && !/^sha256:[a-f0-9]{64}$/.test(image)) {
+    if (!/^sha256:[a-f0-9]{64}$/.test(image)) {
       throw new Error('immutable_decoder_required')
     }
     const apiPort = await freePort()
@@ -463,41 +488,6 @@ async function main() {
     if (!writerUrl) {
       throw new Error('agent_writer_required')
     }
-    if (reapAgents) {
-      const agentEnv = agentChildEnvironment({
-        resolved,
-        settings,
-        profile,
-        root,
-        state,
-        writerUrl,
-        publicOrigin,
-        tailnet,
-        targetEnv: apiTargetEnv(target, state, readKey, { readOnly: resolved.readOnly }),
-      })
-      const checker = launchSaved(
-        'agents',
-        process.execPath,
-        applicationArgs(SESSION_WORKER.entry),
-        {
-          cwd: intake,
-          env: recoverOnlyEnv(env, scope, agentEnv),
-        },
-        () => false,
-      )
-      children.push(checker)
-      const { code } = await checker.exited
-      if (code !== 0) {
-        process.exitCode = 1
-      }
-      process.stdout.write(
-        code === 0
-          ? 'Agent slots checked: nothing is left held.\n'
-          : 'Agent slots checked: some stay held; see the lines above.\n',
-      )
-      return
-    }
-
     let starting = false
     async function start() {
       if (closing) {
@@ -551,6 +541,7 @@ async function main() {
         (text) => text.includes('"web_ready"'),
       ).ready()
       if (startsApplyRunner(state, resolved.readOnly)) {
+        await live?.requireSameSource()
         await child(
           'apply',
           'src/review/runner/runner-main.ts',
@@ -643,97 +634,106 @@ async function main() {
       stopAppWhenExited([gateway, serve])
     }
     await publishRunning(root, publicOrigin, children)
-    closeWatch = await watchCode(
-      sourceRoots,
-      (error) => {
-        if (error) {
-          process.stderr.write('Source watcher failed; stopping safely.\n')
-          process.exitCode = 1
-          shutdown()
-          return
-        }
-        restart = restart
-          .then(async () => {
-            if (closing) {
+    // A live app's own watcher has been running since before setup, and never restarts anything.
+    // TODO(#1542): it ends with a force-killed launcher, whose children keep running.
+    closeWatch = live
+      ? live.closeWatch
+      : await watchCode(
+          sourceRoots,
+          (error) => {
+            if (error) {
+              process.stderr.write('Source watcher failed; stopping safely.\n')
+              process.exitCode = 1
+              shutdown()
               return
             }
-            process.stdout.write(
-              'Source code changed; draining and restarting application services.\n',
-            )
-            intentional = true
-            await stop(children.filter((item) => !KEPT_THROUGH_RELOAD.has(item.name)))
-            children = children.filter((item) => KEPT_THROUGH_RELOAD.has(item.name))
-            if (!closing) {
-              try {
-                await run(
-                  process.execPath,
-                  applicationArgs('src/dev/setup.ts'),
-                  setupEnv,
-                  intake,
-                  startup.signal,
-                )
-                const nextDigest = (await Promise.all(decoderRoots.map(snapshot))).join(':')
-                if (nextDigest !== decoderDigest && !settings.INTAKE_MEDIA_DECODER_IMAGE) {
-                  const file = join(root, `decoder-${randomUUID()}.txt`)
-                  await run(
-                    process.execPath,
-                    [join(intake, 'scripts/build-media-image.cjs'), '--output-file', file],
-                    env,
-                    repository,
-                    startup.signal,
-                  )
-                  image = (await readFile(file, 'utf8')).trim()
+            restart = restart
+              .then(async () => {
+                if (closing) {
+                  return
                 }
-                decoderDigest = nextDigest
-                await start()
-              } catch {
+                process.stdout.write(
+                  'Source code changed; draining and restarting application services.\n',
+                )
                 intentional = true
                 await stop(children.filter((item) => !KEPT_THROUGH_RELOAD.has(item.name)))
                 children = children.filter((item) => KEPT_THROUGH_RELOAD.has(item.name))
-                starting = false
-                process.stderr.write(
-                  'Application reload failed; fix source code to retry. Retained data is unchanged.\n',
-                )
-              }
-            }
-          })
-          .catch(() => {
-            process.exitCode = 1
-            shutdown()
-          })
-        return restart
-      },
-      200,
-      initialSources,
-    )
+                if (!closing) {
+                  try {
+                    await run(
+                      process.execPath,
+                      applicationArgs('src/dev/setup.ts'),
+                      setupEnv,
+                      intake,
+                      startup.signal,
+                    )
+                    const nextDigest = (await Promise.all(decoderRoots.map(snapshot))).join(':')
+                    if (nextDigest !== decoderDigest && !settings.INTAKE_MEDIA_DECODER_IMAGE) {
+                      const file = join(root, `decoder-${randomUUID()}.txt`)
+                      await run(
+                        process.execPath,
+                        [join(intake, 'scripts/build-media-image.cjs'), '--output-file', file],
+                        env,
+                        repository,
+                        startup.signal,
+                      )
+                      image = (await readFile(file, 'utf8')).trim()
+                    }
+                    decoderDigest = nextDigest
+                    await start()
+                  } catch {
+                    intentional = true
+                    await stop(children.filter((item) => !KEPT_THROUGH_RELOAD.has(item.name)))
+                    children = children.filter((item) => KEPT_THROUGH_RELOAD.has(item.name))
+                    starting = false
+                    process.stderr.write(
+                      'Application reload failed; fix source code to retry. Retained data is unchanged.\n',
+                    )
+                  }
+                }
+              })
+              .catch(() => {
+                process.exitCode = 1
+                shutdown()
+              })
+            return restart
+          },
+          200,
+          initialSources,
+        )
     process.stdout.write(
       `Development app ready: ${publicOrigin}\n${tailnet ? `Tailnet: ${tailnet.origin} (${tailnet.login} only)\n` : ''}Data retained in the configured private development namespace.\n`,
     )
     await stopped
   } finally {
     session.close()
-    // A second Ctrl-C would otherwise skip the stop of a VM this run booted.
-    const releaseVmGuard = resolved.vm ? guardVmStop(resolved.vm, vmBooted) : () => {}
+    // A second Ctrl-C would otherwise skip the stop of a VM this run booted, or a live app's cleanup.
+    const releaseVmGuard = guardVmStop(managedVm, vmBooted, { liveApp: Boolean(live) })
     closing = true
     closeWatch()
+    live?.closeWatch()
     try {
       await restart
       intentional = true
       await finishOwnedRun(children, stopOwned)
     } finally {
       try {
-        const vmStopped = resolved.vm ? await finishVm(resolved.vm, vmBooted, { env: vmEnv }) : true
+        const vmStopped = managedVm ? await finishVm(managedVm, vmBooted, { env: vmEnv }) : true
         if (!vmStopped) {
           process.exitCode = 1
         }
       } finally {
         try {
-          await release()
+          try {
+            await live?.removeRunnerConfig()
+          } finally {
+            await release()
+          }
         } finally {
           releaseVmGuard()
         }
         await savedLogs.finish()
-        if (reportStop) {
+        if (reportStop && !designation) {
           process.stdout.write('Development app stopped; retained data and PostgreSQL preserved.\n')
         }
       }
@@ -773,6 +773,6 @@ main().catch((error) => {
   }
   // A VM setup failure names the step, service or paths it concerns.
   const line = error instanceof VmSetupError ? failureLine(error) : failureCode(error)
-  process.stderr.write(`${line}\n`)
+  process.stderr.write(`${refusalLines(error, line).join('\n')}\n`)
   process.exitCode = 1
 })

@@ -8,6 +8,7 @@ import type {
   RestructureDto,
 } from '@invimport/contracts'
 import type { OperatorCommandScope } from './capture.service.ts'
+import { carryBoughtAs } from './bought-as.service.ts'
 import { fail } from './model.ts'
 import {
   activeObservationIds,
@@ -101,8 +102,8 @@ async function recordLineage(
 }
 
 /**
- * Children keep the Part proposal, location, context and stock details; each quantity is an
- * explicit human value.
+ * Children keep the Part proposal, location, context, stock details and what the lot was bought as;
+ * each quantity is an explicit human value.
  */
 async function splitLot(client: PoolClient, scope: OperatorCommandScope, change: SplitLot) {
   requireActiveLots(scope, [change.lot_id])
@@ -114,13 +115,14 @@ async function splitLot(client: PoolClient, scope: OperatorCommandScope, change:
     if (original.location.mode !== 'inherit') {
       await scope.setSelection(childId, 'location', original.location)
     }
-    const inheritedContext = scope.snapshot.context?.find(
+    const inheritedContext = scope.snapshot.context.find(
       (record) => record.subject_id === change.lot_id,
     )
     if (inheritedContext) {
       await scope.setContext(childId, inheritedContext.value)
     }
     await carryStock(scope, [change.lot_id], childId)
+    await carryBoughtAs(client, savedBy(scope), [change.lot_id], childId)
     if (child.observation_ids?.length) {
       await moveObservationsByOperator(
         client,
@@ -137,6 +139,12 @@ async function splitLot(client: PoolClient, scope: OperatorCommandScope, change:
   await recordLineage(client, scope, [change.lot_id], successorIds, 'split')
   return { retiredLotIds: [change.lot_id], createdLots: created, createdPart: null }
 }
+
+const savedBy = ({ batchId, actorId, nextRevision }: OperatorCommandScope) => ({
+  batchId,
+  actorId,
+  revision: nextRevision,
+})
 
 async function carryStock(scope: OperatorCommandScope, sourceIds: string[], lotId: string) {
   const stock = carriedStock(scope.snapshot.stock, sourceIds)
@@ -159,7 +167,7 @@ async function mergeLots(client: PoolClient, scope: OperatorCommandScope, change
     await scope.setSelection(mergedId, 'location', sharedLocation)
   }
   const contexts = change.lot_ids.map(
-    (id) => scope.snapshot.context?.find((record) => record.subject_id === id)?.value,
+    (id) => scope.snapshot.context.find((record) => record.subject_id === id)?.value,
   )
   if (contexts.some((value) => value !== undefined)) {
     const inherited: CaptureLotContextDto = {
@@ -181,6 +189,7 @@ async function mergeLots(client: PoolClient, scope: OperatorCommandScope, change
     })
   }
   await carryStock(scope, change.lot_ids, mergedId)
+  await carryBoughtAs(client, savedBy(scope), change.lot_ids, mergedId)
   // The merged lot holds every source lot's active observations.
   for (const lotId of change.lot_ids) {
     const observationIds = await activeObservationIds(client, scope.batchId, lotId)

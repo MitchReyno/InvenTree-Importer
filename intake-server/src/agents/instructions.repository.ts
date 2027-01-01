@@ -52,7 +52,6 @@ export function insertGroupWithdrawals(client: PoolClient, batchId: string, grou
      WHERE i.kind='instruction' AND i.payload->>'group_id'=$2::text
        AND i.seq > coalesce(c.acked_seq,0)
        AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_release r WHERE r.item_id=i.id)
-       AND ${stageLineageSql('i.session_lineage_id')}
      ON CONFLICT (item_id) DO NOTHING`,
     [batchId, groupId],
   )
@@ -83,28 +82,12 @@ export function selectMissingInstructions(
           SELECT 1 FROM agent_session_inbox x
            WHERE x.session_lineage_id=live.lineage_id
              AND x.idempotency_key LIKE 'instruction:' || latest.id::text || '%')
-          -- A stage (input /7) session isn't given a retired group's instruction.
-          AND NOT (latest.group_id IS NOT NULL AND ${retiredGroupSql('latest.group_id')}
-            AND ${stageLineageSql('live.lineage_id')})
+          -- A session isn't given a retired group's instruction.
+          AND NOT (latest.group_id IS NOT NULL AND ${retiredGroupSql('latest.group_id')})
         ORDER BY live.batch_id, live.lineage_id, latest.id
         LIMIT $2`,
     [batchIds, maxRelaysPerPass],
   )
-}
-
-/**
- * SQL that holds when a session lineage's current attempt runs a `/7` input, whose sessions
- * aren't given a retired group's instructions. `lineage` is an SQL expression for its id.
- */
-function stageLineageSql(lineage: string) {
-  // A lot group's lineage, and a lot job waiting unclaimed for one, are `/7` only.
-  return `(EXISTS (SELECT 1 FROM public.processing_lot_group sg WHERE sg.lineage_id=${lineage})
-    OR EXISTS (SELECT 1 FROM public.processing_job uj WHERE uj.id=${lineage} AND uj.current_attempt_id IS NULL AND uj.queue_generation>0)
-    OR EXISTS (SELECT 1 FROM public.processing_job sj
-    JOIN public.processing_attempt sa ON sa.id=sj.current_attempt_id
-    JOIN public.processing_input si ON si.id=sa.input_id
-    WHERE sj.id=${lineage}
-      AND convert_from(si.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'))`
 }
 
 /** SQL that holds when a group's latest history row retires it. `group` is an SQL expression. */
@@ -113,10 +96,6 @@ function retiredGroupSql(group: string) {
     WHERE gh.group_id=${group} AND gh.retired
       AND gh.revision=(SELECT max(gx.revision) FROM public.media_group_history gx
         WHERE gx.group_id=${group}))`
-}
-
-export function selectIsStageLineage(client: PoolClient, lineageId: string) {
-  return client.query(`SELECT ${stageLineageSql('$1::uuid')} AS stage`, [lineageId])
 }
 
 export function selectInstructionDestinations(client: PoolClient, batchId: string) {

@@ -1,11 +1,14 @@
 import { sessionList } from '#/test/agent-sessions'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { setDebugMode } from '#/test/debug-mode'
+import { deferred } from '#/test/deferred'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import { validate, type ProcessingSnapshotDto } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { ProcessingWorkspace } from './ProcessingWorkspace'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
@@ -192,6 +195,110 @@ test('uncertain start keeps the original payload and key across query refreshes'
   })
 })
 
+test('a start with no answer is repeated as it was sent once the batch has moved on', async () => {
+  const user = userEvent.setup()
+  const client = clientFixture()
+  const first = deferred<void>()
+  client.start.mockReturnValueOnce(first.promise)
+  client.start.mockRejectedValueOnce(new IntakeRequestError(412, 'revision_conflict'))
+  const { cache, rerender } = mount(client)
+  await screen.findByLabelText('Quantity')
+  await user.click(screen.getByRole('checkbox', { name: 'Packet A' }))
+  const queue = screen.getByRole('button', { name: 'Queue new processing attempts' })
+  await waitFor(() => expectAvailable(queue))
+  await user.click(queue)
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(1))
+  // What it sent stays chosen from then until it is answered.
+  const box = screen.getByRole('checkbox', { name: 'Packet A' })
+  expect(box).toBeDisabled()
+  await act(async () => first.reject(new Error('acknowledgement_lost')))
+  expect(box).toBeDisabled()
+  expect(screen.getByText(/^These lots may already be queued/)).toBeInTheDocument()
+
+  client.read.mockResolvedValue({ ...snapshot, capture_revision: '9' })
+  rerender(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ProcessingWorkspace
+        batch={{ ...batch, revision: '9' }}
+        client={client}
+        view="examine"
+        questionId={questionId}
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+  await act(() => cache.invalidateQueries())
+  await waitFor(() => expectAvailable(queue))
+  await user.click(queue)
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(2))
+  expect(client.start.mock.calls[1]).toEqual(client.start.mock.calls[0])
+
+  // Refused, so it was never taken: the next press is a new start on the batch as it is.
+  await waitFor(() => expectAvailable(queue))
+  expect(box).toBeEnabled()
+  await user.click(queue)
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(3))
+  expect(client.start.mock.calls[2][1]).toMatchObject({ expected_capture_revision: '9' })
+  expect(client.start.mock.calls[2][2]).not.toBe(client.start.mock.calls[0][2])
+})
+
+test('a start that never gets an answer leaves the lots free to choose after a reload', async () => {
+  const user = userEvent.setup()
+  const client = clientFixture()
+  client.start.mockReturnValueOnce(new Promise(() => {}))
+  mount(client)
+  await user.click(await screen.findByRole('checkbox', { name: 'Packet A' }))
+
+  const queue = () => screen.getByRole('button', { name: 'Queue new processing attempts' })
+
+  await waitFor(() => expectAvailable(queue()))
+  await user.click(queue())
+  expect(screen.getByRole('checkbox', { name: 'Packet A' })).toBeDisabled()
+
+  cleanup()
+  mount(client)
+  const box = await screen.findByRole('checkbox', { name: 'Packet A' })
+  expect(box).toBeEnabled()
+  expect(box).not.toBeChecked()
+  await user.click(box)
+  await waitFor(() => expectAvailable(queue()))
+})
+
+test('a start with no answer can be repeated after its only lot is retired', async () => {
+  const user = userEvent.setup()
+  const client = clientFixture()
+  client.start.mockRejectedValueOnce(new Error('acknowledgement_lost'))
+  const { cache, rerender } = mount(client)
+  await screen.findByLabelText('Quantity')
+  await user.click(screen.getByRole('checkbox', { name: 'Packet A' }))
+  const queue = screen.getByRole('button', { name: 'Queue new processing attempts' })
+  await waitFor(() => expectAvailable(queue))
+  await user.click(queue)
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(1))
+
+  rerender(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ProcessingWorkspace
+        batch={batch}
+        retiredLotIds={new Set([subjectId])}
+        client={client}
+        view="examine"
+        questionId={questionId}
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+  await waitFor(() => expectAvailable(queue))
+  await user.click(queue)
+  await waitFor(() => expect(client.start).toHaveBeenCalledTimes(2))
+  expect(client.start.mock.calls[1]).toEqual(client.start.mock.calls[0])
+  await waitFor(() => expectUnavailable(queue))
+})
+
 test('a paused read blocks cached commands and stays blocked until the resumed read succeeds', async () => {
   const user = userEvent.setup()
   const client = clientFixture()
@@ -303,7 +410,9 @@ test('retained provenance and media blockers stay visible without replacing a pi
   validate('ProcessingSnapshot', withMedia)
   client.read.mockResolvedValue(withMedia)
   mount(client)
-  expect(await screen.findByText(/Relevant media is still being prepared/)).toBeInTheDocument()
+  expect(
+    await screen.findByText(/A photo or document this work uses isn’t ready/),
+  ).toBeInTheDocument()
   // Source identities are internal and show only in debug mode.
   expect(screen.queryByRole('list', { name: 'Retained candidate sources' })).toBeNull()
   setDebugMode(true)
@@ -344,6 +453,79 @@ test('stale running input exposes its exact cancel action, while explicit false 
     expect(screen.queryByRole('button', { name: 'Cancel this attempt' })).not.toBeInTheDocument(),
   )
   expect(client.cancel).toHaveBeenCalledTimes(1)
+})
+
+test.each([
+  ['refused', new IntakeRequestError(409, 'attempt_terminal'), /already finished.*Current status/],
+  ['with no answer', new TypeError('Failed to fetch'), /^Command not confirmed and current/],
+])('a cancel %s whose refresh then fails says which', async (_name, failure, words) => {
+  const user = userEvent.setup()
+  const client = clientFixture()
+  client.cancel.mockImplementationOnce(() => {
+    client.read.mockRejectedValue(new Error('read failed'))
+    return Promise.reject(failure)
+  })
+  mount(client)
+  const cancel = await screen.findByRole('button', { name: 'Cancel this attempt' })
+  await waitFor(() => expect(cancel).toBeEnabled())
+  await user.click(cancel)
+  expect(await screen.findByText(words)).toBeVisible()
+})
+
+test('only live lots are offered for a new attempt', async () => {
+  const part = { id: 'a0000000-0000-4000-8000-0000000000aa', label: 'A Part' }
+  mount(clientFixture(), undefined, {
+    ...batch,
+    parts: [part] as typeof batch.parts,
+  })
+  const choices = await screen.findByRole('group', { name: /Select saved subjects/ })
+  expect(within(choices).getByRole('checkbox', { name: 'Packet A' })).toBeEnabled()
+  expect(within(choices).queryByRole('checkbox', { name: 'A Part' })).toBeNull()
+})
+
+test('more lots than one start may name can’t be queued, and it says how many can', async () => {
+  const user = userEvent.setup()
+  const lots = Array.from({ length: 21 }, (_, index) => ({
+    ...batch.lots[0],
+    id: `a0000000-0000-4000-8000-0000000001${String(index).padStart(2, '0')}`,
+    label: `Lot ${index}`,
+  }))
+  const client = clientFixture()
+  mount(client, undefined, { ...batch, lots })
+  const boxes = await screen.findAllByRole('checkbox', { name: /^Lot \d+$/ })
+  boxes.forEach((box) => fireEvent.click(box))
+  const queue = screen.getByRole('button', { name: 'Queue new processing attempts' })
+  await waitFor(() =>
+    expect(queue).toHaveAccessibleDescription('Choose at most 20 lots at a time.'),
+  )
+  await user.click(queue)
+  expect(client.start).not.toHaveBeenCalled()
+
+  await user.click(boxes[0])
+  await waitFor(() => expectAvailable(queue))
+})
+
+test('a start blocked by an update says so, unless an earlier send of it got no answer', async () => {
+  const user = userEvent.setup()
+  const client = clientFixture()
+  client.start
+    .mockRejectedValueOnce(new WritesBlocked('update_required'))
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockRejectedValueOnce(new WritesBlocked('update_required'))
+    .mockRejectedValueOnce(new IntakeRequestError(409, 'match_waiting'))
+  mount(client)
+  await user.click(await screen.findByRole('checkbox', { name: 'Packet A' }))
+  const queue = screen.getByRole('button', { name: 'Queue new processing attempts' })
+  const words = [/reload the page/, /not confirmed/, /not confirmed/, /^Nothing selected can start/]
+  for (const [index, said] of words.entries()) {
+    await waitFor(() => expectAvailable(queue))
+    await user.click(queue)
+    await waitFor(() => expect(client.start).toHaveBeenCalledTimes(index + 1))
+    expect(await screen.findByText(said)).toBeVisible()
+  }
+  // The first was never sent, so only the sends after it repeat one key.
+  const keys = client.start.mock.calls.map((call) => call[2])
+  expect(new Set(keys.slice(1)).size).toBe(1)
 })
 
 test('a first visit shows the Processing skeleton, not a reading line', async () => {

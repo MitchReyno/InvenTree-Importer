@@ -195,11 +195,11 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: a cutover case that holds a create open while an earlier writer finishes may need the real child; it stays if so.
 
-- [ ] 4.1 RED/GREEN the optional `apply` dependency and its default-unchanged test.
+- [x] 4.1 RED/GREEN the optional `apply` dependency and its default-unchanged test.
 
-- [ ] 4.2 Add the in-process apply to test support.
+- [x] 4.2 Add the in-process apply to test support.
 
-- [ ] 4.3 Move the apply-dependent cases, confirming each; update the register.
+- [x] 4.3 Move the apply-dependent cases, confirming each; update the register.
 
 - [ ] 4.4 Run the shared verification and record the speed comparison.
 

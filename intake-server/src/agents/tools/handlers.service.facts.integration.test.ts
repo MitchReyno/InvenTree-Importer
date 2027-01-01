@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { running } from '#test/support/stage-sessions.ts'
-import { result, snapshotOf, stageJob, tools } from '#test/support/stage-outputs.ts'
+import { result, stageJob, tools } from '#test/support/stage-outputs.ts'
 import {
   ledLot,
   facts,
@@ -12,13 +12,14 @@ import {
   lotIdentity,
   lotFacts,
 } from '#test/support/lead-facts.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 // A lot's facts record beside its identity: supersession, reliance rules and its readers.
 describe('publishing Examine’s facts', () => {
   test('new facts supersede the lot’s earlier record and keep the estimate when the count holds', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -48,7 +49,7 @@ describe('publishing Examine’s facts', () => {
   })
 
   test('facts and identities refuse to rely on each other, or on another lot’s observation', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -99,8 +100,8 @@ describe('publishing Examine’s facts', () => {
 
     // Lot A's facts relying on lot B's observation.
     const crystal = await batch.lot('16 mhz crystal')
-    const theirs = (await snapshotOf(batch.fixture, batch.batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const theirs = (await snapshotOf(batch.fixture, batch.batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     const foreign = await result(
       session.propose(
@@ -131,7 +132,7 @@ describe('publishing Examine’s facts', () => {
   })
 
   test('a doubtful field without question material, or a field both given and undetermined, stores nothing', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const session = tools(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const led = await ledLot(batch)
@@ -176,7 +177,7 @@ describe('publishing Examine’s facts', () => {
   })
 
   test('facts published while Research runs reach its brief; a new identity leaves them current', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture } = batch
     const session = tools(batch)
     const lead = await running(fixture, batch.leadAttempt)

@@ -8,6 +8,7 @@ import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { datasheetPlan } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
+import { orderLot, orderOf, orderPlan } from '#test/support/order-plan.ts'
 import { planRecords } from '#test/support/plan-records.ts'
 import { GIVERS } from './record-basis-givers.ts'
 
@@ -28,6 +29,9 @@ const everyValue = newRecordsPlan({
   },
 }).plan
 
+const PRICE = { purchase_price: '1.5', purchase_price_currency: 'AUD' }
+const PRICED_LINE = orderLot.line({ price: '1.5', currency: 'AUD' })
+
 /** Between them, plans holding every kind of step. */
 const PLANS: EffectsPlan[] = [
   everyValue,
@@ -35,6 +39,14 @@ const PLANS: EffectsPlan[] = [
   cataloguePlan().plan,
   changesPlan(everyChange()).plan,
   datasheetPlan('new').plan,
+  orderPlan(
+    orderOf({
+      create: { description: 'Two bags', currency: 'AUD', note: 'Rang them' },
+      lots: [orderLot(1, { line: PRICED_LINE }), orderLot(2, { line: PRICED_LINE })],
+      finishes: true,
+    }),
+    { details: PRICE },
+  ).plan,
 ]
 
 const everyStep = PLANS.flatMap((plan) =>

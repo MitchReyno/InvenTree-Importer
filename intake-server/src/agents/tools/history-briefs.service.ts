@@ -7,7 +7,7 @@ import type {
 import { sealedBriefPage } from '#/processing/brief/brief-pages.service.ts'
 import { withoutRemovedMedia } from '#/processing/brief/brief-removal.service.ts'
 
-/** A `/7` attempt's sealed brief, where its input keeps it, and when the attempt was queued. */
+/** An attempt's sealed brief, where its input keeps it, and when the attempt was queued. */
 export interface AttemptBrief {
   attemptId: string
   inputId: string
@@ -61,7 +61,7 @@ function onPage(queuedAt: string, span: PageSpan) {
 }
 
 /**
- * Where the briefs of the `/7` attempts queued within the page's span sit, newest first, with
+ * Where the briefs of the attempts queued within the page's span sit, newest first, with
  * each one's stage and sealed section counts from the manifest the page already decodes. A page
  * fetches no stored brief page and returns no entries.
  */

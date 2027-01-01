@@ -1,6 +1,7 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { captureLogs } from '#test/support/logs.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { FAKE_BINDING } from '#test/support/fake-media-batch.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
@@ -43,7 +44,6 @@ describe('work.service', () => {
     assert.deepInclude(seen, {
       actor_id: FAKE_BINDING.actorId,
       target_id: FAKE_BINDING.targetId,
-      match_batches: [BATCH],
       paused_batches: [],
       paused_truncated: false,
       work_truncated: false,
@@ -62,15 +62,6 @@ describe('work.service', () => {
     assert.include(queries[from + 1]!.text, 'REPEATABLE READ READ ONLY')
   })
 
-  test('a batch of an earlier version is not listed as Match’s', async () => {
-    const { config, pool } = await world()
-    const earlier = { ...config, profileId: 'shared-vm-agent/1' } as unknown as HeaderReadConfig
-
-    const { match_batches } = await headerWork(pool, earlier, BATCH)
-
-    assert.deepEqual(match_batches, [])
-  })
-
   test('names the paused batches, and counts one that is open too only once', async () => {
     const { facts, header } = await world([BATCH])
     facts.paused = true
@@ -83,6 +74,23 @@ describe('work.service', () => {
       batch_steps!.map(({ batch_id, paused }) => [batch_id, paused]),
       [[BATCH, true]],
     )
+  })
+
+  test('still answers when the batch at work can’t be read, and says what is missing', async (t) => {
+    const { records } = captureLogs(t)
+    const { header, tables } = await world()
+    for (const input of tables.processing_input!) {
+      input.manifest_bytes = Buffer.from('{}')
+    }
+
+    for (const open of [undefined, BATCH]) {
+      const seen = await header(open)
+
+      assert.deepEqual([seen.work, seen.active_sessions], [[], []])
+      assert.isTrue(seen.work_truncated)
+      assert.isTrue(seen.sessions_truncated)
+    }
+    assert.isNotEmpty(records)
   })
 
   test('is refused once the server it was opened for is another', async () => {

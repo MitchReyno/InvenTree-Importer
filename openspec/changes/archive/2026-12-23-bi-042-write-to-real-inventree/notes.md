@@ -188,7 +188,7 @@ Task 1 (PR-A, #596) recorded InvenTree 1.5.0's write behaviour on the local stac
 
 ## Open items
 
-Final at archive, 2026-12-23. Every open defect or limit in merged code below has an issue, or says why it needs none. [BI-082](../../bi-082-release-held-stock-photos/README.md) owns the held stock photo, [BI-011](../../bi-011-remove-unused-legacy-code/proposal.md) PR-K the cutover and activation code, and [BI-043](../../bi-043-import-parity-with-cli/tasks.md) task 8 the `resend_link` count if a target ever switches from `/4`. No decision, blocker or prerequisite is left open.
+Final at archive, 2026-12-23. Every open defect or limit in merged code below has an issue, or says why it needs none. [BI-082](../../bi-082-release-held-stock-photos/README.md) owns the held stock photo, [BI-011](../../bi-011-remove-unused-legacy-code/proposal.md) PR-K the cutover and activation code, and [BI-043](../2026-12-29-bi-043-import-parity-with-cli/tasks.md) task 8 the `resend_link` count if a target ever switches from `/4`. No decision, blocker or prerequisite is left open.
 
 - \#592: CLI evidence uploads send a dotted `model_type` that 1.5.0 refuses. It is outside this change and marked with `TODO(#592)`.
 - \#607: the apply gate's witness and writer-claim files are written in place, so a crash can leave a partial file that blocks apply until repaired by hand. It is merged behaviour outside this change, marked with `TODO(#607)`.
@@ -231,7 +231,7 @@ Final at archive, 2026-12-23. Every open defect or limit in merged code below ha
 - \#1248 (Medium, marked in `approval-target.ts`): the approve button reads "InvenTree" and can be pressed before the page knows which server it writes to.
 - \#1244 (Medium): a create or upload left unknown with no record ID can only be inspected by hand, and the operator can't settle it afterwards, so its source stays blocked (design "Risks and open decisions", "An effect with no PK whose Part was deleted"). Marked in `supported-effect-result.ts`.
 - \#1249 (Low, `TODO(#1249)` in `designate.service.ts`): a designation can report a refusal although its activation was published.
-- \#1250 (Low, `TODO(#1250)` in `cutover.service.ts`): two kinds of `/2` run block the switch to `/3` for good. BI-011's PR-K removes the switch, and its task 11 names the issue.
+- \#1250 (Low, marked in `cutover.service.ts`): two kinds of `/2` run block the switch to `/3` for good. BI-011's PR-K removes the switch, and its task 11 names the issue.
 - \#1251 (Low, marked in `supported-effect-result.ts`): a lost create other than stock doesn't name the record to look for in InvenTree.
 - \#1252 (Low, marked in `RoundOutcome.tsx`): a refused gaps fill or Part image links to Capture instead of the Part record.
 - \#1253 (Medium, marked in `DevTools.tsx`): Dev mode always says approvals write only to the test InvenTree.

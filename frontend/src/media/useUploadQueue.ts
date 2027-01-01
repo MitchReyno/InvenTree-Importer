@@ -372,6 +372,7 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       return true
     }
     if (outcome.kind === 'refused') {
+      // TODO(#1730): a resend refused before the server's lookup says nothing of the first upload.
       update(entry.id, {
         status: 'not_added',
         request: undefined,

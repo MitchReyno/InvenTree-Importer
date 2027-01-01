@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
@@ -8,26 +9,21 @@ import { transaction } from '#/db/database.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import { notifyRevisionOnce } from '#/processing/currentness.service.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
-import { recordsReader } from '#/records/reader.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { checkedSelection } from '#/review/selection.service.ts'
-import {
-  catalogue,
-  facts,
-  estimate,
-  ledLot,
-  observeMaker,
-  type Batch,
-} from '#test/support/field-figures.ts'
-import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { edit, inputOf, result, snapshotOf, tools } from '#test/support/stage-outputs.ts'
-import { running } from '#test/support/stage-sessions.ts'
+import { catalogue, estimate, observeMaker } from '#test/support/field-figures.ts'
+import { formedBatch, type Batch } from '#test/support/lot-pipeline.ts'
+import { result, tools } from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
 import {
   overrideItems,
   publishFacts,
   publishIdentity,
   toldValues,
 } from '#test/support/value-notices.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot, facts } from '#test/support/lead-facts.ts'
+import { recordsWithProcessing } from '#test/support/records-read.ts'
 
 useSystemClock()
 
@@ -40,14 +36,14 @@ const COUNTED = {
 
 /** A batch whose lead counted its LED lot. */
 async function counted(t: TestContext, values: Record<string, unknown> = COUNTED) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const led = await ledLot(batch)
   const proposalId = await publishFacts(batch, led, values)
   const lotId = led.lot.id
   const set = (quantity: object) =>
     edit(batch.fixture, batch.batchId, { kind: 'lot', id: lotId, quantity })
   const setStock = async (stock: Record<string, unknown>) => {
-    const held = (await snapshotOf(batch.fixture, batch.batchId)).stock?.lots.find(
+    const held = (await snapshotOf(batch.fixture, batch.batchId)).stock.lots.find(
       (item) => item.lot_id === lotId,
     ) as Record<string, unknown> | undefined
     const base = Object.fromEntries(
@@ -165,24 +161,18 @@ describe('value notices for the facts Examine gave', () => {
 
   test('a batch default the lot inherits overrides its packaging', async (t) => {
     const { batch, told } = await counted(t)
-    await edit(batch.fixture, batch.batchId, {
-      kind: 'defaults',
-      quantity: { mode: 'unset' },
-      location: { mode: 'unset' },
-      stock: {
-        packaging: { mode: 'set', value: { kind: 'tube' } },
-        base: { packaging: { mode: 'unset' } },
-      },
-    })
+    const tube = { mode: 'set' as const, value: { kind: 'tube' } }
+    const read = await snapshotOf(batch.fixture, batch.batchId)
+    await edit(batch.fixture, batch.batchId, settingsSave(read, { stock: { packaging: tube } }))
     assert.deepEqual(await told(), [['packaging: bag, opened -> tube (edit)']])
   })
 
   test('a field question’s answer is told as an answer', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     const lead = await running(batch.fixture, batch.leadAttempt)
     const published = await result(
-      tools(batch).propose(lead, facts(led, estimate(led, '50', 'low', ['100']))),
+      tools(batch).propose(lead, facts(led, { quantity: estimate(led, '50', 'low', ['100']) })),
     )
     assert.strictEqual(published.ok, true, JSON.stringify(published))
     const read = (await batch.fixture.http(`/batches/${batch.batchId}/field-questions`))
@@ -226,12 +216,12 @@ describe('value notices for the facts Examine gave', () => {
     const crystal = await batch.lot('16 mhz crystal')
     await edit(fixture, batchId, {
       kind: 'observation_move',
-      observation_id: crystal.evidence_observation_ids![0],
+      observation_id: crystal.evidence_observation_ids[0],
       lot_id: lotId,
     })
-    const [first, second] = [led.lot, crystal].map((lot) => lot.evidence_observation_ids![0])
+    const [first, second] = [led.lot, crystal].map((lot) => lot.evidence_observation_ids[0])
     for (const id of [first, second]) {
-      const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+      const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
         (item) => item.id === id,
       )!
       await edit(fixture, batchId, {
@@ -265,8 +255,8 @@ describe('value notices for the facts Examine gave', () => {
   test('facts an observation’s count made stale still say what the lead gave', async (t) => {
     const { batch, led, set, told } = await counted(t)
     const snapshot = await snapshotOf(batch.fixture, batch.batchId)
-    const observation = snapshot.evidence_observations!.find(
-      (item) => item.id === led.lot.evidence_observation_ids![0],
+    const observation = snapshot.evidence_observations.find(
+      (item) => item.id === led.lot.evidence_observation_ids[0],
     )!
     await edit(batch.fixture, batch.batchId, {
       kind: 'observation',
@@ -392,12 +382,7 @@ describe('value notices at the other writers', () => {
   test('confirming the agent’s value from its record tells nobody', async (t) => {
     const { batch, lotId, told } = await counted(t)
     const { fixture, batchId } = batch
-    const { records } = await recordsReader(
-      fixture.api.pool,
-      fixture.config,
-      fixture.config,
-      false,
-    ).withProcessing(batchId)
+    const { records } = await recordsWithProcessing(fixture.api.pool, fixture.config, batchId)
     const record = records.records.find((item) => item.key === `stock_item:${lotId}`)!
     const values = record.proposed_values?.filter((item) => item.confirm) ?? []
     assert.isAbove(values.length, 0)
@@ -429,7 +414,7 @@ describe('value notices at the other writers', () => {
       },
     )
     const merged = await ledLot(batch, 'Merged')
-    const held = (await snapshotOf(fixture, batchId)).stock!.lots
+    const held = (await snapshotOf(fixture, batchId)).stock.lots
     assert.deepEqual(held.find((item) => item.lot_id === merged.lot.id)?.packaging, {
       mode: 'unknown',
     })
@@ -470,7 +455,7 @@ describe('value notices at the other writers', () => {
 
 describe('value notices for the identity Examine gave', () => {
   test('an MPN the lead gives a lot the operator already identified is not placed, so not told', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await startPart(batch, [led.lot.id], 'LTST-C191KRKT')
     assert.deepEqual(await toldValues(batch, batch.leadJob), [])
@@ -482,7 +467,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('the lead moving a lot to a Part the operator identified is told what it replaced', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await ledLot(batch)
     const crystal = await batch.lot('16 mhz crystal')
@@ -502,7 +487,7 @@ describe('value notices for the identity Examine gave', () => {
       tools(batch).propose_lot(again, {
         base_revision: (await snapshotOf(fixture, batchId)).revision,
         lot_id: led.lot.id,
-        observation_ids: led.lot.evidence_observation_ids!,
+        observation_ids: led.lot.evidence_observation_ids,
         part: { part_subject_id: part },
       }),
     )
@@ -515,7 +500,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('confirming another MPN tells the lead, though the edit stales its identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT', manufacturer: 'Vishay' })
     await startPart(batch, [led.lot.id], 'LTST-C191KRKT')
@@ -525,7 +510,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('lots on one Part: only the lot the lead identified is told of', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     const crystal = await batch.lot('16 mhz crystal')
     await publishIdentity(batch, led, { mpn: 'LTST-C190KRKT', manufacturer: 'Vishay' })
@@ -539,7 +524,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('a maker already observed under a longer name isn’t told in its place', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await observeMaker(batch, randomUUID(), '63', 'Vishay Dale')
     await publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: 'Vishay' })
@@ -550,7 +535,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('another spelling of the lead’s part number replaces nothing', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await publishIdentity(batch, led, { mpn: 'ltst-c191 krkt', manufacturer: 'Lite-On Inc' })
     await startPart(batch, [led.lot.id], 'LTST-C191KRKT')
@@ -558,7 +543,7 @@ describe('value notices for the identity Examine gave', () => {
   })
 
   test('confirming the identity Examine gave tells nobody', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const led = await ledLot(batch)
     await publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' })
     await startPart(batch, [led.lot.id], 'LTST-C191KRKT')

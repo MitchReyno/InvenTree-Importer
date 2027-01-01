@@ -60,6 +60,12 @@ describe('problemActions', () => {
     })
   })
 
+  it('routes too many files to Capture, where they are unlinked', () => {
+    expect(problemActions(issue('media_scope_limit'), context)).toEqual([
+      { kind: 'link', label: 'Change its files in Capture', href: `#${b}/capture` },
+    ])
+  })
+
   it('routes the warnings the server raises to the screens that own them', () => {
     expect(problemActions(issue('no_supporting_evidence', 'warning'), context)).toEqual([
       { kind: 'link', label: 'Link evidence on the Map', href: `#${b}/review/map` },

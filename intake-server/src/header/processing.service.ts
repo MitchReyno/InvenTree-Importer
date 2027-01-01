@@ -17,11 +17,9 @@ import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/
 import { batchMatchIn } from '#/processing/match/read.service.ts'
 import { readMatchWork, waitingBatches } from '#/processing/match/work.service.ts'
 import { doubtfulBatches, jobStages, jobOpenCounts } from '#/processing/reads.service.ts'
-import {
-  fieldQuestionBatches,
-  fieldQuestionCount,
-  type HeaderBatch,
-} from './field-questions.service.ts'
+import { fieldQuestionCount, type MatchedBatch } from '#/processing/open-questions.service.ts'
+import { unreadableBatches, type UnreadableBatches } from '#/processing/unreadable-batches.ts'
+import { fieldQuestionBatches } from './field-questions.service.ts'
 
 type BatchSteps = NonNullable<HeaderWorkDto['batch_steps']>
 
@@ -84,20 +82,26 @@ export async function processingHeaderWork(
   pausedIds: readonly string[] = [],
   /** What earlier reads worked out; without one, this read works every count out itself. */
   memory: FieldQuestionMemory = fieldQuestionMemory(),
-): Promise<{ work: HeaderWorkDto['work']; batchSteps: BatchSteps; waitingTruncated: boolean }> {
+  unreadable: UnreadableBatches = unreadableBatches(),
+): Promise<{
+  work: HeaderWorkDto['work']
+  batchSteps: BatchSteps
+  waitingTruncated: boolean
+  /** The open batch's records couldn't be read, so its failed and finished jobs are missing. */
+  unread: boolean
+}> {
   const work: HeaderWorkDto['work'] = []
   const batchSteps: BatchSteps = []
 
   // A batch checked for a field question may then be counted, from the same read.
-  const batches = new Map<string, Promise<HeaderBatch>>()
+  const batches = new Map<string, Promise<MatchedBatch>>()
 
   const readBatch = (id: string) => {
     const read =
       batches.get(id) ??
       captureInTransaction(client, config, id).then(async ({ snapshot }) => ({
         capture: snapshot,
-        // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
-        match: await batchMatchIn(client, config, snapshot),
+        match: await batchMatchIn(client, snapshot),
       }))
     batches.set(id, read)
     return read
@@ -120,27 +124,21 @@ export async function processingHeaderWork(
       ...(capture.archived ? { batch_archived: true as const } : {}),
       lots: live.size,
       steps: countStageWork(counted, live, await fieldQuestionCount(client, config, batch, memory)),
-      ...(match.pipeline === 'match'
-        ? {
-            match_work: await readMatchWork(
-              client,
-              id,
-              {
-                lots: match.lots,
-                questions: match.questions,
-                jobs: counted,
-                liveLotIds: live,
-              },
-              capture.archived,
-            ),
-          }
-        : {}),
+      match_work: await readMatchWork(
+        client,
+        id,
+        { lots: match.lots, questions: match.questions, jobs: counted, liveLotIds: live },
+        capture.archived,
+      ),
     })
     return current.jobs
   }
 
-  if (batchId) {
-    for (const job of await currentJobs(batchId)) {
+  const openJobs = batchId
+    ? await unreadable.readable(batchId, 'counts', () => currentJobs(batchId))
+    : undefined
+  if (batchId && openJobs) {
+    for (const job of openJobs) {
       const active = activity.jobs.find((candidate) => candidate.attempt_id === job.attempt_id)
       work.push({
         kind: 'processing',
@@ -223,6 +221,7 @@ export async function processingHeaderWork(
     Math.max(0, room - ahead.size) + pausedIds.length + 1,
     readBatch,
     memory,
+    unreadable,
   )
   const { counted, truncated } = batchesToCount(room, {
     asking: waiting.asking,
@@ -232,8 +231,16 @@ export async function processingHeaderWork(
     queued: waiting.queued,
     paused: pausedIds.filter((id) => id !== batchId).sort(),
   })
+  // A batch at work or paused is still listed without its counts; any other would show nowhere.
+  let hidden = false
   for (const id of counted) {
-    await currentJobs(id)
+    const jobs = await unreadable.readable(id, 'counts', () => currentJobs(id))
+    hidden ||= !jobs && !active.includes(id) && !pausedIds.includes(id)
   }
-  return { work, batchSteps, waitingTruncated: truncated }
+  return {
+    work,
+    batchSteps,
+    waitingTruncated: truncated || hidden,
+    unread: batchId !== undefined && !openJobs,
+  }
 }

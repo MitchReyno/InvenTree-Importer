@@ -1,6 +1,6 @@
 # bi-068-join-running-lot-group-sessions
 
-Status: brief only. No proposal, design or tasks yet. It is the last of four changes agreed on 2026-12-18; [`bi-070-confidence-and-sources-on-every-value`](../archive/2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-068](.openspec.yaml).
+Status: proposed. The [proposal](proposal.md), [design](design.md), [delta spec](specs/processing-agent-sessions/spec.md) and [tasks](tasks.md) take over from this brief, which keeps the history they come from. It is the last of four changes agreed on 2026-12-18; [`bi-070-confidence-and-sources-on-every-value`](../archive/2026-12-20-bi-070-confidence-and-sources-on-every-value/proposal.md) lists all four. Legacy ID: [BI-068](.openspec.yaml).
 
 ## Intended outcome
 
@@ -24,7 +24,7 @@ One batch of eight lots, read from the development database that day (the batch 
 
 Paths are under `intake-server/src`.
 
-- A lot is put on a session in one place only: `claimGroup` (`processing/lot-claim.service.ts`), in the transaction that creates the session. The rule is in `docs/agent-sessions.md` ("Grouping at claim", decided 2026-11-23): a session never takes a lot after its claim, so its inputs stay sealed. The main spec says a lot that becomes ready after the claim goes to a new session.
+- A lot is put on a session in one place only: `claimGroup` (`processing/lot-claim.service.ts`), in the transaction that creates the session. The rule was decided on 2026-11-23 and is in the main spec and `intake-server/src/processing/ARCHITECTURE.md`: a session never takes a lot after its claim, so its inputs stay sealed. The main spec says a lot that becomes ready after the claim goes to a new session.
 - The claim sweep ran on every pass of the session worker, about twice a second, and sealed whatever was unclaimed at that instant.
 - Match settles lots one at a time, each after its own inventory reads, so a batch's lots become ready about a second apart.
 - `sameGroupTerms` requires the same Match mode and the same step text.
@@ -62,16 +62,19 @@ A full plan for this change was drafted in #1009 and stopped after two review ro
 5. **Proof of delivery.** The group's control cursor cannot prove that a session never saw a lot.
 6. **Recovery.** Recovery was planned on a connection that cannot requeue a lot, and it treated a lost provider conversation as an interruption.
 
-Findings 3 to 5 are about delivering new work to a running session and knowing it arrived. That is the delivery [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) builds, which is why this change comes after it.
+Findings 3 to 5 are about delivering new work to a running session and knowing it arrived. That is the delivery [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/) builds, which is why this change comes after it.
 
 ## Relation to other work
 
-- Needs [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/): both change how lots stay in running sessions.
+- Needs [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/) and [`revalidate-stale-lots-in-session`](../revalidate-stale-lots-in-session/): both change how lots stay in running sessions.
 - The direct fix's quiet period and slot check stay in place. A join is tried first for a late lot, and the claim's wait covers the rest.
 
 ## Open decisions
 
-- Whether a lot may join a session that is mid-turn, or only one that is queued, waiting or finished. A queued session has sent no opening yet and is the simplest case.
-- What a session that has finished and lost its provider conversation does with a joining lot.
-- Whether a released lot may rejoin the session it left.
-- How the media pin grows: a second pin for the joining lot, or a pin that may be extended.
+All settled on 2026-12-29:
+
+- **Joining mid-turn:** no. The lot waits for the turn to end, and [`join-lots-mid-turn`](../join-lots-mid-turn/) follows (Mitch, JL-1).
+- **Finished sessions:** a setting: always, within an hour of finishing, or never (Mitch, JL-2).
+- **A session that has lost its provider conversation:** goes back to how it was, and the lot gets a new session ([D6](design.md#d6-a-failed-introduction-leaves-no-trace-on-the-session)).
+- **A released lot rejoining the session it left:** no ([D3](design.md#d3-which-session-matches)).
+- **How the media pin grows:** it doesn't need to ([D5](design.md#d5-no-media-pin-for-a-joined-lot)).

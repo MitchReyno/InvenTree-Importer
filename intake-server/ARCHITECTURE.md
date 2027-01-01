@@ -11,6 +11,8 @@
 `api/server.ts` assembles the API. The web process never starts an apply worker, decoder or provider. Review the [development launcher](../docs/development.md) before changing supervision. Keep migrations explicit and separate from restricted runtime credentials.
 Use configured actor, target and context. Validate Host, Origin, CSRF, content and exact scalars before commands. Never let request input select an origin, role, credential or deployment.
 
+A request the app declines is a `Refusal` (`errors/refusal.ts`), whichever module declines it, and every route module answers one through `api/errors.ts`. Any other error is left to `api/server.ts`: a request Fastify rejects keeps its 4xx, and anything else is a logged 500.
+
 ## Signing in with InvenTree
 
 `access` owns who is asking. The server has one access mode, fixed at startup: the development key, or sign-in through the configured InvenTree. The [setup guide](../docs/sign-in.md) covers registration and settings.
@@ -38,7 +40,7 @@ Use only bounded semantic reads. Check identity, status, JSON and body deadlines
 `inventory/transport.ts` enforces a target binding. It cannot authorise a request. Keep writes out of web and research. The apply child needs committed intent and a permitted capability for each send. Do not redirect or automatically retry.
 Check [target designation](src/execution/ARCHITECTURE.md#designated-targets) before changing transport. Reject protected aliases before any network call.
 Keep owned disposable writes on literal loopback. Designated deployments require exact origin, separate writer and reader users, verified identity and activation witnesses.
-Designated writes to a real server are qualified on the local development InvenTree 1.5.0 only, for the effects [its qualification](src/execution/ARCHITECTURE.md#qualification-on-a-real-server) lists. The rest is not yet qualified end to end through a designated `/4` deployment; real-server recordings cover some of its endpoint behaviour.
+A new designation runs `/5`, which is [qualified](src/execution/ARCHITECTURE.md#qualification-on-a-real-server) on the local development InvenTree 1.7.8 for the effects listed there. For some of the others, recordings of 1.5.0 and 1.7.8 cover the endpoint behaviour they rely on.
 
 ## Evidence observations and agent-formed lots
 
@@ -50,7 +52,9 @@ Use reviewed SQL migrations and the existing transaction client throughout a com
 The runner records migrations by file name, so never rename an applied one. Two open branches can each pass with the same new number: run the migration file test against the updated base after the first merges, because rerunning an old workflow checks the earlier merge commit.
 
 `db/authority.ts` exposes payload-bound idempotency inside the caller-owned transaction, byte verification and commit-ordered event allocation.
+Media edits, warning dismissals and instructions are answered with a state that can be larger than the 256 KiB a retained answer holds, so they retain only the revision they made (`db/answered-by-read.ts`). A replay of one changes nothing and is answered with the state as it is by then. Other commands, such as Capture edits, replay their first answer.
 Idempotency serializes absent as well as present keys using a transaction advisory lock; exact canonical bytes are compared as well as their digest.
+Damaged stored data that the command's own work meets is refused as `stored_data_damaged`, since that attempt saved nothing; in a retained answer, or after an effect, it stays a failure.
 Different property order is equivalent; changed semantic payload conflicts. Domain writes and dedup result must commit together.
 A lost commit acknowledgement is **not automatically retried**; consuming features must inspect stable keys read-only and retain uncertainty.
 No network call belongs inside a retried database transaction.
@@ -93,19 +97,21 @@ Reads occur outside locks, with three concurrent requests and a thirty-second ov
 A second locked dependency/history check precedes immutable plan/preview/index publication. The sealed prepare-outcome response binds the complete canonical preview, including human-facing labels and excluded lot IDs; workspace and approval verify its digest, schema, encoding and exact preview/command/batch/preparation identity.
 Approval (`review/approve-preparation.service.ts`) rechecks current authority but executes the exact retained plan bytes; it never substitutes a freshly serialized draft.
 
-Before the first Examine lead in a fresh `/7` batch, Start waits while any present, ready original other than a fetched datasheet lacks an observation, including an unassigned original within the quiet period.
+Before the first Examine lead in a fresh batch, Start waits while any present, ready original other than a fetched datasheet lacks an observation, including an unassigned original within the quiet period.
 An evidence-free batch uses its operator-entered lots’ Match decisions. Creating the first Examine lead later preserves those decisions.
 
-For a `/7` batch (by `batchInputVersion`, the rule Start uses), preparation also runs Match's validation before approval (`review/match/match-gate.service.ts`, `processing/match/validation.service.ts`).
+Preparation also runs Match's validation before approval (`review/match/match-gate.service.ts`, `processing/match/validation.service.ts`).
 Its first locked step blocks a selected lot without searching while it has an open match question, a pending search or identity work, no outcome in force, or an executable target its outcome didn't decide; then pass 3 reruns Match's search outside the locks, within the same read budget, each read journalled as a list-read intent and result (migration `0052`, `manual_list_read_intent`/`manual_list_read_result`), and checks the import reference in the retained contribution history as a local result.
 Pass 3 keeps every Part and stock item the search finds, not the five a question shows, and any unavailable read, a follow-up read included, makes the validation unavailable.
 Every proof of absence, in Match's searches, pass 3 and the executor's re-read, goes through `proveCompleteList` (`inventory/complete-list.ts`): one response with a stable total, as many unique rows as it states, each the scoped Part's; anything else is unknown.
 The lot's target is compared with its outcome by `targetAgrees` (contracts) on `resolvedTarget` (`review/resolved-target.ts`, which includes an earlier run's output for the lot's draft), at preparation and again at approval. Pass 3 covers that Part too, but none of its stock.
 Pass 3's facts about the target are present, absent or unknown, and a plan depending on an unknown one is blocked. Publication records each lot's validation (`manual_match_validation`) with the search generation, identity and outcome revisions and key digest it pinned.
-Approval refuses a `/7` lot without a passed validation, or under its Match lock with an open question, pending identity work, a newer search or a changed revision.
+Approval refuses a lot without a passed validation, or under its Match lock with an open question, pending identity work, a newer search or a changed revision.
 Every issue about an earlier approval names its run only when the operator may read it (`review/run-access.service.ts`).
 Each validation binds its ordered read intents and results, and the preparation seals the full set of lot validations. Reopening the preparation or approving it verifies the seal.
-A lot with no remote reads binds an empty journal. A `/5` preparation journals its [catalogue draft checks](src/execution/effects.md#effects-plan-5-catalogue-creates) in the same tables (`subject_kind`), and reopening it requires exactly the reads its new drafts need. A first approval requiring Match validation must be prepared again if it predates migration `0061`.
+A lot with no remote reads binds an empty journal. A preparation journals its [catalogue draft and new supplier checks](src/execution/effects.md#effects-plan-5-catalogue-creates) in the same tables (`subject_kind`), and reopening it requires exactly the reads its new records need. A first approval requiring Match validation must be prepared again if it predates migration `0061`.
+
+A batch that asks for a [purchase order](src/review/purchase-order/README.md) has it planned by the same preparation, from the same read budget and journal. Approval plans it again from the kept reading, not a new one.
 
 New approval, executor reservation/run, command/outbox, semantic idempotency and event commit together. Exact replay recalls the original approval/run even after later draft edits or fake stock deletion.
 Changed payload/actor conflicts. New approval checks cumulative source history; unresolved/unknown work blocks later rounds, and an approved contribution can be approved again only when its run is over and never made it ([claims](src/execution/claims.md)).
@@ -133,7 +139,9 @@ Migration `0008_operator_review.sql` adds append-only capture tables: lot lineag
 Those four writes, and the review-context reads, use Drizzle on the caller-owned client. An unknown evidence group still fails as `group_not_found` from SQLSTATE `23503`.
 
 `GET /api/v1/batches/:id/operator-review` is a repeatable-read projection. It returns each active lot's review state (`unreviewed`, `reviewed`, `changed_after_review`), typed blocking issues and warnings with any current dismissal, lineage, retired lots, the last round each lot was approved in and what became of it there (`last_round`), and the latest instructions.
+This read and `GET /api/v1/batches/:id/manual` build each lot's material from one shared read of the batch (`batchMaterials` in `review/media/media-material.service.ts`), so their cost barely grows with its lots. Nothing may write to the batch between two materials from one `batchMaterials`, so a command that changes the batch makes another after its write.
 Review state uses the same exact-bytes rule as preparation.
+A Part or lot whose own media is over what one takes gets a blocking issue that names it (`media_scope_limit`), and every other lot reads as usual. The review itself has no size limit: its contract bounds each list, and nothing retains it.
 
 Warnings are deterministic: `no_supporting_evidence` and `possible_duplicate_part`. A dismissal needs a reason and binds to the subject's fact digest, so it stops counting once those facts change.
 A subject's review bytes are a `manual-subject-review/3` document: its facts, its current dismissals and its predecessor lots, with an empty list where there are none.
@@ -142,7 +150,7 @@ Unresolved warnings block review, preparation and approval. Blocking issues cann
 Bulk edits, restructures (split, merge with explicit same-contribution confirmation, move between Part proposals) and instructions lock the batch, check the expected revision and commit one capture revision.
 Restructures refuse lots a round still has, and a split or merge also refuses one the operator said wasn't made (`lot_said_not_made`). With `preview: true` the server applies the command inside a savepoint, reports the exact impact and rolls back; previews keep no idempotency record and return no new IDs.
 
-Retired lots stay in `CaptureSnapshot.lots` so Processing and media history remain readable; the snapshot marks them with an optional server-projected `retired: true`, which active lots omit so their bytes are unchanged.
+Retired lots stay in `CaptureSnapshot.lots` so Processing and media history remain readable; every lot in the snapshot carries `retired`, `true` once it is split or merged.
 Capture edits, notes, media links and attachment selections refuse them with `lot_retired`, and selection for review or preparation treats them as blocking.
 Processing refuses new starts with `subject_retired` and treats their existing work as stale, as described in the [Processing boundary](src/processing/ARCHITECTURE.md#retired-subjects).
 
@@ -178,7 +186,7 @@ Status is an observation. Scope, observation age, work coverage and command auth
 
 `processing/sessions/session-replacement.service.ts` owns the revision-checked replacement command for terminal or non-resumable session attempts, including the Examine lead.
 It locks current capture/media and the processing lane/job/attempt, verifies the session state and absence of a held agent slot, then creates a fresh scoped attempt while retaining lineage history and pending input. Chat sent to the old session through that lot, and never given to it, moves to the replacement in the same transaction.
-`processing/start-fresh-eligibility.service.ts` runs every refusal the command makes before its first write as a read: the profile, an archived batch, a retired lot, unready or oversized media, a session that isn't stopped, a slot still held by any attempt of the job, Inventory's predecessors, a stale pinned identity and, through `prepareSessionAttempt` shared with the command, a retired profile or stage, missing agent settings, an oversized input and an unconfigured runner channel.
+`processing/start-fresh-eligibility.service.ts` runs every refusal the command makes before its first write as a read: an archived batch, a retired lot, unready or oversized media, a session that isn't stopped, a slot still held by any attempt of the job, a lot Match hasn't cleared, a stale pinned identity and, through `prepareSessionAttempt` shared with the command, missing agent settings, an oversized input and an unconfigured runner channel.
 It reads capture, media and settings once per read and takes no locks, and `db/read-transaction.ts` answers a check repeated in one read-only snapshot from its first answer; the command still checks everything in its transaction, and agent settings aren't on a batch's event stream.
 Adapter policy and private conversation provenance are owned by [agents](src/agents/ARCHITECTURE.md). Replacement never grants inventory effects or live qualification.
 

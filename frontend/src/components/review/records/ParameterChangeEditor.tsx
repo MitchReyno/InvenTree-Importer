@@ -290,6 +290,7 @@ export function ParameterChangeEditor({
         retry={retry}
         onSave={() => void confirm()}
       >
+        {/* TODO(#1528): still offered once a round has made the change. */}
         {confirmed && (
           <Button
             size="sm"

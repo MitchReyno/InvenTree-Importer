@@ -1,3 +1,4 @@
+import { Refusal } from '#/errors/refusal.ts'
 import { assert, chai, describe, test } from 'vitest'
 import { lotStockSelections } from '@invimport/contracts'
 import { sha256 } from '#/digest.ts'
@@ -169,7 +170,7 @@ describe('record-files-sequence', () => {
       world.rounds.push({ ...round, lot: 'b', applied: false, tried: false })
       return true
     } catch (error) {
-      if ((error as Error).message === 'source_reserved') {
+      if (error instanceof Refusal && error.code === 'source_reserved') {
         return false
       }
       throw error
@@ -189,7 +190,7 @@ describe('record-files-sequence', () => {
   /** The bytes a file was kept with. */
   async function bytesOf(f: FourthEffects, id: string) {
     const [stored] = await selectFileBytes(f.fixture.db.pool, id)
-    return stored.fileBytes
+    return stored.fileBytes!
   }
 
   async function land(f: FourthEffects, step: Event, world: World) {

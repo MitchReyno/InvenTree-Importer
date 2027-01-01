@@ -396,10 +396,8 @@ describe('Descriptions on records', () => {
 
   it('reads each lot’s quantity from its stock item, keeping an estimate an estimate', async () => {
     const user = userEvent.setup()
-    // An AI lot that inherits never takes the batch default of 10, as approval reads it.
     const snapshot = {
       ...batch,
-      defaults: { ...batch.defaults, quantity: { mode: 'set', value: '10' } },
       lots: batch.lots.map((item) =>
         item.id === id(104)
           ? { ...item, origin: 'agent', quantity: { mode: 'inherit' }, estimated_quantity: '12' }
@@ -489,7 +487,7 @@ describe('Descriptions on records', () => {
     const draftBatch = (parent: object | null) =>
       ({
         ...batch,
-        defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+        defaults: { location: { mode: 'unset' } },
         settings_intent: { default_location_draft: draftId },
         observations: [
           ...observations,
@@ -556,7 +554,7 @@ describe('Descriptions on records', () => {
     const draftId = id(600)
     const snapshot = {
       ...batch,
-      defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+      defaults: { location: { mode: 'unset' } },
       settings_intent: { default_location_draft: draftId },
       target_context_id: context,
       reference_drafts: [

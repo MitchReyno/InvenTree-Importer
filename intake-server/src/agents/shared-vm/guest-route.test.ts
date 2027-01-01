@@ -20,7 +20,6 @@ describe('guest-route', () => {
       { profile_id: 'synthetic-session/1' },
       { profile_id: 'synthetic-session/1', agent: claude },
       { profile_id: 'native-agent/3', agent: claude },
-      { profile_id: 'shared-vm-agent/1', agent: claude },
       { profile_id: 'shared-vm-agent/4' },
       { profile_id: 'shared-vm-agent/4', agent: { ...claude, provider: 'other' } },
       { profile_id: 'shared-vm-agent/4', agent: { ...claude, authentication: 'other' } },
@@ -39,7 +38,7 @@ describe('guest-route', () => {
       '[]',
       '{}',
       JSON.stringify({ manifest: { profile_id: 'synthetic-session/1' } }),
-      JSON.stringify({ manifest: { profile_id: 'shared-vm-agent/1', agent: claude } }),
+      JSON.stringify({ manifest: { profile_id: 'native-agent/3', agent: claude } }),
     ]) {
       assert.isUndefined(reapCommand(text), text)
     }

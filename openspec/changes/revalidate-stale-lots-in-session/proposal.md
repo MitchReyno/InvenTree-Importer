@@ -9,7 +9,7 @@ When a `/7` lot's identity changes after its Research and Images sessions have r
 - A lot whose identity broke before its group's first turn is released at the claim, so a group sealed a second before an identity change costs a second session (the batch in [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/README.md) showed two extra sessions from one such lot).
 - A session told that its work is stale has one way back: publish it again in full. It cannot say that an earlier output still holds.
 
-[`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) (BI-072) stops count and same-item corrections from staling the identity, and keeps the release for reading and region corrections only as an interim that this change owns (its NS-3 and NS-7).
+[`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/) (BI-072) stops count and same-item corrections from staling the identity, and keeps the release for reading and region corrections only as an interim that this change owns (its NS-3 and NS-7).
 
 After this change:
 
@@ -20,12 +20,12 @@ After this change:
 5. **Sessions work under an identity revision.** Publish, keeping, asking and flagging about a lot, the claim and a lot's wait check the identity revision the session works under, which moves when it acknowledges Match's item for the new identity, not the identity proposals its input sealed.
 6. **The session closes the questions the change settled.** An identity change closes no question. The decision notice lists the session's open questions on the lot, and the session closes, with a new `close_question` tool and a reason, each one the change answered, made invalid or made redundant. Until then a question stays open, a blocking one keeps blocking, and Review marks it as asked before the identity changed. Flags stay.
 
-Mitch decided RV-1 to RV-7 on 2026-12-21 ([notes.md](notes.md#decisions)); the outcomes above follow his answers.
+Mitch decided RV-1 to RV-7 on 2026-12-21 and RV-8 on 2026-12-29 ([notes.md](notes.md#decisions)); the outcomes above follow his answers.
 
 ## Change identity and linked items
 
 - Change: `revalidate-stale-lots-in-session`. Branches `<type>/revalidate-stale-lots-in-session-<suffix>`; subjects `type(revalidate-stale-lots-in-session): …`. It has no BI number, and none is allocated ([docs/openspec.md](../../../docs/openspec.md#capture-and-change-identity)).
-- Needs [`bi-072-notify-sessions-of-overrides`](../bi-072-notify-sessions-of-overrides/) (BI-072): its reading-or-region identity basis (D6), quiet period (D7), steering (D11), blocking questions and flags (D12) and per-value references (D4). This change replaces its interim release (NS-3) and decides NS-7.
+- Needs [`bi-072-notify-sessions-of-overrides`](../archive/2026-12-29-bi-072-notify-sessions-of-overrides/) (BI-072): its reading-or-region identity basis (D6), quiet period (D7), steering (D11), blocking questions and flags (D12) and per-value references (D4). This change replaces its interim release (NS-3) and decides NS-7.
 - Needs [`bi-071-decide-fields-from-confidence`](../archive/2026-12-24-bi-071-decide-fields-from-confidence/) (BI-071): the identity's `undetermined` fields, which the identity revision counts, and the rule that a lot's review binds to values, not to the output that gave them, which lets a kept output keep the review.
 - [`bi-068-join-running-lot-group-sessions`](../bi-068-join-running-lot-group-sessions/) (BI-068) lists this change as a prerequisite. After it, an identity change no longer releases a lot, so a released lot rejoining its session (one of BI-068's open questions) arises only from Start fresh and failures.
 - [`match-provisional-answers`](../bi-050-match-provisional-answers/) (BI-050) changes a lot's decision later; a changed decision reaches a session that keeps its lot as a `match` item, as today, unless the binding no longer continues.
@@ -70,12 +70,11 @@ Non-goals:
 
 - A Capture binding change that Match's `bindingContinues` refuses (the lot moved to another draft Part with other identifiers) still queues the stage again, as today. So do a regroup (`processing/regroup.service.ts:27`), Start fresh, cancellation, retirement and a session's failure.
 - A stage the new outcome skips still ends the lot's work as finished (`finishLotWork`).
-- Keeping an output other than `research/1` and `images/1`. A stale amendment is published again if it still holds, since the app merges it into the identity afresh. A stale match note stops nothing: its keys stand until the identity revision or Capture binding changes (BI-072 design D13).
+- Keeping an output other than `research/1` and `images/1`. A stale amendment cannot be kept; it leaves the lot's identity and can be published again (RV-8, design D14). A stale match note stops nothing: its keys stand until the identity revision or Capture binding changes (BI-072 design D13).
 - Per-value currentness of an earlier output (RV-2 option C).
 - Closing or rewording questions automatically on an identity change (RV-5).
 - Waking an idle session for an unchanged identity.
 - A lot joining a running session (BI-068).
-- Earlier inputs than `/7`, which keep today's notices.
 
 Compatibility: Research's and Images' packs change, so batches sealed before the change are removed at each cutover, as in BI-070 to BI-072 ([AGENTS.md](../../../AGENTS.md#database-contents)). Configuration is kept. The meaning of `processing_match.identity_revision` changes for new revisions only; no row is rewritten.
 
@@ -107,14 +106,14 @@ None.
 
 ## Impact and dependencies
 
-- **contracts:** the `identity_hold` change kind; `keep_output`'s arguments, patch and result, and a shared patch applier; `close_question`'s arguments and result; an optional `identity_revision` and closure on the retained question; an optional `unchanged` on the publish result; optional `kept_from` and `patched_fields` (derived from the stored patch at read) on the retained proposal; the tool names in the session tool list.
+- **contracts:** the `identity_hold`, `open_question` and `open_flag` change kinds; an optional `identity` on the answer payload; `keep_output`'s arguments, patch and result, and a shared patch applier; `close_question`'s arguments and result; an optional `identity_revision` and closure on the retained question; an optional `unchanged` on the publish result; optional `kept_from`, `kept_under` and `patched_fields` (derived from the stored patch at read) on the retained proposal; the tool names in the session tool list.
 - **intake-server:** the identity core in `requestSearch`, with `processing_match.identity_content_digest` so an operator identity's content counts; Examine's publish skipping an identical identity; one rule for whether a lot may run (`lotMayRun`, with an SQL twin for the worker's claim query) and a store check over the identity revision, also refusing a lot session's `ask` and `flag` about a lot while it fails, with their readers; `onLeadIdentity`, `claimGroupLots`, `continuable` and `reconcileOutcomeStages` keeping the lot; the hold from every path that stops an identity, the stale notices and the decision notices (including a same-revision `identity_decision` item); each `/7` question's identity revision, `close_question` and its `processing_question_closure` table, and the answer item's revision lines; the `keep_output` handler and the `processing_proposal_kept` table; Research's and Images' pack rows; docs.
 - **frontend:** session history and the Review record name a kept output's source and patched fields; Review marks a question asked before the identity changed and shows a closed question's reason.
 - **Cutover:** existing batches are removed before each pack migration runs.
 
 ## Open decisions and assumptions
 
-RV-1 to RV-7 were decided on 2026-12-21 ([notes.md](notes.md#decisions)). RV-7: an operator's answer to a question asked before the lot's identity changed commits as today, with no confirmation step.
+RV-1 to RV-7 were decided on 2026-12-21 and RV-8 on 2026-12-29 ([notes.md](notes.md#decisions)). RV-8: a stale amendment leaves the lot's identity. RV-7: an operator's answer to a question asked before the lot's identity changed commits as today, with no confirmation step.
 
 Assumptions:
 

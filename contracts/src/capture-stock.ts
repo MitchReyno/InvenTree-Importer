@@ -125,7 +125,7 @@ export const CaptureStockDefaultsEdit = object({
   base: CaptureStockDefaults,
 })
 
-/** Every stock detail selection of a batch; absent from a snapshot that has none. */
+/** Every stock detail selection of a batch; empty when it has none. */
 export const CaptureStockDetails = object({
   defaults: CaptureStockDefaults,
   /** Lots with at least one selection, by lot ID. */
@@ -293,8 +293,8 @@ const INHERIT = { mode: 'inherit' } as const
 const UNSET = { mode: 'unset' } as const
 
 /** A lot's own selections, every field present; an absent one inherits. */
-export function lotStockSelections(details: CaptureStockDetailsDto | undefined, lotId: string) {
-  const entry: Partial<LotEntry> = details?.lots.find((item) => item.lot_id === lotId) ?? {}
+export function lotStockSelections(details: CaptureStockDetailsDto, lotId: string) {
+  const entry: Partial<LotEntry> = details.lots.find((item) => item.lot_id === lotId) ?? {}
   return {
     batch: entry.batch ?? INHERIT,
     tags: entry.tags ?? INHERIT,
@@ -307,8 +307,8 @@ export function lotStockSelections(details: CaptureStockDetailsDto | undefined, 
 }
 
 /** The batch defaults, every field present; an absent one is unset. */
-export function stockDefaults(details: CaptureStockDetailsDto | undefined) {
-  const defaults = details?.defaults ?? {}
+export function stockDefaults(details: CaptureStockDetailsDto) {
+  const defaults = details.defaults
   return {
     batch: defaults.batch ?? UNSET,
     tags: defaults.tags ?? UNSET,
@@ -344,10 +344,7 @@ export interface EffectiveStock {
   approximate: boolean
 }
 
-export function effectiveLotStock(
-  details: CaptureStockDetailsDto | undefined,
-  lotId: string,
-): EffectiveStock {
+export function effectiveLotStock(details: CaptureStockDetailsDto, lotId: string): EffectiveStock {
   const own = lotStockSelections(details, lotId)
   const defaults = stockDefaults(details)
   // Lot tags add to the default tags; a lot that clears or doesn't know its tags has none.
@@ -372,10 +369,10 @@ export function effectiveLotStock(
  * retired lot is never added, so its price doesn't count.
  */
 export function stockCurrencyRefusal(
-  details: CaptureStockDetailsDto | undefined,
+  details: CaptureStockDetailsDto,
   retired: ReadonlySet<string> = new Set(),
 ) {
-  for (const lot of details?.lots ?? []) {
+  for (const lot of details.lots) {
     if (retired.has(lot.lot_id)) {
       continue
     }
@@ -529,20 +526,16 @@ export function planLotStockEdit(
 
 /**
  * Stock defaults against the batch's defaults as they stand, as `planLotStockEdit` does a lot's.
- * With `complete` every default is sent, an omitted one as unset.
+ * Every default is sent, an omitted one as unset.
  */
 export function planStockDefaultsEdit(
   current: StockDefaultSelections,
   edit: CaptureStockDefaultsEditDto,
-  { complete }: { complete: boolean },
 ): StockEditPlan<StockDefaultField> {
   const write: Partial<Record<StockDefaultField, StockSelection>> = {}
   const changed: StockDefaultField[] = []
   for (const field of STOCK_DEFAULT_FIELDS) {
-    const sent = (edit[field] as StockSelection | undefined) ?? (complete ? UNSET : undefined)
-    if (sent === undefined) {
-      continue
-    }
+    const sent = (edit[field] as StockSelection | undefined) ?? UNSET
     const base = edit.base[field] as StockSelection | undefined
     if (base === undefined) {
       throw new StockDetailError('stock_base_missing')

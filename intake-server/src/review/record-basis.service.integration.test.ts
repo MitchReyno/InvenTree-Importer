@@ -4,19 +4,21 @@ import { transaction } from '#/db/database.ts'
 import { decodeRecordBasis } from '#/execution/record-files/basis.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { valueNotices } from '#/processing/value-notices.service.ts'
-import { ledLot } from '#test/support/field-figures.ts'
+
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
-import { edit, snapshotOf } from '#test/support/stage-outputs.ts'
+
 import { publishFacts, toldValues } from '#test/support/value-notices.ts'
 import type { ManualConfig } from './authority.service.ts'
 import { planWithBasis } from './record-basis.service.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
 describe('record-basis.service', () => {
   test('a value the operator put in an agent’s place is theirs, and agrees with no proposal', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await ledLot(batch)
     const lotId = led.lot.id

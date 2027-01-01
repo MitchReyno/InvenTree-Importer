@@ -106,7 +106,6 @@ describe('session-photo-view-crops', () => {
       store: setup.store,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       cropCacheDir: join(setup.root, 'crops'),
     }
     return sessionTools(context)

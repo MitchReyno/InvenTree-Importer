@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import {
   retainPartTransfers,
@@ -27,6 +27,7 @@ import {
   type EffectsPlan,
   type RecordPrior,
 } from './effects-plan.ts'
+import { orderStepKey, type PurchaseOrderPlan } from './purchase-order-plan.ts'
 
 export function indexedSupportedOperations(plan: EffectsPlan) {
   return [
@@ -101,12 +102,12 @@ export async function requirePriorPart(
   const createdParts = await selectCreatedPart(client, plan, subjectId, prior)
   const row = createdParts[0]
   if (!row || row.specDigest.toString('hex') !== specDigest) {
-    throw new Error('prior_part_binding_invalid')
+    throw new DecodeError('prior_part_binding_invalid')
   }
   const approved = await selectPriorPartRunPlan(client, prior)
   const retained = approved[0]
   if (!retained) {
-    throw new Error('prior_part_authority_missing')
+    throw new DecodeError('prior_part_authority_missing')
   }
   const original = decodeEffectsPlan(retained.plan_bytes, retained.plan_digest)
   const binding = original.parts.find((part) => part.subjectId === subjectId)
@@ -117,7 +118,7 @@ export async function requirePriorPart(
     binding.prior !== null ||
     binding.specDigest !== specDigest
   ) {
-    throw new Error('prior_part_binding_invalid')
+    throw new DecodeError('prior_part_binding_invalid')
   }
   const state = (await supportedStates(client, prior.runId, original)).find(
     (state) => state.operationKey === row.operationKey,
@@ -128,7 +129,7 @@ export async function requirePriorPart(
     state.remotePks[0] !== prior.pk ||
     state.createIntentId !== prior.intentId
   ) {
-    throw new Error('prior_part_unconfirmed')
+    throw new DecodeError('prior_part_unconfirmed')
   }
 }
 
@@ -140,16 +141,16 @@ export async function requireSupportedIndex(
   const indexed = await selectSupportedOperations(client, runId)
   const expected = indexedSupportedOperations(plan)
   if (indexed.length !== expected.length) {
-    throw new Error('supported_index_missing')
+    throw new DecodeError('supported_index_missing')
   }
   for (const operation of expected) {
     const stored = indexed.find((row) => row.operationKey === operation.key)
     if (!stored || stored.kind !== operation.kind || stored.partSubjectId !== operation.subject) {
-      throw new Error('supported_index_mismatch')
+      throw new DecodeError('supported_index_mismatch')
     }
     verifyBytes(stored.specBytes, stored.specDigest)
     if (stored.specBytes.toString('utf8') !== canonical(operation.spec)) {
-      throw new Error('supported_index_mismatch')
+      throw new DecodeError('supported_index_mismatch')
     }
   }
   await requirePartTransfers(client, runId, plan)
@@ -165,7 +166,7 @@ export async function requireSupportedIndex(
         row.operationKey !== logicalEffectKey(binding.subjectId, 'create_part') ||
         row.specDigest.toString('hex') !== binding.specDigest
       ) {
-        throw new Error('part_identity_missing')
+        throw new DecodeError('part_identity_missing')
       }
     }
   }
@@ -191,17 +192,18 @@ export async function requirePriorRecord(
     state.verification === 'missing_or_changed' ||
     state.verification === 'unavailable'
   ) {
-    throw new Error('prior_record_unconfirmed')
+    throw new DecodeError('prior_record_unconfirmed')
   }
 }
 
 /**
- * Every reused location and supplier is still its original run's usable confirmed output. A reused
- * catalogue record is read in InvenTree before each create that names it instead.
+ * Every location and supplier all of a plan's lines reuse is still its original run's usable
+ * confirmed output. One only Parts name, a supplier or a catalogue record, is read in InvenTree
+ * before each create that names it instead.
  */
 export async function reusedRecordsUsable(client: Pool | PoolClient, plan: EffectsPlan) {
   for (const binding of referenceBindings(plan)) {
-    if (!binding.prior) {
+    if (!binding.prior || ('onlyForParts' in binding && binding.onlyForParts)) {
       continue
     }
     try {
@@ -224,7 +226,7 @@ async function requirePriorRecordIdentity(
   const rows = await selectPriorRecordIdentity(client, plan, draftId, prior)
   const row = rows[0]
   if (!row || row.specDigest.toString('hex') !== specDigest) {
-    throw new Error('prior_record_binding_invalid')
+    throw new DecodeError('prior_record_binding_invalid')
   }
   return row.operationKey
 }
@@ -245,11 +247,20 @@ function referenceBindings(plan: EffectsPlan) {
   ]
 }
 
+const orderBinding = ({ draftId, specDigest, prior }: PurchaseOrderPlan) => ({
+  draftId,
+  specDigest,
+  prior,
+  kind: 'purchase_order' as const,
+  key: orderStepKey(draftId, 'create_order'),
+})
+
 /** Every record an earlier or this run of the source makes from a draft, one identity each. */
 function recordBindings(plan: EffectsPlan) {
   return [
     ...referenceBindings(plan),
     ...(plan.catalogue ?? []).map((binding) => ({ ...binding, key: catalogueCreateKey(binding) })),
+    ...(plan.purchaseOrder ? [orderBinding(plan.purchaseOrder)] : []),
   ]
 }
 
@@ -278,7 +289,7 @@ async function requireRecordIdentities(
       row.operationKey !== binding.key ||
       row.specDigest.toString('hex') !== binding.specDigest
     ) {
-      throw new Error('record_identity_missing')
+      throw new DecodeError('record_identity_missing')
     }
   }
 }
@@ -286,7 +297,7 @@ async function requireRecordIdentities(
 async function priorPlan(client: Pool | PoolClient, runId: string) {
   const approved = await selectRunPlan(client, runId)
   if (!approved[0]) {
-    throw new Error('prior_record_authority_missing')
+    throw new DecodeError('prior_record_authority_missing')
   }
   return decodeEffectsPlan(approved[0].bytes, approved[0].digest)
 }

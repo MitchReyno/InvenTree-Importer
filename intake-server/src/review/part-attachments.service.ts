@@ -2,7 +2,7 @@ import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
 import { clock } from '#/time/clock.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { canonical } from '@invimport/contracts/json'
+import { canonical, DecodeError } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
 import { journalResponse } from '#/execution/journal-response.ts'
@@ -339,7 +339,7 @@ export async function requirePartTransferReads(
   const reads = await selectTransferReads(client, batchId, commandId)
   const expected = plan.partAttachments.filter((transfer) => transfer.prior !== null)
   if (reads.length !== expected.length * 2) {
-    throw new Error('part_transfer_read_authority_missing')
+    throw new DecodeError('part_transfer_read_authority_missing')
   }
   for (const transfer of expected) {
     const prior = transfer.prior!
@@ -347,7 +347,7 @@ export async function requirePartTransferReads(
     const metadata = rows.find((row) => row.intent.kind === 'metadata')
     const file = rows.find((row) => row.intent.kind === 'file')
     if (!metadata || !file || file.intent.metadataParentId !== metadata.intent.id) {
-      throw new Error('part_transfer_read_parent_mismatch')
+      throw new DecodeError('part_transfer_read_parent_mismatch')
     }
     for (const row of rows) {
       const intent = row.intent
@@ -368,7 +368,7 @@ export async function requirePartTransferReads(
         !row.receiptBytes ||
         !row.receiptDigest
       ) {
-        throw new Error('part_transfer_read_authority_changed')
+        throw new DecodeError('part_transfer_read_authority_changed')
       }
       verifyBytes(intent.requestBytes, intent.requestDigest)
       verifyBytes(row.receiptBytes, row.receiptDigest)
@@ -382,14 +382,14 @@ export async function requirePartTransferReads(
         ...(intent.kind === 'file' ? { metadataIntentId: metadata.intent.id } : {}),
       })
       if (row.receiptBytes.toString('utf8') !== expectedReceipt) {
-        throw new Error('part_transfer_read_receipt_changed')
+        throw new DecodeError('part_transfer_read_receipt_changed')
       }
       if (
         intent.kind === 'file' &&
         (row.responseDigest.toString('hex') !== transfer.version.blobDigest ||
           String(row.responseSize) !== transfer.version.byteSize)
       ) {
-        throw new Error('part_transfer_read_content_changed')
+        throw new DecodeError('part_transfer_read_content_changed')
       }
     }
   }

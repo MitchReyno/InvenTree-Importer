@@ -73,7 +73,7 @@ Use `pnpm impact status` for exemptions. Judgment-only files still need the adve
 
 - Run `pnpm workflow-sync` after skill or agent changes.
 
-- Do not run the full intake PostgreSQL tier or the full intake functional tier locally. Those commands are `pnpm db:intake test`, `pnpm db:intake test:functional`, `pnpm test:intake:pg`, `pnpm test:intake:functional`, and the intake-server scripts `test:pg`, `test:functional`, `test:functional:parallel` and `test:functional:serial` when they include every file.
+- Do not run the full intake PostgreSQL tier or the full intake functional tier locally. Those commands are `pnpm db:intake test`, `pnpm db:intake test:functional`, `pnpm test:intake:integration`, `pnpm test:intake:functional`, and the intake-server scripts `test:pg`, `test:functional`, `test:functional:parallel` and `test:functional:serial` when they include every file.
   GitHub Actions runs the full tiers as the **Intake Tests** integration and functional jobs. Before relying on those jobs, run the fast suite and only the individual PostgreSQL or functional test files that cover the change, to catch most failures from the change.
 
 - Scripted tool servers and fixture replies in `intake-server` tests must return only what the real tools can: keep them within the `@invimport/contracts` limits, and pin evidence and version IDs wherever the code under test sorts by them.
@@ -92,7 +92,7 @@ Do not migrate, delete or reseed real local data as part of layout/tooling work.
 
 ## Database contents
 
-Until real batches exist, name incompatible test rows in the plan and PR. Remove only those before running, preserving configuration and unaffected data. Apply a new migration on the existing database. Never edit applied migrations. Refuse startup on migration mismatch.
+No batch counts as real until the owner says app data must be kept, even after writes to a real InvenTree. Until real batches exist, name incompatible test rows in the plan and PR. Remove only those before running, preserving configuration and unaffected data. Apply a new migration on the existing database. Never edit applied migrations. Refuse startup on migration mismatch.
 Never delete retained data to resolve startup failure. Follow [recovery](docs/development.md).
 
 No backfills, old-shape readers, compatibility rollbacks or old-row tests. Leave existing compatibility until removing its path ([BI-011](openspec/changes/bi-011-remove-unused-legacy-code/)). Once real batches exist, migrate or preserve compatibility. Do not build that now.
@@ -101,3 +101,4 @@ Keep client and server contracts aligned. Remote inventory is outside this rule.
 ## Integration trunk
 
 Use a conventional feature branch per change targeting `main`. Commit, push and open a draft PR before first review. Mark ready only after a round finds nothing new.
+A failed coverage check is advisory. [Judge each case](docs/workspace-checks.md#before-merging) before merging.

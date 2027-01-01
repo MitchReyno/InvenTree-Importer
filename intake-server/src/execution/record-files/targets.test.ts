@@ -1,7 +1,15 @@
 import { assert, describe, test } from 'vitest'
+import {
+  MADE_ORDER,
+  orderLot,
+  orderOf,
+  orderPlan,
+  PLANNED_SUPPLIER_PART,
+} from '#test/support/order-plan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { everyEffectPlan, EXISTING_PART, id, REUSED_PART } from '#test/support/effects-run-plan.ts'
+import { suppliedPlan } from '#test/support/new-supplier.ts'
 import { changesPlan, everyChange } from '#test/support/existing-part-changes.ts'
 import { datasheetPlan, HELD_MAKER_PART } from '#test/support/manufacturer-datasheets.ts'
 import { linesNeeding } from '#/execution/effects/needing-lines.ts'
@@ -166,6 +174,8 @@ describe('targets', () => {
       everyEffectPlan(),
       cataloguePlan(),
       changesPlan(everyChange()),
+      suppliedPlan(),
+      suppliedPlan({}),
       ...(['held', 'added', 'new'] as const).map((on) => datasheetPlan(on)),
     ]
     for (const { plan } of plans) {
@@ -181,6 +191,24 @@ describe('targets', () => {
     assert.strictEqual(
       targetKey({ model: 'part', record: { operationKey: id(1) } }),
       `part:step:${id(1)}`,
+    )
+  })
+
+  test('an order’s file tells of every step on it, whichever round made it', () => {
+    const lots = [orderLot(1, { supplierPart: PLANNED_SUPPLIER_PART }), orderLot(2)]
+    const made = orderPlan(orderOf({ lots, finishes: true })).plan
+    assert.include(
+      grouped(made),
+      'purchaseorder create_order: create_order create_order_line create_order_line issue_order complete_order',
+    )
+    const [first, second] = made.operations.map(({ operationKey }) => operationKey)
+    assert.deepEqual(lotsOfStep(made, stepOf(made, 'issue_order')), [first, second])
+    assert.deepEqual(lotsOfStep(made, stepOf(made, 'create_order_line')), [first])
+
+    const later = orderPlan(orderOf({ prior: MADE_ORDER, status: 'placed', lots })).plan
+    assert.include(
+      grouped(later),
+      `purchaseorder ${MADE_ORDER.pk}: create_order_line create_order_line`,
     )
   })
 })

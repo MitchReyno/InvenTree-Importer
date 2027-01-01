@@ -59,6 +59,7 @@ describe('the VM stage profile', () => {
     'logos',
     'logo-look-alikes',
     'same-part',
+    'parameter-templates',
   ]
 
   const IMAGES_GUIDE = [
@@ -89,7 +90,6 @@ describe('the VM stage profile', () => {
     assert.strictEqual(row.qualification, 'native_unverified')
     const policy = sessionProfiles['shared-vm-agent/4']
     assert.strictEqual(policy.instructionVersion, 'shared-vm-agent/4')
-    assert.strictEqual(policy.toolProfileVersion, 'native-session-stage-tools/1')
     assert.strictEqual(row.instruction_digest.toString('hex'), policy.instructionDigest)
     assert.strictEqual(sha256Hex(row.instruction_bytes), policy.instructionDigest)
     const base = row.instruction_bytes.toString('utf8')
@@ -115,14 +115,27 @@ describe('the VM stage profile', () => {
       assert.match(pack, /high when .*, medium when .*, low when /)
       assert.notMatch(pack, /agreement|examine-identity\/1/)
     }
+    for (const pack of [researchPack, await packText(fixture, 'shared-vm-agent/4', 'images')]) {
+      assert.match(pack, /identity_hold says/)
+      assert.match(pack, /Acknowledge that item/)
+      assert.match(pack, /call close_question with a reason/)
+      assert.match(pack, /call keep_output with its proposal_id alone/)
+      assert.notMatch(pack, /publish it again, whole/)
+    }
     assert.match(researchPack, /A value may cite a page listed there/)
     // A new category is proposed only after a search of InvenTree, which may be unavailable.
     assert.match(researchPack, /search InvenTree before proposing a new one/)
     assert.match(researchPack, /If InvenTree can't be searched, carry on/)
+    assert.match(researchPack, /list the templates InvenTree links to your category/)
+    // A template already in the batch is kept when its link can't be looked up.
     assert.match(
       researchPack,
-      /For templates and companies the vocabulary is only what the batch has looked up/,
+      /cite the template you have a reference for, with a null category_mapping/,
     )
+    assert.match(researchPack, /say whether InvenTree was searched/)
+    // The same for a maker, and one that may be the same company is left to the operator.
+    assert.match(researchPack, /the vocabulary lacks the maker, search InvenTree before proposing/)
+    assert.match(researchPack, /get its reference anyway, propose yours as new and name the other/)
     // Research is offered every source kind, and each pack writes a whole reference with every field.
     for (const kind of SourceKind.anyOf.map((item) => item.const)) {
       assert.include(researchPack, kind)
@@ -163,6 +176,9 @@ describe('the VM stage profile', () => {
         ...pack.matchAll(/\n(- [^\n]*(?:values entry|relies_on\.values|value change)[^\n]*)/g),
       ]
       assert.lengthOf(values, stage === 'research' ? 3 : 0, stage)
+      if (stage === 'research') {
+        assert.match(values[0][1], /Before you write one anywhere, even in a note, call read_lot/)
+      }
       const overrides = /\n(- An inbox item with an override change[^\n]*)/.exec(pack)?.[1]
       if (stage === 'examine') {
         assert.match(overrides ?? '', /Theirs stands: don't publish that field again unless/)
@@ -191,6 +207,8 @@ describe('the VM stage profile', () => {
     )
     for (const item of [...guides.examine, ...guides.research, ...guides.images]) {
       assert.ok(item.bytes <= GUIDE_SECTION_MAX_BYTES, `${item.section} is ${item.bytes} bytes`)
+      // `ResearchV1` takes only proposed_new.
+      assert.notMatch(item.text, /propose_new/, item.section)
     }
     // The sections both stages read are the same text.
     for (const section of ['logos', 'logo-look-alikes', 'same-part']) {

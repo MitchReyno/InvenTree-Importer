@@ -1,3 +1,4 @@
+import { AGENT_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -26,15 +27,17 @@ const category = {
 }
 
 const batch = {
+  ...EMPTY_CAPTURE,
   id: id(1),
   title: 'Bench drawer',
   revision: '9',
   archived: false,
   target_context_id: context,
-  defaults: { quantity: { mode: 'unset' }, location: { mode: 'unset' } },
+  defaults: { location: { mode: 'unset' } },
   parts: [],
   lots: [
     {
+      ...AGENT_LOT,
       id: lotId,
       label: 'Crystal tray',
       revision: '1',
@@ -42,7 +45,6 @@ const batch = {
       part_subject_id: null,
       quantity: { mode: 'inherit' },
       location: { mode: 'inherit' },
-      origin: 'agent',
     },
   ],
   observations: [category],
@@ -95,13 +97,21 @@ function show(record: BatchRecordDto, extra: Partial<Parameters<typeof RecordDet
 
 const row = (name: string) => screen.getByRole('row', { name: new RegExp(`^${name} as saved`) })
 
-describe('a /7 record’s values by their outcome', () => {
+describe('a record’s values by their outcome', () => {
   it('shows an accepted value as used, with no prompt to accept or confirm it', async () => {
     show(lot({ fields: [estimate('accepted')] } as Partial<BatchRecordDto>))
     expect(within(row('Quantity')).queryByText('Unconfirmed')).toBeNull()
     await userEvent.click(within(row('Quantity')).getByRole('button', { name: /Source/ }))
     expect(screen.getByText(/used as the quantity/)).toBeTruthy()
     expect(screen.queryByText(/accept or replace/)).toBeNull()
+  })
+
+  it('names the source of a value its session kept', () => {
+    const kept = { proposal_id: id(710), kept_from: id(700), step: 'research', job_id: id(300) }
+    show(lot({ kept_outputs: [kept] } as Partial<BatchRecordDto>))
+    expect(screen.getByRole('note')).toHaveTextContent(
+      'Research kept some of these values from its earlier output',
+    )
   })
 
   it('shows an accepted quantity’s level and sources', () => {
@@ -278,6 +288,23 @@ describe('what agents flagged on the lot', () => {
       'Round 1 didn’t add this lot: InvenTree refused its currency. Correct it in Records, then prepare again.'
 
     expect(screen.getAllByText(said).length).toBeGreaterThan(0)
+  })
+
+  it.each([
+    [
+      'unknown',
+      'It isn’t known yet whether round 1 added this lot. That round shows what can settle it.',
+    ],
+    [
+      'gone',
+      /^Round 1 sent this lot to InvenTree, and its stock item has been deleted there since\./,
+    ],
+  ] as const)('says once on a New lot’s record that its round is %s', (outcome, text) => {
+    const round = { round_number: '1', run_id: null, outcome, live: true } satisfies LotRoundDto
+    show(lot({ state: 'new' }), { rounds: new Map([[lotId, round]]) })
+
+    expect(screen.getByText('New')).toBeVisible()
+    expect(screen.getAllByText(text)).toHaveLength(1)
   })
 
   it('shows on the lot’s own record, and on no other', async () => {

@@ -6,27 +6,21 @@ import { join } from 'node:path'
 import { testCleanup } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
-import { sessionLeadInputManifest } from '#/processing/session-input.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { pipeAgent, pipeCommand, pipeLane } from '#test/support/guest-pipe.ts'
-import { notedMedia } from '#test/support/noted-media.ts'
+import { stageLeadInputFixture } from '#test/support/processing-input.ts'
+import { sessionPrincipal } from '#test/support/session-principals.ts'
 import { serveGuestTurn } from './guest-turn.ts'
 
 useSystemClock()
 
 describe('guest-turn', () => {
   const lane = pipeLane
-  const { capture, descriptor } = notedMedia()
-  const lead = (id: 'synthetic-session/1' | 'shared-vm-agent/1') =>
-    sessionLeadInputManifest(capture, descriptor, {
-      id,
-      web: { public_pages: false, prefer_datasheets: false },
-      ...(id === 'shared-vm-agent/1' ? { agent: pipeAgent, settingsRevision: '1' } : {}),
-    } as Parameters<typeof sessionLeadInputManifest>[2])
-
   test('a manifest no guest runs is refused before the guest does anything, as a turn or a probe', async (t) => {
-    for (const id of ['synthetic-session/1', 'shared-vm-agent/1'] as const) {
-      const command = pipeCommand(lead(id))
+    const scripted = sessionPrincipal({ stage: 'examine' }).manifest
+    const host = stageLeadInputFixture(pipeAgent, 'native-agent/3')
+    for (const manifest of [scripted, host]) {
+      const command = pipeCommand(manifest)
       for (const packet of [command, { inspectTerminal: command }]) {
         const root = await mkdtemp(join(tmpdir(), 'guest-turn-'))
         testCleanup(t).after(() => rm(root, { recursive: true, force: true }))

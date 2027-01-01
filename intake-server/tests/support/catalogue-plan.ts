@@ -9,12 +9,14 @@ import {
 import {
   logicalEffectKey,
   partSpecDigest,
+  type CompanyBinding,
   type PartBinding,
   type RecordPrior,
 } from '#/execution/effects/effects-plan.ts'
 import { buildRealServerPlan } from '#/execution/effects/stage-effects-plan.ts'
 import { linkEffectKey } from '#/execution/effects/stock-steps.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
+import type { ManualMaterial } from '#/review/model.ts'
 import { id, part, SCOPE, SOURCE } from './effects-run-plan.ts'
 
 /** A batch's catalogue drafts, by what each is called below. */
@@ -125,6 +127,13 @@ export function partBinding(
   return { subjectId, spec, specDigest: partSpecDigest(spec), prior } as PartBinding
 }
 
+/** What a lot's effect says of the new Part it is of, as Review's material holds it. */
+export const lotEffect = (lotId: string, { subjectId }: Pick<PartBinding, 'subjectId'>) =>
+  ({
+    lot_id: lotId,
+    part_operation_key: logicalEffectKey(subjectId, 'create_part'),
+  }) as ManualMaterial['effects'][number]
+
 export interface CatalogueRecords {
   /** The drafts an earlier run of the source made. */
   priors?: Partial<Record<DraftName, RecordPrior>>
@@ -136,6 +145,8 @@ export interface CatalogueRecords {
   partPrior?: RecordPrior
   /** Another Part of the batch, whose create a later round may still make. */
   subjectId?: string
+  /** The plan's new suppliers. */
+  companies?: CompanyBinding[]
   /** Moves the stock line to another key, as each approval of a source must. */
   lines?: number
 }
@@ -181,7 +192,7 @@ export function cataloguePlan(records: CatalogueRecords = {}) {
       parts: [binding],
       partAttachments: [],
       locations: [],
-      companies: [],
+      companies: records.companies ?? [],
       catalogue,
       operations: [
         {

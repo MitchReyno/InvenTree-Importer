@@ -1,7 +1,7 @@
 import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import { queryDatabase } from '#/db/database.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
-import { groupMemberPinFailuresSql } from '../inputs.repository.ts'
+import { identityFailuresSql } from '../inputs.repository.ts'
 import { processingMatches } from './schema.ts'
 
 /**
@@ -54,8 +54,7 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
                         SELECT pm.outcome_revision, pm.binding FROM public.processing_attempt_mode pm
                         WHERE pm.attempt_id=w.attempt_id AND pm.applied AND pm.lot_id=w.lot_id
                         ORDER BY pm.acknowledged_at DESC, pm.inbox_item_id DESC LIMIT 1) ap ON true
-                      WHERE w.job_id=${processingJobs.id} AND m.sealed IS NOT NULL
-                        AND ((COALESCE(ap.outcome_revision::text, m.sealed #>> '{outcome,revision}')
+                      WHERE w.job_id=${processingJobs.id} AND ((COALESCE(ap.outcome_revision::text, m.sealed #>> '{outcome,revision}')
                                 IS DISTINCT FROM ${processingMatches.outcomeRevision}::text
                               OR COALESCE(ap.binding, m.sealed->'binding')
                                 IS DISTINCT FROM public.processing_match_binding(${processingMatches.lotId}))
@@ -66,7 +65,7 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
 }
 
 /**
- * `/7` lot work sealed without a Match outcome (queued before Match saw the lot), which waits at
+ * Lot work sealed without a Match outcome (queued before Match saw the lot), which waits at
  * its claim whether or not Match has seen the lot.
  */
 function unseenSealed(): SQL {
@@ -75,7 +74,6 @@ function unseenSealed(): SQL {
     JOIN public.processing_input i ON i.id=w.input_id
     CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb AS manifest) m
     WHERE w.job_id=${processingJobs.id}
-      AND m.manifest ? 'match'
       AND (m.manifest #>> '{match,outcome,revision}') IS NULL))`
 }
 
@@ -101,6 +99,48 @@ function currentMatchItem(): SQL {
 }
 
 /**
+ * `lotMayRun` for the `processing_job` row in the outer query. `failures` gives the parts of the
+ * lot's identity that aren't current.
+ */
+export function lotMayRunSql(db: ReturnType<typeof queryDatabase>, failures: SQL): SQL {
+  const behind = db
+    .select({ lotId: processingMatches.lotId })
+    .from(processingMatches)
+    .where(
+      and(
+        eq(processingMatches.lotId, processingJobs.subjectId),
+        sql`(SELECT COALESCE(ap.identity_revision::text, m.sealed->>'identity_revision')
+             FROM public.processing_lot_work w
+             JOIN public.processing_input i ON i.id=w.input_id
+             CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->'match' AS sealed) m
+             LEFT JOIN LATERAL (
+               SELECT pm.identity_revision FROM public.processing_attempt_mode pm
+               WHERE pm.attempt_id=w.attempt_id AND pm.applied AND pm.lot_id=w.lot_id
+               ORDER BY pm.acknowledged_at DESC, pm.inbox_item_id DESC LIMIT 1) ap ON true
+             WHERE w.job_id=${processingJobs.id})
+            IS DISTINCT FROM ${processingMatches.identityRevision}::text`,
+        // A revision the lineage's own amendment made is one it works under.
+        sql`NOT EXISTS (SELECT 1 FROM public.processing_identity_work w
+                        JOIN public.processing_identity_work_settlement s ON s.proposal_id=w.proposal_id
+                        WHERE w.lot_id=${processingMatches.lotId} AND w.lineage_id=${processingJobs.id}
+                          AND s.outcome='merged' AND s.identity_revision=${processingMatches.identityRevision})`,
+        sql`NOT (${matchItemsApply()} AND ${currentMatchItem()})`,
+      ),
+    )
+  return sql`(NOT EXISTS (${failures}) AND NOT EXISTS (${behind}))`
+}
+
+/** Whether the lot's `match` items can apply now at all, as `itemCurrent` says. */
+function matchItemsApply(): SQL {
+  return sql`(${processingMatches.searchGeneration} <= ${processingMatches.settledGeneration}
+    AND ${processingMatches.state} NOT IN ('question','held','unavailable')
+    AND NOT EXISTS (SELECT 1 FROM public.processing_identity_work w
+                    WHERE w.lot_id=${processingMatches.lotId}
+                      AND NOT EXISTS (SELECT 1 FROM public.processing_identity_work_settlement ws
+                                      WHERE ws.proposal_id=w.proposal_id)))`
+}
+
+/**
  * Whether the `processing_attempt` row in the outer query has work Match lets run: for a lot
  * group, any active lot that Match doesn't hold; otherwise its job's stage, as `matchHolds`.
  * The outer query joins `processing_job` for the attempt's own job.
@@ -109,13 +149,13 @@ export function attemptNotHeld(
   db: ReturnType<typeof queryDatabase>,
   { slotOrder = false }: { slotOrder?: boolean } = {},
 ): SQL {
-  // The worker can still claim a broken pin to repair it. Only work that can take a slot
-  // has priority over a newer session when that newer session asks for a slot.
-  const failures = sql.raw(groupMemberPinFailuresSql())
+  // The worker can still claim a lot whose identity's basis broke, to repair it. Only work that can
+  // take a slot has priority over a newer session when that newer session asks for a slot.
+  const failures = sql.raw(identityFailuresSql('processing_job.subject_id'))
   const eligible = slotOrder
-    ? sql`NOT ${matchHolds(db)} AND NOT EXISTS (${failures})`
+    ? sql`NOT ${matchHolds(db)} AND ${lotMayRunSql(db, failures)}`
     : sql`(WITH failures AS (${failures})
-           SELECT (NOT ${matchHolds(db)} AND (agent_session.turn_count=0 OR NOT EXISTS (SELECT 1 FROM failures)))
+           SELECT (NOT ${matchHolds(db)} AND ${lotMayRunSql(db, sql`SELECT 1 FROM failures`)})
               OR EXISTS (SELECT 1 FROM failures f WHERE NOT EXISTS (
                 SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=f.id)))`
   return sql`CASE WHEN EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})

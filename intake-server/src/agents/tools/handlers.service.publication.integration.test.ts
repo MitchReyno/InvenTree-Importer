@@ -2,12 +2,13 @@ import {
   DEFAULT_DECISION_SETTINGS,
   projectRecords,
   type SealedMatchDto,
+  type SessionRevisionV2Dto,
 } from '@invimport/contracts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { formedBatch, photoWithNote, type Fixture } from '#test/support/lot-pipeline.ts'
-import { requeueLot, running } from '#test/support/stage-sessions.ts'
+import { formedBatch, photoWithNote } from '#test/support/lot-pipeline.ts'
+import { requeueLot, running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
@@ -20,40 +21,20 @@ import { sessionTools } from './handlers.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { lockBlob } from '#/media/blobs/blob-locks.service.ts'
 import { currentBinding } from '#/processing/match/state.service.ts'
-import type { PoolClient } from 'pg'
-import { setTimeout as delay } from 'node:timers/promises'
 import {
   Result,
   citations,
-  edit,
-  inputOf,
   researchOutput,
   result,
-  snapshotOf,
   stageJob,
   tools,
 } from '#test/support/stage-outputs.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
 // What a Processing stage may publish, and the typed outputs it stores.
 describe('publishing a stage’s outputs', () => {
-  /** Waits until some other backend is blocked on a lock the holder's connection holds. */
-  async function waitForBlocked(fixture: Fixture, holder: PoolClient) {
-    const pid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid
-    for (let tries = 0; tries < 200; tries += 1) {
-      const blocked = await fixture.db.pool.query(
-        'SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
-        [pid],
-      )
-      if (blocked.rowCount) {
-        return
-      }
-      await delay(50)
-    }
-    assert.fail('the proposal never waited on the held media lock')
-  }
-
   const CATEGORY_AND_DESCRIPTION = (note: object) => ({
     category: {
       choice: 'proposed_new',
@@ -66,12 +47,12 @@ describe('publishing a stage’s outputs', () => {
   })
 
   test('a /7 stage publishes only its own kind, and Research only what its mode allows', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
     const images = await stageJob(batch, '16 mhz crystal', 'images')
-    const { manifest } = await inputOf(fixture, research.attemptId)
+    const { manifest } = await lotInputOf(fixture, research.attemptId)
     // Match found nothing, so the lot's stages run as after a clear search, sealed with the lot's
     // Capture binding and the identity revision its amendments would build on.
     assert.deepEqual(manifest.match, {
@@ -90,7 +71,7 @@ describe('publishing a stage’s outputs', () => {
       summary: 'A crystal.',
       sources: [note],
       relies_on: reliesOn,
-      markings: [{ observation_id: research.lot.evidence_observation_ids![0], text: ['16 MHz'] }],
+      markings: [{ observation_id: research.lot.evidence_observation_ids[0], text: ['16 MHz'] }],
       candidates: [],
     }
     const researcher = await running(fixture, research.attemptId)
@@ -142,7 +123,7 @@ describe('publishing a stage’s outputs', () => {
       session.propose(lead, {
         proposal: {
           ...identity,
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED'] }],
         },
       }),
     )
@@ -169,7 +150,7 @@ describe('publishing a stage’s outputs', () => {
     const gapsAttempt = await requeueLot(fixture, batchId, research.lot.id, 'research', gapsMatch, [
       ...manifest.pinned_proposal_ids,
     ])
-    assert.deepEqual((await inputOf(fixture, gapsAttempt)).manifest.match, gapsMatch)
+    assert.deepInclude((await lotInputOf(fixture, gapsAttempt)).manifest.match, gapsMatch)
     const filling = await running(fixture, gapsAttempt)
     const outside = await result(session.propose(filling, { proposal: full }))
     assert.deepEqual(paths(outside), ['/proposal/category', '/proposal/description'])
@@ -205,8 +186,8 @@ describe('publishing a stage’s outputs', () => {
     assert.strictEqual(amendment.ok, true, JSON.stringify(amendment))
   })
 
-  test('a /7 lead forms a lot without a count, and its facts’ estimate reaches Review', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+  test('the lead forms a lot without a count, and its facts’ estimate reaches Review', async (t) => {
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     // The synthetic lead formed the LED lot with no count and gave its estimate in its facts.
     const led = await batch.lot('led 0603 red')
@@ -232,7 +213,7 @@ describe('publishing a stage’s outputs', () => {
     const session = tools(batch)
     const lead = await running(fixture, leadAttempt)
     const snapshot = await snapshotOf(fixture, batchId)
-    const observation = snapshot.evidence_observations![0]
+    const observation = snapshot.evidence_observations[0]
     const recorded = await result(
       session.record_observation(lead, {
         base_revision: snapshot.revision,
@@ -262,9 +243,10 @@ describe('publishing a stage’s outputs', () => {
     )
     assert.strictEqual(counted.ok, false)
     assert.strictEqual(counted.error, 'validation_failed')
+    // The contract has no count here: unknown fields are refused on the arguments as a whole.
     assert.deepEqual(
       (counted.issues ?? []).map((issue) => issue.path),
-      ['/estimated_quantity', '/quantity_basis'],
+      [''],
     )
     const formedLot = await result(
       session.propose_lot(lead, {
@@ -339,37 +321,22 @@ describe('publishing a stage’s outputs', () => {
       undefined,
     )
 
-    // A stable identity queues its successors, which takes the photo's media lock, before it
-    // publishes to the batch's stream: while another transaction holds that media lock, the
-    // waiting proposal holds no stream head, so a decode settling meanwhile can't deadlock it.
-    const photo = await fixture.db.pool.query<{ digest: string; stream_id: string }>(
-      `SELECT encode(v.blob_digest,'hex') AS digest, b.stream_id FROM media_version v
-     JOIN capture_batch b ON b.id=v.batch_id WHERE v.id=$1`,
+    // An identity only requests a Match search, so another transaction holding the photo's media
+    // lock, such as a decode settling, neither delays it nor can deadlock with it.
+    const photo = await fixture.db.pool.query<{ digest: string }>(
+      "SELECT encode(blob_digest,'hex') AS digest FROM media_version WHERE id=$1",
       [observation.evidence_version_id],
     )
     const holder = await fixture.db.pool.connect()
-    let pending: Promise<Result> | undefined
     try {
       await holder.query('BEGIN')
       await lockBlob(holder, photo.rows[0].digest)
-      pending = result(session.propose(lead, reelIdentity))
-      await waitForBlocked(fixture, holder)
-      const probe = await fixture.db.pool.connect()
-      try {
-        await probe.query('BEGIN')
-        await probe.query('SELECT 1 FROM ui_stream WHERE id=$1 FOR UPDATE NOWAIT', [
-          photo.rows[0].stream_id,
-        ])
-        await probe.query('ROLLBACK')
-      } finally {
-        probe.release()
-      }
+      const identified = await result(session.propose(lead, reelIdentity))
+      assert.strictEqual(identified.ok, true, JSON.stringify(identified))
     } finally {
       await holder.query('ROLLBACK')
       holder.release()
     }
-    const identified = await pending!
-    assert.strictEqual(identified.ok, true, JSON.stringify(identified))
     // The identity carries no count; the facts record gives the estimate.
     const published = await result(
       session.propose(lead, reelFacts('50', [reelSet(reelLot.observation_set_version!)])),
@@ -399,8 +366,8 @@ describe('publishing a stage’s outputs', () => {
     })
   })
 
-  test('a /7 citation needs a released view on the current attempt, which a restart keeps', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true, images: true })
+  test('a citation needs a released view on the current attempt, which a restart keeps', async (t) => {
+    const batch = await formedBatch(t, { images: true })
     const { fixture, batchId, leadAttempt } = batch
     // Two more photos reach the lead as new evidence. It fetches both, and only the bag's image is
     // released; the lead's own turn already fetched and released the tray.
@@ -435,7 +402,7 @@ describe('publishing a stage’s outputs', () => {
         summary: 'A crystal.',
         sources: [cited],
         relies_on: { fields: ['markings'], sources: [cited] },
-        markings: [{ observation_id: crystal.evidence_observation_ids![0], text: ['16 MHz'] }],
+        markings: [{ observation_id: crystal.evidence_observation_ids[0], text: ['16 MHz'] }],
         candidates: [],
       },
     })
@@ -501,7 +468,7 @@ describe('publishing a stage’s outputs', () => {
   })
 
   test('typed outputs read back, refuse unstorable text, and keep removed readings out of delivery', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const research = await stageJob(batch, '16 mhz crystal', 'research')
@@ -559,8 +526,8 @@ describe('publishing a stage’s outputs', () => {
     )
 
     // A correction not yet read when its photo is removed is given without the readings.
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === research.lot.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === research.lot.evidence_observation_ids[0],
     )!
     await edit(fixture, batchId, {
       kind: 'observation',
@@ -581,7 +548,11 @@ describe('publishing a stage’s outputs', () => {
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })
     const held = await result(session.read_inbox(researcher, { after_seq: '0' }))
-    assert.deepEqual(held.items, [])
+    // Its lot is held, so the group's own notice of that is all it is given.
+    assert.deepEqual(
+      (held.items ?? []).map((item) => (item.payload as SessionRevisionV2Dto).changes),
+      [[{ kind: 'identity_hold', lot_id: research.lot.id }]],
+    )
     const read = await result(
       session.read_inbox(await running(fixture, leadAttempt), { after_seq: '0' }),
     )
@@ -591,12 +562,12 @@ describe('publishing a stage’s outputs', () => {
   })
 
   test('a /7 proposal can’t rely on a suggested observation, which may be dismissed', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const crystal = await batch.lot('16 mhz crystal')
-    const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
-      (item) => item.id === crystal.evidence_observation_ids![0],
+    const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
+      (item) => item.id === crystal.evidence_observation_ids[0],
     )!
     // The operator edited the observation, so Examine's revision of it is only a suggestion.
     await edit(fixture, batchId, {
@@ -662,7 +633,7 @@ describe('publishing a stage’s outputs', () => {
   })
 
   test('a worker without the writer can’t publish a stable /7 identity', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, leadAttempt } = batch
     const led = await batch.lot('led 0603 red')
     const research = await stageJob(batch, 'led 0603 red', 'research')
@@ -673,7 +644,6 @@ describe('publishing a stage’s outputs', () => {
       store: batch.store,
       statusIntervalMs: 0,
       imageBudget: new Map(),
-      deliveredMedia: new Map(),
       figurePreviewWaitMs: 0,
     })
     const { note } = citations((await inputOf(fixture, leadAttempt)).manifest)
@@ -691,7 +661,7 @@ describe('publishing a stage’s outputs', () => {
               { kind: 'observation_set', lot_id: led.id, version: led.observation_set_version },
             ],
           },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
         },
       }),
@@ -735,7 +705,7 @@ describe('publishing a stage’s outputs', () => {
   })
 
   test('a /7 identity saying what the item is must cite its lot’s set, whatever fields it names', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')
@@ -750,7 +720,7 @@ describe('publishing a stage’s outputs', () => {
           summary: 'Red 0603 LEDs, another part.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [
             {
               description: 'LED 0603 amber',
@@ -773,7 +743,7 @@ describe('publishing a stage’s outputs', () => {
           summary: 'Red 0603 LEDs, by their stock number.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
           nsn: {
             value: '5961-01-234-5678',
@@ -793,7 +763,7 @@ describe('publishing a stage’s outputs', () => {
           summary: 'Red 0603 LEDs, part number unread.',
           sources: [note],
           relies_on: { fields: ['markings'], sources: [note] },
-          markings: [{ observation_id: led.evidence_observation_ids![0], text: ['LED 0603 red'] }],
+          markings: [{ observation_id: led.evidence_observation_ids[0], text: ['LED 0603 red'] }],
           candidates: [],
           undetermined: { mpn: { why: 'The reel label is torn.' } },
           questions: { mpn: { prompt: 'Which part number is on the reel?', free_text: true } },
@@ -814,7 +784,7 @@ describe('publishing a stage’s outputs', () => {
   })
 
   test('a /7 lot session neither starts nor publishes for a lot retired in Review', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const session = tools(batch)
     const led = await batch.lot('led 0603 red')

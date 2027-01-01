@@ -50,7 +50,7 @@ test('the switches load from the file, and retired names still load so the launc
     INTAKE_VM_MANAGED: 'true',
     INTAKE_VM_AGENT_DRAIN: 'true',
     INTAKE_TARGET_PROFILE: 'local-inventree',
-    INTAKE_PROCESSING_PROFILE: 'native-agent/2',
+    INTAKE_PROCESSING_PROFILE: 'native-agent/3',
     INTAKE_PERSONAL_MANAGEMENT: '1',
   }
   await writeFile(

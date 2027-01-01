@@ -18,11 +18,13 @@ import {
   isPartChange,
 } from '#/changes/existing-part-results'
 import type { LostRecord } from '#/changes/lost-records'
+import { receiptUnknown } from '#/changes/receipts'
 import { PROMISES } from '#/changes/promises'
 import { stopsAgain } from '#/changes/round-words'
+import { CommandButton } from './CommandButton'
 import { FixLink, type Fix } from './FixLink'
-import { NEVER_AGAIN, goneEnding, neverSentLead, sentAgain } from '#/changes/way-on'
-import { EventTime, Link, Paragraph, Small, Button } from '#/components/ui'
+import { NEVER_AGAIN, goneEnding, isOrderStep, neverSentLead, sentAgain } from '#/changes/way-on'
+import { EventTime, Link, Paragraph, Small } from '#/components/ui'
 import { EffectAnswers } from './EffectAnswers'
 
 type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
@@ -66,7 +68,28 @@ const CONFLICTS: Record<Exclude<Conflict, OperatorAnswer>, string> = {
     'the Part was not purchaseable in InvenTree, which refuses manufacturer and supplier parts of it',
   earlier_stock_found:
     'InvenTree has a stock item that may be the one an earlier round made for this lot, after you said it made nothing',
+  order_not_unique: 'InvenTree has more than one order with this batch’s tag',
+  order_differs: 'the order has another supplier, number or date in InvenTree',
+  order_status_changed: 'someone or something else moved the order in InvenTree',
+  order_line_differs: 'the lot’s line on the order isn’t as this round planned it',
+  order_line_received: 'something was already received on the lot’s order line',
+  order_settings_changed:
+    'an InvenTree setting changed, and would complete the order early or convert the price',
+  part_virtual: 'InvenTree made the Part virtual, and receives no stock of one',
+  order_left_as_is: 'InvenTree didn’t change the order, and you left it as it was',
 }
+
+/** Why a step of an order stopped. It may have been sent first, so none says nothing changed. */
+const ORDER_CONFLICTS: ReadonlySet<Conflict> = new Set([
+  'order_not_unique',
+  'order_differs',
+  'order_status_changed',
+  'order_line_differs',
+  'order_line_received',
+  'order_settings_changed',
+  'part_virtual',
+  'order_left_as_is',
+])
 
 /** Why the conflict stopped the effect, naming the item InvenTree showed. */
 function conflictReason(
@@ -87,6 +110,9 @@ function conflictReason(
       ? `${inspectionTarget(effect)} had a datasheet in InvenTree that this run didn’t add`
       : `${inspectionTarget(effect)} had a datasheet in InvenTree before this run could add one`
   }
+  if (conflict === 'order_status_changed' && effect.existing_record?.value) {
+    return `the order is “${effect.existing_record.value}” in InvenTree`
+  }
   const owner = effect.key_owner ? ` (stock item #${effect.key_owner})` : ''
   return `${changeConflict(effect) ?? CONFLICTS[conflict]}${owner}`
 }
@@ -95,6 +121,9 @@ function conflictReason(
 function inspectionTarget(effect: SupportedEffectResultDto) {
   if (effect.stock_item) {
     return `stock item #${effect.stock_item}`
+  }
+  if (isOrderStep(effect)) {
+    return 'the purchase order'
   }
   if (effect.inputs.part) {
     return `Part ${effect.inputs.part}`
@@ -115,6 +144,8 @@ const DELETED_TARGETS: Partial<Record<SupportedEffectResultDto['kind'], string>>
   supplier: 'the Part, or the manufacturer part it names,',
   create_stock: 'its Part, or a location it needs,',
   create_location: 'the location it was to go in',
+  create_order: 'the supplier it names',
+  create_order_line: 'the purchase order, or the supplier part it names,',
 }
 
 /** The same in a round that also follows a deleted category, template or company. */
@@ -161,6 +192,9 @@ function createdRecord(effect: SupportedEffectResultDto) {
   if (effect.kind === 'create_company') {
     return 'supplier'
   }
+  if (effect.kind === 'create_order') {
+    return 'purchase order'
+  }
   return catalogueNoun(effect)
 }
 
@@ -170,6 +204,10 @@ const ACTIONS: Record<NonNullable<SupportedEffectResultDto['recovery_action']>, 
   resend_link: 'Link the intake barcode again',
   settle_without_link: 'Keep the stock without its intake barcode',
   resend_tags: 'Set the tags again',
+  resend_receive: 'Receive it once more',
+  settle_not_received: 'Settle it as not received',
+  resend_order_action: 'Send it once more',
+  leave_order_as_is: 'Leave the order as it is',
 }
 
 const isAnswer = (conflict: Conflict): conflict is OperatorAnswer =>
@@ -204,6 +242,9 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict, en
     if (effect.kind === 'stock_tags') {
       return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with any tags this run set on it. ${PROMISES.never_again('sent', 'They aren’t')}`
     }
+    if (effect.remote_pks.length === 0) {
+      return `No longer in InvenTree: ${inspectionTarget(effect)} was deleted, with anything this round added to it.${ending}`
+    }
     return `No longer in InvenTree: record #${effect.remote_pks[0]}, which held this, was deleted.${goneEnding(effect)}`
   }
   if (conflict === 'earlier_stock_found') {
@@ -214,6 +255,9 @@ function conflictStatus(effect: SupportedEffectResultDto, conflict: Conflict, en
   if (conflict === 'tags_conflict' && effect.remote_pks.length > 0) {
     return `Tags not confirmed: ${inspectionTarget(effect)} has tags other than the ones planned. ${PROMISES.never_again('sent', 'They aren’t')} A lost update may still replace the item’s tags later, so check them in InvenTree.`
   }
+  if (ORDER_CONFLICTS.has(conflict)) {
+    return `Stopped: ${conflictReason(effect, conflict)}.${ending}`
+  }
   return `Not written: ${conflictReason(effect, conflict)}. Nothing was changed.${ending}`
 }
 
@@ -222,6 +266,8 @@ const UPDATE_KINDS: ReadonlySet<SupportedEffectResultDto['kind']> = new Set([
   'parameter_change',
   'part_image',
   'stock_tags',
+  'issue_order',
+  'complete_order',
 ])
 
 /**
@@ -230,6 +276,12 @@ const UPDATE_KINDS: ReadonlySet<SupportedEffectResultDto['kind']> = new Set([
  */
 const isUpdate = ({ kind, remote_pks: pks }: SupportedEffectResultDto) =>
   UPDATE_KINDS.has(kind) || (kind === 'parameter_fill' && pks.length > 0)
+
+/** What the latest check of an issue or completion found, by what can be done after it. */
+const ACTION_CHECKED: Readonly<Record<string, string>> = {
+  resend_order_action: 'InvenTree hasn’t changed the order. This can be sent once more.',
+  leave_order_as_is: 'InvenTree didn’t change the order either time this was sent.',
+}
 
 /** What an effect whose result isn't known says, naming nothing to look for while it may be sent. */
 function unknownStatus(
@@ -244,6 +296,10 @@ function unknownStatus(
     // The run doesn't say whether its runner sends or only checks.
     return `InvenTree may be ${update ? 'saving' : 'adding'} this now, or it is being checked. Its result isn’t known yet.`
   }
+  const receipt = receiptUnknown(effect)
+  if (receipt) {
+    return receipt
+  }
   if (effect.kind === 'stock_tags') {
     return 'It isn’t known whether the tags were set. An inspection reads what the item has now, so tags you set yourself in InvenTree settle this too.'
   }
@@ -257,6 +313,12 @@ function unknownStatus(
   if (record) {
     return `The new ${record} may have been created; this round never creates it again`
   }
+  if (effect.kind === 'issue_order' || effect.kind === 'complete_order') {
+    return (
+      ACTION_CHECKED[effect.recovery_action ?? ''] ??
+      'It isn’t known whether InvenTree saved this. A check reads the order’s status.'
+    )
+  }
   if (effect.kind === 'link_stock_barcode') {
     // It can be linked again (`stepRecovery`).
     return 'It isn’t known whether InvenTree saved this.'
@@ -267,6 +329,10 @@ function unknownStatus(
 }
 
 function confirmedStatus(effect: SupportedEffectResultDto, record: string | null) {
+  if (effect.kind === 'create_order') {
+    // The round may have found it made already, by its tag.
+    return `InvenTree has this batch’s new purchase order as #${effect.remote_pks[0]}`
+  }
   if (record) {
     return `Created new ${record} #${effect.remote_pks[0]}`
   }
@@ -407,9 +473,9 @@ export function EffectOutcome({
       )}
       {/* A conflict is never offered again. */}
       {!planned && effect.recovery_action && !effect.conflict && (
-        <Button disabled={busy} onClick={recover}>
+        <CommandButton disabled={busy} onClick={recover}>
           {ACTIONS[effect.recovery_action]}: {title}
-        </Button>
+        </CommandButton>
       )}
       {effect.effect_answers && answer && (
         <EffectAnswers

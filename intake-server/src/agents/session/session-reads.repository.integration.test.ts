@@ -11,7 +11,7 @@ useSystemClock()
 
 describe('session-reads.repository', () => {
   test('the sweep reads an idle session with a settled notice, in its own running batch', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { pool } = batch.fixture.db
     const { config } = batch.fixture
     const lot = await batch.lot('led 0603 red')

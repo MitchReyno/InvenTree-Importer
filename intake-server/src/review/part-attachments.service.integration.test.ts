@@ -5,14 +5,13 @@ import { MAX_PLAN_PARTS } from '#/execution/effects/effects-plan.ts'
 import { existingPartBatch } from '#test/support/existing-part-batch.ts'
 import { confirmImages, crops, seedOriginal, seedPages } from '#test/support/stage-images.ts'
 import {
-  MAKER,
   draftLots,
-  observe,
-  prepared,
   selectDatasheet,
   settle,
   stageFixture,
 } from '#test/support/stage-preparation.ts'
+import { observe, prepared } from '#test/support/batch-routes.ts'
+import { MAKER } from '#test/support/known-parts.ts'
 
 useSystemClock()
 

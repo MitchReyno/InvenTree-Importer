@@ -7,20 +7,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { ledLot } from '#test/support/field-figures.ts'
-import { edit } from '#test/support/stage-outputs.ts'
+
 import { ageNotices, publishFacts } from '#test/support/value-notices.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { formedLotSessions } from '#test/support/lot-sessions.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { seedPhoto } from '#test/support/sessions.ts'
+import { until } from '@invimport/test-kit/io'
 import { ownedResources, stoppable } from '@invimport/test-kit/owned'
+import { edit } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
+import { backendPid, observeAnyBlocked } from '#test/support/pg-locks.ts'
 
 useSystemClock()
 
 describe('session-worker', () => {
   type Job = {
     id: string
+    stage: string
+    subject_id: string | null
+    revision: string
     state: string
     attempt_id: string
     input_sha256: string
@@ -95,13 +101,23 @@ describe('session-worker', () => {
   }
 
   test(
-    'the session worker runs a synthetic session, waits for an answer and resumes with it',
+    'the session worker runs a synthetic Research session, waits for an answer and resumes with it',
     { timeout: 120000 },
     async (t) => {
       const own = ownedResources(t)
-      const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-      own(() => fixture.dispose())
-      const capture = await fixture.seedCapture()
+      // Match has cleared the lot, so its Research is queued.
+      const { fixture, batchId, lot } = await formedBatch(t)
+      const led = await lot('led 0603 red')
+      // The lot's Images session asks the same question, and only the first to ask waits on it.
+      const { jobs } = (await fixture.http(`/batches/${batchId}/processing`)).value as {
+        jobs: Job[]
+      }
+      const images = jobs.find((item) => item.stage === 'images' && item.subject_id === led.id)!
+      const cancelled = await fixture.http(
+        `/batches/${batchId}/processing/${images.id}/cancellation`,
+        { expected_revision: images.revision, attempt_id: images.attempt_id },
+      )
+      assert.strictEqual(cancelled.status, 200, JSON.stringify(cancelled.value))
       const root = await mkdtemp(join(tmpdir(), 'session-worker-test-'))
       own(() => rm(root, { recursive: true, force: true }))
       const stateRoot = join(root, 'state')
@@ -131,17 +147,10 @@ describe('session-worker', () => {
         'ready',
       )
 
-      const started = await fixture.http(`/batches/${capture.batch.id}/processing`, {
-        schema_version: 'bench-intake-processing/1',
-        expected_capture_revision: capture.batch.revision,
-        subject_ids: [capture.packetA.id],
-        stages: ['research'],
-      })
-      assert.strictEqual(started.status, 202, JSON.stringify(started.value))
       const job = async () =>
-        ((await fixture.http(`/batches/${capture.batch.id}/processing`)).value as { jobs: Job[] })
-          .jobs[0]
-
+        ((await fixture.http(`/batches/${batchId}/processing`)).value as { jobs: Job[] }).jobs.find(
+          (item) => item.stage === 'research' && item.subject_id === led.id,
+        )!
       const waiting = await until(
         job,
         (value) => value?.state === 'waiting_for_user',
@@ -159,11 +168,11 @@ describe('session-worker', () => {
         'Treating the lot as one item until answered.',
       )
 
-      const batch = (await fixture.http(`/batches/${capture.batch.id}`)).value as {
+      const batch = (await fixture.http(`/batches/${batchId}`)).value as {
         revision: string
       }
       const answered = await fixture.http(
-        `/batches/${capture.batch.id}/questions/${question.id}/answers`,
+        `/batches/${batchId}/questions/${question.id}/answers`,
         {
           schema_version: 'bench-intake-answer/2',
           expected_question_revision: question.revision,
@@ -191,8 +200,9 @@ describe('session-worker', () => {
       const cited = waiting.proposals[0].value.sources.find((source) => source.kind === 'note')
       assert.ok(cited?.note_id)
       const original = await fixture.db.pool.query<{ text: string }>(
-        'SELECT text FROM capture_note WHERE id=$1 AND batch_id=$2',
-        [cited.note_id, capture.batch.id],
+        `SELECT text FROM capture_note WHERE id=$1 AND batch_id=$2
+         UNION ALL SELECT text FROM media_evidence_note WHERE id=$1 AND batch_id=$2`,
+        [cited.note_id, batchId],
       )
       assert.strictEqual(original.rowCount, 1)
       assert.strictEqual(
@@ -233,11 +243,73 @@ describe('session-worker', () => {
   )
 
   test(
+    'a cancelled pass is tried again, and a failure once started stops the worker with its own code',
+    { timeout: 120000 },
+    async (t) => {
+      const own = ownedResources(t)
+      const { fixture } = await formedBatch(t)
+      const root = await mkdtemp(join(tmpdir(), 'session-passes-'))
+      own(() => rm(root, { recursive: true, force: true }))
+      const stateRoot = join(root, 'state')
+      await mkdir(stateRoot, { mode: 0o700 })
+      const worker = syntheticWorker(fixture, root, stateRoot)
+      let output = ''
+      worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
+      worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
+      own(stoppable(worker))
+      const reached = (what: string, done: () => boolean) =>
+        until(what, () => output, done, { timeoutMs: 40_000 }).catch((error: unknown) => {
+          throw new Error(output, { cause: error })
+        })
+      await reached('ready', () => output.includes('session supervisor ready'))
+
+      /** The worker's whole log records of an event so far. */
+      const records = (event: string) =>
+        output
+          .slice(0, output.lastIndexOf('\n') + 1)
+          .split('\n')
+          .filter((line) => line.startsWith('{'))
+          .map((line) => JSON.parse(line) as { event?: string; code?: string; step?: string })
+          .filter((record) => record.event === event)
+
+      // Dispatch and wake both read the commands, so one waits here until its statement is cancelled.
+      const holder = await fixture.db.pool.connect()
+      own(async () => holder.release(true))
+      await holder.query('BEGIN')
+      await holder.query('LOCK TABLE command IN ACCESS EXCLUSIVE MODE')
+      const pid = await backendPid(holder)
+      await observeAnyBlocked(fixture.db.pool, pid)
+      await fixture.db.pool.query(
+        `SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+         WHERE datname=current_database() AND $1::integer=ANY(pg_blocking_pids(pid))`,
+        [pid],
+      )
+      const retried = () => records('session_worker_step_retrying')[0]?.step
+      await reached('the step is retried', () => retried() !== undefined)
+      await holder.query('ROLLBACK')
+      await reached('the same step recovers', () =>
+        records('session_worker_step_recovered').some(({ step }) => step === retried()),
+      )
+      assert.isNull(worker.exitCode, output)
+
+      // A table gone from under the worker is no brief failure.
+      await fixture.db.pool.query('ALTER TABLE command RENAME TO command_gone')
+      // Its last output can arrive after it has exited.
+      await reached(
+        'the worker stops',
+        () => worker.exitCode !== null && records('session_agent_stopped').length > 0,
+      )
+      const [stopped] = records('session_agent_stopped')
+      assert.strictEqual(stopped?.code, 'session_agent_failed', output)
+    },
+  )
+
+  test(
     'a finished lead is woken by an override only once the edits have settled',
     { timeout: 120000 },
     async (t) => {
       const own = ownedResources(t)
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const led = await ledLot(batch)
       await publishFacts(batch, led, { quantity: '500' })
@@ -408,7 +480,6 @@ describe('session-worker', () => {
     async (t) => {
       const own = ownedResources(t)
       const batch = await formedBatch(t, {
-        stageInputs: true,
         profileId: 'native-agent/3',
         lotsPerSession: { research: 2, images: 1 },
       })

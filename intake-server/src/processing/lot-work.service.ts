@@ -7,8 +7,7 @@ import { instructNewSession, withdrawRetiredInstructions } from '#/agents/instru
 import { followRestart, waitingToRestart } from '#/agents/tools/handover.service.ts'
 import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
-import { fail, type Stage } from './model.ts'
-import { configuredInputVersion, stagePacks } from './stage-policy.service.ts'
+import type { Stage } from './model.ts'
 import { supersedeJobAttempts } from './supersede.service.ts'
 import {
   attemptMembers,
@@ -31,7 +30,7 @@ import { selectPreviousMembershipFailed } from './attempts/attempt-lots.reposito
 import { MembershipEnd, UnclaimedEnd } from './model.ts'
 
 /**
- * The state machine of a `/7` Research or Images lot job (Mitch's decision, 2026-12-01). Every
+ * The state machine of a Research or Images lot job (Mitch's decision, 2026-12-01). Every
  * transition of a lot's work goes through here:
  *
  * - queue: the job waits `unclaimed`, with no attempt, under a new queue generation;
@@ -52,17 +51,6 @@ interface LotJob {
   id: string
   subject_id: string
   stage: Stage
-}
-
-/** Refuses a configuration that can't seal `/7` with its stage packs, which no claim would take. */
-export function requireGroupClaims(config: ProcessingConfig) {
-  const profileId = config.profileId
-  if (
-    configuredInputVersion(config) !== 'bench-intake-input/7' ||
-    !(stagePacks as Record<string, unknown>)[profileId]
-  ) {
-    fail('unsupported_processing_profile', 422)
-  }
 }
 
 /**
@@ -96,7 +84,6 @@ export async function queueLotWork(
     step?: QueuedStepSource
   },
 ) {
-  requireGroupClaims(config)
   const stepInstructions = await queuedStepInstructions(client, config, job.stage, step)
   let generation: string
   if (requeue) {
@@ -251,6 +238,7 @@ export async function settleFailedGroup(
   }
   for (const member of await attemptMembers(client, attemptId)) {
     if (await finishedIn(client, attemptId, member.lotId)) {
+      // TODO(#1604): no session is left to read a notice the lot has or gets later.
       await leaveGroup(client, group, member.jobId, 'finished', 'ready', { tell: false })
       continue
     }
@@ -285,7 +273,10 @@ export async function settleFailedGroup(
   }
 }
 
-/** Whether the attempt published the lot's stage output under its Match outcome now. */
+/**
+ * Whether the attempt finished the lot: it published the lot's stage output under its Match outcome
+ * and identity revision now. The one rule for finished work.
+ */
 export async function finishedIn(client: PoolClient, attemptId: string, lotId: string) {
   const finished = await selectInForceLotProposal(client, attemptId, lotId)
   return (finished.rowCount ?? 0) > 0

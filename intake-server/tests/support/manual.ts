@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { manualSignIn } from './manual-sign-in.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
 import { registerLive } from '#/live/routes.ts'
@@ -49,8 +50,7 @@ import type {
   CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { migrateBefore, isolatedDatabase, logTestRole, seedAuthority } from './database.ts'
-import { migrate } from '#/operations/migrate.service.ts'
+import { isolatedDatabase, logTestRole, seedAuthority } from './database.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import type { FakeBehaviour } from '../fixtures/inventree-1.5.0-shared.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-tokens.ts'
@@ -69,6 +69,8 @@ import { captureRead } from '#/capture/read.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
+import { orderReader } from '#/inventory/order-reads.ts'
+import { orderSettings } from '#/review/purchase-order/order-settings.service.ts'
 import { matchCaptureHooks } from '#/processing/match/match.service.ts'
 import { insertDeploymentDesignation } from '#/execution/deployments.service.ts'
 import { transaction } from '#/db/database.ts'
@@ -116,16 +118,7 @@ function manualFakeBehaviour(options: { fourth?: boolean; fifth?: boolean }): Fa
   return options.fourth ? 'inventree-1.5.0' : 'owned-fake'
 }
 
-/**
- * The Processing profile a fixture's server runs, and its synthetic route: the bridge route,
- * which starts stage sessions without Match, unless the fixture serves Match.
- */
-function processingProfile(options: { match?: boolean }): {
-  profileId: 'synthetic-session/1'
-  syntheticRoute: 'local' | 'bridge'
-} {
-  return { profileId: 'synthetic-session/1', syntheticRoute: options.match ? 'local' : 'bridge' }
-}
+export type ManualFixture = Awaited<ReturnType<typeof manualFixture>>
 
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
 export async function manualFixture(
@@ -154,15 +147,14 @@ export async function manualFixture(
      */
     designated?: boolean
     /**
-     * Also serves synthetic Processing on the same disposable database, for connected journeys:
-     * `synthetic-session/1` on the bridge route, which starts stage sessions without Match.
+     * Also serves synthetic Processing on the same disposable database, for connected journeys.
+     * Preparation has no Match step without `match`.
      */
     processing?: boolean
     /** Serves the app in sign-in mode, with the owner signed in through a test issuer. */
     signIn?: boolean
     /**
-     * Serves Match on the same database as a `/7` batch's pipeline: `synthetic-session/1` with
-     * the test-only switch on, Capture's Match hooks, and Match's reads over the fake for both
+     * Serves Match on the same database: Capture's Match hooks, and Match's reads over the fake for both
      * the sweep and preparation's validation. Implies `processing`. Without it, `/5`'s preparation
      * still reads the catalogue lists its new drafts could clash with, as `main.ts` lets it.
      */
@@ -174,12 +166,9 @@ export async function manualFixture(
     sessions?: boolean
     /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
     wrapMatchReader?: (reader: MatchReader) => MatchReader
+    /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
+    orders?: boolean
     retainedRoot?: string
-    /**
-     * The earlier deployment as one retained from before migration 0065: provisioned at
-     * `http://[::1]:<port>` on a dual-stack fake, then migrated.
-     */
-    retainedIpv6?: boolean
   } = {},
   /**
    * Registers each allocation's release as it is made, so a setup that fails partway is still
@@ -198,13 +187,8 @@ export async function manualFixture(
   }
   const effects = effectsDeployment(options)
   const effectsCapability = effects?.capability
-  const db = await isolatedDatabase(
-    options.retainedIpv6 ? { migrate: false } : options.retainedRoot ? { retainedDev: true } : {},
-  )
+  const db = await isolatedDatabase(options.retainedRoot ? { retainedDev: true } : {})
   own?.(() => db.dispose())
-  if (options.retainedIpv6) {
-    await migrateBefore(db.pool, '0065_effects_cutover.sql')
-  }
   const identity = await seedAuthority(
     db.pool,
     options.designated ? { profile: 'designated-inventree' } : {},
@@ -225,7 +209,6 @@ export async function manualFixture(
     : undefined
   const roles: string[] = []
   const connections: ReturnType<typeof database>[] = []
-  const fakeHost = options.retainedIpv6 ? 'loopbacks' : '127.0.0.1'
   async function dropRole(name: string) {
     await db.pool.query(`DROP OWNED BY ${name} CASCADE`)
     await db.pool.query(`DROP ROLE ${name}`)
@@ -242,13 +225,11 @@ export async function manualFixture(
     options.media,
     Boolean(effectsCapability),
     true,
-    fakeHost,
     fakeBehaviour,
   )
   own?.(() => fake.close())
   // The app reads through the fake's own origin, so nothing contacts the designated one.
-  const fakeOrigin = options.retainedIpv6 ? `http://[::1]:${fake.port}` : fake.origin
-  const origin = options.designated ? 'https://inventory.example' : fakeOrigin
+  const origin = options.designated ? 'https://inventory.example' : fake.origin
   const deploymentId = randomUUID()
   const epoch = randomUUID()
   await transaction(db.pool, async (client) => {
@@ -277,10 +258,6 @@ export async function manualFixture(
       })
     }
   })
-  if (options.retainedIpv6) {
-    // The deployment was provisioned before 0065; the rest of the migrations come after it.
-    await migrate(db.pool)
-  }
   const gateRoot = join(root, 'gate')
   await mkdir(gateRoot, { mode: 0o700 })
   await mkdir(join(gateRoot, 'witnesses'), { mode: 0o700 })
@@ -314,10 +291,11 @@ export async function manualFixture(
       await grantFoundation(db.pool, name)
       await grantAccess(db.pool, name)
       await grantCapture(db.pool, name)
-      // What the web's reads take without Processing served: a batch's jobs and questions, and
-      // its lead's sealed input, which says whether the Match gate applies.
+      // What the web's reads take without Processing served: a batch's jobs and questions, Match's
+      // included, and its lead's sealed input, which says whether the Match gate applies.
       await db.pool.query(
-        `GRANT SELECT ON processing_job,processing_question,processing_attempt,processing_input TO ${name}`,
+        `GRANT SELECT ON processing_job,processing_question,processing_attempt,processing_input,
+           processing_match,processing_match_question TO ${name}`,
       )
       if (options.media) {
         await grantMedia(db.pool, name, 'api')
@@ -382,11 +360,11 @@ export async function manualFixture(
     readOrigin: origin,
     ...(options.media ? { mediaEnabled: true } : {}),
     ...(options.processing ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
-    ...processingProfile(options),
+    profileId: 'synthetic-session/1' as const,
   }
   const transport = inventoryTransport({
     ...profile,
-    origin: fakeOrigin,
+    origin: fake.origin,
     kind: 'protected-read-only',
     credential: readerToken,
   })
@@ -398,6 +376,11 @@ export async function manualFixture(
     matchList: (operation, timeoutMs) => transport.matchList(targetBinding, operation, timeoutMs),
     read: (operation) => transport.read(targetBinding, operation),
     targetContextId: identity.context,
+  })
+  const orderReads = orderReader({
+    matchList: (operation, timeoutMs) => transport.matchList(targetBinding, operation, timeoutMs),
+    read: (operation) => transport.read(targetBinding, operation),
+    readOrders: (operation, timeoutMs) => transport.readOrders(targetBinding, operation, timeoutMs),
   })
   const signIn = options.signIn ? await manualSignIn(config, api.pool) : undefined
   own?.(async () => signIn?.issuer.close())
@@ -417,14 +400,10 @@ export async function manualFixture(
     })
     served?.register(app)
     registerLive(app, api.pool, config, historyId)
-    registerCapture(
-      app,
-      api.pool,
-      config,
-      read,
-      undefined,
-      options.match ? matchCaptureHooks(config as never) : undefined,
-    )
+    registerCapture(app, api.pool, config, read, undefined, {
+      ...(options.match ? matchCaptureHooks(config as never) : { afterEdit: async () => {} }),
+      ...(options.orders ? { orderSettings: orderSettings(api.pool, config, orderReads) } : {}),
+    })
     registerManual(
       app,
       api.pool,
@@ -442,8 +421,9 @@ export async function manualFixture(
             input,
           ),
       },
-      options.match ? (config as never) : { ...config, channelSecret: '' },
-      { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) },
+      // TODO(#1455): no real server lacks a profile. Without one, preparation has no Match step.
+      (options.match ? config : { ...config, channelSecret: '', profileId: undefined }) as never,
+      { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads), orders: orderReads },
       served?.gate.requireFreshAccess,
     )
     if (store) {
@@ -555,7 +535,6 @@ export async function manualFixture(
         options.media,
         Boolean(effectsCapability),
         true,
-        fakeHost,
         fakeBehaviour,
       )
     },
@@ -611,7 +590,7 @@ export async function manualFixture(
         }
       }
       await edit({ kind: 'part', id: partId, choice: await observe('part', '29') })
-      await edit({ kind: 'defaults', location: await observe('location', '43') })
+      await edit(settingsSave(batch, { default_location: await observe('location', '43') }))
       await edit({ kind: 'lot', id: a.id, quantity: { mode: 'set', value: '17' } })
       await edit({
         kind: 'lot',

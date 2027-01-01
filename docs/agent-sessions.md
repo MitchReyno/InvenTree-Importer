@@ -27,8 +27,7 @@ flowchart TD
   M --> V
 ```
 
-Read the arrows as possible paths. A lot need not run both stages. The [Processing rules](../intake-server/src/processing/ARCHITECTURE.md) keep the version of the batch’s lead input across successors and replacements.
-A retained `/6` lineage follows its own rules. A `/7` batch has no Inventory session.
+Read the arrows as possible paths. A lot need not run both stages. The [Processing rules](../intake-server/src/processing/ARCHITECTURE.md) say when each starts.
 
 - **Examine** reads observations and their evidence, records markings and ranks candidates in `examine-identity/2`. It publishes quantity and its basis, packaging, date code, condition and new old stock signals separately in `examine-facts/1`. Operator corrections remain distinguishable from agent revisions.
 - **Research** works from the identity Match searched. It can amend identity, propose a full Part or fill named gaps according to its mode. In identify mode it cannot publish Part values.
@@ -50,7 +49,11 @@ A web citation is an agent report. It cannot establish that the app delivered or
 
 - Answer the exact question against its attempt, input and capture revision. The app locks capture before jobs, attempts and questions and commits the answer with its edit, inbox item and events. A reply cannot grant a native tool permission.
 - Setting the quantity takes precedence over the facts and leaves them current, with identity and Match. A quantity question answered without setting one makes the facts stale. Regrouping observations invalidates both the facts and identities that relied on the changed observation set.
-- Correcting an observation’s count or same-item mark leaves Examine’s identity and Research’s amendments current. The facts and other outputs that cite the observation become stale, and only their sessions and the lead are told. The lot carries on. Correcting its reading or region makes the identity stale too, and Examine’s next identity releases the lot from its sessions until [stale lots are revalidated in session](../openspec/changes/revalidate-stale-lots-in-session/).
+- Correcting an observation’s count or same-item mark leaves Examine’s identity and Research’s amendments current. The facts and other outputs that cite the observation become stale, and only their sessions and the lead are told. The lot carries on. Correcting its reading or region makes the identity stale too.
+- A lot stays in its Research and Images sessions when its identity changes. Each is told to stop work on it, and is refused if it publishes, asks or flags about it. Once Match settles, it is told what the lot is now and which outputs, questions and flags to decide on. The group’s other lots carry on. A held lot is not a failed one.
+- A session told to decide on an output can keep it whole or patched with `keep_output`, or publish a new one.
+- An identity change closes no question. The session closes its own with `close_question`, giving a reason. An answer to a question asked under an earlier identity still counts, and the session is told both revisions.
+- Publishing a lot’s current identity again unchanged stores nothing. One that says the same with other evidence or confidence is stored, keeping the identity revision and Match notes. Outputs citing the replaced one become stale.
 - On an identity or evidence change, check currentness again. A changed Match outcome can hold a queued session without occupying a slot. A running session must acknowledge a current mode change before using it.
 - A group shares a session slot. Check membership and per-lot eligibility before interpreting a waiting lot as a failed turn. A retired lot leaves cancelled.
 - Cancellation or replacement cannot revive an earlier attempt. Check [continuation and diagnostics](../intake-server/src/agents/diagnostics.md) before retrying. Raw output can be retained separately after settlement and may contain sensitive material.

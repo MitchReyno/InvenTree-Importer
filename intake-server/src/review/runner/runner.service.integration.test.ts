@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
-import { manualFixture } from '#test/support/manual.ts'
-import { applyInProcess } from '#test/support/in-process-apply.ts'
+import { manualFixture, type ManualFixture } from '#test/support/manual.ts'
+import { applyInProcess, inProcessDispatchApply } from '#test/support/in-process-apply.ts'
 import {
   attemptDispatch,
   chooseLink,
@@ -20,13 +21,15 @@ import {
   sentSince,
   startedDispatch,
   writer,
-  type Fixture,
   type StartedDispatch,
 } from '#test/support/manual-dispatch.ts'
-import { database } from '#/db/database.ts'
-import { attemptManualDispatch, settleRevokedDispatches } from './runner.service.ts'
-import { lockRunDispatchDecision, shareTargetDispatches } from '#/review/dispatches.repository.ts'
-import { lockTarget } from '#/execution/cutover-policy.service.ts'
+import { database, transaction } from '#/db/database.ts'
+import {
+  attemptManualDispatch,
+  executeManualDispatch,
+  settleRevokedDispatches,
+} from './runner.service.ts'
+import { lockRunDispatchDecision } from '#/review/dispatches.repository.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
 import { settlesWithin } from '@invimport/test-kit/owned'
 
@@ -47,7 +50,7 @@ async function untilLockWaits(fixture: { db: { pool: Pool } }, count: number) {
 }
 
 /** The runner's pool, refusing every connection once a dispatch has been claimed. */
-function losingAfterClaim(fixture: Fixture) {
+function losingAfterClaim(fixture: ManualFixture) {
   const { pool } = fixture.runner
   const connect = async () => {
     const claimed = await fixture.db.pool.query(
@@ -68,12 +71,12 @@ function losingAfterClaim(fixture: Fixture) {
 const LINK_CHOICES = ['resend_link', 'settle_without_link'] as const
 
 /** The run's newest dispatch as stored. */
-async function newestRow(fixture: Fixture, runId: string) {
+async function newestRow(fixture: ManualFixture, runId: string) {
   return (await dispatchRows(fixture, runId)).at(-1)
 }
 
 /** The dispatch, counting only what the fake serves from now on. */
-async function servedFromNow(fixture: Fixture, dispatch: StartedDispatch) {
+async function servedFromNow(fixture: ManualFixture, dispatch: StartedDispatch) {
   return { ...dispatch, served: (await fixture.fake.records()).length }
 }
 
@@ -441,41 +444,6 @@ describe('runner.service', () => {
     }
   })
 
-  test('the runner settling a revoked dispatch and a switch taking the target, then the dispatch rows, both finish', async () => {
-    const fixture = await manualFixture()
-    try {
-      const dispatch = await startedDispatch(fixture)
-      await requestCancel(fixture, dispatch.runId)
-      const targetId = fixture.config.targetId
-      const holder = await fixture.db.pool.connect()
-      const switcher = await fixture.db.pool.connect()
-      try {
-        await holder.query('BEGIN')
-        await holder.query('SELECT 1 FROM target WHERE id=$1 FOR UPDATE', [targetId])
-        // The switch's own order (`switchEffectsDeployment`, `activeManualDispatches`).
-        const switching = (async () => {
-          await switcher.query('BEGIN')
-          await lockTarget(switcher, targetId)
-          await shareTargetDispatches(switcher, targetId)
-          await switcher.query('COMMIT')
-        })()
-        await untilLockWaits(fixture, 1)
-        const settling = settleRevokedDispatches(fixture.runner.pool, fixture.runnerConfig)
-        await untilLockWaits(fixture, 2)
-        await holder.query('COMMIT')
-        assert.strictEqual(await settlesWithin(Promise.all([switching, settling]), 3000), true)
-        assert.strictEqual(await settling, 1)
-      } finally {
-        await holder.query('ROLLBACK')
-        holder.release()
-        switcher.release()
-      }
-      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
-    } finally {
-      await fixture.dispose()
-    }
-  })
-
   test('a chosen link resend or settle waits for the writer, then is claimed', async () => {
     const fixture = await manualFixture({ media: true, fourth: true })
     try {
@@ -717,6 +685,31 @@ describe('runner.service', () => {
     }
   })
 
+  test('a source another run has taken since is left to that run', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await recoveryDispatch(fixture)
+      await fixture.db.pool.query("UPDATE manual_dispatch SET state='running' WHERE run_id=$1", [
+        dispatch.runId,
+      ])
+      const other = randomUUID()
+      // A stand-in for the other run, which its foreign key would refuse.
+      await transaction(fixture.db.pool, async (client) => {
+        await client.query('SET LOCAL session_replication_role = replica')
+        await client.query('UPDATE executor_guard SET active_run=$1 WHERE active_run=$2', [
+          other,
+          dispatch.runId,
+        ])
+      })
+
+      assert.strictEqual((await attemptDispatch(fixture, dispatch, writer('ok'))).kind, 'decided')
+      assert.strictEqual((await dispatchRow(fixture, dispatch.runId)).state, 'interrupted')
+      assert.strictEqual(await guardHolder(fixture, other), 1)
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
   test('a lost database waits; a permanent refusal still fails, whatever the writer check says', async () => {
     const fixture = await manualFixture()
     try {
@@ -764,6 +757,40 @@ describe('runner.service', () => {
         safe_code: null,
       })
       assert.deepEqual(await sentSince(fixture, dispatch), [])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('executeManualDispatch runs an injected apply in process and settles the dispatch', async () => {
+    const fixture = await manualFixture()
+    try {
+      const dispatch = await startedDispatch(fixture)
+      let called: { config: unknown; runId: string; recoveryIds: string[] } | undefined
+      const inProcess = inProcessDispatchApply(fixture)
+      const snapshot = await executeManualDispatch(
+        fixture.runner.pool,
+        fixture.runnerConfig,
+        dispatch.workflowId,
+        dispatch.payload,
+        undefined,
+        (config, runId, recoveryIds) => {
+          called = { config, runId, recoveryIds }
+          return inProcess(config, runId, recoveryIds)
+        },
+      )
+      assert.strictEqual(called?.config, fixture.runnerConfig)
+      assert.deepEqual(
+        { runId: called?.runId, recoveryIds: called?.recoveryIds },
+        { runId: dispatch.runId, recoveryIds: [] },
+      )
+      assert.strictEqual(snapshot.runId, dispatch.runId)
+      assert.strictEqual(snapshot.state, 'settled_complete')
+      assert.deepEqual(await dispatchRow(fixture, dispatch.runId), {
+        state: 'finished',
+        safe_code: null,
+      })
+      assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
     } finally {
       await fixture.dispose()
     }

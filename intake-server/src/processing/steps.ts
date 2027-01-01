@@ -1,5 +1,5 @@
 /** The redesigned Processing tab's steps, in plan order. */
-export const STEPS = ['examine', 'research', 'images', 'inventory'] as const
+export const STEPS = ['examine', 'research', 'images'] as const
 
 export type Step = (typeof STEPS)[number]
 
@@ -8,7 +8,6 @@ export const STEP_BY_STAGE: Record<string, Step> = {
   examine: 'examine',
   research: 'research',
   images: 'images',
-  inventory: 'inventory',
 }
 
 export type StepJobs = { jobs: number; ready: number; running: number }
@@ -25,7 +24,7 @@ export function activeSubjectJobs<Job extends { subject_id: string | null }>(
 }
 
 /** The retired lots of a capture snapshot, for `activeSubjectJobs`. */
-export function retiredLotIds(capture: { lots: readonly { id: string; retired?: true }[] }) {
+export function retiredLotIds(capture: { lots: readonly { id: string; retired: boolean }[] }) {
   return new Set(capture.lots.filter((lot) => lot.retired).map((lot) => lot.id))
 }
 
@@ -147,6 +146,6 @@ export function countStageWork(
 }
 
 /** The live lots of a capture snapshot: every lot not retired. */
-export function liveLotIds(capture: { lots: readonly { id: string; retired?: true }[] }) {
+export function liveLotIds(capture: { lots: readonly { id: string; retired: boolean }[] }) {
   return new Set(capture.lots.filter((lot) => !lot.retired).map((lot) => lot.id))
 }

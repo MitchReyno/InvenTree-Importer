@@ -293,13 +293,23 @@ describe('connection', () => {
     const healthy = async () =>
       new Response('{}', { headers: { 'content-type': 'application/json' } })
     const cases = [
-      [{ writes: 'owned_test', label: null, writer: null, stockDetails: true }, 'owned_test'],
+      [
+        {
+          writes: 'owned_test',
+          label: null,
+          writer: null,
+          stockDetails: true,
+          purchaseOrders: true,
+        },
+        'owned_test',
+      ],
       [
         {
           writes: 'local_inventree',
           label: 'Local development InvenTree',
           writer: 'intake-writer',
           stockDetails: false,
+          purchaseOrders: false,
         },
         'configured',
       ],
@@ -309,10 +319,14 @@ describe('connection', () => {
           label: 'Workshop InvenTree',
           writer: 'intake-writer',
           stockDetails: true,
+          purchaseOrders: false,
         },
         'configured',
       ],
-      [{ writes: 'none', label: null, writer: null, stockDetails: false }, 'configured'],
+      [
+        { writes: 'none', label: null, writer: null, stockDetails: false, purchaseOrders: false },
+        'configured',
+      ],
     ] as const
     for (const [applyTarget, targetKind] of cases) {
       const scoped = statusBinding({ ...binding, targetKind, applyTarget })
@@ -321,6 +335,7 @@ describe('connection', () => {
         write_label: applyTarget.label,
         writer_username: applyTarget.writer,
         stock_details: applyTarget.stockDetails,
+        purchase_orders: applyTarget.purchaseOrders,
       }
       const reads = [
         connectionStatus(scoped, undefined),
@@ -335,6 +350,7 @@ describe('connection', () => {
             write_label: target.write_label,
             writer_username: target.writer_username,
             stock_details: target.stock_details,
+            purchase_orders: target.purchase_orders,
           },
           expected,
         )

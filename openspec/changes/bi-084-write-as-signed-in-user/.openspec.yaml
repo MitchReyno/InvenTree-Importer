@@ -13,4 +13,4 @@ x-planning:
     - bi-083-sign-in-with-inventree
     - bi-085-write-to-inventree-1-7
   conditions: Needs writes to InvenTree 1.7.0 or later, which
-    bi-085-write-to-inventree-1-7 plans.
+    bi-085-write-to-inventree-1-7 delivered.

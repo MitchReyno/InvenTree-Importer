@@ -5,19 +5,19 @@ import {
   type ProcessingImageCropDto,
   type ProcessingImagesProposalDto,
   type ProcessingImagesReviewDto,
-  type RetainedSessionProposalDto,
+  type StageProposalDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { imageSelections } from '#/media/image-selections/image-selections.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
-import { fail, unseal } from './model.ts'
+import { fail, failDamaged, unseal } from './model.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
 import { scopedBatchExists } from '#/capture/reads.service.ts'
 import { selectImagesProposals } from './attempts/attempts.repository.ts'
 import { selectBatchProposalImages } from './proposals.repository.ts'
 import { CropRow, ImagesProposalRow } from './model.ts'
 
-type ImagesProposalValue = Extract<RetainedSessionProposalDto, { schema_version: 'images/1' }>
+type ImagesProposalValue = Extract<StageProposalDto, { schema_version: 'images/1' }>
 
 /** The batch, if it is in this API's actor, target and context scope; refused otherwise. */
 async function requireScopedBatch(client: PoolClient, config: ProcessingConfig, batchId: string) {
@@ -70,10 +70,10 @@ function cropState(row: CropRow): ProcessingImageCropDto['state'] {
 
 function decodedImagesProposal(row: ImagesProposalRow): ImagesProposalValue {
   const value = unseal(row.value_bytes, row.value_digest)
-  validate('RetainedSessionProposal', value)
-  const proposal = value as RetainedSessionProposalDto
+  validate('StageProposal', value)
+  const proposal = value as StageProposalDto
   if (proposal.schema_version !== 'images/1') {
-    fail('retained_proposal_binding_invalid')
+    failDamaged('retained_proposal_binding_invalid')
   }
   return proposal as ImagesProposalValue
 }
@@ -92,7 +92,7 @@ function reviewedProposal(
     created_at: row.created_at.toISOString(),
     stale,
     crops: proposal.images.map((image, index) => {
-      const crop = crops.get(index + 1) ?? fail('retained_proposal_binding_invalid')
+      const crop = crops.get(index + 1) ?? failDamaged('retained_proposal_binding_invalid')
       return {
         index: index + 1,
         role: image.role,

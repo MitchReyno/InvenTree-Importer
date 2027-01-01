@@ -4,9 +4,11 @@ export const PROFILES = ['quick', 'ci', 'deep'] as const
 export type Profile = (typeof PROFILES)[number]
 
 /**
- * Each harness's count in the `ci` profile: exactly what it ran before profiles existed. Pinned,
- * not derived, so CI keeps today's corpus. The name is `<package>/<harness>`; the unit is the
- * count the harness scales (seeds, steps or cases), and everything else about a run is fixed.
+ * Each harness's count in the `ci` profile: what it ran before profiles existed, or more where a
+ * new case needs seeds that reach it, or fewer where broken rules were still caught well within it.
+ * Pinned, not derived, so CI keeps today's corpus. The name is
+ * `<package>/<harness>`; the unit is the count the harness scales (seeds, steps or cases), and
+ * everything else about a run is fixed.
  */
 export const CI_COUNTS = {
   'intake/raw-output-property': 400,
@@ -27,21 +29,30 @@ export const CI_COUNTS = {
   'intake/raw-output-storage': 1,
   'intake/raw-output-connection': 3,
   'intake/match-sweep-schedule': 400,
+  'intake/match-identity': 160,
   'intake/facts-identity': 4,
   'intake/field-outcomes': 4,
   'intake/value-notices': 4,
   'intake/check-list-sequence': 12,
-  'intake/category-lookup': 6,
+  'intake/catalogue-lookup': 6,
   'intake/sign-in-refresh': 60,
   'intake/access-checks': 60,
   'intake/claude-turns': 400,
   'intake/dispatch-wait': 10,
+  'intake/brief-database-failures': 100,
+  'intake/brief-inbox-reads': 30,
+  'intake/attempt-watch': 60,
   'intake/lot-claim': 4,
   'intake/chat-handover': 6,
   'intake/examine-lead-evidence': 4,
   'intake/header-questions': 2,
   'intake/record-files-pass': 8,
+  'intake/last-found-deleted': 200,
   'intake/released-rounds': 2,
+  'intake/stale-amendments': 4,
+  'intake/kept-reads': 3000,
+  'intake/dropped-finished-work': 4,
+  'intake/stale-lots': 4,
   'test-kit/cleanup-scope': 300,
   'contracts/sources-summary': 300,
   'contracts/confirmed-origins': 200,
@@ -50,13 +61,17 @@ export const CI_COUNTS = {
   'frontend/credential-check': 200,
   'frontend/chatgpt-sign-in': 200,
   'frontend/media-upload': 160,
-  'frontend/retained-command': 8,
+  'frontend/evidence-selection': 60,
+  'frontend/retained-command': 10,
   'frontend/agents-page': 300,
   'frontend/identity-answer': 10,
   'frontend/refused-actions': 40,
+  'frontend/processing-follows-batch': 20,
+  'frontend/typed-edits-survive-changes': 12,
   'frontend/record-edits': 60,
   'frontend/page-access': 300,
   'frontend/existing-part-changes': 12,
+  'frontend/region-choice': 2000,
 } as const satisfies Record<string, number>
 
 export type Harness = keyof typeof CI_COUNTS

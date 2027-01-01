@@ -42,6 +42,7 @@ export interface FakePhoto {
   /** The lots linked to it. */
   lots?: readonly string[]
   removed?: boolean
+  note?: string
   /** Where it was fetched from; an upload has none. */
   fetchedFrom?: string
 }
@@ -404,7 +405,15 @@ export function fakeMediaBatch(batch: FakeMediaBatch = {}) {
       match: 'from "media_evidence_removal"',
       reply: () => removed.map(({ n }) => [photoIds(n).evidence, true, '3', AT]),
     },
-    { match: 'from "media_evidence_note"', reply: () => [] },
+    {
+      match: 'from "media_evidence_note"',
+      reply: () =>
+        photos.flatMap(({ n, note }) =>
+          note === undefined
+            ? []
+            : [[testId('f', n), FAKE_BATCH, photoIds(n).evidence, '1', note, actorId, AT]],
+        ),
+    },
     {
       match: 'SELECT v.id FROM public.media_version v',
       reply: ([, asked]) =>

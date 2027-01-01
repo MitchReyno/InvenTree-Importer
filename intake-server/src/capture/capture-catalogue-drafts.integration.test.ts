@@ -144,7 +144,7 @@ describe('capture-catalogue-drafts', () => {
   const specOf = (batch: Snapshot, partId: string) =>
     (batch.parts.find((part) => part.id === partId)!.choice as { spec: CapturePartSpecDto }).spec
   const draftOf = (batch: Snapshot, draftId: string) =>
-    batch.catalogue_drafts?.find((draft) => draft.draft_id === draftId)
+    batch.catalogue_drafts.find((draft) => draft.draft_id === draftId)
 
   async function draftRows(pool: { query: Function }, batchId: string) {
     const rows = await pool.query(
@@ -174,7 +174,7 @@ describe('capture-catalogue-drafts', () => {
       })
       assert.strictEqual(saved.revision, (BigInt(batch.revision) + 1n).toString())
       assert.deepEqual(
-        saved.catalogue_drafts?.map((draft) => [draft.draft_id, draft.version, draft.value]),
+        saved.catalogue_drafts.map((draft) => [draft.draft_id, draft.version, draft.value]),
         [
           [parent, saved.revision, { name: 'Film', parent: refs.category }],
           [child, saved.revision, { name: 'Thin film', parent: draftRef(parent, 'category') }],
@@ -590,7 +590,7 @@ describe('capture-catalogue-drafts', () => {
         confirm_same_physical_contribution: true,
       })
       assert.deepEqual(specOf(saved, partId), spec)
-      assert.strictEqual(saved.catalogue_drafts?.length, 3)
+      assert.strictEqual(saved.catalogue_drafts.length, 3)
     } finally {
       await db.dispose()
     }
@@ -639,7 +639,7 @@ describe('capture-catalogue-drafts', () => {
       })
       await refused(edit(repo, current, supplierDraft('Bolt')), 'company_draft_name_taken', 422)
       // Renaming a manufacturer draft onto the supplier's name is refused too.
-      const bolt = current.catalogue_drafts!.find((item) => item.kind === 'manufacturer')!
+      const bolt = current.catalogue_drafts.find((item) => item.kind === 'manufacturer')!
       await refused(
         edit(repo, current, {
           kind: 'catalogue_draft',
@@ -822,7 +822,7 @@ describe('capture-catalogue-drafts', () => {
         const editor = Math.floor(random() * 3)
         const read = reads[editor]
         trace.push({ index, editor, event })
-        const drafts = read.catalogue_drafts ?? []
+        const drafts = read.catalogue_drafts
         const ofKind = (kind: string) => drafts.filter((draft) => draft.kind === kind)
         // Retiring a draft the Part uses is the case the in-use refusal is for.
         const named = drafts.filter((draft) =>
@@ -1146,24 +1146,24 @@ describe('capture-catalogue-drafts', () => {
         // Invariants, checked against a fresh read after every step.
         const now = await checked(repo.read(current.id))
         assert.strictEqual(now.revision, current.revision)
-        const active = now.catalogue_drafts ?? []
+        const active = now.catalogue_drafts
         checkCatalogueDrafts(
           active,
           now.target_context_id,
           now.observations,
-          (now.reference_drafts ?? []).flatMap((item) =>
+          now.reference_drafts.flatMap((item) =>
             item.kind === 'company' ? [item.value.name] : [],
           ),
         )
         const nowSpec = specOf(now, partId)
-        checkPartSpecDrafts(nowSpec, active)
+        checkPartSpecDrafts(nowSpec, active, now)
         for (const draft of active) {
           assert.ok(!retiredIds.has(draft.draft_id), 'a retired draft came back')
           const was = versions.get(draft.draft_id) ?? 0n
           assert.ok(BigInt(draft.version) >= was, 'a draft version went back')
           versions.set(draft.draft_id, BigInt(draft.version))
         }
-        for (const draft of before.catalogue_drafts ?? []) {
+        for (const draft of before.catalogue_drafts) {
           if (!active.some((item) => item.draft_id === draft.draft_id)) {
             retiredIds.add(draft.draft_id)
           }
@@ -1174,7 +1174,7 @@ describe('capture-catalogue-drafts', () => {
             0) + 1,
         )
         if (checkUpdate) {
-          const at = (before.catalogue_drafts ?? []).find(
+          const at = before.catalogue_drafts.find(
             (item) => item.draft_id === checkUpdate!.draft.draft_id,
           )
           const stale = at

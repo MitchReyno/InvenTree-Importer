@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+import { DecodeError, canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   validate,
   type MatchBindingDto,
@@ -8,6 +8,7 @@ import {
   type MatchOutcomeDto,
 } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
+import { identityContent, identityProposals, searchKeysOf } from './identity.service.ts'
 import type { processingMatches } from './schema.ts'
 import {
   insertSearch,
@@ -22,7 +23,13 @@ import {
   updateMatchBinding,
   upsertMatchSearching,
 } from './match.repository.ts'
-import { selectCurrentOutcome, selectLatestOutcome } from './outcomes.repository.ts'
+import {
+  selectCurrentOutcome,
+  selectLatestOutcome,
+  selectRevisionGeneration,
+} from './outcomes.repository.ts'
+import { tellSearchRequested } from '#/processing/identity-notices.service.ts'
+import { droppedBy, tellStaleAmendments } from './stale-amendments.service.ts'
 
 /**
  * Why a search was requested: Check again is the operator's, an amendment or a match note
@@ -59,6 +66,8 @@ export interface MatchRequest {
   generation: string
   identity: MatchIdentityDto
   keys: MatchKeyDto[]
+  /** The identity's own keys, beside an identity with match notes, whose keys `keys` adds. */
+  core_keys?: MatchKeyDto[]
   reason: MatchRequestReason
   chosen_part_pk?: string
 }
@@ -68,18 +77,66 @@ export type MatchRow = typeof processingMatches.$inferSelect
 /** A lot's first search request. */
 const FIRST_SEARCH_GENERATION = 1
 
-/**
- * What a lot is, as its identity revision counts it: the base and its amendments. Match notes add
- * keys to a search without changing what the lot is, so they leave the revision as it was.
- */
-function identityCore(identity: MatchIdentityDto) {
+/** An identity without its match notes, which add keys to a search but don't say what the lot is. */
+function coreOf(identity: MatchIdentityDto): MatchIdentityDto {
   const { notes: _notes, ...core } = identity
-  return canonicalRecord(core)
+  return core
+}
+
+async function contentOf(
+  client: PoolClient,
+  identity: MatchIdentityDto,
+  coreKeys: readonly MatchKeyDto[],
+) {
+  const core = coreOf(identity)
+  return identityContent(core, await identityProposals(client, core), coreKeys)
+}
+
+/** The digest of what an identity says, which its revision counts. */
+async function contentDigest(
+  client: PoolClient,
+  identity: MatchIdentityDto,
+  coreKeys: readonly MatchKeyDto[],
+) {
+  return sha256(Buffer.from(await contentOf(client, identity, coreKeys)))
+}
+
+/**
+ * What the lot's identity said at a revision (`identityContent`), from the search at a generation
+ * or the last one an outcome settled under it; none when no outcome did.
+ */
+export async function identityContentAt(
+  client: PoolClient,
+  lotId: string,
+  revision: bigint,
+  generation?: bigint,
+) {
+  const at =
+    generation?.toString() ??
+    (await selectRevisionGeneration(client, lotId, revision)).rows[0]?.generation
+  const found = at ? (await selectRequestBytes(client, lotId, at)).rows[0] : undefined
+  if (!found) {
+    return undefined
+  }
+  const request = decodeRequest(found.request_bytes)
+  return contentOf(client, request.identity, request.core_keys ?? request.keys)
+}
+
+/** Whether a search request for this identity would advance the lot's identity revision. */
+export async function movesIdentity(
+  client: PoolClient,
+  lotId: string,
+  input: Pick<Parameters<typeof requestSearch>[1], 'identity' | 'keys' | 'coreKeys'>,
+) {
+  const row = await readMatch(client, lotId)
+  const digest = await contentDigest(client, input.identity, input.coreKeys ?? input.keys)
+  return nextIdentityRevision(row, digest) !== row?.identityRevision
 }
 
 /**
  * Commits a search request for the lot: the next search generation, the identity it is for and
- * the keys to search with. The lot's identity revision advances when what the lot is changes.
+ * the keys to search with. The lot's identity revision advances when what the identity says changes.
+ * A stale amendment the new identity leaves out is told to the sessions that may propose the next.
  * The search itself runs after commit, in the API process; until it settles, no answer, claim or
  * queueing acts on the lot's earlier result. Caller holds the capture lock and, when queueing
  * follows, the media locks; this takes the lot's Match row.
@@ -98,23 +155,31 @@ export async function requestSearch(
     coreKeys?: readonly MatchKeyDto[]
     reason: MatchRequestReason
     chosenPartPk?: string
+    /** The job whose own identity work this applies: its session is told by that work's settlement. */
+    asker?: string
   },
 ) {
   if (input.identity.notes?.length && !input.coreKeys) {
     throw new Error('match_core_keys_required')
   }
   const existing = await lockMatch(client, input.lotId)
-  const identityRevision = nextIdentityRevision(existing, input.identity)
-  // Research's match notes expire with the identity and binding they were published under: a new
-  // identity or binding is searched by its core alone, the notes' keys left out.
-  const expired =
-    existing !== undefined &&
-    !!input.identity.notes?.length &&
-    (identityRevision !== existing.identityRevision ||
-      !sameBinding(existing.binding, await currentBinding(client, input.lotId)))
-  if (expired) {
-    const { notes: _expired, ...core } = input.identity
-    input = { ...input, identity: core, keys: input.coreKeys ?? input.keys }
+  const coreKeys = input.coreKeys ?? input.keys
+  const digest = await contentDigest(client, input.identity, coreKeys)
+  const identityRevision = nextIdentityRevision(existing, digest)
+  // Research's match notes stand while the identity says the same under the same binding, whoever
+  // asks: a new revision or binding is searched by its core alone, the notes' keys left out.
+  const known = existing ? (decodeIdentity(existing).notes ?? []) : []
+  if (existing && (input.identity.notes?.length || known.length)) {
+    const stand =
+      identityRevision === existing.identityRevision &&
+      sameBinding(existing.binding, await currentBinding(client, input.lotId))
+    if (!stand) {
+      input = { ...input, identity: coreOf(input.identity), keys: coreKeys }
+    } else if (!input.identity.notes?.length) {
+      const identity = { ...input.identity, notes: known }
+      const { keys } = await searchKeysOf(client, identity, coreKeys)
+      input = { ...input, identity, keys }
+    }
   }
   const identity = Buffer.from(canonicalRecord(input.identity))
   // A new lot's stages wait for its first search; a known lot keeps its waits and state until
@@ -125,6 +190,7 @@ export async function requestSearch(
     input.batchId,
     identity,
     identityRevision.toString(),
+    digest,
     FIRST_SEARCH_GENERATION,
     'searching',
     ['research', 'images'],
@@ -154,6 +220,7 @@ export async function requestSearch(
     generation,
     identity: input.identity,
     keys: [...input.keys],
+    ...(input.identity.notes?.length ? { core_keys: [...coreKeys] } : {}),
     reason: input.reason,
     ...(chosenPartPk ? { chosen_part_pk: chosenPartPk } : {}),
   }
@@ -164,14 +231,29 @@ export async function requestSearch(
     batchId: input.batchId,
     requestBytes: bytes,
     requestDigest: sha256(bytes),
-    keysDigest: keysDigest(input.coreKeys ?? input.keys),
+    keysDigest: keysDigest(coreKeys),
   })
+  if (existing) {
+    const dropped = await droppedBy(client, decodeIdentity(existing), input.identity)
+    await tellStaleAmendments(
+      client,
+      {
+        batchId: input.batchId,
+        lotId: input.lotId,
+        from: existing.identityRevision,
+        to: identityRevision,
+      },
+      dropped,
+    )
+  }
+  await tellSearchRequested(client, input.lotId, existing, input.asker)
   return { generation, request, identityRevision }
 }
 
 /**
  * The operator's identifiers alone, as this revision of their identity was searched before
- * Research's amendments and notes joined it. Capture no longer has them once a decision puts the
+ * Research's amendments and notes joined it: a revision that kept earlier notes was never searched
+ * without them, so its request says which keys were its own. Capture no longer has them once a decision puts the
  * lot on an existing Part.
  */
 export async function operatorKeysOf(
@@ -184,7 +266,11 @@ export async function operatorKeysOf(
   }
   const { kind, revision } = identity
   const rows = await selectRequestOf(client, lotId, { kind, revision })
-  return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).keys : []
+  if (!rows.rows[0]) {
+    return []
+  }
+  const request = decodeRequest(rows.rows[0].request_bytes)
+  return request.core_keys ?? request.keys
 }
 
 /** A key set as an outcome is pinned to it: whatever the order the keys were derived in. */
@@ -217,12 +303,12 @@ export async function outcomePinned(
   return digest !== undefined && digest.equals(outcome.keysDigest)
 }
 
-/** The lot's identity revision once its identity is this one. */
-export function nextIdentityRevision(row: MatchRow | undefined, identity: MatchIdentityDto) {
+/** The lot's identity revision once its identity says what this digest is of. */
+export function nextIdentityRevision(row: MatchRow | undefined, digest: Buffer) {
   if (!row) {
     return 1n
   }
-  const same = identityCore(decodeIdentity(row)) === identityCore(identity)
+  const same = row.identityContentDigest?.equals(digest) === true
   return same ? row.identityRevision : row.identityRevision + 1n
 }
 
@@ -254,13 +340,14 @@ export function decodeRequest(bytes: Buffer): MatchRequest {
     typeof value.lot_id !== 'string' ||
     typeof value.generation !== 'string' ||
     !Array.isArray(value.keys) ||
+    !(value.core_keys === undefined || Array.isArray(value.core_keys)) ||
     typeof value.reason !== 'string' ||
     !REQUEST_REASONS.includes(value.reason)
   ) {
-    throw new Error('match_request_corrupt')
+    throw new DecodeError('match_request_corrupt')
   }
   validate('MatchIdentity', value.identity)
-  for (const key of value.keys) {
+  for (const key of [...value.keys, ...(value.core_keys ?? [])]) {
     validate('MatchKey', key)
   }
   return value as MatchRequest
@@ -285,7 +372,7 @@ export async function currentOutcome(client: PoolClient, row: MatchRow) {
     return undefined
   }
   if (!sha256(latest.outcomeBytes).equals(latest.outcomeDigest)) {
-    throw new Error('match_outcome_corrupt')
+    throw new DecodeError('match_outcome_corrupt')
   }
   const value: unknown = strictJson(latest.outcomeBytes.toString('utf8'))
   validate('MatchOutcome', value)
@@ -310,7 +397,7 @@ export async function latestOutcome(client: PoolClient, lotId: string) {
     return undefined
   }
   if (!sha256(latest.outcomeBytes).equals(latest.outcomeDigest)) {
-    throw new Error('match_outcome_corrupt')
+    throw new DecodeError('match_outcome_corrupt')
   }
   const value: unknown = strictJson(latest.outcomeBytes.toString('utf8'))
   validate('MatchOutcome', value)

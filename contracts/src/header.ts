@@ -78,6 +78,8 @@ export const ConnectionStatus = Type.Object(
         writes: Type.Optional(ApplyTarget),
         /** Whether approvals add stock with its stock details and tags. */
         stock_details: Type.Optional(Type.Boolean()),
+        /** Whether a batch can ask for a purchase order. */
+        purchase_orders: Type.Optional(Type.Boolean()),
         /** The designated target's label; null unless approvals write to a designated one. */
         write_label: Type.Optional(
           Type.Union([Type.String({ minLength: 1, maxLength: 100 }), Type.Null()]),
@@ -217,9 +219,8 @@ export const HeaderWork = object({
           examine: stepJobs,
           research: stepJobs,
           images: stepJobs,
-          inventory: stepJobs,
         }),
-        /** A `/7` batch's Match work, counted within Examine and Research; absent for an earlier batch. */
+        /** The batch's Match work, counted within Examine and Research. */
         match_work: Type.Optional(MatchWork),
       }),
       { maxItems: MAX_HEADER_BATCH_STEPS },
@@ -230,11 +231,6 @@ export const HeaderWork = object({
     maxItems: MAX_HEADER_PAUSED_BATCHES,
   }),
   paused_truncated: Type.Boolean(),
-  /**
-   * The listed batches (with work, a session or a pause) that go through Match, so one the read
-   * doesn't count still shows Examine, Research and Images, never Inventory.
-   */
-  match_batches: Type.Optional(Type.Array(Id, { maxItems: 200 })),
   /** More batches have work waiting with no job or session listed than `batch_steps` counts. */
   waiting_truncated: Type.Optional(Type.Literal(true)),
   work_truncated: Type.Boolean(),

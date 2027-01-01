@@ -31,6 +31,8 @@ describe('raising and withdrawing a flag', () => {
 
   function database({ flag, open = 0 }: { flag?: object; open?: number } = {}) {
     return fakePool([
+      // A lot Match has never seen has no identity to compare
+      { match: 'from "processing_match"', reply: () => [] },
       { match: 'processing_question_figure', reply: () => [{ bytes: '0' }] },
       { match: /count[^]*state='open'/, reply: () => [{ count: open }] },
       { match: /^SELECT count/, reply: () => [{ count: 0 }] },

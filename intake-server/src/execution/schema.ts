@@ -10,7 +10,7 @@ import {
   primaryKey,
 } from 'drizzle-orm/pg-core'
 import type { CatalogueDraftKind } from '@invimport/contracts'
-import type { RecordFileModel } from './record-files/model.ts'
+import type { RecordFileModel, RecordFilePurpose } from './record-files/model.ts'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
 
@@ -79,8 +79,8 @@ export const partIdentities = pgTable(
   ],
 )
 
-/** What a source's draft was created as; the last four are catalogue drafts. */
-export type RecordIdentityKind = 'location' | 'company' | CatalogueDraftKind
+/** What a source's draft was created as; `CatalogueDraftKind` has the catalogue drafts. */
+export type RecordIdentityKind = 'location' | 'company' | 'purchase_order' | CatalogueDraftKind
 
 export const recordIdentities = pgTable(
   'executor_record_identity',
@@ -116,7 +116,8 @@ export const supportedRecoveries = pgTable('executor_supported_recovery', {
  * Migration 0072 adds `resend_link`, a `/4` link's one selected resend; 0073 adds
  * `settle_without_link`, which settles a stuck link without its barcode and sends nothing;
  * 0092 adds `resend_tags`, another send of a lost tags update; 0099 adds the operator's answers
- * for an effect nothing else can settle (`CreateAnswer`), which send nothing.
+ * for an effect nothing else can settle (`CreateAnswer`), which send nothing; 0117 adds those of a
+ * lost receive, issue or completion (`orderRecovery`).
  */
 export type SupportedRecoveryKind =
   | 'resume_effect'
@@ -127,6 +128,10 @@ export type SupportedRecoveryKind =
   | 'name_record'
   | 'settle_not_made'
   | 'keep_as_found'
+  | 'resend_receive'
+  | 'settle_not_received'
+  | 'resend_order_action'
+  | 'leave_order_as_is'
 
 export const supportedIntents = pgTable('executor_supported_intent', {
   id: uuid().primaryKey(),
@@ -207,6 +212,14 @@ export type SupportedConflictReason =
   | 'create_not_made'
   | 'record_kept_as_found'
   | 'earlier_stock_found'
+  | 'order_not_unique'
+  | 'order_differs'
+  | 'order_status_changed'
+  | 'order_line_differs'
+  | 'order_line_received'
+  | 'order_settings_changed'
+  | 'order_left_as_is'
+  | 'part_virtual'
 
 export const supportedConflicts = pgTable('executor_supported_conflict', {
   intentId: uuid('intent_id').primaryKey(),
@@ -239,13 +252,16 @@ export const recordFiles = pgTable('executor_record_file', {
   sequence: bigint({ mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
   runId: uuid('run_id').notNull(),
   requestId: uuid('request_id').notNull(),
+  purpose: text().$type<RecordFilePurpose>().notNull(),
   recordModel: text('record_model').$type<RecordFileModel>().notNull(),
   recordPk: text('record_pk').notNull(),
+  /** The steps on the record and how each ended, or an archive's list. */
   outcomesDigest: bytea('outcomes_digest').notNull(),
   followsId: uuid('follows_id'),
   name: text().notNull(),
   comment: text().notNull(),
-  fileBytes: bytea('file_bytes').notNull(),
+  /** Null for an archive, which is built again for each send. */
+  fileBytes: bytea('file_bytes'),
   fileDigest: bytea('file_digest').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
@@ -483,28 +499,5 @@ export const executorAttachmentVerifications = pgTable('executor_attachment_veri
   verifiedDigest: bytea('verified_digest'),
   observedStockPk: text('observed_stock_pk'),
   observedArtifactKey: uuid('observed_artifact_key'),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
-// Migration 0065: the effects cutover, its recorded switch, the target's claim directory and runs
-// retired by it.
-export const effectsCutovers = pgTable('executor_effects_cutover', {
-  id: uuid().primaryKey(),
-  targetId: uuid('target_id').notNull(),
-  deploymentId: uuid('deployment_id').notNull(),
-  build: text().notNull(),
-  actorId: uuid('actor_id').notNull(),
-  fencedAt: timestamp('fenced_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
-export const effectsSwitches = pgTable('executor_effects_switch', {
-  cutoverId: uuid('cutover_id').primaryKey(),
-  switchedAt: timestamp('switched_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
-export const runRetirements = pgTable('executor_run_retirement', {
-  runId: uuid('run_id').primaryKey(),
-  cutoverId: uuid('cutover_id').notNull(),
-  reason: text().$type<'unattributable_unknown' | 'unverifiable_unknown'>().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })

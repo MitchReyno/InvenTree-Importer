@@ -1,8 +1,8 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, eq, inArray, ne, notInArray } from 'drizzle-orm'
+import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
-import { executorApprovals, executorDeployments, executorRuns, runRetirements } from './schema.ts'
+import { executorApprovals, executorRuns } from './schema.ts'
 import { approvalColumns } from './approvals.repository.ts'
 import type { ExecutablePlan } from './media-plan.ts'
 import type { OriginalSource, Reservation } from './model.ts'
@@ -89,25 +89,6 @@ export function selectSourceRunHistory(client: PoolClient, source: OriginalSourc
         ),
       )
       .orderBy(asc(executorRuns.id)),
-  )
-}
-
-export function selectEarlierRuns(client: PoolClient, targetId: string, build: string) {
-  const retired = queryDatabase(client).select({ runId: runRetirements.runId }).from(runRetirements)
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ id: executorRuns.id })
-      .from(executorRuns)
-      .innerJoin(executorApprovals, eq(executorApprovals.id, executorRuns.approvalId))
-      .innerJoin(executorDeployments, eq(executorDeployments.id, executorApprovals.deploymentId))
-      .where(
-        and(
-          eq(executorRuns.targetId, targetId),
-          ne(executorDeployments.build, build),
-          notInArray(executorRuns.id, retired),
-        ),
-      )
-      .orderBy(executorRuns.id),
   )
 }
 

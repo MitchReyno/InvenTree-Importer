@@ -5,14 +5,18 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { processingFixture } from '#test/support/processing.ts'
-import { triggeredLeads } from '#test/support/sessions.ts'
+import { triggeredLeads, seedPhoto } from '#test/support/sessions.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { receiptAttempts } from '#test/support/stage-sessions.ts'
+import { receiptAttempts, inputOf } from '#test/support/stage-sessions.ts'
 import { readAgentSettings, saveAgentSettings } from '#/agents/settings.service.ts'
 import { sessionProfiles } from '#/processing/sessions/session-policy.ts'
 import { stagePacks } from '#/processing/stage-policy.service.ts'
 import { openingText, runSessionTurn } from './session-runner.service.ts'
-import { bothProviders, queueLotAttempt, sealedInput } from '#test/support/agent-settings-batch.ts'
+import {
+  bothProviders,
+  queueLotAttempt,
+  inputManifest,
+} from '#test/support/agent-settings-batch.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from '#test/support/claim-pacing.ts'
 import { setBatchPause } from '#/agents/pause.service.ts'
@@ -20,24 +24,37 @@ import {
   RESEARCH_A,
   RESEARCH_B,
   saveInstructions,
-  inputOf,
   THREE_LOTS,
   researchLots,
+  guidanceOf,
 } from '#test/support/step-instructions.ts'
 import { successorOf } from '#test/support/stage-briefs.ts'
-import { attemptInput } from '#test/support/stage-profile.ts'
+
+import { triggerExamine } from '#/processing/examine-trigger.service.ts'
+import type { BriefEntryDto } from '@invimport/contracts'
 
 useSystemClock()
 
 describe('what a session is opened with', () => {
+  /** Whether `text` is the bytes of the first digest followed by a blank line and the second's. */
+  function sealedPair(text: string, first: string, second: string) {
+    const digest = (part: string) => createHash('sha256').update(part, 'utf8').digest('hex')
+    for (let at = text.indexOf('\n\n'); at !== -1; at = text.indexOf('\n\n', at + 1)) {
+      if (digest(text.slice(0, at)) === first && digest(text.slice(at + 2)) === second) {
+        return true
+      }
+    }
+    return false
+  }
+
   test('the style sealed at queue time reaches the opening turn only, outside the instructions', async () => {
-    const fixture = await processingFixture()
+    const fixture = await processingFixture({ profileId: 'native-agent/3' })
     const root = await mkdtemp(join(tmpdir(), 'description-style-'))
     try {
       await saveAgentSettings(fixture.api.pool, fixture.config, bothProviders('0'))
       const capture = await fixture.seedCapture()
-      // Images runs on the default provider, Claude.
-      const attempt = await queueLotAttempt(fixture, capture, capture.packetA.id, 'images')
+      // Examine runs on the default provider, Claude.
+      const [lead] = await triggeredLeads(fixture, [capture.batch.id])
       // Saved while the attempt waits for a slot: it keeps the style it was queued with.
       await saveAgentSettings(fixture.api.pool, fixture.config, {
         ...bothProviders('1'),
@@ -50,13 +67,13 @@ describe('what a session is opened with', () => {
         host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
         toolUrl: 'http://127.0.0.1:1/unused',
         drivers: {
-          'native-agent/2': async (turn: { text: string; instructions: string }) => {
+          'native-agent/3': async (turn: { text: string; instructions: string }) => {
             turns.push({ text: turn.text, instructions: turn.instructions })
             throw new Error('stop after the opening turn')
           },
         },
       }
-      await runSessionTurn(deps, attempt.attemptId, new AbortController().signal)
+      await runSessionTurn(deps, lead.attempt, new AbortController().signal)
       assert.strictEqual(turns.length, 1)
       const opening = JSON.parse(turns[0].text) as {
         part_description_style?: string
@@ -66,12 +83,21 @@ describe('what a session is opened with', () => {
       assert.strictEqual(opening.part_description_style, style)
       assert.match(opening.instructions, /in the pattern part_description_style gives/)
       assert.strictEqual(turns[0].instructions.includes(style), false)
-      assert.strictEqual(
-        createHash('sha256').update(turns[0].instructions, 'utf8').digest('hex'),
-        sessionProfiles['native-agent/2'].instructionDigest,
+      assert.ok(
+        sealedPair(
+          turns[0].instructions,
+          sessionProfiles['native-agent/3'].instructionDigest,
+          stagePacks['native-agent/3']!.examine,
+        ),
       )
       // A resumed turn carries only its inbox count.
-      const resumed = openingText(await sealedInput(fixture, attempt.inputId), 1, true)
+      const input = await fixture.db.pool.query<{ input_id: string }>(
+        'SELECT input_id FROM processing_attempt WHERE id=$1',
+        [lead.attempt],
+      )
+      const manifest = await inputManifest(fixture, input.rows[0].input_id)
+      assert.strictEqual(manifest.part_description_style, style)
+      const resumed = openingText(manifest, 1, true, lead.attempt)
       assert.strictEqual(resumed.includes(style), false)
     } finally {
       await fixture.dispose()
@@ -79,20 +105,9 @@ describe('what a session is opened with', () => {
     }
   })
 
-  /** Whether `text` is the bytes of the first digest followed by a blank line and the second's. */
-  function sealedPair(text: string, first: string, second: string) {
-    const digest = (part: string) => createHash('sha256').update(part, 'utf8').digest('hex')
-    for (let at = text.indexOf('\n\n'); at !== -1; at = text.indexOf('\n\n', at + 1)) {
-      if (digest(text.slice(0, at)) === first && digest(text.slice(at + 2)) === second) {
-        return true
-      }
-    }
-    return false
-  }
-
   test('a VM web session opens with its sealed web research, outside the instructions', async (t) => {
-    // A `/4` batch whose lead formed lots and whose Match searches settled, so its lots can run.
-    const formed = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
+    // A batch whose lead formed lots and whose Match searches settled, so its lots can run.
+    const formed = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
     const { fixture, batchId } = formed
     const turns: { text: string; instructions: string }[] = []
     const deps = {
@@ -143,7 +158,7 @@ describe('what a session is opened with', () => {
       const result = await runSessionTurn(deps, attempt, new AbortController().signal)
       assert.strictEqual(turns.length, opened + 1, `${stage} did not open: ${String(result)}`)
       const turn = turns.at(-1)!
-      // A `/7` turn's instructions are the profile's digest-verified bytes, then its stage
+      // A turn's instructions are the profile's digest-verified bytes, then its stage
       // pack's, for a lot group as for a lead (session-runner.service.ts, `runSessionTurn`).
       assert.ok(
         sealedPair(
@@ -180,7 +195,7 @@ describe('what a session is opened with', () => {
       })
       const capture = await fixture.seedCapture()
       const host = await queueLotAttempt(fixture, capture, capture.packetB.id, 'research')
-      const text = openingText(await sealedInput(fixture, host.inputId), 0, false)
+      const text = openingText(await inputManifest(fixture, host.inputId), 0, false, host.attemptId)
       assert.notMatch(text, /Public web pages|manufacturer datasheets/)
     } finally {
       await fixture.dispose()
@@ -188,15 +203,23 @@ describe('what a session is opened with', () => {
   })
 
   describe('the step instructions a session opens with', () => {
+    const EXAMINE = 'Count reels by their labels, not by eye.'
+    const EXAMINE_LATER = 'Count loose parts twice.'
+
     test('the opening gives the sealed text after the app’s rules, outside the profile instructions', async () => {
-      const fixture = await processingFixture()
+      const fixture = await processingFixture({ profileId: 'native-agent/3' })
       const root = await mkdtemp(join(tmpdir(), 'step-instructions-'))
       try {
-        await saveInstructions(fixture, { research: RESEARCH_A })
+        await saveInstructions(fixture, { examine: EXAMINE })
         const capture = await fixture.seedCapture()
-        const attempt = await queueLotAttempt(fixture, capture, capture.packetA.id, 'research')
+        await seedPhoto(fixture, capture.batch.id, { width: 768, height: 512 })
+        await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+        const lead = await fixture.db.pool.query<{ current_attempt_id: string }>(
+          "SELECT current_attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
+          [capture.batch.id],
+        )
         const retained = await queueLotAttempt(fixture, capture, capture.packetB.id, 'images')
-        await saveInstructions(fixture, { research: RESEARCH_B })
+        await saveInstructions(fixture, { examine: EXAMINE_LATER })
         const turns: { text: string; instructions: string }[] = []
         const deps = {
           pool: fixture.runner.pool,
@@ -204,38 +227,37 @@ describe('what a session is opened with', () => {
           host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
           toolUrl: 'http://127.0.0.1:1/unused',
           drivers: {
-            'native-agent/2': async (turn: { text: string; instructions: string }) => {
+            'native-agent/3': async (turn: { text: string; instructions: string }) => {
               turns.push({ text: turn.text, instructions: turn.instructions })
               throw new Error('stop after the opening turn')
             },
           },
         }
-        await runSessionTurn(deps, attempt.attemptId, new AbortController().signal)
+        await runSessionTurn(deps, lead.rows[0].current_attempt_id, new AbortController().signal)
         assert.strictEqual(turns.length, 1)
-        const opening = JSON.parse(turns[0].text) as Record<string, unknown> & {
+        const opening = JSON.parse(turns[0].text) as {
+          brief: { entries: BriefEntryDto[] }
           instructions: string
         }
-        assert.strictEqual(opening.stage_instructions, RESEARCH_A)
-        // After the app's rules: the last key, and the instructions' last sentence names it.
-        assert.strictEqual(Object.keys(opening).at(-1), 'stage_instructions')
+        assert.deepEqual(guidanceOf(opening.brief.entries), [
+          { kind: 'step_guidance', source: 'human', stage: 'examine', text: EXAMINE },
+        ])
+        // Named last, after the app's rules, which win over it.
         assert.match(
           opening.instructions,
-          /Operator guidance for this step: stage_instructions holds the operator’s saved instructions for this step\. Follow them after the rules above; where they conflict, the rules above win\.$/,
+          /Operator guidance for this step: the step_guidance entry .* where they conflict, those win\.$/,
         )
-        assert.ok(
-          opening.instructions.indexOf('Put catalogue values') <
-            opening.instructions.indexOf('Operator guidance for this step'),
-        )
-        assert.strictEqual(turns[0].instructions.includes(RESEARCH_A), false)
-        assert.strictEqual(
-          createHash('sha256').update(turns[0].instructions, 'utf8').digest('hex'),
-          sessionProfiles['native-agent/2'].instructionDigest,
-        )
-        // An input with no step instructions renders as it did before.
+        assert.strictEqual(turns[0].instructions.includes(EXAMINE), false)
+        // An input with no step instructions names none.
         const plain = JSON.parse(
-          openingText((await inputOf(fixture, retained.attemptId)).manifest, 0, false),
+          openingText(
+            (await inputOf(fixture, retained.attemptId)).manifest,
+            0,
+            false,
+            retained.attemptId,
+          ),
         )
-        assert.strictEqual('stage_instructions' in plain, false)
+        assert.deepEqual(guidanceOf(plain.brief.entries), [])
         assert.strictEqual(plain.instructions.includes('Operator guidance for this step'), false)
       } finally {
         await fixture.dispose()
@@ -245,7 +267,6 @@ describe('what a session is opened with', () => {
 
     test('lots Match queued before an edit open their group session with the text they were queued with', async (t) => {
       const batch = await formedBatch(t, {
-        stageInputs: true,
         profileId: 'shared-vm-agent/4',
         note: THREE_LOTS,
         lotsPerSession: { research: 5, images: 8 },
@@ -290,9 +311,8 @@ describe('what a session is opened with', () => {
   })
 
   describe('what a stage profile leaves to its packs', () => {
-    test('a /4 opening leaves the sealed rules to its packs; synthetic /7 keeps them', async (t) => {
-      const stage = await formedBatch(t, { stageInputs: true, profileId: 'shared-vm-agent/4' })
-      const synthetic = await formedBatch(t, { stageInputs: true })
+    test('an opening leaves the sealed rules to its stage pack', async (t) => {
+      const stage = await formedBatch(t, { profileId: 'shared-vm-agent/4' })
       const sealedRules = [
         'You are this batch’s Examine lead session',
         'Ask the operator one question.',
@@ -302,7 +322,7 @@ describe('what a session is opened with', () => {
         'Your brief is in brief',
         'Check read_inbox whenever pending_inbox is above zero',
       ]
-      const stageLead = (await attemptInput(stage.fixture, stage.leadAttempt)).manifest
+      const stageLead = (await inputOf(stage.fixture, stage.leadAttempt)).manifest
       const stageOpening = openingText(stageLead, 0, false, stage.leadAttempt)
       for (const rule of sealedRules) {
         assert.strictEqual(stageOpening.includes(rule), false, rule)
@@ -313,15 +333,10 @@ describe('what a session is opened with', () => {
       // No /4 opening names a publishing tool: the Images pack publishes with propose_images.
       for (const stageName of ['research', 'images'] as const) {
         const { row } = await successorOf(stage, 'led 0603 red', stageName)
-        const lot = (await attemptInput(stage.fixture, row.attempt_id)).manifest
+        const lot = (await inputOf(stage.fixture, row.attempt_id)).manifest
         const opening = openingText(lot, 0, false, row.attempt_id)
         assert.strictEqual(opening.includes('publish proposals with propose'), false, stageName)
         assert.ok(opening.includes('Your brief is in brief'), stageName)
-      }
-      const syntheticLead = (await attemptInput(synthetic.fixture, synthetic.leadAttempt)).manifest
-      const syntheticOpening = openingText(syntheticLead, 0, false, synthetic.leadAttempt)
-      for (const rule of [...sealedRules, ...kept]) {
-        assert.ok(syntheticOpening.includes(rule), rule)
       }
     })
   })

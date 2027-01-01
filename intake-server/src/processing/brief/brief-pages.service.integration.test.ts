@@ -11,13 +11,8 @@ import {
 import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
 import { openingText } from '#/agents/session/session-runner.service.ts'
 import {
-  sealedInput,
   stageInput,
   ofKind,
-  edit,
-  running,
-  call,
-  withClients,
   largeNotes,
   requeueResearch,
   allPages,
@@ -26,12 +21,14 @@ import {
 } from '#test/support/stage-briefs.ts'
 import { transaction } from '#/db/database.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
+import { edit } from '#test/support/batch-routes.ts'
+import { running, call, withClients, inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
 describe('paging a brief within its bounds', () => {
   test('a large brief keeps the manifest under its cap, its opening within budget and its pages sealed', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await batch.lot('led 0603 red')
     await largeNotes(fixture, batchId)
@@ -41,9 +38,9 @@ describe('paging a brief within its bounds', () => {
       quantity: { mode: 'set', value: '480' },
     })
     const attemptId = await requeueResearch(fixture, batchId, led.id)
-    const sealed = await sealedInput(fixture, attemptId)
+    const sealed = await inputOf(fixture, attemptId)
     const manifest = stageInput(sealed.manifest)
-    // Start pins the lot's stable identity, as stable-identity queueing does.
+    // Start pins the lot's stable identity, as Match's queueing does.
     const [identity] = await batch.identities(led.id)
     assert.deepEqual(manifest.pinned_proposal_ids, [identity.id])
     assert.ok(sealed.bytes.length <= MAX_PROCESSING_INPUT_BYTES)
@@ -101,7 +98,7 @@ describe('paging a brief within its bounds', () => {
   })
 
   test('an entry larger than a page has a page of its own', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await batch.lot('led 0603 red')
     // The longest note capture allows, in four-byte characters: over 32 KiB as one entry.
@@ -111,7 +108,7 @@ describe('paging a brief within its bounds', () => {
       text: '\u{1F4C4}'.repeat(8192),
     })
     const attemptId = await requeueResearch(fixture, batchId, led.id)
-    const manifest = stageInput((await sealedInput(fixture, attemptId)).manifest)
+    const manifest = stageInput((await inputOf(fixture, attemptId)).manifest)
     const alone = manifest.brief.pages.find((page) =>
       page.entries?.some((entry) => entry.kind === 'note' && entry.text.length === 16384),
     )
@@ -126,10 +123,10 @@ describe('paging a brief within its bounds', () => {
 
   describe('keeping a current view', () => {
     test('a kept current view larger than the default JSON bound reads back', async (t) => {
-      const batch = await formedBatch(t, { stageInputs: true })
+      const batch = await formedBatch(t)
       const { fixture } = batch
       const { row } = await successorOf(batch, 'led 0603 red', 'research')
-      const manifest = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
+      const manifest = stageInput((await inputOf(fixture, row.attempt_id)).manifest)
       const base = await currentBrief(fixture, batch.batchId, manifest)
       // About 400 KiB of notes: past the 256 KiB a retained document parses to by default.
       const notes: BriefEntryDto[] = Array.from({ length: 50 }, (_, index) => ({

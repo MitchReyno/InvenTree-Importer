@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import pg from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { processingFixture } from '#test/support/processing.ts'
-import { storedSessionQuestion, lotSession } from '#test/support/sessions.ts'
+import { storedSessionQuestion, leadSession } from '#test/support/sessions.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
@@ -72,7 +72,7 @@ describe('raw-output-storage', () => {
     const capture = await fixture.seedCapture()
     return {
       capture,
-      ...(await lotSession(fixture, capture, capture.packetA, { state: 'queued' })),
+      ...(await leadSession(fixture, capture, { state: 'queued' })),
     }
   }
 

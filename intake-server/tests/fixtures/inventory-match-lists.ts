@@ -1,3 +1,4 @@
+import type { Pool } from 'pg'
 import type { Client, Json } from './inventree-1.5.0-shared.ts'
 
 // Match's list reads: the rows, their order and how each model's list serialises them.
@@ -21,7 +22,7 @@ export interface MatchTables {
   unseededCategories: number
   /** Where a behaviour keeps the catalogue records a test deleted, if it does. */
   deletedCatalogue?: string
-  /** A parameter's `template_detail`, by a behaviour that keeps its templates. */
+  /** The `template_detail` of a parameter or category link, by a behaviour that keeps its templates. */
   templateDetail?: (client: Client, template: string) => Promise<Json | null>
 }
 
@@ -62,6 +63,19 @@ function idFilter(query: URLSearchParams, name: string): string | null {
 function flag(query: URLSearchParams, name: string, fallback: boolean) {
   const value = query.get(name)
   return value === null ? fallback : ['true', '1'].includes(value.toLowerCase())
+}
+
+/** Whether a test marked this Part as one InvenTree doesn't buy. */
+export async function unpurchaseablePart(pool: Pool, pk: string) {
+  try {
+    const marked = await pool.query('SELECT 1 FROM fake_unpurchaseable_part WHERE pk = $1', [pk])
+    return marked.rowCount === 1
+  } catch (error) {
+    if ((error as { code?: string }).code !== UNDEFINED_TABLE) {
+      throw error
+    }
+    return false
+  }
 }
 
 /** The full Part serializer's fields Match reads; IPN defaults to "" as InvenTree's does. */
@@ -275,6 +289,9 @@ export async function matchRows(
         ...('manufacturer_part' in row
           ? { manufacturer_part: row.manufacturer_part && Number(row.manufacturer_part) }
           : {}),
+        ...('pack_quantity' in row
+          ? { pack_quantity_native: Number(row.pack_quantity), packaging: row.packaging }
+          : {}),
         ...(company ? { supplier_detail: supplier } : {}),
         ...detail(row),
       }
@@ -320,12 +337,19 @@ export async function matchRows(
       upload_date: (row.upload_date as Date).toISOString().slice(0, 10),
     }))
   }
-  return rows.map((row) => ({
-    pk: Number(row.pk),
-    category: Number(row.category),
-    template: Number(row.template),
-    default_value: row.default_value,
-  }))
+  return Promise.all(
+    rows.map(async (row) => {
+      const detail = await tables.templateDetail?.(client, String(row.template))
+      return {
+        pk: Number(row.pk),
+        category: Number(row.category),
+        template: Number(row.template),
+        // `category_parameter_list.json`: a link is listed with its template.
+        ...(detail ? { template_detail: detail } : {}),
+        default_value: row.default_value,
+      }
+    }),
+  )
 }
 
 /** Parameters and Part attachments the effects created, listed beside the seeded rows. */

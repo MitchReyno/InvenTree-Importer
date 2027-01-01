@@ -2,14 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { clock, systemClock } from '#/time/clock.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { assert, test, describe } from 'vitest'
-import type {
-  BatchMatchDto,
-  CaptureSnapshotDto,
-  ManualIssueDto,
-  ManualPreviewDto,
-  ManualWorkspaceDto,
-  MatchQuestionDto,
-} from '@invimport/contracts'
+import type { ManualIssueDto, ManualPreviewDto, ManualWorkspaceDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { requestDriftedSearches } from '#/processing/match/match.service.ts'
@@ -21,16 +14,22 @@ import { journalledReader } from './match-gate.service.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
 import { approveContribution } from '#test/support/contribution-approval.ts'
 import {
-  type Fixture,
-  MPN,
-  MAKER,
   RES_0144,
-  processing,
   matchFixture,
-  observe,
   draftLots,
   requestFor,
 } from '#test/support/match-validation-lots.ts'
+import {
+  observe,
+  approval,
+  approve,
+  snapshotOf,
+  matchOf,
+  openQuestion,
+} from '#test/support/batch-routes.ts'
+import { MPN, MAKER } from '#test/support/known-parts.ts'
+import { processing, answer } from '#test/support/stage-preparation.ts'
+import type { ManualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
@@ -38,7 +37,7 @@ describe('pass 3 in preparation and approval', () => {
   const OTHER_MPN = '1N4148W-7-F'
 
   /** Settles every committed Match search as the API's sweep would. */
-  async function settle(fixture: Fixture) {
+  async function settle(fixture: ManualFixture) {
     const outcomes: string[] = []
     const looked = driftMemory(systemClock)
     for (;;) {
@@ -55,46 +54,18 @@ describe('pass 3 in preparation and approval', () => {
     }
   }
 
-  async function snapshot(fixture: Fixture, batchId: string) {
-    return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
-  }
-
-  async function matchOf(fixture: Fixture, batchId: string) {
-    const read = await fixture.http(`/batches/${batchId}/match`)
-    assert.strictEqual(read.status, 200, JSON.stringify(read.value))
-    return read.value as BatchMatchDto
-  }
-
-  function openQuestion(match: BatchMatchDto, lotId: string): MatchQuestionDto | undefined {
-    return match.questions.find(
-      (question) => question.lot_id === lotId && question.state === 'open',
-    )
-  }
-
-  async function answer(fixture: Fixture, batchId: string, lotId: string, option: string) {
-    const question = openQuestion(await matchOf(fixture, batchId), lotId)!
-    const answered = await fixture.http(
-      `/batches/${batchId}/match/questions/${question.id}/answers`,
-      {
-        expected_question_revision: question.revision,
-        steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: option } }],
-      },
-    )
-    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-  }
-
-  async function review(fixture: Fixture, batchId: string, lotIds: string[]) {
+  async function review(fixture: ManualFixture, batchId: string, lotIds: string[]) {
     const scope = {
-      expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+      expected_batch_revision: (await snapshotOf(fixture, batchId)).revision,
       selected_lot_ids: lotIds,
     }
     const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
     assert.strictEqual(reviewed.status, 200, JSON.stringify(reviewed.value))
   }
 
-  async function prepare(fixture: Fixture, batchId: string, lotIds: string[]) {
+  async function prepare(fixture: ManualFixture, batchId: string, lotIds: string[]) {
     const scope = {
-      expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+      expected_batch_revision: (await snapshotOf(fixture, batchId)).revision,
       selected_lot_ids: lotIds,
     }
     const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
@@ -104,30 +75,16 @@ describe('pass 3 in preparation and approval', () => {
       | { status: 'blocked'; issues: ManualIssueDto[] }
   }
 
-  async function prepared(fixture: Fixture, batchId: string, lotIds: string[]) {
+  async function prepared(fixture: ManualFixture, batchId: string, lotIds: string[]) {
     const result = await prepare(fixture, batchId, lotIds)
     assert.strictEqual(result.status, 'prepared', JSON.stringify(result))
     return (result as { preparation: ManualPreviewDto }).preparation
   }
 
-  async function blocked(fixture: Fixture, batchId: string, lotIds: string[]) {
+  async function blocked(fixture: ManualFixture, batchId: string, lotIds: string[]) {
     const result = await prepare(fixture, batchId, lotIds)
     assert.strictEqual(result.status, 'blocked', JSON.stringify(result))
     return (result as { issues: ManualIssueDto[] }).issues
-  }
-
-  function approval(preview: ManualPreviewDto) {
-    return {
-      preparation_id: preview.id,
-      expected_plan_sha256: preview.plan_sha256,
-      expected_review_fingerprint: preview.review_fingerprint,
-      selected_lot_ids: preview.selected_lot_ids,
-      expected_target_revision: preview.target_revision,
-    }
-  }
-
-  async function approve(fixture: Fixture, preview: ManualPreviewDto) {
-    return fixture.http(`/preparations/${preview.id}/approvals`, approval(preview))
   }
 
   function codes(issues: readonly ManualIssueDto[], lotId?: string) {
@@ -138,7 +95,7 @@ describe('pass 3 in preparation and approval', () => {
   }
 
   /** Every validation read journalled for a lot, with its retained result. */
-  async function listReads(fixture: Fixture, lotId?: string) {
+  async function listReads(fixture: ManualFixture, lotId?: string) {
     const rows = await fixture.db.pool.query<{
       lot_id: string
       sequence: number
@@ -163,7 +120,7 @@ describe('pass 3 in preparation and approval', () => {
     }))
   }
 
-  async function validations(fixture: Fixture, lotId: string) {
+  async function validations(fixture: ManualFixture, lotId: string) {
     const rows = await fixture.db.pool.query<{
       kind: string
       result: string
@@ -183,7 +140,7 @@ describe('pass 3 in preparation and approval', () => {
   }
 
   /** What Match holds for a lot, and the stage work queued for it: pass 3 changes neither. */
-  async function matchState(fixture: Fixture, batchId: string, lotId: string) {
+  async function matchState(fixture: ManualFixture, batchId: string, lotId: string) {
     const lot = (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === lotId)!
     const jobs = await fixture.db.pool.query(
       `SELECT j.id,j.stage,j.state,j.current_attempt_id FROM processing_job j
@@ -266,12 +223,12 @@ describe('pass 3 in preparation and approval', () => {
       }
       const legacy = damage === 'older unsealed preparation'
       const tree = await fixture.http(`/preparations/${preview.id}/tree`)
-      assert.strictEqual(tree.status, legacy ? 200 : 409, JSON.stringify(tree.value))
+      assert.strictEqual(tree.status, legacy ? 200 : 500, JSON.stringify(tree.value))
       const rejected = await approve(fixture, preview)
       assert.strictEqual(rejected.status, 409, JSON.stringify(rejected.value))
       assert.strictEqual(
         rejected.value.code,
-        legacy ? 'match_validation_required' : 'retained_preparation_corrupt',
+        legacy ? 'match_validation_required' : 'stored_data_damaged',
       )
       assert.strictEqual(
         (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_approval')).rows[0].n,
@@ -448,9 +405,9 @@ describe('pass 3 in preparation and approval', () => {
 
     // A moved by the operator to a subject selecting another existing Part is their choice: Match
     // records add stock to that Part in place of New Part, so the target no longer disagrees.
-    const current = await snapshot(fixture, batchId)
+    const current = await snapshotOf(fixture, batchId)
     const edit = async (change: Record<string, unknown>) => {
-      const latest = await snapshot(fixture, batchId)
+      const latest = await snapshotOf(fixture, batchId)
       const result = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: latest.revision,
         change,
@@ -458,7 +415,7 @@ describe('pass 3 in preparation and approval', () => {
       assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     }
     await edit({ kind: 'add_part', label: 'Existing 29' })
-    const existing = (await snapshot(fixture, batchId)).parts.find(
+    const existing = (await snapshotOf(fixture, batchId)).parts.find(
       (part) => part.label === 'Existing 29',
     )!
     await edit({
@@ -467,7 +424,7 @@ describe('pass 3 in preparation and approval', () => {
       choice: { mode: 'set', value: await observe(fixture, batchId, 'part', '29') },
     })
     await edit({ kind: 'lot', id: capture.a.id, part_subject_id: existing.id })
-    assert.notStrictEqual(current.revision, (await snapshot(fixture, batchId)).revision)
+    assert.notStrictEqual(current.revision, (await snapshotOf(fixture, batchId)).revision)
     const moved = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === capture.a.id)!
     assert.deepEqual(moved.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
     assert.strictEqual(moved.target?.part_pk, '29')
@@ -492,7 +449,7 @@ describe('pass 3 in preparation and approval', () => {
 
     // A Review move, which asks Match nothing, puts A on a subject selecting Part 29 instead.
     const edit = async (change: Record<string, unknown>) => {
-      const latest = await snapshot(fixture, batchId)
+      const latest = await snapshotOf(fixture, batchId)
       const result = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: latest.revision,
         change,
@@ -500,7 +457,7 @@ describe('pass 3 in preparation and approval', () => {
       assert.strictEqual(result.status, 200, JSON.stringify(result.value))
     }
     await edit({ kind: 'add_part', label: 'Existing 29' })
-    const existing = (await snapshot(fixture, batchId)).parts.find(
+    const existing = (await snapshotOf(fixture, batchId)).parts.find(
       (part) => part.label === 'Existing 29',
     )!
     await edit({
@@ -509,7 +466,7 @@ describe('pass 3 in preparation and approval', () => {
       choice: { mode: 'set', value: await observe(fixture, batchId, 'part', '29') },
     })
     const moved = await fixture.http(`/batches/${batchId}/restructures`, {
-      expected_revision: (await snapshot(fixture, batchId)).revision,
+      expected_revision: (await snapshotOf(fixture, batchId)).revision,
       preview: false,
       change: {
         kind: 'move_lots',
@@ -563,7 +520,7 @@ describe('pass 3 in preparation and approval', () => {
       [capture.a.id],
     )
     // The operator renames the other lot: A's Part is untouched.
-    const latest = await snapshot(fixture, batchId)
+    const latest = await snapshotOf(fixture, batchId)
     const renamed = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: latest.revision,
       change: { kind: 'lot', id: capture.b.id, label: 'Packet B, renamed' },
@@ -646,95 +603,6 @@ describe('pass 3 in preparation and approval', () => {
     assert.strictEqual(replay.value.run_id, approved.value.run_id)
   })
 
-  test('an evidence-free batch prepared before its configuration sealed /7 is refused at approval, and accepted after Match', async (t) => {
-    const fixture = await matchFixture(t)
-    fixture.config.syntheticRoute = 'bridge'
-    const capture = await draftLots(fixture, { a: MPN, b: MPN })
-    const batchId = capture.batch.id
-    await review(fixture, batchId, [capture.a.id])
-    const early = await prepared(fixture, batchId, [capture.a.id])
-    assert.deepEqual(await listReads(fixture), [])
-    // The configuration now seals `/7`.
-    fixture.config.syntheticRoute = 'local'
-    const refused = await approve(fixture, early)
-    assert.strictEqual(refused.status, 409)
-    assert.strictEqual(refused.value.code, 'match_validation_required')
-    const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
-      lot_ids: [capture.a.id],
-    })
-    assert.strictEqual(checked.status, 202, JSON.stringify(checked.value))
-    await settle(fixture)
-    const fresh = await prepared(fixture, batchId, [capture.a.id])
-    const approved = await approve(fixture, fresh)
-    assert.strictEqual(approved.status, 200, JSON.stringify(approved.value))
-  })
-
-  /**
-   * A representative Examine lead for the batch, sealed with the input version given: only the
-   * rows the pipeline-version rule reads, written with constraint triggers off. A second call
-   * upgrades it, pointing the lead at a new attempt.
-   */
-  async function sealLead(fixture: Fixture, batchId: string, version: string) {
-    const client = await fixture.db.pool.connect()
-    try {
-      await client.query('BEGIN')
-      await client.query('SET LOCAL session_replication_role = replica')
-      const input = randomUUID()
-      const attempt = randomUUID()
-      const bytes = Buffer.from(JSON.stringify({ schema_version: version }))
-      await client.query(
-        `INSERT INTO processing_input(id,batch_id,capture_revision,manifest_bytes,manifest_digest)
-       VALUES ($1,$2,1,$3,sha256($3))`,
-        [input, batchId, bytes],
-      )
-      const lead = await client.query<{ id: string }>(
-        "SELECT id FROM processing_job WHERE batch_id=$1 AND stage='examine'",
-        [batchId],
-      )
-      const job = lead.rows[0]?.id ?? randomUUID()
-      await client.query(
-        `INSERT INTO processing_attempt(id,batch_id,job_id,number,input_id,profile_id,command_id,channel_digest,state)
-       VALUES ($1,$2,$3,(SELECT count(*)+1 FROM processing_attempt WHERE job_id=$3),$4,
-         'synthetic-session/1',$5,sha256('x'),'ready')`,
-        [attempt, batchId, job, input, randomUUID()],
-      )
-      if (lead.rows[0]) {
-        await client.query('UPDATE processing_job SET current_attempt_id=$2 WHERE id=$1', [
-          job,
-          attempt,
-        ])
-      } else {
-        await client.query(
-          `INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state)
-         VALUES ($1,$2,NULL,'examine',$3,'ready')`,
-          [job, batchId, attempt],
-        )
-      }
-      await client.query('COMMIT')
-    } catch (error) {
-      await client.query('ROLLBACK')
-      throw error
-    } finally {
-      client.release()
-    }
-  }
-
-  test('a retained earlier-profile batch is left ungated, and its preparation is refused once its lead is upgraded', async (t) => {
-    const fixture = await matchFixture(t, RES_0144)
-    const capture = await draftLots(fixture, { a: MPN, b: MPN })
-    const batchId = capture.batch.id
-    // The batch's lead was sealed `/6`, so it keeps the earlier pipeline whatever the configuration.
-    await sealLead(fixture, batchId, 'bench-intake-input/6')
-    await review(fixture, batchId, [capture.a.id])
-    const early = await prepared(fixture, batchId, [capture.a.id])
-    assert.deepEqual(await listReads(fixture), [])
-    // Simulated upgrade of the lead to `/7` (the upgrade action itself is PR-G2's).
-    await sealLead(fixture, batchId, 'bench-intake-input/7')
-    const refused = await approve(fixture, early)
-    assert.strictEqual(refused.status, 409)
-    assert.strictEqual(refused.value.code, 'match_validation_required')
-  })
-
   test('a lot decided as new Part with no strong key gets a no-searchable-key validation, replaced by a search once it has one', async (t) => {
     const fixture = await matchFixture(t)
     const capture = await draftLots(fixture, { a: null, b: null })
@@ -756,14 +624,14 @@ describe('pass 3 in preparation and approval', () => {
     assert.deepEqual(await listReads(fixture, capture.a.id), [])
 
     // The operator confirms an MPN and maker: a strong key, a new identity and a normal search.
-    const lot = (await snapshot(fixture, batchId)).lots.find((item) => item.id === capture.a.id)!
-    const part = (await snapshot(fixture, batchId)).parts.find(
+    const lot = (await snapshotOf(fixture, batchId)).lots.find((item) => item.id === capture.a.id)!
+    const part = (await snapshotOf(fixture, batchId)).parts.find(
       (item) => item.id === lot.part_subject_id,
     )!
     assert.strictEqual(part.choice.mode, 'create')
     if (part.choice.mode === 'create') {
       const company = await observe(fixture, batchId, 'company', MAKER)
-      const latest = await snapshot(fixture, batchId)
+      const latest = await snapshotOf(fixture, batchId)
       const edited = await fixture.http(`/batches/${batchId}/edits`, {
         expected_revision: latest.revision,
         change: {
@@ -986,7 +854,7 @@ describe('pass 3 in preparation and approval', () => {
       })),
     })
     const scope = {
-      expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+      expected_batch_revision: (await snapshotOf(fixture, batchId)).revision,
       selected_lot_ids: [capture.a.id],
     }
     const key = randomUUID()

@@ -7,6 +7,7 @@ import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scala
 import { AgentEffort, AgentSelection } from './agent-selection.ts'
 import { CaptureQuantity } from './capture.ts'
 import {
+  AmendedIdentityField,
   LotValueField,
   ProcessingFields,
   ProcessingStageV2,
@@ -25,16 +26,22 @@ import {
   QuestionTextValue,
   QuestionFigures,
   STATUS_LINE_MAX_CHARACTERS,
-  SessionProposal,
+  StageProposal,
   StagePublishedProposal,
+  ResearchV1,
   ImagesV1,
-  RetainedSessionProposal,
   ProposalStaleReason,
   ProcessingReliance,
+  QuestionClosure,
+  QuestionClosureNote,
+  QuestionClosureReason,
+  keptOutputFields,
+  questionIdentityFields,
   WebPageSource,
   StartFreshEligibility,
   statusLine,
 } from './processing.ts'
+import { OutputPatch } from './output-patch.ts'
 import { ContractValidationIssue } from './validation-issues.ts'
 import {
   DECODER_LABEL_MAX_CHARACTERS,
@@ -46,7 +53,7 @@ import {
   MediaViewGeometry,
   PREVIEW_MAX_CROPS,
 } from './media.ts'
-import { CategoryCheck } from './category-check.ts'
+import { CategoryCheck, TagChecks } from './category-check.ts'
 import {
   BriefAnswerEntry,
   BriefPageToken,
@@ -54,7 +61,8 @@ import {
   BriefSections,
   BriefStage,
   BriefVocabularyEntry,
-  CategoryLookup,
+  CatalogueLookup,
+  TagLookup,
   GUIDE_SECTION_NAME,
   SessionBrief,
   SessionBriefPage,
@@ -64,7 +72,6 @@ import {
   CaptureEvidenceObservation,
   EvidenceReadings,
   EvidenceRegion,
-  LeadBatchView,
   LotFormingConflict,
   SeparationReason,
 } from './evidence-observations.ts'
@@ -99,7 +106,7 @@ export const SessionAskArgsV2 = object({
   preview: Type.Optional(Type.Literal(true)),
 })
 /**
- * The `ask` tool's question in a `/7` session. A publishing ask about a subject and fields an
+ * The `ask` tool's question. A publishing ask about a subject and fields an
  * open or answered question already covers returns that question, unless it names evidence or a
  * conflict the earlier one didn't, or the open question it replaces.
  */
@@ -132,7 +139,7 @@ const flagText = Type.String({
   pattern: '[^\\s\\p{C}\\p{Z}\\p{M}]',
 })
 /**
- * `flag` in a `/7` session: raise a suggestion or a problem about a lot it works on (`kind`,
+ * `flag`: raise a suggestion or a problem about a lot it works on (`kind`,
  * `lot_id`, `fields` and `text` together), or `withdraw` a flag its lineage raised. One object,
  * since providers refuse a tool schema that is a union; the handler refuses any other mix.
  */
@@ -180,6 +187,21 @@ export const LotFlags = object({
 /** Resolves a problem, which needs a reason, or dismisses a suggestion. */
 export const FlagResolution = object({ reason: Type.Optional(flagText) })
 export const FlagResolutionReceipt = object({ flag_id: Id, state: Type.Literal('resolved') })
+/**
+ * `keep_output`: keep an earlier output of the lot under its identity now, whole or with a patch.
+ * `relies_on` replaces what the earlier output relied on; left out, only its cited identity moves.
+ */
+export const SessionKeepOutputArgs = object({
+  proposal_id: Id,
+  patch: Type.Optional(OutputPatch),
+  relies_on: Type.Optional(ProcessingReliance),
+})
+/** `close_question`: close an open question this session asked, and say why. */
+export const SessionCloseQuestionArgs = object({
+  question_id: Id,
+  reason: QuestionClosureReason,
+  note: Type.Optional(QuestionClosureNote),
+})
 export const SessionReplyArgs = object({ inbox_item_id: Id, text: message })
 /** An opaque position in a lot group's inboxes, which `read_inbox` returns with its items. */
 export const InboxReadToken = Type.String({
@@ -220,9 +242,17 @@ export const SessionFetchEvidenceArgs = object({
     }),
   ),
 })
-export const SessionProposeArgs = object({ proposal: SessionProposal })
-/** `propose` in a `/7` session: the stage's typed output. */
+/** `propose`: the stage's typed output. */
 export const SessionStageProposeArgs = object({ proposal: StagePublishedProposal })
+const { tags: _tags, ...untaggedResearch } = ResearchV1.properties
+/** The same as offered to a session that may not suggest tags, whose handler refuses them. */
+export const SessionUntaggedProposeArgs = object({
+  proposal: Type.Union(
+    StagePublishedProposal.anyOf.map((output) =>
+      output === ResearchV1 ? object(untaggedResearch) : output,
+    ),
+  ),
+})
 
 const pageRegion = object({ x: pixel, y: pixel, width: dimension, height: dimension })
 const decoderLabel = Type.String({
@@ -398,7 +428,7 @@ export const SessionOutboxItem = Type.Union([
   object({ ...outboxBase, kind: Type.Literal('reply'), payload: SessionReplyArgs }),
   object({ ...outboxBase, kind: Type.Literal('photo_view'), payload: SessionPhotoView }),
   /**
-   * The image of one of this session's photo views was handed to the provider: what makes a `/7`
+   * The image of one of this session's photo views was handed to the provider: what makes a
    * citation of it admissible. Recorded by the component that handed it over.
    */
   object({
@@ -427,6 +457,8 @@ export const SessionAnswerPayload = object({
     minItems: 1,
     maxItems: 4,
   }),
+  /** The lot's identity revision when the question was asked and now, when they differ. */
+  identity: Type.Optional(object({ asked_under: Revision, now: Revision })),
 })
 const inboxBase = {
   id: Id,
@@ -465,7 +497,7 @@ export const ValueChange = object({
   to: revisionValue,
   ref: Digest,
 })
-/** One change a `/7` revision names, with its previous and new value. */
+/** One change a revision names, with its previous and new value. */
 export const RevisionChange = Type.Union([
   /** A lot or Part field the operator or an answer changed. */
   object({
@@ -572,6 +604,21 @@ export const RevisionChange = Type.Union([
    */
   object({ kind: Type.Literal('match_hold'), lot_id: Id }),
   /**
+   * One lot's identity is no longer current: stop work on it at the end of the turn and keep
+   * working on the others; a later `match` or `identity` change says when it can run again.
+   */
+  object({ kind: Type.Literal('identity_hold'), lot_id: Id }),
+  /** The session's own open question on the lot, to close if the identity change settled it. */
+  object({
+    kind: Type.Literal('open_question'),
+    lot_id: Id,
+    question_id: Id,
+    /** The identity revision it was asked under. */
+    identity_revision: Type.Optional(Revision),
+  }),
+  /** The session's own open flag on the lot, to withdraw if the identity change settled it. */
+  object({ kind: Type.Literal('open_flag'), lot_id: Id, flag_id: Id }),
+  /**
    * A lot left the group: released (its identity changed, or Start fresh moved it to another
    * session), finished (Match skips its stage) or cancelled. Publish nothing more for it.
    */
@@ -590,14 +637,7 @@ export const RevisionChange = Type.Union([
     lot_id: Id,
     from: Revision,
     to: Revision,
-    fields: Type.Array(
-      Type.Union(
-        (['mpn', 'manufacturer', 'aliases', 'cross_references', 'resolution'] as const).map(
-          (field) => Type.Literal(field),
-        ),
-      ),
-      { maxItems: 5, uniqueItems: true },
-    ),
+    fields: Type.Array(AmendedIdentityField, { maxItems: 6, uniqueItems: true }),
   }),
   OverrideChange,
   ValueChange,
@@ -615,7 +655,7 @@ export const RevisionSource = Type.Union([
   /** The app found Capture no longer matches what an identity rested on, not who changed it. */
   object({ kind: Type.Literal('app') }),
 ])
-/** What a `/7` session is told when something it relies on changes. */
+/** What a session is told when something it relies on changes. */
 export const SessionRevisionV2 = object({
   schema_version: Type.Literal('bench-intake-revision/2'),
   fields: ProcessingFields,
@@ -659,13 +699,7 @@ export const SessionInboxItem = Type.Union([
   object({
     ...inboxBase,
     kind: Type.Literal('revision'),
-    payload: Type.Union([
-      object({
-        fields: ProcessingFields,
-        reason: Type.String({ minLength: 1, maxLength: 2048 }),
-      }),
-      SessionRevisionV2,
-    ]),
+    payload: SessionRevisionV2,
   }),
 ])
 const guideTitle = Type.String({ minLength: 1, maxLength: 200 })
@@ -703,6 +737,12 @@ export const SessionToolResult = Type.Union([
     source: Type.Optional(ProcessingMediaSource),
     /** The proposal, question or outbox item a write created. */
     id: Type.Optional(Id),
+    /** propose: the lot's identity already says exactly this, so nothing was stored. */
+    unchanged: Type.Optional(Type.Literal(true)),
+    /** keep_output: the earlier output that `id` was kept from. */
+    kept_from: keptOutputFields.kept_from,
+    /** close_question: how the question closed. */
+    closure: Type.Optional(QuestionClosure),
     items: Type.Optional(Type.Array(SessionInboxItem, { maxItems: 20 })),
     /** read_inbox in a lot group: pass it to the next read_inbox to acknowledge these items. */
     read_token: Type.Optional(InboxReadToken),
@@ -745,14 +785,12 @@ export const SessionToolResult = Type.Union([
     suggested: Type.Optional(Type.Boolean()),
     /** propose_lot: the draft Part it created for `part: { label }`. */
     part_subject_id: Type.Optional(Id),
-    /** read_batch: the lead session's view of its batch. */
-    batch: Type.Optional(LeadBatchView),
-    /** read_lot, and read_batch for a `/7` session: one page of a brief. */
+    /** read_lot and read_batch: one page of a brief. */
     brief: Type.Optional(SessionBriefPage),
-    /** fetch_evidence in a `/7` session: the photo view this image was recorded as. */
+    /** fetch_evidence: the photo view this image was recorded as. */
     view_seq: Type.Optional(Revision),
     /**
-     * ask in a `/7` session: the open or answered question that already covers this one, which
+     * ask: the open or answered question that already covers this one, which
      * was returned instead of storing a new question.
      */
     existing_question: Type.Optional(
@@ -856,7 +894,7 @@ export const SessionToolResult = Type.Union([
       ),
     ),
     /**
-     * read_lot and a `/7` read_batch, on a brief's first page: the flags this session, or an earlier
+     * read_lot and read_batch, on a brief's first page: the flags this session, or an earlier
      * one of its stage, still has open, oldest first.
      */
     open_flags: Type.Optional(Type.Array(SessionOpenFlag, { maxItems: MAX_JOB_FLAGS })),
@@ -870,8 +908,10 @@ export const SessionToolResult = Type.Union([
         next_page_token: Type.Optional(BriefPageToken),
       }),
     ),
-    /** read_vocabulary: what a category search found in InvenTree. */
-    categories: Type.Optional(CategoryLookup),
+    /** read_vocabulary: what the search or listing found in InvenTree. */
+    inventree: Type.Optional(CatalogueLookup),
+    /** read_tags: the tags InvenTree has, or why they couldn't be read. */
+    tags: Type.Optional(TagLookup),
   }),
   object({
     ok: Type.Literal(false),
@@ -901,7 +941,7 @@ export const SessionInboxReceipt = object({ item_id: Id, seq: Revision })
 
 /**
  * The retained bytes of a session proposal or question in `processing_message`, bound to the
- * session's attempt, command and opening manifest as runner envelopes are for earlier profiles.
+ * session's attempt, command and opening manifest.
  */
 const sessionBinding = {
   schema_version: Type.Literal('bench-intake-session/1'),
@@ -912,7 +952,7 @@ const sessionBinding = {
   sequence: Revision,
 }
 export const SessionEnvelope = Type.Union([
-  object({ ...sessionBinding, kind: Type.Literal('proposal'), payload: RetainedSessionProposal }),
+  object({ ...sessionBinding, kind: Type.Literal('proposal'), payload: StageProposal }),
   object({ ...sessionBinding, kind: Type.Literal('question'), payload: SessionAskArgsV2 }),
 ])
 /** A session's latest status line, shown as its current activity. */
@@ -1068,9 +1108,12 @@ export const SessionHistoryDetails = Type.Union([
   object({
     kind: Type.Literal('proposal'),
     proposal_id: Id,
-    proposal: RetainedSessionProposal,
+    proposal: StageProposal,
     /** Research's new category only; absent on one published before this was recorded. */
     category_check: Type.Optional(CategoryCheck),
+    /** Research's suggested tags only: one check for each, in their order. */
+    tag_checks: Type.Optional(TagChecks),
+    ...keptOutputFields,
     currentness: Type.Union([
       object({ state: Type.Literal('current') }),
       object({ state: Type.Literal('provisional'), question_ids: Type.Array(Id, { minItems: 1 }) }),
@@ -1086,6 +1129,7 @@ export const SessionHistoryDetails = Type.Union([
     question_id: Id,
     question: SessionAskArgsV2,
     state: HistoryQuestionState,
+    ...questionIdentityFields,
   }),
   object({ kind: Type.Literal('reply'), inbox_item_id: Id, text: message }),
   object({
@@ -1266,7 +1310,7 @@ export const SessionHistoryQuery = object({
   attempt_id: Type.Optional(Id),
 })
 /**
- * Where a `/7` attempt's brief sits in the history: at the attempt's queue time, before every row
+ * Where an attempt's brief sits in the history: at the attempt's queue time, before every row
  * at that time, with its stage and its sections' counts as sealed. Its entries are a read of their
  * own (`SessionHistoryBrief`).
  */
@@ -1291,7 +1335,7 @@ export const SessionHistoryBriefRef = object({
     }),
   ),
 })
-/** The brief a `/7` attempt's input sealed, every page of it, without evidence removed since. */
+/** The brief an attempt's input sealed, every page of it, without evidence removed since. */
 export const SessionHistoryBrief = object({
   attempt_id: Id,
   at: IsoTime,
@@ -1302,8 +1346,8 @@ export const SessionHistory = object({
   session: SessionHistoryMetadata,
   entries: Type.Array(SessionHistoryEntry, { maxItems: MAX_HISTORY_ENTRIES }),
   /**
-   * Where the briefs of the `/7` attempts queued within this page's span sit, newest first.
-   * Absent when there are none, as for every attempt from an earlier input, which had no brief.
+   * Where the briefs of the attempts queued within this page's span sit, newest first. Absent
+   * when there are none.
    */
   briefs: Type.Optional(Type.Array(SessionHistoryBriefRef, { minItems: 1 })),
   /** Present when older rows exist. */
@@ -1368,8 +1412,8 @@ export const sessionSchemas = {
   SessionReplyArgs,
   SessionReadInboxArgs,
   SessionFetchEvidenceArgs,
-  SessionProposeArgs,
   SessionStageProposeArgs,
+  SessionUntaggedProposeArgs,
   SessionInspectRegionArgs,
   SessionMatchLogoArgs,
   SessionPreviewImagesArgs,
@@ -1377,6 +1421,8 @@ export const sessionSchemas = {
   SessionToolImage,
   SessionStageAskArgs,
   SessionFlagArgs,
+  SessionKeepOutputArgs,
+  SessionCloseQuestionArgs,
   LotFlags,
   FlagResolution,
   FlagResolutionReceipt,
@@ -1410,6 +1456,8 @@ export type SessionReadInboxArgsDto = Static<typeof SessionReadInboxArgs>
 export type SessionFetchEvidenceArgsDto = Static<typeof SessionFetchEvidenceArgs>
 export type SessionStageProposeArgsDto = Static<typeof SessionStageProposeArgs>
 export type SessionStageAskArgsDto = Static<typeof SessionStageAskArgs>
+export type SessionKeepOutputArgsDto = Static<typeof SessionKeepOutputArgs>
+export type SessionCloseQuestionArgsDto = Static<typeof SessionCloseQuestionArgs>
 export type SessionFlagArgsDto = Static<typeof SessionFlagArgs>
 export type SessionFlagDto = Static<typeof SessionFlag>
 export type LotFlagDto = Static<typeof LotFlag>

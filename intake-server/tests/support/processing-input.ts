@@ -1,3 +1,4 @@
+import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import { randomUUID } from 'node:crypto'
 import type {
   AgentSelectionDto,
@@ -16,6 +17,7 @@ import { stagePacks } from '#/processing/stage-policy.service.ts'
 export function manualInputFixture(): CaptureSnapshotDto {
   const subjectId = randomUUID()
   return {
+    ...EMPTY_CAPTURE,
     id: randomUUID(),
     source_id: randomUUID(),
     title: 'Two packets',
@@ -24,9 +26,10 @@ export function manualInputFixture(): CaptureSnapshotDto {
     updated_at: '2026-11-01T00:00:00Z',
     actor_id: randomUUID(),
     target_context_id: randomUUID(),
-    defaults: { quantity: { mode: 'unknown' }, location: { mode: 'clear' } },
+    defaults: { location: { mode: 'clear' } },
     lots: [
       {
+        ...OPERATOR_LOT,
         id: subjectId,
         label: 'Packet A',
         revision: '3',
@@ -69,7 +72,7 @@ export function emptyProcessingMedia(snapshot: CaptureSnapshotDto, subjectId: st
 }
 
 /**
- * An Examine lead's `/7` input on a stage profile, the VM's by default, built in memory by the builders
+ * An Examine lead's input on a stage profile, the VM's by default, built in memory by the builders
  * `prepareSessionAttempt` uses (`src/processing/sessions/session-attempts.service.ts`): the lead's
  * manifest over batch-scoped media, its stage pack's digest and a brief with no entries.
  * `stageInputManifest` checks the result against `ProcessingInputV7`.

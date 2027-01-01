@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { ManualRunDto } from '@invimport/contracts'
+import type { ManualEvidenceArchiveDto, ManualRunDto } from '@invimport/contracts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { roundFiles } from '#/execution/record-files/due-files.service.ts'
@@ -16,21 +16,28 @@ interface Round {
   /** The round's latest dispatch, if it was ever started. */
   dispatch: { state: string; sequence: bigint } | undefined
   cancelled: boolean
+  /** What the operator was shown of the order's archive before approving. */
+  archive: ManualEvidenceArchiveDto | undefined
 }
 
-/** What became of a round's provenance files; undefined for a plan without them. */
+/**
+ * What became of a round's provenance files and its order's archive; undefined for a plan without
+ * them.
+ */
 export async function recordFilesRead(
   client: PoolClient,
   config: ManualConfig,
-  { runId, plan, states, dispatch, cancelled }: Round,
+  { runId, plan, states, dispatch, cancelled, archive }: Round,
 ): Promise<RecordFilesDto | undefined> {
   if (!plan.recordFiles) {
     return undefined
   }
-  const { settled, files } = await roundFiles(client, runId, plan, states)
+  const { settled, files, archiveHeldAlready } = await roundFiles(client, runId, plan, states)
+  const provenance = files.filter(({ purpose }) => purpose === 'provenance')
+  const archiveFile = files.find(({ purpose }) => purpose === 'archive')
   const request = await latestRequest(client, runId)
   const open = request !== null && request.state !== 'ended'
-  const unattached = files.flatMap(({ recordModel: model, recordPk: pk, reason }) =>
+  const unattached = provenance.flatMap(({ recordModel: model, recordPk: pk, reason }) =>
     reason ? [{ model, pk, reason }] : [],
   )
   const owed = files.some((file) => !file.over)
@@ -69,9 +76,18 @@ export async function recordFilesRead(
     state,
     ended,
     ...(isWriterWait(wait) ? { waiting_on: wait } : {}),
-    total: files.length,
-    attached: files.length - unattached.length,
+    total: provenance.length,
+    attached: provenance.length - unattached.length,
     unattached,
+    ...(archive && (archiveFile || archiveHeldAlready)
+      ? {
+          round_archive: {
+            file_count: archive.file_count,
+            left_out: archive.left_out,
+            result: archiveFile ? (archiveFile.reason ?? 'attached') : 'held_already',
+          },
+        }
+      : {}),
     can_attach: state === 'ended' && owed && here,
     // A stop doesn't cover a step resumed since, whose files can be stopped as well.
     can_stop:

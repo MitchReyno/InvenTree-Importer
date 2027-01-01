@@ -1,5 +1,5 @@
 import { assert, test } from 'vitest'
-import { validate } from './index.ts'
+import { conforms, validate } from './index.ts'
 
 const id = (n: number) => `5a1e2f30-41bc-4d7e-a9f0-${n.toString(16).padStart(12, '0')}`
 const digest = (c: string) => c.repeat(64)
@@ -125,16 +125,12 @@ const images = {
 test('each stage has its own typed output, and readers accept every kind', () => {
   for (const proposal of [examine, facts, researchIdentity, research, images]) {
     validate('StageProposal', proposal)
-    validate('RetainedSessionProposal', proposal)
   }
   // `propose` publishes Examine's and Research's kinds; images go through their own tool.
   validate('SessionStageProposeArgs', { proposal: examine })
   validate('SessionStageProposeArgs', { proposal: facts })
   validate('SessionStageProposeArgs', { proposal: research })
   assert.throws(() => validate('SessionStageProposeArgs', { proposal: images }))
-  // A `/6` session's propose still takes only `/5` and `/6`.
-  assert.throws(() => validate('SessionProposeArgs', { proposal: examine }))
-  assert.throws(() => validate('SessionProposeArgs', { proposal: research }))
 })
 
 test('a typed output refuses fields of another kind, and web pages stay Research’s', () => {
@@ -152,6 +148,55 @@ test('a typed output refuses fields of another kind, and web pages stay Research
     description: { text: 'Diode', sources: [web], confidence: 'medium' },
   })
   assert.throws(() => validate('StageProposal', { ...researchIdentity, resolution: 'maybe' }))
+})
+
+test('a suggested tag is one InvenTree can hold, with its sources, and there are eight at most', () => {
+  const tag = (name: string) => ({ name, sources: [note], confidence: 'medium' })
+  const tagged = (...tags: object[]) => ({ ...research, tags })
+  const many = (count: number) => Array.from({ length: count }, (_, n) => tag(`Tag ${n}`))
+  const takes = (proposal: object) => conforms('ResearchV1', proposal)
+
+  for (const name of [
+    'SMD',
+    'New old stock',
+    'x',
+    'nsn:5961-00-123-4567',
+    '10\u00b5F',
+    'x'.repeat(100),
+  ]) {
+    assert.isTrue(takes(tagged(tag(name))), name)
+  }
+  const refused = [
+    '',
+    ' ',
+    ' SMD',
+    'SMD ',
+    'SMD, reel',
+    ',',
+    'SMD\nreel',
+    'SMD\u2028reel',
+    'S\u200bMD',
+  ]
+  for (const name of [...refused, 'x'.repeat(101)]) {
+    assert.isFalse(takes(tagged(tag(name))), JSON.stringify(name))
+  }
+  assert.deepEqual(
+    [many(0), many(8), many(9)].map((tags) => takes(tagged(...tags))),
+    [false, true, false],
+  )
+  const { sources: _sources, ...unsourced } = tag('SMD')
+  assert.isFalse(takes(tagged(unsourced)))
+  assert.isTrue(takes(tagged({ ...tag('SMD'), sources: [web], reason: 'Its package.' })))
+})
+
+test('a session that may not suggest tags is offered the same outputs without them', () => {
+  const tags = [{ name: 'SMD', sources: [note], confidence: 'medium' }]
+  for (const proposal of [examine, facts, researchIdentity, research]) {
+    validate('SessionUntaggedProposeArgs', { proposal })
+  }
+  validate('SessionStageProposeArgs', { proposal: { ...research, tags } })
+  assert.isFalse(conforms('SessionUntaggedProposeArgs', { proposal: { ...research, tags } }))
+  assert.isFalse(conforms('SessionUntaggedProposeArgs', { proposal: images }))
 })
 
 test('every agent value carries a level, and Research’s identity values their evidence', () => {
@@ -252,12 +297,10 @@ test('a lot input seals its Match outcome and mode; an outcome carries its revis
   )
 })
 
-test('a revision names each change, who made it and the brief revision; the earlier shape stays', () => {
+test('a revision names each change, who made it and the brief revision', () => {
   const base = { id: id(20), seq: '7', created_at: '2026-11-25T01:02:03.000Z', kind: 'revision' }
-  validate('SessionInboxItem', {
-    ...base,
-    payload: { fields: ['identity'], reason: 'The lot’s identity was revised.' },
-  })
+  const unnamed = { fields: ['identity'], reason: 'The lot’s identity was revised.' }
+  assert.throws(() => validate('SessionInboxItem', { ...base, payload: unnamed }))
   validate('SessionInboxItem', {
     ...base,
     payload: {
@@ -302,7 +345,7 @@ test('a revision names each change, who made it and the brief revision; the earl
   )
 })
 
-test('a `/7` ask may name new evidence or a conflict; a `/6` ask may not', () => {
+test('an ask may name new evidence or a conflict, which the stored question leaves out', () => {
   const ask = {
     schema_version: 'bench-intake-question/2',
     subject_id: id(10),

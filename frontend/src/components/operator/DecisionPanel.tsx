@@ -18,6 +18,7 @@ import {
 import styled from 'styled-components'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { alreadyAdded } from '@invimport/contracts'
+import { mayBeAdded } from '#/changes/round-words'
 import type {
   CaptureSnapshotDto,
   ManualWorkspaceDto,
@@ -30,16 +31,19 @@ import { useDirtySources } from '#/operator/useDirtySources'
 import { display } from '#/capture/display'
 import {
   blockingIssues,
+  closedBySession,
   countsEach,
   toSettle,
   lotLocationFact,
-  lotProvenance,
+  quantityProvenance,
   partProvenance,
   questionInRead,
   type OpenQuestion,
   type SettleTarget,
 } from '#/operator/review-model'
+import { ClosedQuestion } from '#/components/processing/questions/ClosedQuestion'
 import { QuestionAnswer } from '#/components/processing/questions/QuestionAnswer'
+import { closedLinks } from '#/processing/answered-items'
 import { CompareMatches } from './CompareMatches'
 import { ProvenanceChip } from './ProvenanceChip'
 import { partFacts, type PartFacts } from '#/operator/part-facts'
@@ -114,6 +118,9 @@ function reviewBlockReason(lot: OperatorLotDto | undefined) {
   }
   if (lot.approved) {
     const round = lot.last_round
+    if (round && mayBeAdded(round)) {
+      return 'It may be in InvenTree already'
+    }
     return round && !alreadyAdded(round)
       ? `Round ${round.round_number} has this lot`
       : 'Already added'
@@ -289,7 +296,7 @@ export function DecisionPanel({
       source: valueSource({
         field: 'Quantity',
         value: quantityText,
-        provenance: lotProvenance(lot.quantity, batch.defaults.quantity),
+        provenance: quantityProvenance(lot.quantity),
       }),
     },
     ...(lot.estimated_quantity
@@ -334,6 +341,13 @@ export function DecisionPanel({
         focus={settle === 'question'}
         onFocused={onSettleShown}
       />
+      {closedBySession(processing, lot).map((question) => (
+        <ClosedQuestion
+          key={question.id}
+          question={question}
+          {...closedLinks(processing!.jobs, question, batch.id)}
+        />
+      ))}
       {answerQuestion && answering && (
         <>
           <QuestionAnswer

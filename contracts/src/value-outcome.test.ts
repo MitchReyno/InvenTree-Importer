@@ -58,6 +58,7 @@ describe('rule 1: the operator gave the field', () => {
     ['a field Examine could not determine', undetermined],
     ['a value that cannot be imported as given', { notImportable: ['unsearched' as const] }],
     ['a value only shown', { shownOnly: 'identity_incomplete' as const }],
+    ['a value whose level can’t be found', { confidence: undefined, sources: 0 }],
   ])('takes precedence over %s and ends its question', (_name, value) => {
     for (const settings of [PROVISIONAL, HOLDING]) {
       assert.deepEqual(outcome({ ...value, operator: true }, settings), {
@@ -178,6 +179,11 @@ describe('rule 5: provisional, with each reason that applies', () => {
     ['Medium', { confidence: 'medium' as const }, ['medium']],
     ['a conflict', { conflict: true }, ['conflict']],
     ['High with no sources on an important field', { sources: 0 }, ['no_sources']],
+    [
+      'no level to be found',
+      { ...identity('mpn'), ...research, confidence: undefined, sources: 0 },
+      ['no_sources'],
+    ],
     ['a value the edit refuses', { notImportable: ['edit_refuses' as const] }, ['edit_refuses']],
     [
       'an unsearched MPN',

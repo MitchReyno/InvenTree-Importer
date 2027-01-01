@@ -5,21 +5,13 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // "Verification strategy" checked after every step.
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test } from 'vitest'
-import { runs } from '@invimport/test-kit'
+import { cleanupScope, runs } from '@invimport/test-kit'
 import { check, fc } from '@invimport/test-kit/sequence'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
-import { running } from '#test/support/stage-sessions.ts'
-import {
-  citations,
-  inputOf,
-  researchOutput,
-  result,
-  revisions,
-  snapshotOf,
-  tools,
-} from '#test/support/stage-outputs.ts'
+import { running, inputOf } from '#test/support/stage-sessions.ts'
+import { citations, researchOutput, result, revisions, tools } from '#test/support/stage-outputs.ts'
 import { response, sessionResponses, type Response } from '#test/support/session-responses.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
@@ -33,6 +25,7 @@ import { recordsReader } from '#/records/reader.service.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
 import { readMatch } from '#/processing/match/state.service.ts'
+import { snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -99,6 +92,16 @@ const event = fc.oneof(
   { arbitrary: fc.record({ kind: fc.constant('turn' as const), lot: fc.nat(1) }), weight: 1 },
 )
 type Event = typeof event extends fc.Arbitrary<infer T> ? T : never
+
+/** The lots' places in their sessions. */
+async function memberships(batch: Batch) {
+  const rows = await batch.fixture.db.pool.query<{ id: string }>(
+    `SELECT l.attempt_id||':'||l.job_id AS id FROM processing_attempt_lot l
+     JOIN processing_job j ON j.id=l.job_id WHERE j.batch_id=$1 AND l.state='active'`,
+    [batch.batchId],
+  )
+  return rows.rows.map((row) => row.id)
+}
 
 /** Each active lot's facts proposals that Review takes as current, by lot. */
 async function currentFacts(batch: Batch) {
@@ -360,12 +363,12 @@ async function run(
   const lotOf = (snapshot: CaptureSnapshotDto, index: number) =>
     snapshot.lots.find((lot) => lot.label === LABELS[index])!
   const firstObservation = (snapshot: CaptureSnapshotDto, lot: Lot) =>
-    snapshot.evidence_observations?.find((item) => item.id === lot.evidence_observation_ids?.[0])
+    snapshot.evidence_observations.find((item) => item.id === lot.evidence_observation_ids[0])
   /** What a publish for the lot relies on, from the lead's last read. */
   const reliance = (index: number) => {
     const lot = lotOf(read, index)
     const observation = firstObservation(read, lot)
-    if (!observation || lot.observation_set_version === undefined) {
+    if (!observation || lot.observation_set_version === null) {
       return undefined
     }
     const reading = { kind: 'evidence_observation', evidence_observation_id: observation.id }
@@ -471,6 +474,7 @@ async function run(
   await checkInvariants(batch, trace)
   for (const [index, step] of events.entries()) {
     trace.push(JSON.stringify(step))
+    const held = await memberships(batch)
     switch (step.kind) {
       case 'read':
         read = await readBrief()
@@ -549,7 +553,7 @@ async function run(
         let fresh = await snapshotOf(fixture, batchId)
         const other = firstObservation(fresh, lotOf(fresh, 1 - step.lot))
         // Each lot starts with one observation; the lead names the lot again once it has two.
-        if (lotOf(fresh, step.lot).evidence_observation_ids?.length === 1 && other) {
+        if (lotOf(fresh, step.lot).evidence_observation_ids.length === 1 && other) {
           await operatorEdit({
             kind: 'observation_move',
             observation_id: other.id,
@@ -561,12 +565,12 @@ async function run(
           trace.push(`  paired, ${named?.ok ? `published ${named.id}` : named?.error}`)
           fresh = await snapshotOf(fixture, batchId)
         }
-        const [first, second] = lotOf(fresh, step.lot).evidence_observation_ids ?? []
+        const [first, second] = lotOf(fresh, step.lot).evidence_observation_ids
         if (!first || !second) {
           trace.push('  one observation')
           break
         }
-        const marked = fresh.evidence_observations?.find((item) => item.id === second)?.same_item_as
+        const marked = fresh.evidence_observations.find((item) => item.id === second)?.same_item_as
         const before = await identitySide(batch, fresh.lots)
         const outputs = await currentResearch(batch, second)
         const status = await operatorEdit({
@@ -701,6 +705,9 @@ async function run(
         break
       }
     }
+    if (['facts', 'identity', 'identity_on_facts', 'edit'].includes(step.kind)) {
+      assert.includeMembers(await memberships(batch), held, 'a lot left its session')
+    }
     if (!['read', 'facts', 'identity', 'identity_on_facts'].includes(step.kind)) {
       eventsSinceRead += 1
       saw(`${step.kind} ${trace.at(-1)!.trim()}`)
@@ -732,18 +739,20 @@ describe('facts-identity-sequence', () => {
           fc.array(event, { minLength: STEPS, maxLength: STEPS }),
           fc.array(response, { minLength: STEPS, maxLength: STEPS }),
         ],
-        async (events, responses) => {
-          const batch = await formedBatch(t, { stageInputs: true })
-          const { reader } = await fakeMatchReader(t, batch.fixture)
-          const trace: string[] = []
-          try {
-            // Every run publishes facts once: with few runs, the events alone may never manage it.
-            const opening: Event = { kind: 'facts', lot: 0, quantity: '500' }
-            await run(batch, reader, { events: [opening, ...events], responses }, trace)
-          } catch (error) {
-            throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
-          }
-        },
+        (events, responses) =>
+          cleanupScope(async (step) => {
+            // Drops its database before the next run.
+            const batch = await formedBatch(step)
+            const { reader } = await fakeMatchReader(step, batch.fixture)
+            const trace: string[] = []
+            try {
+              // Every run publishes facts once: with few runs, the events alone may never manage it.
+              const opening: Event = { kind: 'facts', lot: 0, quantity: '500' }
+              await run(batch, reader, { events: [opening, ...events], responses }, trace)
+            } catch (error) {
+              throw new Error(`${String(error)}\ntrace:\n${trace.join('\n')}`)
+            }
+          }, t),
       )
       const facts = seen.get('facts published') ?? 0
       assert.isAbove(facts, 0, JSON.stringify([...seen]))

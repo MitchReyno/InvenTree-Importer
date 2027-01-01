@@ -48,12 +48,19 @@ import {
   selectObservationSetVersion,
 } from './lots.repository.ts'
 import { selectObservationLabels, selectTemplateLabels } from './observations.repository.ts'
+import { canReadExecutorRuns } from './privileges.repository.ts'
 import { selectConfirmationTimes, selectLatestFillConfirmations } from './selections.repository.ts'
 import { selectSubjectDisplay, selectSubjectIds } from './subjects.repository.ts'
 
 // Capture's reads and row locks for other modules, which call them on their own client.
 
 type Scope = { actorId: string; targetId: string; targetContextId: string }
+
+/** Whether there can be rounds: a deployment that can't read their history has approved none. */
+export async function readsExecutorRuns(client: PoolClient) {
+  const { rows } = await canReadExecutorRuns(client)
+  return rows[0]?.executor === true
+}
 
 export function batchStream(client: PoolClient, batchId: string) {
   return selectBatchStream(client, batchId)
@@ -94,12 +101,12 @@ export function lockLiveBatchesShared(client: PoolClient, batchIds: string[]) {
   return shareLiveBatches(client, batchIds)
 }
 
-/** Locks the scoped batch for update. */
+/** Locks the scoped batch exclusively. */
 export function lockScopedBatchForUpdate(client: PoolClient, scope: Scope, batchId: string) {
   return lockScopedBatch(client, scope, batchId)
 }
 
-/** Locks up to `limit` of the scope's live batches for update, in ID order. */
+/** Locks up to `limit` of the scope's live batches exclusively, in ID order. */
 export function lockLiveBatchesForUpdate(client: PoolClient, scope: Scope, limit: number) {
   return lockLiveScopedBatches(client, scope, limit)
 }

@@ -85,6 +85,11 @@ export const SupportedEffectKind = Type.Union(
       'add_manufacturer_part',
       'add_supplier_part',
       'manufacturer_datasheet',
+      'create_order',
+      'order_note',
+      'create_order_line',
+      'issue_order',
+      'complete_order',
       'link_stock_barcode',
       'stock_tags',
       'stock_note',
@@ -94,9 +99,9 @@ export const SupportedEffectKind = Type.Union(
 )
 /**
  * A `/5` plan's catalogue effects (300), plus the create, link, tags, note and up to eight stock
- * attachments of each of its ten stock lines.
+ * attachments of each of its ten stock lines, and its purchase order's four steps and ten lines.
  */
-export const MAX_SUPPORTED_EFFECTS = 420
+export const MAX_SUPPORTED_EFFECTS = 434
 /** Files a `/5` plan puts on one Part: cut pages, and the document they were cut from. */
 export const MAX_PART_FILES = 2
 /**
@@ -112,7 +117,10 @@ export const MAX_PART_FILES = 2
  * longer a manufacturer or supplier, or the Part is no longer purchaseable. Or the operator's
  * answer for an unknown effect: it made nothing, or its record is kept as it is. Or an item
  * InvenTree has may be the one an earlier round of a stock line made, though the operator said that
- * round made nothing.
+ * round made nothing. A purchase order's steps stop when several orders have its tag, or the one
+ * that has it differs; when someone moved it to another status; when a lot's line differs or
+ * something was received on it; when an InvenTree setting would complete it early or convert a
+ * price; or when the Part is virtual. Or the operator left it as it was, its status unchanged.
  */
 export const SupportedEffectConflict = Type.Union(
   (
@@ -141,6 +149,14 @@ export const SupportedEffectConflict = Type.Union(
       'create_not_made',
       'record_kept_as_found',
       'earlier_stock_found',
+      'order_not_unique',
+      'order_differs',
+      'order_status_changed',
+      'order_line_differs',
+      'order_line_received',
+      'order_settings_changed',
+      'order_left_as_is',
+      'part_virtual',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
@@ -245,6 +261,10 @@ export const SupportedEffectResult = object({
     Type.Literal('resend_link'),
     Type.Literal('settle_without_link'),
     Type.Literal('resend_tags'),
+    Type.Literal('resend_receive'),
+    Type.Literal('settle_not_received'),
+    Type.Literal('resend_order_action'),
+    Type.Literal('leave_order_as_is'),
   ]),
   /**
    * InvenTree refused the write's values (400) and stored nothing. It is never sent again. An

@@ -2,6 +2,7 @@ import '#/time/install.ts'
 import { registerHeader } from './header/routes.ts'
 import { scopedConnectionStatus, targetHealthReport } from './header/binding.service.ts'
 import { fieldQuestionMemory } from './processing/field-question-memory.ts'
+import { unreadableBatches } from './processing/unreadable-batches.ts'
 import { headerWork } from './header/work.service.ts'
 import { registerAgents } from './agents/routes.ts'
 import {
@@ -22,7 +23,7 @@ import { compatibleSchema } from './operations/compatibility.service.ts'
 import { readHistoryId } from './operations/history-identity.service.ts'
 import { registerReadiness } from './operations/readiness.ts'
 import { applyTarget } from './operations/apply-target.service.ts'
-import { catalogueCreationSwitch, devConfig, processingConfig } from './config.ts'
+import { devConfig, processingConfig } from './config.ts'
 import { webAccess } from './processing/sessions/session-policy.ts'
 import { database } from './db/database.ts'
 import type { Pool } from 'pg'
@@ -31,10 +32,13 @@ import { registerCapture } from './capture/routes.ts'
 import { lockCaptureForEdit } from './capture/capture.service.ts'
 import { matchCaptureHooks } from './processing/match/match.service.ts'
 import { fieldQuestionHooks } from './processing/field-questions.service.ts'
-import { registerCategoryLookups } from './agents/category-lookup/serve.service.ts'
+import { registerCatalogueLookups } from './agents/catalogue-lookup/serve.service.ts'
+import { lookupReaders } from './agents/catalogue-lookup/readers.service.ts'
 import { registerMatchSweep } from './processing/match/sweep.service.ts'
 import { clock } from './time/clock.ts'
 import { matchReader } from './inventory/match-reads.ts'
+import { orderReader } from './inventory/order-reads.ts'
+import type { OrderRead } from './inventory/order-requests.ts'
 import { registerProcessing } from './processing/routes.ts'
 import { BlobStore } from './media/blobs/blob-store.service.ts'
 import { registerMediaRoutes } from './media/routes.ts'
@@ -149,6 +153,8 @@ function bindReadOnlyTarget(
       transport.list(binding, operation, timeoutMs),
     matchList: (operation: MatchListOperation, timeoutMs: number) =>
       transport.matchList(binding, operation, timeoutMs),
+    readOrders: (operation: OrderRead, timeoutMs: number) =>
+      transport.readOrders(binding, operation, timeoutMs),
     probe: (signal: AbortSignal) => transport.probe(binding, signal),
     serverVersion: (signal: AbortSignal) => transport.serverVersion(binding, signal),
     attachments: {
@@ -162,8 +168,6 @@ function bindReadOnlyTarget(
 async function main(configure: typeof processingConfig) {
   const config = devConfig(process.env)
   const access = accessSettings(process.env, config)
-  // Checked at startup, so the switch outside the owned test fake refuses to start.
-  const catalogueCreationTest = catalogueCreationSwitch(process.env, config)
   const processing = configure(config, process.env)
   // Six of the API's eight connections (`WEB_CONNECTION_LIMIT`): two for HTTP, one for live
   // projections and, below, one for status fences, so neither a stalled projection nor a fence
@@ -261,15 +265,15 @@ async function main(configure: typeof processingConfig) {
             targetContextId: config.targetContextId,
           })
         : undefined
-      // A reader of its own, so a session's lookups never make the operator's pickers busy.
-      const lookupReader = targetReads
-        ? catalogueReader({
+      const lookups = targetReads
+        ? lookupReaders({
             list: targetReads.list,
+            matchList: targetReads.matchList,
             read: targetReads.read,
             targetContextId: config.targetContextId,
           })
         : undefined
-      registerCategoryLookups(server, db.pool, config, lookupReader, clock)
+      registerCatalogueLookups(server, db.pool, config, lookups, clock)
       registerCapture(server, db.pool, config, read, catalogue, {
         ...matchCaptureHooks(processing),
         ...fieldQuestionHooks(processing),
@@ -313,8 +317,9 @@ async function main(configure: typeof processingConfig) {
       server.addHook('onReady', async () => connection.start())
       server.addHook('preClose', async () => connection.stop())
       const fieldQuestions = fieldQuestionMemory()
+      const unreadable = unreadableBatches()
       registerHeader(server, config, connection, (batchId) =>
-        headerWork(db.pool, headerConfig, batchId, fieldQuestions),
+        headerWork(db.pool, headerConfig, batchId, fieldQuestions, unreadable),
       )
       registerInventoryCredential(server, {
         secretsDir: secretsDir,
@@ -339,7 +344,7 @@ async function main(configure: typeof processingConfig) {
       const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {
         stageEffects: stageEffectsDeployed(manualConfig),
         stockDetails: stockDetailsDeployed(manualConfig),
-        catalogueCreation: catalogueDraftsDeployed(manualConfig, catalogueCreationTest),
+        catalogueCreation: catalogueDraftsDeployed(manualConfig),
         existingPartChanges: existingPartChangesDeployed(manualConfig),
       })
       registerAttention(
@@ -369,8 +374,10 @@ async function main(configure: typeof processingConfig) {
         read,
         targetReads?.attachments,
         processing,
-        { reader },
+        { reader, orders: targetReads && orderReader(targetReads) },
         signIn?.gate.requireFreshAccess,
+        fieldQuestions,
+        unreadable,
       )
     }
     if (existsSync(FRONTEND_ASSETS)) {

@@ -1,3 +1,4 @@
+import { settingsSave } from '@invimport/contracts/testing'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, describe, test, type TestContext } from 'vitest'
@@ -12,14 +13,16 @@ import { transaction } from '#/db/database.ts'
 import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { checkedSelection } from '#/review/selection.service.ts'
-import { catalogue, ledLot, type Batch } from '#test/support/field-figures.ts'
-import { formedBatch, settleClear, settleMatch } from '#test/support/lot-pipeline.ts'
+import { catalogue } from '#test/support/field-figures.ts'
+import { formedBatch, settleClear, settleMatch, type Batch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { researcher, staleReason, toldNow, valueItems } from '#test/support/relied-values.ts'
-import { edit, inputOf, result, revisions, snapshotOf, tools } from '#test/support/stage-outputs.ts'
+import { result, revisions, tools } from '#test/support/stage-outputs.ts'
 import { requeueLot, running } from '#test/support/stage-sessions.ts'
 import { publishFacts, publishIdentity, toldValues } from '#test/support/value-notices.ts'
 import { selectProposalCurrentnessFacts } from './attempts/attempts.repository.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { ledLot } from '#test/support/lead-facts.ts'
 
 useSystemClock()
 
@@ -28,7 +31,7 @@ const FACTS = { quantity: '500', packaging: BAG }
 
 /** A lot the lead counted, with a Research session that names the values it used. */
 async function relying(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   await publishFacts(batch, await ledLot(batch), FACTS)
   return reliedOn(batch)
 }
@@ -65,7 +68,7 @@ async function reliedOn(batch: Batch) {
 
 async function countOf(batch: Batch, observationId: string, visible_count: number) {
   const { fixture, batchId } = batch
-  const observation = (await snapshotOf(fixture, batchId)).evidence_observations!.find(
+  const observation = (await snapshotOf(fixture, batchId)).evidence_observations.find(
     (item) => item.id === observationId,
   )!
   await edit(fixture, batchId, {
@@ -82,7 +85,7 @@ async function countOf(batch: Batch, observationId: string, visible_count: numbe
 async function twoObservations(batch: Batch) {
   const crystal = await batch.lot('16 mhz crystal')
   const led = await batch.lot('led 0603 red')
-  const [first, second] = [led, crystal].map((lot) => lot.evidence_observation_ids![0])
+  const [first, second] = [led, crystal].map((lot) => lot.evidence_observation_ids[0])
   await edit(batch.fixture, batch.batchId, {
     kind: 'observation_move',
     observation_id: second,
@@ -90,7 +93,7 @@ async function twoObservations(batch: Batch) {
   })
   await countOf(batch, first, 5)
   await countOf(batch, second, 5)
-  // The move releases the lot, so its Research starts again from a new identity.
+  // The move stales the lot's identity, so Research goes on under a new one.
   await publishIdentity(batch, await ledLot(batch), { mpn: 'LTST-C190KRKT' })
   await settleClear(batch.fixture)
   const mark = (same: string | null) =>
@@ -104,7 +107,7 @@ async function twoObservations(batch: Batch) {
 
 /** The same lot with two of its items seen, five of each, and the lead's count of them. */
 async function recounted(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const { first, mark } = await twoObservations(batch)
   await publishFacts(batch, await ledLot(batch), { ...FACTS, quantity: '10' })
   return { first, mark, ...(await reliedOn(batch)) }
@@ -170,54 +173,6 @@ describe('a value that changes', () => {
     assert.deepEqual((await items()).map(toldNow), [['quantity: 480']])
   })
 
-  test('by an answer stales the asker’s output, and it gets the answer alone', async (t) => {
-    const { batch, lotId, research, using, items, stale } = await relying(t)
-    const { fixture, batchId } = batch
-    const output = await using('quantity', '500')
-    const asked = await result(
-      tools(batch).ask(await running(fixture, research.attemptId), syntheticQuestion(lotId)),
-    )
-    assert.isTrue(asked.ok, JSON.stringify(asked))
-    const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
-      schema_version: 'bench-intake-answer/2',
-      expected_question_revision: '1',
-      expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
-      attempt_id: research.attemptId,
-      input_sha256: (await inputOf(fixture, research.attemptId)).digest,
-      steps: [
-        { step_id: 'left', value: { kind: 'number', value: '480', basis: 'counted' } },
-        { step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } },
-      ],
-    })
-    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    assert.strictEqual(await stale(output), 'answer_received')
-    assert.lengthOf(await items(), 0)
-    assert.lengthOf(await revisions(fixture, research.jobId), 0)
-  })
-
-  test('by the lead’s question answered reaches Research as an answer', async (t) => {
-    const { batch, lotId, using, items, stale } = await relying(t)
-    const { fixture, batchId } = batch
-    const output = await using('quantity', '500')
-    const asked = await result(
-      tools(batch).ask(await running(fixture, batch.leadAttempt), syntheticQuestion(lotId)),
-    )
-    const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
-      schema_version: 'bench-intake-answer/2',
-      expected_question_revision: '1',
-      expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
-      attempt_id: batch.leadAttempt,
-      input_sha256: (await inputOf(fixture, batch.leadAttempt)).digest,
-      steps: [
-        { step_id: 'left', value: { kind: 'number', value: '480', basis: 'counted' } },
-        { step_id: 'packing', value: { kind: 'choice', option_id: 'reel' } },
-      ],
-    })
-    assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
-    assert.strictEqual(await stale(output), 'answer_received')
-    assert.deepEqual((await items()).map(toldNow), [['quantity: 480']])
-  })
-
   test('is provisional while a question about the count an output named is open', async (t) => {
     const { batch, lotId, research } = await relying(t)
     const { fixture, batchId } = batch
@@ -249,15 +204,9 @@ describe('a value that changes', () => {
     })
     assert.strictEqual(await stale(counted), 'operator_correction')
     assert.isNull(await stale(packed))
-    await edit(fixture, batchId, {
-      kind: 'defaults',
-      quantity: { mode: 'unset' },
-      location: { mode: 'unset' },
-      stock: {
-        packaging: { mode: 'set', value: { kind: 'tube' } },
-        base: { packaging: { mode: 'unset' } },
-      },
-    })
+    const tube = { mode: 'set' as const, value: { kind: 'tube' } }
+    const read = await snapshotOf(fixture, batchId)
+    await edit(fixture, batchId, settingsSave(read, { stock: { packaging: tube } }))
     assert.strictEqual(await stale(packed), 'operator_correction')
     assert.deepEqual((await items()).map(toldNow), [['quantity: 480'], ['packaging: tube']])
   })
@@ -358,7 +307,7 @@ describe('a same-item mark, for an output that cites the observation', () => {
     }
     const { revision } = (
       await snapshotOf(batch.fixture, batch.batchId)
-    ).evidence_observations!.find((item) => item.id === first)!
+    ).evidence_observations.find((item) => item.id === first)!
     const seen = { kind: 'evidence_observation', evidence_observation_id: first, revision }
     return { batch, publish, seen, mark: () => mark(first), ...lot }
   }
@@ -447,7 +396,7 @@ describe('the backstops', () => {
 
 describe('an override the stale outputs expose', () => {
   test('tells the lead its manufacturer in the write that stales Research’s choice', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const { fake, reader } = await fakeMatchReader(t, fixture)
     const mpn = '1N4148W-7-F'

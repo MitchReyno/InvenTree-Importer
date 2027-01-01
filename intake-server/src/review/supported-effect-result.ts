@@ -11,6 +11,7 @@ import {
   type AnswerState,
 } from '#/execution/effects/create-answers.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
+import { isCheckable } from '#/execution/effects/order-recovery.ts'
 import { resumable } from '#/execution/effects/state-rules.ts'
 import { stepRecovery, type StepState } from '#/execution/effects/step-recovery.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
@@ -33,8 +34,9 @@ type ResultState = Pick<
 /**
  * What a supported effect offers once its run is inactive: verifying an attributed record,
  * resuming one proven not sent, or nothing. A recorded conflict offers nothing, and neither does
- * an unsent effect that needs a record deleted, never made or kept as found. An unknown link or tags
- * step offers whatever `stepRecovery` decides: a verification, a resend or a link's settle. Any other
+ * an unsent effect that needs a record deleted, never made or kept as found. An unknown link, tags
+ * step, issue, completion or lost receive offers whatever `stepRecovery` decides: a verification, a
+ * resend or a settle. Any other
  * unknown effect also says which answers the operator can give (`answerOffered`).
  */
 export function supportedEffectResultState(
@@ -51,6 +53,7 @@ export function supportedEffectResultState(
     | 'operationKey'
     | 'linkFacts'
     | 'tagsFacts'
+    | 'orderFacts'
     | 'dependencyUnconfirmed'
     | 'recordDeleted'
     | 'targetDeleted'
@@ -93,7 +96,7 @@ export function supportedEffectResultState(
   if (choice) {
     return { recovery_action: choice }
   }
-  if (state.certainty !== 'none' && state.remotePks.length === 1) {
+  if (isCheckable(state)) {
     return { recovery_action: 'verify_effect', ...answers, ...parent }
   }
   // A stock step runs only after its line and link are confirmed, so until then it offers no resume.

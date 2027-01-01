@@ -78,6 +78,7 @@ export function storedMatch(lot_id: string, identity: MatchIdentityDto, change: 
     question_id: null,
     updated_at: '2026-01-01 00:00:00+00',
     identity_revision: '1',
+    identity_content_digest: null,
     ...change,
   }
 }
@@ -100,6 +101,7 @@ export function matchRow(
     questionId: null,
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     identityRevision: 1n,
+    identityContentDigest: null,
     ...fields,
   }
 }

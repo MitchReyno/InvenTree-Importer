@@ -10,26 +10,23 @@ import { withoutRemovedMedia } from './brief-removal.service.ts'
 import { openingManifest } from '#/agents/session/turn/turn-opening.service.ts'
 import { openingText } from '#/agents/session/session-runner.service.ts'
 import {
-  sealedInput,
   stageInput,
   inlineEntries,
   ofKind,
   currentBrief,
-  running,
-  call,
-  withClients,
   successorOf,
   allPages,
 } from '#test/support/stage-briefs.ts'
+import { running, call, withClients, inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
 describe('a brief after evidence is removed', () => {
   test('evidence removed after sealing reaches neither the opening, a sealed page nor a kept view', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, deps, batchId } = batch
     const { lot, row } = await successorOf(batch, 'led 0603 red', 'research')
-    const sealed = stageInput((await sealedInput(fixture, row.attempt_id)).manifest)
+    const sealed = stageInput((await inputOf(fixture, row.attempt_id)).manifest)
     const entries = inlineEntries(sealed)
     const shown = ofKind(entries, 'evidence')[0]
     assert.ok(shown, 'the sealed brief lists the lot’s evidence')
@@ -71,7 +68,7 @@ describe('a brief after evidence is removed', () => {
     })
 
     // The opening a first turn is given leaves it out (a claim renders it from this input).
-    const manifest = (await sealedInput(fixture, row.attempt_id)).manifest
+    const manifest = (await inputOf(fixture, row.attempt_id)).manifest
     const opening = openingText(
       await transaction(fixture.runner.pool, (client) => openingManifest(client, manifest)),
       0,
@@ -104,13 +101,13 @@ describe('a brief after evidence is removed', () => {
   })
 
   test('an Examine brief served after a removal keeps the lot and its other observations, without links to the removed one', async (t) => {
-    const batch = await formedBatch(t, { stageInputs: true })
+    const batch = await formedBatch(t)
     const { fixture, batchId, leadAttempt } = batch
     // The lead's brief as a current view would be kept now, with the lots it formed.
     const { entries } = await currentBrief(
       fixture,
       batchId,
-      (await sealedInput(fixture, leadAttempt)).manifest,
+      (await inputOf(fixture, leadAttempt)).manifest,
     )
     const lot = ofKind(entries, 'lot').find((entry) => entry.observation_ids.length > 0)
     assert.ok(lot, 'the Examine brief has a lot with observations')

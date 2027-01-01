@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { WritesBlocked } from '#/lifecycle/write-gate'
+import { HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 import { captureCommandRefusal } from './command-refusal'
 
 describe('captureCommandRefusal', () => {
@@ -22,6 +22,27 @@ describe('captureCommandRefusal', () => {
     }
   })
 
+  it('reads any other 4xx as refused, with or without words of its own', () => {
+    for (const [code, message] of [
+      ['lot_already_approved', /already approved/],
+      ['location_proposal_stale', /proposed location changed/],
+      ['a_code_added_later', /did not accept this change/],
+    ] as const) {
+      const refusal = captureCommandRefusal(new IntakeRequestError(409, code))
+      expect(refusal, code).toEqual({ kind: 'refused', message: expect.stringMatching(message) })
+    }
+  })
+
+  it('reads a command this page couldn’t send as refused', () => {
+    expect(captureCommandRefusal(new WritesBlocked('no_database'))).toMatchObject({
+      kind: 'refused',
+    })
+  })
+
+  it('keeps the input when the database was restored after it was sent', () => {
+    expect(captureCommandRefusal(new HistoryChanged(200))).toEqual({ kind: 'unknown' })
+  })
+
   it('reads another client’s save first as a conflict', () => {
     expect(captureCommandRefusal(new IntakeRequestError(412, 'revision_conflict'))).toEqual({
       kind: 'conflict',
@@ -31,6 +52,25 @@ describe('captureCommandRefusal', () => {
   it('reads a moved-on question apart from other refusals, so it is read again', () => {
     expect(captureCommandRefusal(new IntakeRequestError(409, 'field_question_changed'))).toEqual({
       kind: 'question_changed',
+    })
+  })
+
+  it('names the companies a manufacturer’s name could be', () => {
+    const companies = [
+      { pk: '61', name: 'Lite-On' },
+      { pk: '62', name: 'LITE-ON' },
+    ]
+    const refused = new IntakeRequestError(
+      409,
+      'company_ambiguous',
+      undefined,
+      undefined,
+      undefined,
+      companies,
+    )
+    expect(captureCommandRefusal(refused)).toEqual({
+      kind: 'company_ambiguous',
+      message: expect.stringContaining('Lite-On (#61), LITE-ON (#62)'),
     })
   })
 

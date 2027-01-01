@@ -13,7 +13,6 @@ import { grantManual } from '#/review/grants.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { startProcessing } from '#/processing/jobs/jobs.service.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { leadSession, lotSession } from '#test/support/sessions.ts'
 
@@ -161,7 +160,7 @@ describe('stage counts in the header and attention reads', () => {
     const config = headerConfig(fixture)
     // Only the Processing counts are under test; Records reads its own target.
     const jobs = processingService(fixture.api.pool, config, lockCaptureForEdit)
-    return attentionReader(fixture.api.pool, config, async (batchId) => ({
+    return attentionReader(fixture.api.pool, config, async (_client, batchId) => ({
       fieldQuestions: (await jobs.fieldQuestions(batchId)).questions,
       flags: [],
       match: undefined,
@@ -175,9 +174,8 @@ describe('stage counts in the header and attention reads', () => {
   async function batchWithLots(capture: Capture) {
     await capture.edit({ kind: 'add_lot', label: 'Packet C', note: '', part_subject_id: null })
     await capture.edit({ kind: 'add_lot', label: 'Packet D', note: '', part_subject_id: null })
-    await capture.edit({ kind: 'add_part', label: 'Shared Part' })
     const lot = (label: string) => capture.batch.lots.find((entry) => entry.label === label)!
-    return { c: lot('Packet C'), d: lot('Packet D'), part: capture.batch.parts[0] }
+    return { c: lot('Packet C'), d: lot('Packet D') }
   }
 
   test('both reads count each stage’s waiting, queued, running and ready work, its questions and ready lots, and the batch’s pause', async () => {
@@ -185,7 +183,7 @@ describe('stage counts in the header and attention reads', () => {
     try {
       await grantManual(fixture.db.pool, fixture.api.name, 'api')
       const open = await fixture.seedCapture()
-      const { c, d, part } = await batchWithLots(open)
+      const { c, d } = await batchWithLots(open)
       const { packetA: a, packetB: b } = open
 
       // Examine: the lead session asked about the whole batch and waits for the answer.
@@ -196,29 +194,12 @@ describe('stage counts in the header and attention reads', () => {
         "UPDATE agent_session SET session_state='waiting_input' WHERE attempt_id=$1",
         [lead.attempt],
       )
-      // Research: A ready, B running on a later attempt, the Part ready, C retired, D not yet started.
+      // Research: A ready, B running on a later attempt, C retired, D not yet started.
       await setState(fixture, await lotSession(fixture, open, a), 'ready')
       const earlier = await lotSession(fixture, open, b)
       const later = await replaceAttempt(fixture, earlier)
       const retired = await lotSession(fixture, open, c)
       await setState(fixture, retired, 'ready')
-      const partJob = await startProcessing(
-        fixture.api.pool,
-        fixture.config,
-        open.batch.id,
-        randomUUID(),
-        {
-          schema_version: 'bench-intake-processing/1',
-          expected_capture_revision: open.batch.revision,
-          subject_ids: [part.id],
-          stages: ['research'],
-        },
-      )
-      validate('ProcessingReceipt', partJob)
-      await fixture.db.pool.query(
-        "UPDATE processing_job SET state='ready' WHERE batch_id=$1 AND subject_id=$2",
-        [open.batch.id, part.id],
-      )
       // Images: A queued for a slot.
       await lotSession(fixture, open, a, { state: 'queued', stage: 'images' })
       await retire(fixture, open.batch, c.id, d.id)
@@ -226,11 +207,10 @@ describe('stage counts in the header and attention reads', () => {
 
       const expected = {
         examine: { ...none, jobs: 1, waiting: 1, questions: 1 },
-        // C's job is retired history; the Part's ready job is no lot's.
-        research: { ...none, jobs: 3, ready: 2, running: 1, ready_lots: 1 },
+        // C's job is retired history.
+        research: { ...none, jobs: 2, ready: 1, running: 1, ready_lots: 1 },
         images: { ...none, jobs: 1, queued: 1 },
         // D is live with no job anywhere yet: the stage counts nothing, not done.
-        inventory: none,
       }
       const header = await headerWork(fixture.api.pool, headerConfig(fixture), open.batch.id)
       validate('HeaderWork', header)

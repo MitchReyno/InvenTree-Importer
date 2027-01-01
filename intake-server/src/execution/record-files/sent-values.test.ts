@@ -1,4 +1,12 @@
 import { assert, describe, expect, test } from 'vitest'
+import {
+  MADE_ORDER,
+  ORDER_SUPPLIER,
+  orderLot,
+  orderOf,
+  orderPlan,
+  PLANNED_SUPPLIER_PART,
+} from '#test/support/order-plan.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { everyEffectPlan } from '#test/support/effects-run-plan.ts'
@@ -93,5 +101,33 @@ describe('sent-values', () => {
         each.kind,
       )
     }
+  })
+
+  test('an order, its line and the stock on it name one another', () => {
+    const create = { description: 'Bench Intake: Bags', currency: 'AUD', note: 'Two bags' }
+    const lots = [orderLot(1, { supplierPart: PLANNED_SUPPLIER_PART }), orderLot(2)]
+    const ordered = orderPlan(orderOf({ lots, create })).plan
+    assert.deepEqual(sent('create_order', ordered), {
+      supplier: { record: { model: 'company', pk: ORDER_SUPPLIER } },
+      supplier_reference: 'SO-1',
+      creation_date: '2026-12-01',
+      description: 'Bench Intake: Bags',
+      order_currency: 'AUD',
+    })
+    assert.include(sent('order_note', ordered), { text: 'Two bags' })
+    const supplier_part = { record: { model: 'supplier_part', ...PLANNED_SUPPLIER_PART } }
+    assert.deepInclude(sent('create_order_line', ordered), { supplier_part, quantity: '2.5' })
+    assert.deepEqual(sent('issue_order', ordered), {})
+    const order = ordered.effects.find(({ kind }) => kind === 'create_order')!
+    assert.deepInclude(sent('create_stock', ordered), {
+      supplier_part,
+      purchase_order: {
+        record: { model: 'purchase_order', operationKey: order.operationKey },
+      },
+    })
+    const later = orderPlan(orderOf({ prior: MADE_ORDER, status: 'placed', lots })).plan
+    assert.deepEqual(sent('create_stock', later).purchase_order, {
+      record: { model: 'purchase_order', pk: MADE_ORDER.pk },
+    })
   })
 })

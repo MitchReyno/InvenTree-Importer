@@ -4,7 +4,6 @@ import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts
 import { type TurnChildKind } from './schema.ts'
 import { interruptSessionState, type InterruptOutcome } from './session/session-runner.service.ts'
 import { log } from '#/events/log.ts'
-import { writeResult } from '#/events/interface-lines.ts'
 import { selectHeldSlots, updateConfirmedSlotReleased } from './session/slots.repository.ts'
 import { selectAttemptStream, selectHeldSession } from './session/session-reads.repository.ts'
 import { timeoutSignal } from '#/time/clock.ts'
@@ -299,10 +298,4 @@ export async function requireFreeCapacity(
   if (outcomes.some((outcome) => !outcome.released)) {
     throw new Error('agent_reap_confirmation_required')
   }
-  return outcomes
-}
-
-/** Recover-only mode's result on stdout, once every held slot it found was released. */
-export function writeHeldCapacityChecked(released: number) {
-  writeResult('stdout', { event: 'held_capacity_checked', released })
 }

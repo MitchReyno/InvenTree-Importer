@@ -2,7 +2,7 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { attempt, BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
-import { fakeLotWork, SEALED } from '#test/support/fake-lot-work.ts'
+import { fakeLotWork, SEALED, type FakeLotWorkOptions } from '#test/support/fake-lot-work.ts'
 import { lotGroupOf } from './lot-groups.service.ts'
 import { UNBOUND } from '#test/support/match-results.ts'
 import {
@@ -12,7 +12,6 @@ import {
   finishLotWork,
   leaveGroup,
   queueLotWork,
-  requireGroupClaims,
   settleFailedGroup,
   type QueuedStepSource,
 } from './lot-work.service.ts'
@@ -22,8 +21,8 @@ useSystemClock()
 const [FIRST, SECOND, THIRD] = LOTS as [(typeof LOTS)[0], (typeof LOTS)[0], (typeof LOTS)[0]]
 const NEXT = testId('a', 9)
 
-async function world() {
-  const fake = fakeLotWork()
+async function world(options: FakeLotWorkOptions = {}) {
+  const fake = fakeLotWork(options)
   const client = await fake.pool.connect()
   const group = (await lotGroupOf(client, GROUP.attempt))!
   const requeue = (lot: typeof FIRST, step: QueuedStepSource = { kept: null }) =>
@@ -99,16 +98,6 @@ describe('lot-work.service', () => {
       config.profileId = 'synthetic-session/1'
       await requeue(THIRD, { kept: 'Ignored.' })
       assert.isNull(job(THIRD.job)!.step_instructions)
-    })
-
-    test('is refused where no claim would take it', async () => {
-      const { config, requeue, states } = await world()
-      config.profileId = 'shared-vm-agent/1'
-      const refused = { code: 'unsupported_processing_profile', statusCode: 422 }
-
-      expect(() => requireGroupClaims(config)).toThrow(expect.objectContaining(refused))
-      await expect(requeue(SECOND)).rejects.toMatchObject(refused)
-      assert.deepEqual(states(), ['running', 'running', 'running'])
     })
   })
 

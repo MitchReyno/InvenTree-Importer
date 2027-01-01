@@ -5,12 +5,15 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { RUN } from '#test/support/fake-executor.ts'
 import { chosen, fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
 import { BATCH, PART } from '#test/support/fake-manual-run.ts'
+import type { Tables } from '#test/support/fake-tables.ts'
 import { operatorReviewService } from './operator-review.service.ts'
 
 useSystemClock()
 
 const [FIRST, SECOND] = LOTS as [string, string]
 const THIRD_PART = testId('8', 9)
+/** What one retained answer may hold (`idempotency_record.response_bytes`). */
+const RETAINED_LIMIT = 256 * 1024
 
 function operator() {
   const batch = fakeManualBatch()
@@ -92,6 +95,26 @@ describe('operator-review.service', () => {
       assert.lengthOf(world.tables.capture_revision!, 0)
       const applied = await world.service.bulkEdit(BATCH, 'key', twelve(false))
       assert.deepEqual(preview.impact, applied.impact)
+    })
+
+    test('reads the batch once for each measure, however many lots and preparations it has', async () => {
+      const world = operator()
+      await world.review()
+      for (const lot of LOTS) {
+        const scope = { expected_batch_revision: '1', selected_lot_ids: [lot] }
+        const result = await world.prepare(undefined, lot, scope)
+        assert.strictEqual(result.status, 'prepared')
+      }
+      const read = world.queries.length
+
+      await world.service.bulkEdit(BATCH, 'key', twelve(true))
+
+      // Every shared read asks once whether the batch has a job.
+      const batchReads = world.queries
+        .slice(read)
+        .filter(({ text }) => text.startsWith('select "id" from "processing_job"'))
+      // The lots and the preparations, before and after the change.
+      assert.lengthOf(batchReads, 4)
     })
 
     test('is applied once under its key', async () => {
@@ -352,6 +375,50 @@ describe('operator-review.service', () => {
       code: 'group_not_found',
     })
     assert.lengthOf(tables.capture_instruction!, 2)
+  })
+
+  test('a batch of 99 lots of one Part opens, and is dismissed and instructed once under a key', async () => {
+    const world = operator()
+    const { capture_lot: lots, capture_subject: subjects } = world.tables as Required<Tables>
+    const [lot, subject] = [lots![0]!, subjects!.find(({ id }) => id === FIRST)!]
+    // With their Part, as many Parts and lots as a batch takes.
+    for (let n = lots!.length; n < 99; n += 1) {
+      const id = testId('9', n)
+      lots!.push({ ...lot, id, contribution_key: id })
+      subjects!.push({ ...subject, id, label: `Lot ${n + 1}` })
+    }
+    const instruction = { expected_revision: '1', group_id: null, text: 'Count the reels.' }
+
+    const opened = await world.read()
+
+    assert.lengthOf(opened.lots, 99)
+    assert.isAbove(Buffer.byteLength(JSON.stringify(opened)), RETAINED_LIMIT)
+    const instructed = await world.service.instruct(BATCH, 'instruct', instruction)
+    const warning = instructed.lots
+      .flatMap(({ issues }) => issues)
+      .find(({ code }) => code === 'no_supporting_evidence')!
+    const dismissal = {
+      expected_batch_revision: '2',
+      subject_id: warning.subject_id!,
+      code: warning.code,
+      dependency_digest: warning.dependency_digest!,
+      reason: 'Seen on the bench.',
+    }
+    const dismissed = await world.service.dismiss(BATCH, 'dismiss', dismissal)
+    assert.strictEqual(dismissed.revision, '3')
+    // The fake has no size check of its own, so what each command retained is compared whole.
+    assert.deepEqual(
+      world.tables.idempotency_record!.map((row) => JSON.parse(String(row.response_bytes))),
+      [{ revision: '2' }, { revision: '3' }],
+    )
+    // A replay changes nothing, and is answered with the review as it is by then.
+    assert.deepEqual(await world.service.instruct(BATCH, 'instruct', instruction), dismissed)
+    assert.deepEqual(await world.service.dismiss(BATCH, 'dismiss', dismissal), dismissed)
+    assert.lengthOf(world.tables.capture_instruction!, 1)
+    assert.lengthOf(world.tables.capture_issue_disposition!, 1)
+    await expect(
+      world.service.instruct(BATCH, 'instruct', { ...instruction, text: 'Count the bags.' }),
+    ).rejects.toMatchObject({ code: 'payload_conflict' })
   })
 
   test('another place chosen for a lot is used only once it was read', async () => {

@@ -50,7 +50,7 @@ A RED test must fail before the change. A test that already passes is a characte
 | PR-G   | The `/6` pipeline                                      | 7     | Where `/6` leaves server and contracts   | PR-E, PR-F                                                        | `main`; `refactor/bi-011-remove-unused-legacy-code-input-6`; `refactor(bi-011-remove-unused-legacy-code): remove the /6 pipeline`                                           | Migration test; known-issue rechecks               |
 | PR-H   | Review and media-input forks                           | 8     | Review and media only; can start now     | None                                                              | `main`; `refactor/bi-011-remove-unused-legacy-code-review-bytes`; `refactor(bi-011-remove-unused-legacy-code): give review and media documents one version`                 | Review and preparation files                       |
 | PR-I   | Capture snapshot omissions                             | 9     | Same files as #1138                      | #1138                                                             | `main`; `refactor/bi-011-remove-unused-legacy-code-capture-bytes`; `refactor(bi-011-remove-unused-legacy-code): always write capture snapshot fields`                       | Capture files                                      |
-| PR-J   | Pre-intent change kinds                                | 10    | Capture only, small                      | PR-I                                                              | `main`; `refactor/bi-011-remove-unused-legacy-code-capture-kinds`; `refactor(bi-011-remove-unused-legacy-code): remove the pre-intent capture change kinds`                 | Capture files                                      |
+| PR-J   | Pre-intent change kinds                                | 10    | Capture only, small                      | PR-I                                                              | `main`; `refactor/bi-011-remove-unused-legacy-code-change-kinds`; `refactor(bi-011-remove-unused-legacy-code): remove the pre-intent capture change kinds`                  | Capture files                                      |
 | PR-K   | Cutover machinery                                      | 11    | Mostly tests; schema and grants          | BI-042 PR-Z                                                       | `main`; `refactor/bi-011-remove-unused-legacy-code-cutover`; `refactor(bi-011-remove-unused-legacy-code): remove the effects cutover and activation`                        | Restricted-role designation test                   |
 | PR-L   | Effects before `/4`                                    | 12    | Large fixture move                       | PR-K                                                              | `main`; `refactor/bi-011-remove-unused-legacy-code-effects`; `refactor(bi-011-remove-unused-legacy-code): keep only effects plan 4 and later`                               | Apply flows on `/4`; migration test                |
 | PR-M   | `documentary-crop/1`                                   | 13    | Decoder and contracts; can start now     | None                                                              | `main`; `refactor/bi-011-remove-unused-legacy-code-crop-recipe`; `refactor(bi-011-remove-unused-legacy-code): remove the unproduced crop recipe`                            | Decoder tests                                      |
@@ -121,15 +121,15 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Spec obligations: the `shared-vm-execution` "Status reads never change the guest" delta ("Older image after an upgrade"); the PR-D checks in the design's "Unaffected hits".
 
-- Wipe: older guest credential stores; the operator signs in again after `pnpm vm:setup` (PR body).
+- Wipe: none in the database. A guest whose credentials were never moved into versioned stores needs a new sign-in after `pnpm vm:setup` (PR body); one already imported keeps it.
 
-- [ ] 4.1 Derive; confirm BI-040 task 11.1 is done.
+- [x] 4.1 Derive; confirm BI-040 task 11.1 is done.
 
-- [ ] 4.2 RED: a store from an older image is opened as a fresh store, not imported.
+- [x] 4.2 RED: a store from an older image is opened as a fresh store, not imported.
 
-- [ ] 4.3 Remove import, rollback and the columns with their grants and migration.
+- [x] 4.3 Remove import, rollback and the columns with their grants and migration.
 
-- [ ] 4.4 Run the common gates and the files the derivation names.
+- [x] 4.4 Run the common gates and the files the derivation names.
 
 ## 5. Frontend without `/6`
 
@@ -169,7 +169,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-G. Prerequisites: PR-E and PR-F merged.
 
-- Outcome: no `bench-intake-input/6`, no proposal `/1` default, `/5` or `/6`, no `native-agent/2` or `shared-vm-agent/1`, no Inventory stage, no test-only `bridge` route; `processingFixture` and `manualFixture` seal `/7`.
+- Outcome: no `bench-intake-input/6`, no proposal `/1` default, `/5` or `/6`, no `native-agent/2` or `shared-vm-agent/1`, no Inventory stage, no test-only `bridge` route; `processingFixture` seals `/7`, and `manualFixture` runs without a Processing profile unless a test asks for Match ([#1455](https://github.com/MitchReyno/InvenTree-Importer/issues/1455)).
 
 - Invariants: D6's PR-G row.
 
@@ -179,13 +179,13 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Wipe: batches, the two profile rows.
 
-- [ ] 7.1 Derive.
+- [x] 7.1 Derive.
 
-- [ ] 7.2 RED: Start with `['research', 'inventory']` answers 400 `invalid_request` with no jobs; a proposal without `schema_version` is refused, not read as `/1`; the migration refuses each D6 case.
+- [x] 7.2 RED: Start with `['research', 'inventory']` answers 400 `invalid_request` with no jobs; a proposal without `schema_version` is refused, not read as `/1`; the migration refuses each D6 case.
 
-- [ ] 7.3 Remove the contracts, server branches, Inventory stage and `bridge` route; migration; regenerate contracts and move the client write level if the effective write-contract projection differs.
+- [x] 7.3 Remove the contracts, server branches, Inventory stage and `bridge` route; migration; regenerate contracts and move the client write level if the effective write-contract projection differs.
 
-- [ ] 7.4 Recheck the known issues; update docs; run the common gates and the files the derivation names.
+- [x] 7.4 Recheck the known issues; update docs; run the common gates and the files the derivation names.
 
 ## 8. Review and media-input forks
 
@@ -221,39 +221,41 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - Invariants and traps: D2's meaningful absence (Part `location`, `lot.excluded`, undefined estimates).
 
-- [ ] 9.1 Derive, including the presence search on every field.
+- [x] 9.1 Derive, including the presence search on every field.
 
-- [ ] 9.2 RED: an empty batch's snapshot carries each field; an untouched agent-created lot, an operator edit and an explicit clear stay distinct.
+- [x] 9.2 RED: an empty batch's snapshot carries each field; an untouched agent-created lot, an operator edit and an explicit clear stay distinct.
 
-- [ ] 9.3 Write the fields; tighten the contract; update the README; run the common gates.
+- [x] 9.3 Write the fields; tighten the contract; update the README; run the common gates.
 
 ## 10. Pre-intent capture change kinds
 
-- PR delivery: PR-J. Prerequisites: PR-I merged. Wipe: none.
+- PR delivery: PR-J. Prerequisites: PR-I merged. Wipe: batches.
 
-- Outcome: the `settings` and `defaults` capture change kinds go if every field they write has another current writer; otherwise they stay and `notes.md` names the field. The batch-level `capture_context` row stays (Q8).
+- Outcome: the `settings` and `defaults` capture change kinds go, with the batch-wide default quantity, the one field they write that has no other writer. The batch-level `capture_context` row stays (Q8).
+
+- Spec obligations: `capture-records` "Capture selection modes and history" (delta written).
 
 - Traps: design D7.
 
-- [ ] 10.1 Derive; map each field of both kinds to its current writer.
+- [x] 10.1 Derive; map each field of both kinds to its current writer.
 
-- [ ] 10.2 RED: an edit of kind `settings` is refused as an unknown kind. Move test callers to the current writers; remove the kinds.
+- [x] 10.2 RED: an edit of kind `settings` is refused as an unknown kind. Move test callers to the current writers; remove the kinds and the default quantity.
 
-- [ ] 10.3 Run the common gates.
+- [x] 10.3 Run the common gates.
 
 ## 11. Effects cutover and activation
 
-- PR delivery: PR-K. Prerequisites: BI-042 PR-Z merged. Wipe: batches and the cutover tables.
+- PR delivery: PR-K. Prerequisites: BI-042 PR-Z merged. Wipe: none; the migration drops the cutover tables.
 
-- Outcome: no cutover, switch, run retirement, activation, retained-deployment or bind code; the claim grants are unconditional; the external activation gate stays. Fixes #1250, whose cause goes with the switch.
+- Outcome: no cutover, switch, run retirement, activation, retained-deployment or bind code; the claim grants are unconditional; the external activation gate stays. Fixes #1250, #626, #679, #681, #682, #683 and #746, whose causes go with the switch, the bind and the activation command.
 
 - Invariants and traps: design D8.
 
-- Spec obligations: writes the "Apply single physical writer" delta; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
+- Spec obligations: writes the "Apply single physical writer" delta and the two `inventory-target-protection` ones for the owned origin; any new hit in another change's delta goes in `notes.md` as a new row of the design's "Deferred spec deltas", which only PR-Z resolves.
 
-- [ ] 11.1 Derive; separate the switch activation from the external activation gate; decide the read-only verification entry.
+- [x] 11.1 Derive; separate the switch activation from the external activation gate; decide the read-only verification entry.
 
-- [ ] 11.2 RED: with the cutover table dropped, designation and claim reads fail under the restricted roles while the grants are conditional. Move the grants.
+- [x] 11.2 RED: with the cutover table dropped, designation and claim reads fail under the restricted roles while the grants are conditional. Move the grants.
 
 - [ ] 11.3 Remove the machinery; migration in D8's drop order; write the delta; run the common gates.
 
@@ -305,7 +307,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - PR delivery: PR-O. Prerequisites: BI-032 and BI-040 synced; BI-077 PR-D merged. Wipe: none.
 
-- Outcome: no read-level negotiation; fields that an older server or a read level withheld become required; no older-server fallback; no Inventory model selection, and the migration strips the key from stored selections. The `legacy` server mode, `CLIENT_LEVEL`, the history handling and `update_required` stay (D9).
+- Outcome: no read-level negotiation; fields that an older server or a read level withheld become required; no older-server fallback; no Inventory model selection, and the migration strips the key from stored selections. The synthetic lead reads only its current checkpoint shape (`readFrom` and `fromNote` always set, identity keys with their sources). The `legacy` server mode, `CLIENT_LEVEL`, the history handling and `update_required` stay (D9).
 
 - Invariants: meaningful optional fields stay optional.
 

@@ -161,6 +161,41 @@ function parseCli(argv) {
   }
 }
 
+/**
+ * Runs each planned set of projects in turn, writes their merged report and their times for
+ * `timings.cjs`, and returns the names of those that failed.
+ */
+function timeProjects(outputDirectory, planned, start) {
+  const elapsed = {}
+  const failed = []
+  const reports = []
+  for (const projects of planned) {
+    const name = `frontend ${projects.join(' and ')}`
+    const started = process.hrtime.bigint()
+    const { status, reportFile } = start(projects)
+    elapsed[name] = Number(process.hrtime.bigint() - started) / 1e9
+    let report = null
+    try {
+      report = JSON.parse(readFileSync(reportFile, 'utf8'))
+      reports.push(report)
+    } catch {
+      console.error(`${name} wrote no report`)
+    }
+    if (status !== 0) {
+      console.error(`${name} failed (exit ${status})`)
+    }
+    if (status !== 0 || report === null) {
+      failed.push(name)
+    }
+  }
+  writeFileSync(join(outputDirectory, 'vitest.json'), JSON.stringify(mergeReports(reports)))
+  writeFileSync(
+    join(outputDirectory, 'elapsed.json'),
+    `${JSON.stringify({ elapsed, failed }, null, 2)}\n`,
+  )
+  return failed
+}
+
 function main(outputDirectory, collectionList, coverage, kinds = null, runs = RUNS) {
   const { planned, notes, problems } = planRuns(JSON.parse(readFileSync(collectionList, 'utf8')), {
     runs,
@@ -177,37 +212,20 @@ function main(outputDirectory, collectionList, coverage, kinds = null, runs = RU
   }
   mkdirSync(outputDirectory, { recursive: true })
   const vitest = join(FRONTEND, 'node_modules/.bin/vitest')
-  const elapsed = {}
-  const reports = []
-  let failed = false
-  for (const projects of planned) {
-    const name = projects.join(' and ')
+  const failed = timeProjects(outputDirectory, planned, (projects) => {
     const reportFile = join(outputDirectory, `vitest-${projects.join('-')}.json`)
-    const started = process.hrtime.bigint()
     const measured = isMeasured(coverage, kinds, projects)
     const env = measured
       ? { ...process.env, [COVERAGE_DIRECTORY]: coveragePart(coverage, projects) }
       : process.env
-    const run = spawnSync(vitest, projectArguments(projects, reportFile), {
+    const { status } = spawnSync(vitest, projectArguments(projects, reportFile), {
       cwd: FRONTEND,
       env,
       stdio: 'inherit',
     })
-    elapsed[`frontend ${name}`] = Number(process.hrtime.bigint() - started) / 1e9
-    if (run.status !== 0) {
-      console.error(`frontend ${name} failed (exit ${run.status})`)
-      failed = true
-    }
-    try {
-      reports.push(JSON.parse(readFileSync(reportFile, 'utf8')))
-    } catch {
-      console.error(`frontend ${name} wrote no report`)
-      failed = true
-    }
-  }
-  writeFileSync(join(outputDirectory, 'vitest.json'), JSON.stringify(mergeReports(reports)))
-  writeFileSync(join(outputDirectory, 'elapsed.json'), `${JSON.stringify(elapsed, null, 2)}\n`)
-  if (failed) {
+    return { status, reportFile }
+  })
+  if (failed.length > 0) {
     process.exitCode = 1
   }
 }
@@ -221,6 +239,7 @@ module.exports = {
   planRuns,
   projectArguments,
   selectedRuns,
+  timeProjects,
 }
 
 if (require.main === module) {

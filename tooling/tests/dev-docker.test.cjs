@@ -81,7 +81,7 @@ test('db:intake says to start Docker instead of a generic service failure', asyn
   assert.equal(await readFile(log, 'utf8'), 'info --format {{.ServerVersion}}\n')
 })
 
-test('inventree:dev says to start Docker instead of a postgres failure', async () => {
+test('dev:inventree says to start Docker instead of a postgres failure', async () => {
   const { directory, log } = await fakeDocker(STOPPED)
   const result = await launch(['tooling/inventree-dev/cli.cjs', 'up'], directory)
   assert.equal(result.code, 78)
@@ -112,21 +112,19 @@ exit 1
   assert.doesNotMatch(args, /compose/)
 })
 
-test('pnpm dev and pnpm agents:reap refuse the retired drain setting before anything starts', async () => {
+test('pnpm dev refuses the retired drain setting before anything starts', async () => {
   for (const value of ['true', 'false']) {
-    for (const args of [['tooling/dev.cjs'], ['tooling/dev.cjs', '--reap-agents']]) {
-      const { directory, log } = await fakeDocker(STOPPED)
-      const result = await launch(args, directory, {
-        INTAKE_USE_MOCK_AI_AGENTS: 'false',
-        INTAKE_RUN_AGENTS_IN_VM: 'true',
-        INTAKE_VM_AGENT_DRAIN: value,
-      })
-      assert.equal(result.code, 1)
-      assert.match(result.stderr, /retired_development_setting/)
-      assert.match(result.stderr, /INTAKE_VM_AGENT_DRAIN: unused; remove it/)
-      // Docker was never asked, so no service was started.
-      await assert.rejects(readFile(log, 'utf8'), { code: 'ENOENT' })
-    }
+    const { directory, log } = await fakeDocker(STOPPED)
+    const result = await launch(['tooling/dev.cjs'], directory, {
+      INTAKE_USE_MOCK_AI_AGENTS: 'false',
+      INTAKE_RUN_AGENTS_IN_VM: 'true',
+      INTAKE_VM_AGENT_DRAIN: value,
+    })
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /retired_development_setting/)
+    assert.match(result.stderr, /INTAKE_VM_AGENT_DRAIN: unused; remove it/)
+    // Docker was never asked, so no service was started.
+    await assert.rejects(readFile(log, 'utf8'), { code: 'ENOENT' })
   }
   // Control: without the setting the launch goes on to ask Docker.
   const { directory, log } = await fakeDocker(STOPPED)

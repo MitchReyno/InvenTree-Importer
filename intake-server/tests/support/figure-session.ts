@@ -17,6 +17,7 @@ import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
 import { issueSessionCapability } from '#/agents/tools/capability.service.ts'
+import { recordPhotoRelease } from '#/agents/tools/photo-release.service.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
 import type { SessionToolContext, SessionToolOutput } from '#/agents/tools/session-tool-context.ts'
 import {
@@ -25,8 +26,7 @@ import {
   type RenderView,
 } from '#/media/figure-renders/figure-renders.service.ts'
 import { runFigureRenderConsumer } from '#/media/figure-renders/figure-render-consumer.ts'
-
-export type Fixture = Awaited<ReturnType<typeof processingFixture>>
+import type { Fixture } from './lot-pipeline.ts'
 
 export type Setup = Awaited<ReturnType<typeof figureSession>> & { fixture: Fixture; root: string }
 
@@ -76,7 +76,6 @@ export async function figureSession(fixture: Fixture, root: string) {
     evidenceDelivery: 'inline',
     statusIntervalMs: 0,
     imageBudget: new Map(),
-    deliveredMedia: new Map(),
     cropCacheDir: join(root, 'crops'),
   }
   const media = await mediaRole(fixture)
@@ -154,18 +153,21 @@ export function accepted(output: SessionToolOutput) {
   return output.result
 }
 
+/** A page fetched and handed to the provider, as a turn's driver records its release. */
 export async function fetched(
   setup: Setup,
   evidence: { evidence: string; version: string },
   page = 1,
 ) {
-  return accepted(
+  const reply = accepted(
     await setup.tools.fetch_evidence(setup.token, {
       evidence_id: evidence.evidence,
       version_id: evidence.version,
       page,
     }),
   )
+  await recordPhotoRelease(setup.context.pool, setup.session.attempt, String(reply.view_seq))
+  return reply
 }
 
 /** Runs the render consumer in this process with an injected renderer until stopped. */

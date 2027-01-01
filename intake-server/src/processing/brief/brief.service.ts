@@ -1,7 +1,12 @@
 import { evidenceLabelRows } from '#/media/reads.service.ts'
 import type { PoolClient } from 'pg'
 import type { MatchLotDto } from '@invimport/contracts'
+import { amendedFields, pinsOf } from '#/processing/match/identity.service.ts'
 import { readMatchLots } from '#/processing/match/read.service.ts'
+import {
+  droppedAmendments,
+  type DroppedAmendment,
+} from '#/processing/match/stale-amendments.service.ts'
 import { notCurrent } from '#/processing/identity-basis.service.ts'
 import { currentLotFacts } from '#/processing/stable-identity.service.ts'
 import {
@@ -33,7 +38,7 @@ import {
   decodeStoredAnswer,
 } from '#/processing/questions/answer-summary.ts'
 import { isSessionMessage, retainedSessionQuestion } from '#/processing/retained.service.ts'
-import { fail, sealed, unseal } from '#/processing/model.ts'
+import { fail, failDamaged, sealed, unseal } from '#/processing/model.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { effectiveJobStates, staleOpenQuestion } from '#/processing/jobs/job-state.service.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
@@ -74,7 +79,7 @@ export interface BriefScope {
   versions: readonly BriefVersion[]
   /** The group and evidence notes of the session's media manifest. */
   mediaContext: MediaInputContextDto
-  /** The identity proposals a Research session was pinned to. */
+  /** The identity proposals the session was sealed with. */
   pinnedProposalIds: readonly string[]
   web: { public_pages: boolean; prefer_datasheets: boolean }
   /** The operator's instructions for this step, as the session's input sealed them. */
@@ -145,6 +150,8 @@ export interface BriefFacts {
   values?: BriefValuesEntry
   /** The Match state of the brief's lot, or of every lot for Examine. */
   matches: MatchLotDto[]
+  /** For Examine and Research, the stale amendments that left those lots' identities. */
+  dropped: DroppedAmendment[]
   /** The target context whose catalogue observations a proposal can cite. */
   targetContextId: string
 }
@@ -181,7 +188,7 @@ export async function readQuestions(
       (job !== undefined && staleOpenQuestion({ state: row.state, attemptId: row.attempt_id }, job))
     const state = row.replaced || stale ? 'superseded' : row.state
     if (!isSessionMessage(seal)) {
-      return fail('retained_question_binding_invalid')
+      return failDamaged('retained_question_binding_invalid')
     }
     const ask = retainedSessionQuestion(seal, row.job_subject_id, subjects)
     return {
@@ -309,9 +316,13 @@ export async function readBriefFacts(
     snapshot.id,
     scope.versions.map((version) => version.evidenceId),
   )
+  const matches = await readMatchLots(client, snapshot.id, scope.lotId)
+  // The identity as it is now, which may have changed since the session was sealed.
+  const lotIdentity = matches.find((match) => match.lot_id === scope.lotId)?.identity
+  const identityIds = lotIdentity ? pinsOf(lotIdentity).sort() : scope.pinnedProposalIds
   const identities =
     scope.stage === 'research'
-      ? await readBriefProposals(client, scope.pinnedProposalIds, identityProposal)
+      ? await readBriefProposals(client, identityIds, identityProposal)
       : []
   const factsId =
     scope.stage === 'research' && scope.lotId
@@ -322,9 +333,18 @@ export async function readBriefFacts(
     scope.stage === 'research' && scope.lotId
       ? await briefValues(client, config, snapshot, scope.lotId)
       : undefined
-  const matches = await readMatchLots(client, snapshot.id, scope.lotId)
+  // Images proposes no identity.
+  const dropped =
+    scope.stage === 'images'
+      ? []
+      : await droppedAmendments(
+          client,
+          snapshot.id,
+          matches.map((match) => match.lot_id),
+        )
   return {
     matches,
+    dropped,
     instructions,
     questions,
     answers,
@@ -384,7 +404,7 @@ function noteEntries(
     group_id: null,
   }))
   const mediaNotes = [...groupNotes, ...evidenceNotes].filter((note) => note.text.trim().length > 0)
-  const settingNotes: BriefEntryDto[] = (snapshot.setting_notes ?? []).flatMap((note) =>
+  const settingNotes: BriefEntryDto[] = snapshot.setting_notes.flatMap((note) =>
     note.text === null
       ? []
       : [
@@ -598,22 +618,22 @@ function lotEntries(
   snapshot: CaptureSnapshotDto,
   reasons: readonly ReexamineReason[],
 ): BriefEntryDto[] {
-  const observations = snapshot.evidence_observations ?? []
+  const observations = snapshot.evidence_observations
   return snapshot.lots.map((lot) => ({
     kind: 'lot',
     lot_id: lot.id,
     label: lot.label,
-    origin: lot.origin ?? 'operator',
-    operator_edited: lot.operator_edited === true,
-    retired: lot.retired === true,
+    origin: lot.origin,
+    operator_edited: lot.operator_edited,
+    retired: lot.retired,
     excluded: lot.excluded ?? null,
-    reexamine: lot.reexamine === true,
-    ...reexamineReasons(lot.reexamine === true ? reasons.filter((r) => r.lotId === lot.id) : []),
+    reexamine: lot.reexamine,
+    ...reexamineReasons(lot.reexamine ? reasons.filter((r) => r.lotId === lot.id) : []),
     part_subject_id: lot.part_subject_id,
     estimated_quantity: lot.estimated_quantity ?? null,
     quantity_basis: lot.quantity_basis ?? null,
-    observation_set_version: lot.observation_set_version ?? null,
-    observation_ids: lot.evidence_observation_ids ?? [],
+    observation_set_version: lot.observation_set_version,
+    observation_ids: lot.evidence_observation_ids,
     suggested_observation_ids: observations
       .filter((observation) => observation.suggested_lot_ids.includes(lot.id))
       .map((observation) => observation.id),
@@ -657,7 +677,7 @@ export function projectBrief(
   facts: BriefFacts,
 ): SessionBriefDto {
   const subjects = scopedSubjects(snapshot, scope.lotId)
-  const allObservations = snapshot.evidence_observations ?? []
+  const allObservations = snapshot.evidence_observations
   const lot = scope.lotId ? snapshot.lots.find((item) => item.id === scope.lotId) : undefined
   const lotObservationIds = new Set(lot?.evidence_observation_ids ?? [])
   const scopedObservations =
@@ -696,7 +716,20 @@ export function projectBrief(
     ],
     asked: askedEntries(questions, facts.answers, scope.stage),
     evidence: evidenceEntries(scope, allObservations, facts.labels),
-    match: facts.matches.map((match) => ({ kind: 'match', match })),
+    match: [
+      ...facts.matches.map((match): BriefEntryDto => ({ kind: 'match', match })),
+      ...facts.dropped.map((amendment): BriefEntryDto => ({
+        kind: 'dropped_amendment',
+        use: 'context_only',
+        lot_id: amendment.lotId,
+        proposal_id: amendment.proposalId,
+        stale_reason: amendment.reason,
+        fields: amendedFields(amendment.value),
+        // `withoutRemovedMedia` takes it out where what it rests on was deleted.
+        proposal: amendment.value,
+        withheld: null,
+      })),
+    ],
     observations: scopedObservations.map((observation) => ({ kind: 'observation', observation })),
     lots: scope.stage === 'examine' ? lotEntries(snapshot, facts.reexamineReasons) : [],
     parts:

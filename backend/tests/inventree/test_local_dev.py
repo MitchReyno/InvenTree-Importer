@@ -168,7 +168,7 @@ def test_connect_without_a_server_names_both_ways_to_configure_one(monkeypatch):
     with pytest.raises(InvenTreeNotConfigured) as refusal:
         connect()
     assert "INVENTREE_URL" in str(refusal.value)
-    assert "pnpm inventree:dev up" in str(refusal.value)
+    assert "pnpm dev:inventree up" in str(refusal.value)
 
 
 def test_connect_with_a_url_but_no_credentials_refuses_as_before(monkeypatch):
@@ -222,4 +222,4 @@ def test_a_connecting_command_without_a_server_prints_both_ways_to_configure_one
     assert cli(["--env-file", str(tmp_path / "absent.env"), "categories"]) == 1
     err = capsys.readouterr().err
     assert "INVENTREE_URL" in err
-    assert "pnpm inventree:dev up" in err
+    assert "pnpm dev:inventree up" in err

@@ -5,13 +5,16 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import { createHash } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
-import { edit, inputOf, snapshotOf, stageJob } from '#test/support/stage-outputs.ts'
+import { stageJob } from '#test/support/stage-outputs.ts'
 import { transaction } from '#/db/database.ts'
 import {
   insertIdentityBasis,
+  selectProposalsOnSetsHolding,
   observationContentSql,
   selectFailingProposals,
 } from './inputs.repository.ts'
+import { snapshotOf, edit } from '#test/support/batch-routes.ts'
+import { inputOf } from '#test/support/stage-sessions.ts'
 
 useSystemClock()
 
@@ -19,16 +22,16 @@ const LOT = '16 mhz crystal'
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 
 async function identified(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true })
+  const batch = await formedBatch(t)
   const research = await stageJob(batch, LOT, 'research')
   const { manifest } = await inputOf(batch.fixture, research.attemptId)
-  const id = research.lot.evidence_observation_ids![0]
+  const id = research.lot.evidence_observation_ids[0]
   return { batch, lot: research.lot, identity: manifest.pinned_proposal_ids[0], id }
 }
 
 async function observationOf(batch: Batch, id: string) {
   const snapshot = await snapshotOf(batch.fixture, batch.batchId)
-  return snapshot.evidence_observations!.find((item) => item.id === id)!
+  return snapshot.evidence_observations.find((item) => item.id === id)!
 }
 
 function digestOf(client: PoolClient, id: string) {
@@ -100,7 +103,7 @@ describe('inputs.repository identity basis', () => {
        WHERE p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object(
                'kind','evidence_observation','evidence_observation_id',$1::text))
          AND NOT EXISTS (SELECT 1 FROM processing_identity_basis b WHERE b.proposal_id=p.id)`,
-      [led.evidence_observation_ids![0]],
+      [led.evidence_observation_ids[0]],
     )
     const [{ id: proposal }] = facts.rows
     await transaction(batch.fixture.db.pool, async (client) => {
@@ -108,12 +111,44 @@ describe('inputs.repository identity basis', () => {
       assert.strictEqual(await fails(client, proposal), false)
       const correct = (set: string) =>
         client.query(`UPDATE capture_evidence_observation SET ${set} WHERE id=$1`, [
-          led.evidence_observation_ids![0],
+          led.evidence_observation_ids[0],
         ])
       await correct('visible_count=77, revision=revision+1')
       assert.strictEqual(await fails(client, proposal), false)
       await correct(`region=jsonb_set(region,'{x}','7')`)
       assert.strictEqual(await fails(client, proposal), true)
+    })
+  })
+
+  test('an identity rests on the observations its lot had, not on one that joined since', async (t) => {
+    const { batch, lot, identity, id } = await identified(t)
+    const [joined] = (await batch.lot('led 0603 red')).evidence_observation_ids!
+    await transaction(batch.fixture.db.pool, async (client) => {
+      const holding = async (observation: string) => {
+        const found = await selectProposalsOnSetsHolding(client, [identity], [observation])
+        return found.rows
+      }
+      const cites = await client.query(
+        `SELECT 1 FROM processing_proposal WHERE id=$1 AND relies_on->'sources' @>
+           jsonb_build_array(jsonb_build_object('kind','observation_set','lot_id',$2::text))`,
+        [identity, lot.id],
+      )
+      assert.strictEqual(cites.rowCount, 1)
+      await client.query(
+        `INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'lot_regrouped')`,
+        [identity],
+      )
+      await client.query(
+        'DELETE FROM capture_lot_evidence_observation WHERE evidence_observation_id=$1',
+        [joined],
+      )
+      await client.query(
+        `INSERT INTO capture_lot_evidence_observation(batch_id,lot_id,evidence_observation_id,revision)
+         VALUES ($1,$2,$3,1)`,
+        [batch.batchId, lot.id, joined],
+      )
+      assert.deepEqual(await holding(id), [{ id: identity, kept: true }])
+      assert.deepEqual(await holding(joined), [])
     })
   })
 

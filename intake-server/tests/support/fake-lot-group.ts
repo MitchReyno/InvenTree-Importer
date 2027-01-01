@@ -221,10 +221,25 @@ export function fakeLotGroup(
       match: 'SELECT b.revision::text AS revision FROM public.agent_session_lineage l',
       reply: () => [batch()],
     },
-    // `selectLineageFacts`: every session here reads a `/7` input
+    // `selectLineageFacts`
     {
       match: 'SELECT b.actor_id,b.target_id,b.target_context_id',
-      reply: () => [{ ...OWNER, input_version: 'bench-intake-input/7' }],
+      reply: () => [OWNER],
+    },
+    // `selectItemsKeyed`
+    {
+      match: 'SELECT i.idempotency_key AS key',
+      reply: ([lineage, prefixes]) =>
+        find('agent_session_inbox', { session_lineage_id: lineage, kind: 'revision' })
+          .filter(({ idempotency_key: key }) =>
+            (prefixes as string[]).some((prefix) => String(key).startsWith(prefix)),
+          )
+          .map(({ idempotency_key: key, payload }) => ({
+            key,
+            proposals: ((payload as { changes?: Row[] }).changes ?? [])
+              .filter(({ kind }) => kind === 'proposal')
+              .map(({ proposal_id }) => proposal_id),
+          })),
     },
     ...inboxRoutes({
       batch: () => ({

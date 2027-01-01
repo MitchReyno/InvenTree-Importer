@@ -1,13 +1,8 @@
 import { assert } from 'vitest'
 import type { ProcessingAnswerDto, ProcessingSnapshotDto } from '@invimport/contracts'
-import {
-  captureRevision,
-  snapshot,
-  type Capture,
-  type Fixture,
-  type Session,
-} from './session-questions.ts'
-import { sealed } from '#/processing/model.ts'
+import { type Capture, type Session } from './session-questions.ts'
+import { captureRevision, processingOf } from './batch-routes.ts'
+import type { Fixture } from './lot-pipeline.ts'
 
 export type Question = ProcessingSnapshotDto['jobs'][number]['questions'][number]
 
@@ -52,7 +47,7 @@ export function ask(subjectId: string, steps: unknown[], extra: Record<string, u
 }
 
 export async function question(fixture: Fixture, batchId: string, questionId: string) {
-  const found = (await snapshot(fixture, batchId)).jobs
+  const found = (await processingOf(fixture, batchId)).jobs
     .flatMap((job) => job.questions)
     .find((item) => item.id === questionId)
   assert.ok(found, 'question in the read')
@@ -62,17 +57,21 @@ export async function question(fixture: Fixture, batchId: string, questionId: st
 export async function answer(
   fixture: Fixture,
   capture: Capture,
-  session: Session,
+  session: Pick<Session, 'attempt' | 'input'>,
   questionId: string,
   body: Record<string, unknown>,
 ) {
+  const input = await fixture.db.pool.query<{ sha256: string }>(
+    "SELECT encode(manifest_digest,'hex') AS sha256 FROM processing_input WHERE id=$1",
+    [session.input],
+  )
   const answered = await fixture.http(
     `/batches/${capture.batch.id}/questions/${questionId}/answers`,
     {
       expected_question_revision: '1',
       expected_capture_revision: await captureRevision(fixture, capture.batch.id),
       attempt_id: session.attempt,
-      input_sha256: sealed(session.manifest).digest.toString('hex'),
+      input_sha256: input.rows[0].sha256,
       ...body,
     } satisfies Partial<ProcessingAnswerDto>,
   )

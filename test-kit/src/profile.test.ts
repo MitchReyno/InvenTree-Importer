@@ -44,7 +44,7 @@ test('ci runs the pinned count, deep ten times it, quick about a tenth but at le
   assert.strictEqual(scaled(1, 'quick'), 1)
 })
 
-test('the ci table keeps the counts the harnesses ran before profiles', () => {
+test('the ci table keeps the pinned counts of every harness', () => {
   assert.deepEqual(CI_COUNTS, {
     'intake/raw-output-property': 400,
     'intake/raw-output-property-fc': 400,
@@ -64,21 +64,30 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'intake/raw-output-storage': 1,
     'intake/raw-output-connection': 3,
     'intake/match-sweep-schedule': 400,
+    'intake/match-identity': 160,
     'intake/facts-identity': 4,
     'intake/field-outcomes': 4,
     'intake/value-notices': 4,
     'intake/check-list-sequence': 12,
-    'intake/category-lookup': 6,
+    'intake/catalogue-lookup': 6,
     'intake/sign-in-refresh': 60,
     'intake/access-checks': 60,
     'intake/claude-turns': 400,
     'intake/dispatch-wait': 10,
+    'intake/brief-database-failures': 100,
+    'intake/brief-inbox-reads': 30,
+    'intake/attempt-watch': 60,
     'intake/lot-claim': 4,
     'intake/chat-handover': 6,
     'intake/examine-lead-evidence': 4,
     'intake/header-questions': 2,
     'intake/record-files-pass': 8,
+    'intake/last-found-deleted': 200,
     'intake/released-rounds': 2,
+    'intake/stale-amendments': 4,
+    'intake/kept-reads': 3000,
+    'intake/dropped-finished-work': 4,
+    'intake/stale-lots': 4,
     'test-kit/cleanup-scope': 300,
     'contracts/sources-summary': 300,
     'contracts/confirmed-origins': 200,
@@ -87,13 +96,17 @@ test('the ci table keeps the counts the harnesses ran before profiles', () => {
     'frontend/credential-check': 200,
     'frontend/chatgpt-sign-in': 200,
     'frontend/media-upload': 160,
-    'frontend/retained-command': 8,
+    'frontend/evidence-selection': 60,
+    'frontend/retained-command': 10,
     'frontend/agents-page': 300,
     'frontend/identity-answer': 10,
     'frontend/refused-actions': 40,
+    'frontend/processing-follows-batch': 20,
+    'frontend/typed-edits-survive-changes': 12,
     'frontend/record-edits': 60,
     'frontend/page-access': 300,
     'frontend/existing-part-changes': 12,
+    'frontend/region-choice': 2000,
   })
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'ci' }), 150)
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'quick' }), 15)
@@ -127,19 +140,19 @@ test('deep overrides keep lowered harnesses at their original deep floor', () =>
 })
 
 test('a pinned seed list is cut short in quick, kept in ci and extended in deep', () => {
-  const pinned = [11, 12, 13, 14, 15, 16, 17, 18]
+  const pinned = [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
   assert.deepEqual(seedsFrom('frontend/retained-command', pinned, { TEST_PROFILE: 'ci' }), pinned)
   assert.deepEqual(
     seedsFrom('frontend/retained-command', pinned, { TEST_PROFILE: 'quick' }),
     [11, 12, 13, 14, 15],
   )
   const deep = seedsFrom('frontend/retained-command', pinned, { TEST_PROFILE: 'deep' })
-  assert.strictEqual(deep.length, 80)
-  assert.deepEqual(deep.slice(0, 8), pinned)
-  assert.strictEqual(new Set(deep).size, 80, 'deep seeds repeat')
+  assert.strictEqual(deep.length, 100)
+  assert.deepEqual(deep.slice(0, 10), pinned)
+  assert.strictEqual(new Set(deep).size, 100, 'deep seeds repeat')
   expect(() => seedsFrom('frontend/retained-command', [1, 2], { TEST_PROFILE: 'ci' })).toThrow(
     expect.objectContaining({
-      message: 'test_profile_pinned: frontend/retained-command lists 2 seeds, not 8',
+      message: 'test_profile_pinned: frontend/retained-command lists 2 seeds, not 10',
     }),
   )
 })
