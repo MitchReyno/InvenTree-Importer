@@ -2,6 +2,8 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { access, mkdir, mkdtemp, rm, stat, writeFile } = require('node:fs/promises')
 const { connect } = require('node:net')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const {
@@ -104,6 +106,56 @@ test('only the exact request pauses the app', async (t) => {
   const resume = await pauseApps([await appAt(t, { pause: path })], LOG)
   await resume()
   await app.ended
+})
+
+test('a second command is turned away at once', async (t) => {
+  const app = supervisor(await directory(t))
+  const path = await app.ready
+  const first = connect(path)
+  const second = connect(path)
+  await Promise.all([once(first, 'connect'), once(second, 'connect')])
+  first.write('pause\n')
+  await once(first, 'data')
+  second.on('error', () => {})
+  const closed = new Promise((done) => second.once('close', done))
+  second.write('pause\n')
+  await closed
+  assert.deepEqual(app.events, ['start 1', 'stop 1'])
+  first.destroy()
+  await app.ended
+})
+
+test('the app stays paused for a child command that outlives the one that started it', async (t) => {
+  const app = supervisor(await directory(t))
+  const resume = await pauseApps([await appAt(t, { pause: await app.ready })], LOG)
+  const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], {
+    stdio: ['pipe', 'ignore', 'inherit', ...resume.connections],
+  })
+  await once(child, 'spawn')
+  // The parent's own end closes, as it does when the parent is killed.
+  await resume()
+  await new Promise((done) => setTimeout(done, 300))
+  assert.deepEqual(app.events, ['start 1', 'stop 1'])
+  child.stdin.end()
+  await app.ended
+  assert.deepEqual(app.events.at(-1), 'start 2 with its VM')
+})
+
+test('a run that fails after it stopped everything else still stops its VM', async () => {
+  const events = []
+  await assert.rejects(
+    superviseWithPauses(async (_carried, turn) => {
+      turn.paused = {
+        lease: { close: () => events.push('lease closed') },
+        session: pausedSession(() => ({ close() {} })),
+        vmBooted: true,
+        finishVm: async () => events.push('VM stopped'),
+      }
+      throw new Error('development_lock_owner_changed')
+    }),
+    /development_lock_owner_changed/,
+  )
+  assert.deepEqual(events, ['lease closed', 'VM stopped'])
 })
 
 test('Ctrl-C while paused stops the VM and does not start the app again', async (t) => {

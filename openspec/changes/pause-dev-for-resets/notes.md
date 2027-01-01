@@ -13,6 +13,20 @@ None.
 - **The InvenTree lock:** the reset resumes the app only after releasing it, because a starting app runs `dev:inventree up`, which takes it.
 - **The plan is still printed first.** `dev:wipe-batches` pauses only once it has the plan, and reads the tables again afterwards.
 
+## Review round 1, on `da0527edf`
+
+One blocking finding, fixed: with a managed VM the app never came back, because the second run was refused the VM lock its own launcher still held. The fakes for the VM side hid it, so the new test claims the real lock.
+
+Six others. Fixed:
+
+- Killing only `dev:clean` started the app while its command still worked.
+- A second command that connected at the same moment was left waiting instead of turned away.
+- A failure after the handover, or settings that name another VM, could leave a booted VM running.
+- A failed exit code could stick after the app came back.
+- Two parts of the launcher's wiring had no test. The live app's functional test now checks that it offers no pause, and the new one covers Ctrl-C while paused.
+
+Left: two wiping commands at once, which is in the design's risks.
+
 ## Open items
 
 - Pre-existing: [#1734](https://github.com/MitchReyno/InvenTree-Importer/issues/1734). A batch wipe alone leaves an app that has written to InvenTree unable to write. Pausing makes the wipe easier to run, and doesn't change what it leaves.

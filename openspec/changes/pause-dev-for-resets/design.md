@@ -24,7 +24,9 @@ The socket is in the shared state directory, because the app's own folder name c
 
 `superviseWithPauses` calls the supervisor's `main` again. It reads settings and tokens afresh and finds the right state folder. Rejected: the source reload's path, which keeps the old folder and token.
 
-The VM keeps running through a pause, since booting it is slow. The next run takes over the duty to stop it.
+The VM keeps running through a pause, since booting it is slow. The next run takes over the duty to stop it, unless the settings name another VM by then, when it is stopped first.
+
+The launcher takes the VM's host lock once and keeps it until it exits (`launcherVmLock`). A second claim would be refused by its own first one, and keeping it also holds `pnpm vm:setup` off during a pause.
 
 ### The command does the work, not the supervisor
 
@@ -32,7 +34,7 @@ The output and exit status stay in the terminal where the command was typed.
 
 ### One pause for `dev:clean`
 
-It pauses once around both commands, which then find no app running. Otherwise the app would start and stop again between them.
+It pauses once around both commands, which then find no app running. Otherwise the app would start and stop again between them. Each command shares the connection, so killing only `dev:clean` leaves the app paused until the command it started ends.
 
 ## State, authority and failure behavior
 
@@ -65,4 +67,5 @@ None. A `pnpm dev` started before this change can't be paused and is stopped by 
 
 ## Risks and open decisions
 
+- Two of these commands at once can keep the app from coming back: a `dev:wipe-batches` run while `dev:clean` has the app paused takes the lock without a pause of its own. `pnpm dev` then exits and is started by hand.
 - A reset pauses every `local-inventree` app that uses the InvenTree, including one from another checkout. Until now it refused.

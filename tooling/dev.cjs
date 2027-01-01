@@ -33,6 +33,7 @@ const {
   VmSetupError,
   failureLine,
   hostToolEnv,
+  launcherVmLock,
   startManagedVm,
   staleImageWarning,
 } = require('./dev/vm-setup.cjs')
@@ -63,6 +64,7 @@ const baseEnv = Object.fromEntries(
 )
 // The same environment `pnpm vm:setup` gives Lima and Docker, so both use the same engine.
 const vmEnv = hostToolEnv()
+const lockVm = launcherVmLock()
 
 /** Every profile runs agent sessions, so this is the only processing worker. */
 const SESSION_WORKER = {
@@ -297,7 +299,9 @@ async function main(carried, turn) {
   })
   let release = async () => {}
   let reportStop = false
-  let vmBooted = carried?.vmBooted ?? false
+  // The settings are read again after a pause, and may name another VM.
+  const sameVm = carried?.vmName === managedVm?.name
+  let vmBooted = sameVm && Boolean(carried?.vmBooted)
   // Set while a command may pause the app.
   let pauses
   let stoppedCleanly = false
@@ -350,6 +354,9 @@ async function main(carried, turn) {
     shutdown()
   }
   try {
+    if (carried && !sameVm) {
+      await carried.finishVm()
+    }
     const started = await startSupervision(targetValues, target, {
       baseEnv,
       stateDirectory,
@@ -410,6 +417,7 @@ async function main(carried, turn) {
         repository,
         launch: launchSaved,
         execPath: process.execPath,
+        steps: { serialise: lockVm },
         onBoot: () => {
           vmBooted = true
           process.stdout.write(`Starting VM ${managedVm.name}.\n`)
@@ -758,7 +766,7 @@ async function main(carried, turn) {
       try {
         // A paused run keeps its VM for the next one.
         if (turn.paused && stoppedCleanly) {
-          Object.assign(turn.paused, { vmBooted, finishVm: stopOwnVm })
+          Object.assign(turn.paused, { vmName: managedVm?.name, vmBooted, finishVm: stopOwnVm })
         } else {
           await stopOwnVm()
         }

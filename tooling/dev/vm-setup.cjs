@@ -467,6 +467,19 @@ function startLocalBuild({
 }
 
 /**
+ * The VM lock as `pnpm dev` takes it: once for each VM, and then held until the launcher exits.
+ * A run that starts again after a pause already holds it, and its own lock would refuse it.
+ */
+function launcherVmLock(claim = serialiseVm) {
+  const held = new Map()
+  return async (plan, options) => {
+    if (!held.has(plan.name)) {
+      held.set(plan.name, await claim(plan, options))
+    }
+  }
+}
+
+/**
  * The launcher's VM side, in order: boot (recorded through `onBoot` before it starts, so the
  * launcher's shutdown stops a VM this run booted even after a failure), the guest directory, the
  * runner refresh, then the relays. A failed refresh starts no relay. A stale local
@@ -638,6 +651,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  launcherVmLock,
   runVmSetup,
   refreshRunner,
   startManagedVm,

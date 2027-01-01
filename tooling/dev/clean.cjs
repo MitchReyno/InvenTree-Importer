@@ -2,7 +2,8 @@
 // Runs `pnpm dev:wipe-batches`, then `pnpm dev:inventree:reset`, keeping the app's settings.
 // A run with no flags only prints the plan. Removal needs --write.
 
-const { spawnSync } = require('node:child_process')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
 const { readdir, realpath, unlink } = require('node:fs/promises')
 const { join, resolve } = require('node:path')
 const { appStateRoot, developmentTargetFor } = require('./app-state.cjs')
@@ -56,7 +57,19 @@ async function removeWitnesses(root) {
   }
 }
 
-/** `run` takes a command's arguments and returns its exit status, which this passes on. */
+/**
+ * Runs a command and resolves with its exit status. It shares the connections that keep the app
+ * paused, so the app stays paused for it even when this process is killed.
+ */
+async function runCommand(args, connections) {
+  const child = spawn(process.execPath, args, {
+    stdio: ['inherit', 'inherit', 'inherit', ...connections],
+  })
+  const [status] = await once(child, 'close')
+  return status ?? 1
+}
+
+/** `run` takes a command's arguments and resolves with its exit status, which this passes on. */
 async function clean({ target, appState, write, run, log, pause, clearWitnesses }) {
   // Batches read from another server, such as a live one, have nothing to do with this InvenTree.
   if (target.kind !== 'local-inventree') {
@@ -69,7 +82,12 @@ async function clean({ target, appState, write, run, log, pause, clearWitnesses 
   // One pause for both commands, which then find no app running.
   const resume = write ? await pause() : async () => {}
   try {
-    return await wipeThenReset({ write, run, log, clearWitnesses })
+    return await wipeThenReset({
+      write,
+      run: (args) => run(args, resume.connections ?? []),
+      log,
+      clearWitnesses,
+    })
   } finally {
     await resume()
   }
@@ -77,7 +95,7 @@ async function clean({ target, appState, write, run, log, pause, clearWitnesses 
 
 async function wipeThenReset({ write, run, log, clearWitnesses }) {
   const flags = write ? ['--write'] : []
-  const wiped = run([WIPE, ...flags])
+  const wiped = await run([WIPE, ...flags])
   if (wiped !== 0) {
     return wiped
   }
@@ -89,7 +107,7 @@ async function wipeThenReset({ write, run, log, clearWitnesses }) {
   } else {
     log('\n')
   }
-  const reset = run([INVENTREE, 'reset', '--keep-app', ...flags])
+  const reset = await run([INVENTREE, 'reset', '--keep-app', ...flags])
   if (!write) {
     log(NOTHING_CHANGED)
   } else if (reset !== 0) {
@@ -110,7 +128,7 @@ async function main() {
     target,
     appState: settings.INTAKE_APP_STATE,
     write,
-    run: (args) => spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 1,
+    run: runCommand,
     log: (text) => process.stdout.write(text),
     pause: async () => pauseRunningApp(await appStateRoot(settings)),
     clearWitnesses: async () => removeWitnesses(await appStateRoot(settings)),
@@ -128,4 +146,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { INVENTREE, WIPE, clean, removeWitnesses }
+module.exports = { INVENTREE, WIPE, clean, removeWitnesses, runCommand }

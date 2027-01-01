@@ -38,12 +38,15 @@ async function listenForPause({ stateDirectory, onPause }) {
     socket.on('error', () => {})
     socket.on('data', (chunk) => {
       text = (text + chunk).slice(0, ASK.length + 1)
-      if (text === ASK && !taken) {
-        taken = true
-        onPause(leaseFor(socket))
-      } else if (!ASK.startsWith(text)) {
-        socket.destroy()
+      if (ASK.startsWith(text) && text !== ASK) {
+        return
       }
+      if (text !== ASK || taken) {
+        socket.destroy()
+        return
+      }
+      taken = true
+      onPause(leaseFor(socket))
     })
   })
   await new Promise((done, reject) => {
@@ -81,7 +84,7 @@ async function pauseSocket(root) {
   return stat?.isSocket() ? running.pause : undefined
 }
 
-/** Pauses one app, and resolves once it has stopped and released its lock, with its resume. */
+/** Pauses one app. Resolves once it has released its lock, with the connection that holds it. */
 async function pauseApp(path, { log, timeoutMs = PAUSE_TIMEOUT_MS }) {
   const socket = connect(path)
   let text = ''
@@ -108,21 +111,24 @@ async function pauseApp(path, { log, timeoutMs = PAUSE_TIMEOUT_MS }) {
   } finally {
     clearTimeout(timer)
   }
-  return async () => socket.destroy()
+  return socket
 }
 
 /**
  * Pauses every app in `roots`, or none when one can't be paused, which leaves the caller's own
- * check to refuse. Returns the function that starts them again.
+ * check to refuse. Returns the function that starts them again. Its `connections` can be given to
+ * a child process, so an app stays paused until that exits too, even if this process is killed.
  */
 async function pauseApps(roots, options) {
-  const resumes = []
+  const connections = []
 
   const resume = async () => {
-    for (const start of resumes) {
-      await start()
+    for (const socket of connections) {
+      socket.destroy()
     }
   }
+
+  resume.connections = connections
 
   const sockets = await Promise.all(roots.map(pauseSocket))
   if (sockets.includes(undefined)) {
@@ -130,7 +136,7 @@ async function pauseApps(roots, options) {
   }
   try {
     for (const path of sockets) {
-      resumes.push(await pauseApp(path, options))
+      connections.push(await pauseApp(path, options))
     }
   } catch (error) {
     await resume()
@@ -143,7 +149,7 @@ async function pauseApps(roots, options) {
  * Runs the supervisor, and again after each pause. `run` gets what the last run carried over and
  * a `turn` to record a pause on, as `turn.paused`. Without one, it ended for good.
  *
- * `turn.paused` is `{ lease, session }`, and the run adds `vmBooted` and `finishVm`. The next run
+ * `turn.paused` is `{ lease, session }`, and the run adds its VM and `finishVm`. The next run
  * calls `carried.take()` once it handles Ctrl-C and the VM itself.
  */
 async function superviseWithPauses(run) {
@@ -156,6 +162,8 @@ async function superviseWithPauses(run) {
       // The command learns from the closed connection that the app did not stop cleanly.
       turn.paused?.lease.close()
       turn.paused?.session.close()
+      // Set once the run has stopped everything else, leaving the VM to a next run.
+      await turn.paused?.finishVm?.()
       await carried?.abandon()
       throw error
     }
@@ -167,10 +175,12 @@ async function superviseWithPauses(run) {
 }
 
 /** What a paused run leaves the next: the VM it booted, and a Ctrl-C since then. */
-function carryOver({ session, vmBooted, finishVm }) {
+function carryOver({ session, vmName, vmBooted, finishVm }) {
   let taken = false
   return {
+    vmName,
     vmBooted,
+    finishVm,
     /** Returns whether the session ended before the next run was watching for it. */
     take() {
       taken = true
@@ -194,6 +204,8 @@ async function waitForResume({ lease, session, finishVm }) {
     session.ended.then(() => false),
   ])
   if (resumed && !session.stopped()) {
+    // What went wrong in the run before says nothing about how the next one ends.
+    process.exitCode = undefined
     return true
   }
   session.close()

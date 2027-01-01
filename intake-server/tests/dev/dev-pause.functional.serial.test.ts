@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, realpath } from 'node:fs/promises'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -88,8 +89,11 @@ describe('dev-pause', () => {
         }
       }
 
-      const supervisor = async () =>
-        JSON.parse(await readFile(join(root, 'running.json'), 'utf8')) as { supervisor: number }
+      const record = async () =>
+        JSON.parse(await readFile(join(root, 'running.json'), 'utf8')) as {
+          supervisor: number
+          pause: string
+        }
 
       try {
         await readyTimes(1)
@@ -111,7 +115,17 @@ describe('dev-pause', () => {
         assert.strictEqual((await after(`/batches/${created.value.id}`)).status, 404)
         const next = await after('/batches', { title: 'After the wipe', note: 'Controlled.' })
         assert.strictEqual(next.status, 201, JSON.stringify(next.value))
-        assert.strictEqual((await supervisor()).supervisor, app.child.pid)
+        const running = await record()
+        assert.strictEqual(running.supervisor, app.child.pid)
+
+        // Ctrl-C while a command still holds the pause ends it, and it doesn't start again.
+        const command = connect(running.pause)
+        command.write('pause\n')
+        const [answer] = await once(command, 'data')
+        assert.strictEqual(answer.toString(), 'paused\n')
+        app.child.kill('SIGINT')
+        assert.strictEqual((await app.closed)[0], 0, app.output())
+        assert.strictEqual(app.output().split('Development app ready:').length - 1, 2)
       } finally {
         if (app.child.exitCode === null && app.child.signalCode === null) {
           app.child.kill('SIGTERM')
