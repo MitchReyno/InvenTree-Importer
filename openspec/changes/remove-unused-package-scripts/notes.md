@@ -11,6 +11,10 @@
 - **Old flag:** `pnpm dev` ignores flags it doesn't know, so `node tooling/dev.cjs --reap-agents` now starts the app. `pnpm agents:reap` fails as a missing script.
 - **`media:gc`:** `tooling/deployment/release.md` and BI-033 use it as the name of a database login. That still reads correctly, so it stays.
 
+## Review round 1, on `76c718a79`
+
+Nothing blocking. One leftover was removed: the agent worker's decoder image was optional only because the removed mode started no decoder.
+
 ## Open items
 
 None.

@@ -351,6 +351,7 @@ test('the agent worker launches with its databases and protected origins, never 
       publicOrigin: 'http://127.0.0.1:4330',
       tailnet: tailnetIdentity,
       targetEnv: { INTAKE_READ_ORIGIN: 'https://inventory.example.com' },
+      decoderImage: `sha256:${'a'.repeat(64)}`,
     })
   const tailnet = launch({ origin: 'https://bench.tailnet.ts.net', login: 'owner@example.com' })
   assert.equal(
@@ -412,6 +413,7 @@ test('both children get the resolved profile and route, and no drain setting', (
         state,
         publicOrigin: 'http://127.0.0.1:4330',
         targetEnv,
+        decoderImage: `sha256:${'a'.repeat(64)}`,
       }),
     }
   }
