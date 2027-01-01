@@ -54,3 +54,9 @@
 
 - The header and inbox counted the open question of a lot that reads as superseded while another lot of its group is current. Pre-existing for a group with one lot's photo still being decoded. Introduced where the other lot is over the limit, since that lot is now current.
 - Two card fixtures named a lot outside their batch, one of them Introduced, and one gave a lot two Research jobs (Pre-existing).
+
+**Round 8 (Codex), on `d69be10ef`:** one blocking finding and one lesser, both fixed.
+
+- The header took whether a lot's input is current from its session, so a superseded lot read as current while its group went on. The same class and origin as round 7's finding.
+- The shared rule: whether a lot's work is current is the lot's own, and never looked up by the attempt it shares. Searched the intake server and the frontend for lookups by attempt. The header's two were the only ones left that take a lot's fact from it. The rest read the session's own state, failures, settings and members.
+- Introduced: a test deleted a lot's membership of a session, which the database refuses.

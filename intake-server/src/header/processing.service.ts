@@ -154,7 +154,7 @@ export async function processingHeaderWork(
     : undefined
   if (batchId && openJobs) {
     for (const job of openJobs) {
-      const active = activity.jobs.find((candidate) => candidate.attempt_id === job.attempt_id)
+      const active = activity.jobs.find((candidate) => candidate.job_id === job.id)
       work.push({
         kind: 'processing',
         id: job.id,
@@ -174,8 +174,7 @@ export async function processingHeaderWork(
     }
   }
   const remaining = activity.jobs.filter(
-    (job) =>
-      !work.some((entry) => entry.kind === 'processing' && entry.attempt_id === job.attempt_id),
+    (job) => !work.some((entry) => entry.kind === 'processing' && entry.id === job.job_id),
   )
   const stages = remaining.length
     ? await jobStages(

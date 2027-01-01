@@ -8,6 +8,7 @@ import { processingActivity } from '#/processing/read.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
 import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
+import type { FakePhoto } from '#test/support/fake-media-batch.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { batchesToCount, processingHeaderWork } from './processing.service.ts'
 
@@ -176,6 +177,28 @@ describe('processing.service', () => {
     assert.deepInclude(steps, { batch_id: BATCH, paused: false, lots: 3 })
     assert.property(steps, 'match_work')
     assert.deepInclude(steps!.steps.research, { questions: 1, running: 2, queued: 1 })
+  })
+
+  test('a lot that reads as superseded isn’t shown as current, though its group goes on', async () => {
+    const decoding: FakePhoto = { n: 3, lots: [THIRD.lot], state: null }
+    const { work } = await world({
+      batch: { photos: [{ n: 1, lots: [FIRST.lot] }, { n: 2, lots: [SECOND.lot] }, decoding] },
+    })
+    decoding.lots = [SECOND.lot, THIRD.lot]
+
+    const seen = await work(BATCH)
+
+    assert.deepEqual(
+      seen.work.map((entry) => [
+        entry.id,
+        'state' in entry && entry.state,
+        'input_current' in entry && entry.input_current,
+      ]),
+      [
+        [FIRST.job, 'running', true],
+        [SECOND.job, 'superseded', null],
+      ],
+    )
   })
 
   test('from elsewhere lists the same work once, with what it is waiting on', async () => {

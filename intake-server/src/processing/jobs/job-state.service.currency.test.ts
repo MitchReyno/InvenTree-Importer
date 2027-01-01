@@ -128,11 +128,14 @@ describe('a wait that ended', () => {
     assert.deepEqual(await states(false), ['failed'])
     assert.deepEqual(await states(true), ['superseded'])
 
-    // One no session had says nothing once archived.
+    // The third lot waits for its first session, so the membership the fixture gives it goes.
+    // Once archived, its failed wait says nothing.
+    const { job: waiting } = LOTS[2]!
     setup.tables.processing_attempt_lot = setup
       .find('processing_attempt_lot', {})
-      .filter(({ job_id }) => job_id !== failed)
-    assert.deepEqual(await states(false), ['failed'])
-    assert.deepEqual(await states(true), [])
+      .filter(({ job_id }) => job_id !== waiting)
+    Object.assign(job(waiting)!, { state: 'failed', current_attempt_id: null })
+    assert.deepEqual(await states(false), ['failed', 'failed'])
+    assert.deepEqual(await states(true), ['superseded'])
   })
 })
