@@ -96,7 +96,11 @@ export class PickerSelect<O> extends Select<O, false, GroupBase<O>> {
   private placeOnHighlight(when: (option: O) => boolean = () => true) {
     this.setState((state) => {
       const option = state.focusedOption
-      return option && when(option) ? { ...state, place: this.props.getOptionValue(option) } : null
+      if (!option || !when(option)) {
+        return null
+      }
+      const place = this.props.getOptionValue(option)
+      return place === (state as typeof state & Placed).place ? null : { ...state, place }
     })
   }
 }

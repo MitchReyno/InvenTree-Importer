@@ -144,29 +144,37 @@ type CurrentCategories = {
   atPath: ReadonlyMap<string, string>
 }
 
+type Named = { pk: string; name: string; path?: string; parent_pk?: string | null }
+
 /**
- * Whether a path tells its category from every other. The server gives the name alone for one that
- * InvenTree sends no path for, and a "/" in a name reads as a level.
+ * The path that tells a category from every other, if it has one. The server gives the name alone
+ * for one that InvenTree sends no path for, and a "/" in a name reads as a level.
  */
-function saysWhere({ name, path, parent_pk: parent }: CatalogueCategory) {
-  return !name.includes('/') && (parent === null || path !== name)
+function placeOf({ name, path, parent_pk: parent }: Named) {
+  const standsIn = Boolean(parent) && path === name
+  return standsIn || name.includes('/') ? undefined : path
 }
 
 /** InvenTree's categories from its answers, oldest first: the last of each counts. */
 function currentCategories(answered: readonly CatalogueRecordDto[]): CurrentCategories {
   const categories = answered.filter((record) => record.kind === 'category')
   const byPk = new Map(categories.map((record) => [record.pk, record]))
-  const latest = categories.filter((record) => byPk.get(record.pk) === record)
-  return { byPk, atPath: new Map(latest.filter(saysWhere).map(({ pk, path }) => [path, pk])) }
+  const atPath = new Map<string, string>()
+  for (const record of categories) {
+    const place = placeOf(record)
+    if (place !== undefined && byPk.get(record.pk) === record) {
+      atPath.set(place, record.pk)
+    }
+  }
+  return { byPk, atPath }
 }
 
 /** A category's name and path as one answer gave them, outdated if another is at that path since. */
-function answeredName(
-  { pk, name, path }: { pk: string; name: string; path?: string },
-  { atPath }: CurrentCategories,
-): KnownName {
-  const placed = path !== undefined && !name.includes('/')
-  return { name, path, outdated: placed && (atPath.get(path) ?? pk) !== pk }
+function answeredName(named: Named, { atPath }: CurrentCategories): KnownName {
+  const place = placeOf(named)
+  const holder = place === undefined ? undefined : atPath.get(place)
+  const outdated = holder !== undefined && holder !== named.pk
+  return { name: named.name, path: named.path, outdated }
 }
 
 /** How a held category is known: as the batch read it, and as InvenTree last had it. */
@@ -174,13 +182,16 @@ function heldNames(
   { pk, label, path }: CaptureSnapshotDto['observations'][number],
   current: CurrentCategories,
 ): KnownName[] {
+  const read = { pk, name: label, path }
   const now = current.byPk.get(pk)
-  const read = answeredName({ pk, name: label, path }, current)
+  const known = answeredName(read, current)
   if (!now) {
-    return [read]
+    return [known]
   }
-  const changed = now.name !== label || (path !== undefined && now.path !== path)
-  return [{ ...read, outdated: read.outdated || changed }, answeredName(now, current)]
+  const [was, is] = [placeOf(read), placeOf(now)]
+  const moved = was !== undefined && is !== undefined && was !== is
+  const outdated = known.outdated || moved || now.name !== label
+  return [{ ...known, outdated }, answeredName(now, current)]
 }
 
 /** A draft's name alone; its label adds that it is new. */

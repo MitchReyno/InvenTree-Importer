@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type {
+  CaptureObservationDto,
+  CaptureSnapshotDto,
+  CatalogueRecordDto,
+} from '@invimport/contracts'
 import { identityBatch, identityId } from '#/test/identity-batch'
 import { heldCategories, matchingGroups, unreadCategories } from './category-options'
 
@@ -32,8 +36,10 @@ const holding = (...observations: CaptureObservationDto[]): CaptureSnapshotDto =
   ] as unknown as CaptureSnapshotDto['catalogue_drafts'],
 })
 
-const record = (pk: string, path: string, structural = false) => ({
-  kind: 'category' as const,
+type Category = Extract<CatalogueRecordDto, { kind: 'category' }>
+
+const record = (pk: string, path: string, structural = false): Category => ({
+  kind: 'category',
   pk,
   name: path.split('/').at(-1)!,
   description: '',
@@ -271,6 +277,16 @@ describe('matchingGroups', () => {
       expect(listed('ics/memory', holding(own), [record('2', 'ICs/Memory')])[0]!.value).toBe(
         identityId(1),
       )
+    })
+
+    it.each([
+      ['loaded first', ['1', '2']],
+      ['loaded last', ['2', '1']],
+    ])('doesn’t lead one InvenTree now sends without its path, %s', (_order, pks) => {
+      const batch = holding(read(1, '1', 'Memory', { path: 'ICs/Memory' }))
+      const sent = [{ ...record('1', 'Memory'), parent_pk: '9' }, record('2', 'Memory')]
+      const records = pks.map((pk) => sent.find((item) => item.pk === pk)!)
+      expect(listed('memory', batch, records)[0]!.value).toBe(identityId(1))
     })
 
     it('leads it once the batch has read both', () => {
