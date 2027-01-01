@@ -519,3 +519,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 10 (`f2aaf8f6b`): one blocking and one minor, which is PR-B4b's. A receipt for a replaced session read "Asked" for the new one. Rounds 8 to 10 each found one thing "Asked" didn't compare, so the rule is now whole: it holds only while the step, value, record and session are those the message was about. The Capture revision is left out on purpose.
 
   - Round 11 (`31f346999`): one blocking and one minor, which is PR-B4b's. The chat box kept a refused message's text but not its reason, which went with the drawer. The reason now sits with the draft, as for every other sender.
+
+  - Round 12 (`7d2b88c95`): one marked blocking, one minor and one PR-B4b's.
+    - A job page that follows a newer session hides the older one's unconfirmed message. Pre-existing, and rated minor and PR-B4b's in rounds 7 and 8. Decision: not blocking here. It needs the session binding PR-B4b builds, so it is recorded in #1359 and task 6, with the TODO in `SessionPage.tsx`.
+    - Fixed: a redo's confirmation now says its reply is in the session it went to, since the section may by then link to a newer one.

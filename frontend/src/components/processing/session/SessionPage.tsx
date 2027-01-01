@@ -108,7 +108,7 @@ export function SessionPage(props: Props) {
   const questions = useQuestionsWithDrafts(held, props.isAnswerDirty)
   // The session a message goes to: the one shown, or the job's newest the history reads as current.
   const sendAttempt = props.attemptId ?? query.data?.session.current_attempt_id ?? undefined
-  // TODO(#1359): without a named session, a newer one changes this key and hides the typed draft.
+  // TODO(#1359): without a named session, a newer one changes this key and hides a draft or unconfirmed message.
   const storeKey = usePendingSendKey(batchId, sendAttempt ?? UNPINNED_SESSION)
   const pending = usePendingSends(storeKey)
   // A definite "not found" wins over history read earlier, which may belong to another scope.

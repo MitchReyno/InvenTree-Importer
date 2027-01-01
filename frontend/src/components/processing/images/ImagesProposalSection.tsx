@@ -590,7 +590,7 @@ export function ImagesProposalSection({
         <RefusedRequest text={redoText} problem={redo.problem} onDismiss={redo.discard} />
       )}
       <Small role="status" aria-label="Redo request">
-        {redoSent ? 'Sent to Images. Its reply shows in the session.' : ''}
+        {redoSent ? 'Sent to Images. Its reply shows in the session it went to.' : ''}
       </Small>
       {chat && redoOpen && redoDraft && (
         <ImagesRedoForm
