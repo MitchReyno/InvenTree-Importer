@@ -18,6 +18,7 @@ import { companiesAgree, mpnKey, namesCompany, operatorKeys, operatorLot } from 
 import {
   decodeIdentity,
   decodeRequest,
+  keysToSearch,
   lockMatch,
   operatorKeysOf,
   readMatch,
@@ -191,9 +192,14 @@ export async function examineSearch(
 ) {
   const found = await searchKeysOf(client, identity)
   const confirmed = confirmedIdentifiers(snapshot, lot)
+  if (!confirmed.length) {
+    return { identity, ...found }
+  }
   const proposals = await identityProposals(client, identity)
   const merged = mergeIdentity(proposals, identity.proposal_id)
-  if (!contradicts(confirmed, merged) && confirmedSearched(confirmed, found.keys)) {
+  // A note's keys count only if the search will have them.
+  const searched = await keysToSearch(client, lot.id, { identity, ...found })
+  if (!contradicts(confirmed, merged) && confirmedSearched(confirmed, searched)) {
     return { identity, ...found }
   }
   const corrected: MatchIdentityDto = { kind: 'operator', revision: '1' }

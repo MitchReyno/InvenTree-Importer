@@ -1,5 +1,6 @@
 import { assert, describe, test } from 'vitest'
 import { check as checkSequences, fc } from '@invimport/test-kit/sequence'
+import type { Finds } from '#test/support/examined-lot-match.ts'
 import { operatorLotStore, type Draft, type Reading } from '#test/support/operator-lot-store.ts'
 
 /** Examine's part number, the two the operator corrects it to, and a closer one. */
@@ -15,7 +16,8 @@ type Event =
   | ({ kind: 'read' } & Reading)
   | { kind: 'examine'; mpn: string; maker?: string }
   | { kind: 'stale'; at: number }
-  | { kind: 'empty' | 'move' | 'newPart' | 'fillGaps' | 'edit' | 'check' | 'settle' }
+  | { kind: 'settle'; finds: Finds }
+  | { kind: 'empty' | 'move' | 'unlink' | 'newPart' | 'addStock' | 'fillGaps' | 'edit' | 'check' }
 
 const EVENTS: fc.Arbitrary<Event> = fc.oneof(
   {
@@ -40,10 +42,18 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
   { weight: 2, arbitrary: fc.record({ kind: fc.constant('examine' as const), mpn, maker }) },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant('stale' as const), at: fc.nat(2) }) },
   {
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constant('settle' as const),
+      finds: fc.constantFrom('nothing' as const, 'part' as const, 'restocked' as const),
+    }),
+  },
+  {
     weight: 8,
     arbitrary: fc.record({
       kind: fc.constantFrom(
-        ...(['empty', 'move', 'newPart', 'fillGaps', 'edit', 'check', 'settle'] as const),
+        ...(['empty', 'move', 'unlink', 'newPart', 'addStock', 'fillGaps', 'edit'] as const),
+        'check' as const,
       ),
     }),
   },
@@ -113,18 +123,23 @@ async function run(events: readonly Event[]) {
         await lot.follow()
         break
       case 'settle':
-        await lot.settle()
+        await lot.settle(event.finds)
         break
-      default:
-        if (event.kind !== 'move' && lot.refusesAnswer()) {
+      case 'move':
+      case 'unlink':
+        given = []
+        kept = false
+        await lot[event.kind]()
+        break
+      default: {
+        if ((await lot[event.kind]()) === 'refused') {
           continue
         }
         // A draft left behind takes along what it only confirmed of Examine's identity.
-        if (event.kind === 'move' || before.identity.kind === 'examine') {
-          given = event.kind === 'newPart' && !existing ? given : []
-        }
-        kept = event.kind === 'newPart' ? existing || kept : event.kind !== 'move' && kept
-        await lot[event.kind]()
+        const leaves = event.kind !== 'newPart' || existing
+        given = leaves && before.identity.kind === 'examine' ? [] : given
+        kept = event.kind === 'newPart' && (existing || kept)
+      }
     }
     if (event.kind === 'edit') {
       assert.deepEqual(await held(lot), before, 'an edit of something else changes nothing')
@@ -143,13 +158,8 @@ async function run(events: readonly Event[]) {
     }
     if (lot.identity().kind === 'operator') {
       assert.deepEqual(await lot.own(), given, 'a correction is what the operator gives now')
-      // With nothing to go by and no decision, only the operator's answer moves the lot on.
-      const waiting =
-        !lot.keys().some((key) => key.kind !== 'mpn' || key.manufacturer) && !lot.decided()
-      const open = waiting || lot.asked()
-      const moves = lot.pending() || (open ? lot.asks() : lot.bound())
-      assert.isTrue(moves, 'its question takes an answer, or a search is asked for')
     }
+    assert.isTrue(lot.goesOn(), 'its question takes an answer, or something else moves it on')
     kinds.push(lot.identity().kind)
     assert.isFalse(await lot.sweep(), 'the sweep searches nothing again with nothing changed')
     assert.isFalse(await lot.follow(), 'nor does an edit of something else')
@@ -161,11 +171,14 @@ const draft = (given: Draft = {}): Event => ({ kind: 'draft', name: 'A resistor'
 const read = (given: Reading): Event => ({ kind: 'read', ...given })
 const stale: Event = { kind: 'stale', at: 0 }
 const examine = (named: string): Event => ({ kind: 'examine', mpn: named })
-const [empty, newPart, move, edit, fillGaps, check, settle] = (
-  ['empty', 'newPart', 'move', 'edit', 'fillGaps', 'check', 'settle'] as const
+const [empty, newPart, move, unlink, edit, fillGaps, check] = (
+  ['empty', 'newPart', 'move', 'unlink', 'edit', 'fillGaps', 'check'] as const
 ).map((kind): Event => ({ kind })) as [Event, Event, Event, Event, Event, Event, Event]
-/** These, each settled before the next. */
-const settled = (...events: Event[]) => events.flatMap((event) => [event, settle])
+/** These, each settled before the next: InvenTree has nothing, or the Part. */
+const settled = (...events: Event[]) =>
+  events.flatMap((event): Event[] => [event, { kind: 'settle', finds: 'nothing' }])
+const settledOnPart = (...events: Event[]) =>
+  events.flatMap((event): Event[] => [event, { kind: 'settle', finds: 'part' }])
 const corrected = draft({ mpn: 'BB-22K' })
 
 const ORDERS: Record<string, Event[]> = {
@@ -180,11 +193,14 @@ const ORDERS: Record<string, Event[]> = {
     draft({ mpn: 'BB-22K', by: 'New Maker', sku: 'S-1' }),
     ...[read({ mpn: 'BB-22K', maker: 'New Maker' }), draft({ sku: 'S-1' })],
   ),
-  'kept when the lot is decided again as New Part, and Examine reads it again': settled(
+  'kept when the lot is decided again as New Part, and Examine reads it again': settledOnPart(
     ...[corrected, fillGaps, newPart, examine('AA-10K')],
   ),
-  'kept when the lot is decided again as New Part, and checked': settled(
+  'kept when the lot is decided again as New Part, and checked': settledOnPart(
     ...[corrected, fillGaps, newPart, check],
+  ),
+  'withdrawn when the lot is taken off the draft that first only confirmed Examine': settled(
+    ...[draft({ mpn: 'AA-10K' }), examine('CC-33K'), unlink],
   ),
   'made when Examine reads it again as another part than its draft': settled(
     ...[draft({ mpn: 'AA-10K' }), examine('CC-33K')],

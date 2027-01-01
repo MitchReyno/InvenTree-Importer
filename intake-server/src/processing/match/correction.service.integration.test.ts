@@ -920,7 +920,7 @@ describe('the operator correcting an identity in Records', () => {
     }
   })
 
-  test('another identity from Examine doesn’t replace what the lot’s draft already confirmed', async (t) => {
+  test('another identity from Examine doesn’t replace what the lot’s draft already confirmed, until the lot is taken off it', async (t) => {
     const batch = await formedBatch(t)
     const { fixture, batchId } = batch
     const led = await ledLot(batch)
@@ -950,6 +950,14 @@ describe('the operator correcting an identity in Records', () => {
     assert.notInclude(JSON.stringify(keys), 'LTST-C190KRKT')
     await edit(fixture, batchId, { kind: 'add_part', label: 'Unrelated' })
     assert.deepEqual((await now()).identity, identity)
+
+    // Match bound the lot as on no Part, as that draft was its own, so nothing has drifted when it
+    // is taken off it: the edit itself withdraws the correction.
+    await edit(fixture, batchId, { kind: 'lot', id: led.lot.id, part_subject_id: null })
+    assert.isFalse((await matchBinding(fixture, led.lot.id)).drifted)
+    assert.isEmpty((await now()).keys)
+    await identified('LTST-C190KRKT')
+    assert.strictEqual((await now()).identity.kind, 'examine')
   })
 
   test('a correction stands once its lot is on an existing Part, when checked again and when Examine republishes', async (t) => {

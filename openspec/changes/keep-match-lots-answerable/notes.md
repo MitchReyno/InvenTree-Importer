@@ -208,6 +208,10 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 3, round 24, own attempt to break it:** compared each kind of identifier a draft confirms with each weaker form Examine can give: an MPN with no maker, with an agreeing maker, and as a later candidate, and a SKU as a house number alone and beside another key. Each has a test. 4,000 orders pass with decisions refused under a question that has moved on.
 
+- **2027-01-02, task 3, round 25, impact:** `followCorrections` now skips only a lot on an existing Part. Every other place that asks which Part a correction's lot is on (`correctionKeys`, `keptIdentifiers`, `correctionNow`) already answers for a lot on none: nothing confirmed, so it is withdrawn. Whether notes stand was worked out inside `requestSearch`; that is now `withStandingNotes`, which `requestSearch` and `examineSearch` share. `recordIdentityCorrections` and `confirmsMergedIdentity` read the latest request, which has only the notes that stood.
+
+- **2027-01-02, task 3, round 25, own attempt to break it:** the store no longer imitates Match for a lot Examine identifies: what a search settles to, its questions and their options come from `nextStep`, `questionOptions` and `decisionModes`, and the lot's own draft is bound as migration 0054 binds it. The sequence adds taking the lot off its Part, Add stock, and searches that find the Part or new stock on it, and checks after every event that something moves the lot on, whoever's identity it has. Without the first fix it fails on its first order. 4,000 orders pass.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -333,3 +337,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **Task 3, round 23 (`1c139547d`), Codex, one blocking, two others, all fixed:**
   - Pre-existing: a supplier's SKU on the draft counted as searched when Examine gave it only as a house number, which alone searches nothing.
   - Introduced: the store didn't say that its searches find the Part a decision is onto, and took decisions under a question that had moved on. The sequence asked whether a question takes an answer only for a lot with nothing to search with.
+- **Task 3, round 24 (`b8a2dd83f`), Codex, two blocking, three others, all fixed:**
+  - Introduced: a lot taken off the draft that first only confirmed Examine's identity kept its correction, since its binding doesn't change and the edit skipped a lot on no Part.
+  - Pre-existing: a confirmed SKU that only a match note of Research's gave counted as searched, though the search left the note out once an amendment went stale.
+  - Introduced, tests only: the store took Add stock and Fill what's missing where Match offers neither, the sequence checked answers only under the operator's identity, and a fixture's supplier was a manufacturer's draft. Rounds 20 to 24 each found a way the store differed from Match, so it now runs Match's own rules instead.

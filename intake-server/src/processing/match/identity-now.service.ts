@@ -88,8 +88,9 @@ export async function identityNow(
 /**
  * After an operator's Capture edit of a batch, an Examine lot's correction follows its draft: with
  * other identifiers left it is searched with those, and with none it is withdrawn (`identityNow`),
- * so its outcome is no longer in force. Only a lot still on a new Part is followed, whether or not
- * its draft is filled in. Caller holds the capture lock, in the edit's transaction.
+ * so its outcome is no longer in force. A lot on a draft, filled in or not, or on no Part is
+ * followed: one unlinked from its own confirmed draft keeps its binding, so no sweep finds it.
+ * Caller holds the capture lock, in the edit's transaction.
  */
 export async function followCorrections(client: PoolClient, after: CaptureSnapshotDto) {
   const examineLots = after.lots
@@ -100,10 +101,9 @@ export async function followCorrections(client: PoolClient, after: CaptureSnapsh
     if (!row || decodeIdentity(row).kind !== 'operator') {
       continue
     }
-    // A lot moved off its draft (to an existing Part by a decision, say) is Match's binding to
-    // follow; only a draft's identifiers can be withdrawn under the correction.
+    // The sweep follows a lot moved to an existing Part, by its new binding: its correction stands.
     const part = after.parts.find((item) => item.id === lot.part_subject_id)
-    if (!part || part.choice.mode === 'set') {
+    if (part?.choice.mode === 'set') {
       continue
     }
     const next = await identityNow(client, after, lot.id, row)

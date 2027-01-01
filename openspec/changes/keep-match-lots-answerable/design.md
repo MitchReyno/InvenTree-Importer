@@ -81,11 +81,11 @@ A correction is an operator identity on a lot Examine identified. `correctionNow
 
 Nothing records that a correction was withdrawn. The last row used to be a state of its own, told by the digest of the last search's keys. It was searched again when Research added a key, and never when its lot moved.
 
-An edit follows the correction of every lot not on an existing Part, also when the whole draft is unset.
+An edit follows the correction of every lot not on an existing Part, also when the whole draft is unset or the lot is taken off it. The sweep can't be left to find the last: Match binds a lot on its own confirmed draft as on no Part, so taking it off changes no binding.
 
 #### When a correction begins
 
-An edit records a correction when what the draft confirms says otherwise than the merged identity, or wasn't searched. While they agree, the identity stays Examine's. Examine's side can then change with no edit: it publishes again (#1880), or an amendment the draft agreed with goes stale. So whatever would be searched as Examine's is compared with the draft first, by the same rule (`examineSearch`), for the sweep, Check again and Examine's own output.
+An edit records a correction when what the draft confirms says otherwise than the merged identity, or wasn't searched. While they agree, the identity stays Examine's. Examine's side can then change with no edit: it publishes again (#1880), or an amendment the draft agreed with goes stale. So whatever would be searched as Examine's is compared with the draft first, by the same rule (`examineSearch`), for the sweep, Check again and Examine's own output. It is compared with the keys the search will really have: a match note's count only while the note stands (`keysToSearch`).
 
 Research's amendments that say nothing else than the operator stay with such a correction. A stale one left out is told as dropped, since its base still holds and nobody else tells of it.
 

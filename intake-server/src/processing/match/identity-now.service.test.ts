@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import type { CaptureSnapshotDto, MatchIdentityDto } from '@invimport/contracts'
+import { validate, type CaptureSnapshotDto, type MatchIdentityDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import {
   AGENT_LOT,
@@ -11,7 +11,10 @@ import {
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { LOT, matchRow, PROPOSAL } from '#test/support/match-results.ts'
+import { sha256 } from '#/digest.ts'
 import { identityNow } from './identity-now.service.ts'
+import { identityContent, identityProposals, searchKeysOf } from './identity.service.ts'
+import type { MatchRow } from './state.service.ts'
 
 const [STALE, CURRENT] = [testId('7', 1), testId('7', 2)]
 const sources = [examineIdentity().sources[0]!]
@@ -32,7 +35,7 @@ const snapshotOf = (...lots: object[]) =>
   }) as unknown as CaptureSnapshotDto
 
 /** A database where Examine's identity of the lot is `stable`, or none is current. */
-function client(stable?: string, said: Record<string, object> = {}) {
+function client(stable?: string, said: Record<string, object> = {}, row?: MatchRow) {
   const values = new Map<string, object>([
     [PROPOSAL, examineIdentity({ subject_id: LOT })],
     [STALE, AMENDMENT],
@@ -40,6 +43,14 @@ function client(stable?: string, said: Record<string, object> = {}) {
     ...Object.entries(said),
   ])
   return fakePool([
+    {
+      match: /^select .* from "processing_match"/,
+      reply: () => (row ? [Object.values(row)] : []),
+    },
+    {
+      match: 'SELECT public.processing_match_binding($1)',
+      reply: () => [{ binding: row?.binding }],
+    },
     // `selectStableLotIdentity`
     {
       match: "AND j.stage='examine' AND j.batch_id=$1",
@@ -99,20 +110,27 @@ describe('identity-now.service', () => {
   describe('on a draft', () => {
     /** The lot on a draft that gives this MPN by a manufacturer drafted for it, or only a name. */
     const drafted = (mpn?: string, sku?: string) => {
-      const company = { draft_id: 'maker', kind: 'manufacturer' }
-      const manufacturer = mpn ? { mpn, company } : null
-      const supplier = sku ? { sku, company } : null
+      const company = { draft_id: testId('7', 9), kind: 'manufacturer' }
+      const reference = (at: number, model: string) => ({
+        ...{ observation_id: testId('8', at), target_context_id: testId('d', 1), model },
+        pk: String(at),
+      })
+      const spec = {
+        ...{ name: 'Diode', category: reference(1, 'category'), parameters: [], tags: [] },
+        manufacturer: mpn ? { mpn, company } : null,
+        supplier: sku ? { sku, company: reference(9, 'company') } : null,
+      }
+      validate('CapturePartSpec', spec)
       return {
         ...snapshotOf({ ...AGENT_LOT, part_subject_id: 'part' }),
         parts: [
           {
             id: 'part',
-            choice: { mode: 'create', spec: { name: 'Diode', manufacturer, supplier } },
+            choice: { mode: 'create', spec },
           },
         ],
-        catalogue_drafts: [
-          { draft_id: 'maker', kind: 'manufacturer', value: { name: 'Diodes Incorporated' } },
-        ],
+        catalogue_drafts: [{ ...company, value: { name: 'Diodes Incorporated' } }],
+        observations: [{ id: testId('8', 9), label: 'Shop' }],
       } as unknown as CaptureSnapshotDto
     }
     const examined: MatchIdentityDto = { kind: 'examine', proposal_id: PROPOSAL }
@@ -164,6 +182,48 @@ describe('identity-now.service', () => {
       assert.strictEqual(now?.identity.kind, 'operator')
       assert.deepInclude(now?.keys[0], { kind: 'sku', sku: 'RH-1' })
       assert.notProperty(now?.keys[0], 'house_number')
+    })
+
+    test('so is one only a match note of Research’s gives, once that note is left out', async () => {
+      const NOTE = testId('7', 4)
+      const evidence = { confidence: 'high', sources }
+      const said = { ...AMENDMENT, mpn: '1N4148W', mpn_evidence: evidence }
+      const named = {
+        ...said,
+        manufacturer: 'Diodes Incorporated',
+        manufacturer_evidence: evidence,
+      }
+      const noted = {
+        ...{ schema_version: 'research/1', subject_id: LOT, summary: 'Read the bag.' },
+        ...{ sources, relies_on: { fields: ['markings'], sources } },
+        match_notes: [{ kind: 'alias', text: 'Bag', key: { kind: 'house_number', value: 'RH-1' } }],
+      }
+      // Examine's own key finds a Part alone, so a house number beside it is searched too.
+      const candidates = examineIdentity().candidates.map((item) => ({
+        ...item,
+        manufacturer: 'TI',
+      }))
+      const values = {
+        [PROPOSAL]: examineIdentity({ subject_id: LOT, candidates }),
+        [STALE]: named,
+        [CURRENT]: named,
+        [NOTE]: noted,
+      }
+      const now = async (amendments: string[]) => {
+        const core: MatchIdentityDto = { ...examined, amendments }
+        const database = client(PROPOSAL, values)
+        const { coreKeys } = await searchKeysOf(database, core)
+        const content = identityContent(core, await identityProposals(database, core), coreKeys)
+        const row = matchRow(
+          { ...core, notes: [NOTE] },
+          { identityContentDigest: sha256(Buffer.from(content)) },
+        )
+        return identityNow(client(PROPOSAL, values, row), drafted(undefined, 'RH-1'), LOT, row)
+      }
+      assert.strictEqual((await now([CURRENT]))?.identity.kind, 'examine')
+      const without = await now([STALE])
+      assert.strictEqual(without?.identity.kind, 'operator')
+      assert.include(JSON.stringify(without?.keys), 'RH-1')
     })
 
     test('a withdrawn correction goes back to Examine, or else keeps what Research finds', async () => {

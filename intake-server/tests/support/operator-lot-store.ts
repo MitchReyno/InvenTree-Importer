@@ -38,7 +38,8 @@ import {
   type MatchRequest,
   type MatchRow,
 } from '#/processing/match/state.service.ts'
-import { LOT, matchRow } from './match-results.ts'
+import { examinedLotMatch, type Finds } from './examined-lot-match.ts'
+import { LOT, matchRow, UNBOUND } from './match-results.ts'
 
 type Part = CaptureSnapshotDto['parts'][number]
 type Spec = Extract<Part['choice'], { mode: 'create' }>['spec']
@@ -97,8 +98,8 @@ export type Rules = Pick<
 
 /**
  * One lot the operator added, as Capture, Match's row and its requests keep it, with the real
- * rules and search requests over them. Searches find nothing here: whether InvenTree has a Part is
- * the PostgreSQL tests' part.
+ * rules and search requests over them. Searches find nothing here, whether InvenTree has a Part
+ * being the PostgreSQL tests' part, but for a lot Examine identifies now (`examinedLotMatch`).
  */
 export function operatorLotStore(
   rules: Rules = { ...operatorIdentity, operatorKeysOf, requestSearch },
@@ -115,23 +116,17 @@ export function operatorLotStore(
   const versions = new Map<string, Part['choice'][]>()
   const makers = new Map<string, string>()
   let parts: Part[] = []
-  let part = ''
+  let part: string | null = null
+  /** The identifiers each draft was confirmed with as the lot's own (`processing_match_own_part`). */
+  const own = new Map<string, string>()
   let row: MatchRow | undefined
   /** What the New Part decision in force is pinned to, as `outcomePinned` compares it. */
   let decidedFor: string | undefined
 
   /** The latest search when the open question was asked. */
   let askedAt = 0n
-  /** What the open question is pinned to, and whether an amendment opened it. */
-  let askedFor: string | undefined
-  let amendmentAsks = false
-  /** What the decision in force is pinned to, onto a Part or as New Part. */
-  let outcomeFor: string | undefined
   /** Whether the decision in force has Research skip the lot, as the gate then refuses it. */
   let skipsResearch = false
-  /** The latest search that has settled, kept for a lot Examine identifies. */
-  let settled = 0n
-  const pending = () => byExamine && row !== undefined && row.searchGeneration > settled
 
   const addPart = (choice: Part['choice'] = { mode: 'unset' }) => {
     skipsResearch = false
@@ -142,7 +137,7 @@ export function operatorLotStore(
 
   const choose = (choice: Part['choice']) => {
     parts = parts.map((item) => (item.id === part ? { ...item, choice } : item))
-    versions.get(part)!.push(choice)
+    versions.get(part!)!.push(choice)
   }
 
   const snapshot = () =>
@@ -175,15 +170,32 @@ export function operatorLotStore(
 
   /** `processing_match_binding` (migration 0054). */
   const binding = (): MatchBindingDto => {
-    const { choice } = parts.find(({ id }) => id === part)!
-    const spec = choice.mode === 'create' ? choice.spec : undefined
+    const choice = parts.find(({ id }) => id === part)?.choice
+    const spec = choice?.mode === 'create' ? choice.spec : undefined
+    if (byExamine && part && spec && own.get(part) === identifiersOf(spec)) {
+      return UNBOUND
+    }
     return {
       part_subject_id: part,
-      part_pk: choice.mode === 'set' ? choice.value.pk : null,
+      part_pk: choice?.mode === 'set' ? choice.value.pk : null,
       operator: !byExamine,
       draft: spec && !byExamine ? sha256(canonicalRecord(named(spec))).toString('hex') : null,
     }
   }
+
+  const match = examinedLotMatch({
+    row: () => row!,
+    change: (fields) => {
+      row = { ...row!, ...fields }
+    },
+    ...{ requests, binding, partPk: PART.reference.pk },
+    current: () => {
+      const identity = decodeIdentity(row!)
+      const base = identity.kind === 'examine' ? [identity.proposal_id] : []
+      return ![...base, ...(identity.amendments ?? [])].some((id) => stale.has(id))
+    },
+  })
+  const pending = () => byExamine && row !== undefined && match.pending()
 
   const { pool } = fakePool([
     { match: /^select .* from "processing_match"/, reply: () => (row ? [Object.values(row)] : []) },
@@ -237,6 +249,7 @@ export function operatorLotStore(
           binding: binding(),
           state: row?.state ?? 'searching',
           searchGeneration,
+          settledGeneration: row?.settledGeneration ?? 0n,
           identityRevision: BigInt(String(revision)),
           identityContentDigest: digest as Buffer,
         })
@@ -258,7 +271,7 @@ export function operatorLotStore(
       reply: ([, generation]) =>
         requests
           .filter((item) => item.generation === String(generation))
-          .map(({ keys }) => ({ keys_digest: keysDigest(keys) })),
+          .map(({ keys, core_keys }) => ({ keys_digest: keysDigest(core_keys ?? keys) })),
     },
     // `selectRequestBytes`
     {
@@ -300,6 +313,7 @@ export function operatorLotStore(
     identity: MatchIdentityDto,
     keys: readonly MatchKeyDto[],
     operatorKeys?: readonly MatchKeyDto[],
+    reason: MatchRequest['reason'] = 'operator',
   ) => {
     await rules.requestSearch(client, {
       batchId: testId('c', 2),
@@ -307,7 +321,7 @@ export function operatorLotStore(
       identity,
       ...(await searchKeysOf(client, identity, keys)),
       operatorKeys,
-      reason: 'operator',
+      reason,
     })
   }
 
@@ -315,13 +329,20 @@ export function operatorLotStore(
    * As an edit of Capture and then the sweep do for a lot Examine identified: what the operator
    * says of its identity makes Examine's stale (`tellPartChoice`, and `fieldsSuperseded` for a
    * move), the edit's hooks follow it, and the sweep searches what has drifted or gone stale.
+   * Review starts a Part for a lot on none (`start_part`), which can be the lot's own.
    */
-  const followExamine = async (said = false) => {
+  const followExamine = async (said: 'edited' | 'started' | false = false) => {
     const before = row!.searchGeneration
     const capture = snapshot()
     const lot = capture.lots[0]!
-    if (said && stable && !(await confirmsMergedIdentity(client, capture, lot))) {
+    const confirms = said && (await confirmsMergedIdentity(client, capture, lot))
+    if (said && stable && !confirms) {
       stale.add(stable)
+    }
+    // `recordOwnParts`
+    const choice = parts.find(({ id }) => id === part)?.choice
+    if (said === 'started' && confirms && part && choice?.mode === 'create') {
+      own.set(part, identifiersOf(choice.spec))
     }
     await recordIdentityCorrections(client, capture)
     await followCorrections(client, capture)
@@ -357,7 +378,7 @@ export function operatorLotStore(
   }
 
   /** As `afterEdit` and then the sweep do: searches again when the identity or binding changed. */
-  const follow = async (said = false) => {
+  const follow = async (said: 'edited' | 'started' | false = false) => {
     if (byExamine) {
       return followExamine(said)
     }
@@ -376,19 +397,25 @@ export function operatorLotStore(
     await (byExamine ? sweep() : follow())
   }
 
-  /**
-   * The operator decides the lot is the Part InvenTree has. Whether a search found one is the
-   * PostgreSQL tests' part, so the decision is taken at its word.
-   */
-  const ontoPart = async () => {
-    if (refusesAnswer()) {
-      return
+  /** The operator decides the lot is the Part InvenTree has. Gives whether Match refused it. */
+  const ontoPart = async (decision: 'add_stock' | 'fill_gaps') => {
+    if (byExamine) {
+      match.decideAgain()
+      if (!match.offers(decision)) {
+        return 'refused' as const
+      }
     }
-    addPart({ mode: 'set', value: PART.reference } as Part['choice'])
-    row = { ...row!, binding: binding(), state: 'decided' }
+    // `bindTarget`: a lot already on that Part stays there.
+    if (!byExamine || binding().part_pk === null) {
+      addPart({ mode: 'set', value: PART.reference } as Part['choice'])
+    }
+    row = { ...row!, binding: binding(), ...(byExamine ? {} : { state: 'decided' }) }
     decidedFor = undefined
-    outcomeFor = pins()
+    if (byExamine) {
+      match.decide(decision)
+    }
     await after()
+    return undefined
   }
 
   const latestKeys = () => {
@@ -397,35 +424,6 @@ export function operatorLotStore(
   }
 
   const pins = () => `${row!.identityRevision} ${keysDigest(latestKeys()).toString('hex')}`
-
-  /** Whether no decision is taken now: during a search, or under a question that has moved on. */
-  const refusesAnswer = () =>
-    byExamine && row !== undefined && (pending() || (row.state === 'question' && !asks()))
-
-  /** `answerRefusal`: a question settled, for the lot's Part, identity and keys now. */
-  const asks = () => {
-    const bound = canonicalRecord(row!.binding) === canonicalRecord(binding())
-    return row!.state === 'question' && !pending() && bound && askedFor === pins()
-  }
-
-  /**
-   * As `nextStep` settles a search of Examine's lot, which finds only the Part a decision is onto,
-   * if there is one: a decision for what the lot is now stands, one with nothing to search with is asked about, and any other is clear.
-   */
-  const settleExamined = () => {
-    if (row!.state === 'question' && row!.searchGeneration === askedAt) {
-      return
-    }
-    const unidentified =
-      decodeIdentity(row!).kind === 'operator' && !searchable(requests.at(-1)!.keys)
-    const open = unidentified ? 'question' : 'clear'
-    row = { ...row!, state: outcomeFor === pins() ? 'decided' : open }
-    if (row.state === 'question') {
-      askedAt = row.searchGeneration
-      askedFor = pins()
-      amendmentAsks = false
-    }
-  }
 
   const store = {
     follow,
@@ -440,6 +438,11 @@ export function operatorLotStore(
       const maker = by
         ? { draft_id: makers.get(by)!, kind: 'manufacturer' as const }
         : MAKERS.find(({ label }) => label === (given?.from ?? 'Yageo'))!.reference
+      // `start_part`: a lot on no Part gets a draft of its own.
+      const starts = byExamine && part === null
+      if (starts) {
+        addPart()
+      }
       choose(
         given
           ? {
@@ -461,7 +464,7 @@ export function operatorLotStore(
       if (choice.mode === 'create') {
         validatePartSpec(choice.spec, TARGET, observations, catalogue_drafts)
       }
-      await follow(true)
+      await follow(starts ? 'started' : 'edited')
     },
     /** The operator moves the lot to an empty draft of their own. */
     move: async () => {
@@ -471,12 +474,18 @@ export function operatorLotStore(
       }
       await follow()
     },
+    /** The operator takes the lot off its Part. */
+    unlink: async () => {
+      part = null
+      if (stable) {
+        stale.add(stable)
+      }
+      await follow()
+    },
     /** As `onLeadIdentity` does: Examine identifies the lot, unless a correction of it stands. */
     examine: async (mpn: string, manufacturer = 'Yageo') => {
       if (stable) {
         stale.add(stable)
-      } else {
-        addPart()
       }
       stable = testId('b', proposals.size + 1)
       proposals.set(
@@ -505,28 +514,36 @@ export function operatorLotStore(
     },
     /** As `recordDecision` does for New Part: from an existing Part, it makes an empty draft. */
     newPart: async () => {
-      if (refusesAnswer()) {
-        return
+      if (byExamine) {
+        match.decideAgain()
+        if (!match.offers('new_part')) {
+          return 'refused' as const
+        }
       }
-      if (binding().part_pk !== null) {
+      if (part === null || binding().part_pk !== null) {
         addPart()
         row = { ...row!, binding: binding() }
       }
-      row = { ...row!, state: 'decided' }
-      decidedFor = pins()
-      outcomeFor = pins()
+      if (byExamine) {
+        match.decide('new_part')
+      } else {
+        row = { ...row!, state: 'decided' }
+        decidedFor = pins()
+      }
       await after()
+      return undefined
     },
     addStock: async () => {
-      await ontoPart()
+      const taken = await ontoPart('add_stock')
       skipsResearch = true
+      return taken
     },
-    /** InvenTree's Part lacks parameters, which Research then looks for. */
-    fillGaps: () => ontoPart(),
+    /** InvenTree's Part lacks a datasheet, which Research then looks for. */
+    fillGaps: () => ontoPart('fill_gaps'),
     /** As `applyAmendment` does: one that names another part is asked about, and never merged. */
     research: async ({ mpn, maker, ipn, alias }: Reading) => {
       // `refuseHeldLot` and `matchGate`
-      if (skipsResearch || row!.state === 'question' || pending()) {
+      if (byExamine ? !match.researches() : skipsResearch || row!.state === 'question') {
         return { outcome: 'refused' as const }
       }
       const evidence = { confidence: 'high' as const, sources: [source!] }
@@ -547,20 +564,24 @@ export function operatorLotStore(
         ...(aliases.length ? { aliases } : {}),
       }
       validate('ResearchIdentityV1', value)
-      if (
-        amendmentKind(await rules.judgedFields(client, snapshot(), row!), value) === 'replacing'
-      ) {
+      const kind = amendmentKind(await rules.judgedFields(client, snapshot(), row!), value)
+      if (kind === 'replacing' && byExamine) {
+        const known = decodeIdentity(row!)
+        const keys = await rules.operatorKeysOf(client, LOT, known)
+        await request(known, keys, undefined, 'amendment_question')
+        match.askOfAmendment('conflict')
+        return { outcome: 'asks' as const }
+      }
+      if (kind === 'replacing') {
         row = { ...row!, state: 'question' }
         askedAt = row.searchGeneration
-        askedFor = pins()
-        amendmentAsks = true
         return { outcome: 'asks' as const }
       }
       const id = testId('b', proposals.size + 1)
       proposals.set(id, value)
       const identity = decodeIdentity(row!)
-      const own = await rules.operatorKeysOf(client, LOT, identity)
-      await request(withAmendment(identity, id), own)
+      const given = await rules.operatorKeysOf(client, LOT, identity)
+      await request(withAmendment(identity, id), given, undefined, 'amendment')
       return { outcome: 'merges' as const, id }
     },
     goesStale: async (id: string) => {
@@ -571,10 +592,9 @@ export function operatorLotStore(
      * As `nextStep` has it for a search since the question that finds nothing: it closes the
      * question, unless there was nothing to search with and no decision stands.
      */
-    settle: async () => {
-      settled = row!.searchGeneration
+    settle: async (finds: Finds = 'nothing') => {
       if (byExamine) {
-        settleExamined()
+        match.settle(finds)
       } else if (row!.state === 'question' && row!.searchGeneration > askedAt) {
         const asks = !searchable(requests.at(-1)!.keys) && decidedFor !== pins()
         row = { ...row!, state: asks ? 'question' : 'clear' }
@@ -584,24 +604,24 @@ export function operatorLotStore(
     },
     /** Check again, which an amendment's question refuses while it takes an answer. */
     check: async () => {
-      if (byExamine && amendmentAsks && asks()) {
+      if (byExamine && match.asksOfAmendment() && match.asks()) {
         return 'refused' as const
       }
       return (await searchAgain()) ? ('searched' as const) : ('nothing' as const)
     },
     /** Whether the lot has an open question that takes an answer now. */
-    asks,
-    /** Whether it has an open question at all. */
-    asked: () => row!.state === 'question',
-    refusesAnswer,
-    /** Whether a decision for what the lot is now is in force. */
-    decided: () => outcomeFor === pins(),
-    /** Whether a search is still to settle, during which nothing is answered or read. */
-    pending,
+    asks: match.asks,
+    /**
+     * Whether something moves the lot on: a search, its question, a decision or clear search in
+     * force, or Examine, which reads again a lot whose identity an edit made stale.
+     */
+    goesOn: () => {
+      const identity = decodeIdentity(row!)
+      const examines = identity.kind === 'examine' && stale.has(identity.proposal_id)
+      return pending() || examines || (match.asked() ? match.asks() : match.stands())
+    },
     identity: () => decodeIdentity(row!),
     keys: () => requests.at(-1)!.keys,
-    /** Whether Match's search is for the lot's Part now, without which it takes no answer. */
-    bound: () => canonicalRecord(row!.binding) === canonicalRecord(binding()),
     onExistingPart: () => binding().part_pk !== null,
     /** What Match holds as the operator's own, but for a name. */
     own: async () =>
@@ -637,6 +657,12 @@ export function operatorLotStore(
 
 const sealed = (request: object | undefined) =>
   request ? [{ request_bytes: Buffer.from(canonicalRecord(request)) }] : []
+
+/** `processing_match_part_identifiers`: what a draft confirms, but for its name. */
+const identifiersOf = (spec: Spec) => {
+  const { name: _name, ...identifiers } = named(spec)
+  return canonicalRecord(identifiers)
+}
 
 /** What of a draft its binding follows. */
 const named = ({ name, manufacturer, supplier }: Spec) => {
