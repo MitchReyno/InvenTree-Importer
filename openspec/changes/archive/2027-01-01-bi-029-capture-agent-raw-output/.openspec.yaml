@@ -5,10 +5,14 @@ x-planning:
   type: Improvement
   priority: Unassessed
   size: L
-  decision: In progress
+  decision: Done
   conditions: None.
-  evidence: "In progress — PR-A to PR-F merged, with retention on since #704; real
-    VM turns on the merged build (task 7.7) and the archive remain."
+  delivery:
+    mergedImplementation: "#704"
+    acceptance: The last feature PR, which turned retention on; the earlier ones are
+      in tasks.md. Real finished and failed Claude and Codex VM turns were read in
+      the dialog on 2027-01-01. A controlled
+      rate-limited VM turn's record was read there too (notes.md, task 7.7).
   prerequisites: []
   intent: "Eligible turns keep the start and end of their stdout and the end of
     their stderr, with secrets and image data redacted where the CLI runs, for

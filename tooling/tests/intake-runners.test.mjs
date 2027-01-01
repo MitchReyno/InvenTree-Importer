@@ -131,7 +131,7 @@ function deepOptions(source) {
   const command = source.match(/node scripts\/run-test-files\.cjs [^\n|]+?(?= 2>&1)/)[0]
   const args = execFileSync('bash', ['-c', 'node() { printf "%s\\n" "$@"; }; ' + command], {
     encoding: 'utf8',
-    env: { FILE: 'sample.test.ts' },
+    env: { FILES: 'sample.test.ts other.test.ts' },
   })
     .trim()
     .split('\n')
@@ -180,7 +180,7 @@ test('every intake runner has a deadline decision, and a Deep job sets no case d
   }
   const options = deepOptions(workflow)
   assert.equal(options.timeoutMs, null)
-  assert.deepEqual(options.files, ['sample.test.ts'])
+  assert.deepEqual(options.files, ['sample.test.ts', 'other.test.ts'])
   assert.equal(options.sweep, true)
   assert.throws(() => deepOptions(workflow.replace('--timeout=', '--dropped=')))
 })
