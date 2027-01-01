@@ -41,6 +41,28 @@ test('repeated sub-schemas become references to one shared schema', () => {
   assert.deepEqual(rewritten.schemas.Second, { type: 'array', items: { $ref: id } })
 })
 
+test('a fragment inside an object that contracts reuse is shared, though it appears there once', () => {
+  const fragment = largeObject('code')
+  // It declares no type, so it stays inline itself.
+  const reused = { properties: { inner: fragment } }
+  const input = {
+    A: { type: 'object', properties: { a: reused } },
+    B: { type: 'object', title: 'B', properties: { b: reused } },
+    Once: { type: 'object', properties: { c: largeObject('other') } },
+  }
+
+  const { schemas: rewritten, shared } = sharedValidationSchemas(input)
+
+  const $ref = 'urn:bench-intake:schema:1'
+  assert.deepEqual(shared, [{ ...fragment, $id: $ref }])
+  const inner = { properties: { inner: { $ref } } }
+  assert.deepEqual(rewritten, {
+    A: { type: 'object', properties: { a: inner } },
+    B: { type: 'object', title: 'B', properties: { b: inner } },
+    Once: input.Once,
+  })
+})
+
 test('data keywords, small sub-schemas and fragments needing a parent type stay inline', () => {
   // Data shaped like a shareable schema, so reading `const` or `enum` as a schema would share it.
   const data = { type: 'string', description: 'v'.repeat(240) }
@@ -313,15 +335,23 @@ test('a symbol getter leaves its contract out, while symbol data is ignored', ()
 
 test('a boxed primitive leaves its contract out, since JSON writes it as the primitive', () => {
   // No own keys and an ordinary prototype, yet `JSON.stringify` writes `false`, not `{}`.
-  const boxed: unknown = Object.setPrototypeOf(new Boolean(false), Object.prototype)
+  const boxed = (value: unknown): unknown => Object.setPrototypeOf(Object(value), Object.prototype)
   const repeated = (example: unknown) => {
     const fragment = { type: 'object', description: 'b'.repeat(240), examples: [example] }
     return { type: 'object', properties: { a: fragment, b: fragment } }
   }
 
-  const rewritten = sharedValidationSchemas({ Boxed: repeated(boxed), Empty: repeated({}) })
+  const rewritten = sharedValidationSchemas({
+    Boolean: repeated(boxed(false)),
+    Number: repeated(boxed(0)),
+    String: repeated(boxed('')),
+    Bigint: repeated(boxed(0n)),
+    // `toJSON` holding data, which JSON writes like any other key, is no reason to leave one out.
+    Named: repeated({ toJSON: 'data' }),
+    Empty: repeated({}),
+  })
 
-  assert.deepEqual(Object.keys(rewritten.schemas), ['Empty'])
+  assert.deepEqual(Object.keys(rewritten.schemas), ['Named', 'Empty'])
 })
 
 test('a propertyNames schema stays inline, where strict mode checks it as a string', () => {
