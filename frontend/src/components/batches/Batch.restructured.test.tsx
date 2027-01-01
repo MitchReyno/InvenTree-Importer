@@ -231,6 +231,7 @@ test('an observation read since a split was typed is given a new lot before it i
   expect(dialog.getByLabelText('Observation: LM358')).toHaveDisplayValue('New lot 2: Third')
   expect(dialog.getByLabelText('Observation: NE555')).toHaveDisplayValue('New lot 1: Packet A · 2')
   await preview()
+  expect(await dialog.findByText('Changed since you began: Packet A.')).toBeVisible()
   await apply()
 
   const held = (label: string) =>

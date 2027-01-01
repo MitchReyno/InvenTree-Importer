@@ -14,7 +14,11 @@ import { usePreviewedCommand, type Sent } from './usePreviewedCommand'
 
 const NOT_APPLIED = /The batch changed, so nothing was applied/
 
-/** A change typed for two lots. The server refuses one sent for an older batch and saves nothing. */
+/**
+ * A change typed for two lots. The server refuses one sent for an older batch, before it measures
+ * anything, and a preview saves nothing (`measuredCommand` in
+ * `intake-server/src/operator-review/operator-review.service.ts`). No case here gets to apply one.
+ */
 function mountTyped({ opened = observedBatch, gate }: Partial<Mounted> = {}) {
   let current = opened
   const read = vi.fn(async () => current)
@@ -22,7 +26,10 @@ function mountTyped({ opened = observedBatch, gate }: Partial<Mounted> = {}) {
     if (sent.expected_revision !== current.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
     }
-    return { status: sent.preview ? 'previewed' : 'applied', revision: current.revision, impact }
+    if (!sent.preview) {
+      throw new Error('an apply went through')
+    }
+    return { status: 'previewed', revision: current.revision, impact }
   })
 
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -31,7 +38,7 @@ function mountTyped({ opened = observedBatch, gate }: Partial<Mounted> = {}) {
 
   const { result } = renderHook(
     () => {
-      const form = useForm({ defaultValues: { text: '12' } })
+      const form = useForm({ defaultValues: { text: '' } })
 
       const names = () => [a, b]
 
@@ -41,14 +48,18 @@ function mountTyped({ opened = observedBatch, gate }: Partial<Mounted> = {}) {
     { wrapper },
   )
 
+  act(() => result.current.form.setValue('text', '12'))
+
   const page = () => result.current.previewed
+
+  const typed = () => result.current.form.getValues('text')
 
   return {
     read,
     send,
     page,
-    typed: () => result.current.form.getValues('text'),
-    preview: () => act(() => page().show('12')),
+    typed,
+    preview: () => act(() => page().show(typed())),
     apply: () => act(async () => void (await page().apply())),
     /** Another client's change. */
     change(update: (read: CaptureSnapshotDto) => CaptureSnapshotDto = (value) => value) {
@@ -103,11 +114,11 @@ test('a lot whose reading was moved on its photo since a change was previewed is
 })
 
 test('a change discarded while it is previewed asks for no newer batch', async () => {
-  const { page, read, send, change } = mountTyped()
+  const { page, read, send, typed, change } = mountTyped()
   const answer = deferred<never>()
   send.mockReturnValueOnce(answer.promise)
   let shown: Promise<void>
-  await act(async () => void (shown = page().show('12')))
+  await act(async () => void (shown = page().show(typed())))
   expect(send).toHaveBeenCalledOnce()
   expect(page().previewing).toBe(true)
   act(() => page().clear())
