@@ -33,7 +33,7 @@ BI-043's D12 kept a round listed when it fell short "only in records kept as fou
 
 ### DR-4. "Failed" is for what can be recovered
 
-A settled round that left changes out reads "Some import changes weren’t made" in the header, waiting for the operator. A failed or working import comes before it. Outside its batch it is set aside like a failure, since it holds nothing up. The header's Inventory step is done only once every step is confirmed and the round needs nobody, not when its stock is there. Batches says "Some changes weren’t made", "Needs recovery" or "Waiting to be queued" from the same need. A round with nothing left to do falls through to what the batch's lots say, and is never "Complete" for having stopped short.
+A settled round that left changes out reads "Some import changes weren’t made" in the header, waiting for the operator, also while a check of another change is queued: an import that needs somebody never reads as queued, at work or done. A failed or working import comes before it. Outside its batch it is set aside like a failure, since it holds nothing up. The header's Inventory step is done only once every step is confirmed and the round needs nobody, not when its stock is there. Batches says "Some changes weren’t made", "Needs recovery" or "Waiting to be queued" from the same need. A round with nothing left to do falls through to what the batch's lots say, and is never "Complete" for having stopped short.
 
 ### DR-5. Added offers nothing for a step that needs nobody
 

@@ -20,7 +20,7 @@ The masthead chip SHALL be about one subject: one batch's Processing, or one imp
 
 - **GIVEN** an open batch whose one import run is over, can recover nothing, and left out a change the operator can still do something about
 - **WHEN** the masthead chip renders
-- **THEN** it reads "Some import changes weren’t made", and never that the import failed.
+- **THEN** it reads "Some import changes weren’t made", and never that the import failed, also while a check of another of its changes is queued.
 
 #### Scenario: A finished import that needs checking again
 

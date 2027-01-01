@@ -130,7 +130,7 @@ function attention(
   const failed = failures ? stepsIn('failed', work, sessions) : []
   const others = work.filter((item) => !leftUnmade(item))
   const waiting = stepsIn('waiting_for_you', others, sessions, paused)
-  // Set aside with the failures away from its batch: the round is over, and holds nothing up.
+  // Set aside with the failures away from its batch: it holds nothing up.
   const unmade = failures ? unmadeImports(work, counted) : null
 
   const about = (state: WorkState, step: string) => headlineSubject(others, state, step)
@@ -158,7 +158,7 @@ type Need = {
   state: 'failed' | 'waiting_for_you'
   subject?: 'processing' | 'import'
   importId?: string
-  /** Of an import that is over and holds nothing up, so it never leads away from its batch. */
+  /** Of an import that left changes unmade and holds nothing up, so it never leads away from its batch. */
   over?: true
 }
 

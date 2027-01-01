@@ -325,6 +325,21 @@ describe('workSummary inside a batch', () => {
       }
     })
 
+    it('says what was left out while another check of the import is queued', () => {
+      const run = importRun(
+        { ...failedImport, state: 'queued', round_need: 'not_made' },
+        { inventory: 'mixed' },
+      )
+      for (const counts of [counted(match({})), undefined]) {
+        const summary = workSummary({ ...inBatch, data: read({ work: [run] }), counts })
+        expect(summary).toMatchObject({
+          headline: 'Some import changes weren’t made',
+          state: 'waiting_for_you',
+          importId: run.id,
+        })
+      }
+    })
+
     it('says a complete import waits for the operator once a check misses what it made', () => {
       const complete = importRun({ ...failedImport, state: 'settled_complete' })
       const missing = importRun({ ...complete, round_need: 'recover' })

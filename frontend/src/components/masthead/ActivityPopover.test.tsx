@@ -803,6 +803,7 @@ describe('ActivityPopover Resume', () => {
 
 describe('an import that needs somebody after it finished', () => {
   it.each([
+    ['queued', 'not_made', 'Import · inventory · Some changes weren’t made'],
     ['settled_incomplete', 'not_made', 'Import · inventory · Some changes weren’t made'],
     ['settled_complete', 'check', 'Import · inventory · Waiting for you'],
   ] as const)(
