@@ -6,16 +6,15 @@ import { insertOperator, insertTarget, insertTargetContext } from '#/db/targets.
 const FIRST_GENERATION = 1
 const DIGEST_BYTES = 32
 
+export interface AuthorityOptions {
+  profile?: 'protected-read-only' | 'owned-disposable' | 'designated-inventree'
+  contextHash?: Buffer
+}
+
 /** A new operator, and a target on its first context, as a database with neither starts. */
 export async function seedAuthority(
   pool: Pool,
-  {
-    profile = 'owned-disposable',
-    contextHash = Buffer.alloc(DIGEST_BYTES),
-  }: {
-    profile?: 'protected-read-only' | 'owned-disposable' | 'designated-inventree'
-    contextHash?: Buffer
-  } = {},
+  { profile = 'owned-disposable', contextHash = Buffer.alloc(DIGEST_BYTES) }: AuthorityOptions = {},
 ) {
   const actor = randomUUID()
   const target = randomUUID()

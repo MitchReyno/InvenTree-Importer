@@ -7,13 +7,18 @@ import { logDatabase } from './allocation-log.ts'
 /** A shared server can take far longer over database DDL than an app's own statements may. */
 const ADMIN_CONNECT_TIMEOUT_MS = 60_000
 const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
+/** For a connection that stalls without closing; the server's own limit comes first. */
+const ADMIN_QUERY_TIMEOUT_MS = ADMIN_STATEMENT_TIMEOUT_MS + 10_000
 
 async function asAdmin(admin: URL, sql: string) {
   const client = new Client({
     connectionString: admin.toString(),
     connectionTimeoutMillis: ADMIN_CONNECT_TIMEOUT_MS,
     statement_timeout: ADMIN_STATEMENT_TIMEOUT_MS,
+    query_timeout: ADMIN_QUERY_TIMEOUT_MS,
   })
+  // A dropped connection fails its statement; without a listener its error would also crash.
+  client.on('error', () => {})
   await client.connect()
   try {
     await client.query(sql)

@@ -16,6 +16,7 @@ import {
   IDENTITY_WRITER,
   inventreeIdentity,
 } from '#test/support/inventree-identity.ts'
+import { dropLoggedAllocations, loggedAllocations } from '#test/support/dev-allocations.ts'
 import { localRoleName } from './local-writer.ts'
 import { readDevState } from './state.ts'
 import { writerSetup } from './writer-setup.ts'
@@ -30,7 +31,7 @@ useSystemClock()
 describe('setup', () => {
   const intake = fileURLToPath(new URL('../../', import.meta.url))
 
-  /** Setup's environment. Its test-support code logs each database and fixture role it creates. */
+  /** Setup's environment, with the log it names each database and role in before creating it. */
   function environment(root: string) {
     return {
       INTAKE_TEST_DATABASE_LOG: join(root, '..', `${basename(root)}.databases.log`),
@@ -58,52 +59,8 @@ describe('setup', () => {
     )
   }
 
-  /** The log's text; only a log not yet written, before setup allocates anything, is empty. */
-  async function readLog(log: string) {
-    try {
-      return await readFile(log, 'utf8')
-    } catch (error) {
-      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-        return ''
-      }
-      throw error
-    }
-  }
-
-  /**
-   * The databases and roles setup logged by name before creating each (`tests/support/database.ts`).
-   * Cleanup reads only this, never `app.json`, so a setup that stopped before saving its state or
-   * saved one no reader accepts still leaves nothing, and nothing setup didn't create is dropped.
-   */
-  async function owned(root: string) {
-    const log = environment(root).INTAKE_TEST_DATABASE_LOG
-    const lines = (await readLog(log)).split('\n').filter(Boolean)
-    const databases = lines.filter((line) => /^intake_dev_[a-f0-9]{32}$/.test(line))
-    const roles = lines.flatMap((line) => /^role (intake_[a-z0-9_]+)$/.exec(line)?.[1] ?? [])
-    return { log, databases, roles }
-  }
-
-  /** Drops what `owned` finds, then checks none of it is left. */
-  async function dropOwned(root: string) {
-    const admin = database(process.env.INTAKE_TEST_ADMIN_URL!)
-    try {
-      const { log, databases, roles } = await owned(root)
-      for (const name of databases) {
-        await admin.pool.query(`DROP DATABASE IF EXISTS ${escapeIdentifier(name)} WITH (FORCE)`)
-      }
-      for (const role of roles) {
-        await admin.pool.query(`DROP ROLE IF EXISTS ${escapeIdentifier(role)}`)
-      }
-      const left = await admin.pool.query(
-        'SELECT datname AS name FROM pg_database WHERE datname=ANY($1) UNION ALL SELECT rolname FROM pg_roles WHERE rolname=ANY($2)',
-        [databases, roles],
-      )
-      assert.deepEqual(left.rows, [], 'setup left a database or role behind')
-      await rm(log, { force: true })
-    } finally {
-      await admin.close()
-    }
-  }
+  const allocationLog = (root: string) => environment(root).INTAKE_TEST_DATABASE_LOG
+  const dropOwned = (root: string) => dropLoggedAllocations(allocationLog(root))
 
   test(
     'a new mock namespace starts on effects plan 5, with a fake that answers as InvenTree 1.7.8',
@@ -128,7 +85,7 @@ describe('setup', () => {
         'cleanup finds the database by its log',
       )
       // Every role the namespace names is one cleanup finds without reading its state.
-      const { roles } = await owned(root)
+      const { roles } = await loggedAllocations(allocationLog(root))
       const writer = JSON.parse(await readFile(join(root, 'agent-writer.json'), 'utf8'))
       for (const url of [
         state.apiUrl,

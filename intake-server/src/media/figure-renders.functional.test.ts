@@ -424,11 +424,7 @@ describe('figure-renders', () => {
           pages: [await patternedPage(320, 240, 7)],
         })
         await linkToLot(fixtureLike, batch.id, photo.evidence, packetA.id, 1)
-        const session = await lotSession(
-          owner as unknown as Parameters<typeof lotSession>[0],
-          { batch, packetA },
-          packetA,
-        )
+        const session = await lotSession(owner, { batch, packetA }, packetA)
         const runnerDb = database(runner.url)
         pools.push(runnerDb)
         const token = await transaction(runnerDb.pool, (client) =>

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { registerSecret } from '#/redaction/secrets.ts'
-import { seedAuthority } from './seed-authority.ts'
+import { seedAuthority, type AuthorityOptions } from './seed-authority.ts'
 import { provisionLogin, type LoginPurpose } from './logins.ts'
 import type { RetainedDatabase } from './retained-database.ts'
 
@@ -11,7 +11,7 @@ import type { RetainedDatabase } from './retained-database.ts'
 export async function provisionNamespace(
   db: RetainedDatabase,
   root: string,
-  authority: Parameters<typeof seedAuthority>[1],
+  authority: AuthorityOptions,
 ) {
   const identity = await seedAuthority(db.pool, authority)
   const blobRoot = join(root, 'retained/blobs')
