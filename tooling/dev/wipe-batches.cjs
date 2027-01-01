@@ -8,9 +8,10 @@ const { lstat, readdir, readFile, realpath, rmdir, unlink } = require('node:fs/p
 const { createRequire } = require('node:module')
 const { join, resolve, sep } = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { developmentEnvironment } = require('./environment.cjs')
+const { savedServerEnvironment } = require('./saved-servers.cjs')
 const { settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
 const { appStateRoot } = require('./app-state.cjs')
+const { refusalLines } = require('./live-app.cjs')
 const { pauseApps, pauseSocket } = require('./pause.cjs')
 const { claimSupervisorLock, supervisorRunning } = require('./supervisor-lock.cjs')
 
@@ -605,7 +606,7 @@ async function main() {
     process.stdout.write(USAGE)
     return
   }
-  const settings = await developmentEnvironment(repository)
+  const settings = await savedServerEnvironment()
   const root = await appStateRoot(settings)
   const state = await readAppRecord(root)
   const running = await supervisorRunning(root)
@@ -643,7 +644,7 @@ if (require.main === module) {
       process.exitCode = 1
       return
     }
-    process.stderr.write(`${publicError(error)}\n`)
+    process.stderr.write(`${refusalLines(error, publicError(error)).join('\n')}\n`)
     process.exitCode = 1
   })
 }

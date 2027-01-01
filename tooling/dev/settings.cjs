@@ -667,4 +667,6 @@ module.exports = {
   agentWorkerSettings,
   startupSummary,
   DevelopmentSettingsError,
+  refuseRetiredSettings,
+  switchValue,
 }

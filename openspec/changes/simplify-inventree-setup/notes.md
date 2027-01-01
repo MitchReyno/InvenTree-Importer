@@ -1,10 +1,12 @@
 # Implementation notes
 
-PR-A delivers sign-in by permission, local sign-in from one setting and the way back after an InvenTree login. PR-B, the connect command, remains.
+PR-A delivers sign-in by permission, local sign-in from one setting and the way back after an InvenTree login. PR-B delivers the connect command and saved servers. PR-Z archives the change.
 
 ## Changes to the plan
 
 - **2027-01-01T15:14+11:00, task 3 (PR-A):** the check that logs in through the real proxy is run by hand and recorded on the PR, because CI has no InvenTree. The page's own rules are tested without a browser. `tasks.md` says so.
+- **2027-01-01, task 4 (PR-B):** the launcher holds a server's lock for one run, not through a pause, because a resumed run reads its settings again. `design.md` says so.
+- **2027-01-01, task 4 (PR-B):** connect is tested by its questions, its terminal and its server checks apart, not by one functional test on a stand-in HTTPS server. The whole command was run by hand against the local InvenTree, then `pnpm dev` from what it saved.
 
 ## Unexpected challenges
 
@@ -30,3 +32,10 @@ PR-A delivers sign-in by permission, local sign-in from one setting and the way 
 ### PR-A, round 1 (`44c3df8f8`, Claude Opus 5.6)
 
 Nothing blocking. Fixed: the server on its own now names the retired setting, the return page asks less often and stops after ten minutes, and the sign-in check recognises that page. Deferred: #1754.
+
+### PR-B, before round 1
+
+- **Impact:** searched for `developmentEnvironment(`. `pnpm dev`, `dev:wipe-batches`, `dev:clean` and `codex:login` now apply a saved server. `dev:qualify`, `vm:setup`, `dev:inventree`, `dev-services`, the media tests and `dev:intake` don't start that app, so they don't. Scanners of the state directory look for a lock in its direct children, and `servers` has none.
+- **Tried to break it:** a server kept read-only from the shell or the file, settings that hide or contradict it, names that leave the folder, missing and damaged files, a failed or interrupted save, a server in use, another address or writer, secrets typed early, Ctrl-C during a question or a check, and no terminal.
+- **Found and fixed:** a secret typed before its question showed on screen, Ctrl-C during the last check still saved, a hidden old version passed, and the closing advice missed a read-only setting.
+- **Not tried:** designating a real HTTPS server from the command.

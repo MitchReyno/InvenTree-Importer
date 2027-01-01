@@ -18,6 +18,8 @@ const {
 } = require('./dev/settings.cjs')
 const { launch, stop, stopInOrder, startupGroup, failureCode } = require('./dev/process.cjs')
 const { developmentEnvironment } = require('./dev/environment.cjs')
+const { launcherArguments } = require('./dev/arguments.cjs')
+const { useSavedServer } = require('./dev/saved-servers.cjs')
 const {
   agentChildEnvironment,
   apiChildEnvironment,
@@ -206,9 +208,10 @@ for (const stream of [process.stdout, process.stderr]) {
  * one is recorded on `turn` (`superviseWithPauses`).
  */
 async function main(carried, turn) {
-  if (process.argv.includes('--help')) {
+  const asked = launcherArguments(process.argv.slice(2))
+  if (asked.help) {
     process.stdout.write(
-      'pnpm dev — retained local app on http://127.0.0.1:4330; Ctrl-C or closing the terminal stops app processes and keeps data/PostgreSQL. --tailscale also serves it over HTTPS on your tailnet. --designate (pnpm dev:designate) lets a live app write to the external InvenTree its settings name. See docs/development.md.\n',
+      'pnpm dev — retained local app on http://127.0.0.1:4330; Ctrl-C or closing the terminal stops app processes and keeps data/PostgreSQL. --tailscale also serves it over HTTPS on your tailnet. --server uses a server saved by pnpm dev:connect. --designate (pnpm dev:designate) lets a live app write to the external InvenTree its settings name. See docs/development.md.\n',
     )
     return
   }
@@ -216,7 +219,19 @@ async function main(carried, turn) {
   if (major !== 24) {
     throw new Error('pinned_node_24_required')
   }
-  const settings = await developmentEnvironment(repository)
+  const saved = await useSavedServer(await developmentEnvironment(repository), {
+    server: asked.server,
+    hold: true,
+  })
+  try {
+    saved.lines.forEach((text) => process.stdout.write(`${text}\n`))
+    await runApp(saved.settings, asked, carried, turn)
+  } finally {
+    await saved.release()
+  }
+}
+
+async function runApp(settings, asked, carried, turn) {
   registerEnvironmentSecrets(settings)
   // The same state directory rule as the database identity; it holds the default VM pairing.
   const { stateDirectory: developmentStateDirectory } = await import(
@@ -238,7 +253,7 @@ async function main(carried, turn) {
     () => developmentCredential(targetValues, target),
     settings,
   )
-  const designation = designationRequest(process.argv.slice(2), target)
+  const designation = designationRequest(asked, target)
   const writerFiles = await import(pathToFileURL(join(intake, 'src/dev/writer-files.ts')).href)
   const live = await openLiveApp({
     target,
