@@ -259,7 +259,7 @@
     "src/processing/match/gate.service.operator-lots.integration.test.ts": 31.026,
     "src/processing/match/held.repository.integration.test.ts": 21.961,
     "src/processing/match/identity-work.service.identify.integration.test.ts": 55.139,
-    "src/processing/match/identity-work.service.integration.test.ts": 13.392,
+    "src/processing/match/identity-work.service.integration.test.ts": 235,
     "src/processing/match/identity-work.service.stale-outputs.integration.test.ts": 202.104,
     "src/processing/match/match-drift.integration.test.ts": 34.951,
     "src/processing/match/match.repository.integration.test.ts": 5.543,
