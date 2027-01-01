@@ -54,6 +54,7 @@ test('a file that takes a profile name from the test kit is found, in every form
     'lines.test.tsx': `import {\n  deferred,\n  profile,\n} from ${KIT}`,
     'noted.test.ts': `import { /* counts, and */ runs } from ${KIT}`,
     'noted-line.test.ts': `import {\n  deferred, // waits, then\n  runs,\n} from ${KIT}`,
+    'script.test.mjs': `import { runs } from ${KIT}`,
     'namespace.test.ts': `import * as kit from ${KIT}`,
     'dynamic.test.ts': `const { runs } = await import(${KIT})`,
     'second.test.ts': `import { deferred } from ${KIT}\nimport { runs } from ${KIT}`,
@@ -93,7 +94,7 @@ test('every test file that names a registered harness is in the list', () => {
   assert.ok(harnesses.length > 50)
   const named = execFileSync(
     'git',
-    ['grep', '-lF', ...harnesses.flatMap((name) => ['-e', `'${name}'`]), '--', '*.test.ts*'],
+    ['grep', '-lF', ...harnesses.flatMap((name) => ['-e', `'${name}'`]), '--', '*.test.*'],
     { cwd: root, encoding: 'utf8' },
   )
     .split('\n')

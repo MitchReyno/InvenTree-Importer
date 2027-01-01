@@ -79,7 +79,7 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
   - **A number** is the limit on any runner, about twice the run's time when it was measured, and at least 10 s where it is enforced. The media decoder, the test kit and the frontend's scripts use one.
   - **`atReferenceSpeed` and `ceiling`** scale. The limit is `atReferenceSpeed` times the speed factor of the run's own job, below, and never more than `ceiling`. Every other gate uses this.
     `atReferenceSpeed` leaves room above what the run takes divided by its factor. When the factor is unknown only the ceiling applies, and the summary says so.
-- The report shows each job's spread by kind and its slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and functional tiers'.
+- The report shows each job's spread by kind and its slowest files. Every file's and test's time is kept in the job's `test-speed-*` artifact, including the PostgreSQL and functional tiers' except in their deep jobs.
 - Budgets live in `tooling/test-budgets/budgets.json`, at twice the 95th percentile of a CI measurement of each kind: 2.6 s for a unit file and 15.9 s for a component file, before the run-speed scaling below.
   Both are enforced in every package that has the kind, where a file over its budget fails Test speed. Other kinds report only.
 - A feature test has a budget of its own: 15 s per test. Passing tests took up to 9.8 s on CI runners nearly three times slower than the reference, with coverage on.

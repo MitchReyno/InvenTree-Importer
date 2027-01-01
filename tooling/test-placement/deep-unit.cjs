@@ -24,7 +24,8 @@ const ROOT = join(__dirname, '../..')
 const KIT = 'test-kit/src'
 const PROFILE = `${KIT}/profile.ts`
 const INDEX = `${KIT}/index.ts`
-const TEST_FILE = /\.test\.[cm]?tsx?$/
+// As vitest-collection.cjs names them.
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
 
 /** The names listed between an import's or export's braces, as the module offers them. */
 function listedNames(list, pick) {
