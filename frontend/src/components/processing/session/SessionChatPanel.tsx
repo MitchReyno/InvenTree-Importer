@@ -3,7 +3,11 @@ import { attemptSend, keyFor, type SendResult } from '#/processing/agent-request
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
-import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
+import {
+  START_FRESH_REFUSAL_TEXT,
+  type SessionContinuationDto,
+  type SessionStateDto,
+} from '@invimport/contracts'
 import { useWriteGate, useWritesBlocked } from '#/context'
 import type { WriteGate } from '#/lifecycle/write-gate'
 import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
@@ -156,11 +160,12 @@ export function nextStep(
   state: SessionStateDto,
   continuation: SessionContinuationDto | undefined,
   lotLabel?: (lotId: string) => string | undefined,
+  freshUnsettled?: string,
 ): { text: string; fresh: boolean } | undefined {
   if (!continuationNeedsSaying(continuation, state)) {
     return undefined
   }
-  const text = continuationNote(continuation, lotLabel)
+  const text = continuationNote(continuation, lotLabel, freshUnsettled)
   if (text === null) {
     return undefined
   }
@@ -172,6 +177,24 @@ export function nextStep(
   const interrupted = state === 'interrupted' && (continuation.action === 'message' || settling)
   const fresh = continuation.action === 'fresh' || (interrupted && !continuation.lot)
   return { text: interrupted ? `This session was interrupted. ${text}` : text, fresh }
+}
+
+/**
+ * What to say of Start fresh once the button no longer gives the refusal this continuation holds:
+ * its read was overtaken or failed, so the refusal may have cleared, or not.
+ */
+function unsettledAdvice(
+  continuation: SessionContinuationDto | undefined,
+  freshReason: string | undefined,
+) {
+  const refusal = continuation?.fresh_refusal
+  if (!refusal || !freshReason || freshReason === START_FRESH_REFUSAL_TEXT[refusal]) {
+    return undefined
+  }
+
+  return freshReason === 'Updating…'
+    ? 'Checking whether a fresh session can start.'
+    : 'This page can’t tell whether a fresh session can start now.'
 }
 
 /**
@@ -276,7 +299,8 @@ export function SessionChatPanel({
   const closedReason = cancelled
     ? 'This session was cancelled, so it can’t take messages.'
     : 'This session is kept as history, so it can’t take messages.'
-  const next = nextStep(state, continuation, lotLabel)
+  const freshUnsettled = unsettledAdvice(continuation, freshReason)
+  const next = nextStep(state, continuation, lotLabel, freshUnsettled)
   const tooLong = draft.length > MAX_MESSAGE
   const sendBlocked =
     writesBlocked !== null || sendUnavailable !== undefined || tooLong || misaddressed || elsewhere

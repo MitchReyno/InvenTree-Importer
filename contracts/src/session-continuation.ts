@@ -163,8 +163,15 @@ export function continuationReasons(needs: readonly SessionContinuationStep[]) {
  */
 export function continuationAdvice(
   continuation: SessionContinuationDto,
-  /** The name of the lot to message instead, where the page knows it. */
-  { viaLabel }: { viaLabel?: string } = {},
+  {
+    viaLabel,
+    freshUnsettled,
+  }: {
+    /** The name of the lot to message instead, where the page knows it. */
+    viaLabel?: string
+    /** Said in place of the Start fresh refusal, where the page can't stand by it. */
+    freshUnsettled?: string
+  } = {},
 ): string | null {
   const { action, needs, lot, waits_for: waits } = continuation
   const why = continuationReasons(needs)
@@ -200,7 +207,8 @@ export function continuationAdvice(
         return sentences([
           STOPPED_WORDS[continuation.stopped ?? 'failed'],
           why,
-          `A fresh session can’t start yet. ${START_FRESH_REFUSAL_TEXT[continuation.fresh_refusal]}`,
+          freshUnsettled ??
+            `A fresh session can’t start yet. ${START_FRESH_REFUSAL_TEXT[continuation.fresh_refusal]}`,
         ])
       }
       return sentences([

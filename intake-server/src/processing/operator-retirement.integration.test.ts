@@ -125,7 +125,11 @@ describe('operator-retirement', () => {
     const waiting = (await read(batch)).jobs.find((item) => item.id === asking.job_id)
     assert.ok(waiting)
     assert.strictEqual(waiting.questions[0].state, 'open')
-    assert.deepEqual(waiting.start_fresh, { allowed: false, reason: 'subject_retired' })
+    assert.deepEqual(waiting.start_fresh, {
+      allowed: false,
+      reason: 'subject_retired',
+      settings_revision: null,
+    })
     assert.strictEqual(waiting.proposals.length, proposalsBefore, 'retained proposals stay listed')
     assert.deepEqual(
       (await batch.read()).lots.find((item) => item.id === lot.id)!.quantity,

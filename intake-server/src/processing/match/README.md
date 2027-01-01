@@ -43,7 +43,7 @@ Distinguish prior contributions, exact candidates and lost targets. A weak Exami
   A note before the first identify amendment is ignored. Draft Part values are never written.
 - **Modes by `match` item** (`modes.service.ts`, `queue.service.ts`). A session holding the lot, started or not, gets a new outcome's mode as a `revision/2` `match` change carrying the search generation, outcome and identity revision and the mode, instead of a new attempt; it applies when the session acknowledges it (`acknowledgeSessionInbox`) while all three are still the lot's and the binding continues (`processing_attempt_mode`), and is recorded as obsolete otherwise.
   The applied mode is the attempt's from then on (`effectiveMatch`): the gate, queue scans, `propose`'s mode checks, Start fresh and replacement read it.
-  A settlement that acknowledged a mode the session hasn't worked in queues it once more. A Research or Images lot session publishes nothing while Match holds its lot.
+  A settlement that acknowledged a mode the session hasn't worked in queues it once more. A Research or Images lot session publishes nothing while Match holds its lot. While a newer outcome's item waits to be acknowledged, it stores no `research/1` or `images/1`.
 - **Operator's choice of an existing Part** (`choice.service.ts`). Capture saves the operator's add-stock decision immediately and skips Research.
   The committed request reads that Part by PK before Images starts. Images requests stock photos and, when the Part lacks an image, a Part photo.
   Rebinding the lot supersedes the request. A later search that finds no candidates keeps the choice while Capture still selects the Part.

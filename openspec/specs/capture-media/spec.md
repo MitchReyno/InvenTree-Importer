@@ -162,9 +162,9 @@ An operator SHALL select, decline or unset an original or derived version as a l
 
 #### Scenario: Part attachment without the capability
 
-- **GIVEN** a deployment whose capability supports only lot media
-- **WHEN** a lot whose Part has a selected Part attachment is reviewed or prepared
-- **THEN** review is refused and preparation is blocked with `unsupported_part_attachment`, and no attachment request is sent.
+- **GIVEN** a deployment with any supported capability
+- **WHEN** a lot whose Part has a selected Part attachment is reviewed and prepared
+- **THEN** both are accepted, and the plan attaches the file to that Part.
 
 ### Requirement: Media preview renditions
 
@@ -220,7 +220,7 @@ Documentary crops and observation crops SHALL be cut only from the retained orig
 
 - **GIVEN** a decoded photo whose page has renditions
 - **WHEN** a documentary crop is derived or an observation region is cropped
-- **THEN** the output pixels come from the full-resolution source at the requested coordinates: a full-size, unrotated observation crop has exactly the region's dimensions, a documentary crop has the dimensions its recipe defines (swapped by an odd quarter turn), and a sized crop is that full-resolution cut downscaled.
+- **THEN** the output pixels come from the full-resolution source at the requested coordinates: a full-size, unrotated observation crop has exactly the region's dimensions, a documentary crop has the output dimensions its recipe states, and a sized crop is that full-resolution cut downscaled.
 
 #### Scenario: Coordinates unchanged
 

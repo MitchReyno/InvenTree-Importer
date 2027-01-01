@@ -40,8 +40,8 @@ export function startFreshRefusal(failure: unknown) {
 
 /**
  * Re-reads everything that says whether Start fresh would be accepted: every batch's Processing
- * read and session histories, and the session list. Agent settings are on no batch's event
- * stream, so a settings save calls this.
+ * read and session histories, and the session list. The tab that saved settings calls this at
+ * once; others hear of the save on the live connection.
  */
 // TODO(#1033): a read already out that never answered is reused, and may predate the save.
 export function invalidateStartFreshReads(queryClient: QueryClient, scope: ServerScope) {

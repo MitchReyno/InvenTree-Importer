@@ -214,9 +214,9 @@ For `/7` lots, preparation SHALL include a confirmed Part image as the image of 
 
 #### Scenario: Retained `/6` lot on the third effects version
 
-- **GIVEN** a retained `/6` batch's lot with one selected attachment, prepared on a `/3` effects deployment
-- **WHEN** preparation runs
-- **THEN** the plan keeps today's single attachment and plans no Part image, extra stock image or gaps fill.
+- **GIVEN** a development database after BI-077's wipe and the move to effects plan `/4`, which holds no `/6` batch and no deployment before `/4`
+- **WHEN** preparation runs for any lot
+- **THEN** it prepares the lot under the rules above, because no lot on an earlier input or an earlier effects version remains.
 
 #### Scenario: Fill what's missing
 
@@ -280,7 +280,7 @@ A datasheet fill SHALL attach a retained batch PDF with the comment "Datasheet",
 
 ### Requirement: Parameter fills create or update
 
-A gaps fill for a key parameter SHALL create the value when the Part has no row for its template, expecting no row, and SHALL update the row when one exists with an empty value, expecting it empty. Both SHALL be gaps fill effects, admitted by `owned-fake-effects/3` and later and by every `inventree-effects/` capability, and each SHALL re-read its precondition just before the send.
+A gaps fill for a key parameter SHALL create the value when the Part has no row for its template, expecting no row, and SHALL update the row when one exists with an empty value, expecting it empty. Both SHALL be gaps fill effects, admitted by every supported capability, and each SHALL re-read its precondition just before the send.
 
 #### Scenario: Value row appears before the send
 
@@ -351,7 +351,7 @@ Under `bench-effects-plan/4`, preparation SHALL block any stock attachment, Part
 
 ### Requirement: Doubtful values block approval
 
-For a `/7` lot, preparation and approval SHALL raise a blocking issue for each field that asks whose value is provisional on the lot's selected records, naming the fields, and for each asked field whose value is held. They SHALL replace the requirement to accept or replace an estimated quantity for `/7` lots, except that a `/7` lot with no accepted or operator quantity SHALL still be blocked; earlier pipelines SHALL keep it.
+For a `/7` lot, preparation and approval SHALL raise a blocking issue for each field that asks whose value is provisional on the lot's selected records, naming the fields, and for each asked field whose value is held. An accepted quantity SHALL need nothing more from the operator, and a lot with no accepted or operator quantity SHALL still be blocked.
 
 #### Scenario: An unconfirmed condition
 
@@ -379,9 +379,9 @@ For a `/7` lot, preparation and approval SHALL raise a blocking issue for each f
 
 #### Scenario: An earlier pipeline
 
-- **GIVEN** a `/6` lot whose quantity is an agent's estimate
+- **GIVEN** a lot whose quantity is an agent's provisional estimate, while quantity is not important
 - **WHEN** the operator prepares the lot
-- **THEN** preparation still requires the operator to accept or replace it
+- **THEN** preparation requires the operator to confirm or replace it
 
 ### Requirement: Other provisional values wait for confirmation
 
@@ -661,7 +661,7 @@ A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, wi
 
 ### Requirement: Part, location and supplier text is planned as InvenTree stores it
 
-A new Part's name, description, parameter values, MPN and SKU, and the name and description of a new location or supplier, SHALL be planned as InvenTree stores them, with their spaces trimmed and control characters removed. Text that InvenTree would refuse as HTML, or that cleaning leaves empty where InvenTree needs some, SHALL block preparation: with `part_text_unsupported` naming the lot and the field for a new Part, and with `batch_record_text_unsupported` naming the record and the field for the batch's new location or supplier. A Part an earlier round made SHALL NOT be blocked by its text, because nothing of it is sent again.
+A new Part's name, description, parameter values, MPN and SKU, and the name and description of a new location or supplier, SHALL be planned as InvenTree stores them, with their spaces trimmed and control characters removed. Text that InvenTree would refuse as HTML, or that cleaning leaves empty where InvenTree needs some, and a new Part's name, MPN or SKU longer than the 100 characters InvenTree takes, SHALL block preparation: with `part_text_unsupported` naming the lot and the field for a new Part, and with `batch_record_text_unsupported` naming the record and the field for the batch's new location or supplier. A Part an earlier round made SHALL NOT be blocked by its text, because nothing of it is sent again.
 
 #### Scenario: Invisible character in a name
 
@@ -674,6 +674,12 @@ A new Part's name, description, parameter values, MPN and SKU, and the name and 
 - **GIVEN** a new Part named `If<Imax`
 - **WHEN** its lot is prepared
 - **THEN** it is blocked with `part_text_unsupported`, naming the lot and the Part's name, and nothing is planned.
+
+#### Scenario: MPN longer than InvenTree takes
+
+- **GIVEN** a new Part whose MPN has 101 characters
+- **WHEN** its lot is prepared
+- **THEN** it is blocked with `part_text_unsupported`, naming the lot, the MPN and the limit, and nothing is planned.
 
 ### Requirement: Parameter values their templates would refuse
 
@@ -952,7 +958,7 @@ A confirmed change, fill or added part of an existing Part that an earlier settl
 
 #### Scenario: Fill made on a version without changes
 
-- **GIVEN** a deployment that prepares `/3` or `/4`, and round 1 filled a parameter of a lot's Part and was refused its stock
+- **GIVEN** a deployment that prepares `/4`, and round 1 filled a parameter of a lot's Part and was refused its stock
 - **WHEN** the lot is corrected and prepared again
 - **THEN** the plan holds the stock and not the fill, and approval accepts it.
 

@@ -310,6 +310,8 @@ export function contractAjv({ allErrors = false } = {}) {
     coerceTypes: false,
     useDefaults: false,
     removeAdditional: false,
+    // Shortening the generated code takes over half of a compile, and the code runs no faster for it.
+    code: { optimize: false },
   })
   instance.addFormat('int64', validInt64)
   return instance

@@ -10,11 +10,10 @@ Apply an approved plan through one supervised writer that journals a committed i
 
 The executor SHALL apply only plans whose version, build and capability match a qualified capability:
 
-- the owned-fake capabilities `owned-fake-stock/1`, `owned-fake-media/1`, `owned-fake-effects/1`, `owned-fake-effects/2`, `owned-fake-effects/3` or `owned-fake-effects/4`;
-- the owned-fake capability `owned-fake-effects/5`;
+- the owned-fake capabilities `owned-fake-effects/4` and `owned-fake-effects/5`;
 - the designated-server capabilities `inventree-effects/1` and `inventree-effects/2`.
 
-A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`. A `bench-effects-plan/5` plan SHALL run only under `owned-fake-effects/5` or `inventree-effects/2`. No plan before `/4` SHALL run against a designated server. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the reads of the designated server's version and its writer's identity.
+A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `inventree-effects/1`. A `bench-effects-plan/5` plan SHALL run only under `owned-fake-effects/5` or `inventree-effects/2`. A target SHALL have at most one deployment, and so SHALL an origin. Plans with unknown fields, a changed build, invalid scalars or an unsupported capability SHALL be refused before reservation. A retained one SHALL be refused before any request except the reads of the designated server's version and its writer's identity.
 
 #### Scenario: Unsupported plan
 
@@ -24,57 +23,57 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 
 #### Scenario: Record drafts without the record-creation capability
 
-- **GIVEN** a batch with a new-location draft and a deployment with none of `owned-fake-effects/2` to `/5` or `inventree-effects/1` or `/2`
+- **GIVEN** a batch with a new-location draft and a deployment with any supported capability
 - **WHEN** a lot using that location is prepared
-- **THEN** preparation reports `record_creation_unavailable` and nothing is created.
+- **THEN** the plan creates the location before the lot's stock, since every supported capability admits record creation.
 
 #### Scenario: Switch waits for retained runs
 
-- **GIVEN** a retained `bench-effects-plan/2` run that is queued, that is settled incomplete with `resume_effect` or `repair_attachment` offered, or that is recovery-required with unsent work its verification would unlock
-- **WHEN** the operator activates the `/3` deployment
-- **THEN** new earlier-version approvals are fenced under the target lock, and activation is refused until that run settles on its own runner, so one writer holds the target.
+- **GIVEN** a target that already has a deployment
+- **WHEN** a second deployment is added for that target or for its origin, whatever its build
+- **THEN** the database refuses it, so one deployment's runner is the target's only writer.
 
 #### Scenario: Writer still stopping
 
-- **GIVEN** a `bench-effects-plan/2` run whose authorized request is still open after cancellation was requested
-- **WHEN** the operator activates the `/3` deployment
-- **THEN** activation waits until the earlier writer's child exit is confirmed, whatever the run's projected state.
+- **GIVEN** a run whose authorized request is still open after cancellation was requested
+- **WHEN** another writer for its target starts
+- **THEN** it is refused until the first writer's child exit is confirmed, whatever the run's projected state.
 
 #### Scenario: Irrecoverably uncertain run at the switch
 
-- **GIVEN** a `bench-effects-plan/2` run left recovery-required with no attributable remote record, whose child exit is confirmed
-- **WHEN** the operator activates the `/3` deployment
-- **THEN** the run is retired with its journal and contribution-history block kept and its write authority revoked, and activation proceeds.
+- **GIVEN** a run left recovery-required with no attributable remote record, whose child exit is confirmed
+- **WHEN** the operator opens it
+- **THEN** it keeps its journal and blocks its source's later rounds until the operator answers for the lost create, and no deployment replaces it.
 
 #### Scenario: Verification alone doesn't block the switch
 
-- **GIVEN** a settled or recovery-required `bench-effects-plan/2` run that offers only `verify_effect` (a single attributed PK) and has no unsent work the verification would unlock, with its child exit confirmed
-- **WHEN** the operator activates the `/3` deployment
-- **THEN** activation proceeds, and the verification stays available through the verify-only runner.
+- **GIVEN** a run that settled with every effect confirmed and still offers `verify_effect`
+- **WHEN** a later round of its source is approved
+- **THEN** the round is accepted, and the verification stays available.
 
 #### Scenario: Verifying an earlier run after the switch
 
-- **GIVEN** a completed `bench-effects-plan/2` run that offers `verify_effect`, on a target now served by the `/3` deployment
+- **GIVEN** a completed run that offers `verify_effect`, on a target that later rounds have written to
 - **WHEN** the operator asks to verify it
-- **THEN** a read-only verification entry point, keeping the run's original build and journal bindings and holding no writer claim, performs the check, and no earlier-version write can be dispatched.
+- **THEN** the apply runner checks it under both writer claims with the run's own plan and journal, and sends no write.
 
 #### Scenario: Part image effects on an older capability
 
-- **GIVEN** a deployment with `owned-fake-effects/2` and a lot whose confirmed Part image targets an existing Part
+- **GIVEN** a deployment with any supported capability and a lot whose confirmed Part image targets an existing Part that has none
 - **WHEN** the lot is prepared
-- **THEN** preparation reports that the Part image effect is unavailable, and retained `bench-effects-plan/2` plans still apply.
+- **THEN** the plan sets the Part's image.
 
 #### Scenario: New location under the third effects version
 
-- **GIVEN** a runner with only `owned-fake-effects/3` and a batch with a new-location draft
+- **GIVEN** a runner with `owned-fake-effects/4` and a batch with a new-location draft
 - **WHEN** a lot using that location is prepared and applied
 - **THEN** the location is created and the lot's stock uses it.
 
 #### Scenario: Add stock under the third effects version
 
-- **GIVEN** a `/3` runner deployment with `owned-fake-effects/3` and `owned-fake-media/1`, activated after every retained `/2` run settled, and a `bench-effects-plan/3` plan that sets an existing Part's image, creates stock and attaches its stock image
+- **GIVEN** a runner deployment with `owned-fake-effects/4` and a `bench-effects-plan/4` plan that sets an existing Part's image, creates stock and attaches its stock image
 - **WHEN** it applies
-- **THEN** all three effects run under the `/3` runner, which is the target's only writer.
+- **THEN** all three effects run under that runner, which is the target's only writer.
 
 #### Scenario: Owned fake on the current version
 
@@ -85,8 +84,8 @@ A `bench-effects-plan/4` plan SHALL run only under `owned-fake-effects/4` or `in
 #### Scenario: Earlier plan against a designated server
 
 - **GIVEN** a `designated-inventree` deployment with `inventree-effects/1`
-- **WHEN** a `bench-effects-plan/3` plan is reserved for it
-- **THEN** reservation refuses with `unsupported_capability` and nothing is sent.
+- **WHEN** a plan of any version before `/4` is reserved for it
+- **THEN** reservation refuses the plan as unsupported and nothing is sent.
 
 #### Scenario: Stock details need the fifth version
 
@@ -118,7 +117,7 @@ Physical apply SHALL start only from the explicit runner process after a durable
 
 ### Requirement: Apply single physical writer
 
-Before any of a run's requests, the supervisor SHALL hold a non-expiring host-level claim and the writer SHALL hold a dedicated, never-reconnected PostgreSQL advisory connection for the deployment. A replacement writer MUST NOT start until the supervisor has observed the original child exit, and no heartbeat, timeout or stale-process check SHALL release a claim. The read-only verification entry point for an earlier run is exempt: it holds no writer claim, sends only reads, journals each read intent before sending it, and can't dispatch a mutation; every mutation-capable path keeps both claims.
+Before any of a run's requests, the supervisor SHALL hold a non-expiring host-level claim and the writer SHALL hold a dedicated, never-reconnected PostgreSQL advisory connection for the deployment. A replacement writer MUST NOT start until the supervisor has observed the original child exit, and no heartbeat, timeout or stale-process check SHALL release a claim. Checking an effect or attachment again SHALL hold both claims too, as any other request of its run does.
 
 #### Scenario: Database connection lost
 
@@ -134,9 +133,9 @@ Before any of a run's requests, the supervisor SHALL hold a non-expiring host-le
 
 #### Scenario: Read-only verification beside the writer
 
-- **GIVEN** the `/3` writer holding its claims
-- **WHEN** an earlier run's `verify_attachment` runs through the read-only entry point
-- **THEN** it journals and sends only its read, takes no writer claim, and the `/3` writer's claims are unchanged.
+- **GIVEN** a writer holding its target's host claim
+- **WHEN** a check of an earlier run's effect or attachment on that target is dispatched to another writer
+- **THEN** the claim refuses it before it sends any request of the run, and the check is offered again once its dispatch is settled.
 
 ### Requirement: Apply external activation gate
 
@@ -216,9 +215,9 @@ An unknown create SHALL block its sibling operations, earlier recovery selection
 
 #### Scenario: Exact keys a run may look up
 
-- **GIVEN** a `/4` link, or an owned-fake stock attachment of a media or `/1`–`/3` plan
+- **GIVEN** a stock barcode link whose result is unknown
 - **WHEN** its result is checked
-- **THEN** the link is confirmed by scanning its `bi1:` key as "Apply real stock attribution" describes, the attachment is found by its artifact key, and nothing else is looked up.
+- **THEN** the link is confirmed by scanning its `bi1:` key as "Apply real stock attribution" describes, and nothing else is looked up.
 
 ### Requirement: Apply durable cancellation
 
@@ -523,7 +522,7 @@ A verification of an unknown effect with one known primary key SHALL confirm it 
 
 #### Scenario: Part deleted
 
-- **GIVEN** a Part image, gaps fill or Part attachment left unknown with its PK in a `/3` or `/4` run, whose Part someone deletes, with any attachment or parameter it made
+- **GIVEN** a Part image, gaps fill or Part attachment left unknown with its PK, whose Part someone deletes, with any attachment or parameter it made
 - **WHEN** the operator verifies it
 - **THEN** it settles as `part_missing` or `attachment_parent_missing`, nothing is sent again, and a later round of the same source is accepted.
 
@@ -565,7 +564,7 @@ A verification of an unknown effect with one known primary key SHALL confirm it 
 
 ### Requirement: A record proven deleted takes no more writes
 
-Once InvenTree answers one of a `bench-effects-plan` run's effect reads or checks with the deleted-record 404 for a Part, stock item, manufacturer Part or location, the run SHALL send no unsent effect that is written to that record or names it, offer no resume for it, and show the effect as never to be sent. Two unsent effects keep their offer, and each reads the item first and sends nothing: a `/4` link, which that read settles as `link_item_missing`, and a `/1`–`/3` stock attachment. A Part this run created SHALL stay confirmed but be shown as deleted, not ready, and a later round SHALL NOT reuse it. An effect already sent, with one known primary key, SHALL still be verifiable until it settles as a conflict. A confirmed effect written to a Part or stock item so proven deleted SHALL stay confirmed, and be shown as written to a record since found deleted. Each parameter, manufacturer, supplier and stock create on a Part this run created SHALL be sent only after a read, made since the run's previous write, finds that Part, and a supplier only after such a read also finds its manufacturer Part on it.
+Once InvenTree answers one of a `bench-effects-plan` run's effect reads or checks with the deleted-record 404 for a Part, stock item, manufacturer Part or location, the run SHALL send no unsent effect that is written to that record or names it, offer no resume for it, and show the effect as never to be sent. One unsent effect keeps its offer: a stock line's barcode link, which reads the item first, settles as `link_item_missing` and sends nothing. A Part this run created SHALL stay confirmed but be shown as deleted, not ready, and a later round SHALL NOT reuse it. An effect already sent, with one known primary key, SHALL still be verifiable until it settles as a conflict. A confirmed effect written to a Part or stock item so proven deleted SHALL stay confirmed, and be shown as written to a record since found deleted. Each parameter, manufacturer, supplier and stock create on a Part this run created SHALL be sent only after a read, made since the run's previous write, finds that Part, and a supplier only after such a read also finds its manufacturer Part on it.
 
 #### Scenario: Created Part deleted with effects unsent
 
@@ -942,7 +941,7 @@ Before "nothing was made" settles a stock create, the run SHALL read the Part's 
 
 ### Requirement: Apply values InvenTree rewrites
 
-From `bench-effects-plan/4` on, a create, a check and an answer SHALL compare a record with what InvenTree makes of the values sent. An item sent with no location SHALL match in any location, a checkbox value SHALL match the `True` or `False` InvenTree reads it as, and a tag SHALL match in any case. The result SHALL say where InvenTree has an added item whose lot gave no location. Every other sent value SHALL match as it was sent.
+A create, a check and an answer SHALL compare a record with what InvenTree makes of the values sent. An item sent with no location SHALL match in any location, a checkbox value SHALL match the `True` or `False` InvenTree reads it as, and a tag SHALL match in any case. The result SHALL say where InvenTree has an added item whose lot gave no location. Every other sent value SHALL match as it was sent.
 
 #### Scenario: Part with a default location
 
