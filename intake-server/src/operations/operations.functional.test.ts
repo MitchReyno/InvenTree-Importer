@@ -21,6 +21,9 @@ import { registerReadiness } from '#/operations/readiness.ts'
 import { createServer } from '#/api/server.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
 import { grantFoundation } from '#/operations/grants.ts'
+import { migrate } from '#/operations/migrate.service.ts'
+import type { PgTools } from '#/operations/pg-tools.ts'
+import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { database } from '#/db/database.ts'
 
 useSystemClock()
@@ -202,6 +205,21 @@ describe('operations', () => {
     },
   )
 
+  /** In-process `PgTools` stand-in for archive tests that don't exercise real pg_dump/pg_restore. */
+  function fakePgTools(onRestore?: (url: string, source: string) => Promise<void>): PgTools {
+    return {
+      dump: async (_url, _snapshot, destination) => {
+        await writeFile(destination, 'fake-pg-dump\n', { mode: 0o600 })
+      },
+      restore: async (url, source) => {
+        if (!onRestore) {
+          throw new Error('unexpected_fake_restore')
+        }
+        await onRestore(url, source)
+      },
+    }
+  }
+
   test(
     'archive refuses active gates, split scheduler history and corrupt bytes without activating or overwriting',
     { timeout: 30000 },
@@ -209,6 +227,7 @@ describe('operations', () => {
       const fixture = await manualFixture()
       const restored = await isolatedDatabase({ migrate: false, restore: true })
       const root = await realpath(await mkdtemp(join(tmpdir(), 'intake-archive-refusal-')))
+      const tools = fakePgTools()
       try {
         const config = {
           databaseUrl: fixture.db.url,
@@ -216,25 +235,21 @@ describe('operations', () => {
           gateRoot: fixture.gateRoot,
           archive: join(root, 'archive'),
         }
-        await expect(backupArchive(fixture.db.pool, config, ownedPgTools)).rejects.toThrow(
+        await expect(backupArchive(fixture.db.pool, config, tools)).rejects.toThrow(
           /externally_disabled_apply_required/,
         )
         await disabled(fixture.gateRoot)
         await expect(
-          backupArchive(
-            fixture.db.pool,
-            { ...config, schedulerDatabaseUrl: restored.url },
-            ownedPgTools,
-          ),
+          backupArchive(fixture.db.pool, { ...config, schedulerDatabaseUrl: restored.url }, tools),
         ).rejects.toThrow(/coherent_scheduler_database_required/)
         await expect(
           backupArchive(
             fixture.db.pool,
             { ...config, databaseUrl: restored.url, schedulerDatabaseUrl: restored.url },
-            ownedPgTools,
+            tools,
           ),
         ).rejects.toThrow(/operational_database_mismatch/)
-        await backupArchive(fixture.db.pool, config, ownedPgTools)
+        await backupArchive(fixture.db.pool, config, tools)
         // The packaged database may be backed up, never restored over.
         const packagedUrl = `postgresql://admin:p@127.0.0.1/${PACKAGED_DATABASE}`
         const packaged = fakePool([
@@ -249,7 +264,7 @@ describe('operations', () => {
               schedulerDatabaseUrl: packagedUrl,
               blobRoot: join(root, 'packaged-root'),
             },
-            ownedPgTools,
+            tools,
           ),
         ).rejects.toThrow(/fresh_restore_database_required/)
         const activationPath = join(fixture.gateRoot, 'activation.json')
@@ -268,7 +283,7 @@ describe('operations', () => {
               schedulerDatabaseUrl: restored.url,
               blobRoot: join(root, 'wrong-identity-root'),
             },
-            ownedPgTools,
+            tools,
           ),
         ).rejects.toThrow(/archive_external_binding_mismatch/)
         await writeFile(activationPath, activation, { mode: 0o600 })
@@ -282,7 +297,7 @@ describe('operations', () => {
               schedulerDatabaseUrl: restored.url,
               blobRoot: join(root, 'restore-root'),
             },
-            ownedPgTools,
+            tools,
           ),
         ).rejects.toThrow(/database_archive_corrupt/)
         assert.strictEqual(
@@ -330,7 +345,19 @@ describe('operations', () => {
           blobRoot: join(fixture.root, 'blobs'),
           archive: join(root, 'archive'),
         }
-        assert.strictEqual((await backupArchive(fixture.db.pool, config, ownedPgTools)).blobs, 1)
+        const sourceStoreId = await readMediaStoreIdentity(fixture.db.pool)
+        const tools = fakePgTools(async (url) => {
+          const target = database(url)
+          try {
+            await migrate(target.pool)
+            await target.pool.query('ALTER TABLE media_store_identity DISABLE TRIGGER USER')
+            await target.pool.query('UPDATE media_store_identity SET store_id=$1', [sourceStoreId])
+            await target.pool.query('ALTER TABLE media_store_identity ENABLE TRIGGER USER')
+          } finally {
+            await target.close()
+          }
+        })
+        assert.strictEqual((await backupArchive(fixture.db.pool, config, tools)).blobs, 1)
         const manifest = JSON.parse(await readFile(join(config.archive, 'manifest.json'), 'utf8'))
         const original = createHash('sha256').update(PART_ATTACHMENT_PNG).digest('hex')
         assert.deepEqual(
@@ -349,7 +376,7 @@ describe('operations', () => {
               schedulerDatabaseUrl: restored.url,
               blobRoot: join(root, 'restored-blobs'),
             },
-            ownedPgTools,
+            tools,
           )
           assert.strictEqual(result.status, 'restored-quarantined')
           assert.strictEqual(
@@ -368,11 +395,7 @@ describe('operations', () => {
         // The original's file going missing is never skipped: a version references it.
         await rm(join(config.blobRoot, 'objects', original.slice(0, 2), original))
         await expect(
-          backupArchive(
-            fixture.db.pool,
-            { ...config, archive: join(root, 'second') },
-            ownedPgTools,
-          ),
+          backupArchive(fixture.db.pool, { ...config, archive: join(root, 'second') }, tools),
         ).rejects.toThrow(/archive_blob_missing/)
       } finally {
         await fixture.dispose()

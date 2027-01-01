@@ -1,19 +1,22 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CaptureEditDto } from '@invimport/contracts'
+import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
-import { createWriteGate, WritesBlocked } from '#/lifecycle/write-gate'
+import { createWriteGate, WritesBlocked, type WriteGate } from '#/lifecycle/write-gate'
 import {
   a,
   batch,
   batchId,
+  c,
   installOperatorReviewTest,
   manualClient,
   operatorClient,
 } from '#/test/operator-review'
+import { FAILED_READ_RECOVERY_MS } from '#/queries/useFreshRead'
+import { deferred } from '#/test/deferred'
 import { mountFollowed, observedBatch } from '#/test/followed-batch'
 import { render } from '#/test/render'
 
@@ -134,6 +137,196 @@ test('an exclusion changed after another client saved first is sent as a new sav
   expect(await screen.findByText(/Another client saved first/)).toBeVisible()
   expect(screen.queryByText(/An earlier save is unconfirmed/)).toBeNull()
   expect(reason).toHaveValue('Damaged leads')
+})
+
+const theirQuantity = (page: ReturnType<typeof mountFollowed>, value: string) =>
+  page.change(
+    (read) => ({
+      ...read,
+      lots: read.lots.map((lot) =>
+        lot.id === a ? { ...lot, quantity: { mode: 'set' as const, value } } : lot,
+      ),
+    }),
+    a,
+  )
+
+/** Review on the first lot, whose list of lots follows the batch. */
+async function openLot(gate?: WriteGate) {
+  const page = mountFollowed(`review/lots/${a}`, undefined, undefined, gate)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Edit lot values' }))
+  const quantity = await screen.findByLabelText('Exact pieces')
+  await user.clear(quantity)
+  await user.type(quantity, '40')
+
+  return {
+    page,
+    user,
+    quantity,
+    save: () => user.click(screen.getByRole('button', { name: 'Save lot values' })),
+  }
+}
+
+test('a quantity typed in Review is saved once another client has changed the batch', async () => {
+  const { page, save } = await openLot()
+  page.addLotUnread()
+  await page.readAgain('manual')
+  await page.readAgain('operator-review')
+  await save()
+  await waitFor(() => expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '40' }))
+})
+
+/** Lets the page render what it just read. */
+const shown = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
+
+test('a typed quantity stays usable whichever newer read lands first', async () => {
+  const { page, quantity } = await openLot()
+  page.addLotUnread()
+  await page.readAgain('operator-review')
+  await shown()
+  expect(quantity).toBeEnabled()
+  await page.readAgain('manual')
+  await shown()
+  expect(quantity).toBeEnabled()
+})
+
+test('a value typed over one changed since says so, and replaces it on the next save', async () => {
+  const { page, quantity, save } = await openLot()
+  theirQuantity(page, '25')
+  await page.readAgain('manual')
+  await save()
+  expect(await screen.findByText(/The quantity changed since you began editing/)).toBeVisible()
+  expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '25' })
+  expect(quantity).toHaveValue('40')
+
+  await save()
+  await waitFor(() => expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '40' }))
+})
+
+test('a value typed after discarding is told of a change again', async () => {
+  const { page, user, quantity, save } = await openLot()
+  theirQuantity(page, '25')
+  // The save reads what changed, but the page's own read fails, so discarding shows the old one.
+  page.client.read
+    .mockImplementationOnce(async () => page.saved())
+    .mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await save()
+  expect(await screen.findByText(/The quantity changed since you began editing/)).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Discard lot edits' }))
+  await user.clear(quantity)
+  await user.type(quantity, '50')
+  await save()
+  await waitFor(() => expect(page.client.edit).toHaveBeenCalledTimes(2))
+  expect(await screen.findByText(/The quantity changed since you began editing/)).toBeVisible()
+  expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '25' })
+})
+
+test('a changed quantity found while access was lost is told on the next save', async () => {
+  const gate = createWriteGate()
+  const { page, save } = await openLot(gate)
+  theirQuantity(page, '25')
+  page.client.read.mockImplementationOnce(async () => {
+    gate.setAccess(false)
+    gate.setAccess(true)
+    return page.saved()
+  })
+  await save()
+  expect(await screen.findByText(/can’t confirm your access/)).toBeVisible()
+
+  await save()
+  expect(await screen.findByText(/The quantity changed since you began editing/)).toBeVisible()
+  expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '25' })
+})
+
+test('Review stays locked when its operator review can’t be read, though the batch moved on', async () => {
+  const { page, quantity } = await openLot()
+  page.addLotUnread()
+  await page.readAgain('manual')
+  expect(quantity).toBeEnabled()
+  vi.mocked(page.operator.read).mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('operator-review')
+  await waitFor(() => expect(quantity).toBeDisabled())
+  await page.readAgain('operator-review')
+  await waitFor(() => expect(quantity).toBeEnabled())
+})
+
+test('the lot editor is locked too while the operator review can’t be read', async () => {
+  const page = mountFollowed(`review/lots/${a}`)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Edit lot details' }))
+  const label = await screen.findByLabelText('Lot label')
+  await user.type(label, '!')
+  vi.mocked(page.operator.read).mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('operator-review')
+  await waitFor(() => expect(label).toBeDisabled())
+  await page.readAgain('operator-review')
+  await waitFor(() => expect(label).toBeEnabled())
+  expect(label).toHaveValue('Packet A!')
+})
+
+test('a failed operator review is read again by itself, so what is typed can be saved', async () => {
+  const { page, quantity, save } = await openLot()
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    vi.mocked(page.operator.read).mockRejectedValueOnce(
+      new IntakeRequestError(500, 'internal_error'),
+    )
+    await page.readAgain('operator-review')
+    await waitFor(() => expect(quantity).toBeDisabled())
+    await act(() => vi.advanceTimersByTimeAsync(FAILED_READ_RECOVERY_MS))
+    await waitFor(() => expect(quantity).toBeEnabled())
+  } finally {
+    vi.useRealTimers()
+  }
+  expect(quantity).toHaveValue('40')
+  await save()
+  await waitFor(() => expect(page.saved().lots[0].quantity).toEqual({ mode: 'set', value: '40' }))
+})
+
+test('a value typed for a lot split since is kept, and says the lot is gone', async () => {
+  const { page, quantity, save } = await openLot()
+  page.splits(a)
+  await page.readAgain('manual')
+  await save()
+  expect(await screen.findByText(/no longer in the batch/)).toBeVisible()
+  expect(quantity).toHaveValue('40')
+})
+
+test.each([
+  { editor: 'quick', open: 'Edit lot values', name: 'Exact pieces' },
+  { editor: 'full', open: 'Edit lot details', name: 'Lot label' },
+])('nothing can be typed in the $editor editor while a reload would drop it', async (shows) => {
+  const page = mountFollowed(`review/lots/${a}`)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: shows.open }))
+  const field = await screen.findByLabelText(shows.name)
+  await user.type(field, '1')
+  page.addLotUnread()
+  await page.readAgain('manual')
+  const read = deferred<CaptureSnapshotDto>()
+  page.client.read.mockReturnValueOnce(read.promise)
+  await user.click(screen.getByRole('button', { name: 'Load current saved choices' }))
+  expect(field).toBeDisabled()
+  await act(async () => read.reject(new IntakeRequestError(500, 'internal_error')))
+  await waitFor(() => expect(field).toBeEnabled())
+})
+
+test('the editor of a lot split since is not opened again from the address', async () => {
+  const page = mountFollowed(`review/lots/${c}?edit=${c}`)
+  expect(
+    await screen.findByRole('button', { name: 'Prepare exact selected effects' }),
+  ).toBeVisible()
+  expect(page.saved().lots.find((lot) => lot.id === c)?.retired).toBe(true)
+  expect(screen.queryByLabelText('Lot label')).toBeNull()
+})
+
+test('Review stays locked while its lots can’t be read', async () => {
+  const { page, quantity } = await openLot()
+  vi.mocked(page.manual.workspace).mockRejectedValue(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('manual')
+  await waitFor(() => expect(quantity).toBeDisabled())
+  expect(quantity).toHaveValue('40')
 })
 
 /** Processing with the first lot's marking typed as `Mine`, over an agent's `LM358`. */

@@ -18,7 +18,7 @@ import { insertVersion } from './evidence.repository.ts'
 import { insertPreview, insertRendition } from './previews.repository.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { BlobStore } from './blobs/blob-store.service.ts'
 import { lockBlob } from './blobs/blob-locks.service.ts'
@@ -159,7 +159,7 @@ async function publishDecoded(
 ) {
   return transaction(pool, async (client) => {
     await prepareMediaTransaction(client)
-    const capture = await captureInTransaction(client, binding, command.batch_id)
+    const batch = await scopedBatchInTransaction(client, binding, command.batch_id)
     await lockMediaRevision(client, command.batch_id)
     const outputs = decoded.pages.flatMap((page) => [
       page.bytes,
@@ -209,7 +209,7 @@ async function publishDecoded(
         }
       }
     }
-    await appendEvent(client, capture.streamId, 'media_prepared', {
+    await appendEvent(client, batch.streamId, 'media_prepared', {
       batch_id: command.batch_id,
       version_id: command.derivation_id ?? command.version_id,
       state: decoded.state,

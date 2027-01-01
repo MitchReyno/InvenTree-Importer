@@ -32,32 +32,24 @@ describe('preview pictures over the VM relay', () => {
   }
 
   /**
-   * A noise PNG whose agent delivery (JPEG at quality 90, as the tool server sends a preview) falls
-   * within `[min, max]` bytes, found by searching its width.
+   * A noise PNG of fixed `width` whose agent delivery (JPEG at quality 90, as the tool server
+   * sends a preview) is checked to stay within `[min, max]` bytes.
    */
-  async function noiseOfDeliveredSize(min: number, max: number, seed: number) {
+  async function noiseOfDeliveredSize(width: number, min: number, max: number, seed: number) {
     const height = 1200
-    let low = 100
-    let high = 2500
-    for (let step = 0; step < 24 && low <= high; step += 1) {
-      const width = Math.floor((low + high) / 2)
-      const pixels = noise(width, height, seed)
-      const raw = { raw: { width, height, channels: 3 as const } }
-      const size = (
-        await sharp(pixels, raw)
-          .flatten({ background: '#ffffff' })
-          .jpeg({ quality: 90, mozjpeg: true })
-          .toBuffer()
-      ).length
-      if (size < min) {
-        low = width + 1
-      } else if (size > max) {
-        high = width - 1
-      } else {
-        return sharp(pixels, raw).png().toBuffer()
-      }
-    }
-    throw new Error('no_noise_width_in_range')
+    const pixels = noise(width, height, seed)
+    const raw = { raw: { width, height, channels: 3 as const } }
+    const size = (
+      await sharp(pixels, raw)
+        .flatten({ background: '#ffffff' })
+        .jpeg({ quality: 90, mozjpeg: true })
+        .toBuffer()
+    ).length
+    assert.ok(
+      size >= min && size <= max,
+      `width ${width} delivered ${size} bytes, want ${min}..${max}`,
+    )
+    return sharp(pixels, raw).png().toBuffer()
   }
 
   /** One JSON-RPC tool call to the session tool server, as the coordinator relays it. */
@@ -84,7 +76,7 @@ describe('preview pictures over the VM relay', () => {
     await withFigureSession(async (setup) => {
       const { tools, token, lot, photoFigure } = setup
       const options: { preview?: Buffer } = {
-        preview: await noiseOfDeliveredSize(1_100_000, 1_240_000, 11),
+        preview: await noiseOfDeliveredSize(1300, 1_100_000, 1_240_000, 11),
       }
       const stop = consumer(setup, fakeRenderer(options))
       const server = await startSessionToolServer({
@@ -175,7 +167,7 @@ describe('preview pictures over the VM relay', () => {
         }
 
         // Five pictures over the aggregate limit are refused as correctable, sending nothing.
-        options.preview = await noiseOfDeliveredSize(1_262_000, 1_305_000, 23)
+        options.preview = await noiseOfDeliveredSize(1412, 1_262_000, 1_305_000, 23)
         await fetched(setup, setup.photo)
         const run = sha256Hex(Buffer.from(token))
         const spent = setup.context.imageBudget.get(run) ?? 0
