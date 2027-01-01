@@ -34,7 +34,7 @@
     "format:python:check": "uv run --project backend ruff format --config backend/pyproject.toml --force-exclude --check",
     "format:readability": "eslint --config eslint.config.mjs frontend/src intake-server/src media-decoder/src contracts/src test-kit/src --fix --max-warnings 0",
     "hooks:check": "prek run --all-files",
-    "hooks:install": "prek install",
+    "hooks:install": "prek install --scope repo",
     "impact": "node tooling/impact-analysis/cli.cjs",
     "lint": "pnpm run lint:readability && pnpm run lint:tooling && pnpm run lint:tests && pnpm run lint:unused && pnpm run lint:frontend && pnpm run lint:backend && pnpm run lint:markdown",
     "lint:backend": "uv run --directory backend ruff check --config pyproject.toml . ../.agents/skills ../.claude/skills ../tooling/inventree-dev/scripts",

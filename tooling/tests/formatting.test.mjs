@@ -236,6 +236,21 @@ test('the impact-analysis hook blocks an unacknowledged commit until the pass is
   run('git', all)
 })
 
+test('installing from a linked worktree installs the hook every worktree shares', (t) => {
+  const { cwd, run, git } = fixture(t)
+  git('add', '--', 'package.json', '.pre-commit-config.yaml')
+  git('-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'test: base')
+  const linked = join(cwd, 'linked')
+  git('worktree', 'add', '--quiet', linked)
+  symlinkSync(join(root, 'node_modules'), join(linked, 'node_modules'), 'junction')
+  run('pnpm', ['--dir', linked, 'hooks:install'])
+  writeFileSync(join(cwd, 'broken.json'), '{\n')
+  git('add', '--', 'broken.json')
+  // Committing from the main checkout must run the hook the linked worktree installed.
+  const refused = run('git', ['-c', 'commit.gpgsign=false', 'commit', '-m', 'test: shared'], 1)
+  assert.match(refused, /check json.*Failed/)
+})
+
 test('partial staging is preserved and malformed code fails the actual hook', (t) => {
   const { write, read, git, hook } = fixture(t)
   const staged = 'module.exports = { message: "staged" };\n'

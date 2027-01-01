@@ -124,7 +124,7 @@ Hooks check staged files for merge conflicts, JSON/TOML/YAML syntax and large ad
 The last hook, `impact-analysis`, refuses a commit until `pnpm impact ack` records an impact analysis pass over the staged changes; the [impact analysis guide](docs/impact-analysis.md) gives the steps, which changes skip only the surface search, and which skip the whole check.
 They do not run tests, builds or typechecks. Toolchain executables must be on PATH when committing. Installation is explicit because Git worktrees share a hooks directory; installing in one worktree affects commits in the others too.
 The installed hook runs the prek in the checkout that installed it, so install from the main checkout rather than a temporary worktree. Run `pnpm install --frozen-lockfile` and `pnpm hooks:install` there again after a prek upgrade, or if a commit fails because prek is not found.
-A hook installed by the earlier Python `pre-commit` setup needs the same two commands once; until then it refuses commits with `Missing required key: rev`.
+A hook installed by the earlier Python `pre-commit` setup needs the same two commands once; until then it refuses commits with `Missing required key: rev` or `No module named pre_commit`.
 
 Formatters can rewrite working files and cause the hook to fail with “files were modified”; inspect the diff, explicitly stage the intended changes, then retry.
 Hooks never `git add` for you. prek temporarily sets unstaged edits aside and restores them; conflicting unstaged edits can cause it to roll back formatter fixes.
