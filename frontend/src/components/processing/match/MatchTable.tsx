@@ -1,7 +1,6 @@
 import styled from 'styled-components'
 import type { MatchLotDto, MatchQuestionDto } from '@invimport/contracts'
 import { DataTable, EventTime, Pill, type DataRow } from '#/components/ui'
-import type { LotsStanding } from '#/processing/lots-standing'
 import { keyText, lotResult, lotRuns } from '#/processing/match-view'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { MatchedBy } from './MatchedBy'
@@ -18,18 +17,10 @@ const COLUMNS = [
 /** A live lot of the batch, with Match's state for it once it has been searched. */
 export type MatchRow = { lotId: string; label: string; match?: MatchLotDto }
 
-/** What a lot without a match says: only current reads show that it was never searched. */
-const UNMATCHED: Record<LotsStanding, string> = {
-  current: 'Not searched yet',
-  updating: 'Updating…',
-  unavailable: 'Status unavailable',
-}
-
 type Props = {
   batchId: string
   rows: MatchRow[]
   questions: readonly MatchQuestionDto[]
-  standing: LotsStanding
   /** Why Search again and Change can't be sent now, such as a read still landing. */
   unavailableReason?: string
   busyLot: string | null
@@ -42,7 +33,6 @@ export function MatchTable({
   batchId,
   rows,
   questions,
-  standing,
   unavailableReason,
   busyLot,
   searchAgain,
@@ -54,7 +44,7 @@ export function MatchTable({
       : undefined
     const result = match
       ? lotResult(match, question)
-      : { text: UNMATCHED[standing], tone: 'outline' as const, glyph: '–' }
+      : { text: 'Not searched yet', tone: 'outline' as const, glyph: '–' }
     const runs = match ? lotRuns(match, question) : ''
     const keys = match?.keys.filter((key) => key.kind !== 'batch_code') ?? []
 

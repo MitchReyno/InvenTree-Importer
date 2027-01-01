@@ -12,7 +12,6 @@ function show(rows: MatchRow[], busyLot: string | null = null) {
     <MatchTable
       batchId={H.batch}
       rows={rows}
-      standing="current"
       questions={[matchQuestion()]}
       busyLot={busyLot}
       searchAgain={searchAgain}

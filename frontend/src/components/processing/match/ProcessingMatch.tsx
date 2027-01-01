@@ -17,7 +17,6 @@ import {
   matchCommandFailure,
   matchStanding,
 } from '#/processing/match-question'
-import { lotsStanding } from '#/processing/lots-standing'
 import { identitySource, matchSummary } from '#/processing/match-view'
 import type { ProcessingClient } from '#/processing/types'
 import { serverQueryKey } from '#/queries/scope'
@@ -86,11 +85,12 @@ export function ProcessingMatch({
     refetchInterval: pollInterval,
   })
   const match = fresh.data
-  // A draft pins `batch` at the revision it was written on, so the lots come from the newest read.
-  const captureKey = serverQueryKey(scope, 'capture', batch.id)
-  const read = useCachedData<CaptureSnapshotDto>(captureKey, { lastKnown: true })
-  const captureReadable = useCachedData(captureKey) !== undefined
-  const capture = read && BigInt(read.revision) > BigInt(batch.revision) ? read : batch
+  // Archiving moves the batch's revision, so the newer of the two reads says whether it is archived.
+  const capture = useCachedData<CaptureSnapshotDto>(serverQueryKey(scope, 'capture', batch.id))
+  const archived =
+    capture && BigInt(capture.revision) > BigInt(processing.captureRevision ?? 0)
+      ? capture.archived
+      : processing.archived
   const [pinned, setPinned] = useState<MatchQuestionDto | null>(null)
   const [answeredHere, setAnsweredHere] = useState<ReadonlySet<string>>(() => new Set())
   const [busy, setBusy] = useState<Busy>(null)
@@ -122,7 +122,6 @@ export function ProcessingMatch({
     )
   }
 
-  const { archived } = processing
   const fenced = archived || displayOnly
   const failed = fresh.phase === 'failed'
   const answerReady = !fenced && !busy && fresh.commandsReady
@@ -140,27 +139,14 @@ export function ProcessingMatch({
   }
 
   const lotLabel = (lotId: string) =>
-    capture.lots.find((lot) => lot.id === lotId)?.label ?? 'This lot'
+    batch.lots.find((lot) => lot.id === lotId)?.label ?? 'This lot'
 
-  const liveLots = capture.lots.filter((lot) => !lot.retired && !retiredLotIds.has(lot.id))
+  const liveLots = batch.lots.filter((lot) => !retiredLotIds.has(lot.id))
   const rows: MatchRow[] = liveLots.map((lot) => ({
     lotId: lot.id,
     label: lot.label,
     match: match?.lots.find((item) => item.lot_id === lot.id),
   }))
-  const standing = match
-    ? lotsStanding(
-        [
-          {
-            revision: match.capture_revision,
-            failed,
-            due: failed || !fresh.nonStatusCurrent,
-          },
-          { revision: capture.revision, failed: !captureReadable, due: false },
-        ],
-        [processing.captureRevision],
-      )
-    : 'updating'
   const summary = matchSummary(rows.flatMap((row) => (row.match ? [row.match] : [])))
   const batchQuestions = batchAddStockQuestions(match?.questions ?? []).filter(
     (question) => !answeredHere.has(question.id),
@@ -379,7 +365,6 @@ export function ProcessingMatch({
               {summary.unavailable} couldn’t search
             </Pill>
           )}
-          {standing === 'updating' && <Updating>Updating…</Updating>}
         </Pills>
       )}
       {error && (
@@ -401,14 +386,6 @@ export function ProcessingMatch({
       >
         {match && (
           <>
-            {!failed && standing === 'unavailable' && (
-              <div role="alert">
-                <Banner tone="bad">
-                  This batch’s lots can’t be read now, so some may be missing here or shown as they
-                  were.
-                </Banner>
-              </div>
-            )}
             {questionArea()}
             {!questionId && batchQuestions.length >= 2 && client.answerMatches && (
               <MatchBatchAnswer
@@ -425,7 +402,6 @@ export function ProcessingMatch({
                 batchId={batch.id}
                 rows={rows}
                 questions={match.questions}
-                standing={standing}
                 unavailableReason={revisionlessReason}
                 busyLot={busy?.kind === 'lot' ? busy.lotId : null}
                 searchAgain={searchAgain}
@@ -461,13 +437,6 @@ const Title = styled.h2`
 
 /** Text placed directly on the page, which takes a ground patch behind the whole window. */
 const FieldNote = styled.span`
-  font-size: ${typeVar.small.size};
-  color: ${color.muted};
-  ${onField}
-`
-
-const Updating = styled.span`
-  align-self: center;
   font-size: ${typeVar.small.size};
   color: ${color.muted};
   ${onField}

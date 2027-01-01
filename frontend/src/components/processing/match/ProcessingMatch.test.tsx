@@ -47,10 +47,6 @@ const checked: MatchCheckReceiptDto = {
 const asking = (asked: MatchQuestionDto) =>
   matchLot({ lot_id: asked.lot_id, state: 'question', question_id: asked.id })
 
-const failing = async () => {
-  throw new Error('down')
-}
-
 let cache = createServerQueryClient()
 
 beforeEach(() => {
@@ -65,7 +61,6 @@ async function show({
   archived = false,
   displayOnly = false,
   processing = {},
-  captureRevision = '7',
   retired = [],
   available = true,
 }: {
@@ -75,7 +70,6 @@ async function show({
   archived?: boolean
   displayOnly?: boolean
   processing?: Partial<Parameters<typeof ProcessingMatch>[0]['processing']>
-  captureRevision?: string
   retired?: string[]
   available?: boolean
 } = {}) {
@@ -89,7 +83,7 @@ async function show({
 
       const read: BatchMatchDto = {
         batch_id: H.batch,
-        capture_revision: captureRevision,
+        capture_revision: '7',
         lots: server.lots,
         questions: server.questions,
       }
@@ -203,68 +197,23 @@ test('a check waits for Processing’s read after a live hint, as shown and at t
   expect(button(all)).toHaveAccessibleDescription('Updating…')
 })
 
-const captureKey = serverQueryKey(fixtureScope, 'capture', H.batch)
-
 test.each([
-  ['a read still to come', true, 'Updating…'],
-  ['a Capture read that failed', false, 'Status unavailable'],
-])(
-  'while Match and Capture are at different revisions for %s, a lot without a match isn’t called unsearched',
-  async (_why, readable, said) => {
-    cache.setQueryData(captureKey, batch)
-    if (!readable) {
-      await cache.fetchQuery({ queryKey: captureKey, queryFn: failing }).catch(() => {})
-    }
-    await show({ captureRevision: '8' })
-    const table = within(screen.getByRole('region', { name: 'Lots and their matches' }))
-    expect(table.getByText(said)).toBeVisible()
-    expect(table.queryByText('Not searched yet')).toBeNull()
-    expect(summary().includes('Updating…')).toBe(readable)
-  },
-)
-
-test('when Processing names a newer batch first, the lots are updating', async () => {
-  cache.setQueryData(captureKey, batch)
-  await show({ processing: { captureRevision: '8' } })
-  expect(summary()).toContain('Updating…')
-  expect(screen.queryByText('Not searched yet')).toBeNull()
-})
-
-test('while the lots can’t be read and Match has moved on, the page says some may be missing', async () => {
-  cache.setQueryData(captureKey, batch)
-  await cache.fetchQuery({ queryKey: captureKey, queryFn: failing }).catch(() => {})
-  await show({ captureRevision: '8', lots: [matchLot(), matchLot({ lot_id: LOT_B })] })
-  expect(screen.getByRole('alert')).toHaveTextContent(/lots can’t be read now/)
-})
-
-test('a lot added while Match can’t be read isn’t called unsearched', async () => {
-  const { server } = await show()
-  server.fails = true
-  act(() => void cache.setQueryData(captureKey, { ...batch, revision: '8' }))
-  await act(() => cache.invalidateQueries().catch(() => {}))
-  const table = within(screen.getByRole('region', { name: 'Lots and their matches' }))
-  const added = table.getByRole('row', { name: /Packet B/ })
-  await waitFor(() => expect(added).toHaveTextContent('–Status unavailable'), { timeout: 5000 })
-  expect(table.queryByText('Not searched yet')).toBeNull()
-})
-
-test('while a draft holds the page at an older batch, the lots are the newest read’s', async () => {
-  const SPLIT = '20000000-0000-4000-8000-00000000000c'
-  cache.setQueryData(captureKey, {
+  ['Capture’s newer read archived it', '8', true, true],
+  ['Capture’s newer read resumed it', '8', false, false],
+  ['Capture’s older read hasn’t seen it resumed', '6', true, false],
+])('the newer read says if the batch is archived: %s', async (_why, revision, said, archived) => {
+  cache.setQueryData(serverQueryKey(fixtureScope, 'capture', H.batch), {
     ...batch,
-    revision: '8',
-    lots: [
-      batch.lots[0],
-      { ...batch.lots[1], retired: true },
-      { ...batch.lots[1], id: SPLIT, label: 'Packet B, first half' },
-    ],
+    revision,
+    archived: said,
   })
-  await show({ captureRevision: '8' })
-  const table = within(screen.getByRole('region', { name: 'Lots and their matches' }))
-  expect(table.getByText('Packet B, first half')).toBeVisible()
-  expect(table.queryByText('Packet B')).toBeNull()
-  expect(table.getByText('Not searched yet')).toBeVisible()
-  expect(summary()).not.toContain('Updating…')
+  await show({ processing: { archived: revision === '8' && !said, captureRevision: '7' } })
+  const reason = 'Resume the batch to change its matches.'
+  if (archived) {
+    expect(button(all)).toHaveAccessibleDescription(reason)
+  } else {
+    expect(button(all)).not.toHaveAccessibleDescription(reason)
+  }
 })
 
 test('a lot’s own Search sends only that lot', async () => {

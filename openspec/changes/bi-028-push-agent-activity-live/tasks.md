@@ -309,9 +309,9 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 - PR delivery: seven PRs, each reviewable alone, split on 2027-01-02 after a survey of every item against the code (`notes.md`, "PR-B5"). Each merges before the next starts.
   - **PR-B5a, Start fresh and Pause:** the eligibility selector and its surfaces, the settings revision on each decision with its catch-up read and the 45 s settings check, the settings GET after a save, and `paused` on the session list's batch entries.
   - **PR-B5b, Delete and media retry:** the removal-impact gate, and the confirmed impact in the request with its check under the lock, which an exact media retry relies on too.
-  - **PR-B5c, Match:** the whole-batch Match check, and Match's archive state and rows.
+  - **PR-B5c, Match:** the whole-batch Match check, Match's archive state, and its commands kept to live lots.
   - **PR-B5g, proposed values:** proposals named by the Records edits that accept them, checked under the edit's locks. It follows PR-B5c.
-  - **PR-B5d, displays:** one type carrying a value with its read's freshness, then every count, pill, marker, occupancy line and the model warning; the activity note; the local-day rollover; the retained poll interval; the Raw Output dialog.
+  - **PR-B5d, displays:** Match's rows, count and "Not searched yet" from a current Match and Capture pair (`notes.md`, "PR-B5c", says what that takes); one type carrying a value with its read's freshness, then every count, pill, marker, occupancy line and the model warning; the activity note; the local-day rollover; the retained poll interval; the Raw Output dialog.
   - **PR-B5e, catalogue and verified inputs:** picker results, existing-record lookups and Batch Defaults; revision-checked inputs bound to their verified read, and Capture's one retry scheduler.
   - **PR-B5f, session history pages and briefs.**
 
