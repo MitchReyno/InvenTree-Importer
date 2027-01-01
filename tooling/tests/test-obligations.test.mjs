@@ -2452,11 +2452,14 @@ test('the job has no condition, reads the first parent and fails on a violation'
   assert.doesNotMatch(job, /--report-only|continue-on-error|\|\| true/)
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   assert.equal(manifest.scripts['test:obligations'], 'node tooling/test-obligations/check.cjs')
-  // The caller must not gate it either: on drafts, on paths or on another job's result.
+  // The caller must not gate it either: on drafts, on paths or on another job's result. Only the
+  // nightly and manual runs, which no pull request waits for, leave it out.
   const caller = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8')
   const called = caller.slice(caller.indexOf('\n  lint:\n') + 1).split(/\n {2}[a-z-]+:\n/)[0]
-  assert.match(called, /needs: changes\n\s+uses: \.\/\.github\/workflows\/lint\.yml\n/)
-  assert.doesNotMatch(called, /^\s*if:/m)
+  assert.match(called, /needs: changes\n[^]*\n {4}uses: \.\/\.github\/workflows\/lint\.yml\n/)
+  assert.deepEqual(called.match(/^\s*if:.*$/gm), [
+    "    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}",
+  ])
 })
 
 test('every push to main runs the same job in a run no later push can cancel', () => {

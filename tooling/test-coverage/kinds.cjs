@@ -5,13 +5,16 @@
 // A kind is a level of the table of runs. See TESTING.md, "Coverage".
 //
 // Usage: node tooling/test-coverage/kinds.cjs [--github-output <path>]
-//   It reads TEST_COVERAGE_KINDS from the environment.
+//   It reads TEST_COVERAGE_KINDS from the environment. DEEP=true leaves the intake tiers out.
 
 const { appendFileSync } = require('node:fs')
 
 const VARIABLE = 'TEST_COVERAGE_KINDS'
 
 const KINDS = ['unit', 'other', 'integration', 'functional']
+
+// The kinds that are a tier of the intake server, which a deep run splits across more jobs.
+const TIERS = ['integration', 'functional']
 
 // What an unset variable means. The functional tier stays off until its load-sensitive tests
 // are shown to pass while measured.
@@ -55,6 +58,14 @@ function readKindList(text, name) {
   return list
 }
 
+/**
+ * The kinds to measure in a deep run. Its Deep jobs run some of the tiers' files and measure
+ * nothing, so a tier measured there would read lower than it is. Left out, it keeps its last figure.
+ */
+function forDeepRun(parsed) {
+  return { ...parsed, kinds: parsed.kinds.filter((kind) => !TIERS.includes(kind)) }
+}
+
 /** The `name=value` lines the workflows read: the kinds switched on, and the unknown words. */
 function kindOutputs({ kinds, unknown }) {
   return (
@@ -78,7 +89,8 @@ function main(argv, env) {
     process.stderr.write('usage: node tooling/test-coverage/kinds.cjs [--github-output <path>]\n')
     return 2
   }
-  const parsed = parseKinds(env[VARIABLE])
+  const chosen = parseKinds(env[VARIABLE])
+  const parsed = env.DEEP === 'true' ? forDeepRun(chosen) : chosen
   process.stdout.write(`${describeKinds(parsed)}\n`)
   if (path) {
     appendFileSync(path, kindOutputs(parsed))
@@ -92,6 +104,7 @@ module.exports = {
   KINDS,
   VARIABLE,
   describeKinds,
+  forDeepRun,
   kindOutputs,
   parseKinds,
   readKindList,
