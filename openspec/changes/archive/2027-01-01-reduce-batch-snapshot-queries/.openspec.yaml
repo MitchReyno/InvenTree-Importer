@@ -7,3 +7,6 @@ x-planning:
   size: M
   prerequisites: []
   decision: Done
+  delivery:
+    mergedImplementation: "#1793"
+    acceptance: "Delivered in #1772, #1776, #1778, #1788 and #1793, each with its full CI tiers passing. One batch snapshot fell from 8.5-10.7 ms to 3.5-4.1 ms, and a scope check replaces it for image requests at about 1.5 ms. HTTP has four connections. Four database-heavy files ran in 37-38 s beside PostgreSQL against 66-67 s from the Mac."

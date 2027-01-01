@@ -174,6 +174,7 @@ async function runBeside(docker, files, env, checkout = resolve(__dirname, '../.
   const list = checkoutFiles(checkout)
   const settings = testSettings(checkout, list, env)
   ownVolume(docker, env)
+  // TODO(#1808): tar follows a listed file's directory if it became a link since the list was made.
   // Without this, macOS tar adds a `._` file beside each one that has extended attributes.
   const tar = spawn('tar', ['--null', '-T', '-', '-cf', '-'], {
     cwd: checkout,
@@ -192,8 +193,9 @@ async function runBeside(docker, files, env, checkout = resolve(__dirname, '../.
   // would leave it running, and its name taken.
   const forward = () => container.kill('SIGTERM')
   process.on('SIGTERM', forward)
-  const [packed, ran] = await Promise.all([exited(tar), exited(container)])
-  process.off('SIGTERM', forward)
+  const [packed, ran] = await Promise.all([exited(tar), exited(container)]).finally(() =>
+    process.off('SIGTERM', forward),
+  )
   if (ran === NOT_STARTED) {
     process.stderr.write(
       'The container did not start. If another run is using it, wait for that or leave out --beside-pg.\n',

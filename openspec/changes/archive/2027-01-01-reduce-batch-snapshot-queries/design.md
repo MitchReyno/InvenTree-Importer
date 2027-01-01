@@ -14,7 +14,7 @@ See [the proposal](proposal.md). Every caller must keep its scope check, source 
 
 ### D1. A scope check of its own
 
-`scopedBatchInTransaction` runs the first two statements alone and returns the archived flag, the source and the stream. `captureInTransaction` calls it, so both refuse the same batches the same way. A caller moves to it only when it uses nothing else from the snapshot.
+`scopedBatchInTransaction` runs the first two statements alone and returns the archived flag, the source and the stream. `captureInTransaction` shares that read (`batchWithSource`), so both refuse the same batches the same way. A caller moves to it only when it uses nothing else from the snapshot.
 
 Rejected: an option on `captureInTransaction` that leaves the snapshot out. Its result would then be optional for every caller.
 
@@ -52,7 +52,7 @@ Rejected: one statement returning JSON, for the type losses the proposal lists.
 
 ### D4. More connections only if needed
 
-The API role's limit of eight is fully allocated (`src/main.ts`). Raising it changes the role limit, its budget checks and the deployment. After task 3, time 20 image requests at once and a page read beside them. Raise the limit only if requests still spend longer waiting for a connection than using one.
+Before this change the API role's limit of eight was fully allocated (`src/main.ts`). It is now ten, with four for HTTP. Raising it changes the role limit, its budget checks and the deployment. After task 3, time 20 image requests at once and a page read beside them. Raise the limit only if requests still spend longer waiting for a connection than using one.
 
 ### D5. Test-only changes need a measured gain
 
