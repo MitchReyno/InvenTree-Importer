@@ -13,7 +13,7 @@ const IDENTITY = testId('7', 99)
 /** The states of a job under way that this batch's are given. */
 const ACTIVE = ['queued', 'running', 'waiting_for_user', 'interrupted']
 
-interface FakePublished {
+export interface FakePublished {
   id: string
   /** The lot whose session published it. */
   lot: string
@@ -24,8 +24,8 @@ interface FakePublished {
   damaged?: boolean
   /** Which earlier session published it, rather than the one asked last. */
   session?: number
-  /** The stored patch of an output kept from an earlier one (`processing_proposal_kept`). */
-  patch?: string
+  /** The earlier output it was kept from, and the stored patch (`processing_proposal_kept`). */
+  kept?: { from: string; patch: string }
 }
 
 /**
@@ -238,8 +238,8 @@ export async function fakeProcessingRead({
                 id: proposal.id,
                 value_bytes: value.bytes,
                 value_digest: value.digest,
-                ...(proposal.patch
-                  ? { kept_from: IDENTITY, patch_bytes: Buffer.from(proposal.patch) }
+                ...(proposal.kept
+                  ? { kept_from: proposal.kept.from, patch_bytes: Buffer.from(proposal.kept.patch) }
                   : {}),
               }
             }),

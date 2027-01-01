@@ -1,9 +1,9 @@
-import { JOB_OUTPUTS_MAX } from '@invimport/contracts'
+import { JOB_OUTPUTS_MAX, type OutputPatchDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
-import { fakeProcessingRead } from '#test/support/fake-processing-read.ts'
+import { fakeProcessingRead, type FakePublished } from '#test/support/fake-processing-read.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { MAX_JOB_RESULTS } from './limits.ts'
 import {
@@ -154,10 +154,7 @@ describe('read.service', () => {
 
   describe('a lot with no attempt', () => {
     /** The first lot, let go of by its session, waiting or with its wait ended. */
-    const letGo = async (
-      state: string,
-      proposals: { id: string; amends?: boolean; session?: number; patch?: string }[] = [],
-    ) => {
+    const letGo = async (state: string, proposals: Omit<FakePublished, 'lot'>[] = []) => {
       const setup = await fakeProcessingRead({
         proposals: proposals.map((proposal) => ({ ...proposal, lot: FIRST.lot })),
         questions: [{ id: ASKED, lot: FIRST.lot }],
@@ -199,10 +196,14 @@ describe('read.service', () => {
     })
 
     test('reads what changed only in the outputs it shows', async () => {
-      const older = testId('7', 100)
+      const [older, first] = [testId('7', 100), testId('7', 101)]
+      const patch: OutputPatchDto = [
+        { op: 'set', path: ['summary'], value: 'Found the datasheet.' },
+      ]
       const setup = await letGo('unclaimed', [
-        { id: SHEET, patch: '[{"path":["summary"]}]' },
-        { id: older, session: 1, patch: 'damaged' },
+        { id: SHEET, kept: { from: older, patch: JSON.stringify(patch) } },
+        { id: older, session: 1, kept: { from: first, patch: 'damaged' } },
+        { id: first, session: 2 },
       ])
 
       const { proposals } = await jobOf(setup, FIRST)
