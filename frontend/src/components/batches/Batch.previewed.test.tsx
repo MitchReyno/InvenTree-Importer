@@ -130,6 +130,25 @@ test('a split says when the review can’t be read, and keeps what is typed', as
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
+test('a merge of lots chosen in the Table says when the review can’t be read', async () => {
+  const page = mountFollowed('review/lots')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Table' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Select Packet A' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Select Packet B' }))
+  await user.click(screen.getByRole('button', { name: /^Merge/ }))
+  const dialog = within(screen.getByRole('dialog'))
+  const label = dialog.getByLabelText(/label/)
+  await user.clear(label)
+  await user.type(label, 'Both')
+  vi.mocked(page.operator.read).mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await page.readAgain('operator-review')
+  expect(await dialog.findByText(/review can’t be read right now/)).toBeVisible()
+  await user.click(dialog.getByRole('button', { name: 'Try now' }))
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Preview impact' })).toBeEnabled())
+  expect(label).toHaveValue('Both')
+})
+
 test('a move that wasn’t applied stays open to say so when the page reads the newer batch', async () => {
   const page = mountFollowed(`review/lots/${a}`)
   const user = userEvent.setup()
