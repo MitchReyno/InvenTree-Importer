@@ -30,13 +30,19 @@ A Part's value, its name included, and a lot's packaging, date code, condition a
 
 ### Requirement: A confirmed fill follows the newest output
 
-A parameter value the operator confirmed from Research SHALL be planned only while the lot's newest Research output is current and gives that value. Otherwise it SHALL wait for the operator again.
+A parameter value the operator confirmed from Research SHALL be planned only while the lot's newest Research output is current and gives that value. Otherwise it SHALL wait, until the operator confirms a value or the newest output gives the confirmed one again.
 
 #### Scenario: Research gives another value
 
 - **GIVEN** a parameter the operator confirmed at 16 MHz from Research
 - **WHEN** Research publishes again for the lot with 20 MHz
-- **THEN** the plan fills neither until the operator confirms one.
+- **THEN** the plan fills neither while that output is the newest, unless the operator confirms one.
+
+#### Scenario: Research gives the confirmed value again
+
+- **GIVEN** that lot, whose 16 MHz output still isn't stale
+- **WHEN** Research publishes once more, with 16 MHz
+- **THEN** the plan fills 16 MHz, which the operator confirmed, without asking again.
 
 ### Requirement: An agent value without a level is provisional
 
