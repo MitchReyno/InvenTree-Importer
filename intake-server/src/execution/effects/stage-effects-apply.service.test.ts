@@ -7,13 +7,15 @@ import { parseAttachmentMultipart } from '#test/fixtures/part-attachment-fake.ts
 import { useSystemClock } from '#test/support/clocks.ts'
 import { EMPTY_PARAMETER, EXISTING_PART, existingPartPlan } from '#test/support/effects-run-plan.ts'
 import { ACTOR, RUN, fakeJournalledRun } from '#test/support/fake-supported-journal.ts'
-import { caseNamed } from '#test/support/inventree-recordings.ts'
+import { recordingsOf } from '#test/support/inventree-recordings.ts'
 import type { SupportedRecovery } from './effects-journal.service.ts'
 import type { EffectOperation } from './effects-plan.ts'
 import { supportedStates } from './effects-state.service.ts'
 import { applyStageEffect, isStageStep } from './stage-effects-apply.service.ts'
 
 useSystemClock()
+
+const { caseNamed } = recordingsOf('1.7.8')
 
 describe('stage-effects-apply', () => {
   const { plan, steps, fills, datasheetBytes } = existingPartPlan()
@@ -112,7 +114,7 @@ describe('stage-effects-apply', () => {
     reply: caseNamed('attachment_read_deleted').response,
   }
 
-  /** `partAttachmentFakeRequest` (part-attachment-fake.ts): the upload, stored and described. */
+  /** `attachmentUpload` (inventree-1.5.0-fake.ts): the upload, stored and described. */
   function datasheetUploaded(): Exchange {
     const { artifactKey } = fills.datasheet
     const filename = `bench-${artifactKey}.pdf`
@@ -125,9 +127,10 @@ describe('stage-effects-apply', () => {
       bytes: datasheetBytes,
     }
     const row = {
-      pk: ATTACHMENT,
+      ...(caseNamed('part_attachment_upload_datasheet').response.body as object),
+      pk: Number(ATTACHMENT),
       model_type: 'part',
-      model_id: EXISTING_PART,
+      model_id: Number(EXISTING_PART),
       filename,
       comment: 'Datasheet',
       file_size: datasheetBytes.length,
@@ -331,7 +334,7 @@ describe('stage-effects-apply', () => {
 
   test('an upload whose reply is lost names no record to check', async () => {
     const run = startRun(steps.datasheet)
-    // `part_attachment_drop` (part-attachment-fake.ts): stored, and the connection dropped.
+    // `attachment_drop` (inventree-1.5.0-fake.ts): stored, and the connection dropped.
     await run.apply([
       partFound,
       listed('list_part_attachments', []),

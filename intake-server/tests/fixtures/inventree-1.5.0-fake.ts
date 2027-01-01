@@ -488,7 +488,7 @@ export async function stockRow(client: Client, pk: string): Promise<StockRow | u
  * - `attachment_redirect`: a download answers a redirect to another host;
  * - `attachment_large_404`: a download answers 404 with a page over 64 KiB. Not recorded, and not
  *   InvenTree's or its media proxy's answer: it stands for another proxy's own error page;
- * - `part_image_wrong_content`: a Part image download serves other bytes, as the effects fake's;
+ * - `part_image_wrong_content`: a Part image download serves other bytes;
  * - `read_unavailable`: a read answers 503;
  * - `stock_list_unavailable`: a Part's newest stock answers 503;
  * - `endpoint_not_found`: a stock item or Part read answers the unknown-route 404

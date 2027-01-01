@@ -152,7 +152,7 @@ describe('effects-state', () => {
     request: { kind: 'download_part_attachment', pk: '13001', partPk: REUSED_PART },
     body: 'x'.repeat(70_000),
   }
-  /** That upload, whose reply names its attachment as `part_attachment_malformed` does. */
+  /** That upload, whose reply names its attachment and nothing else. */
   const UPLOADED: SentWrite = {
     operationKey: keys.reusedAttachment,
     body: {},

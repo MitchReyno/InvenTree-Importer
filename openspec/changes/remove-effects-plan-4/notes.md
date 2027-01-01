@@ -60,6 +60,18 @@ Searched: `fifth`, `fourth`, `/4`, `inventree-1.5.0'`, `1.5.0-fifth`, `effectsFa
 - **Siblings:** each helper that changes a record (`deletePart`, `deleteOwnRecord`, `changeOwnRecord`) had a path for the older behaviour, and each lost it.
 - **Order:** a stock create held by `hold_response` is now always held after its turn. Before, one sent with `?tags=true` was held inside it.
 
+## PR-B review round 1 (independent reviewer, at `676290f9`)
+
+No defect in the mock, and every case removed has cover. All findings were introduced by PR-B and are fixed in it, except where marked.
+
+- The upload cases left two image fields out of every comparison. Only the read needs that, and it now states what the mock answers.
+- The PR named the wrong test for one removed case and left one removed assertion out. A test's name still promised that assertion.
+- The README counted two replay files where there are four, and comments cited handlers and faults that are gone.
+- A held create with `?tags=true` had no test. It has one now.
+- Pre-existing, documented in the README: the mock lets a writer who isn't staff create a parameter template.
+
+Impact check before round 2: only tests, comments and prose changed. Searched every function and fault name the change deleted, and every comment that says what the mock is built on.
+
 ## Open items
 
 None of this change's own. [#1220](https://github.com/MitchReyno/InvenTree-Importer/issues/1220), Pre-existing: the mock still keeps what a run makes and what a test seeds in separate tables.

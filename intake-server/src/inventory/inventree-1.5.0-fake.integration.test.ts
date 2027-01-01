@@ -13,7 +13,7 @@ const { caseNamed, sequenceNamed } = recordingsOf('1.7.8')
 
 describe('inventree-1.5.0-fake', () => {
   // Replays the 1.7.8 recordings of the routes `inventree-1.5.0-fake.ts` answers: identity, stock,
-  // barcodes, attachments and downloads. `inventree-1.7.8-fake.integration.test.ts` has the rest.
+  // barcodes, attachments and downloads. The fixtures README names the files with the rest.
   // PKs differ: each replay maps the recorded item to the one the fake created.
 
   type Json = Record<string, unknown>
@@ -306,11 +306,7 @@ describe('inventree-1.5.0-fake', () => {
     )
     assert.strictEqual(uploaded.status, 201)
     const filename = String(uploaded.body.filename)
-    const variable = [
-      ...['pk', 'attachment', 'filename', 'file_size', 'model_id', 'upload_date'],
-      // The fake doesn't detect images.
-      ...['is_image', 'thumbnail'],
-    ]
+    const variable = ['pk', 'attachment', 'filename', 'file_size', 'model_id', 'upload_date']
     assert.deepEqual(
       without(uploaded.body, variable),
       without(recordedUpload.response.body, variable),
@@ -322,10 +318,12 @@ describe('inventree-1.5.0-fake', () => {
 
     const read = await send('GET', `/api/attachment/${uploaded.body.pk}/`)
     assert.strictEqual(read.status, 200)
-    assert.deepEqual(
-      without(read.body, variable),
-      without(recordedCase('stock_attachment_read').response.body, variable),
-    )
+    // The fake doesn't detect images, as the recorded read did.
+    const undetected = { is_image: false, thumbnail: null }
+    assert.deepEqual(without(read.body, variable), {
+      ...without(recordedCase('stock_attachment_read').response.body, variable),
+      ...undetected,
+    })
 
     const dotted = recordedCase('dotted_model_type_attachment')
     assert.deepEqual<{ status: number; body: unknown }>(
@@ -440,7 +438,7 @@ describe('inventree-1.5.0-fake', () => {
     }
   })
 
-  test('a deleted Part takes what belongs to it, and refuses updates and new stock', async () => {
+  test('a deleted Part takes what belongs to it, and refuses new stock', async () => {
     await fake.seedMatch({
       parts: [{ pk: 171, name: 'DOOMED-171', image: null }],
       parameters: [{ pk: 5171, model_type: 'part', model_id: 171, template: 202, data: '' }],

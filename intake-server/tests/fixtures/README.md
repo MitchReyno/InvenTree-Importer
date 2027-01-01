@@ -12,8 +12,8 @@ Keep fixture replies inside contract bounds. Cite the server implementation besi
 
 The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has two behaviours. `owned-fake`, the default, answers only the reads Match's tests make, over the records a test seeds, and no write.
 
-`inventree-1.7.8` answers every request a plan sends. `manualFixture()` runs an `owned-fake-effects/5` deployment on it, and `pnpm dev`'s mock runs it too (`src/dev/fake-inventory.ts`). Each reply is built from its recording in `tests/fixtures/inventree-1.7.8/` and cites it.
-Two tests replay those recordings: `src/inventory/inventree-1.5.0-fake.integration.test.ts` for identity, stock, barcodes, attachments and downloads, and `src/inventory/inventree-1.7.8-fake.integration.test.ts` for the rest.
+`inventree-1.7.8` answers every request a plan sends. `manualFixture()` runs an `owned-fake-effects/5` deployment on it, and `pnpm dev`'s mock runs it too (`src/dev/fake-inventory.ts`). Each recorded reply is built from its recording in `tests/fixtures/inventree-1.7.8/` and cites it.
+Four tests in `src/inventory/` replay those recordings: `inventree-1.5.0-fake.integration.test.ts` (identity, stock, barcodes, attachments and downloads), `inventree-1.5.0-pickers.integration.test.ts` (location, supplier and company lists), `inventree-1.7.8-orders-fake.integration.test.ts` (purchase orders) and `inventree-1.7.8-fake.integration.test.ts` (the rest).
 Files named `inventree-1.5.0-*` were first written from the 1.5.0 recordings. They answer as 1.7.8 now, and a comment that cites 1.5.0's source says where a rule was read.
 
 Four rules hold for every request, so a new one needs only its row, its handler and its replay:
@@ -26,7 +26,7 @@ Four rules hold for every request, so a new one needs only its row, its handler 
 
 The handlers are in `inventree-1.5.0-catalogue-fake.ts` (categories, templates, links and companies), `inventree-1.5.0-pickers.ts` (location lists and reads, and the supplier and category lists the pickers send), `inventree-1.5.0-records.ts` (Parts, company parts and location creates), `inventree-1.5.0-parameters.ts`, `inventree-1.5.0-stock-details.ts`, `inventree-1.7.8-notes.ts`, `inventree-1.7.8-orders.ts` (orders, their lines and actions, and the settings they read), `inventree-1.7.8-receive.ts`, `inventree-1.7.8-order-links.ts` (how a stock item names an order) and `inventree-1.5.0-uploads.ts`. Rows without a handler are answered by `inventree-1.5.0-fake.ts`.
 
-**Tokens and downloads.** An unknown token gets the recorded 401 on every API route, and the reader's token gets 501 for a write other than a scan. Attachment and Part image downloads follow the local stack's media proxy (`sequence_media_proxy_download.json`, `sequence_part_image_proxy_download.json`).
+**Tokens and downloads.** An unknown token gets the recorded 401 on every API route the front door admits, and the reader's token gets 501 for a write other than a scan. Attachment and Part image downloads follow the local stack's media proxy (`sequence_media_proxy_download.json`, `sequence_part_image_proxy_download.json`).
 Any known token gets the uploaded bytes with `Content-Disposition: attachment`, no token or an unknown one gets a 401, and a missing file gets an empty 404 (`sequence_deleted_attachment_file.json`).
 
 **The pickers** list seeded and created categories over the whole tree, as `CategoryFilter` in InvenTree's source does and not as recorded.
@@ -47,7 +47,7 @@ A stock item or attachment seeded with `seedMatch` is listed, but its detail rea
 
 **The tag list** (`GET /api/tag/`) holds each spelling on any record once, by name. It was read from `TagList` (common/api.py), not recorded, and its PKs are only places in the list.
 
-**Approximations.** A list search (`inventree-1.5.0-search.ts`) finds rows holding every word in the fields the fake keeps, where InvenTree searches more fields. Tag reads are ordered by name, which matches the one pair recorded and is no evidence of InvenTree's order. So are the tags in a Part image's or stock details' `PATCH` reply, which 1.5.0's source suggests come in the order they were added. Compare tags as sets. An image's file name is the fake's own.
+**Approximations.** A list search (`inventree-1.5.0-search.ts`) finds rows holding every word in the fields the fake keeps, where InvenTree searches more fields. Tag reads are ordered by name, which matches the one pair recorded and is no evidence of InvenTree's order. So are the tags in a Part image's or stock details' `PATCH` reply, which 1.5.0's source suggests come in the order they were added. Compare tags as sets. An image's file name is the fake's own. An attachment never reads as an image or has a thumbnail, though a recorded one does. The writer isn't staff, yet can create a parameter template, which 1.7.8 refuses (`template_create_by_writer_not_staff.json`).
 
 **Left out of replies.** The fake leaves out counts and records it doesn't work out, rather than guess. Compared with the recordings:
 

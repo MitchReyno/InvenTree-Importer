@@ -3238,6 +3238,11 @@ describe('inventree-1.7.8-fake', () => {
     const part = '/api/part/4302/'
     for (const { fault, hold, other } of [
       { fault: 'hold_response', hold: () => createItem(), other: () => send('GET', part) },
+      {
+        fault: 'hold_response',
+        hold: () => send('POST', '/api/stock/?tags=true', STOCK_BODY),
+        other: () => send('GET', part),
+      },
       { fault: 'hold_reads', hold: () => send('GET', part), other: () => createItem() },
     ]) {
       const before = (await fake.items()).length
