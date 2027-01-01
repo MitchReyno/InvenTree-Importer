@@ -33,8 +33,8 @@ Not measured: the deployed app with real batches. The dev database had no batche
 In scope:
 
 1. Callers that need only the scope check, the batch lock, the archived flag or the event stream stop reading the contents.
-2. A transaction that already holds the batch lock stops reading an unchanged snapshot again.
-3. The snapshot's statements are pipelined: sent together, and answered in order.
+2. Media inputs, the source of most repeats, read the scope and subject IDs instead of the whole batch.
+3. The snapshot's independent statements are pipelined: sent together, and answered in order.
 4. More HTTP connections, only if measurements after 1–3 still show requests waiting for one.
 5. Test-only: cheaper database clones, and a way to run named integration files beside PostgreSQL. Each is kept only if it measures faster.
 

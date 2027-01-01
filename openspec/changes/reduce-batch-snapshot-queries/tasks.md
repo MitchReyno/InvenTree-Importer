@@ -16,7 +16,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 | Task | Type        | Outcome                                                                  | Prerequisites         |
 | ---- | ----------- | ------------------------------------------------------------------------ | --------------------- |
 | 1    | Refactor    | Callers that need only the scope check stop reading the batch            | None                  |
-| 2    | Refactor    | An unchanged, locked snapshot is not read again                          | 1                     |
+| 2    | Refactor    | Media inputs stop reading the whole batch                                | 1                     |
 | 3    | Improvement | The snapshot's statements are pipelined                                  | 2                     |
 | 4    | Measurement | More HTTP connections, or a recorded reason not to                       | 3                     |
 | 5    | Test-only   | Cheaper test database clones, if they measure faster                     | 3                     |
@@ -25,15 +25,15 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                       | Task/checklist coverage | Why this boundary is sensible                             | Prerequisites and merge order | Base, branch and subject                                                                                                                | Verification and merge gates                                   |
-| ------ | ----------------------------------------------- | ----------------------- | --------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| PR-A   | This plan and the scope check                   | 1                       | Small, and the largest gain for image requests            | None                          | `main`; `perf/reduce-batch-snapshot-queries-scope`; `perf(reduce-batch-snapshot-queries): check a batch's scope without reading it all` | Unit, affected integration files, review, CI                   |
-| PR-B   | Snapshot reuse                                  | 2                       | Needs its own review of what may change between two reads | PR-A                          | `main`; `perf/reduce-batch-snapshot-queries-reuse`; `perf(reduce-batch-snapshot-queries): read a locked batch once`                     | As PR-A                                                        |
-| PR-C   | `pg` upgrade and pipelining                     | 3                       | Driver risk kept apart from call-site changes             | PR-B                          | `main`; `perf/reduce-batch-snapshot-queries-pipeline`; `perf(reduce-batch-snapshot-queries): pipeline the batch snapshot`               | As PR-A, plus cancel and failure cases                         |
-| PR-D   | HTTP connections, only if task 4 finds the need | 4                       | Changes a deployment limit                                | PR-C                          | `main`; `perf/reduce-batch-snapshot-queries-connections`; `perf(reduce-batch-snapshot-queries): give HTTP more connections`             | As PR-A. With no need, the result goes in `notes.md` with PR-E |
-| PR-E   | Test database clones                            | 5                       | Test support only                                         | PR-C                          | `main`; `test/reduce-batch-snapshot-queries-clones`; `test(reduce-batch-snapshot-queries): clone test databases by file copy`           | Alternating runs, review, CI                                   |
-| PR-F   | Integration files beside PostgreSQL             | 6                       | Developer tooling only                                    | PR-C                          | `main`; `test/reduce-batch-snapshot-queries-beside-pg`; `test(reduce-batch-snapshot-queries): run named files beside PostgreSQL`        | Alternating runs, review, CI                                   |
-| PR-Z   | Archive                                         | 7                       | Closes the change                                         | Every other bundle merged     | `main`; `docs/reduce-batch-snapshot-queries-archive`; `docs(reduce-batch-snapshot-queries): archive`                                    | Strict validation, review, CI                                  |
+| Bundle | Outcome and included work                       | Task/checklist coverage | Why this boundary is sensible                                 | Prerequisites and merge order | Base, branch and subject                                                                                                                | Verification and merge gates                                   |
+| ------ | ----------------------------------------------- | ----------------------- | ------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| PR-A   | This plan and the scope check                   | 1                       | Small, and the largest gain for image requests                | None                          | `main`; `perf/reduce-batch-snapshot-queries-scope`; `perf(reduce-batch-snapshot-queries): check a batch's scope without reading it all` | Unit, affected integration files, review, CI                   |
+| PR-B   | Media inputs read only what they use            | 2                       | Media inputs feed every session, so they get their own review | PR-A                          | `main`; `perf/reduce-batch-snapshot-queries-reuse`; `perf(reduce-batch-snapshot-queries): read only what media inputs use`              | As PR-A                                                        |
+| PR-C   | `pg` upgrade and pipelining                     | 3                       | Driver risk kept apart from call-site changes                 | PR-B                          | `main`; `perf/reduce-batch-snapshot-queries-pipeline`; `perf(reduce-batch-snapshot-queries): pipeline the batch snapshot`               | As PR-A, plus cancel and failure cases                         |
+| PR-D   | HTTP connections, only if task 4 finds the need | 4                       | Changes a deployment limit                                    | PR-C                          | `main`; `perf/reduce-batch-snapshot-queries-connections`; `perf(reduce-batch-snapshot-queries): give HTTP more connections`             | As PR-A. With no need, the result goes in `notes.md` with PR-E |
+| PR-E   | Test database clones                            | 5                       | Test support only                                             | PR-C                          | `main`; `test/reduce-batch-snapshot-queries-clones`; `test(reduce-batch-snapshot-queries): clone test databases by file copy`           | Alternating runs, review, CI                                   |
+| PR-F   | Integration files beside PostgreSQL             | 6                       | Developer tooling only                                        | PR-C                          | `main`; `test/reduce-batch-snapshot-queries-beside-pg`; `test(reduce-batch-snapshot-queries): run named files beside PostgreSQL`        | Alternating runs, review, CI                                   |
+| PR-Z   | Archive                                         | 7                       | Closes the change                                             | Every other bundle merged     | `main`; `docs/reduce-batch-snapshot-queries-archive`; `docs(reduce-batch-snapshot-queries): archive`                                    | Strict validation, review, CI                                  |
 
 ## 1. Check a batch's scope without reading it all
 
@@ -61,29 +61,29 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.4 Run the affected unit and integration files.
 
-## 2. Read a locked batch once
+## 2. Read only what media inputs use
 
 - PR delivery: PR-B.
 
-- Outcome: repeats with no write in between fall from the 741 measured.
+- Outcome: the repeats with no write in between, mostly from media inputs, nearly disappear.
 
-- Scope and approach: pass the batch row into `snapshot()`, and pass a locked snapshot to nested readers, by design D2's rule. Trace the repeats by caller first and take the most frequent.
+- Scope and approach: design D2, in `media/inputs.service.ts`, `media/read.service.ts` and `capture/capture.service.ts`.
 
 - Prerequisites: PR-A merged.
 
-- Acceptance: each removed read meets both conditions in D2, and the PR lists it.
+- Acceptance: the same scope, lock and unknown-subject refusals; the same manifests byte for byte.
 
-- TDD approach: statement-count tests for the commands changed, and a test that a concurrent edit cannot slip between the lock and the reuse.
+- TDD approach: a statement-count test for reading and reserving a lot's media. Existing tests cover refusals and manifests.
 
-- Verification: the touched modules' unit and integration files; the same three-file measurement.
+- Verification: the touched modules' unit and integration files; the repeat trace before and after.
 
-- Risks and decisions: a repeat that fails either condition stays.
+- Risks and decisions: repeats that are deliberate second reads stay.
 
 - [ ] 2.1 Trace the repeats left after PR-A, by caller.
 
-- [ ] 2.2 RED: statement-count tests for the chosen commands.
+- [ ] 2.2 RED: a statement-count test for media inputs.
 
-- [ ] 2.3 GREEN: pass the snapshot on, and record why each remaining repeat stays.
+- [ ] 2.3 GREEN: read the scope and subject IDs alone, and the batch row once.
 
 - [ ] 2.4 Measure and run the affected files.
 
@@ -91,7 +91,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-C.
 
-- Outcome: a snapshot takes about one round trip.
+- Outcome: a snapshot takes two round trips, plus those for active groups when a group has a location.
 
 - Scope and approach: `pg` 8.23.1 in `intake-server` and `e2e`; `pipeline: true` in `database()`; `Promise.all` in `snapshot()`; `cancelRunningStatement` without the deprecated property.
 

@@ -6,7 +6,7 @@ import sharp from 'sharp'
 import { validate, type CaptureSnapshotDto } from '@invimport/contracts'
 import { blobReferenced } from './blobs/blob-reference.service.ts'
 import type { BlobStore } from './blobs/blob-store.service.ts'
-import { database } from '#/db/database.ts'
+import { database, transaction } from '#/db/database.ts'
 import { decodeQueuedMedia } from '#test/support/media-decode.ts'
 import { mediaWorld, type MediaRoleRequest } from '#test/support/media-world.ts'
 import { poolUse } from '#test/support/pool-use.ts'
@@ -119,6 +119,20 @@ describe('media-renditions', () => {
       })
       assert.isFalse(shown.sent.some((statement) => statement.includes('capture_selection')))
       assert.isAtMost(shown.sent.length, 8)
+      // Contents the image doesn't use can't stop it being served; reading the batch still refuses.
+      const notices = (value: string | null) =>
+        transaction(world.db.pool, async (client) => {
+          // A guard keeps the column as it was created.
+          await client.query('SET LOCAL session_replication_role = replica')
+          await client.query('UPDATE capture_batch SET creation_notices=$2::jsonb WHERE id=$1', [
+            batch.id,
+            value,
+          ])
+        })
+      await notices('[{"field":"unknown"}]')
+      assert.strictEqual((await fetch(url(batch.id, large.preview_id, 'thumb'))).status, 200)
+      await expect(world.capture.read(batch.id)).rejects.toThrow()
+      await notices(null)
       const full = await fetch(url(batch.id, large.preview_id))
       const fullEtag = (response: Response) => response.headers.get('etag')!
       assert.strictEqual(full.headers.get('content-type'), 'image/png')

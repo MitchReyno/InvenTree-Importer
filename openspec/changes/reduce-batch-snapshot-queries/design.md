@@ -20,22 +20,24 @@ Rejected: an option on `captureInTransaction` that leaves the snapshot out. Its 
 
 Accepted: a caller that moves no longer refuses a batch whose snapshot is too large or damaged. None of them uses the contents, and every read of the batch still refuses it.
 
-### D2. Reuse by passing the snapshot on
+### D2. Read only what is used, rather than reuse a snapshot
 
-Where a function that holds the batch lock calls another that reads the same batch again, the caller passes what it read. Inside `snapshot()`, the batch row already read is passed in rather than read twice.
+Most repeats come from one place. The media input code builds the whole snapshot to check scope, then again through `mediaSnapshot`, though its caller usually holds one already. It needs only the scope check and the batch's subject IDs, so it reads those, fresh each time. Inside one `captureInTransaction` the batch row is read once rather than twice.
 
-A snapshot may be reused only when both hold:
+Rejected: passing a snapshot on to be used again. The batch lock does not hold all of it still. The event cursor moves when a session reports progress, which takes no batch lock, so a reused snapshot could carry an old one. A cache keyed on the client has the same fault, and every capture write would have to clear it.
 
-- the transaction took the batch's exclusive lock before reading it, or runs at repeatable read, so no other transaction's edit can appear in between; and
-- the transaction has written nothing to the capture tables since.
-
-Rejected: a cache keyed on the client. Every capture write would have to clear it, and a write that forgot would return stale facts silently. `readTransaction` already answers repeats for read-only work, where nothing can go stale.
-
-Deliberate second reads stay: `lockedCapture` reads again after waiting for its locks, and answers compare the batch before and after an edit.
+Deliberate second reads stay: `lockedCapture` reads after waiting for its locks, an edit reads before, after and once published, and answers compare the batch before and after.
 
 ### D3. Pipelining on the app's pools
 
 `database()` opens its pool with `pipeline: true`, and `snapshot()` issues its statements together with `Promise.all`. PostgreSQL runs them in the order they were sent, on one connection, as it does now.
+
+The statements go in two waves:
+
+1. Every statement that needs only the batch ID and the stream ID, once the batch row is read. The memberships of evidence observations join this wave, because their statement does not use the observations' answer.
+2. The active groups, which are read only when a group has a location assignment, after the assignments are known. This wave stays sequential inside, because other callers share it.
+
+So a batch costs one round trip for its row, one for its contents and, with group locations, those of the second wave.
 
 - **Consistency.** At read committed each statement takes its own snapshot, as today. The statements run closer together, so the window between them shrinks.
 - **Errors.** Each statement has its own `Sync`. In a transaction, the ones after a failure fail with `25P02`, and `Promise.all` rejects with the first failure, which is the cause. The rollback is sent after them.
@@ -61,7 +63,7 @@ No persisted state is added or changed. Authority is unchanged: the scope check 
 
 ## Verification strategy
 
-- Unit: the scope check refuses what the full read refuses and sends two statements; a reused snapshot equals a fresh one.
+- Unit: the scope check refuses what the full read refuses and sends two statements; a media input over an unknown subject is still refused.
 - Integration: an image request reads no capture contents; the locks and refusals in `capture.service.locks`; snapshots from a real database are equal with and without pipelining; a statement failing inside a pipelined snapshot reports its own error and leaves the connection usable.
 - The existing suites prove unchanged behaviour. The full tiers run in CI.
 - Measurements before and after go on each PR.
