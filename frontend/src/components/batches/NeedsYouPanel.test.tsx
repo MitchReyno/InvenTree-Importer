@@ -78,7 +78,7 @@ const attention: BatchAttentionDto = {
 describe('NeedsYouPanel', () => {
   it('lists every open item grouped by its tab, each linking to its owner', async () => {
     const user = userEvent.setup()
-    render(<NeedsYouPanel attention={attention} />)
+    render(<NeedsYouPanel standing="current" attention={attention} />)
 
     await user.click(screen.getByRole('button', { name: '3 need you' }))
     const panel = screen.getByRole('dialog', { name: 'Needs you' })
@@ -100,7 +100,7 @@ describe('NeedsYouPanel', () => {
 
   it('closes once an item is chosen, so it does not cover the screen it opens', async () => {
     const user = userEvent.setup()
-    render(<NeedsYouPanel attention={attention} />)
+    render(<NeedsYouPanel standing="current" attention={attention} />)
 
     await user.click(screen.getByRole('button', { name: '3 need you' }))
     await user.click(screen.getByRole('link', { name: 'Open: A run needs recovery' }))
@@ -110,7 +110,7 @@ describe('NeedsYouPanel', () => {
 
   it('names each question by its step and marks other items by tone, never colour alone', async () => {
     const user = userEvent.setup()
-    render(<NeedsYouPanel attention={attention} />)
+    render(<NeedsYouPanel standing="current" attention={attention} />)
     await user.click(screen.getByRole('button', { name: '3 need you' }))
     const panel = screen.getByRole('dialog', { name: 'Needs you' })
 
@@ -129,7 +129,7 @@ describe('NeedsYouPanel', () => {
 
   it('closes from its own close button and returns focus to the pill', async () => {
     const user = userEvent.setup()
-    render(<NeedsYouPanel attention={attention} />)
+    render(<NeedsYouPanel standing="current" attention={attention} />)
     const pill = screen.getByRole('button', { name: '3 need you' })
 
     await user.click(pill)
@@ -141,7 +141,7 @@ describe('NeedsYouPanel', () => {
 
   it('closes with Escape and returns focus to the pill', async () => {
     const user = userEvent.setup()
-    render(<NeedsYouPanel attention={attention} />)
+    render(<NeedsYouPanel standing="current" attention={attention} />)
     const pill = screen.getByRole('button', { name: '3 need you' })
 
     await user.click(pill)
@@ -161,7 +161,12 @@ describe('NeedsYouPanel', () => {
       detail: 'Resistor bag',
       route: `${b}/review/lots/l?settle=problem`,
     }
-    render(<NeedsYouPanel attention={{ ...attention, items: [...attention.items, problem] }} />)
+    render(
+      <NeedsYouPanel
+        standing="current"
+        attention={{ ...attention, items: [...attention.items, problem] }}
+      />,
+    )
     await user.click(screen.getByRole('button', { name: '4 need you' }))
     const row = within(screen.getByRole('region', { name: 'Problems · Review' })).getByRole(
       'listitem',
@@ -175,10 +180,14 @@ describe('NeedsYouPanel', () => {
   })
 
   it('says when nothing needs the operator and when the list is truncated', () => {
-    const { rerender } = render(<NeedsYouPanel attention={{ ...attention, items: [] }} />)
+    const { rerender } = render(
+      <NeedsYouPanel standing="current" attention={{ ...attention, items: [] }} />,
+    )
     expect(screen.getByText('Nothing needs you')).toBeInTheDocument()
 
-    rerender(<NeedsYouPanel attention={{ ...attention, items_truncated: true }} />)
+    rerender(
+      <NeedsYouPanel standing="current" attention={{ ...attention, items_truncated: true }} />,
+    )
     expect(screen.getByRole('button', { name: '3+ need you' })).toBeInTheDocument()
   })
 })
@@ -203,6 +212,7 @@ describe('NeedsYouPanel question rows', () => {
 
     render(
       <NeedsYouPanel
+        standing="current"
         attention={{
           ...attention,
           items: [

@@ -272,7 +272,9 @@ test('saved values that can’t be read name the unsaved lot change, and Discard
     expect(screen.queryByText(/Couldn’t load the latest values/)).not.toBeInTheDocument(),
   )
   expect(screen.getByLabelText('Exact pieces')).toHaveValue('123')
-  expect(screen.queryByRole('heading', { name: newer.title })).not.toBeInTheDocument()
+  // The header names the newest read; a save still goes to the batch the draft was made on.
+  expect(screen.getByRole('heading', { name: newer.title })).toBeInTheDocument()
+  expect(screen.getByText(/changed since you started editing/)).toBeVisible()
 
   // It fails again; Discard drops exactly the named change, then the latest read is adopted.
   vi.mocked(client.read).mockRejectedValue(new Error('server_unreachable'))

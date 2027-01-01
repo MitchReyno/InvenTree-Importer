@@ -29,7 +29,7 @@ it('useBatchAttention reads each revision’s counts, showing the last until the
   await waitFor(() => expect(result.current.data?.revision).toBe('1'))
   rerender({ at: '2' })
 
-  expect([result.current.data?.revision, result.current.isPlaceholderData]).toEqual(['1', true])
+  expect([result.current.data?.revision, result.current.standing]).toEqual(['1', 'updating'])
   await waitFor(() => expect(result.current.data?.revision).toBe('2'))
   expect(read.mock.calls).toEqual([['b'], ['b']])
   const key = serverQueryKey(fixtureScope, 'attention', 'b', '2')
@@ -38,7 +38,7 @@ it('useBatchAttention reads each revision’s counts, showing the last until the
   const off = renderHook(() => useBatchAttention(undefined, 'c', undefined), {
     wrapper: serverState(cache),
   })
-  expect(off.result.current.fetchStatus).toBe('idle')
+  expect(off.result.current.query.fetchStatus).toBe('idle')
 })
 
 it('useBatchAttention tries a failed read again within 15 s with routine polling off', async () => {
@@ -50,7 +50,7 @@ it('useBatchAttention tries a failed read again within 15 s with routine polling
   const { result } = renderHook(() => useBatchAttention({ read }, 'b', '1'), {
     wrapper: serverState(cache),
   })
-  await waitFor(() => expect(result.current.isError).toBe(true))
+  await waitFor(() => expect(result.current.standing).toBe('unavailable'))
 
   await act(() => vi.advanceTimersByTimeAsync(15_100))
   await waitFor(() => expect(result.current.data?.revision).toBe('1'))

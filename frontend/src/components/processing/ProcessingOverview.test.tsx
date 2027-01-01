@@ -131,6 +131,7 @@ function overview(overrides: Partial<Parameters<typeof ProcessingOverview>[0]> =
       onOpenSession={vi.fn()}
       activity={[]}
       attention={attention}
+      attentionStanding="current"
       lots={lots}
       matchQuestions={0}
       standing="current"
@@ -221,7 +222,7 @@ describe('ProcessingOverview', () => {
   })
 
   it('says Needs you is partial when the attention read failed, keeping the agent questions', () => {
-    const { unmount } = overview({ attention: undefined, attentionUnavailable: true })
+    const { unmount } = overview({ attention: undefined, attentionStanding: 'unavailable' })
     const needs = screen.getByRole('region', { name: 'Needs you' })
     expect(needs).toHaveTextContent('Review and Changes items are not listed')
     expect(
@@ -232,7 +233,7 @@ describe('ProcessingOverview', () => {
 
     overview({
       attention: undefined,
-      attentionUnavailable: true,
+      attentionStanding: 'unavailable',
       source: { ...source, questions: [] },
     })
     const empty = screen.getByRole('region', { name: 'Needs you' })

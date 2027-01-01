@@ -468,7 +468,8 @@ test.each([
         queryKey: serverQueryKey(scope, 'processing', batchId),
       })
     })
-    expect(await screen.findByText('Status unavailable', {}, { timeout: 5000 })).toBeVisible()
+    const said = await screen.findAllByText('Status unavailable', {}, { timeout: 5000 })
+    expect(said[0]).toBeVisible()
   },
 )
 
@@ -486,13 +487,14 @@ test('a lot read since a draft was opened is on the page, which is updating unti
   })
   const lots = within(screen.getByRole('region', { name: 'Lots' }))
   await waitFor(() => expect(lots.getAllByText('Packet added since').length).toBeGreaterThan(0))
-  expect(screen.getByText('Updating…')).toBeVisible()
+  const progress = within(screen.getByRole('region', { name: 'Progress' }))
+  expect(progress.getByText('Updating…')).toBeVisible()
 
   vi.mocked(client.read).mockResolvedValue({ ...snapshot, capture_revision: revision })
   await act(async () => {
     await queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batchId) })
   })
-  await waitFor(() => expect(screen.queryByText('Updating…')).toBeNull())
+  await waitFor(() => expect(progress.queryByText('Updating…')).toBeNull())
 })
 
 test('a photo removed elsewhere, which raises no revision, makes Examine say its readings are older', async () => {
@@ -582,7 +584,8 @@ test('a lot split elsewhere leaves the step totals while a draft keeps the page�
     await queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batchId) })
   })
   await waitFor(() => expect(steps.queryByText(/of 1$/)).toBeNull())
-  expect(screen.queryByText('Updating…')).toBeNull()
+  const progress = within(screen.getByRole('region', { name: 'Progress' }))
+  expect(progress.queryByText('Updating…')).toBeNull()
 })
 
 test('Examine marks a lot with a field question', async () => {
