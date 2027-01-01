@@ -5,7 +5,7 @@
 Departures and surprises:
 
 - The store is in `effects-fake.ts`, which already made the run's tables. PR-B names it.
-- `fake_stock_detail.edited`, `fake_stock.barcode` and the request of every record but stock had no reader, so they are gone. `fake.stocks()` read the same rows as `fake.items()`, which stays and lists only what a request or `addItem` made.
+- `fake_stock_detail.edited`, `fake_stock.barcode` and the request of every record but stock had no reader, so they are gone. `fake.stocks()` read the same rows as `fake.items()`, which stays and leaves out the seeds.
 - Companies take one PK range, so an unseeded company from 12001 to 14000 now reads as a placeholder. Two cases that named 12999 as never made name 14999.
 - `owned-fake` lists as InvenTree does. One Match test relied on the difference: it asked for category 999's parameters to get every one. A category below the generated PKs counts as known, so it asks for 14999.
 - A seeded `part.part` parameter is stored as `part`, as a create's is.
@@ -31,6 +31,10 @@ One behaviour finding, and false statements in the plan, the guide and two comme
 - Introduced: two functions took any text as a list path. They take the four paths again.
 
 Impact check of the fixes: every reader of an attachment list's order is `newestAttachmentsPath`'s caller or a test. The other `deletePart` callers delete a Part once, or twice with nothing seeded between.
+
+## PR-A review round 2 (same reviewer, at `a01299ff`)
+
+Code and tests clean. Two sentences corrected, in these notes and in design D8.
 
 ## Open items
 

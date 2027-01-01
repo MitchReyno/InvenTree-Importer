@@ -44,7 +44,7 @@ Renames and edits in one PR hide the edits. PR-B only moves files.
 
 ### D8. Files list by day, then by ID
 
-InvenTree keeps an upload's date, not its time, and breaks a tie by PK in the direction asked for (`InvenTreeOrderingFilter`, InvenTree/filters.py). The mock listed every upload as sent now, and broke the tie the other way. A row now keeps when it was sent, so the order had to be decided, and it follows the source. The app asks for the newest first when it looks for a file it sent, and goes through the page until one matches. So the order decides only which of two identical files it takes, now the later one, as on InvenTree.
+InvenTree keeps an upload's date, not its time, and breaks a tie by PK in the direction asked for (`InvenTreeOrderingFilter`, InvenTree/filters.py). The mock listed every upload as sent now, and broke the tie the other way. A row now keeps when it was sent, so the order had to be decided, and it follows the source. The app asks for the newest first when it looks for a file it sent, and goes through the page until one matches. So the order decides which candidate it checks first, and which of two identical files it takes: now the later one, as on InvenTree.
 
 ## State, authority and failure behavior
 
