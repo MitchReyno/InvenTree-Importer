@@ -500,7 +500,7 @@ jobs:
         run: |
           args=()
           # A tier baseline may measure a commit whose integration tier wrote JUnit alone.
-          for index in 0 1 2 3; do
+          for index in 0 1 2 3 4; do
             shard=".temp/ci-shard-reports/intake-shard-pg-$index/"
             if [ -f "${shard}vitest.json" ]; then
               args+=(--vitest "intake-server=${shard}vitest.json")
@@ -567,7 +567,7 @@ jobs:
           args=()
           # A shard's Vitest report times its Vitest files. Its JUnit times the files on the
           # built-in runner: the mounted ones, or every file of a commit from before Vitest.
-          for index in 0 1 2 3 4; do
+          for index in 0 1 2 3; do
             shard=".temp/ci-shard-reports/intake-shard-functional-$index/"
             if [ -f "${shard}vitest.json" ]; then
               args+=(--vitest "intake-server=${shard}vitest.json")
