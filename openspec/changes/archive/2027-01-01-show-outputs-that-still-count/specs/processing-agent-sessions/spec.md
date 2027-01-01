@@ -8,25 +8,25 @@ The Processing read SHALL show the newest output of each kind for its lot, as cu
 
 - **GIVEN** a lot whose failed session published a Research output that is not stale
 - **WHEN** the operator starts it fresh and no session has claimed it, or the new one has published nothing
-- **THEN** Processing lists the lot with that output as current, and Review still uses its values.
+- **THEN** Processing lists the lot with that output as it was, and Review still uses its values.
 
 #### Scenario: The new session publishes
 
 - **GIVEN** that lot, whose new session then publishes a Research output
 - **WHEN** Processing and Review are read
-- **THEN** only the new output is current, and nothing is offered from the earlier one.
+- **THEN** only the new output counts, and nothing is offered from the earlier one.
 
 #### Scenario: The new session finishes without that kind
 
 - **GIVEN** a lot started fresh, whose new session publishes an identity amendment and finishes with no Research output
 - **WHEN** Processing is read
-- **THEN** the earlier Research output is still shown as current beside the amendment.
+- **THEN** the earlier Research output is still shown as it was, beside the amendment.
 
 #### Scenario: The newest goes stale
 
 - **GIVEN** a lot with two Research outputs, the newer of which goes stale
 - **WHEN** Processing and Review are read
-- **THEN** the newer is shown as stale, the older is not current, and Review is offered values from neither.
+- **THEN** the newer is shown as stale, the older doesn't count, and Review is offered values from neither.
 
 ### Requirement: A kept output replaces what it was kept from
 
@@ -36,11 +36,11 @@ An output a session kept SHALL count as the newest of its kind for its lot, and 
 
 - **GIVEN** a lot whose session published output A and then output B, and B goes stale while A doesn't
 - **WHEN** the session keeps A
-- **THEN** a copy of A is stored and is the lot's only current output of that kind.
+- **THEN** a copy of A is stored and is the lot's only output of that kind that counts.
 
 ### Requirement: An identity amendment counts while Match holds it
 
-Research's identity amendments add to each other. Each SHALL be shown as current while it is not stale and Match holds it: in the lot's identity, waiting to be applied, or with its question open. One that was refused or dropped SHALL NOT become current again.
+Research's identity amendments add to each other. Each SHALL be shown as current or provisional while it is not stale and Match holds it: in the lot's identity, waiting to be applied, or with its question open. One that was refused or dropped SHALL NOT count again.
 
 #### Scenario: An amendment Match dropped
 

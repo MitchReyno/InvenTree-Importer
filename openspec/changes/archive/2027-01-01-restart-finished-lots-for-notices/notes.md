@@ -220,6 +220,8 @@ A PostgreSQL case covers the combination the round named.
 
 **Archive PR, round 1 (Codex), on `87215f25d`:** four points about the synced text and one about the tasks, all Introduced and fixed in both the archived deltas and the main specs. The output rule left out provisional outputs, the rule on confirmed fills left out that the confirmed output mustn't be stale, the failed-session rule left out the retry limit, and a scenario here said that a lot stays in its session, which the main specs will say only once `revalidate-stale-lots-in-session` is synced. The scenario now starts from a session that kept its lot. That change's own copy of the failed-session rule still leaves out the limit.
 
+**Archive PR, round 2 (Codex), on `4d359a2f0`:** two more rules said "current" where a provisional output counts too, the same class as round 1's. Every use of "current" for an output in both changes' deltas was then checked and reworded, in the archive and in the main specs.
+
 ## Final open items
 
 None belongs to this change. Each has its own issue, and all are Pre-existing:

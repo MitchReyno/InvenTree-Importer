@@ -30,7 +30,7 @@ A Part's value, its name included, and a lot's packaging, date code, condition a
 
 ### Requirement: A confirmed fill follows the newest output
 
-A parameter value the operator confirmed from Research SHALL be planned only while the lot's newest Research output is current and gives that value. Otherwise it SHALL wait, until the operator confirms a value or, while the output they confirmed it from isn't stale, the newest one gives it again.
+A parameter value the operator confirmed from Research SHALL be planned only while the lot's newest Research output isn't stale and gives that value. Otherwise it SHALL wait, until the operator confirms a value or, while the output they confirmed it from isn't stale, the newest one gives it again.
 
 #### Scenario: Research gives another value
 
@@ -60,7 +60,7 @@ A part number or manufacturer an agent gave SHALL be provisional when the level 
 
 Records SHALL fill a Part's manufacturer from its lots' merged identities only when all of these hold:
 
-- no current `research/1` proposal about the Part or its lots gives one, existing or new;
+- no `research/1` proposal about the Part or its lots that still counts gives one, existing or new;
 - the identity that gives the Part's MPN names one;
 - the makers those identities name agree with each other, and with exactly one manufacturer the batch has read.
 
