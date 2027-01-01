@@ -52,6 +52,8 @@ test('a file that takes a profile name from the test kit is found, in every form
     'named.test.ts': `import { deferred, runs } from ${KIT}`,
     'renamed.test.ts': `import { runs as count } from ${KIT}`,
     'lines.test.tsx': `import {\n  deferred,\n  profile,\n} from ${KIT}`,
+    'noted.test.ts': `import { /* counts, and */ runs } from ${KIT}`,
+    'noted-line.test.ts': `import {\n  deferred, // waits, then\n  runs,\n} from ${KIT}`,
     'namespace.test.ts': `import * as kit from ${KIT}`,
     'dynamic.test.ts': `const { runs } = await import(${KIT})`,
     'second.test.ts': `import { deferred } from ${KIT}\nimport { runs } from ${KIT}`,

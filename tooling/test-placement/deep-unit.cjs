@@ -29,6 +29,7 @@ const TEST_FILE = /\.test\.[cm]?tsx?$/
 /** The names listed between an import's or export's braces, as the module offers them. */
 function listedNames(list, pick) {
   return list
+    .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
     .split(',')
     .map((entry) => entry.trim().replace(/^type\s+/, ''))
     .filter(Boolean)

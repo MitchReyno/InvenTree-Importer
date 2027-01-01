@@ -339,7 +339,7 @@ jobs:
         run: pnpm --filter @invimport/test-kit typecheck
       - name: Test report directory
         run: mkdir -p "$RUNNER_TEMP/test-reports"
-      # Each package's tests run once, a level at a time. A level whose kind is switched on
+      # The usual pass runs each package's tests once, a level at a time. A level whose kind is switched on
       # measures coverage into coverage/, which the Coverage job gathers; an empty directory name
       # measures nothing. The unit level is timed whole for its elapsed gate: the reports time
       # cases only. The test kit keeps one file on the built-in runner, which reports through
@@ -421,7 +421,7 @@ jobs:
       - name: Test guest egress policy
         timeout-minutes: 20
         run: pnpm test:deployment
-      # Every test file runs once, under the runner that owns it; the timings step reads the list.
+      # The usual pass runs every test file once, under the runner that owns it; the timings step reads the list.
       - name: Test file collection
         run: node tooling/test-placement/node-collection.cjs --write "$RUNNER_TEMP/test-reports/node-collection.json"
       # Fails when a file of these packages is in no report, so this one is not best effort.
