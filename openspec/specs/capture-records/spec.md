@@ -355,7 +355,7 @@ Drafts SHALL be retained with revision checks and immutable history. A draft no 
 
 ### Requirement: A previewed command does what its preview said
 
-Applying a bulk edit, split, merge or move SHALL carry the impact its preview gave. It SHALL be refused with 409 `impact_changed`, writing nothing, when it would by then have any other impact, even at the same batch revision. An exact retry of an applied command SHALL give its first answer, whatever has changed since.
+Applying a bulk edit, split, merge or move SHALL carry the impact its preview gave. While the batch is still at the revision the command expects, it SHALL be refused with 409 `impact_changed`, writing nothing, when it would by then have any other impact. At another revision it is refused with 412 `revision_conflict` first. An exact retry of an applied command SHALL give its first answer, whatever has changed since.
 
 #### Scenario: Reviewed after the preview
 
