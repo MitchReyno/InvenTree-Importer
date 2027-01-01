@@ -118,7 +118,7 @@ test.each([
 
 test('a file no lot uses says so, with nothing else to warn of', async () => {
   show([file(1)])
-  expect(await screen.findByText('No lot uses it.')).toBeVisible()
+  expect(await screen.findByText('No lot is linked directly to it.')).toBeVisible()
   expect(screen.queryByText(/no supporting evidence/)).toBeNull()
   expect(screen.queryByRole('list')).toBeNull()
   expect(screen.getByText(/You can restore it from Deleted files\./)).toHaveTextContent(
@@ -188,7 +188,7 @@ test('a read that fails keeps them, and can be tried again', async () => {
   expect(button('Delete 2 files')).toBeDisabled()
   down = false
   await userEvent.click(button('Check again'))
-  expect(await screen.findByText('No lot uses them.')).toBeVisible()
+  expect(await screen.findByText('No lot is linked directly to them.')).toBeVisible()
   expect(screen.queryByRole('alert')).toBeNull()
   expect(button('Delete 2 files')).toBeEnabled()
 })
@@ -200,7 +200,7 @@ test.each([
   show(files(count))
   expect(listed('Files to delete')).toHaveLength(pictured)
   expect(screen.queryByText(/^and \d+ more$/)?.textContent ?? null).toBe(rest)
-  expect(await screen.findByText('No lot uses them.')).toBeVisible()
+  expect(await screen.findByText('No lot is linked directly to them.')).toBeVisible()
 })
 
 test.each([
@@ -216,7 +216,7 @@ test.each([
 
 test('a delete that must wait says why', async () => {
   show([file(1)], undefined, { waitReason: 'Reading the media again…' })
-  expect(await screen.findByText('No lot uses it.')).toBeVisible()
+  expect(await screen.findByText('No lot is linked directly to it.')).toBeVisible()
   expect(screen.getByRole('status')).toHaveTextContent('Reading the media again…')
   expect(button('Delete file')).toBeDisabled()
   expect(button('Cancel')).toBeEnabled()
@@ -243,7 +243,7 @@ test('a read that finds the files gone while their delete is sent is not shown a
   }
 
   const { read } = show(items, removalImpact, { busy: true }, cache)
-  expect(await screen.findByText('No lot uses it.')).toBeVisible()
+  expect(await screen.findByText('No lot is linked directly to it.')).toBeVisible()
   gone = true
   await act(async () => {
     freshReads(cache).noteHint()
@@ -252,7 +252,7 @@ test('a read that finds the files gone while their delete is sent is not shown a
   expect(read.mock.calls.length).toBeGreaterThan(1)
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.queryByRole('status')).toBeNull()
-  expect(screen.getByText('No lot uses it.')).toBeVisible()
+  expect(screen.getByText('No lot is linked directly to it.')).toBeVisible()
 })
 
 test('otherwise it closes without deleting', async () => {

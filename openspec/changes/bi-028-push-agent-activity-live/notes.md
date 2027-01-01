@@ -647,3 +647,4 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 1 (`c670d86c5`): two findings, both pre-existing.
     - Fixed: deleting a photo also clears the confirmed Part and stock images cropped from it, for good, and the dialog didn't say. The impact now names the active lots that lose one (`cleared_image_lot_ids`), so the dialog shows them and the server checks them.
     - Filed as #1847: an unrelated media edit still makes the operator reopen the dialog, because every media edit is held to the media revision. Undo of a move has the same limit (#1689), chosen on purpose. Nothing is lost and the dialog says what to do.
+  - Round 2 (`de89d3d32`): nothing blocking. Its one minor, pre-existing, is fixed: "No lot uses it" was untrue of a photo a lot relies on through its Part, so the dialog now says no lot is linked directly to it.

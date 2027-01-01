@@ -218,7 +218,7 @@ export function RemovalDialog({
                 </List>
               </section>
             ) : (
-              <Paragraph>No lot uses {pronoun}.</Paragraph>
+              <Paragraph>No lot is linked directly to {pronoun}.</Paragraph>
             )}
             {bareLots.length > 0 && (
               <Banner tone="warn">
