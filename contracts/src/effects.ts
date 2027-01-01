@@ -244,6 +244,18 @@ export const EffectAnswers = object({
   ]),
   check: Type.Union([Type.Null(), EffectRecordCheck]),
 })
+/** A record in InvenTree that a step goes on. */
+export const StepRecord = object({
+  /** InvenTree's own name for the kind of record. */
+  model: Type.Union(
+    (['part', 'stockitem', 'manufacturerpart', 'purchaseorder'] as const).map((value) =>
+      Type.Literal(value),
+    ),
+  ),
+  pk: PositivePk,
+  /** A round of the batch last found it deleted, or the Part that takes it along. */
+  deleted: Type.Optional(Type.Literal(true)),
+})
 export const SupportedEffectResult = object({
   ...SupportedEffectPreview.properties,
   certainty: Type.Union([Type.Literal('none'), Type.Literal('unknown'), Type.Literal('confirmed')]),
@@ -317,6 +329,11 @@ export const SupportedEffectResult = object({
    * operator kept, or every lot it could be for is excluded.
    */
   needs_nobody: Type.Optional(Type.Literal(true)),
+  /**
+   * The record in InvenTree this step goes on, once no round can send it. Left out while that isn't
+   * known, and for a step that makes a record of its own.
+   */
+  goes_on: Type.Optional(StepRecord),
   /** This round never made it, and this later one was approved to. */
   prepared_again: Type.Optional(RoundRef),
 })
@@ -331,12 +348,14 @@ export const effectsSchemas = {
   MatchingStock,
   EffectRecordCheck,
   EffectAnswers,
+  StepRecord,
   SupportedEffectResult,
 }
 export type InventoryPartSpecDto = Static<typeof InventoryPartSpec>
 export type InventoryMappingDto = Static<typeof InventoryMapping>
 export type InventoryModelDto = Static<typeof InventoryModel>
 export type SupportedEffectPreviewDto = Static<typeof SupportedEffectPreview>
+export type StepRecordDto = Static<typeof StepRecord>
 export type SupportedEffectResultDto = Static<typeof SupportedEffectResult>
 export type PartOutputDto = Static<typeof PartOutput>
 export type MatchingStockDto = Static<typeof MatchingStock>

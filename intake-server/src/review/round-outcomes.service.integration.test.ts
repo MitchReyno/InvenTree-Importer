@@ -302,8 +302,9 @@ describe('when a round stops asking for somebody', () => {
 
   test('a value of a Part its round made asks after a later round adds the lot, since it goes in by hand', async (t) => {
     const batch = await catalogueBatch(t)
-    const { batch: snapshot, a } = batch.capture
+    const { batch: snapshot, a, b, partId } = batch.capture
     const page = pages(batch.fixture, snapshot.id, a.id)
+    await batch.edit({ kind: 'lot', id: b.id, part_subject_id: partId })
     const rounds = importRounds(batch.fixture, batch)
     const first = await rounds.approved(await batch.prepared([a.id]))
     await loseSends(batch.fixture.db.pool, rounds, first, (kind) =>
@@ -312,14 +313,28 @@ describe('when a round stops asking for somebody', () => {
     const { runId } = await rounds.round([a.id])
 
     assert.strictEqual((await page.lot()).last_round!.run_id, runId)
-    const values = (await page.effects(first)).filter(({ kind }) => kind === 'parameter')
-    assert.isNotEmpty(values)
-    for (const value of values) {
+    const unmade = async () => {
+      const values = (await page.effects(first)).filter(({ kind }) => kind === 'parameter')
+      assert.isNotEmpty(values)
+      return values
+    }
+    const made = (await page.effects(first)).find(({ kind }) => kind === 'create_part')!
+    const on = { model: 'part' as const, pk: made.remote_pks[0]! }
+    for (const value of await unmade()) {
       assert.strictEqual(value.conflict, 'create_not_made')
       assert.notProperty(value, 'prepared_again')
       assert.notProperty(value, 'needs_nobody')
+      assert.deepEqual(value.goes_on, on)
     }
     assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
+
+    // Another lot's round finds the Part deleted.
+    const last = await rounds.approved(await batch.prepared([b.id]))
+    await batch.fake.deletePart(on.pk)
+    await rounds.apply(last)
+    for (const value of await unmade()) {
+      assert.deepEqual(value.goes_on, { ...on, deleted: true })
+    }
   })
 
   test('a change asks until every lot of its Part is excluded, whichever asked for it', async (t) => {

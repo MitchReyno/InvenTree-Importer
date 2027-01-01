@@ -5,6 +5,7 @@ import type {
   ManualPreviewDto,
   ManualRunDto,
   PreparationNodeDto,
+  StepRecordDto,
   SupportedEffectPreviewDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
@@ -328,9 +329,30 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
   const over = ({ not_sent_because: why }: SupportedEffectResultDto) =>
     why === 'kept_as_found'
 
-  const effects = supported.map((effect) =>
-    over(effect) ? { ...effect, needs_nobody: true as const } : effect,
-  )
+  /** The record a change goes on (`goesOn`, `intake-server/src/review/step-record.service.ts`). */
+  const recordOf = ({ kind, inputs }: SupportedEffectResultDto): StepRecordDto | undefined => {
+    if (kind !== 'manufacturer_datasheet') {
+      return inputs.part ? { model: 'part', pk: inputs.part } : undefined
+    }
+    const maker = supported.find(
+      ({ operation_key: key }) => key === inputs.manufacturer_part_operation_key,
+    )
+    return maker?.certainty === 'confirmed'
+      ? { model: 'manufacturerpart', pk: maker.remote_pks[0]! }
+      : undefined
+  }
+
+  const effects = supported.map((effect) => {
+    const unmade = effect.rejected || effect.conflict || effect.not_sent_because
+    const on = effect.certainty === 'none' && unmade ? recordOf(effect) : undefined
+    return {
+      ...effect,
+      ...(over(effect) ? { needs_nobody: true as const } : {}),
+      ...(on ? { goes_on: on } : {}),
+      // A test's own record, such as one found deleted since.
+      ...(effect.goes_on ? { goes_on: effect.goes_on } : {}),
+    }
+  })
   return {
     run_id: id(60),
     batch_id: BATCH_ID,

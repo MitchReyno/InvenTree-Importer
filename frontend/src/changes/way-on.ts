@@ -2,9 +2,11 @@ import type {
   CaptureSnapshotDto,
   ManualRunDto,
   RoundRefDto,
+  StepRecordDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { partNeverMade, ruledOut, stockNeverAdded } from './catalogue-results'
+import { recordName } from './inventree-records'
 import { PROMISES, neverSent } from './promises'
 import {
   afterKeeping,
@@ -12,6 +14,7 @@ import {
   canGoInByHand,
   isThere,
   onceNeeded,
+  sentenceCase,
   stopsAgain,
   type Advice,
   type StepKind,
@@ -73,31 +76,10 @@ const WRITTEN_TO: Record<StepKind, keyof typeof BY_HAND | null> = {
   complete_order: 'order',
 }
 
-/** Whether InvenTree has the record a step was to be written to, as far as its round says. */
-function hasTarget(effect: Effect, effects: readonly Effect[]) {
-  const target = WRITTEN_TO[effect.kind]
-  if (effect.target_deleted) {
-    return false
-  }
-  if (target === 'item' || target === 'itemRecord') {
-    return effect.stock_item !== undefined
-  }
-  if (target === 'order' || target === 'orderRecord') {
-    return effects.every(
-      ({ kind, certainty }) => kind !== 'create_order' || certainty === 'confirmed',
-    )
-  }
-  const makers: ReadonlySet<StepKind> = new Set(['manufacturer', 'add_manufacturer_part'])
-  const needed = effects.filter(({ kind, part_subject_id: part, operation_key: key }) =>
-    target === 'makerFile'
-      ? makers.has(kind) && effect.dependencies.includes(key)
-      : kind === 'create_part' && part === effect.part_subject_id,
-  )
-  return needed.every(({ certainty }) => certainty === 'confirmed')
-}
-
 /** The one way on for a step its round never made. */
 export type WayOn = Advice & {
+  /** The record in InvenTree it is to be done on by hand, unless that was deleted. */
+  on?: StepRecordDto
   /** The later round that took it up, which its text names. */
   round?: RoundRefDto
   /** The step whose page its place is, when that isn't the step itself. */
@@ -132,16 +114,7 @@ export function wayOn(
     return { text: `Prepared again in round ${number}.`, round: effect.prepared_again }
   }
   if (!effect.may_prepare_again) {
-    const target = WRITTEN_TO[effect.kind]
-    const byHand =
-      target &&
-      roundOver &&
-      !effect.needs_nobody &&
-      neverMade(effect) &&
-      canGoInByHand(effect) &&
-      hasTarget(effect, effects)
-    const written = target === 'change' && !isThere(effect) ? 'part' : target
-    return byHand && written ? { text: BY_HAND[written] } : null
+    return roundOver ? byHand(effect) : null
   }
   const beside = effects.find(
     (step) =>
@@ -173,6 +146,22 @@ export function wayOn(
   return onceNeeded(
     effects.find((step) => stopsAgain(step) && effect.dependencies.includes(step.operation_key)),
   )
+}
+
+/** What to do in InvenTree about a step no round can send, while there is a record to do it on. */
+function byHand(effect: Effect): WayOn | null {
+  const target = WRITTEN_TO[effect.kind]
+  const on = effect.goes_on
+  // What ruled it out is said already, and may be another record than the one it goes on.
+  const settled = effect.needs_nobody || effect.target_deleted || !canGoInByHand(effect)
+  if (!target || !on || settled || !neverMade(effect)) {
+    return null
+  }
+  if (on.deleted) {
+    const name = sentenceCase(recordName(on))
+    return { text: `${name} was deleted in InvenTree, so it can’t be done there either.`, on }
+  }
+  return { text: BY_HAND[target === 'change' && !isThere(effect) ? 'part' : target], on }
 }
 
 type Lots = Pick<CaptureSnapshotDto, 'archived' | 'lots'>
@@ -213,7 +202,8 @@ export function wayOnNow(
   roundOver: boolean,
 ): WayOn | null {
   const way = wayOn(effect, run.supported_effects ?? [], roundOver)
-  if (way?.round) {
+  // Neither is done in this batch, so archiving it changes nothing.
+  if (way?.round || way?.on) {
     return way
   }
   if (batch.archived) {
