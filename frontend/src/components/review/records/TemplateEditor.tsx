@@ -138,7 +138,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
               })),
             ]}
             value={draft.mappings[category] ?? ''}
-            disabled={disabled || busy}
+            disabled={disabled || busy || reading}
             onChange={(value) =>
               setDraft({ ...draft, mappings: { ...draft.mappings, [category]: value } })
             }
@@ -152,7 +152,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
               type="checkbox"
               aria-label={`Exclude ${partName(batch, id)}`}
               checked={draft.exclude.includes(id) || leftOut.includes(id)}
-              disabled={disabled || busy || leftOut.includes(id)}
+              disabled={disabled || busy || reading || leftOut.includes(id)}
               onChange={(event) =>
                 edit({
                   ...draft,
@@ -169,7 +169,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
       <PartsJoined
         label="Parts using this template"
         parts={joined.map((id) => partName(batch, id))}
-        disabled={disabled || busy}
+        disabled={disabled || busy || reading}
         onKeep={() => setDraft({ ...draft, parts: reached })}
         onTake={reset}
       />

@@ -126,7 +126,7 @@ export function ProposedCompanyEditor({
             : null
         }
         scope={scope}
-        disabled={blocked}
+        disabled={blocked || reading}
         onUseLikely={() => use(proposed.likely!.reference)}
         note={
           clash ??

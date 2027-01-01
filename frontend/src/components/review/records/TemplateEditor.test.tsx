@@ -4,7 +4,7 @@ import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto, InventoryPartSpecDto } from '@invimport/contracts'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, context, id, partA, partB, partC, ref } from '#/test/records-stage'
-import { readId, renderGaining, template } from '#/test/inventree-picks'
+import { readId, renderGaining, template, unanswered } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { TemplateEditor } from './TemplateEditor'
@@ -162,11 +162,22 @@ test('a template found in InvenTree is read into the batch and mapped to', async
   const mapped: CaptureSnapshotDto = {
     ...batch,
     target_context_id: context,
-    observations: batch.observations.map((item) =>
-      item.mapping?.kind === 'category_parameter'
-        ? { ...item, mapping: { ...item.mapping, template_id: '401' } }
-        : item,
-    ),
+    observations: [
+      ...batch.observations,
+      ...batch.observations.flatMap((item, index) =>
+        item.mapping?.kind === 'category_parameter' && item.mapping.template_id === COMPOSITION
+          ? [
+              {
+                ...item,
+                id: id(970 + index),
+                pk: String(970 + index),
+                label: item.label.replace('Composition', 'Material'),
+                mapping: { ...item.mapping, template_id: '401' },
+              },
+            ]
+          : [],
+      ),
+    ],
   }
   const save = vi.fn<Save>(async () => true)
   const { user } = renderGaining(
@@ -189,10 +200,33 @@ test('a template found in InvenTree is read into the batch and mapped to', async
   expect(screen.queryByRole('option', { name: /^Composition/ })).toBeNull()
   await user.keyboard('{Escape}')
   await pickOption(user, 'Use another template', 'Material (#401)')
-  await pickOption(user, 'Mapping in Resistors', 'Resistors · Composition')
-  await pickOption(user, 'Mapping in Capacitors', 'Capacitors · Composition')
+  await pickOption(user, 'Mapping in Resistors', 'Resistors · Material')
+  await pickOption(user, 'Mapping in Capacitors', 'Capacitors · Material')
   await user.click(saveButton())
   expect(save.mock.calls[0]?.[0]).toMatchObject({
     operation: { op: 'map_template', template: { observation_id: readId('401'), pk: '401' } },
   })
+})
+
+test('the rest of the form waits while another template is being read', async () => {
+  const { user, change } = renderGaining(
+    (shown) => (
+      <TemplateEditor
+        batch={shown}
+        pk={COMPOSITION}
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    { batch, inventree: [template('401', 'Material')], read: unanswered },
+  )
+  await pickOption(user, 'Use another template', 'Resistor type')
+  change(() => withPartC())
+  expect(screen.getByRole('button', { name: 'Take the new value' })).toBeEnabled()
+  await pickOption(user, 'Use another template', 'Material (#401)')
+  expect(screen.getByRole('button', { name: 'Take the new value' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: /^Keep/ })).toBeDisabled()
+  expect(picker('Mapping in Resistors')).toBeDisabled()
+  expect(leaveOut('Ceramic capacitor')).toBeDisabled()
 })

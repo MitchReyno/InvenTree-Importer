@@ -1,6 +1,14 @@
 import type { CatalogueModelDto, CatalogueRecordDto } from '@invimport/contracts'
 import type { CatalogueClient } from '#/catalogue/types'
 
+/** What the server says of a typed ID (`search`, intake-server/src/capture/catalogue.ts). */
+function exactId(query: string, record: CatalogueRecordDto | undefined) {
+  if (!/^[1-9]\d*$/.test(query)) {
+    return { status: 'not_requested' as const }
+  }
+  return record ? { status: 'found' as const, record } : { status: 'not_found' as const }
+}
+
 /** InvenTree's records as the server's catalogue routes answer them, a model at a time. */
 export function recordCatalogue(held: readonly CatalogueRecordDto[], targetContextId: string) {
   const coverage = (records: readonly CatalogueRecordDto[]) => ({
@@ -28,9 +36,7 @@ export function recordCatalogue(held: readonly CatalogueRecordDto[], targetConte
         query,
         results,
         coverage: coverage(results),
-        exact_id: record
-          ? { status: 'found' as const, record }
-          : { status: 'not_requested' as const },
+        exact_id: exactId(query, record),
       }
     },
   } as unknown as CatalogueClient

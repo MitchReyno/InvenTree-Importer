@@ -210,7 +210,7 @@ export function NewParameter({
             placeholder="Choose a mapping…"
             choices={mappings.map(({ value, label }) => ({ value, label }))}
             value={draft.mapping}
-            disabled={disabled || busy}
+            disabled={disabled || busy || reading}
             onChange={(value) => setDraft({ ...draft, mapping: value })}
           />
           <Label>
@@ -228,7 +228,7 @@ export function NewParameter({
         <FieldChanged
           label={template.label}
           now={added.value}
-          disabled={disabled || busy}
+          disabled={disabled || busy || reading}
           onKeep={() => setDraft({ ...draft, over: added, sent: undefined })}
           onTake={reset}
         />

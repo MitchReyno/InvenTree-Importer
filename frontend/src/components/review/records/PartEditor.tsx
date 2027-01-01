@@ -422,7 +422,7 @@ function CategoryField({
         <FieldChanged
           label="Category"
           now={specReferenceLabel(batch, spec.category) ?? 'a category no longer in this batch'}
-          disabled={disabled || busy}
+          disabled={disabled || busy || reading}
           onKeep={() => setDraft({ ...draft, from: spec.category, sent: undefined })}
           onTake={reset}
         />
@@ -441,7 +441,7 @@ function CategoryField({
                 placeholder="Choose a mapping…"
                 choices={linksFor(parameter.template).map(({ value, label }) => ({ value, label }))}
                 value={draft.mappings[key] ?? ''}
-                disabled={disabled || busy || dropped}
+                disabled={disabled || busy || reading || dropped}
                 onChange={(value) =>
                   setDraft({
                     ...draft,
@@ -453,7 +453,7 @@ function CategoryField({
                 <input
                   type="checkbox"
                   checked={dropped}
-                  disabled={disabled || busy}
+                  disabled={disabled || busy || reading}
                   onChange={(event) =>
                     setDraft({
                       ...draft,
@@ -469,7 +469,7 @@ function CategoryField({
                 <FieldChanged
                   label={name}
                   now={parameter.value}
-                  disabled={disabled || busy}
+                  disabled={disabled || busy || reading}
                   onKeep={() => setDraft({ ...draft, drop: { ...draft.drop, [key]: parameter } })}
                   onTake={() => setDraft({ ...draft, drop: without(draft.drop, key) })}
                 />

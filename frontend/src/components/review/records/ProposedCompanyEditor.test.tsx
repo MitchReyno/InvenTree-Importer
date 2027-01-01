@@ -5,7 +5,7 @@ import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { listedOptions, picker, pickOption } from '#/test/picker'
 import { batch, entry, id, partA, partB, ref } from '#/test/records-stage'
 import { DRAFT_SUPPLIER, withNewSupplier } from '#/test/existing-part'
-import { maker as inInvenTree, renderGaining } from '#/test/inventree-picks'
+import { maker as inInvenTree, renderGaining, unanswered } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { ProposedCompanyEditor } from './ProposedCompanyEditor'
@@ -210,4 +210,18 @@ test('a manufacturer found in InvenTree becomes the Part’s, with the proposed 
   expect(save.mock.calls[0]?.[0]).toMatchObject({
     operation: { op: 'set_mpn', company: { model: 'company', pk: '701' }, mpn: 'C0805' },
   })
+})
+
+test('the likely match and a new company wait while another is being read', async () => {
+  const proposed: Proposed = { ...maker, can_create: true, likely: supplier.likely }
+  const { user } = renderGaining((shown) => editor(proposed, shown, [partB], vi.fn()), {
+    batch: open,
+    inventree: [inInvenTree('701', 'KEMET Electronics')],
+    read: unanswered,
+  })
+  expect(useDigiKey()).toBeEnabled()
+  await pickOption(user, 'Use another manufacturer', 'KEMET Electronics (#701)')
+  expect(useDigiKey()).toBeDisabled()
+  expect(button('Create Kemet as a new manufacturer')).toBeDisabled()
+  expect(button('Use this manufacturer')).toBeDisabled()
 })

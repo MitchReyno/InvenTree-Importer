@@ -4,7 +4,7 @@ import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { pickOption, picker } from '#/test/picker'
 import { batch as records, partA, partB, ref } from '#/test/records-stage'
-import { renderGaining, supplier } from '#/test/inventree-picks'
+import { renderGaining, supplier, unanswered } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import { CompanyEditor } from './CompanyEditor'
 import type { Save } from './draft'
@@ -134,4 +134,32 @@ test('a company found in InvenTree is read into the batch and used', async () =>
   expect(save.mock.calls[0]?.[0]).toMatchObject({
     operation: { op: 'map_to_existing', reference: { model: 'company', pk: '700' } },
   })
+})
+
+test('the newer Parts can’t be taken or kept while a company is being read', async () => {
+  const onlyA = {
+    ...batch,
+    parts: batch.parts.map((part) =>
+      part.id === partB ? { ...part, choice: { mode: 'unset' as const } } : part,
+    ),
+  }
+  const { user, change } = renderGaining(
+    (shown) => (
+      <CompanyEditor
+        batch={shown}
+        role="supplier"
+        pk="12"
+        save={vi.fn()}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    { batch: onlyA, inventree: [supplier('700', 'Mouser')], read: unanswered },
+  )
+  await pickOption(user, 'Use another supplier', 'DigiKey (#602)')
+  change((now) => ({ ...now, parts: batch.parts }))
+  expect(screen.getByRole('button', { name: 'Take the new value' })).toBeEnabled()
+  await pickOption(user, 'Use another supplier', 'Mouser (#700)')
+  expect(screen.getByRole('button', { name: 'Take the new value' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Keep mine' })).toBeDisabled()
 })

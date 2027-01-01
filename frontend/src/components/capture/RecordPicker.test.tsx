@@ -17,6 +17,8 @@ import {
 } from '#/test/inventree-picks'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
 import { ref } from '#/test/records-stage'
+import { fixtureScope } from '#/test/render'
+import { recordCatalogue } from './fixtures/record-catalogue'
 import { RecordPicker } from './RecordPicker'
 
 const empty: CaptureSnapshotDto = { ...partBatch, observations: [], catalogue_drafts: [] }
@@ -129,6 +131,32 @@ describe('RecordPicker', () => {
     await user.type(picker('Record'), 'digi')
     await user.keyboard('{Enter}')
     expect(onChange.mock.calls).toEqual([[ref(911, 'company').observation_id, undefined]])
+  })
+
+  it('doesn’t offer one InvenTree listed earlier that is no longer a manufacturer', async () => {
+    const then = recordCatalogue(inventree, fixtureScope.targetContextId)
+    const now = recordCatalogue([supplier('12345', 'Nexperia')], fixtureScope.targetContextId)
+    const { user } = show({ catalogue: { ...then, search: now.search } })
+    await user.click(picker('Record'))
+    await screen.findByRole('option', { name: 'Nexperia (#12345)' })
+    await user.type(picker('Record'), '12345')
+    expect(await screen.findByText('No manufacturers match')).toBeVisible()
+  })
+
+  it('says a search failed, with those already loaded still to choose', async () => {
+    const catalogue = {
+      ...recordCatalogue(inventree, fixtureScope.targetContextId),
+      search: async () => Promise.reject(new Error('catalogue_unavailable')),
+    }
+    const { user } = show({ catalogue })
+    await user.click(picker('Record'))
+    await user.type(picker('Record'), 'nexp')
+    expect(
+      await screen.findByText(
+        'InvenTree can’t be searched, so only manufacturers already loaded are listed.',
+      ),
+    ).toBeVisible()
+    expect(listedOptions()).toEqual(['Nexperia (#12345)', 'Nexperia Labs (#12346)'])
   })
 
   it.each([

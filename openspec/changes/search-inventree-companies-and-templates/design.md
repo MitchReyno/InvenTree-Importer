@@ -33,6 +33,10 @@ Rejected: one `company` model with a role. The role is a filter on InvenTree's s
 
 `CategoryPicker` and `RecordPicker` are both thin over `CataloguePicker`, which holds what they share: the search, the read into the batch, the intent ticket, the "Reading…" status, the lock on the form's save, and the message when the read fails.
 
+One rule covers every form while a choice is being read. Only the picker itself and free text stay live. A control that saves, resets the draft, or sets something the choice would replace is disabled until the read ends.
+
+An exact ID that InvenTree answers with `not_found` also drops a record of that ID from the list loaded earlier, which can be older than the search.
+
 Rejected: putting companies and templates into `CategoryPicker`, whose parent-only and path rules don't apply to them.
 
 ### D3. Ranked as categories are

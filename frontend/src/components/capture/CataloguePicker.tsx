@@ -154,10 +154,13 @@ export function CataloguePicker({
     }
   }
 
-  const unsearched = catalogue.status === 'unavailable' || searchFailed
-  const searchStatus = unsearched
-    ? `InvenTree can’t be searched, so only this batch’s ${noun} are listed.`
-    : coverageText(catalogue.coverage, noun)
+  const unlisted = catalogue.status === 'unavailable'
+  let searchStatus = coverageText(catalogue.coverage, noun)
+  if (unlisted) {
+    searchStatus = `InvenTree can’t be searched, so only this batch’s ${noun} are listed.`
+  } else if (searchFailed) {
+    searchStatus = `InvenTree can’t be searched, so only ${noun} already loaded are listed.`
+  }
 
   return (
     <>
@@ -175,7 +178,11 @@ export function CataloguePicker({
         loading={catalogue.status === 'loading' || searching || isReading}
         loadingMessage={() => `Searching ${noun}…`}
         noOptionsMessage={() =>
-          unsearched ? `No match in this batch’s ${noun}` : `No ${noun} match`
+          unlisted
+            ? `No match in this batch’s ${noun}`
+            : searchFailed
+              ? `No match in the ${noun} already loaded`
+              : `No ${noun} match`
         }
         placeholder={placeholder}
         onMenuOpen={catalogue.onMenuOpen}

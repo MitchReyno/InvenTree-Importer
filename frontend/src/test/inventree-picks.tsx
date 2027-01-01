@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react'
+import { act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import type {
@@ -66,6 +67,9 @@ export function observationOf(
   return { ...read, model: 'company', mapping }
 }
 
+/** A read that stays out, as on a slow connection. */
+export const unanswered: CaptureObserve = () => new Promise(() => {})
+
 type Given = {
   batch: CaptureSnapshotDto
   /** What InvenTree has. */
@@ -91,23 +95,26 @@ export function renderGaining(
       first,
     )
 
-  let gained: (observation: CaptureObservationDto) => void = () => {}
+  let changed: (next: (batch: CaptureSnapshotDto) => CaptureSnapshotDto) => void = () => {}
 
   const observe = vi.fn<CaptureObserve>(async (model, pk) => {
     const observation = await (read ?? held)(model, pk)
     if (observation) {
-      gained(observation)
+      changed((now) => ({ ...now, observations: [...now.observations, observation] }))
     }
     return observation
   })
 
   function Form() {
     const [batch, setBatch] = useState(first)
-    gained = (observation) =>
-      setBatch((now) => ({ ...now, observations: [...now.observations, observation] }))
+    changed = setBatch
     return form(batch)
   }
 
   const view = render(<Form />, { clients: { catalogue }, commands: { observe } })
-  return { user: userEvent.setup(), observe, unmount: view.unmount }
+
+  const change = (next: (batch: CaptureSnapshotDto) => CaptureSnapshotDto) =>
+    act(() => changed(next))
+
+  return { user: userEvent.setup(), observe, unmount: view.unmount, change }
 }

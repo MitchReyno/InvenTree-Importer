@@ -4,6 +4,8 @@ import { expect, test, vi } from 'vitest'
 import type { BatchRecordDto, CapturePartSpecDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
 import { batch, partA, ref } from '#/test/records-stage'
+import { category } from '#/components/capture/fixtures/category-catalogue'
+import { renderGaining, unanswered } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
 import { PartEditor } from './PartEditor'
@@ -66,6 +68,8 @@ function show(changes: Partial<CapturePartSpecDto> = {}, shown: Shown = {}) {
     savedElsewhere: (next: Partial<CapturePartSpecDto>) => view.rerender(editor(next)),
   }
 }
+
+const noReport = () => {}
 
 const button = (name: string) => screen.getByRole('button', { name })
 
@@ -308,4 +312,25 @@ test('a closed editor changes nothing', () => {
   }
   expect(picker(MOVE)).toBeDisabled()
   expect(button('Use CF-47 (55) instead')).toBeDisabled()
+})
+
+test('the rest of a move waits while another category is being read', async () => {
+  const { user } = renderGaining(
+    (shown) => (
+      <PartEditor
+        batch={shown}
+        partId={partA}
+        spec={savedSpec}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={() => noReport}
+      />
+    ),
+    { batch, inventree: [category('77', 'Fuses')], read: unanswered },
+  )
+  await pickOption(user, 'Move to category', /Capacitors/)
+  expect(screen.getByRole('checkbox', { name: 'Drop Composition' })).toBeEnabled()
+  await pickOption(user, 'Move to category', /Fuses/)
+  expect(screen.getByRole('checkbox', { name: 'Drop Composition' })).toBeDisabled()
+  expect(picker('Composition in Capacitors')).toBeDisabled()
 })

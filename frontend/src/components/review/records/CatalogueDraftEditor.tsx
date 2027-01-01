@@ -144,7 +144,7 @@ export function CatalogueDraftEditor({ batch, draftId, unapplied, save, disabled
         <FieldChanged
           label={FIELD_NAMES[field]}
           now={conflict.now}
-          disabled={off}
+          disabled={off || reading}
           onKeep={() => update(keepDraftEdit(edits, saved, field))}
           onTake={() => update(takeSavedDraft(edits, field))}
         />

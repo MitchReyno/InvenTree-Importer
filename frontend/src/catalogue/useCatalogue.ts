@@ -95,6 +95,7 @@ export function useCatalogue(
       return {
         results: result.results,
         exact: result.exact_id.status === 'found' ? result.exact_id.record : null,
+        ...(result.exact_id.status === 'not_found' ? { absent: query } : {}),
       }
     },
     [batchId, client, model, scope.targetContextId],

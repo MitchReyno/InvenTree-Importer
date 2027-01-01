@@ -5,7 +5,12 @@ import { rankReferences, type RankTier } from '#/capture/reference-rank'
 export type PickerSearch = (
   query: string,
   signal: AbortSignal,
-) => Promise<{ results: readonly CatalogueRecordDto[]; exact: CatalogueRecordDto | null }>
+) => Promise<{
+  results: readonly CatalogueRecordDto[]
+  exact: CatalogueRecordDto | null
+  /** The exact ID typed, when InvenTree has no such record a picker can offer. */
+  absent?: string
+}>
 
 /** An InvenTree record a picker offers; `detail` marks one found by the exact ID typed. */
 export type ReferenceMatch = { record: CatalogueRecordDto; tier: RankTier | 'detail' }
@@ -40,6 +45,7 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     query: string
     results: readonly CatalogueRecordDto[]
     exact: CatalogueRecordDto | null
+    absent?: string
     failed: boolean
   } | null>(null)
   const [searching, setSearching] = useState(false)
@@ -80,6 +86,10 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     const query = input.trim()
     const current = remote?.search === search && remote.query === query ? remote : null
     const merged = new Map(candidates.map((record) => [record.pk, record]))
+    // The loaded records can be older than the search.
+    if (current?.absent) {
+      merged.delete(current.absent)
+    }
     for (const record of current?.results ?? []) {
       merged.set(record.pk, record)
     }

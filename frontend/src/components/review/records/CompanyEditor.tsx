@@ -49,7 +49,7 @@ export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props
       <PartsJoined
         label={`Parts using this ${role}`}
         parts={joined.map((id) => partName(batch, id))}
-        disabled={disabled || busy}
+        disabled={disabled || busy || reading}
         onKeep={() => setDraft({ ...draft, parts: partIds })}
         onTake={reset}
       />
