@@ -1,6 +1,6 @@
 import { assert, expect, test } from 'vitest'
 
-import { check, fc, REPLAY_VARIABLE } from './sequence.ts'
+import { check, fc, NEW_SEEDS_VARIABLE, REPLAY_VARIABLE } from './sequence.ts'
 
 const INTEGER: [fc.Arbitrary<number>] = [fc.integer({ min: 0, max: 1000 })]
 
@@ -31,6 +31,52 @@ test('check runs the profile count and passes a property that holds', async () =
   )
   assert.strictEqual(runs, 5)
   assert.match(String(executed), /"variant":"holds","profile":"quick","count":1,"tuples":"-?\d+@5"/)
+})
+
+/** The values one search of a passing property ran on. */
+async function searched(variant: string, env: Record<string, string>) {
+  const values: number[] = []
+  await check(
+    'intake/turn-error',
+    variant,
+    INTEGER,
+    (value) => {
+      values.push(value)
+    },
+    env,
+  )
+  return values
+}
+
+test('a search runs the same cases every time, and a longer one starts with them', async () => {
+  const quick = await searched('same', { TEST_PROFILE: 'quick' })
+  assert.deepEqual(
+    await searched('same', { TEST_PROFILE: 'quick', [NEW_SEEDS_VARIABLE]: '' }),
+    quick,
+  )
+  const longer = await searched('same', { TEST_PROFILE: 'ci' })
+  assert.isAbove(longer.length, quick.length)
+  assert.deepEqual(longer.slice(0, quick.length), quick)
+  assert.notDeepEqual(await searched('another', { TEST_PROFILE: 'quick' }), quick)
+})
+
+test('a run asked for new seeds searches other cases, and a failure still replays', async () => {
+  const fresh = { TEST_PROFILE: 'quick', [NEW_SEEDS_VARIABLE]: '1' }
+  const first = await searched('fresh', fresh)
+  assert.notDeepEqual(await searched('fresh', fresh), first)
+
+  const fails = (env: Record<string, string>) =>
+    failure(check('intake/turn-error', 'fresh', INTEGER, (value) => value < 500, env))
+  const failed = await fails({ TEST_PROFILE: 'ci', [NEW_SEEDS_VARIABLE]: '1' })
+  const replayed = await fails({ [NEW_SEEDS_VARIABLE]: '1', [REPLAY_VARIABLE]: replayOf(failed) })
+  assert.match(replayed, /after 1 runs[^]*\ncounterexample: \[500\]\n/)
+  assert.strictEqual(JSON.parse(replayOf(replayed)).seed, JSON.parse(replayOf(failed)).seed)
+})
+
+test('an unknown request for new seeds fails instead of running the fixed ones', async () => {
+  await expect(
+    searched('asked', { TEST_PROFILE: 'quick', [NEW_SEEDS_VARIABLE]: 'true' }),
+  ).rejects.toThrow('sequence_new_seeds_invalid: SEQUENCE_NEW_SEEDS is "true", not 1 or unset')
 })
 
 test('a failure names the shrunk case and a replay that reruns only it', async () => {
