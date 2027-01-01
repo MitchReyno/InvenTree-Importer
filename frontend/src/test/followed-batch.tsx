@@ -4,6 +4,7 @@ import {
   validate,
   type CaptureEditDto,
   type CaptureSnapshotDto,
+  type ManualIssueDto,
   type OperatorReviewDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
@@ -124,18 +125,24 @@ export function mountFollowed(
 
   let added = 0
 
-  function newLot() {
+  function newLot(given: Parameters<typeof captureLot>[0] = {}) {
     added += 1
     const id = uuid('3', 0x100 + added)
     return captureLot({
       id,
       label: `LED reel ${added}`,
       contribution_key: uuid('7', 0x100 + added),
+      ...given,
     })
   }
 
-  const listed = (lots: CaptureSnapshotDto['lots']) =>
-    lots.map((lot) => operatorLot(lot.id, lot.label, {}))
+  const listed = (lots: CaptureSnapshotDto['lots'], predecessors: string[] = []) =>
+    lots.map((lot) =>
+      operatorLot(lot.id, lot.label, {
+        part_subject_id: lot.part_subject_id,
+        predecessor_lot_ids: predecessors,
+      }),
+    )
 
   function addLotUnread() {
     const lot = newLot()
@@ -145,11 +152,13 @@ export function mountFollowed(
 
   /**
    * A split makes its lots and retires the first for good, in one revision that both reads show
-   * (`intake-server/src/operator-review/operator-review.service.ts`).
+   * (`intake-server/src/operator-review/operator-review.service.ts`). They keep its Part and location,
+   * and each has its own quantity (`splitLot` in `capture/operator-commands.service.ts`).
    */
   function splits(lotId: string) {
-    const { label } = current.lots.find((lot) => lot.id === lotId)!
-    const made = [newLot(), newLot()]
+    const { label, location, part_subject_id } = current.lots.find((lot) => lot.id === lotId)!
+    const kept = { location, part_subject_id, quantity: { mode: 'set' as const, value: '1' } }
+    const made = [newLot(kept), newLot(kept)]
     change((read) => ({
       ...read,
       lots: [
@@ -159,7 +168,7 @@ export function mountFollowed(
     }))
     review = {
       ...review,
-      lots: [...review.lots.filter((lot) => lot.lot_id !== lotId), ...listed(made)],
+      lots: [...review.lots.filter((lot) => lot.lot_id !== lotId), ...listed(made, [lotId])],
       retired_lots: [
         ...review.retired_lots,
         {
@@ -235,26 +244,17 @@ export function mountFollowed(
   }
 
   const manual = manualClient()
-  // Every lot of the batch, at its revision (`intake-server/src/review/manual.service.ts`), with
-  // what stops a retired one (`model.ts` beside it).
+  // Every lot of the batch, at its revision, reviewed only with nothing in the way
+  // (`manualWorkspace` in `intake-server/src/review/manual.service.ts`).
   vi.mocked(manual.workspace).mockImplementation(async () => ({
     ...workspace,
     revision: current.revision,
     cursor: current.cursor,
-    lots: current.lots.map((lot) => ({
-      lot_id: lot.id,
-      reviewed: false,
-      issues: lot.retired
-        ? [
-            {
-              code: 'lot_retired' as const,
-              message: 'This lot was split or merged; review its successor lots.',
-              lot_id: lot.id,
-              run_id: null,
-            },
-          ]
-        : [],
-    })),
+    lots: current.lots.map((lot) => {
+      const issues = issuesOf(current, lot)
+      const state = review.lots.find((item) => item.lot_id === lot.id)?.review_state
+      return { lot_id: lot.id, reviewed: state === 'reviewed' && !issues.length, issues }
+    }),
   }))
 
   const page = (route: string) => (
@@ -361,6 +361,35 @@ export function applied(
     }
   }
   throw new Error(`no simulated edit of ${change.kind}`)
+}
+
+/**
+ * What stops a lot, as `intake-server/src/review/model.ts` finds it. The batch has a default location
+ * and no group ones, so a location is never missing.
+ */
+function issuesOf(
+  { parts }: CaptureSnapshotDto,
+  lot: CaptureSnapshotDto['lots'][number],
+): ManualIssueDto[] {
+  const issue = (code: string, message: string) => ({ code, message, lot_id: lot.id, run_id: null })
+
+  if (lot.retired) {
+    return [issue('lot_retired', 'This lot was split or merged; review its successor lots.')]
+  }
+  const choice = parts.find((part) => part.id === lot.part_subject_id)?.choice.mode
+  return [
+    ...(choice === 'set' || choice === 'create'
+      ? []
+      : [
+          issue(
+            'part_choice_required',
+            'Explicitly choose a new Part or an observed existing Part for this lot.',
+          ),
+        ]),
+    ...(lot.quantity.mode === 'set'
+      ? []
+      : [issue('quantity_required', 'Choose an exact positive quantity for this lot.')]),
+  ]
 }
 
 /** One live session: Research for the drawer, or Examine's lead for its own step. */
