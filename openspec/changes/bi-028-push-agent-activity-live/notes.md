@@ -462,3 +462,8 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - The update and restore banner listed sent messages as unsent drafts.
     - Minor: an Ask's retry could insert after the record's revision moved. It now asks only for the receipt.
   - Impact check before round 2: readers of `useHeldPendingMessages` (only the banner) and `hasPendingMessages` (unchanged). `useShowsRequest` is set and cleared by mounting, counted, so two controls for one message don't clear each other. A hidden Ask only looks up its receipt, so it can't queue anything.
+  - Round 2 (`90948bf16`): one blocking and three minor, one of them PR-B4b's. Two rounds found recovery that went with its form, so the reason a send failed now sits in `pending-messages.ts` beside its text, set by the answer and cleared by an edit, a discard or a new attempt.
+    - A refusal that landed after its field had gone was lost. Any refused or unresolved Ask with no control on screen now shows.
+    - Dismissing an old refusal could delete a newer draft. Editing the text now retires the refusal.
+    - A lookup for a removed photo's request now says it was queued.
+  - Impact check before round 3: `problem` is read by Tell Examine, Ask and the hidden Asks only. Siblings with their own state: the chat box puts refused text back in its stored draft even after it unmounts, sharper-photo requests have their own store, and Images redo is held by the navigation guard.

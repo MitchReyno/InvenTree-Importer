@@ -518,6 +518,22 @@ it('keeps an unconfirmed request recoverable once its photo has gone', async () 
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
+it('says a request had arrived once its photo has gone', async () => {
+  const user = userEvent.setup()
+  const send = vi.fn<SharperAsk['send']>().mockRejectedValueOnce(new Error('lost'))
+  const mounted = render(<ExamineView batch={batch} lead={lead} sharper={sharperAsk(send)} />)
+  await user.click(
+    within(screen.getByLabelText('Photo 2')).getByRole('button', {
+      name: 'Ask for a sharper photo',
+    }),
+  )
+  await screen.findByText(/was not confirmed/)
+  const empty = { ...batch, evidence_observations: [], lots: [] }
+  mounted.rerender(<ExamineView batch={empty} lead={undefined} sharper={sharperAsk(send)} />)
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('was queued')
+})
+
 it('asks the newer lead session only for the receipt of a request sent to the last one', async () => {
   const user = userEvent.setup()
   const send = vi.fn<SharperAsk['send']>().mockRejectedValueOnce(new Error('lost'))

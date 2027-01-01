@@ -201,6 +201,8 @@ export function ExamineView({
   const requests = useSyncExternalStore(store.subscribe, store.get)
   const record = store.set
   const gate = useWriteGate()
+  // The request last looked up for a photo that has gone, whose answer has no row of its own.
+  const [lookedUp, setLookedUp] = useState<string | null>(null)
   // The last evidence seen per version, so a failed media read keeps an open region editor.
   const seenEvidence = useRef(new Map<string, NonNullable<typeof media>['evidence'][number]>())
 
@@ -261,13 +263,20 @@ export function ExamineView({
   // A request outlives its photo here, so it can still be resolved.
   const orphans = Object.entries(requests).filter(
     ([version, { state }]) =>
-      !photos.includes(version) && (state === 'unconfirmed' || state === 'refused'),
+      !photos.includes(version) &&
+      (state === 'unconfirmed' ||
+        state === 'refused' ||
+        (state === 'sent' && lookedUp === version)),
   )
 
   const orphaned =
     sharper &&
     orphans.map(([version, { request, state, problem }]) =>
-      state === 'refused' ? (
+      state === 'sent' ? (
+        <Small key={version} role="status">
+          “{request.text}” was queued.
+        </Small>
+      ) : state === 'refused' ? (
         <RefusedRequest
           key={version}
           text={request.text}
@@ -279,7 +288,10 @@ export function ExamineView({
           key={version}
           text={request.text}
           problem={problem}
-          onRetry={() => void sendSharper(version, request, true)}
+          onRetry={() => {
+            setLookedUp(version)
+            void sendSharper(version, request, true)
+          }}
           onDiscard={() => store.clear(version)}
         />
       ),

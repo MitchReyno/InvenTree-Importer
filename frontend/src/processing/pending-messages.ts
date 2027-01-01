@@ -8,7 +8,12 @@ export type HeldRequest = AgentRequest & { state: 'sending' | 'unconfirmed' }
  * Unsent messages to a session, kept outside the components so leaving the page keeps both the
  * text and the request it was sent as: sending that again cannot queue it twice.
  */
-export type PendingMessage = { text: string; request: HeldRequest | null }
+export type PendingMessage = {
+  text: string
+  request: HeldRequest | null
+  /** Why its last attempt failed. Kept here, since its form can go before the answer comes. */
+  problem?: string
+}
 /** A kept message; `sent` once it went out as a request, so it may be queued. */
 export type HeldPendingMessage = { id: string; text: string; sent: boolean }
 
@@ -40,10 +45,13 @@ export function pendingMessage(storeKey: string): PendingMessage {
   return pending.get(storeKey) ?? NOTHING
 }
 
-/** Editing the text starts a new message, so it drops any earlier request. */
-export function editPending(storeKey: string, text: string) {
+/**
+ * Editing the text starts a new message, so it drops any earlier request and its problem, unless
+ * `problem` says what still stands in the way.
+ */
+export function editPending(storeKey: string, text: string, problem?: string) {
   if (text) {
-    pending.set(storeKey, { text, request: null })
+    pending.set(storeKey, { text, request: null, ...(problem ? { problem } : {}) })
   } else {
     pending.delete(storeKey)
   }
@@ -51,20 +59,26 @@ export function editPending(storeKey: string, text: string) {
 }
 
 /** Keeps what was sent, from before its request starts until it is confirmed or let go. */
-export function holdRequest(storeKey: string, request: AgentRequest, state: HeldRequest['state']) {
+export function holdRequest(
+  storeKey: string,
+  request: AgentRequest,
+  state: HeldRequest['state'],
+  problem?: string,
+) {
   const { jobId, attemptId, text, key, source } = request
   pending.set(storeKey, {
     text,
     request: { jobId, attemptId, text, key, ...(source ? { source } : {}), state },
+    ...(problem ? { problem } : {}),
   })
   refreshHeldSnapshot()
 }
 
 /** Keeps the text of a request that queued nothing, as an unsent message again. */
-export function releaseRequest(storeKey: string) {
+export function releaseRequest(storeKey: string, problem?: string) {
   const current = pending.get(storeKey)
   if (current?.request) {
-    editPending(storeKey, current.text)
+    editPending(storeKey, current.text, problem)
   }
 }
 
@@ -92,6 +106,11 @@ export function usePendingRequest(storeKey: string): HeldRequest | null {
   )
 }
 
+/** Why the kept message's last attempt failed, or empty. */
+export function usePendingProblem(storeKey: string): string {
+  return useSyncExternalStore(subscribePendingMessages, () => pending.get(storeKey)?.problem ?? '')
+}
+
 /** The kept messages a mounted control shows, with how many show each. */
 const shown = new Map<string, number>()
 
@@ -113,17 +132,16 @@ export function useShowsRequest(storeKey: string) {
   }, [storeKey])
 }
 
-/** The unconfirmed messages under `prefix` that no mounted control shows, by store key. */
+/** The messages under `prefix` sent or refused, and shown by no mounted control, by store key. */
 export function useHiddenRequests(prefix: string): string[] {
   const held = useHeldPendingMessages()
 
   return held
-    .filter(
-      ({ id }) =>
-        id.startsWith(prefix) &&
-        !shown.has(id) &&
-        pending.get(id)?.request?.state === 'unconfirmed',
-    )
+    .filter(({ id }) => {
+      const entry = pending.get(id)
+
+      return id.startsWith(prefix) && !shown.has(id) && Boolean(entry?.request || entry?.problem)
+    })
     .map(({ id }) => id)
 }
 

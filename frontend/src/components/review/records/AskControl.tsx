@@ -156,10 +156,8 @@ export function AskControl({
           const next = event.target.value
           setOpened(true)
           setEmptied(next === '')
-          editPending(storeKey, next)
-          if (ask.recipient) {
-            request.clearProblem()
-          }
+          // With no session to send to, the problem keeps the message while it is edited.
+          editPending(storeKey, next, ask.recipient ? undefined : problem)
         }}
       />
       {unconfirmed ? (

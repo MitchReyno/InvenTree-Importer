@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { RecordAsk } from '#/processing/agent-requests'
 import { clearPending, holdRequest, pendingMessage } from '#/processing/pending-messages'
+import { deferred } from '#/test/deferred'
 import { recordAsk } from '#/test/record-ask'
 import { render } from '#/test/render'
 import { AskControl } from './AskControl'
@@ -69,6 +70,38 @@ test('says so when the message had arrived', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
   expect(await screen.findByRole('status')).toHaveTextContent('That message was queued.')
   expect(pendingMessage(KEY).request).toBeNull()
+})
+
+test('a refusal that lands after its control has gone is still shown', async () => {
+  const user = userEvent.setup()
+  const reply = deferred<unknown>()
+  const showControl = show(() => reply.promise, true)
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  await user.type(screen.getByLabelText('Message to Research'), 'Is it X7R?')
+  await user.click(screen.getByRole('button', { name: 'Send to Research' }))
+  showControl(false)
+  await act(async () => reply.reject(new IntakeRequestError(409, 'ask_source_changed')))
+  expect(screen.getByRole('alert')).toHaveTextContent('“Is it X7R?”: It wasn’t sent')
+})
+
+test('a new draft retires the old refusal', async () => {
+  const user = userEvent.setup()
+
+  const send = async () => {
+    throw new IntakeRequestError(409, 'message_not_committed')
+  }
+
+  holdRequest(KEY, request, 'unconfirmed')
+  const showControl = show(send)
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  await screen.findByText(/It was never queued/)
+  showControl(true)
+  expect(screen.getAllByText(/It was never queued/)).toHaveLength(1)
+  await user.type(screen.getByLabelText('Message to Research'), ' Thanks')
+  expect(screen.queryByText(/It was never queued/)).toBeNull()
+  showControl(false)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(pendingMessage(KEY).text).toBe('Please check. Thanks')
 })
 
 test('a discarded ask goes', async () => {

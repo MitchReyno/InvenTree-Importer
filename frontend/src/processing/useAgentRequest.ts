@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useWriteGate } from '#/context'
 import {
   attemptSend,
@@ -11,6 +10,7 @@ import {
   holdRequest,
   pendingMessage,
   releaseRequest,
+  usePendingProblem,
   usePendingRequest,
 } from './pending-messages'
 
@@ -25,10 +25,9 @@ export function useAgentRequest(
 ) {
   const gate = useWriteGate()
   const held = usePendingRequest(storeKey)
-  const [problem, setProblem] = useState('')
+  const problem = usePendingProblem(storeKey)
 
   async function deliver(request: AgentRequest, sentBefore: boolean, receiptOnly: boolean) {
-    setProblem('')
     holdRequest(storeKey, request, 'sending')
     const result = await attemptSend(() => send(request, receiptOnly), { sentBefore, gate })
     // One discarded while it was out stays gone.
@@ -40,11 +39,10 @@ export function useAgentRequest(
       return true
     }
     if (result.outcome === 'refused') {
-      releaseRequest(storeKey)
+      releaseRequest(storeKey, result.problem)
     } else {
-      holdRequest(storeKey, request, 'unconfirmed')
+      holdRequest(storeKey, request, 'unconfirmed', result.problem)
     }
-    setProblem(result.problem ?? '')
     return false
   }
 
@@ -55,7 +53,6 @@ export function useAgentRequest(
     unconfirmed: held?.state === 'unconfirmed',
     /** Why the last attempt failed, where there is more to say than that it is unconfirmed. */
     problem,
-    clearProblem: () => setProblem(''),
 
     /** Sends a new message; true once it is queued. */
     async submit(recipient: AgentRecipient, text: string, source?: AskSource) {
@@ -78,7 +75,6 @@ export function useAgentRequest(
 
     discard() {
       confirmPending(storeKey)
-      setProblem('')
     },
   }
 }

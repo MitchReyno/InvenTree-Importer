@@ -49,7 +49,11 @@ it('keeps the text of a refused message as an unsent one', async () => {
   })
   expect(result.current.held).toBeNull()
   expect(result.current.problem).toMatch(/wasn’t sent/)
-  expect(pendingMessage('a')).toEqual({ text: 'Count them', request: null })
+  expect(pendingMessage('a')).toEqual({
+    text: 'Count them',
+    request: null,
+    problem: result.current.problem,
+  })
 })
 
 it('leaves what was typed after a discard alone when the discarded send settles', async () => {

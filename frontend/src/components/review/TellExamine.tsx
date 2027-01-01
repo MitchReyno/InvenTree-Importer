@@ -107,11 +107,9 @@ export function TellExamine({
           disabled={request.held !== null}
           onChange={(event) => {
             const next = event.target.value
-            editPending(storeKey, next)
+            // With no session to send to, the problem keeps the form while the text is edited.
+            editPending(storeKey, next, recipient ? undefined : problem)
             setOutcome(null)
-            if (recipient || !next.trim()) {
-              request.clearProblem()
-            }
             onDirtyChange?.(Boolean(next.trim()))
           }}
         />
