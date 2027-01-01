@@ -7,7 +7,7 @@ x-planning:
   size: M
   decision: Done
   prerequisites: []
-  conditions: The contracts comparison's own profile (PR #1737) merges first.
+  conditions: "The contracts comparison's own profile (PR #1737) merges first."
   intent: Run the deep tests from the CI workflow behind flags, so no test runs twice for one commit of a pull request.
   delivery:
     mergedImplementation: "#1739"
