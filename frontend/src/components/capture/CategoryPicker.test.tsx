@@ -146,7 +146,8 @@ describe('CategoryPicker', () => {
     const { user, observe } = show({
       catalogue: {
         ...catalogue,
-        // Only the search finds the closer one, as when InvenTree has more than the list loads.
+        // #9 was made after the list was read, so only the search finds it: the server reads
+        // InvenTree for each (`candidates` and `search`, intake-server/src/capture/catalogue.ts).
         candidates: categoryCatalogue(tree, fixtureScope.targetContextId).candidates,
         search,
       },
