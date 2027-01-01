@@ -249,6 +249,30 @@ describe('matchingGroups', () => {
       expect(options.map(({ pk }) => pk)).toEqual(['2', '1'])
     })
 
+    it.each([
+      // The server gives the name alone for a category InvenTree sends no path for.
+      [
+        'one below another sent without its path',
+        'Memory',
+        { ...record('2', 'Memory'), parent_pk: '9' },
+      ],
+      [
+        'one whose name holds a “/”',
+        'ICs/Memory',
+        { ...record('2', 'ICs/Memory'), name: 'ICs/Memory' },
+      ],
+    ])('doesn’t lead %s', (_which, path, other) => {
+      const batch = holding(read(1, '1', 'Memory', { path }))
+      expect(listed(path, batch, [record('1', path), other])[0]!.value).toBe(identityId(1))
+    })
+
+    it('doesn’t lead one below a category, when the batch’s own name holds the “/”', () => {
+      const own = read(1, '1', 'ICs/Memory', { path: 'ICs/Memory' })
+      expect(listed('ics/memory', holding(own), [record('2', 'ICs/Memory')])[0]!.value).toBe(
+        identityId(1),
+      )
+    })
+
     it('leads it once the batch has read both', () => {
       const batch = holding(held, read(2, '2', 'SMD', { path: SMD }))
       const options = listed(SMD, batch, [there], [record('1', 'Passives/SMD')])

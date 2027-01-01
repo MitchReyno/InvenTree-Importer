@@ -144,12 +144,20 @@ type CurrentCategories = {
   atPath: ReadonlyMap<string, string>
 }
 
+/**
+ * Whether a path tells its category from every other. The server gives the name alone for one that
+ * InvenTree sends no path for, and a "/" in a name reads as a level.
+ */
+function saysWhere({ name, path, parent_pk: parent }: CatalogueCategory) {
+  return !name.includes('/') && (parent === null || path !== name)
+}
+
 /** InvenTree's categories from its answers, oldest first: the last of each counts. */
 function currentCategories(answered: readonly CatalogueRecordDto[]): CurrentCategories {
   const categories = answered.filter((record) => record.kind === 'category')
   const byPk = new Map(categories.map((record) => [record.pk, record]))
   const latest = categories.filter((record) => byPk.get(record.pk) === record)
-  return { byPk, atPath: new Map(latest.map(({ pk, path }) => [path, pk])) }
+  return { byPk, atPath: new Map(latest.filter(saysWhere).map(({ pk, path }) => [path, pk])) }
 }
 
 /** A category's name and path as one answer gave them, outdated if another is at that path since. */
@@ -157,7 +165,8 @@ function answeredName(
   { pk, name, path }: { pk: string; name: string; path?: string },
   { atPath }: CurrentCategories,
 ): KnownName {
-  return { name, path, outdated: path !== undefined && (atPath.get(path) ?? pk) !== pk }
+  const placed = path !== undefined && !name.includes('/')
+  return { name, path, outdated: placed && (atPath.get(path) ?? pk) !== pk }
 }
 
 /** How a held category is known: as the batch read it, and as InvenTree last had it. */
