@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { staleAmendments } from './amendment-currentness.service.ts'
+import { staleBehind } from './amendment-currentness.service.ts'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   validate,
@@ -28,16 +28,16 @@ import {
   followCorrections,
   recordIdentityCorrections,
 } from './correction.service.ts'
-import { contributionApprovals } from './local-reads.service.ts'
+import { answerRefusal } from './answers.service.ts'
+import { contributionReleased } from './local-reads.service.ts'
 import { keysOfIdentity, searchKeysOf } from './identity.service.ts'
-import { questionAmendmentCurrent } from './modes.service.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { driftQueryLooks, type DriftLook, type DriftMemory } from './drift-memory.ts'
 import { driftedLots } from './match.repository.ts'
 import { streamHeads } from '#/db/stream.repository.ts'
 import { matchQuestion } from './questions.ts'
-import { openMatchQuestion, questionPinned, standingOf } from './settle.service.ts'
+import { openMatchQuestion, standingOf } from './settle.service.ts'
 import {
   currentBinding,
   decodeIdentity,
@@ -154,30 +154,28 @@ async function identityNow(
 }
 
 /**
- * Whether the lot's open question is an amendment's, opened with no search, that still holds: its
- * amendment current, and the lot's identity and Capture binding as when it was asked.
+ * Whether the lot's open question is an amendment's that takes an answer now. Asking what an answer
+ * asks leaves no lot where neither an answer nor Check again is taken.
  */
-async function openConflict(client: PoolClient, row: MatchRow) {
+async function amendmentQuestionWaits(
+  client: PoolClient,
+  config: ProcessingConfig,
+  batchId: string,
+  row: MatchRow,
+) {
   if (!row.questionId) {
     return false
   }
-  const rows = await selectOpenQuestionRequest(client, row.questionId)
-  const found = rows.rows[0]
-  if (!found?.request_bytes) {
+  const asked = (await selectOpenQuestionRequest(client, row.questionId)).rows[0]?.request_bytes
+  if (!asked || decodeRequest(asked).reason !== 'amendment_question') {
     return false
   }
-  if (decodeRequest(found.request_bytes).reason !== 'amendment_question') {
+  const [question] = await selectBatchQuestion(client, row.questionId, batchId)
+  if (!question) {
     return false
   }
-  // A stale amendment dropped since leaves another identity, whose search asks anew.
-  if (!(await questionPinned(client, row, BigInt(found.generation), row.searchGeneration))) {
-    return false
-  }
-  const binding = await currentBinding(client, row.lotId)
-  if (found.binding && !sameBinding(found.binding, binding)) {
-    return false
-  }
-  return questionAmendmentCurrent(client, row.questionId)
+  const revision = question.generation.toString()
+  return !(await answerRefusal(client, config, row, question, revision, false))
 }
 
 /**
@@ -209,8 +207,7 @@ export async function checkMatches(
           fail('match_not_searchable', 409)
         }
         // An amendment's question waits for its answer: Check again searches nothing.
-        // TODO(#1605): also refused while another amendment is stale and not dropped yet.
-        if (row && (await openConflict(client, row))) {
+        if (row && (await amendmentQuestionWaits(client, config, batchId, row))) {
           if (several) {
             continue
           }
@@ -319,8 +316,8 @@ export type DriftScan = { searched: string[]; pageFilled: boolean }
  * Requests a search for each lot of this actor, target and context whose Capture binding is no
  * longer the one Match last searched or decided for, whatever path changed it: a relink, a draft's
  * identifiers, a Review move. Its stages wait at the gate until that search settles. So is each lot
- * whose identity has a stale amendment, without it (`withoutStaleAmendments`). A lot asked
- * about as already approved is searched again once that round is over without adding it.
+ * whose identity has a stale amendment, without it (`withoutStaleAmendments`), and each whose open
+ * question was asked for one, or for a round that is over without adding the lot.
  *
  * With a memory, a lot already looked at is left out while its batch's stream head is unchanged,
  * and the page takes the lots that have waited longest since they were last looked at or written.
@@ -387,8 +384,13 @@ async function requestBatchSearches(
       continue
     }
     const drifted = !sameBinding(await currentBinding(client, lotId), row.binding)
-    const stale = await staleAmendments(client, decodeIdentity(row).amendments)
-    if (!drifted && !stale.length && !(await contributionReleased(client, config, row))) {
+    // A question left open by a search that couldn't read InvenTree has had its search.
+    const questionId = row.state === 'question' ? row.questionId : null
+    const stale = await staleBehind(client, { identity: decodeIdentity(row), questionId })
+    const [question] = questionId ? await selectBatchQuestion(client, questionId, row.batchId) : []
+    // TODO(#1764): a lot already answered as imported isn't searched again once its round is over.
+    const released = question && (await contributionReleased(client, config, question))
+    if (!drifted && !stale.length && !released) {
       continue
     }
     const now = await identityNow(client, capture.snapshot, lotId, row)
@@ -414,18 +416,6 @@ async function requestBatchSearches(
     await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
   }
   return { looks, searched }
-}
-
-/** Whether the lot's open question is that a round claims it, and none does any more. */
-async function contributionReleased(client: PoolClient, config: ProcessingConfig, row: MatchRow) {
-  if (!row.questionId) {
-    return false
-  }
-  const [question] = await selectBatchQuestion(client, row.questionId, row.batchId)
-  if (question?.state !== 'open' || question.kind !== 'contribution') {
-    return false
-  }
-  return !(await contributionApprovals(client, config, row.lotId)).length
 }
 
 /** Whether this role can read Match: a deployment whose capture role can't has no Processing. */

@@ -6,6 +6,7 @@ import { ChoicePicker, Fieldset, Form, Input, Label, Select } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { reportDirty, type DirtyReport, type UnsavedChange } from '#/navigation/unsaved-changes'
 import type { CaptureEdit } from '#/capture/types'
+import { useFieldEdit, useInputReport } from '#/capture/useFieldEdit'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 type Mode = 'inherit' | 'set' | 'unknown' | 'clear' | 'unset'
@@ -42,17 +43,11 @@ function initialValues(lot: Lot): Values {
   }
 }
 
-/** Which of the lot's fields the form changes from the values the editor opened with. */
-function changedFields(defaults: Values, values: Values) {
-  const fields: ('quantity' | 'location')[] = []
-  if (values.quantityMode !== defaults.quantityMode || values.quantity !== defaults.quantity) {
-    fields.push('quantity')
-  }
-  if (values.location !== defaults.location) {
-    fields.push('location')
-  }
-  return fields
-}
+/** The lot's fields as these values would save them. */
+const fieldsOf = (values: Values) => ({
+  quantity: quantityChange(values),
+  location: values.location,
+})
 
 function quantityChange(values: Values): Lot['quantity'] {
   if (values.quantityMode === 'set') {
@@ -83,84 +78,79 @@ function locationChange(batch: CaptureSnapshotDto, value: string): Lot['location
 
 /** Lot-only edits: no other lot's review depends on these fields. */
 export function QuickLotEdit({ batch, lot, disabled, edit, onDirtyChange }: Props) {
-  // The editor's baseline: the lot as it was when the editor opened, then each confirmed save.
-  const [defaults, setDefaults] = useState(() => initialValues(lot))
   const {
     register,
     control,
     handleSubmit,
     watch,
     reset,
-    getValues,
-    formState: { errors, isDirty, dirtyFields, isSubmitting },
-  } = useForm<Values>({ defaultValues: defaults })
-  const quantityMode = watch('quantityMode')
+    formState: { errors, isSubmitting },
+  } = useForm<Values>({ defaultValues: initialValues(lot) })
+  const values = watch()
+  const { quantityMode } = values
   const locations = batch.observations.filter((item) => item.model === 'location')
+
+  const lotIn = (from: CaptureSnapshotDto) =>
+    from.lots.find((item) => item.id === lot.id && !item.retired)
+
+  const draft = useFieldEdit({
+    batch,
+    read(from) {
+      const now = lotIn(from)
+      return now ? fieldsOf(initialValues(now)) : null
+    },
+    entered: fieldsOf(values),
+    change: (on, names) => ({
+      kind: 'lot',
+      id: lot.id,
+      ...(names.includes('quantity') ? { quantity: quantityChange(values) } : {}),
+      ...(names.includes('location') ? { location: locationChange(on, values.location) } : {}),
+    }),
+  })
 
   // A save in flight keeps its values: until it is answered nothing is offered to drop.
   const saving = useRef(false)
 
-  function discard() {
-    reset(defaults)
-    onDirtyChange?.(false)
-  }
-
-  // The batch notice holds the latest discard, against the baseline as it is when pressed.
-  const latestDiscard = useRef(discard)
+  // What the last save or read left, which a discard returns to.
+  const kept = useRef(values)
   useEffect(() => {
-    latestDiscard.current = discard
+    if (!draft.unsaved) {
+      kept.current = values
+    }
   })
-  const [discardNamed] = useState(() => () => {
+
+  const [discard] = useState(() => () => {
     if (!saving.current) {
-      latestDiscard.current()
+      reset(kept.current)
     }
   })
 
-  /** The changed fields, named by lot, each dropped with the whole editor's discard. */
-  function unsaved(values: Values): UnsavedChange[] {
-    if (saving.current) {
-      return []
-    }
-    return changedFields(defaults, values).map((field) => ({
-      label: `${lot.label} · ${field}`,
-      discard: discardNamed,
-    }))
+  /** Each changed field is named by lot, and dropped with the whole editor's discard. */
+  const named = (fields: string[]): UnsavedChange[] =>
+    saving.current ? [] : fields.map((field) => ({ label: `${lot.label} · ${field}`, discard }))
+
+  const unsaved = draft.unsaved || isSubmitting
+  useReportDirty(unsaved, onDirtyChange, named(draft.changed))
+
+  const report = (entered: Values) => {
+    const fields = draft.differing(fieldsOf(entered))
+    reportDirty(onDirtyChange, fields.length > 0 || saving.current, named(fields))
   }
 
-  function reportValues() {
-    const changes = unsaved(getValues())
-    reportDirty(onDirtyChange, changes.length > 0 || saving.current, changes)
-  }
+  useInputReport(watch, report, unsaved, isSubmitting)
 
-  useReportDirty(isDirty, onDirtyChange, isDirty ? unsaved(getValues()) : undefined)
-
-  async function save(values: Values) {
-    const quantityTouched = Boolean(dirtyFields.quantityMode || dirtyFields.quantity)
+  async function save() {
     saving.current = true
-    onDirtyChange?.(true)
-    let saved: Awaited<ReturnType<CaptureEdit>>
+    reportDirty(onDirtyChange, true, [])
     try {
-      saved = await edit({
-        kind: 'lot',
-        id: lot.id,
-        ...(quantityTouched ? { quantity: quantityChange(values) } : {}),
-        ...(dirtyFields.location ? { location: locationChange(batch, values.location) } : {}),
-      })
+      await draft.save(edit)
     } finally {
       saving.current = false
-    }
-    if (saved !== false) {
-      setDefaults(values)
-      reset(values)
-      onDirtyChange?.(false)
-    } else {
-      // Refused or unconfirmed: the edits are kept and can be named again.
-      reportValues()
     }
   }
 
   return (
-    <Form onChange={reportValues} onSubmit={handleSubmit(save)} aria-label={`Edit ${lot.label}`}>
+    <Form onSubmit={handleSubmit(save)} aria-label={`Edit ${lot.label}`}>
       {/* Locked while it saves: the answer remounts Review, which would drop anything typed since. */}
       <Fieldset disabled={disabled || isSubmitting}>
         <Label>
@@ -209,19 +199,16 @@ export function QuickLotEdit({ batch, lot, disabled, edit, onDirtyChange }: Prop
               ]}
               value={field.value}
               disabled={disabled || isSubmitting}
-              onChange={(value) => {
-                field.onChange(value)
-                reportValues()
-              }}
+              onChange={field.onChange}
             />
           )}
         />
         <Small>Affects only this lot. Read another location in Capture to add it here.</Small>
-        <Button type="submit" disabled={!isDirty}>
+        <Button type="submit" disabled={!draft.unsaved}>
           Save lot values
         </Button>
       </Fieldset>
-      <Button type="button" disabled={!isDirty || isSubmitting} onClick={discard}>
+      <Button type="button" disabled={!draft.unsaved || isSubmitting} onClick={discard}>
         Discard lot edits
       </Button>
     </Form>

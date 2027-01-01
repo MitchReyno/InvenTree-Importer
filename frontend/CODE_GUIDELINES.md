@@ -63,7 +63,7 @@ Use TanStack Query for shared server reads and polling through the validated cli
 Keep timers, retry and refetch policies explicit; do not add a parallel effect-based cache or a generic query framework.
 
 Avoid treating cached data as a loaded revision, approved preparation or permission to command. Keep form drafts, selections and payload-bound recovery intents in their domain owners.
-A refresh must not reset a draft, silently rebase a conflict or replace a pinned preparation. A refused save may be sent again on a newer batch only while every value it replaces is as the operator saw it (`src/capture/replan.ts`). Cached previews need mounted-read verification before freshness-sensitive commands; failed and paused reads must show unavailable status even when prior data remains visible.
+A refresh must not reset a draft, silently rebase a conflict or replace a pinned preparation. A refused save may be sent again on a newer batch only while every value it replaces is as the operator saw it (`src/capture/replan.ts`). A form over several saved fields takes whether Save is on, what it sends and what it checks from one comparison (`src/capture/useFieldEdit.ts`), never from its own dirty flags. Cached previews need mounted-read verification before freshness-sensitive commands; failed and paused reads must show unavailable status even when prior data remains visible.
 
 Do not use mutation retries, effects or cache refreshes to approve, queue, recover or invent delivery keys. Distinguish confirmed command results from failed subsequent reads.
 Clear private caches when scope lifetimes change, and describe cache cancellation honestly when a client does not accept AbortSignal.

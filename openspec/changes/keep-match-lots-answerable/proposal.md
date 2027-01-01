@@ -1,0 +1,50 @@
+# Change proposal
+
+## Problem and intended outcome
+
+A lot in Match can be left with a question no answer is accepted for, and with nothing that will ask it afresh. A lot the operator identified can also lose those identifiers, or gain ones they never gave.
+
+No lot in Match should be stuck on a question that can't be answered, and each lot's identifiers should keep their right owner.
+
+## Change identity and linked items
+
+- Canonical change name: `keep-match-lots-answerable`.
+- Fixes [#1584](https://github.com/MitchReyno/InvenTree-Importer/issues/1584), [#1605](https://github.com/MitchReyno/InvenTree-Importer/issues/1605), [#1324](https://github.com/MitchReyno/InvenTree-Importer/issues/1324) and [#1325](https://github.com/MitchReyno/InvenTree-Importer/issues/1325).
+- Related changes: [`drop-stale-amendments`](../archive/2026-12-30-drop-stale-amendments/) dropped stale amendments merged into an identity, and this change extends its rule to the one that opened a question.
+
+## Current behavior and evidence
+
+- An amendment that conflicts with a lot's identity opens a question without joining the identity. When it goes stale, answers are refused (`questionAmendmentCurrent`), but Match's sweep looks only at amendments in the identity (`driftedLots`), so nothing asks again until someone uses Check again (#1584).
+- Check again is refused while an amendment's question holds. It asks only about the amendment that opened it, so it also refuses while another amendment is stale, though answers are refused too (#1605).
+- A New Part decision moves an operator's lot off an existing Part onto an empty draft, and Match then reads the operator's identifiers from that draft (#1324).
+- A lot that loses all its photos counts as the operator's, and `operatorKeysNow` then takes every key of its latest search as theirs, Examine's and a note's included (#1325).
+- Found while tracing these: a lot asked about as already added is searched again on every sweep once its round is over, for as long as InvenTree can't be read. No issue recorded it.
+
+## Scope and non-goals
+
+In scope: which amendments must be current for a lot's question, in answers, Check again, the sweep and settlement; telling sessions of a drop; the sweep's loop above; and where an operator lot's identifiers come from.
+
+Out of scope: which outputs Match's reads treat as current; a stale base identity, which Examine publishes again; retrying a search by itself once InvenTree can be read again, which Check again does today.
+
+## Reuse and dependency assessment
+
+This changes rules inside Match, so external packages don't apply. It reuses the sweep, `staleAmendments`, `requestSearch`, the drop notice and the brief entry of `drop-stale-amendments`, and Match's stored requests.
+
+## Capabilities
+
+### New capabilities
+
+None.
+
+### Modified capabilities
+
+- `processing-match`: a question goes with the amendment that opened it, and an operator's identifiers survive a New Part decision.
+- `processing-agent-sessions`: the notice of a dropped amendment covers one that only opened a question.
+
+## Impact and dependencies
+
+Intake server (Match) only. No migration, contract or frontend change.
+
+## Open decisions and assumptions
+
+None.

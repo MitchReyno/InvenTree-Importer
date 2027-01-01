@@ -37,5 +37,10 @@ describe('selectHeldAmendments', () => {
     )
     assert.strictEqual(answered.status, 200, JSON.stringify(answered.value))
     assert.deepEqual(await held(), [])
+
+    // Decide again asks the same question under another ID.
+    const again = await fixture.http(`/batches/${batchId}/match/lots/${lot.lotId}/question`, {})
+    assert.strictEqual(again.status, 200, JSON.stringify(again.value))
+    assert.deepEqual(await held(), [asking])
   })
 })
