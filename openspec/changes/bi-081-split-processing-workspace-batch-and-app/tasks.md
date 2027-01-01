@@ -104,7 +104,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 3.3 Move both runs into their hooks with their tests.
 
-- [x] 3.4 Update the docs named in the scope; run every check in the verification list and put the results on the PR.
+- [x] 3.4 Update the docs named in the scope; run the verification list's local checks and put the results on the PR, where CI runs the rest.
 
 ## 4. Sync specs and archive
 

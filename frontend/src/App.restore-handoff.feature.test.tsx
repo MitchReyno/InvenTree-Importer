@@ -7,6 +7,7 @@ import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import App from './App'
 import { HISTORY_HEADER, type CaptureSnapshotDto } from '@invimport/contracts'
 import {
+  healthReply,
   liveReady,
   nextCapture,
   processingJob,
@@ -98,7 +99,7 @@ function announceRestore(read: CaptureSnapshotDto) {
 function probeAnotherBuild(server: AppServer) {
   server.intake.on('GET /api/v1/health', () =>
     raw(
-      new Response(JSON.stringify({ status: 'ok' }), {
+      new Response(JSON.stringify(healthReply()), {
         status: 200,
         headers: { 'content-type': 'application/json', [HISTORY_HEADER]: 'not-a-uuid' },
       }),

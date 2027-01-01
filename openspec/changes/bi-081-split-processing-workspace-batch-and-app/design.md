@@ -93,7 +93,7 @@ New tests, colocated:
   - for `useBootstrapLifecycle`, the `prepared` generation check, the two refetch options and `HistoryChanged` reaching the caller.
 - **`stage-route.test.ts`** (unit) for the moved route decisions.
 - **`write-gate.dom.test.ts`.** First a case characterizing `blocked()` for `update_required`, with and without a boundary or lost access. Then cases showing `requiresUpdate` and `updateRequired()` agree with it.
-- **The latch regression.** `App.restore-handoff.feature.test.tsx` gains a case, passing before and after the move, where `update_required` latches while a restored read is prepared and dirty input holds the boundary. It checks that the handoff becomes unavailable, dirty input and the current scope survive, the stale read cannot be adopted, and the gate stays latched. A separate case checks that `prepared` clears when the boundary ends.
+- **The latch regression.** `App.restore-handoff.feature.test.tsx` gains a case, passing before and after the move, where `update_required` latches while a restored read is prepared and dirty input holds the boundary. It checks that the handoff becomes unavailable, dirty input and the current scope survive, the stale read cannot be adopted, and the gate stays latched. A hook test checks what clearing `prepared` is for: after one restore is loaded, the next offers nothing until its own bootstrap is read.
 
 Each PR runs:
 
