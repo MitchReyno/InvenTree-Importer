@@ -367,7 +367,7 @@ describe('fieldQuestions', () => {
       }
     })
 
-    test('leaves a shorter name for the same company on offer, wherever it was read', () => {
+    test('is named as read, and leaves a shorter name for the same company on offer', () => {
       const full = `Kingbright ${long}`
       const orders = [
         [full, 'Kingbright', 'Lite-On'],
@@ -386,7 +386,27 @@ describe('fieldQuestions', () => {
           ['Kingbright', 'Lite-On'],
           names.join(),
         )
+        assert.lengthOf(maker.read_as ?? [], 1, names.join())
+        assert.match(maker.read_as![0], /^Kingbright N+…$/)
       }
+    })
+
+    test('is named on the MPN question beside an MPN read with its shorter name', () => {
+      const { mpn } = shown(PROVISIONAL, {
+        identity: examineIdentity({
+          candidates: [
+            candidate('Kingbright'),
+            candidate(`Kingbright ${long}`, 'LM317'),
+            candidate(`Kingbright ${long} again`, 'LM318'),
+          ],
+          maker: { name: 'Kingbright', method: 'text', confidence: 'high', sources: [photo] },
+          questions: { mpn: questions.mpn },
+        }),
+      })
+      assert.deepEqual(mpn.identity!.options.slice(1), [{ value: 'LM317' }, { value: 'LM318' }])
+      // Two such names that are the same once cut are given once.
+      assert.lengthOf(mpn.read_as!, 1)
+      assert.match(mpn.read_as![0], /^manufacturer Kingbright N+…$/)
     })
   })
 

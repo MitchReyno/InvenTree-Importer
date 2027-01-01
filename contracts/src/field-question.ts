@@ -166,12 +166,13 @@ function stepOf(
     named = values
   }
   // What the agent read: a text value as given, not the stock status it maps to.
-  const readAs = named
+  const texts = named
     .map((value) => (typeof value.value === 'string' ? value.value : value.text).trim())
     .concat(unfilled)
     .filter((text) => text !== '')
-    .slice(0, FIELD_QUESTION_READ_AS_MAX_ENTRIES)
     .map((text) => clipText(text, FIELD_QUESTION_READ_AS_MAX_CHARACTERS))
+  // Long names can be the same once cut.
+  const readAs = [...new Set(texts)].slice(0, FIELD_QUESTION_READ_AS_MAX_ENTRIES)
   return { step, readAs, values }
 }
 

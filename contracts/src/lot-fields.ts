@@ -455,8 +455,9 @@ function identityEditTakes(context: LotContext, field: 'mpn' | 'manufacturer', v
 }
 
 /**
- * The other candidates of Examine's identity, besides the field's shown value. Of two that agree,
- * the first is given, and also the first the identity edit takes.
+ * The other candidates of Examine's identity, besides the field's shown value. Of those the
+ * identity edit takes, only the first of two that agree is given. Each it refuses is given, since
+ * the question names it as read.
  */
 function identityAlternatives(
   context: LotContext,
@@ -479,7 +480,7 @@ function identityAlternatives(
     const editable = identityEditTakes(context, field, text)
 
     const repeats = (other: string) =>
-      similar(other, text) && (!editable || identityEditTakes(context, field, other))
+      editable ? similar(other, text) && identityEditTakes(context, field, other) : other === text
 
     if ((shown === undefined || !repeats(shown)) && !out.some((other) => repeats(other.text))) {
       out.push({ value: text, text, editable, ...entry })
