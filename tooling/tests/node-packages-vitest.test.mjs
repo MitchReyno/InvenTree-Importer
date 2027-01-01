@@ -228,10 +228,25 @@ test('the deep contract comparison has its own deadline and keeps the optimiser 
   assert.equal(byName.get('unit').execArgv.includes('--max-opt=1'), false)
 })
 
-test('the deep workflow compares the whole corpus, not the sample', () => {
-  const workflow = readFileSync(join(root, '.github/workflows/deep.yml'), 'utf8')
-  assert.deepEqual(workflow.match(/^ *TEST_PROFILE: .*$/gm), ['  TEST_PROFILE: deep'])
-  assert.match(workflow, /@invimport\/contracts test:deep/)
+test('the Contracts deep job compares the whole corpus, not the sample', () => {
+  const workflow = readFileSync(join(root, '.github/workflows/test.yml'), 'utf8')
+  const job = workflow.slice(
+    workflow.indexOf('\n  contracts-deep:\n'),
+    workflow.indexOf('\n  e2e:\n'),
+  )
+  assert.deepEqual(job.match(/^ *TEST_PROFILE: .*$/gm), ['      TEST_PROFILE: deep'])
+  assert.match(job, /@invimport\/contracts test:deep\n/)
+})
+
+test('a deep run gives each case longer, and leaves the contract comparison its own deadline', () => {
+  const deadlines = (name, env) =>
+    Object.fromEntries(
+      vitestProjects(name, undefined, env).map(({ test }) => [test.name, test.testTimeout]),
+    )
+  assert.equal(deadlines('intake-server', { TEST_PROFILE: 'ci' }).unit, 120_000)
+  assert.equal(deadlines('intake-server', { TEST_PROFILE: 'deep' }).unit, 300_000)
+  const contracts = deadlines('contracts', { TEST_PROFILE: 'deep' })
+  assert.deepEqual([contracts.unit, contracts.deep], [300_000, 18 * 60_000])
 })
 
 test('a project outside the guard may write', () => {

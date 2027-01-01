@@ -22,10 +22,10 @@ The tests run on Vitest, in one project per kind: `unit`, `policy`, `contract` a
 
 The slow cases have a file of their own: `src/validation-equivalence.deep.test.ts` compares `validate` with validators compiled from the inlined schemas over every contract's generated corpus, and `validationIssues`, on a sample of the values, for the contracts in its `ISSUE_CONTRACTS` list. Each contract is a case of its own.
 The `deep` [profile](../docs/test-runners.md#run-profiles-and-the-test-kit) compares the whole corpus. The others, CI's pull request run included, compare every sample, so every union branch, every edit of a contract's first sample and one in 101 of the other edits.
-Run it with `TEST_PROFILE=deep` after changing the schema rewriter. `deep.yml` does so nightly, and on a ready pull request that changes the rewriter, the corpus or the contracts' `package.json`.
+Run it with `TEST_PROFILE=deep` after changing the schema rewriter. CI's `Test / Contracts deep` job does so nightly, and on a ready pull request that changes the rewriter, the corpus or the contracts' `package.json`. `Packages and tooling` then leaves the sample out.
 A last case there compiles the validators that list every fault, for every contract.
 It is the `deep` project, which has an 18-minute deadline in place of the others' two minutes and runs its worker with `--max-opt=1`.
-`test` and `test:unit` leave it out. `test:deep` runs it, and the required `Test / Packages and tooling` job runs it after the two level commands.
+`test` and `test:unit` leave it out. `test:deep` runs it, and the required `Test / Packages and tooling` job runs it after the two level commands, except when `Test / Contracts deep` runs it instead.
 A `*.deep.test.ts` file is a contract test: the suffix takes the place of `.contract`, so no other kind can be deep. The corpus helpers it shares with `validation-schemas.contract.test.ts` are in `tests/support/schema-corpus.ts`.
 
 - `pnpm --filter @invimport/contracts test` runs every test but the deep one. `pnpm test:intake` runs it with the media decoder and the intake server's unit and policy tests.

@@ -876,6 +876,8 @@ describe('capture-catalogue-drafts', () => {
           let outcome: 'accepted' | CaptureError | 'skipped' = 'skipped'
           // The template of a parameter set or removed, to check it held what its writer read.
           let parameterTemplate: CapturePartSpecDto['parameters'][number]['template'] | null = null
+          // The value sent by a choice write, to distinguish a no-op write from a stale overwrite.
+          let sentChoice: unknown = undefined
           let checkUpdate: {
             draft: Draft
             set: Record<string, unknown>
@@ -980,24 +982,29 @@ describe('capture-catalogue-drafts', () => {
               })
             }
           } else if (event.kind === 'choose_maker' && ofKind('manufacturer').length) {
+            const company = draftRef(pick(random, ofKind('manufacturer')).draft_id, 'manufacturer')
+            const mpn = spec.manufacturer?.mpn ?? 'R-10'
+            sentChoice = { company, mpn }
             outcome = await send({
               kind: 'record',
               target: { kind: 'manufacturer_part', part_subject_id: partId },
               operation: {
                 op: 'set_mpn',
-                company: draftRef(pick(random, ofKind('manufacturer')).draft_id, 'manufacturer'),
-                mpn: spec.manufacturer?.mpn ?? 'R-10',
+                company,
+                mpn,
                 base: spec.manufacturer,
               },
             })
           } else if (event.kind === 'unchoose_maker') {
+            const mpn = `R-${index}`
+            sentChoice = { company: refs.company, mpn }
             outcome = await send({
               kind: 'record',
               target: { kind: 'manufacturer_part', part_subject_id: partId },
               operation: {
                 op: 'set_mpn',
                 company: refs.company,
-                mpn: `R-${index}`,
+                mpn,
                 base: spec.manufacturer,
               },
             })
@@ -1012,15 +1019,17 @@ describe('capture-catalogue-drafts', () => {
             const droppedDrafts = spec.parameters.flatMap((item) =>
               'draft_id' in item.template ? [item.template.draft_id] : [],
             )
+            const reference =
+              event.kind === 'choose_category'
+                ? draftRef(pick(random, ofKind('category')).draft_id, 'category')
+                : refs.category
+            sentChoice = reference
             outcome = await send({
               kind: 'record',
               target: { kind: 'part', part_subject_id: partId },
               operation: {
                 op: 'set_category',
-                reference:
-                  event.kind === 'choose_category'
-                    ? draftRef(pick(random, ofKind('category')).draft_id, 'category')
-                    : refs.category,
+                reference,
                 parameter_mappings: [],
                 drop_parameters: dropped,
                 ...(droppedDrafts.length ? { drop_draft_parameters: droppedDrafts } : {}),
@@ -1227,12 +1236,12 @@ describe('capture-catalogue-drafts', () => {
             assert.deepEqual(now.catalogue_drafts, before.catalogue_drafts)
             assert.deepEqual(nowSpec, specOf(before, partId))
           }
-          // A choice changes a field only when it still held what its writer read (a no-op setting
-          // what is already saved replaces nothing; see requireBase in contracts/src/records.ts).
+          // A choice lands only when the field still held what its writer read, or already held
+          // the value sent (a no-op write replaces nothing; see requireBase in contracts/src/records.ts).
           const choice = event.kind.startsWith('choose') || event.kind.startsWith('unchoose')
           if (choice && outcome === 'accepted') {
             const field = event.kind.endsWith('maker') ? 'manufacturer' : 'category'
-            if (canon(nowSpec[field]) !== canon(specOf(before, partId)[field])) {
+            if (canon(specOf(before, partId)[field]) !== canon(sentChoice)) {
               assert.strictEqual(
                 canon(specOf(before, partId)[field]),
                 canon(spec[field]),
@@ -1245,13 +1254,11 @@ describe('capture-catalogue-drafts', () => {
               canon(
                 part.parameters.find((item) => canon(item.template) === canon(parameterTemplate)),
               )
-            if (held(nowSpec) !== held(specOf(before, partId))) {
-              assert.strictEqual(
-                held(specOf(before, partId)),
-                held(spec),
-                `step ${index}: wrote over a parameter its writer didn’t read`,
-              )
-            }
+            assert.strictEqual(
+              held(specOf(before, partId)),
+              held(spec),
+              `step ${index}: wrote over a parameter its writer didn’t read`,
+            )
           }
           // The Part names only drafts that are active.
           for (const draftId of partSpecDraftIds(nowSpec)) {

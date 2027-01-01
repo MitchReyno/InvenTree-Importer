@@ -38,7 +38,7 @@ test-kit executed {"harness":"intake/synthetic-lead","variant":"mode6","profile"
 ```
 
 The variant names every input that changes the generated scenario. `node test-kit/scripts/executed-summary.cjs [--jsonl <file>] <log>...` turns the lines in test logs into a Markdown table, with a SHA-256 of each tuple list, and with `--jsonl` writes the lines whole.
-`deep.yml` puts the table in each job's summary and keeps the JSONL as an artifact. The script reads `src/executed.ts` through Node's native type stripping.
+In a [deep run](../docs/test-runners.md#deep-runs-in-ci), CI puts the table in each job's summary and keeps the JSONL as an artifact. The script reads `src/executed.ts` through Node's native type stripping.
 
 ## Sequence checks with fast-check
 
