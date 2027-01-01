@@ -431,7 +431,33 @@ test('a Part choice with no answer says in the dialog that it may not be saved',
   page.client.edit.mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
   await use()
   const dialog = within(screen.getByRole('dialog'))
-  expect(await dialog.findByText(/not confirmed as saved/)).toBeVisible()
+  expect(await dialog.findByText(/^Save not confirmed/)).toBeVisible()
+})
+
+test('a Part choice that others save ahead of every time is kept, and the dialog says so', async () => {
+  const { page, use, chosen } = await choosePart()
+  const send = page.client.edit.getMockImplementation()!
+  page.client.edit.mockImplementation((...sent) => {
+    page.addLotUnread()
+    return send(...sent)
+  })
+  const opened = Number(page.saved().revision)
+  await use()
+  const dialog = within(screen.getByRole('dialog'))
+  expect(await dialog.findByText(/Check it and save again/)).toBeVisible()
+  // Sent once, then again on each of three newer batches.
+  expect(page.client.edit.mock.calls.map(([, sent]) => Number(sent.expected_revision))).toEqual([
+    opened,
+    opened + 1,
+    opened + 2,
+    opened + 3,
+  ])
+  expect(screen.getByRole('button', { name: 'Archive batch', hidden: true })).toBeDisabled()
+  expect(chosen()).toBe('29')
+
+  page.client.edit.mockImplementation(send)
+  await use()
+  await waitFor(() => expect(chosen()).toBe('31'))
 })
 
 /** Processing with the first lot's marking typed as `Mine`, over an agent's `LM358`. */

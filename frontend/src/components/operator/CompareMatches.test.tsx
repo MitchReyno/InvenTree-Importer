@@ -30,6 +30,7 @@ test('with no observed Part candidates, the dialog hands over to the shared Part
       affectedLotIds={[]}
       disabled={false}
       edit={vi.fn()}
+      problem=""
       onClose={onClose}
       onEditPart={onEditPart}
     />,

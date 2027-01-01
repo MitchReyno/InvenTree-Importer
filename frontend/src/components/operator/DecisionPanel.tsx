@@ -232,7 +232,7 @@ export function DecisionPanel({
   settle = null,
   onSettleShown,
 }: Props) {
-  const { edit, reload } = useBatchCommands()
+  const { edit, problem, reload } = useBatchCommands()
   const { operator } = useApiClients()
   const drafts = useDirtySources(onDirtyChange)
   const [comparing, setComparing] = useState(false)
@@ -520,6 +520,7 @@ export function DecisionPanel({
           affectedLotIds={[lot.id, ...sharing.map((other) => other.id)]}
           disabled={typedDisabled || drafts.hasOtherSources('compare')}
           edit={edit}
+          problem={problem}
           onClose={() => setComparing(false)}
           onDirtyChange={drafts.forSource('compare')}
           onEditPart={editPart && (() => editPart(part.id))}

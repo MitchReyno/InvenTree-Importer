@@ -18,6 +18,8 @@ interface Props {
   affectedLotIds: string[]
   disabled: boolean
   edit: CaptureEdit
+  /** Why the latest edit was not saved, said here as the page's own message is behind. */
+  problem: string
   onClose: () => void
   onDirtyChange?: (dirty: boolean) => void
   /** Opens the shared Part editor in Review, where existing Parts are read. */
@@ -56,6 +58,7 @@ export function CompareMatches({
   affectedLotIds,
   disabled,
   edit,
+  problem,
   onClose,
   onDirtyChange,
   onEditPart,
@@ -64,8 +67,7 @@ export function CompareMatches({
   const [pending, setPending] = useState<Observation | null>(null)
   useReportDirty(pending !== null, onDirtyChange)
   const replan = useReplan(pending !== null)
-  // Said here too: the page's own message is behind this dialog.
-  const [problem, setProblem] = useState('')
+  const [refused, setRefused] = useState(false)
   const candidates = partCandidates(batch)
   const current = part.choice.mode === 'set' ? part.choice.value.pk : null
   const partNotes = batch.notes.filter((note) => note.subject_id === part.id)
@@ -73,7 +75,7 @@ export function CompareMatches({
   async function confirm(observation: Observation) {
     // A saved revision remounts the dialog; a resolved refusal keeps the local choice.
     setSaving(true)
-    setProblem('')
+    setRefused(false)
     const change = {
       kind: 'part' as const,
       id: part.id,
@@ -101,16 +103,9 @@ export function CompareMatches({
       },
       () => change,
     )
-    let moved = ''
     try {
-      const saved = await edit(change, undefined, undefined, (latest) => {
-        const planned = again(latest)
-        moved = 'problem' in planned ? planned.problem : ''
-        return planned
-      })
-      if (saved === false) {
-        setProblem(moved || NOT_SAVED)
-      }
+      const saved = await edit(change, undefined, undefined, again)
+      setRefused(saved === false)
     } finally {
       setSaving(false)
     }
@@ -213,7 +208,7 @@ export function CompareMatches({
             onChange={(id) => {
               const candidate = candidates.find((value) => value.id === id) ?? null
               setPending(candidate)
-              setProblem('')
+              setRefused(false)
               onDirtyChange?.(candidate !== null)
             }}
           />
@@ -229,7 +224,7 @@ export function CompareMatches({
             {lotLabels(batch, affectedLotIds).join(', ')}.
           </Paragraph>
           <Small>Their current reviews will no longer match and must be repeated.</Small>
-          {problem && (
+          {refused && problem && (
             <div role="alert">
               <Banner tone="bad">{problem}</Banner>
             </div>
@@ -243,7 +238,7 @@ export function CompareMatches({
               disabled={saving}
               onClick={() => {
                 setPending(null)
-                setProblem('')
+                setRefused(false)
                 onDirtyChange?.(false)
               }}
             >
@@ -257,8 +252,6 @@ export function CompareMatches({
 }
 
 const KEEP = 'keep'
-const NOT_SAVED =
-  'The choice was not confirmed as saved. Discard it and close this to see why on the page.'
 
 const ChoiceSet = styled.fieldset`
   margin: ${space[6]} 0 0;

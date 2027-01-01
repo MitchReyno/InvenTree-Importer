@@ -31,40 +31,6 @@ import {
 
 installOperatorReviewTest()
 
-test('a compared Part choice the batch keeps outrunning is kept', async () => {
-  history.replaceState(null, '', `#${batchId}/review/lots/${a}`)
-  const user = userEvent.setup()
-  const client = {
-    read: vi.fn(async () => batch),
-    edit: vi.fn(async () => {
-      throw new IntakeRequestError(412, 'revision_conflict')
-    }),
-  } as unknown as Client
-  render(
-    <ApiClientsProvider value={{ operator: operatorClient() }}>
-      <Batch
-        id={batchId}
-        route={`${batchId}/review/lots/${a}`}
-        client={client}
-        manual={manualClient()}
-        onDirtyChange={vi.fn()}
-      />
-    </ApiClientsProvider>,
-  )
-  await user.click(await screen.findByRole('button', { name: 'Compare matches' }))
-  await user.click(screen.getByRole('radio', { name: /^#31/ }))
-  await user.click(screen.getByRole('button', { name: 'Use #31 for 2 lots' }))
-  await screen.findByText(/What you entered is kept/)
-  expect(screen.getByRole('dialog', { name: 'Compare matches · Shared resistor' })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Use #31 for 2 lots' })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Archive batch', hidden: true })).toBeDisabled()
-  // Sent once, then again on each of three newer batches.
-  expect(client.edit).toHaveBeenCalledTimes(4)
-  await user.click(screen.getByRole('button', { name: 'Discard Part choice' }))
-  await user.click(screen.getByRole('button', { name: 'Close' }))
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-})
-
 test('Batch keeps an autosaved instruction draft after a foreign revision and recovers only explicitly', async () => {
   history.replaceState(null, '', `#${batchId}`)
   const cache = createServerQueryClient()
