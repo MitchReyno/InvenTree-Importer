@@ -60,8 +60,9 @@ describe('loading a route', () => {
     expect(tookMs).toBeGreaterThanOrEqual(24_000)
   })
 
-  it('reports a page that never shows, or is gone once it settles', async () => {
+  it('reports a page that never shows, shows too late, or is gone once it settles', async () => {
     expect((await load(() => false)).shown).toBe(false)
+    expect((await load((ms) => ms >= 62_000)).shown).toBe(false)
     expect((await load((ms) => ms < 2_000)).shown).toBe(false)
   })
 })

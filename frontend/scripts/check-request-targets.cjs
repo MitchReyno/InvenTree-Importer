@@ -188,7 +188,10 @@ async function answerApi(cdp, origin, api) {
 async function loadRoute(cdp, url, shows) {
   await cdp.send('Page.navigate', { url })
   const deadline = Date.now() + SHOW_LIMIT_MS
-  while (Date.now() < deadline && !(await evaluate(cdp, shows))) {
+  while (!(await evaluate(cdp, shows))) {
+    if (Date.now() >= deadline) {
+      return false
+    }
     await delay(150)
   }
   await delay(SETTLE_MS)
