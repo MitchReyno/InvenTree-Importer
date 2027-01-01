@@ -1,4 +1,3 @@
-import { isUtf8 } from 'node:buffer'
 import fs from 'node:fs'
 import { isIPv4 } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -6,16 +5,21 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import kinds from './intake-kind.cjs'
 
+// A file's name is bytes, not always text. Paths are followed as strings with one character a byte.
+const asBytes = (file) => Buffer.from(file, 'latin1')
+const realPath = (file) => fs.realpathSync.native(file, { encoding: 'buffer' }).toString('latin1')
+
 /** Where an entry of a resolved folder leads, or null when that cannot be told. */
 function followed(entry) {
   try {
-    return fs.realpathSync.native(entry)
+    return realPath(asBytes(entry))
   } catch (error) {
     if (error.code !== 'ENOENT') {
       return null
     }
     // A link to nothing. Any other entry was created since the line above, and adds only its name.
-    return fs.lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink() ? null : entry
+    const made = fs.lstatSync(asBytes(entry), { throwIfNoEntry: false })
+    return made?.isSymbolicLink() ? null : entry
   }
 }
 
@@ -24,14 +28,12 @@ function partsOf(value) {
   if (value instanceof URL) {
     value = fileURLToPath(value)
   }
-  if (Buffer.isBuffer(value)) {
-    // Other bytes would be read as another name.
-    value = isUtf8(value) ? value.toString() : null
-  }
-  if (typeof value !== 'string' || !value) {
+  if (!value || (typeof value !== 'string' && !Buffer.isBuffer(value))) {
     return null
   }
-  return (path.isAbsolute(value) ? value : process.cwd() + path.sep + value).split(path.sep)
+  const file = Buffer.from(value).toString('latin1')
+  const from = Buffer.from(process.cwd() + path.sep).toString('latin1')
+  return (path.isAbsolute(file) ? file : from + file).split(path.sep)
 }
 
 /**
@@ -44,7 +46,7 @@ function follow(parts) {
   for (const part of parts) {
     if (part !== '..') {
       current = followed(path.join(current, part))
-    } else if (fs.existsSync(current) || inScratch(current)) {
+    } else if (fs.existsSync(asBytes(current)) || inScratch(current)) {
       current = path.dirname(current)
     } else {
       // A recursive `mkdir` makes each missing folder it passes, so this one would be made outside.
@@ -73,7 +75,7 @@ function entryOf(value) {
 }
 
 function inScratch(file) {
-  return file !== null && file.startsWith(fs.realpathSync.native(tmpdir()) + path.sep)
+  return file !== null && file.startsWith(realPath(tmpdir()) + path.sep)
 }
 
 function temporary(value) {
@@ -94,6 +96,10 @@ function entryTargets(call, args) {
 function writeTargets(call, args, receiver) {
   if (call.startsWith('FileHandle.')) {
     return [receiver]
+  }
+  if (/\.cp(?:Sync)?$/.test(call) && typeof args[1] === 'string') {
+    // Node names each file under the folder with `path.join`, which drops a link before `..`.
+    return [args[1], path.resolve(args[1])]
   }
   if (/\.(?:copyFile|cp|backup)(?:Sync)?$/.test(call)) {
     return [args[1]]
