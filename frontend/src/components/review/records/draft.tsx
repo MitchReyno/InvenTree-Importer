@@ -40,14 +40,19 @@ export function useDraft<T>(
   report: (dirty: boolean) => void,
   landed?: (value: T) => boolean,
 ) {
-  const { value, setValue, dirty, reset } = useFieldDraft(saved, report, { landed })
-  return [value, setValue, dirty, reset] as const
+  const { value, setValue, dirty, reset, reading, setReading } = useFieldDraft(saved, report, {
+    landed,
+  })
+  return [value, setValue, dirty, reset, { reading, setReading }] as const
 }
 
 /**
  * A draft of one saved field. It is saved over the value the operator saw: once someone else saves
  * another, `changed` holds until they keep theirs (`keep`) or take the new one (`reset`). `save`
  * sends the normalised draft with the saved value it replaces, which the server checks again.
+ *
+ * `reading` is set while a pick is read into the batch. It counts as unsaved, so the batch doesn't
+ * move on under the pick and the operator still sees what changed since.
  */
 export function useFieldDraft<T>(
   saved: T,
@@ -62,11 +67,13 @@ export function useFieldDraft<T>(
   }
   const value = draft ? draft.value : saved
   const dirty = draft !== null && !draft.acceptedOver
+  const [reading, setReading] = useState(false)
+  const unsaved = dirty || reading
   // A saved value that catches up with the draft makes it clean with no event here.
   useEffect(() => {
-    report(dirty)
-  }, [dirty, report])
-  useReportDirty(dirty, report)
+    report(unsaved)
+  }, [unsaved, report])
+  useReportDirty(unsaved, report)
   const open = useRef(false)
   useEffect(() => {
     open.current = true
@@ -78,7 +85,7 @@ export function useFieldDraft<T>(
   function setValue(next: T) {
     const edited = editFieldDraft(draft, next, saved)
     setDraft(edited)
-    report(edited !== null)
+    report(edited !== null || reading)
   }
 
   function reset() {
@@ -102,7 +109,17 @@ export function useFieldDraft<T>(
     return accepted
   }
 
-  return { value, setValue, dirty, changed: savedUnseen(draft, saved), reset, keep, save }
+  return {
+    value,
+    setValue,
+    dirty,
+    changed: savedUnseen(draft, saved),
+    reset,
+    keep,
+    save,
+    reading,
+    setReading,
+  }
 }
 
 /**

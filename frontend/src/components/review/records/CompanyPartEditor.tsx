@@ -147,12 +147,11 @@ export function CompanyPartEditor({
   const chosen = change?.chosen
   const proposed = change?.proposed
   const draft = useFieldDraft<Draft>(chosen ?? NONE, report, { normalize: trimmed })
-  const { dirty, changed } = draft
+  const { dirty, changed, reading, setReading } = draft
   // The company filled in from a name, until the operator chooses one.
   const [filled, setFilled] = useState<{ name: string; company: CompanyReference } | null>(null)
   const filledName =
     filled && filled.company === draft.value.company && dirty ? filled.name : undefined
-  const [reading, setReading] = useState(false)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const choices = companyChoices(batch, role)
   // Another of that name may be read since, and only the operator can choose between them.

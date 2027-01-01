@@ -101,7 +101,7 @@ export function CataloguePicker({
     // Also ends it when the picker goes before the read does.
     return () => latestReading.current?.(false)
   }, [isReading])
-  const { matches, searching, searchFailed } = useReferenceMatches({
+  const { matches, searching, searchFailed, absent } = useReferenceMatches({
     input,
     candidates: catalogue.candidates,
     status: catalogue.status,
@@ -110,12 +110,13 @@ export function CataloguePicker({
 
   const records = useMemo(() => matches.map(({ record }) => record), [matches])
   const { held, found } = list(records)
+  const offered = held.filter(({ value: own, pk }) => own === value || !absent || pk !== absent)
   const fixedOptions = [...(clearable ? NOT_CHOSEN : []), ...fixed].map((choice) => ({
     ...choice,
     known: [{ name: choice.label }],
     disabled: false,
   }))
-  const own: CatalogueOption[] = [...fixedOptions, ...held]
+  const own: CatalogueOption[] = [...fixedOptions, ...offered]
   const groups = matchingGroups(own, found, records, input).filter(({ options }) => options.length)
   const options = groups.length === 1 && !groups[0].label ? groups[0].options : groups
 
@@ -149,16 +150,19 @@ export function CataloguePicker({
     const reason = unfit(observation)
     if (reason) {
       setProblem(`“${record.name}” ${reason}. The earlier choice is kept.`)
+      catalogue.forget()
     } else {
       latestChange.current(observation.id, observation)
     }
   }
 
-  const unlisted = catalogue.status === 'unavailable'
+  const unavailable = catalogue.status === 'unavailable'
+  // A refresh that fails leaves the records loaded before it.
+  const unlisted = unavailable && !catalogue.candidates.length
   let searchStatus = coverageText(catalogue.coverage, noun)
   if (unlisted) {
     searchStatus = `InvenTree can’t be searched, so only this batch’s ${noun} are listed.`
-  } else if (searchFailed) {
+  } else if (unavailable || searchFailed) {
     searchStatus = `InvenTree can’t be searched, so only ${noun} already loaded are listed.`
   }
 
@@ -180,7 +184,7 @@ export function CataloguePicker({
         noOptionsMessage={() =>
           unlisted
             ? `No match in this batch’s ${noun}`
-            : searchFailed
+            : unavailable || searchFailed
               ? `No match in the ${noun} already loaded`
               : `No ${noun} match`
         }

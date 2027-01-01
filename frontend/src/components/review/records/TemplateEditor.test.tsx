@@ -171,7 +171,8 @@ test('a template found in InvenTree is read into the batch and mapped to', async
                 ...item,
                 id: id(970 + index),
                 pk: String(970 + index),
-                label: item.label.replace('Composition', 'Material'),
+                // As `decodeInventoryObservation` names a mapping (capture/read.ts).
+                label: `Category ${item.mapping.category_id} / template 401`,
                 mapping: { ...item.mapping, template_id: '401' },
               },
             ]
@@ -200,8 +201,8 @@ test('a template found in InvenTree is read into the batch and mapped to', async
   expect(screen.queryByRole('option', { name: /^Composition/ })).toBeNull()
   await user.keyboard('{Escape}')
   await pickOption(user, 'Use another template', 'Material (#401)')
-  await pickOption(user, 'Mapping in Resistors', 'Resistors · Material')
-  await pickOption(user, 'Mapping in Capacitors', 'Capacitors · Material')
+  await pickOption(user, 'Mapping in Resistors', 'Category 81 / template 401')
+  await pickOption(user, 'Mapping in Capacitors', 'Category 82 / template 401')
   await user.click(saveButton())
   expect(save.mock.calls[0]?.[0]).toMatchObject({
     operation: { op: 'map_template', template: { observation_id: readId('401'), pk: '401' } },

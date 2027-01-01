@@ -41,3 +41,15 @@ Two blocking, four not. Two classes from round 1 came back, so each is now a rul
 - One message no longer hides another: the form's validation message replaced the search failure.
 - Discarding a whole form stays possible during a read, which ends with it. The rule now says so.
 - Five fixtures were batches or answers the server can't give.
+
+## Round 3 (Codex, on 4e27234c5)
+
+Three blocking, three not. The stale-record class came back a third time, so the coordinator narrowed the promise: a record picked from InvenTree is read again and refused if it no longer fits, and a stale entry that is only listed doesn't block. Design D2 says so.
+
+- Both stale cases found are fixed: `not_found` removes the batch's own copy too, and a refused pick loads the list again.
+- Picking the batch's own stale copy is caught before a Part is written, at preparation and again at apply. Both were read in the code; neither changed.
+- A Part could join a bulk company or template change during a read without being shown. A read now counts as unsaved in every Records form that saves over what the operator saw. Searched `onReading`: the two `useFieldDraft` forms, the five `useDraft` forms and `CatalogueDraftEditor` follow it. `useIdentityAnswer` already did. `ProposedCompanyEditor` names no earlier company, so the server refuses it if the Part has gained one. `DraftOffers` adds a draft and replaces nothing, and Capture's forms make one new Part.
+- A failed refresh that kept the earlier list said only the batch's records were listed.
+- Two fixtures were corrected.
+
+Tried to break the fixes: a read that fails or is overtaken leaves the form clean; a completed pick never reports clean in between; the chosen record stays listed after `not_found`; a menu open during the reload shows it loading.

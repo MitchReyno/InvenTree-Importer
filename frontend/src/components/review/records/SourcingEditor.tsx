@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import {
   specReferenceLabel,
   type CaptureSnapshotDto,
@@ -38,9 +37,8 @@ const normalized = ({ company, code }: Sourcing): Sourcing => ({ company, code: 
 export function SourcingEditor({ batch, partId, role, current, save, disabled, report }: Props) {
   const saved = current ?? NONE
   const draft = useFieldDraft<Sourcing>(saved, report, { normalize: normalized })
-  const { value, changed } = draft
+  const { value, changed, reading, setReading } = draft
   const { send, problem, busy, retry } = useRecordSave(batch, save)
-  const [reading, setReading] = useState(false)
   const choices = companyChoices(batch, role)
   const chosen = companyChoiceValue(value.company)
   const known = choices.some((item) => item.value === chosen)

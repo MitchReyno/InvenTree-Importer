@@ -192,7 +192,6 @@ test('and one added elsewhere just the same leaves nothing to save', async () =>
 })
 
 test('a template found in InvenTree can be chosen, unless the Part already uses it', async () => {
-  const shown = holding([composition])
   const { user, observe } = renderGaining(
     (next) => (
       <NewParameter
@@ -205,7 +204,7 @@ test('a template found in InvenTree can be chosen, unless the Part already uses 
       />
     ),
     {
-      batch: { ...shown, observations: [] },
+      batch: holding([composition]),
       inventree: [template('201', 'Composition'), template('401', 'Tolerance', '%')],
     },
   )

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import {
   isDraftReference,
   parameterNamesDraft,
@@ -38,12 +37,11 @@ type Draft = {
 
 /** Maps a template to another across every Part using it, with a mapping per category. */
 export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
-  const [draft, setDraft, , reset] = useDraft<Draft>(
+  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<Draft>(
     { template: '', mappings: {}, exclude: [] },
     report,
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  const [reading, setReading] = useState(false)
   const target = { kind: 'parameter_template' as const, pk }
   const partIds = recordScope(batch, target).partIds
   // A Part in a draft category has no existing mapping to take, and one whose parameter uses a

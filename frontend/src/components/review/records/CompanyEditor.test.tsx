@@ -1,10 +1,11 @@
-import { screen } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { pickOption, picker } from '#/test/picker'
 import { batch as records, partA, partB, ref } from '#/test/records-stage'
-import { renderGaining, supplier, unanswered } from '#/test/inventree-picks'
+import { deferred } from '#/test/deferred'
+import { observationOf, renderGaining, supplier, unanswered } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import { CompanyEditor } from './CompanyEditor'
 import type { Save } from './draft'
@@ -162,4 +163,48 @@ test('the newer Parts can’t be taken or kept while a company is being read', a
   await pickOption(user, 'Use another supplier', 'Mouser (#700)')
   expect(screen.getByRole('button', { name: 'Take the new value' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Keep mine' })).toBeDisabled()
+})
+
+test('a company being read counts as unsaved until it is the choice, so the Parts seen are kept', async () => {
+  const slow = deferred<CaptureObservationDto | null>()
+  const mouser = supplier('700', 'Mouser')
+  const report = vi.fn()
+  const { user } = renderGaining(
+    (shown) => (
+      <CompanyEditor
+        batch={shown}
+        role="supplier"
+        pk="12"
+        save={vi.fn()}
+        disabled={false}
+        report={report}
+      />
+    ),
+    { batch, inventree: [mouser], read: () => slow.promise },
+  )
+  report.mockClear()
+  await pickOption(user, 'Use another supplier', 'Mouser (#700)')
+  await act(async () => slow.resolve(observationOf(mouser, batch)))
+  expect(report).toHaveBeenCalled()
+  expect(report).not.toHaveBeenCalledWith(false)
+})
+
+test('a company that can’t be read leaves nothing unsaved', async () => {
+  const report = vi.fn()
+  const { user } = renderGaining(
+    (shown) => (
+      <CompanyEditor
+        batch={shown}
+        role="supplier"
+        pk="12"
+        save={vi.fn()}
+        disabled={false}
+        report={report}
+      />
+    ),
+    { batch, inventree: [supplier('700', 'Mouser')], read: async () => null },
+  )
+  await pickOption(user, 'Use another supplier', 'Mouser (#700)')
+  expect(await screen.findByText(/could not be read/)).toBeVisible()
+  await waitFor(() => expect(report).toHaveBeenLastCalledWith(false))
 })

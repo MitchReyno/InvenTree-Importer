@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import {
   referenceKey,
   specReferenceLabel,
@@ -325,11 +324,12 @@ function CategoryField({
       (item) => item.value === choice && referenceKey(item.reference) === current,
     )
 
-  const [draft, setDraft, , reset] = useDraft<CategoryDraft>(NO_MOVE, report, (value) =>
-    isCurrent(value.category),
+  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<CategoryDraft>(
+    NO_MOVE,
+    report,
+    (value) => isCurrent(value.category),
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  const [reading, setReading] = useState(false)
   // Observed categories and the batch's category drafts, so a Part can move into a draft.
   const categories = categoryChoices(batch).filter(
     (item) => referenceKey(item.reference) !== current,

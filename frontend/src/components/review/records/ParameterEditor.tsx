@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import {
   isDraftReference,
   referenceKey,
@@ -143,7 +142,7 @@ export function NewParameter({
     }
   }
 
-  const [draft, setDraft, , reset] = useDraft<NewDraft>(
+  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<NewDraft>(
     { template: '', mapping: '', value: '' },
     report,
     (value) => {
@@ -152,7 +151,6 @@ export function NewParameter({
     },
   )
   const { send, problem, busy, retry } = useRecordSave(batch, save, reset)
-  const [reading, setReading] = useState(false)
   const used = new Set(spec.parameters.map((item) => referenceKey(item.template)))
   const templates = templateChoices(batch).filter(
     (item) => item.value === draft.template || !used.has(referenceKey(item.reference)),

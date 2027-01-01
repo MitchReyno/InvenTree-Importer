@@ -37,7 +37,17 @@ One rule covers every form while a choice is being read. Only the picker itself 
 
 A control that closes the form, or discards it whole, stays live: the picker goes with it, and its read is dropped.
 
-The newest answer about a record decides whether it is offered. An exact ID answered `not_found` removes that record from both lists, which were read earlier. Among the batch's own, the latest read decides, so a company that has lost the role is no longer offered from an older read. The one already chosen stays shown.
+A record picked from InvenTree is always read again, and refused if it no longer fits. That is the promise. What is listed can be out of date, because the loaded list, the search, the exact ID and the batch's own reads have no common time order. Three cases are still removed from the list:
+
+- An exact ID answered `not_found` removes that record, the batch's own copy included.
+- A pick that is refused drops the loaded list, so the picker loads it again.
+- Among the batch's own, the latest read decides, so a company that has lost the role is not offered from an older read.
+
+The one already chosen stays shown. Picking the batch's own stale copy reads nothing, as on every picker. Preparation reads each record a new Part names again and compares its role or mapping (`observePreparation`), and apply checks it once more before creating the Part (`cataloguePreconditions`).
+
+Rejected: giving every answer a time and letting the newest win, which would compare the server's clock with the browser's.
+
+A read counts as unsaved, so a batch refresh is not adopted under the pick. A Part that starts using the record meanwhile is shown before Save, never added unasked.
 
 The form's own message and the search's are both shown, never one in place of the other.
 
@@ -59,13 +69,13 @@ The form checks the new observation against the same rule, because the list can 
 
 Nothing is stored beyond the observation `observe` already saves. The server reads with the web process's credential, and the browser never talks to InvenTree.
 
-| Event                                               | Outcome                                                                             |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| InvenTree down, slow, or answering in another shape | The batch's records stay choosable, and the picker says InvenTree can't be searched |
-| The chosen record can't be read                     | The earlier choice is kept, and the picker says so                                  |
-| Another choice is made during a read                | The later choice stands                                                             |
-| A form is saved during a read                       | Its save is disabled until the read ends                                            |
-| A page from before the server was updated           | It asks only for the models it knows, which are still served                        |
+| Event                                               | Outcome                                                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| InvenTree down, slow, or answering in another shape | The records already loaded stay choosable, and the picker says InvenTree can't be searched |
+| The chosen record can't be read                     | The earlier choice is kept, and the picker says so                                         |
+| Another choice is made during a read                | The later choice stands                                                                    |
+| A form is saved during a read                       | Its save is disabled until the read ends                                                   |
+| A page from before the server was updated           | It asks only for the models it knows, which are still served                               |
 
 ## Verification strategy
 

@@ -149,6 +149,62 @@ describe('RecordPicker', () => {
     expect(await screen.findByText('No manufacturers match')).toBeVisible()
   })
 
+  it('doesn’t offer the batch’s own once InvenTree has none to offer under its ID', async () => {
+    const gone = recordCatalogue([], fixtureScope.targetContextId)
+    const batch = { ...empty, observations: [observationOf(nexperia, empty)] }
+    const { user } = show({ batch, catalogue: gone })
+    await user.type(picker('Record'), '12345')
+    expect(await screen.findByText('No manufacturers match')).toBeVisible()
+  })
+
+  it('keeps the choice made listed, whatever InvenTree says of its ID now', async () => {
+    const gone = recordCatalogue([], fixtureScope.targetContextId)
+    const search = vi.fn(gone.search)
+    const batch = { ...empty, observations: [observationOf(nexperia, empty)] }
+    const { user } = show({ batch, catalogue: { ...gone, search }, value: readId('12345') })
+    await user.type(picker('Record'), '12345')
+    await waitFor(() => expect(search).toHaveBeenCalled())
+    await act(async () => {})
+    expect(listedOptions()).toEqual(['Nexperia (#12345)'])
+  })
+
+  it('doesn’t list one again after its read was refused', async () => {
+    const then = recordCatalogue(inventree, fixtureScope.targetContextId)
+    const now = recordCatalogue([supplier('12345', 'Nexperia')], fixtureScope.targetContextId)
+    const candidates = vi.fn(now.candidates).mockImplementationOnce(then.candidates)
+    const { user } = show({
+      catalogue: { ...now, candidates },
+      read: async () => observationOf(supplier('12345', 'Nexperia'), empty),
+    })
+    await pickOption(user, 'Record', 'Nexperia (#12345)')
+    expect(await screen.findByText(/isn’t a manufacturer now/)).toBeVisible()
+    await user.click(picker('Record'))
+    await waitFor(() => expect(candidates).toHaveBeenCalledTimes(2))
+    expect(listedOptions()).toEqual(['Not chosen'])
+  })
+
+  it('says those already loaded are listed when loading them again fails', async () => {
+    const loaded = recordCatalogue(inventree, fixtureScope.targetContextId)
+    const candidates = vi
+      .fn(loaded.candidates)
+      .mockImplementationOnce(loaded.candidates)
+      .mockRejectedValue(new Error('catalogue_unavailable'))
+    const { user } = show({ catalogue: { ...loaded, candidates } })
+    await user.click(picker('Record'))
+    await screen.findByRole('option', { name: 'Nexperia (#12345)' })
+    await user.keyboard('{Escape}')
+    const later = Date.now() + 6 * 60_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    await user.click(picker('Record'))
+    expect(
+      await screen.findByText(
+        'InvenTree can’t be searched, so only manufacturers already loaded are listed.',
+      ),
+    ).toBeVisible()
+    expect(screen.getByRole('option', { name: 'Nexperia (#12345)' })).toBeVisible()
+    clock.mockRestore()
+  })
+
   it('says a search failed, with those already loaded still to choose', async () => {
     const catalogue = {
       ...recordCatalogue(inventree, fixtureScope.targetContextId),

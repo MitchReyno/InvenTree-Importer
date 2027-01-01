@@ -74,7 +74,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 2.3 GREEN: add `RecordPicker` and use it in all nine places.
 
-- [ ] 2.4 Update the documents that describe the pickers, check by keyboard in a headless browser, record the demo and run the checks above.
+- [x] 2.4 Update the documents that describe the pickers, check by keyboard in a headless browser, record the demo and run the checks above.
 
 ## 3. Sync specs and archive
 
