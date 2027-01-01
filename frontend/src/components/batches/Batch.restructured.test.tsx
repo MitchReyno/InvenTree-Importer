@@ -4,15 +4,15 @@ import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { deferred } from '#/test/deferred'
-import { mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
+import { applied, mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
 import { mediaClient } from '#/test/media-evidence'
 import { a, batchId, installOperatorReviewTest } from '#/test/operator-review'
 
 installOperatorReviewTest()
 
 /** A split of the first lot, which has one observation, with both quantities typed. */
-async function typeSplit() {
-  const page = mountFollowed(`review/lots/${a}`, observedBatch)
+async function typeSplit(start = observedBatch) {
+  const page = mountFollowed(`review/lots/${a}`, start)
   const user = userEvent.setup()
   await user.click(await screen.findByRole('button', { name: 'Split lot…' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Split lot' }))
@@ -29,6 +29,31 @@ async function typeSplit() {
 }
 
 const NOT_APPLIED = /The batch changed, so nothing was applied/
+
+test('a lot whose reading was moved on its photo since a split was previewed is named as changed', async () => {
+  // Already to be looked at again, so moving the reading changes nothing of the lot itself.
+  const { page, preview, apply } = await typeSplit({
+    ...observedBatch,
+    lots: observedBatch.lots.map((lot) =>
+      lot.id === a ? { ...lot, reexamine: true, operator_edited: lot.origin === 'agent' } : lot,
+    ),
+  })
+  await preview()
+  await screen.findByRole('button', { name: 'Apply split lot' })
+  const [reading] = page.saved().evidence_observations
+  page.change((read) =>
+    applied(read, {
+      kind: 'observation',
+      observation_id: reading.id,
+      evidence_version_id: reading.evidence_version_id,
+      region: { ...reading.region, x: 25 } as typeof reading.region,
+    }),
+  )
+  await apply()
+  expect(await screen.findByText(NOT_APPLIED)).toHaveTextContent(
+    'Changed since you began: Packet A.',
+  )
+})
 
 test('a split typed before another client’s change is applied after it', async () => {
   const { page, preview, apply } = await typeSplit()

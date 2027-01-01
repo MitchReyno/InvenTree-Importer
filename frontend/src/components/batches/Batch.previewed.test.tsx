@@ -213,6 +213,21 @@ test('lots can be selected again for a bulk edit once another client has changed
   await waitFor(() => expect(quantities()).toEqual(['12', '12']))
 })
 
+test('a batch that never stops changing keeps the typed change and says to try again', async () => {
+  const { page, preview, quantities } = await typeBulk()
+  const before = quantities()
+  const send = vi.mocked(page.operator.bulkEdit)
+  const real = send.getMockImplementation()!
+  send.mockImplementation((...sent) => {
+    page.addLotUnread()
+    return real(...sent)
+  })
+  await preview()
+  expect(await screen.findByText(/The batch keeps changing/)).toBeVisible()
+  expect(screen.getByLabelText('Exact pieces for every selected lot')).toHaveValue('12')
+  expect(quantities()).toEqual(before)
+})
+
 test('an applied bulk edit whose reply is lost is confirmed by its retry, on any later batch', async () => {
   const { page, user, preview, apply, quantities } = await typeBulk()
   const send = vi.mocked(page.operator.bulkEdit)
