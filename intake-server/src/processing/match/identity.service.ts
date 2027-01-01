@@ -154,15 +154,6 @@ export async function searchKeysOf(
   }
 }
 
-/** The keys of an identity read from the database, with an operator lot's keys given. */
-export async function keysOfIdentity(
-  client: PoolClient,
-  identity: MatchIdentityDto,
-  operatorKeys: readonly MatchKeyDto[] = [],
-) {
-  return identityKeys(await identityProposals(client, identity), operatorKeys)
-}
-
 function examineFields(base: ExamineIdentityV2Dto, proposalId: string): MergedIdentityFieldDto[] {
   const fields: MergedIdentityFieldDto[] = []
   const source = { stage: 'examine' as const, proposal_id: proposalId }
