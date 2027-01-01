@@ -328,7 +328,7 @@ export function everyStep(plan: EffectsPlan): StepNeeds[] {
   ]
 }
 
-/** The creates a deleted record or a changed one is followed through, by plan version. */
+/** The creates a deleted record or a changed one is followed through. */
 function followedSteps(plan: EffectsPlan): StepNeeds[] {
   return [
     ...plan.effects.filter(beforeStock).map((effect) => effectNeeds(plan, effect)),

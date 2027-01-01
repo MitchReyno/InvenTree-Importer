@@ -98,7 +98,7 @@ The read and the create are separate requests, so the Part can still go between 
 
 ## A refused write, and a create with no retained record
 
-These rules cover every effect and plan version the effects executor runs. `supportedStates` works them all out, and every reader of certainty or of a create's record uses it.
+These rules cover every effect the effects executor runs. `supportedStates` works them all out, and every reader of certainty or of a create's record uses it.
 
 **Refused.** `effects/write-refusals.ts` says, for each kind, what InvenTree's 400 means (1.5.0 and 1.7.8). When every send got a retained 400 holding a JSON object that names no record, a create or update stored nothing: its certainty is `none`, it is marked `rejected`, and its run never sends, checks or offers it again. [A later round may](claims.md). The run goes on with what doesn't need it.
 An update keeps the PK it was sent to, which is how the page tells it from a create. One lost send among its attempts leaves it unknown, since that one may have landed.

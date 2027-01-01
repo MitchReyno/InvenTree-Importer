@@ -4,7 +4,7 @@
 
 ### Requirement: Target effect capability gating
 
-Each effects send and each read-back of one SHALL require a capability held by the kind of profile that sends it. A capability admits every kind of effect.
+Each effects send SHALL require a capability held by the kind of profile that sends it. A capability admits every kind of effect.
 
 - `owned-fake-effects/5` SHALL be held only by `owned-disposable` profiles.
 - `inventree-effects/2` SHALL be held only by `designated-inventree` profiles.

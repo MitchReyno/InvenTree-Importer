@@ -31,55 +31,50 @@ async function tablesHolding(f: Effects, text: string) {
 }
 
 describe('effects fixtures', () => {
-  for (const [version, open] of [
-    [4, effectsFixture],
-    [5, effectsFixture],
-  ] as const) {
-    test(`two /${version} fixtures start from one batch and share nothing they change`, async () => {
-      const first = await open()
-      let opened: Effects | undefined
-      try {
-        const second = await open()
-        opened = second
-        assert.strictEqual(first.capture.batch.id, second.capture.batch.id)
-        assert.notStrictEqual(first.fixture.fake.origin, second.fixture.fake.origin)
-        assert.notStrictEqual(first.fixture.apply.name, second.fixture.apply.name)
-        assert.notStrictEqual(first.fixture.gateRoot, second.fixture.gateRoot)
+  test('two fixtures start from one batch and share nothing they change', async () => {
+    const first = await effectsFixture()
+    let opened: Effects | undefined
+    try {
+      const second = await effectsFixture()
+      opened = second
+      assert.strictEqual(first.capture.batch.id, second.capture.batch.id)
+      assert.notStrictEqual(first.fixture.fake.origin, second.fixture.fake.origin)
+      assert.notStrictEqual(first.fixture.apply.name, second.fixture.apply.name)
+      assert.notStrictEqual(first.fixture.gateRoot, second.fixture.gateRoot)
 
-        await first.capture.edit({
-          kind: 'lot',
-          id: first.capture.a.id,
-          quantity: { mode: 'set', value: '18' },
-        })
-        const evidence = await first.seedVersion('application/pdf', Buffer.from('%PDF-1.7\n'))
-        const { runId } = await first.reserve()
-        const seeded = (await second.requests()).length
-        assert.strictEqual((await first.apply(runId)).state, 'settled_complete')
+      await first.capture.edit({
+        kind: 'lot',
+        id: first.capture.a.id,
+        quantity: { mode: 'set', value: '18' },
+      })
+      const evidence = await first.seedVersion('application/pdf', Buffer.from('%PDF-1.7\n'))
+      const { runId } = await first.reserve()
+      const seeded = (await second.requests()).length
+      assert.strictEqual((await first.apply(runId)).state, 'settled_complete')
 
-        assert.strictEqual((await first.requests('POST', '/api/stock/')).length, 1)
-        assert.strictEqual((await second.requests()).length, seeded)
-        const count = (f: Effects, table: string) =>
-          f.fixture.db.pool.query(`SELECT FROM ${table}`).then(({ rowCount }) => rowCount)
-        assert.deepEqual(
-          [await count(first, 'executor_run'), await count(second, 'executor_run')],
-          [1, 0],
-        )
-        assert.deepEqual([await count(second, 'media_version'), evidence.byteSize], [0, '9'])
+      assert.strictEqual((await first.requests('POST', '/api/stock/')).length, 1)
+      assert.strictEqual((await second.requests()).length, seeded)
+      const count = (f: Effects, table: string) =>
+        f.fixture.db.pool.query(`SELECT FROM ${table}`).then(({ rowCount }) => rowCount)
+      assert.deepEqual(
+        [await count(first, 'executor_run'), await count(second, 'executor_run')],
+        [1, 0],
+      )
+      assert.deepEqual([await count(second, 'media_version'), evidence.byteSize], [0, '9'])
 
-        // The second still edits from the seeded revision, and runs to the end on its own fake.
-        await second.capture.edit({
-          kind: 'lot',
-          id: second.capture.b.id,
-          quantity: { mode: 'set', value: '24' },
-        })
-        const later = await second.reserve()
-        assert.strictEqual((await second.apply(later.runId)).state, 'settled_complete')
-      } finally {
-        await first.dispose()
-        await opened?.dispose()
-      }
-    })
-  }
+      // The second still edits from the seeded revision, and runs to the end on its own fake.
+      await second.capture.edit({
+        kind: 'lot',
+        id: second.capture.b.id,
+        quantity: { mode: 'set', value: '24' },
+      })
+      const later = await second.reserve()
+      assert.strictEqual((await second.apply(later.runId)).state, 'settled_complete')
+    } finally {
+      await first.dispose()
+      await opened?.dispose()
+    }
+  })
 
   test('a clone names its own fake, and no other, wherever the database holds an address', async () => {
     const f = await effectsFixture()

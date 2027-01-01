@@ -14,7 +14,7 @@ A plan adds stock with an exact positive canonical decimal quantity, an explicit
 `effects/effects-plan.ts` checks canonical bytes, build, scalar patterns, fields and capability before reservation or transport, with the primitives in `plan.ts`.
 
 InvenTree's stock serializer has no writable barcode and its `barcode_hash` is read-only, so a barcode is linked after its item is created.
-Deterministic barcodes attribute contributions and cannot make creates idempotent. See [plan 4](effects.md#barcode-attribution-replies-and-stock-attachments) for scan, link and read-back.
+Deterministic barcodes attribute contributions and cannot make creates idempotent. See [barcode attribution](effects.md#barcode-attribution-replies-and-stock-attachments) for scan, link and read-back.
 Check [target designation](#designated-targets) and the exact capability before any send. A new real profile needs reviewed endpoint and effect rules and observed disposable HTTP evidence.
 
 ## Authority and server-internal integration
@@ -100,7 +100,7 @@ The executor exposes no browser API.
 
 ## One inventory and one gate per target
 
-A target on an earlier effects version is provisioned again, never switched.
+A target is never switched to another effects version. It is provisioned again.
 
 An origin serves one target. A trigger from migration `0065` records each listener's target in `executor_origin_target` and refuses a deployment on an origin another target uses (`deployment_origin_bound_to_another_target`).
 The table's primary key also catches a concurrent insert. `executor_origin_listener` compares loopback spellings by the listener they name.
@@ -127,7 +127,7 @@ An external origin must be canonical HTTPS that the origin trigger admits, retyp
 Before any write it also refuses a target that is owned, deployed or without a context, an origin another target uses (`designation_origin_in_use`), a gate that exists and holds anything but an empty `witnesses/` (`designation_gate_refused`) and a gate path another target claims (`designation_gate_in_use`).
 One transaction then marks the target `designated-inventree` and inserts the `bench-effects/5` deployment, its `deployment_designation` row (writer user, API version, label) and the target's claim location.
 Only then is the gate created, and `activation.json` is published last, synced in a temporary file and hard-linked into place, so it is whole or absent.
-A crash before it leaves a deployment the gate refuses; designating again with the same server, writer and gate finishes it, and any other attempt is refused (`designation_exists`). So is a target designated on an earlier effects version, before any request: it is wiped and designated again, never moved.
+A crash before it leaves a deployment the gate refuses; designating again with the same server, writer and gate finishes it, and any other attempt is refused (`designation_exists`).
 Refusals carry a fixed code and, for missing permissions, the ruleset names; never a token or token file path.
 
 Migration `0069` keeps the binding in the database: a designated capability needs a designated target and the reverse (`deployment_target_profile_mismatch`), a designated origin is `http://127.0.0.1:4320` or canonical HTTPS (`deployment_origin_not_canonical`), a designated deployment needs its designation by commit (`designated_deployment_without_designation`), a designation is immutable and one per target, and a target's profile can't change once it has a deployment (`target_profile_bound_to_deployment`).

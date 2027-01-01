@@ -15,7 +15,7 @@ Low complexity, wide reach. Each module already had a `/5` branch and a `/4` bra
 
 ### D1. One holder table replaces the gating table
 
-`CAPABILITY_GATES` said which kinds each capability admits. With `/4` gone, both capabilities admit every kind, so the table and the helpers that read it go. `CAPABILITY_HOLDERS` keeps who may hold each one. The transport asks one question before every effects send and read-back: does this profile's kind hold this capability?
+`CAPABILITY_GATES` said which kinds each capability admits. With `/4` gone, both capabilities admit every kind, so the table and the helpers that read it go. `CAPABILITY_HOLDERS` keeps who may hold each one. The transport asks one question before every effects send, and before the reads it already gated: does this profile's kind hold this capability? Reads of an order and of an uploaded file check only the target, as before.
 
 One difference between the two remains. InvenTree 1.7 takes a new parameter template only from staff, which a designated writer isn't, so `templateCreationAdmitted` stays.
 
@@ -59,7 +59,7 @@ A retained `/4` plan can't be read: the decoder refuses it with `unsupported_eff
 
 ## Verification strategy
 
-- Unit: the pinned bytes; the holder table; every effects send and read-back refused without the right capability, with nothing sent.
+- Unit: the pinned bytes; the holder table; every effects send and gated read refused without the right capability, with nothing sent.
 - Integration on PostgreSQL: the migration (a `/4` row goes, `/5` rows stay, a designated `/4` row refuses it, and a row an approval names refuses it), and every executor, preparation and review file that ran on `/4`.
 - Seeded sequence tests keep their seeds and counts. Two of them ran each seed on both versions and now run it on one.
 - Not established here: behaviour against a real InvenTree. The [qualification run](../../../intake-server/src/dev/qualification/README.md) on 1.7.8 covers `/5`, whose requests don't change.

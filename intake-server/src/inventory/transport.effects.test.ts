@@ -108,12 +108,13 @@ describe('transport-effects', () => {
         parameter: () => transport.sendParameterChange(binding, '5501', '{}'),
         maker: () => transport.sendSupported(binding, 'add_manufacturer_part', '{}'),
         supplier: () => transport.sendSupported(binding, 'add_supplier_part', '{}'),
+        partFile: () => transport.sendPartAttachment(binding, body, type),
         datasheet: () => transport.sendManufacturerDatasheet(binding, body, type),
         recordFile: () => transport.sendRecordFile(binding, body, type),
       }
       for (const [name, ask] of Object.entries(asks)) {
         await expect(ask(), name).rejects.toThrow(
-          /^(effects_capability|effects_read|stock_tags_read|tagged_stock_read)_refused$/,
+          /^(effects_capability|effects_read|part_attachment_send|stock_tags_read|tagged_stock_read)_refused$/,
         )
       }
       assert.isEmpty(calls)

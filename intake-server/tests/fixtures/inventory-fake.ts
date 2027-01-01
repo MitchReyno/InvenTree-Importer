@@ -74,8 +74,8 @@ export async function inventoryFake(
   effects = false,
   initialize = true,
   /**
-   * `inventree-1.5.0` answers as the recorded server for `/4`, and `inventree-1.5.0-fifth` for
-   * `/5` as well; both need `effects`.
+   * `inventree-1.5.0` answers as the recorded 1.5.0 server, and `inventree-1.5.0-fifth` as
+   * 1.7.8, for every request a plan sends; both need `effects`.
    */
   behaviour: FakeBehaviour = 'owned-fake',
 ) {

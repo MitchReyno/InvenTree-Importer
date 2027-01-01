@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, test, type TestContext } from 'vitest'
 import { testCleanup } from '@invimport/test-kit'
-import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { isolatedDatabase, migrateBefore, seedAuthority } from '#test/support/database.ts'
+import { NAMING_TABLES, nameDeployment } from '#test/support/deployment-names.ts'
 
 describe('earlier-plans-migration', () => {
   const MIGRATION = '0130_drop_earlier_plans.sql'
@@ -73,31 +73,11 @@ describe('earlier-plans-migration', () => {
   })
 
   test('a retired deployment something still names refuses the migration, changing nothing', async (t) => {
-    const empty = Buffer.from('{}')
-    const digest = Buffer.alloc(32)
-    for (const [name, insert] of [
-      [
-        'executor_approval',
-        `INSERT INTO executor_approval(id,preparation_id,actor_id,deployment_id,target_id,context_id,
-           source_id,original_key,plan_bytes,plan_digest)
-         VALUES(gen_random_uuid(),gen_random_uuid(),$1,$2,$3,$4,gen_random_uuid(),gen_random_uuid(),$5,$6)`,
-      ],
-      [
-        'manual_prepare_command',
-        `INSERT INTO manual_prepare_command(id,batch_id,actor_id,deployment_id,target_id,context_id,
-           dependency_bytes,dependency_digest,review_bytes,review_digest)
-         VALUES(gen_random_uuid(),gen_random_uuid(),$1,$2,$3,$4,$5,$6,$5,$6)`,
-      ],
-    ] as const) {
+    for (const name of NAMING_TABLES) {
       const { pool, identity, deploy, held, read } = await earlierDatabase(t)
       const retired = await deploy(THIRD)
       await deploy(FIFTH)
-      await transaction(pool, async (client) => {
-        // The rest of what the row names doesn't matter to what refuses.
-        await client.query('SET LOCAL session_replication_role = replica')
-        const { actor, target, context } = identity
-        await client.query(insert, [actor, retired, target, context, empty, digest])
-      })
+      await nameDeployment(pool, name, identity, retired)
       const before = await held()
 
       await expect(migrate(pool), name).rejects.toThrow(name)

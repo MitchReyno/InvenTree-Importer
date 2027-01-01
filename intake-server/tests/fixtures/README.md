@@ -36,7 +36,7 @@ Four rules hold for every request, so a new one needs only its row, its handler 
 
 1. **One table admits requests.** `FRONT_DOOR` (`inventree-1.5.0-fifth-fake.ts`) lists each method, path, content type and query, and cites the app code, recording or design decision each comes from. Anything else gets 501 `front_door` before a handler or SQL runs, so an ignored filter or a wrong content type can't pass for an answer. Handlers then check the body's fields and values.
 2. **Requests take turns.** `inTurn` runs each request, with its fault, and each change a test makes through the `fake` helpers, one after another in the order they arrive. Each write is one transaction, and a lost reply is lost after it commits.
-   Turns belong to the pool: listeners sharing one take turns, but a second process, or a second pool on the same database, would not. A `hold_*` fault would block every later request, so setting one throws `fake_unmodelled_hold`.
+   Turns belong to the pool: listeners sharing one take turns, but a second process, or a second pool on the same database, would not. A `hold_*` fault keeps back only the reply, after the turn has ended, so it blocks no later request.
 3. **Lists and reads include the run's records.** A create is stored beside the seeds, or a view (`fake_listed_*`, `fake_known_company`) joins the two. PKs are numbers, except in a barcode link refusal, which spells every value as text, as recorded.
 4. **A seed can't take a generated PK.** Seeding at or past a model's first generated PK (`FIRST_PKS`) throws `fake_seed_pk_generated`.
 

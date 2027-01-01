@@ -296,8 +296,8 @@ describe('runner.service', () => {
   /**
    * Two queued runs, under random orders of writer checks, cancels (before an attempt, during its
    * writer check, or racing it), runner sweeps, stops (before an attempt, during its check, or once
-   * it claimed) and restarts. Each is a start or a stock recovery, or each is a chosen
-   * link resend or settle. A stopped runner keeps refusing to claim, so a writer that passes
+   * it claimed) and restarts. Each run is a start or a stock
+   * recovery, or both are a chosen link resend or settle. A stopped runner keeps refusing to claim, so a writer that passes
    * during shutdown is covered. After every step:
    * - a dispatch cancelled before an attempt began is settled as cancelled and never launched;
    * - a stopped runner claims nothing;

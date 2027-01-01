@@ -56,7 +56,7 @@ export const PreparationNode = object({
   ),
 })
 
-/** Read from the stored plan; `nodes` is null for a plan version this build cannot place. */
+/** Read from the stored plan. */
 export const PreparationTree = object({
   preparation_id: Id,
   plan_version: Type.String({ minLength: 1, maxLength: 64 }),

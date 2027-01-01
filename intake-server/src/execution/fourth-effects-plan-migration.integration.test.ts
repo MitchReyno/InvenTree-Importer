@@ -4,6 +4,7 @@ import { testCleanup } from '@invimport/test-kit'
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.service.ts'
 import { isolatedDatabase, migrateBefore, seedAuthority } from '#test/support/database.ts'
+import { NAMING_TABLES, nameDeployment } from '#test/support/deployment-names.ts'
 
 describe('fourth-effects-plan-migration', () => {
   const MIGRATION = '0133_drop_fourth_effects_plan.sql'
@@ -91,30 +92,16 @@ describe('fourth-effects-plan-migration', () => {
     assert.isEmpty(await applied())
   })
 
-  test('a /4 deployment an approval still names refuses the migration, changing nothing', async (t) => {
-    const { pool, identity, deploy, deployments, applied } = await earlierDatabase(t)
-    const id = await deploy(4)
-    await transaction(pool, async (client) => {
-      // The rest of what the approval names doesn't matter to what refuses.
-      await client.query('SET LOCAL session_replication_role = replica')
-      await client.query(
-        `INSERT INTO executor_approval(id,preparation_id,actor_id,deployment_id,target_id,context_id,
-           source_id,original_key,plan_bytes,plan_digest)
-         VALUES(gen_random_uuid(),gen_random_uuid(),$1,$2,$3,$4,gen_random_uuid(),gen_random_uuid(),$5,$6)`,
-        [
-          identity.actor,
-          id,
-          identity.target,
-          identity.context,
-          Buffer.from('{}'),
-          Buffer.alloc(32),
-        ],
-      )
-    })
+  test('a /4 deployment something still names refuses the migration, changing nothing', async (t) => {
+    for (const name of NAMING_TABLES) {
+      const { pool, identity, deploy, deployments, applied } = await earlierDatabase(t)
+      const id = await deploy(4)
+      await nameDeployment(pool, name, identity, id)
 
-    await expect(migrate(pool)).rejects.toThrow('executor_approval')
+      await expect(migrate(pool), name).rejects.toThrow(name)
 
-    assert.deepEqual(await deployments(), [{ id, capability: 'owned-fake-effects/4' }])
-    assert.isEmpty(await applied())
+      assert.deepEqual(await deployments(), [{ id, capability: 'owned-fake-effects/4' }], name)
+      assert.isEmpty(await applied(), name)
+    }
   })
 })

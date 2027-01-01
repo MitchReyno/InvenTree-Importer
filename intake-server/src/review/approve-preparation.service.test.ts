@@ -116,31 +116,6 @@ describe('approve-preparation.service', () => {
     }
   })
 
-  test('a deployment of the earlier plan version takes the same lots', async () => {
-    const batch = fakeManualBatch()
-    Object.assign(batch.tables.executor_deployment![0]!, {
-      build: 'bench-effects/5',
-      capability: 'owned-fake-effects/5',
-    })
-    const { approve, preparation } = await batch.prepared()
-
-    const { run_id } = (await approve()) as Accepted
-
-    assert.strictEqual(preparation.capability, 'owned-fake-effects/5')
-    assert.deepEqual(
-      preparation.supported_effects!.map(({ kind }) => kind),
-      ['link_stock_barcode', 'link_stock_barcode'],
-    )
-    const run = await manualRunSnapshot(batch.client, batch.config, run_id)
-    assert.deepEqual(
-      run.operations.map((line) => [line.lot_label, line.certainty]),
-      [
-        ['Lot 1', 'none'],
-        ['Lot 2', 'none'],
-      ],
-    )
-  })
-
   test('the lots left over are the batch’s next round, once the first is settled', async () => {
     const batch = fakeManualBatch()
     const { scope, tables } = batch

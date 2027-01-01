@@ -29,6 +29,18 @@ Searched: `/4`, `bench-effects/4`, `owned-fake-effects/4`, `inventree-effects/1`
 - **Readers of `capability`:** the contracts, the runner's configuration, the transport and the database each refuse the removed values.
 - **Siblings:** `shared-vm-agent/4` and the other `/4` versions are unrelated.
 
+## Review round 1 (independent reviewer, at `66f43183`)
+
+No defect in production code, migration `0133` or `/5`'s bytes. All findings were introduced by PR-A and are fixed in it, except where marked.
+
+- A test named for the earlier version had become the default case, so it was removed. Three loops and one table ran the same fixture twice, and now run it once.
+- The delta, the design and the PR said every read-back needs a capability. Reads of an order and of an uploaded file never did, and still don't. The text now says so.
+- Three guides still promised `designation_exists` for a target on an earlier version, one still said a hold is refused, and comments still spoke of several versions.
+- Pre-existing: no test covered the capability check on a Part file's upload. One does now.
+- The migration's test also covers a prepare command that names the deployment.
+
+Impact check before round 2: only tests, comments and prose changed. Searched every `[x, x]` pair and every `/4`, `plan version` and `designation_exists` mention again.
+
 ## Open items
 
 - The mock's `inventree-1.5.0` behaviour stays until PR-B.
