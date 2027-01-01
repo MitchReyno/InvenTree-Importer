@@ -93,7 +93,7 @@ describe('start-fresh-eligibility.service', () => {
   test('a lot its group finished may start again only once that session failed', () => {
     assert.isTrue(replaceableSession(true, 'finished', 'failed'))
     assert.isFalse(replaceableSession(true, 'finished', 'running'))
-    assert.isFalse(replaceableSession(true, 'finished', 'complete'))
+    assert.isFalse(replaceableSession(true, 'finished', 'finished'))
   })
 
   test('only a lot can be retired; a batch job has none', () => {

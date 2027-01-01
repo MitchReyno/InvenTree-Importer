@@ -255,7 +255,7 @@ export async function settleFailedGroup(
 /**
  * Starts a lot again that its failed group had finished, because its output is no longer in force
  * and an unread notice has no session to go to: the lot's next one reads it first. The lot is
- * Failed on this attempt instead, until Start fresh, when a session can't take its inputs (`fits`)
+ * Failed on this attempt instead, until the operator starts it, when its inputs don't fit (`fits`)
  * or its group before this one failed too, finished or not. So notices to a lot whose sessions
  * keep failing never start sessions without end. A new Match outcome starts it whatever failed
  * before (`unlimited`), as Match itself would.

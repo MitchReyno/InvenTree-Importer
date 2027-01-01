@@ -196,7 +196,7 @@ export function updateLeavingJobState(
   )
 }
 
-/** A lot its group finished, still Done, that only Start fresh starts again. It keeps its attempt. */
+/** Fails a lot its group finished, still Done, on the attempt it keeps. */
 export function updateFinishedJobFailed(
   client: PoolClient,
   jobId: string,

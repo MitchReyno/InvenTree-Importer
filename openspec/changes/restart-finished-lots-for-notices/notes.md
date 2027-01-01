@@ -198,3 +198,5 @@
 **Round 18 (Codex):** one blocking finding and three others, all Introduced and fixed. The spec said such a lot reads as Done, but Processing shows any job as superseded while its photos can't be used. A comment still said a restart hides output, a case didn't read the notices it named, and the tasks left out #1703 as a prerequisite. Searched the change and the architecture guide for every other "Done": the rest have usable photos or name the stored state.
 
 **#1703's last round left one point for here:** its fake Processing read took a kept output's identity revision when it was read, not when the output was published. Fixed, and the test now changes the revision in between. The copied-helper check then found that two PostgreSQL tests read a lot's first observation with the same code, so they share `observedOf`.
+
+**Round 19 (Codex), on `5cd833bde`:** nothing blocking. Two low points, both Introduced and fixed: a unit test used a session state that doesn't exist, and comments said only Start fresh restarts a lot left Failed, though Start does too.
