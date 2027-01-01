@@ -473,8 +473,10 @@ test('Batch sends the region move for a new lot at the revision that made the lo
 })
 
 test('a move refused because another photo was restored shows that region, and can be chosen again', async () => {
+  // `markSameItem`: both regions of a mark count as edited.
+  const first = { ...crystal, operator_edited: true }
   const again = {
-    ...crystal,
+    ...first,
     id: '90000000-0000-4000-8000-000000000006',
     evidence_version_id: '90000000-0000-4000-8000-000000000007',
     readings: { markings: ['Crystal again'] },
@@ -482,7 +484,11 @@ test('a move refused because another photo was restored shows that region, and c
   }
 
   // The server lists a lot's active observations on the lot too.
-  const showing = (observations: (typeof crystal)[], change: object = {}) =>
+  const showing = (
+    observations: (typeof crystal)[],
+    change: object = {},
+    setVersion = crystal.revision,
+  ) =>
     ({
       ...batch,
       ...change,
@@ -491,23 +497,29 @@ test('a move refused because another photo was restored shows that region, and c
         evidence_observation_ids: observations
           .filter((item) => item.lot_id === lot.id)
           .map((item) => item.id),
+        ...(lot.id === a ? { observation_set_version: setVersion, operator_edited: true } : {}),
       })),
       evidence_observations: observations,
     }) as unknown as typeof batch
 
-  const hidden = showing([crystal])
+  const hidden = showing([first])
   // Restoring a photo raises the batch's event sequence, and not its revision.
-  const restored = showing([crystal, again], {
+  const restored = showing([first, again], {
     cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + 1) },
   })
   // The two are then in different lots, so the mark ends.
   const { same_item_as: _mark, ...unmarked } = again
   const revision = String(Number(batch.revision) + 1)
-  const taken = { ...crystal, lot_id: null as unknown as string, operator_edited: true, revision }
-  const moved = showing([taken, unmarked], {
+  const taken = { ...first, lot_id: null as unknown as string, revision }
+  // `bumpObservationSet`: the lot it leaves takes the move's revision as its set's version.
+  const moved = showing(
+    [taken, unmarked],
+    {
+      revision,
+      cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + 2) },
+    },
     revision,
-    cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + 2) },
-  })
+  )
   history.replaceState(null, '', `#${batchId}/review/map`)
   const user = userEvent.setup()
   const client = {
@@ -550,7 +562,8 @@ test('a move refused because another photo was restored shows that region, and c
   // The restored photo is not on the Map yet, so neither is the mark a move would end.
   expect(screen.getByRole('combobox', { name: 'Move 16 MHz crystal to' })).toBeDisabled()
   const both = [crystal.evidence_version_id, again.evidence_version_id]
-  vi.mocked(media.snapshot).mockResolvedValue(crystalPhotos(both))
+  // Restoring raises the media revision.
+  vi.mocked(media.snapshot).mockResolvedValue({ ...crystalPhotos(both), revision: '10' })
   await act(() =>
     cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'media', batchId) }),
   )

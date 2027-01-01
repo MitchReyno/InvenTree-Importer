@@ -142,9 +142,15 @@ test('a move is only sent while nobody moved or marked its region since the choi
         { initialProps: page },
       )
 
+      /** The lot of a choice the server refused, until the page shows region one there. */
+      let droppedLot: string | null = null
+
       const read = () => {
         page = { at: server.revision(), regions: server.read() }
         rerender(page)
+        if (page.regions.some((item) => item.id === 'one' && item.lot_id === droppedLot)) {
+          droppedLot = null
+        }
       }
 
       /** Whether the page shows this region as the same item as region one, or as one itself. */
@@ -165,7 +171,6 @@ test('a move is only sent while nobody moved or marked its region since the choi
       let chosen: { lot: string; at: number } | null = null
       /** The group changed in a way that may drop the choice, but need not. */
       let mayDrop = false
-      let dropped = false
 
       for (const each of steps) {
         switch (each.do) {
@@ -175,7 +180,7 @@ test('a move is only sent while nobody moved or marked its region since the choi
               act(() => result.current.choose(each.lot))
               chosen = { lot: each.lot, at: page.at }
               mayDrop = false
-              dropped = false
+              droppedLot = null
             }
             break
           case 'read':
@@ -238,7 +243,7 @@ test('a move is only sent while nobody moved or marked its region since the choi
               // The page now shows what changed, so the operator chooses again.
               expect(result.current).toMatchObject({ value: '', dropped: true })
               chosen = null
-              dropped = true
+              droppedLot = value
               refused += 1
             } else if (each.answer === 'saved') {
               chosen = null
@@ -252,7 +257,7 @@ test('a move is only sent while nobody moved or marked its region since the choi
           expect(result.current.value).toBe(chosen.lot)
         }
         if (!chosen) {
-          expect(result.current).toMatchObject({ value: '', dropped })
+          expect(result.current).toMatchObject({ value: '', dropped: droppedLot !== null })
         }
       }
       unmount()

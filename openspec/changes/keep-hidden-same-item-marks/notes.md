@@ -73,6 +73,12 @@ Round 5, 2027-01-02T04:03+11:00, Codex `gpt-6.3-astra` on `138a62b68`: none bloc
 
 `main` then took client level 24 (#1845), so this change's is 25. It also made a delete carry the effect it was confirmed with, so the sequence test's delete does, and confirms again when a racing save changed it.
 
+Round 6, 2027-01-02T04:30+11:00, Codex `gpt-6.3-astra` on `1cef3532e`: none blocking, three Low, all fixed.
+
+- Introduced: the choice's sequence test expected a refused choice to be told for ever, though the page drops it once the region is where it asked. About one sequence in 15,000 failed on correct code.
+- Introduced: a page test's marked regions weren't edited, and its lot had no set version.
+- Pre-existing: the fixture page kept the old revision of what it moved or marked. A move now also changes both lots' set version, and a mark asks for the lot to be looked at again, as on the server.
+
 ## Open items
 
 - Pre-existing: #1851, accepting a suggested region doesn't say which lot it leaves.

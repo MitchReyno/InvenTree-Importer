@@ -404,6 +404,7 @@ function applyEdit(change: Change) {
     return batch
   }
   const observations = batch.evidence_observations
+  const revision = String(Number(batch.revision) + 1)
   if (change.kind === 'observation') {
     const adjusted = 'observation_id' in change ? change.observation_id : undefined
     const before = observations.find((item) => item.id === adjusted)
@@ -417,7 +418,7 @@ function applyEdit(change: Change) {
     }
     const next = {
       ...(before ?? created),
-      revision: String(Number(batch.revision) + 1),
+      revision,
       id:
         before?.id ??
         `e0000000-0000-4000-8000-0000000001${String(observations.length).padStart(2, '0')}`,
@@ -442,7 +443,7 @@ function applyEdit(change: Change) {
     const moved = observations.find((item) => item.id === change.observation_id)
     const placed = observations.map((item) =>
       item.id === change.observation_id
-        ? { ...item, lot_id: change.lot_id, operator_edited: true }
+        ? { ...item, lot_id: change.lot_id, operator_edited: true, revision }
         : item,
     )
     // `clearBrokenSameItems` in intake-server/src/capture/evidence-observations.repository.ts: a
@@ -452,18 +453,22 @@ function applyEdit(change: Change) {
       const { same_item_as: head, ...unmarked } = item
       return head && lotOf.get(head) !== item.lot_id ? unmarked : item
     })
-    // Both lots' membership follows the move, and both count as edited.
+    // `moveByOperator`: both lots' membership follows the move, and both count as edited.
+    const changed = { operator_edited: true, observation_set_version: revision }
     batch.lots = batch.lots.map((lot) => {
+      if (moved?.lot_id === change.lot_id) {
+        return lot
+      }
       const ids = lot.evidence_observation_ids.filter((id) => id !== change.observation_id)
       if (lot.id === change.lot_id) {
         return {
           ...lot,
           evidence_observation_ids: [...ids, change.observation_id],
-          operator_edited: true,
+          ...changed,
         }
       }
       return lot.id === moved?.lot_id
-        ? { ...lot, evidence_observation_ids: ids, operator_edited: true }
+        ? { ...lot, evidence_observation_ids: ids, ...changed }
         : lot
     })
   } else if (change.kind === 'observation_same_item') {
@@ -484,8 +489,13 @@ function applyEdit(change: Change) {
         ...(marked ? unmarked : item),
         ...(marked && head ? { same_item_as: head } : {}),
         operator_edited: true,
+        revision,
       }
     })
+    // The lot's count changed, so the lead looks at it again.
+    batch.lots = batch.lots.map((lot) =>
+      !unchanged && own?.lot_id === lot.id ? { ...lot, reexamine: true, operator_edited: true } : lot,
+    )
   } else if (change.kind === 'lot_exclusion') {
     batch.lots = batch.lots.map((lot) => {
       if (lot.id !== change.lot_id) {
@@ -508,7 +518,7 @@ function applyEdit(change: Change) {
       },
     ]
   }
-  batch.revision = String(Number(batch.revision) + 1)
+  batch.revision = revision
   return { ...batch }
 }
 
