@@ -4,6 +4,7 @@ import styled from 'styled-components'
 import { sessionPageHref, batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource, SourceSession, StepProgress } from '#/processing/source'
 import type { LotSteps } from '#/processing/lot-steps'
+import type { Standing } from '#/queries/standing'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import {
   AiMark,
@@ -13,6 +14,7 @@ import {
   ProgressSegments,
   type ProgressStep,
   HelpButton,
+  StandingNote,
 } from '#/components/ui'
 import { PauseButton } from '#/components/agents/PauseButton'
 import { stageSegment } from '#/header/workSegments'
@@ -61,6 +63,8 @@ type Props = {
   }
   /** The batch is paused, as its read last said; its unfinished steps draw as paused. */
   paused?: boolean
+  /** How the headline, the steps and the lots stand. */
+  standing: Standing
   /** The bars stay still while the read they come from is not current. */
   still?: boolean
   onOpenSession: OpenSession
@@ -102,6 +106,7 @@ export function ProcessingOverview({
   sessionLimit,
   pause,
   paused = false,
+  standing,
   still = false,
   onOpenSession,
   sessionList,
@@ -123,6 +128,7 @@ export function ProcessingOverview({
             <CardTitle>
               {working ? `${plural(working, 'agent')} working` : 'No agents working'}
             </CardTitle>
+            <StandingNote standing={standing} />
             <HelpButton
               label="About Processing"
               explanation="Agents work on the server. Closing this browser does not cancel saved work."

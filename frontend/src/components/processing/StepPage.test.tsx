@@ -82,6 +82,7 @@ describe('StepPage', () => {
         batchId={b}
         step="examine"
         source={source}
+        standing="current"
         summary={{ text: '3 lots formed', state: 'working' }}
         onOpenSession={onOpenSession}
       >
@@ -137,6 +138,7 @@ describe('StepPage', () => {
         batchId={b}
         step="research"
         source={grouped}
+        standing="current"
         summary={{ text: '3 lots', state: 'working' }}
         onOpenSession={vi.fn()}
       />,
@@ -177,6 +179,7 @@ describe('StepPage', () => {
             retryMore: vi.fn(),
           },
         }}
+        standing="current"
         summary={{ text: '2 lots', state: 'queued' }}
         onOpenSession={vi.fn()}
       />,
@@ -198,6 +201,7 @@ describe('StepPage', () => {
         batchId={b}
         step="research"
         source={source}
+        standing="current"
         summary={{ text: 'No work yet', state: 'not_started' }}
         onOpenSession={vi.fn()}
       />,
@@ -215,6 +219,7 @@ describe('StepPage', () => {
         batchId={b}
         step="research"
         source={source}
+        standing="current"
         summary={{ text: '1 lot · 1 done', state: 'done' }}
         onOpenSession={vi.fn()}
       />,
@@ -232,6 +237,7 @@ describe('StepPage', () => {
         batchId={b}
         step="images"
         source={source}
+        standing="current"
         summary={{ text: 'No work yet', state: 'not_started' }}
         focus={{ label: 'GE S2CN1 diodes', state: 'not_started', hasOutput: false }}
         onOpenSession={vi.fn()}
@@ -249,6 +255,7 @@ describe('StepPage', () => {
         batchId={b}
         step="research"
         source={source}
+        standing="current"
         summary={{ text: '1 lot · 1 done', state: 'done' }}
         focus={{ label: 'GE S2CN1 diodes', state: 'waiting_for_you', hasOutput: true }}
         onOpenSession={vi.fn()}

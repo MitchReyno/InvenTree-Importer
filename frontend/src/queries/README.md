@@ -16,6 +16,16 @@ A manual cache write, failure, pause, removal or scope change loses proof. Even 
 - Record hints before reconciliation. Cancel through `cancelVerified` to prevent late verification while preserving the last adopted result. When awaiting a read, use `readReplacingCancels` to wait for the replacement. Cancellation alone proves neither failure nor success.
 - Keep pending instruction delivery above Processing remounts. Request its own read even off-page and send once after the required fresh result. Preserve the saved instruction when delivery fails.
 
+## How a shown value stands
+
+A display says how current its value is through [`standing.ts`](standing.ts). Commands don't use it: they have the gates above.
+
+- A read's `standing` is `unavailable` once it failed, paused or ran out of time, `current` while its non-status fields are, and otherwise `updating`.
+- A value from several reads has the worst of their standings. For reads of one batch use `batchStanding`. The newest Capture revision any of them names is the batch now, so a value shown from an older one is at best updating.
+- Show the newest read's values. The page's own batch can be older, because a draft pins it.
+- Show the standing once for a group of values from the same reads, with `StandingNote` beside the group's heading.
+- Where a row says that something is absent, such as "Not searched yet", say the standing instead unless it is current.
+
 ## Which reads a hint affects
 
 [`live-relevance.ts`](live-relevance.ts) classifies every query family. Add a new family there, or its key doesn't typecheck. Each frame gives a read two answers:

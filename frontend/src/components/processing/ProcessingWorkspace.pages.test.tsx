@@ -450,6 +450,50 @@ test('a step page drops the pill while the list is from an earlier sign-in, and 
   expect(await screen.findByRole('link', { name: /Not offered: Opus 4\.6/ })).toBeVisible()
 })
 
+test.each([
+  ['overview', 'Needs you'],
+  ['research', 'Research'],
+] as const)(
+  'the %s says its states are old once Processing can’t be read',
+  async (view, heading) => {
+    const client = clientFixture()
+    const { queryClient } = mountView(client, view)
+    await screen.findByRole('heading', { name: heading })
+    expect(screen.queryByText('Status unavailable')).toBeNull()
+
+    vi.mocked(client.read).mockRejectedValue(new Error('down'))
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: serverQueryKey(scope, 'processing', batchId),
+      })
+    })
+    expect(await screen.findByText('Status unavailable', {}, { timeout: 5000 })).toBeVisible()
+  },
+)
+
+test('a lot read since a draft was opened is on the page, which is updating until Processing agrees', async () => {
+  const client = clientFixture()
+  const { queryClient } = mountView(client, 'overview')
+  await screen.findByRole('region', { name: 'Lots' })
+  const revision = String(BigInt(batch.revision) + 1n)
+  act(() => {
+    queryClient.setQueryData(serverQueryKey(scope, 'capture', batchId), {
+      ...batch,
+      revision,
+      lots: [...batch.lots, { ...batch.lots[0], id: attemptId, label: 'Packet added since' }],
+    })
+  })
+  const lots = within(screen.getByRole('region', { name: 'Lots' }))
+  await waitFor(() => expect(lots.getAllByText('Packet added since').length).toBeGreaterThan(0))
+  expect(screen.getByText('Updating…')).toBeVisible()
+
+  vi.mocked(client.read).mockResolvedValue({ ...snapshot, capture_revision: revision })
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: serverQueryKey(scope, 'processing', batchId) })
+  })
+  await waitFor(() => expect(screen.queryByText('Updating…')).toBeNull())
+})
+
 test('Examine marks a lot with a field question', async () => {
   const quiet: ProcessingSnapshotDto = {
     ...snapshot,

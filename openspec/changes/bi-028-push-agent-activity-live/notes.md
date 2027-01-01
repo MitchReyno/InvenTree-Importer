@@ -692,3 +692,14 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Fixed: the page test replaced an estimate without the new revision the server gives it. It now removes the photo, as the PostgreSQL test does.
   - Round 2 (`90994b9e7`): one called blocking, introduced, fixed: the spec promised an unavailable refusal for every unreadable result, and it now gives the case the server has. One minor, pre-existing, filed as #1872: a lost reply can leave nothing to retry with.
   - Round 3 (`8accc9f14`, round 2's fixes alone): one called blocking, introduced, fixed: the spec also spoke of damaged data, which this change doesn't decide. One minor, fixed: the test made Match's read fail in a way it can't. Match's read never leaves Records without it, so that half of the check is gone.
+  - Round 4 (`1d1d7c402`, round 3's fixes alone): nothing. Merged as #1870 (`a1fc6c929`).
+- PR-B5d decisions:
+  - A survey found about 20 displays over nine reads, so this is five PRs by area (`tasks.md`), all under one rule set in the first:
+    - A read's **standing** is `current`, `updating` or `unavailable`: unavailable once it failed, paused or ran out of time; current while its non-status fields are; otherwise updating.
+    - A value from several reads has the worst of their standings. For reads of one batch, the newest Capture revision any of them names is the batch now, so one shown from an older revision is at best updating.
+    - What is shown comes from the newest read, never from the page's own batch, which a draft pins.
+    - A standing is shown once for a group of values from the same reads, beside the group's heading. Marking every pill would repeat it for one cause.
+    - A claim that something is absent ("Not searched yet", "No agents working") is made only while current.
+  - Not in scope for any of the five: commands, which have their own gates, and status lines, which already say "Updating…".
+  - PR-B5d1: Capture's read counts as unavailable when it failed, and otherwise by its revision alone. What it supplies here is the lots and their labels, which never change without one.
+  - PR-B5d1 impact check: searched every use of `batch.lots` and `liveLots` in the Processing tab. Labels, lot rows, job cards and Match's list take the newest read. Selection for Start follows it too, so a lot retired elsewhere can't stay selected. Editors and saves keep the page's batch. Adversarial pass: each read failed, pending or landing first; a draft held through an addition and a split; the operator's own save, which puts the page ahead of both reads; a restored snapshot; status-only traffic.

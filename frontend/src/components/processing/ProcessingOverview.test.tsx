@@ -133,6 +133,7 @@ function overview(overrides: Partial<Parameters<typeof ProcessingOverview>[0]> =
       attention={attention}
       lots={lots}
       matchQuestions={0}
+      standing="current"
       {...overrides}
     />,
   )

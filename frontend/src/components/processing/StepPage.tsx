@@ -3,6 +3,7 @@ import styled from 'styled-components'
 import { sessionPageHref, batchHref } from '#/navigation/batch-route'
 import type { ProcessingSource, SourceSession, WorkStep } from '#/processing/source'
 import type { StepSummary } from '#/processing/lot-steps'
+import type { Standing } from '#/queries/standing'
 import { color, space, type } from '#/theme/generated/tokens'
 import {
   linkTouchArea,
@@ -10,6 +11,7 @@ import {
   groundBehindOnField,
   PageStack,
   HelpButton,
+  StandingNote,
   StatePill,
   type WorkState,
 } from '#/components/ui'
@@ -30,6 +32,8 @@ type Props = {
   sessionStatusStale?: ReadonlySet<string>
   /** This step's own count and state, as its section below reads them. */
   summary: StepSummary
+  /** How the page's states stand, its job cards' included. */
+  standing: Standing
   /** The lot the address asks to focus, with its state at this step. */
   focus?: { label: string; state: WorkState; hasOutput: boolean }
   onOpenSession: OpenSession
@@ -52,6 +56,7 @@ export function StepPage({
   step,
   source,
   summary,
+  standing,
   focus,
   onOpenSession,
   sessionList,
@@ -79,6 +84,7 @@ export function StepPage({
         <Title>{label}</Title>
         {help && <HelpButton label={`About ${label}`} explanation={help} />}
         {modelWarning}
+        <StandingNote standing={standing} />
         <FieldNote>
           {[summary.text, sessionCount(sessions.length)].filter(Boolean).join(' · ')}
         </FieldNote>

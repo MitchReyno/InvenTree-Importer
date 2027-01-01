@@ -13,6 +13,7 @@ import { serverQueryKey } from '#/queries/scope'
 import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { readAfterHint } from '#/queries/useReadAfterHint'
+import { batchStanding, useReadFailed } from '#/queries/standing'
 import { useCachedData } from '#/queries/useCachedData'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
@@ -369,6 +370,15 @@ export function ProcessingWorkspace({
   const capture = useCachedData<CaptureSnapshotDto>(serverQueryKey(scope, 'capture', batch.id), {
     lastKnown: true,
   })
+  // What is shown is the newest read's, while an open draft keeps editing the batch it started on.
+  const shownBatch = capture && BigInt(capture.revision) > BigInt(batch.revision) ? capture : batch
+  const captureFailed = useReadFailed(serverQueryKey(scope, 'capture', batch.id))
+  const standing = snapshot
+    ? batchStanding([
+        { revision: snapshot.capture_revision, standing: fresh.standing },
+        { revision: shownBatch.revision, standing: captureFailed ? 'unavailable' : 'current' },
+      ])
+    : fresh.standing
   const archived = batchArchived(
     batch,
     capture,
@@ -759,13 +769,15 @@ export function ProcessingWorkspace({
   const runnerDisabled = disabled || unconfigured
   const freshBlocked = busy || offline || waitingForRead || unconfigured
   const subjects = new Map(
-    [...batch.lots, ...batch.parts].map((subject) => [subject.id, subject.label] as const),
+    [...shownBatch.lots, ...shownBatch.parts].map(
+      (subject) => [subject.id, subject.label] as const,
+    ),
   )
 
   const subjectLabel = (id: string | null) =>
     id === null ? 'Whole batch' : (subjects.get(id) ?? 'Unknown subject')
 
-  const liveLots = batch.lots.filter((lot) => !retiredLotIds.has(lot.id))
+  const liveLots = shownBatch.lots.filter((lot) => !lot.retired && !retiredLotIds.has(lot.id))
   const activeLotIds = new Set(liveLots.map((lot) => lot.id))
   // A lot can be retired while Processing stays open.
   const startable = selected.filter((id) => activeLotIds.has(id))
@@ -1356,7 +1368,7 @@ export function ProcessingWorkspace({
           <ProcessingJobCard
             key={job.id}
             job={job}
-            batch={batch}
+            batch={shownBatch}
             disabled={disabled}
             paused={snapshot?.paused === true}
             waitReason={waitReason}
@@ -1522,7 +1534,10 @@ export function ProcessingWorkspace({
                       archived,
                       unavailableReason: revisionlessReason,
                       settledNow: fresh.settledAfterHintNow,
+                      captureRevision: snapshot?.capture_revision,
                     }}
+                    shownBatch={shownBatch}
+                    captureFailed={captureFailed}
                     displayOnly={displayOnly}
                     dirty={drafts.isDirty('match')}
                     onDirtyChange={drafts.forSource('match')}
@@ -1572,10 +1587,11 @@ export function ProcessingWorkspace({
                     attentionUnavailable={attentionUnavailable}
                     lots={lotRows}
                     startedAt={started}
-                    lotsFormed={lotsFormed(batch.lots)}
+                    lotsFormed={lotsFormed(shownBatch.lots)}
                     sessionLimit={sessionLimit}
                     pause={pause}
                     paused={snapshot.paused === true}
+                    standing={standing}
                     // A restored or failed read, or one from before the last live hint, draws still bars.
                     still={displayOnly || !fresh.settledAfterHint}
                   />
@@ -1591,6 +1607,7 @@ export function ProcessingWorkspace({
                       snapshot.jobs.filter((job) => onStep(job.stage, 'examine')),
                       { paused: snapshot.paused === true },
                     )}
+                    standing={standing}
                     focus={
                       focusRow && focusStep
                         ? {
