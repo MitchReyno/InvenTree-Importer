@@ -1,6 +1,6 @@
 import { MAX_RETURN_PATH_LENGTH, type SignInFailure } from '@invimport/contracts'
 
-const FAILURES: readonly SignInFailure[] = ['failed', 'unavailable', 'access_denied']
+const FAILURES: readonly SignInFailure[] = ['failed', 'unavailable']
 
 /** Why the sign-in that opened this page failed, from the address the server sent it back to. */
 export function failureInAddress(search: string): SignInFailure | null {

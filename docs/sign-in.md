@@ -1,12 +1,14 @@
 # Signing in with InvenTree
 
-**Purpose** — Set up sign-in so that only the owner's InvenTree account can open Bench Intake.
+**Purpose** — Let people open Bench Intake with their InvenTree accounts.
 
-**Include** — Registering the client in InvenTree, server settings, what the operator sees, ending access and going back.
+**Include** — Registering the client in InvenTree, server settings, what people see, ending access and going back.
 
 **Exclude** — See the [server architecture](../intake-server/ARCHITECTURE.md#signing-in-with-inventree) for how sessions and checks work, and [running the app](development.md) for everything else.
 
-Bench Intake normally runs with a development key and doesn't ask who is using it. In sign-in mode, one InvenTree user signs in through InvenTree, and the app never sees their password.
+Bench Intake normally runs with a development key and doesn't ask who is using it. In sign-in mode, people sign in through InvenTree, and the app never sees their passwords.
+
+Anyone whose InvenTree account has the permissions Bench Intake needs can sign in. They all share one workspace: the same batches, settings and AI agents. Bench Intake doesn't record who approved what, and InvenTree's history names the writer account.
 
 ## Before you start
 
@@ -33,13 +35,29 @@ You need a superuser. The [local development InvenTree](development.md#signing-i
 
    Copy the client secret before saving, because InvenTree stores only its hash.
 
-3. Optionally turn on **Skip authorization**. Otherwise InvenTree asks the owner to approve Bench Intake at each sign-in.
+3. Optionally turn on **Skip authorization**. Otherwise InvenTree asks people to approve Bench Intake at each sign-in.
 
-4. Give the owner's account view permission on parts, part categories, stock, stock locations and purchase orders. A server that can write also needs add on all of these, and change on all except part categories.
+4. Give each person who should use Bench Intake view permission on parts, part categories, stock, stock locations and purchase orders. A server that can write also needs add on all of these, and change on all except part categories.
 
-5. Note the owner's user ID, the number in the address of their page in the admin site. A username isn't accepted, because it can change.
+   **Everyone with these permissions gets in.** A server that only reads needs no more than view, which many InvenTree users have.
+
+5. Optionally [send people back after they log in](#send-people-back-after-they-log-in), so they press **Sign in with InvenTree** once.
+
+### Send people back after they log in
+
+InvenTree forgets where a person was going when it asks them to log in. They end on its home page and must press **Sign in with InvenTree** again. Version 1.7.8 does this. In 1.8.0 they would end on a page that doesn't exist, going by its source.
+
+A rule in the proxy in front of InvenTree fixes this. The local development InvenTree already has it. For InvenTree's own Docker setup, which uses Caddy:
+
+1. Copy [`return.html`](../tooling/inventree-dev/proxy/sign-in/return.html) to a folder the proxy can read, and mount it at `/srv/sign-in`.
+2. Copy the `@sign_in_return` block from the local [`Caddyfile`](../tooling/inventree-dev/proxy/Caddyfile) to yours, before its last `reverse_proxy` line.
+3. Restart the proxy.
+
+It works for logging in with a password, with or without a second factor. People who log in to InvenTree through another provider still press the button twice. If InvenTree's pages aren't under `/web`, change that in `return.html`.
 
 ## Set up Bench Intake
+
+With the local development InvenTree, `INTAKE_ACCESS_MODE=inventree-login` is enough. For any other:
 
 1. Put the client secret alone in a file named `sign-in-client-secret` in the secrets directory, readable only by the user the server runs as (`chmod 600`). The directory is `INTAKE_SECRETS_DIR`, or `secrets` in the app's state folder under `pnpm dev`.
 
@@ -48,7 +66,6 @@ You need a superuser. The [local development InvenTree](development.md#signing-i
    ```dotenv
    INTAKE_ACCESS_MODE=inventree-login
    INTAKE_SIGN_IN_CLIENT_ID=<client ID>
-   INTAKE_OWNER_USER_ID=<user ID>
    ```
 
    A server started without `pnpm dev` also needs `INTAKE_SIGN_IN_ISSUER`, the InvenTree address followed by `/o`, and `INTAKE_PUBLIC_ORIGINS`, a comma-separated list of any other addresses browsers use.
@@ -59,7 +76,7 @@ The server makes a `session-key` file beside the client secret on its first star
 
 ## What to expect
 
-- **Pressing the button twice.** If you aren't logged in to InvenTree, its login page may not send you back. Log in there, return to Bench Intake and press **Sign in with InvenTree** again.
+- **Pressing the button twice.** If you aren't logged in to InvenTree, its login page may not [send you back](#send-people-back-after-they-log-in). Log in there, return to Bench Intake and press **Sign in with InvenTree** again.
 - **Sessions** end after 12 hours without use, and after 7 days at most.
 - **Losing access.** Bench Intake checks permissions about once a minute. If InvenTree can't be reached, the last check stays good for 15 minutes. Unsaved edits stay in the page while access is lost.
 - **Signing out** doesn't log you out of InvenTree. Do that too on a shared computer.
@@ -67,7 +84,7 @@ The server makes a `session-key` file beside the client secret on its first star
 
 ## Stop someone's access
 
-Remove the user's permissions or deactivate them in InvenTree. Bench Intake refuses them at its next check. Restarting with another `INTAKE_OWNER_USER_ID` also ends their session.
+Remove the user's permissions or deactivate them in InvenTree. Bench Intake refuses them at its next check.
 
 **This doesn't stop a run that has already started.** Runs write with the separate writer account. Cancel the run in the app if you still have access. Otherwise, revoke the writer's API token in InvenTree:
 
