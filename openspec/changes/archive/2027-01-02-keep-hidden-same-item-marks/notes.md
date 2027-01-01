@@ -104,6 +104,10 @@ Archive, round 1, 2027-01-02, Codex `gpt-6.3-astra` on `1b056cc31`: none blockin
 - **Impact check:** the overlap check, links to the change's old path, and each synced requirement against the merged code.
 - **Tried:** a stale batch revision, which is refused before the region check and also drops the choice, and a photo's ID, label and preview before and after it is restored.
 
+Archive, round 2, 2027-01-02, same reviewer on `a2ebe60e6`: one blocking, introduced and fixed. The requirement on saying which mark a move ends also took in "Not the same item", which removes the mark itself and doesn't name the other region to a screen reader. It now covers moves, as decided and built.
+
+- **Impact check:** each control the requirement lists against the components that render `SameItemNote` or pass its `describedBy`.
+
 ## Open items
 
 - Pre-existing: #1851, accepting a suggested region doesn't say which lot it leaves.
