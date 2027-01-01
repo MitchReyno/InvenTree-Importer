@@ -1,6 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, chai, describe, test } from 'vitest'
-import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
+import { CI_COUNTS, executedTuples, runs } from '@invimport/test-kit'
 import { transaction } from '#/db/database.ts'
 import { cancelRun } from '#/execution/authority.service.ts'
 import type { GivenAnswer } from '#/execution/effects/create-answers.ts'
@@ -69,8 +69,7 @@ describe('answers-sequence', () => {
     'complete',
   ]
   // CI's count is two passes over the focuses, which reach every outcome. Deep runs ten times it.
-  const PROFILE_SEEDS = runs('intake/answers-sequence')
-  const SEEDS = Number(process.env.ANSWER_SEQUENCE_SEEDS ?? PROFILE_SEEDS)
+  const SEEDS = Number(process.env.ANSWER_SEQUENCE_SEEDS ?? runs('intake/answers-sequence'))
   // A wide search runs as several processes, each from its own first seed.
   const FIRST_SEED = Number(process.env.ANSWER_SEQUENCE_FIRST_SEED ?? 1)
   const ATTEMPTS = 8
@@ -647,11 +646,11 @@ describe('answers-sequence', () => {
       } finally {
         executed.report()
       }
-      if (fullCorpus() && FIRST_SEED === 1 && SEEDS >= PROFILE_SEEDS) {
+      if (FIRST_SEED === 1 && SEEDS >= CI_COUNTS['intake/answers-sequence']) {
         assert.deepEqual(
           REACHED.filter((outcome) => reached.has(outcome)),
           REACHED,
-          'the profile’s seeds reach every outcome',
+          'CI’s seeds reach every outcome',
         )
       }
     },

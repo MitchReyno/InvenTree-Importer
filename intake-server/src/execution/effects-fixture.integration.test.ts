@@ -1,10 +1,14 @@
-import { assert, describe, test } from 'vitest'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { assert, describe, expect, test, vi } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import {
   fifthEffectsFixture,
   fourthEffectsFixture,
   type FourthEffects,
 } from '#test/support/fourth-effects.ts'
+import { manualFixture } from '#test/support/manual.ts'
 
 useSystemClock()
 
@@ -37,8 +41,10 @@ describe('effects fixtures', () => {
   ] as const) {
     test(`two /${version} fixtures start from one batch and share nothing they change`, async () => {
       const first = await open()
-      const second = await open()
+      let opened: FourthEffects | undefined
       try {
+        const second = await open()
+        opened = second
         assert.strictEqual(first.capture.batch.id, second.capture.batch.id)
         assert.notStrictEqual(first.fixture.fake.origin, second.fixture.fake.origin)
         assert.notStrictEqual(first.fixture.apply.name, second.fixture.apply.name)
@@ -74,7 +80,7 @@ describe('effects fixtures', () => {
         assert.strictEqual((await second.apply(later.runId)).state, 'settled_complete')
       } finally {
         await first.dispose()
-        await second.dispose()
+        await opened?.dispose()
       }
     })
   }
@@ -90,6 +96,40 @@ describe('effects fixtures', () => {
         'SELECT origin FROM executor_deployment UNION ALL SELECT listener FROM executor_origin_target',
       )
       assert.deepEqual(rows, [{ origin }, { origin }])
+    } finally {
+      await f.dispose()
+    }
+  })
+
+  test('a fixture whose setup fails drops the database and roles it made', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'effects-fixture-'))
+    t.onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const log = join(root, 'made.log')
+    vi.stubEnv('INTAKE_TEST_DATABASE_LOG', log)
+    t.onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
+
+    await expect(
+      manualFixture({
+        media: true,
+        wrapMatchReader() {
+          throw new Error('setup_stopped')
+        },
+      }),
+    ).rejects.toThrow('setup_stopped')
+
+    const made = (await readFile(log, 'utf8')).trim().split('\n')
+    // The database and its four roles.
+    assert.strictEqual(made.length, 5)
+    const f = await fifthEffectsFixture()
+    try {
+      const left = await f.fixture.db.pool.query(
+        `SELECT datname FROM pg_database WHERE datname = ANY($1)
+         UNION ALL SELECT rolname FROM pg_roles WHERE rolname = ANY($1)`,
+        [made],
+      )
+      assert.deepEqual(left.rows, [])
     } finally {
       await f.dispose()
     }
