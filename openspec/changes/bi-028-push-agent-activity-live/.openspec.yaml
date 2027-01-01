@@ -12,10 +12,11 @@ x-planning:
   evidence: "In progress — PR-A (tasks 1–2: typed event kinds, hint coverage,
     header verification interval and live safety) merged as #321. PR-B is split
     into PR-B1 to PR-B5 (tasks 3–7). PR-B1 (task 3: topics on `/2`,
-    `session_status` events and a client API level) merged as #336. PR-B2 to
-    PR-B5 (the restored-history boundary, targeted reconciliation, inbox attempt
-    binding, and command and renderer qualification) and PR-C (display-only
-    progress, tasks 8–9) remain."
+    `session_status` events and a client API level) merged as #336. PR-B2, PR-B2b and PR-B3
+    (the restored-history boundary and targeted reconciliation) merged as #369, #376
+    and #1763. PR-B4a (every message names its session, with receipt-only Retry) is
+    in progress; PR-B4b (the composers), PR-B5 (command and renderer qualification)
+    and PR-C (display-only progress, tasks 8–9) remain."
   prerequisites: []
   intent: While agents work, the browser polls the session list, Settings session
     totals, header work and Processing status lines on their own timers. It also

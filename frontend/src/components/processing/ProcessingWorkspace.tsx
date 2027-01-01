@@ -16,6 +16,7 @@ import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { recipientOf, sameRecipient, sendRequest } from '#/processing/agent-requests'
 import { clearPending } from '#/processing/pending-messages'
 import { UNPINNED_SESSION, chatDraftKey, pendingSendKey } from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
@@ -79,7 +80,8 @@ import { StepPage } from './StepPage'
 import { NotOfferedPill } from './NotOfferedPill'
 import { useModelCatalog } from '#/agents/useModelCatalog'
 import { modelName, notOffered, stepModel } from '#/agents/model-catalog'
-import { ExamineView, type SharperRequestStore } from './ExamineView'
+import { ExamineView } from './ExamineView'
+import type { SharperAsk } from './SharperPhoto'
 import { InstructionField } from './InstructionField'
 import { STEP_LABEL } from './ProcessingParts'
 import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
@@ -133,7 +135,6 @@ interface Props {
   sessionPageJobId?: string
   /** The one session of the page's job its link names, if any. */
   sessionPageAttemptId?: string
-  sharperRequests?: SharperRequestStore
   /** Brings an open session drawer back after an answer's reload remounts Processing. */
   drawerRestore?: DrawerRestoreStore
   /** The answers this tab confirmed, kept above Processing's remounts until a read has them. */
@@ -198,7 +199,6 @@ export function ProcessingWorkspace({
   sessionId = null,
   sessionPageJobId,
   sessionPageAttemptId,
-  sharperRequests,
   drawerRestore,
   answerOutcomes: batchOutcomes,
   savedStatus: batchSavedStatus,
@@ -579,25 +579,18 @@ export function ProcessingWorkspace({
   const examineLead = snapshot?.jobs.find(
     (job) => job.stage === 'examine' && job.subject_id === null,
   )
-  /** Sends the Examine lead session a request for a sharper photo, through its chat. */
-  const askSharper =
-    client.chat && examineLead?.session_state && examineLead.session_state !== 'cancelled'
-      ? async (name: string, key: string) => {
-          // A chat names its session from this read and carries no revision.
-          if (displayOnly || !fresh.settledAfterHintNow()) {
-            throw new Error('processing_fresh_read_required')
-          }
-          await client.chat!(
-            batch.id,
-            examineLead.id,
-            {
-              idempotency_key: key,
-              text: `Please ask for a sharper photo of “${name}”: its markings are hard to read.`,
-            },
-            key,
-          )
-        }
-      : undefined
+
+  /** Whether the read naming each session is current enough for a message, asked at the press. */
+  const messagesReadyNow = () => !displayOnly && fresh.settledAfterHintNow()
+
+  // An archived batch takes no messages.
+  const leadRecipient = batch.archived ? undefined : recipientOf(examineLead)
+  const sharper: SharperAsk | undefined = client.chat && {
+    ...(leadRecipient ? { recipient: leadRecipient } : {}),
+    ...(revisionlessReason ? { reason: revisionlessReason } : {}),
+    readyNow: messagesReadyNow,
+    send: (request, receiptOnly) => sendRequest(client.chat!, batch.id, request, receiptOnly),
+  }
 
   async function saveInstructions(text: string, revision: string, key: string) {
     setSaving('instructions')
@@ -1521,6 +1514,16 @@ export function ProcessingWorkspace({
                             batchId={batch.id}
                             client={media}
                             processing={client}
+                            sessions={{
+                              takes: (to) =>
+                                !batch.archived &&
+                                sameRecipient(
+                                  to,
+                                  recipientOf(snapshot?.jobs.find((job) => job.id === to.jobId)),
+                                ),
+                              readyNow: messagesReadyNow,
+                              reason: revisionlessReason,
+                            }}
                             lotLabel={(id) => (activeLotIds.has(id) ? subjects.get(id) : undefined)}
                             closedReason={imagesClosedReason}
                             onDirtyChange={drafts.forSource('images')}
@@ -1537,9 +1540,7 @@ export function ProcessingWorkspace({
                             questionedLots={questionedLotIds(snapshot, batch, fieldQuestions)}
                             edit={fenced ? undefined : edit}
                             locked={answerDirty || drafts.isDirty('instructions')}
-                            askSharper={askSharper}
-                            askSharperReason={revisionlessReason}
-                            requestStore={sharperRequests}
+                            sharper={sharper}
                             records={lotRecords.data?.records}
                             questions={fieldQuestions}
                             onDirtyChange={drafts.forSource('correction')}

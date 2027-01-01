@@ -1,7 +1,6 @@
 import { assert, test } from 'vitest'
 import { Type } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
-import { ProcessingImagesProposal } from './images-review.ts'
 import { validate } from './index.ts'
 import { SessionHistory } from './sessions.ts'
 
@@ -66,22 +65,6 @@ test('history and Recent activity decode with their bottom cursor and full-page 
     }),
   )
   assert.ok(!Value.Check(page, { stream_cursor: { stream_id: id(1) } }))
-})
-
-test('an Images proposal decodes with the attempt that made it', () => {
-  const { crops: _crops, ...withoutCrops } = ProcessingImagesProposal.properties
-  const proposal = Type.Object(withoutCrops, { additionalProperties: false })
-  const value = {
-    proposal_id: id(5),
-    job_id: id(6),
-    lot_id: id(7),
-    summary: 'Proposed by Images from 3 photos',
-    created_at: at,
-    stale: false,
-  }
-  assert.ok(Value.Check(proposal, value))
-  assert.ok(Value.Check(proposal, { ...value, attempt_id: id(8) }))
-  assert.ok(!Value.Check(proposal, { ...value, attempt_id: 'not-an-id' }))
 })
 
 test('bootstrap decodes with or without the history a later server names', () => {

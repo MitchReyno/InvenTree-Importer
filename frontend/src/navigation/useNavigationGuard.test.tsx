@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { clearPending, holdRequest } from '#/processing/pending-messages'
+import { clearPendingSends, startPendingSend } from '#/processing/pending-sends'
 import { useNavigationGuard } from './useNavigationGuard'
 
 type Guard = ReturnType<typeof useNavigationGuard>
@@ -86,6 +88,36 @@ test('Back saves first too, then goes where it was asked', async () => {
   })
   expect(location.hash).toBe('#batches')
   expect(screen.getByRole('status')).toHaveTextContent('batches')
+})
+
+const message = { jobId: 'job', text: 'Count them', key: 'key' }
+
+test.each([
+  [
+    'a message to an agent',
+    () => holdRequest('batch:ask', { ...message, attemptId: 'attempt' }, 'unconfirmed'),
+    () => clearPending(''),
+  ],
+  [
+    'a chat message',
+    () => {
+      const session = { storeKey: 'chat', batchId: 'batch', attemptId: 'attempt' }
+      startPendingSend(session, { ...message, after: 0, status: 'sending' })
+    },
+    clearPendingSends,
+  ],
+])('reload and close ask first while %s has no answer', (_name, send, clear) => {
+  const unload = () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  render(<Page />)
+  act(send)
+  expect(unload()).toBe(true)
+  act(clear)
+  expect(unload()).toBe(false)
 })
 
 test('reload and close keep the leave prompt while anything is unsaved', () => {

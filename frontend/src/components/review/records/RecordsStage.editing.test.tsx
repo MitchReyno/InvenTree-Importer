@@ -8,6 +8,7 @@ import { parseBatchRoute } from '#/navigation/batch-route'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
+import { clearPending, holdRequest } from '#/processing/pending-messages'
 import { forgetSent, keepSent, sentKey, useSentAnswer } from '#/records/sent-answers'
 import { batchCommands } from '#/test/batch-commands'
 import {
@@ -840,8 +841,15 @@ describe('RecordsStage', () => {
     const chat = vi.fn(async () => ({ id: 'inbox' }))
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
           { id: 'other-job', stage: 'research', subject_id: id(99), session_state: 'running' },
         ],
       })),
@@ -875,8 +883,10 @@ describe('RecordsStage', () => {
       {
         idempotency_key: expect.any(String),
         text: 'Please check the category of Carbon film resistor.',
+        attempt_id: 'research-attempt',
       },
       expect.any(String),
+      { record_key: expect.any(String), capture_revision: batch.revision },
     )
     expect(await within(category).findByText('Asked Research')).toBeVisible()
     // A field set by the operator has no step to ask.
@@ -1031,8 +1041,15 @@ describe('RecordsStage', () => {
     )
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
         ],
       })),
       session: vi.fn(),
@@ -1085,8 +1102,15 @@ describe('RecordsStage', () => {
     }
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
         ],
       })),
       session: vi.fn(),
@@ -1123,8 +1147,15 @@ describe('RecordsStage', () => {
     const onDirtyChange = vi.fn()
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
         ],
       })),
       session: vi.fn(),
@@ -1167,8 +1198,15 @@ describe('RecordsStage', () => {
     const user = userEvent.setup()
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
         ],
       })),
       session: vi.fn(),
@@ -1202,8 +1240,15 @@ describe('RecordsStage', () => {
     const user = userEvent.setup()
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'cancelled' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'cancelled',
+          },
         ],
       })),
       session: vi.fn(),
@@ -1311,5 +1356,33 @@ describe('RecordsStage', () => {
       </BatchCommandsProvider>,
     )
     expect(await screen.findByText(/Records are unavailable/)).toBeInTheDocument()
+  })
+
+  it('keeps a sent question in reach when records cannot be read', async () => {
+    const user = userEvent.setup()
+    const chat = vi.fn(async () => ({ item_id: 'item', seq: '5' }))
+    const key = `${batch.id}:ask:part:1:name`
+    const request = { jobId: 'job', attemptId: 'attempt', text: 'Check the name', key: 'first' }
+    holdRequest(key, request, 'unconfirmed')
+    onTestFinished(() => clearPending(''))
+    render(
+      <ApiClientsProvider value={{ processing: { chat } as unknown as ProcessingClient }}>
+        <BatchCommandsProvider
+          value={batchCommands({ edit: vi.fn(), observe: vi.fn(async () => null) })}
+        >
+          <RecordsStage
+            batch={batch}
+            client={{ read: vi.fn(async () => Promise.reject(new Error('down'))) }}
+            onDirtyChange={vi.fn()}
+          />
+        </BatchCommandsProvider>
+      </ApiClientsProvider>,
+    )
+    await screen.findByText(/Records are unavailable/)
+    await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+    expect(await screen.findByText(/“Check the name” was queued/)).toBeVisible()
+    expect(chat).toHaveBeenCalledWith(batch.id, 'job', expect.anything(), 'first', {
+      receipt_only: 'true',
+    })
   })
 })

@@ -31,6 +31,8 @@ interface Item {
   idempotencyKey: string
   actorId: string | null
   expectedAttemptId: string | null
+  sourceRecordKey: string | null
+  sourceCaptureRevision: bigint | null
   createdAt: Date
 }
 
@@ -45,13 +47,24 @@ const db = vi.hoisted(() => ({
   live: true,
   events: 0,
   modes: false,
-  member: undefined as { grouped: boolean; membership: string | null; held: boolean } | undefined,
+  member: undefined as
+    | {
+        grouped: boolean
+        membership: string | null
+        held: boolean
+        subjectId: string | null
+        attemptState: string
+        sessionState: string | null
+      }
+    | undefined,
 }))
 vi.mock('./inbox.repository.ts', () => {
   const stored = (row: Partial<Item>) =>
     db.items.push({
       actorId: null,
       expectedAttemptId: null,
+      sourceRecordKey: null,
+      sourceCaptureRevision: null,
       createdAt: new Date('2026-11-06T09:00:00.000Z'),
       ...row,
     } as Item)
@@ -154,6 +167,16 @@ useSystemClock()
 
 describe('a session’s inbox', () => {
   const client = {} as PoolClient
+  const LOT = testId('4', 1)
+  const member = (more: Partial<NonNullable<typeof db.member>> = {}) => ({
+    grouped: false,
+    membership: 'active',
+    held: false,
+    subjectId: LOT,
+    attemptState: 'running',
+    sessionState: 'running',
+    ...more,
+  })
   const [READER, OTHER] = [testId('a', 1), testId('a', 2)]
 
   beforeEach(() => {
@@ -167,7 +190,7 @@ describe('a session’s inbox', () => {
       live: true,
       events: 0,
       modes: false,
-      member: { grouped: false, membership: 'active', held: false },
+      member: member(),
     })
   })
 
@@ -249,12 +272,52 @@ describe('a session’s inbox', () => {
 
     test('an outdated tab gets a receipt it already had, and otherwise only told to reload', async () => {
       const first = await send('a')
-      const outdated = { receiptOnly: true }
+      const outdated = { replay: 'outdated' as const }
       assert.deepEqual(await send('a', outdated), first)
       for (const more of [{ payload: { text: 'Other' } }, { lineageId: testId('2', 9) }]) {
         assert.strictEqual(await refused('a', { ...outdated, ...more }), 'update_required')
       }
       assert.strictEqual(await refused('b', outdated), 'update_required')
+      assert.lengthOf(db.items, 1)
+    })
+
+    test('a page asking whether its message arrived gets the receipt or is told it didn’t', async () => {
+      const first = await send('a', { attemptId: READER })
+      const asking = { attemptId: READER, replay: 'receipt' as const }
+      db.member = member({ attemptState: 'cancelled' })
+      assert.deepEqual(await send('a', asking), first)
+      db.member = member()
+      assert.strictEqual(await refused('b', asking), 'message_not_committed')
+      assert.strictEqual(
+        await refused('a', { ...asking, attemptId: OTHER }),
+        'idempotency_conflict',
+      )
+      assert.lengthOf(db.items, 1)
+      assert.strictEqual(db.events, 1)
+    })
+
+    test('an Ask is taken only while its record still leads to what the session works on', async () => {
+      const ask = (subjects: string[] | null, more = {}) => ({
+        attemptId: READER,
+        source: {
+          recordKey: 'part:1',
+          captureRevision: '7',
+          subjects: async () => subjects && new Set(subjects),
+          ...more,
+        },
+      })
+      for (const gone of [ask([OTHER]), ask(null)]) {
+        assert.strictEqual(await refused('a', gone), 'ask_source_changed')
+      }
+      assert.isEmpty(db.items)
+      const receipt = await send('a', ask([LOT]))
+
+      // The receipt replays once the record has moved on, but never for another record or revision.
+      assert.deepEqual(await send('a', ask(null)), receipt)
+      for (const more of [{ recordKey: 'part:2' }, { captureRevision: '8' }]) {
+        assert.strictEqual(await refused('a', ask([LOT], more)), 'idempotency_conflict')
+      }
+      assert.strictEqual(await refused('a', { attemptId: READER }), 'idempotency_conflict')
       assert.lengthOf(db.items, 1)
     })
 
@@ -275,15 +338,34 @@ describe('a session’s inbox', () => {
       assert.strictEqual(await refusal(undefined, true), 'batch_archived')
     })
 
+    test('a session that was ended takes nothing new, before its turn settles too', async () => {
+      for (const ended of [
+        { attemptState: 'cancelled' },
+        { attemptState: 'superseded' },
+        { sessionState: 'cancelling' },
+      ]) {
+        db.member = member(ended)
+        assert.strictEqual(await refusal(READER), 'session_not_reading', JSON.stringify(ended))
+      }
+      for (const open of [
+        { attemptState: 'ready', sessionState: 'finished' },
+        { attemptState: 'failed', sessionState: 'failed' },
+        { attemptState: 'interrupted', sessionState: 'interrupted' },
+      ]) {
+        db.member = member(open)
+        assert.isNull(await refusal(READER), JSON.stringify(open))
+      }
+    })
+
     test('a group’s session reads a lot only while the lot is active and Match doesn’t hold it', async () => {
-      db.member = { grouped: true, membership: 'active', held: false }
+      db.member = member({ grouped: true })
       assert.isNull(await refusal(READER))
-      for (const member of [
-        { grouped: true, membership: 'active', held: true },
-        { grouped: true, membership: 'released', held: false },
+      for (const left of [
+        member({ grouped: true, held: true }),
+        member({ grouped: true, membership: 'released' }),
         undefined,
       ]) {
-        db.member = member
+        db.member = left
         assert.strictEqual(await refusal(READER), 'session_not_reading')
       }
       assert.isNull(await refusal(), 'an item for whichever session holds the lot')

@@ -1,3 +1,4 @@
+import type { RecordAsk } from '#/processing/agent-requests'
 import { useRef, type RefObject } from 'react'
 import styled from 'styled-components'
 import type { UseQueryResult } from '@tanstack/react-query'
@@ -79,7 +80,7 @@ type Props = {
   /** Some draft on the page is unsaved, so a change that replaces the record waits. */
   dirty?: boolean
   /** Present with agent sessions: sends a message to the step's session working on this record. */
-  ask?: (step: string) => ((text: string, key: string) => Promise<void>) | undefined
+  ask?: (step: string) => RecordAsk | undefined
   /** The target's current values, for a record it already holds. */
   existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
   /** Reads what an existing Part holds, for the changes one approval can make to it. */

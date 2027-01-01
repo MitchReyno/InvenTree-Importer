@@ -10,7 +10,14 @@ import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { space } from '#/theme/generated/tokens'
 import { useRetainedPollInterval, useServerScope } from '#/context'
-import { ImagesProposalSection, type ImagesChat, type ImagesMedia } from './ImagesProposalSection'
+import { sendRequest, type AgentRecipient } from '#/processing/agent-requests'
+import { HiddenRequests } from '../HiddenRequests'
+import {
+  redoPrefix,
+  ImagesProposalSection,
+  type ImagesChat,
+  type ImagesMedia,
+} from './ImagesProposalSection'
 
 /** The Processing client's Images review read and the session chat redo requests go through. */
 export type ImagesReviewClient = {
@@ -18,11 +25,20 @@ export type ImagesReviewClient = {
   chat?: ProcessingClient['chat']
 }
 
+/** Which sessions take a message, from the batch's Processing read. */
+export interface SessionGate {
+  takes: (recipient: AgentRecipient) => boolean
+  /** Whether that read is still current, asked at the press. */
+  readyNow: () => boolean
+  reason?: string
+}
+
 type Props = {
   batchId: string
   processing: ImagesReviewClient
   /** The media client Confirm edits through; absent where media isn't configured. */
   media?: Omit<ImagesMedia, 'accept'>
+  sessions?: SessionGate
   lotLabel?: (lotId: string) => string | undefined
   /** Why nothing can be sent, such as an archived batch or a page shown from a snapshot. */
   closedReason?: string
@@ -39,6 +55,7 @@ export function ImagesReview({
   batchId,
   processing,
   media,
+  sessions,
   lotLabel,
   closedReason,
   onDirtyChange,
@@ -72,12 +89,13 @@ export function ImagesReview({
   }
 
   const sendChat = processing.chat
-  // A redo names its session from this read and carries no revision.
+  // A redo names the session that made the crop, which this read can't show still takes messages.
   const chat: ImagesChat | undefined = sendChat
     ? {
-        send: (jobId, input, key) => sendChat(batchId, jobId, input, key),
-        waitReason: fresh.settledAfterHint ? undefined : (fresh.reason ?? 'Updating…'),
-        readyNow: fresh.settledAfterHintNow,
+        send: (request, receiptOnly) => sendRequest(sendChat, batchId, request, receiptOnly),
+        waitReason: fresh.settledAfterHint ? sessions?.reason : (fresh.reason ?? 'Updating…'),
+        takes: (recipient) => sessions?.takes(recipient) ?? false,
+        readyNow: () => fresh.settledAfterHintNow() && (sessions?.readyNow() ?? false),
       }
     : undefined
   const sectionMedia = media ? { ...media, accept: acceptReceipt } : undefined
@@ -90,6 +108,9 @@ export function ImagesReview({
   return (
     <Review aria-label="Proposed crops">
       <Heading>Proposed crops</Heading>
+      {chat && (review || unavailable) && (
+        <HiddenRequests prefix={redoPrefix(batchId)} send={chat.send} />
+      )}
       <ReadState
         phase={fresh.phase}
         hasData={review !== undefined}

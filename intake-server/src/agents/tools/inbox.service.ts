@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import {
   validate,
+  type ProcessingStateDto,
   type RevisionChangeDto,
   type SessionInboxItemDto,
   type SessionInboxReceiptDto,
@@ -58,13 +59,27 @@ export interface InboxSubmission {
   idempotencyKey: string
   kind: InboxEntry['kind']
   payload: InboxEntry['payload']
-  /** True for a browser whose write contract this server doesn't support: replay only. */
-  receiptOnly?: boolean
+  /**
+   * Only an exact committed receipt is given, and nothing is written: for `outdated`, a browser
+   * whose write contract this server doesn't support, which is told to reload otherwise; for
+   * `receipt`, a page asking whether its message arrived, which is told if it didn't.
+   */
+  replay?: 'outdated' | 'receipt'
   /**
    * The session a chat message is for, which must read the lot's lineage now (`readsLot`). It is
    * stored on the item, so no other session is given it unless Start fresh moves it there.
    */
   attemptId?: string
+  /** The record an Ask was written about; part of its receipt identity. */
+  source?: AskSource
+}
+
+/** The record an Ask in Records was written about, as the page read it. */
+export interface AskSource {
+  recordKey: string
+  captureRevision: string
+  /** The lots and Parts of that record at that revision, or null when either has changed. */
+  subjects: (client: PoolClient) => Promise<ReadonlySet<string> | null>
 }
 
 /**
@@ -112,7 +127,7 @@ export async function appendSessionInbox(
     (submission.batchId && job.batchId !== submission.batchId)
   ) {
     // An outdated tab learns only to reload, not whether the session exists.
-    if (submission.receiptOnly) {
+    if (submission.replay === 'outdated') {
       fail('update_required', 409)
     }
     fail('session_not_found', 404)
@@ -124,13 +139,20 @@ export async function appendSessionInbox(
       canonicalRecord(existing[0].payload) === canonicalRecord(submission.payload) &&
       existing[0].actorId === submission.actorId
     const sameSession = existing[0].expectedAttemptId === (submission.attemptId ?? null)
-    if (!same || !sameSession) {
+    const sameSource =
+      existing[0].sourceRecordKey === (submission.source?.recordKey ?? null) &&
+      (existing[0].sourceCaptureRevision?.toString() ?? null) ===
+        (submission.source?.captureRevision ?? null)
+    if (!same || !sameSession || !sameSource) {
       // An outdated tab gets only an exact receipt; anything else tells it to reload.
-      fail(submission.receiptOnly ? 'update_required' : 'idempotency_conflict', 409)
+      fail(submission.replay === 'outdated' ? 'update_required' : 'idempotency_conflict', 409)
     }
     return { item_id: existing[0].id, seq: existing[0].seq.toString() }
   }
-  if (submission.receiptOnly) {
+  if (submission.replay === 'receipt') {
+    fail('message_not_committed', 409)
+  }
+  if (submission.replay === 'outdated') {
     fail('update_required', 409)
   }
   const refusal = await inboxRefusal(
@@ -141,6 +163,9 @@ export async function appendSessionInbox(
   )
   if (refusal) {
     fail(refusal, 409)
+  }
+  if (submission.source && !(await sourceLeads(client, submission))) {
+    fail('ask_source_changed', 409)
   }
   const last = await selectLastSeq(client, submission.lineageId)
   const seq = (last[0]?.seq ?? 0n) + 1n
@@ -174,6 +199,8 @@ export async function appendSessionInbox(
       idempotencyKey: submission.idempotencyKey,
       actorId: submission.actorId,
       expectedAttemptId: submission.attemptId ?? null,
+      sourceRecordKey: submission.source?.recordKey ?? null,
+      sourceCaptureRevision: submission.source ? BigInt(submission.source.captureRevision) : null,
     })
   }
   if (publish) {
@@ -439,13 +466,30 @@ export async function inboxRefusal(
 }
 
 /**
- * Whether a session reads a lot job's lineage now: the attempt is the job's current one and, for a
- * lot group, the job's membership in it is active and Match doesn't hold the lot, whose lineage
- * the group skips until Match clears it.
+ * Whether a session reads a lot job's lineage now: the attempt is the job's current one, neither it
+ * nor its session has been ended, and, for a lot group, the job's membership in it is active and
+ * Match doesn't hold the lot, whose lineage the group skips until Match clears it. Ending an attempt
+ * leaves it the job's current one, and its session says `running` until the turn settles.
  */
 async function readsLot(client: PoolClient, jobId: string, attemptId: string) {
   const rows = await jobMembership(client, attemptId, jobId)
   const row = rows[0]
+  if (!row || ENDED_ATTEMPTS.has(row.attemptState) || row.sessionState === 'cancelling') {
+    return false
+  }
 
-  return row !== undefined && (!row.grouped || (row.membership === 'active' && !row.held))
+  return !row.grouped || (row.membership === 'active' && !row.held)
+}
+
+const ENDED_ATTEMPTS: ReadonlySet<ProcessingStateDto> = new Set(['cancelled', 'superseded'])
+
+/** Whether the record an Ask was written about still leads to what the named session works on. */
+async function sourceLeads(
+  client: PoolClient,
+  { source, attemptId, lineageId }: InboxSubmission,
+): Promise<boolean> {
+  const [job] = await jobMembership(client, attemptId!, lineageId)
+  const subjects = await source!.subjects(client)
+
+  return Boolean(job?.subjectId && subjects?.has(job.subjectId))
 }

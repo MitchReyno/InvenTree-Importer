@@ -268,7 +268,11 @@ test('a conflicting bulk edit keeps the local input and does not reapply', async
   await user.type(screen.getByLabelText('Exact pieces for every selected lot'), '9')
   await user.click(screen.getByRole('button', { name: 'Preview bulk edit' }))
   await user.click(await screen.findByRole('button', { name: 'Apply to 2 lots' }))
-  expect(await screen.findByText(/Another client saved first/)).toBeVisible()
+  // The newer batch can't be read here.
+  expect(
+    await screen.findByText(/nothing was applied.*could not be previewed\. Try again/),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: /^Apply to/ })).not.toBeInTheDocument()
   expect(screen.getByLabelText('Exact pieces for every selected lot')).toHaveValue('9')
   expect(operator.bulkEdit).toHaveBeenCalledTimes(2)
   expect(reload).not.toHaveBeenCalled()
