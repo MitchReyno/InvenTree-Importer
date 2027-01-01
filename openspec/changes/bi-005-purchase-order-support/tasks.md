@@ -256,7 +256,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 8.1 Add qualification checks: two rounds of one order, both receiving choices, each choice for a missing number, a lost reply for each write, and automatic completion on.
 
-- [ ] 8.2 Run them on the local InvenTree once Mitch agrees, and put the result on the PR.
+- [x] 8.2 Run them on the local InvenTree once Mitch agrees, and put the result on the PR.
 
 - [x] 8.3 Enable the switch and remove the server's refusal. Pass Capture the order settings hook in `main.ts`, whatever the switch says, so an order can always be turned off. Set the seed, and tell the operator how to turn off automatic completion in the owning guide.
 

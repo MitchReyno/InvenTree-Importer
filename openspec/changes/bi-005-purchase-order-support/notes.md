@@ -443,7 +443,8 @@ My own pass read each page against the server's rules for the same setting, look
 - **The stack's proxy now also sends people back to the app after they sign in.** The qualification's second proxy doesn't, because nothing signs in through it.
 - **The deep contract comparison timed out once in this PR's CI.** `main` already has the fix (#1727).
 
-**PR-H, the qualification's first two runs (task 8.2).** Neither passed. Each failed one check that wasn't InvenTree's doing.
+**PR-H, the qualification (task 8.2).** It took three runs. The first two each failed one check that wasn't InvenTree's doing.
 
 - **The first was refused a Resume with `revision_conflict`.** After each dispatch the runner sends provenance files, even with steps left to resume, and their end is a new revision. The program sent its next Resume while they went out. It now waits for them first. The double finished its files at once, so no test saw it. It now takes two reads, and three tests fail without the wait.
 - **In the second, one preparation met the API's 10-second limit** while the computer was busy with other work. The app's own database poll failed in the same seconds.
+- **The third run passed,** all 173 checks at `f6e884a2d`, with the output on #1721. That commit has the fix and the newest `main`.
