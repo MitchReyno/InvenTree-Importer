@@ -124,15 +124,16 @@ test('unit writes temporary files and SQLite through real and logical paths', (t
 test('unit may write a scratch file that another call creates while the guard looks for it', (t) => {
   // Runs `appears` once, straight after the guard's first look at `scratch` found nothing.
   const during = (appears) => `
-    const real=fs.realpathSync
+    const real=fs.realpathSync.native
+    const looked=real(os.tmpdir())+'/file'
     let appeared=false
-    fs.realpathSync=(path,...rest)=>{
+    fs.realpathSync.native=(path,...rest)=>{
       try{return real(path,...rest)}catch(error){
-        if(path===scratch&&!appeared){appeared=true;${appears}}
+        if(path===looked&&!appeared){appeared=true;${appears}}
         throw error
       }
     }
-    t.after(()=>{fs.realpathSync=real})
+    t.after(()=>{fs.realpathSync.native=real})
     await fs.promises.writeFile(scratch,'mine')
     if(!appeared)throw Error('nothing appeared')`
   passes(run(t, unit, during("fs.writeFileSync(scratch,'other')")))
@@ -150,6 +151,87 @@ test('unit may remove a scratch symlink but cannot write through it into the pac
   const link = 'fs.symlinkSync(process.cwd(),scratch)'
   passes(run(t, unit, link + ';fs.unlinkSync(scratch)'))
   refuses(run(t, unit, link + ";fs.writeFileSync(scratch+'/outside','x')"), 'fs-write')
+})
+
+// Each goes up through `scratch`, which reads as the scratch folder but is the folder above its target.
+for (const [call, write] of [
+  ['writeFileSync', "fs.writeFileSync(scratch+'/../x','x')"],
+  ['writeFileSync with a Buffer', "fs.writeFileSync(Buffer.from(scratch+'/../x'),'x')"],
+  ['a relative path', "process.chdir(os.tmpdir());fs.writeFileSync('file/../x','x')"],
+  ['a missing folder', "fs.mkdirSync(scratch+'/../absent/../x',{recursive:true})"],
+  ['mkdirSync', "fs.mkdirSync(scratch+'/../x/y',{recursive:true})"],
+  ['renameSync', "fs.renameSync(os.tmpdir()+'/marker',scratch+'/../x')"],
+  ['cpSync', "fs.cpSync(os.tmpdir()+'/marker',scratch+'/../x')"],
+  ['symlinkSync', "fs.symlinkSync('x',scratch+'/../x')"],
+  ['unlinkSync', "fs.unlinkSync(scratch+'/../x')"],
+  ['rmSync', "fs.rmSync(scratch+'/../a',{recursive:true})"],
+  ['rmSync of the folder above', "fs.rmSync(scratch+'/..',{recursive:true})"],
+  ['SQLite', "new DatabaseSync(scratch+'/../x').close()"],
+]) {
+  test('unit cannot go up through a link out of the scratch folder: ' + call, (t) => {
+    refuses(run(t, unit, `fs.symlinkSync(process.cwd()+'/src/a',scratch);${write}`), 'fs-write')
+  })
+}
+test('unit cannot follow a link whose own target goes up through a link', (t) => {
+  // `inner/../a/x.test.ts` exists in the package, and in both folders it could mean in the other.
+  const body = (inner) => `
+    for(const folder of ['/a','/up/deep','/up/a'])fs.mkdirSync(os.tmpdir()+folder,{recursive:true})
+    for(const file of ['/a','/up/a'])fs.writeFileSync(os.tmpdir()+file+'/x.test.ts','')
+    fs.symlinkSync(${inner},os.tmpdir()+'/inner')
+    fs.symlinkSync('inner/../a/x.test.ts',scratch)
+    fs.writeFileSync(scratch,'x')`
+  refuses(run(t, unit, body("process.cwd()+'/src/a'")), 'fs-write')
+  passes(run(t, unit, body("os.tmpdir()+'/up/deep'")))
+})
+
+test('unit cannot listen on a socket up through a link out of the scratch folder', (t) => {
+  const link = "fs.symlinkSync(process.cwd()+'/src/a',scratch)"
+  const body = `${listen}${link};s.listen(scratch+'/../s');await once(s,'listening')`
+  refuses(run(t, unit, body), 'network')
+})
+
+test('unit may go up through a folder, or a link that stays in the scratch folder', (t) => {
+  passes(
+    run(
+      t,
+      unit,
+      `
+    const up=os.tmpdir()+'/up'
+    fs.mkdirSync(up+'/deep/below',{recursive:true})
+    fs.writeFileSync(up+'/deep/../plain','x')
+    fs.symlinkSync(up+'/deep',scratch)
+    fs.writeFileSync(scratch+'/../linked','x')
+    fs.writeFileSync(scratch+'/../../top','x')
+    fs.rmSync(scratch+'/../deep/below',{recursive:true})
+    if(fs.existsSync(up+'/deep/below'))throw Error('not removed')
+    const made=[...fs.readdirSync(up),...fs.readdirSync(os.tmpdir())].sort().join()
+    if(made!=='deep,file,linked,marker,plain,top,up')throw Error(made)
+  `,
+    ),
+  )
+})
+
+test('unit cannot remove what a scratch link leads to by ending its path with a slash', (t) => {
+  const link = "fs.symlinkSync(process.cwd()+'/src',scratch)"
+  for (const end of ['/', '/.']) {
+    refuses(run(t, unit, `${link};fs.rmSync(scratch+'${end}',{recursive:true})`), 'fs-write')
+  }
+  passes(run(t, unit, "fs.mkdirSync(scratch);fs.rmSync(scratch+'/',{recursive:true})"))
+  // Nor the scratch folder itself, which other tests share.
+  refuses(run(t, unit, "fs.rmSync(os.tmpdir()+'/',{recursive:true})"), 'fs-write')
+})
+
+test('unit cannot copy files that Node puts outside the scratch folder', (t) => {
+  // With a filter, Node shortens `link/../..` itself when it names each file, so the guard sees a
+  // folder inside and files outside.
+  const copy = (to) => `
+    const deep=os.tmpdir()+'/up/deep'
+    fs.mkdirSync(deep,{recursive:true})
+    fs.writeFileSync(deep+'/one','x')
+    fs.symlinkSync(deep,scratch)
+    fs.cpSync(deep,${to},{recursive:true,filter:()=>true})`
+  refuses(run(t, unit, copy("scratch+'/../../copy'")), 'fs-write')
+  passes(run(t, unit, copy("os.tmpdir()+'/up/../copy'")))
 })
 
 test('unit descriptors and handles retain the scratch file identity', (t) => {

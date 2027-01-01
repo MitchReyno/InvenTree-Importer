@@ -5,7 +5,24 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import kinds from './intake-kind.cjs'
 
-// Walk missing components too. A symlink in a parent can lead outside the scratch tree.
+/** Where an entry of a resolved folder leads, or null when that cannot be told. */
+function followed(entry) {
+  try {
+    return fs.realpathSync.native(entry)
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      return null
+    }
+    // A link to nothing. Any other entry was created since the line above, and adds only its name.
+    return fs.lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink() ? null : entry
+  }
+}
+
+/**
+ * The path a call reaches, missing parts included. It follows each part in turn, as the system does,
+ * because `..` after a link is the folder above the link's target. `path` and the plain
+ * `realpathSync` drop the two together.
+ */
 function canonical(value) {
   if (value instanceof URL) {
     value = fileURLToPath(value)
@@ -16,33 +33,20 @@ function canonical(value) {
   if (typeof value !== 'string' || !value) {
     return null
   }
-  // TODO(#1876): this drops `link/..` before any link is followed, so the write can land elsewhere.
-  let current = path.resolve(value)
-  const tail = []
-  while (true) {
-    try {
-      return path.join(fs.realpathSync(current), ...tail)
-    } catch (error) {
-      if (error.code !== 'ENOENT') {
-        return null
-      }
-      // A link to nothing. Any other entry was created since the line above, and adds only its name.
-      if (fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
-        return null
-      }
-      tail.unshift(path.basename(current))
-      const parent = path.dirname(current)
-      if (parent === current) {
-        return null
-      }
-      current = parent
+  const parts = (path.isAbsolute(value) ? value : process.cwd() + path.sep + value).split(path.sep)
+  let current = path.sep
+  for (const part of parts) {
+    current = part === '..' ? path.dirname(current) : followed(path.join(current, part))
+    if (current === null) {
+      return null
     }
   }
+  return current
 }
 
 function temporary(value) {
   const file = canonical(value)
-  return file !== null && file.startsWith(fs.realpathSync(tmpdir()) + path.sep)
+  return file !== null && file.startsWith(fs.realpathSync.native(tmpdir()) + path.sep)
 }
 
 function writeTargets(call, args, receiver) {
@@ -50,8 +54,12 @@ function writeTargets(call, args, receiver) {
   if (/\.(unlink|rm|rmdir|lchown|lchmod|lutimes|symlink)(Sync)?$/.test(call)) {
     const target = call.includes('symlink') ? args[1] : args[0]
     if (typeof target === 'string' || Buffer.isBuffer(target)) {
-      const file = path.resolve(String(target))
-      return [path.join(path.dirname(file), '.entry')]
+      const parts = String(target).split(path.sep)
+      // Ending in one of these, the path names the folder a link leads to, not the link.
+      if (['', '.', '..'].includes(parts.at(-1))) {
+        return [target]
+      }
+      return [[...parts.slice(0, -1), '.entry'].join(path.sep)]
     }
     return [target]
   }
