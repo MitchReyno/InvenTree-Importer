@@ -273,12 +273,15 @@ test('one report covers every job, and one job over budget hides no other', (t) 
     },
   })
   assert.deepEqual(over.violations, [
-    'frontend/src/a.test.ts: 3.00 s over the unit budget of 1 s',
-    'frontend unit: 40.00 s elapsed over its gate of 26 s',
-    'intake-server/src/d.test.ts: 3.00 s over the unit budget of 1 s',
+    'Frontend other: frontend/src/a.test.ts: 3.00 s over the unit budget of 1 s',
+    'Frontend other: frontend unit: 40.00 s elapsed over its gate of 26 s',
+    'Intake unit (1/2): intake-server/src/d.test.ts: 3.00 s over the unit budget of 1 s',
   ])
   assert.match(over.text, /^\*\*3 over an enforced budget\.\*\*$/m)
-  assert.match(over.text, /Over budget \(not failing\):\n\n- contracts\/src\/c\.test\.ts/)
+  assert.match(
+    over.text,
+    /Over budget \(not failing\):\n\n- Packages and tooling: contracts\/src\/c\.test\.ts/,
+  )
   assert.equal([...over.text.matchAll(/^### /gm)].length, 9)
 })
 

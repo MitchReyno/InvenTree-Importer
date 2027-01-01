@@ -1280,13 +1280,7 @@ test('a level whose kind is switched off is named, has no row and is not uploade
     result('contracts', 'unit', 'off', null),
     result('contracts', 'other', 'passed', TOTALS),
     result('intake-server', 'unit', 'off', null, ['shard-1', 'shard-2']),
-    result('intake-server', 'functional', 'off', null, [
-      'shard-1',
-      'shard-2',
-      'shard-3',
-      'shard-4',
-      'serial',
-    ]),
+    result('intake-server', 'functional', 'off', null, ['shard-1', 'shard-2', 'shard-3', 'serial']),
   ]
   const summary = renderSummary(results, { contracts: TOTALS }, { kinds: ['other', 'integration'] })
 
@@ -1326,17 +1320,12 @@ test('a level whose kind is switched off is named, has no row and is not uploade
 test('a report from a switched-off kind, and a word that names no kind, fail the job', () => {
   // A whole report, and one shard's part of a tier.
   const stray = result('contracts', 'unit', 'off', TOTALS)
-  const part = result('intake-server', 'functional', 'off', null, [
-    'shard-2',
-    'shard-3',
-    'shard-4',
-    'serial',
-  ])
+  const part = result('intake-server', 'functional', 'off', null, ['shard-2', 'shard-3', 'serial'])
   const summary = renderSummary([stray, part], {})
 
   assert.match(
     summary,
-    /\nReports found for contracts \(unit\), intake-server \(functional: shard-2, shard-3, shard-4, serial\), whose measurement is switched off\.\n/,
+    /\nReports found for contracts \(unit\), intake-server \(functional: shard-2, shard-3, serial\), whose measurement is switched off\.\n/,
   )
   assert.doesNotMatch(summary, /whose job is reported as not run/)
   for (const failOnTests of [false, true]) {
@@ -1376,6 +1365,7 @@ test('the collector takes a switched-off kindâ€™s level as off whatever its jobâ
     'intake-server/integration/shard-2': OTHER_LEVEL,
     'intake-server/integration/shard-3': UNIT_LEVEL,
     'intake-server/integration/shard-4': UNIT_LEVEL,
+    'intake-server/integration/shard-5': UNIT_LEVEL,
   })
   const kinds = ['unit', 'integration']
   const outcomeOf = (_suite, level) => (kinds.includes(level) ? 'passed' : 'off')
@@ -1386,13 +1376,13 @@ test('the collector takes a switched-off kindâ€™s level as off whatever its jobâ
     [
       ['unit', 'passed', true, 2],
       ['other', 'off', false, 0],
-      ['integration', 'passed', true, 4],
+      ['integration', 'passed', true, 5],
       ['functional', 'off', false, 0],
     ],
   )
   // A tier's shards merge into one report for its level, and the suite's totals count it.
   const merged = readFileSync(join(directory, 'intake-server/integration/lcov.info'), 'utf8')
-  assert.equal(merged, mergedReport([UNIT_LEVEL, OTHER_LEVEL, UNIT_LEVEL, UNIT_LEVEL]))
+  assert.equal(merged, mergedReport([UNIT_LEVEL, OTHER_LEVEL, UNIT_LEVEL, UNIT_LEVEL, UNIT_LEVEL]))
   const unit = mergedReport([UNIT_LEVEL, UNIT_LEVEL])
   assert.deepEqual(suiteTotals['intake-server'], mergedTotals([unit, merged]))
   assert.equal(exitCode(results, { failOnTests: false }), 0)

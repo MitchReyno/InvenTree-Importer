@@ -275,11 +275,10 @@ class ShardRollupTests(unittest.TestCase):
             r", level: '\w+', part: '[\w-]+' \}",
             INTAKE_TESTS_WORKFLOW.read_text(encoding="utf-8"),
         )
-        quarters = [f"{n}/4" for n in range(1, 5)]
         self.assertEqual(
             labels,
-            [(shard, shard, "pg") for shard in quarters]
-            + [(shard, shard, "functional") for shard in quarters]
+            [(f"{n}/5", f"{n}/5", "pg") for n in range(1, 6)]
+            + [(f"{n}/3", f"{n}/3", "functional") for n in range(1, 4)]
             + [("serial", "", "functional")],
         )
         ci = CI_WORKFLOW.read_text(encoding="utf-8")

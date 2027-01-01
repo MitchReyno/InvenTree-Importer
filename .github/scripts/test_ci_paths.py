@@ -1319,7 +1319,7 @@ class WorkflowRouteTests(unittest.TestCase):
             ),
             [],
         )
-        for job, count in (("integration", 4), ("functional", 5)):
+        for job, count in (("integration", 5), ("functional", 4)):
             self.assertEqual(jobs[job].count("{ label: '"), count)
         self.assertIn(
             'pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"',

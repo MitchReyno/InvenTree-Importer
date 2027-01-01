@@ -385,17 +385,17 @@ function run(argv) {
       result: evaluate(files, elapsed, budgets, allow, reference, failedRuns),
     })
   }
-  const violations = jobs.flatMap(({ result }) => result.violations)
+  // Two shards of a job run the same gate, so each problem says whose it is.
+  const named = (kind) =>
+    jobs.flatMap(({ job, result }) => result[kind].map((problem) => `${job}: ${problem}`))
+  const violations = named('violations')
   const lines = [
     '## Test speed',
     '',
     verdict(violations, absent),
     ...list('Over budget (fails)', violations),
     ...list('No timings (fails)', absent),
-    ...list(
-      'Over budget (not failing)',
-      jobs.flatMap(({ result }) => result.notices),
-    ),
+    ...list('Over budget (not failing)', named('notices')),
     ...jobs.flatMap((job) => jobSection(job, budgets)),
     '',
     "Every file's time, and each test's, is in each test job's `test-speed-*` artifact.",

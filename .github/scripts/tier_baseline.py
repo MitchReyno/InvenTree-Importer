@@ -15,14 +15,14 @@ from pathlib import Path
 import sys
 
 EXPECTED_SHARDS = (
-    ("test:pg", "1/4"),
-    ("test:pg", "2/4"),
-    ("test:pg", "3/4"),
-    ("test:pg", "4/4"),
-    ("test:functional:parallel", "1/4"),
-    ("test:functional:parallel", "2/4"),
-    ("test:functional:parallel", "3/4"),
-    ("test:functional:parallel", "4/4"),
+    ("test:pg", "1/5"),
+    ("test:pg", "2/5"),
+    ("test:pg", "3/5"),
+    ("test:pg", "4/5"),
+    ("test:pg", "5/5"),
+    ("test:functional:parallel", "1/3"),
+    ("test:functional:parallel", "2/3"),
+    ("test:functional:parallel", "3/3"),
     ("test:functional:serial", ""),
 )
 # Reports from before the functional rename still name the old scripts.

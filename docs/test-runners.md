@@ -170,7 +170,7 @@ A run is one level's tests, so that its report belongs to that level. `tooling/t
 | `intake-server`                          | `test:unit`                                         | `test:policy`                                      |
 
 The `component` project and the intake server's `test:unit` are one run for each of their two shards.
-The intake server has two more levels, which only CI runs: `integration`, one run for each of the four `test:pg` shards, and `functional`, one for each of the four `test:functional:parallel` shards and one for `test:functional:serial`.
+The intake server has two more levels, which only CI runs: `integration`, one run for each of the five `test:pg` shards, and `functional`, one for each of the three `test:functional:parallel` shards and one for `test:functional:serial`.
 
 Each run writes to its own part, `coverage/<suite>/<level>/<part>/lcov.info`, where the part is `tests` for a script, the project's name for a frontend run, and `shard-1` onwards or `serial` for a shard. The `component` project's two shards are `component-1` and `component-2`.
 A level's parts are then merged into `coverage/<suite>/<level>/lcov.info`, which editor coverage extensions read. A level missing a part gets no merged report, and a part that is empty or ends inside a record counts as missing.
@@ -181,7 +181,7 @@ Every run happens even when an earlier one fails. The command fails when a test 
 
 **In CI, the test jobs measure coverage as they run.** No job runs the tests a second time.
 
-- `Test / Frontend component`, `Test / Frontend other`, `Test / Packages and tooling`, `Intake Tests / Unit` and `Intake Tests / Policy` set `TEST_COVERAGE_DIR` on the runs in the table and keep what they wrote as a `coverage-part-…` artifact.
+- `Test / Frontend other`, `Test / Packages and tooling`, `Intake Tests / Policy`, and each shard of `Test / Frontend component` and `Intake Tests / Unit` set `TEST_COVERAGE_DIR` on the runs in the table and keep what they wrote as a `coverage-part-…` artifact.
   Each `Intake Tests / Integration` and `Intake Tests / Functional` shard does the same for its own part of its tier's level.
   A run sets the variable only when [its kind is switched on](#switching-a-kind-on-or-off). That upload is best effort: when it fails, the test job keeps its own result and the Coverage job reports the level as missing.
 - One job, **Coverage** in `ci.yml`, runs after them. It runs no tests. It downloads the parts, merges each level (`tooling/test-coverage/collect.cjs`), puts the table on its summary and keeps the merged reports as the `coverage-report` artifact for 14 days.
