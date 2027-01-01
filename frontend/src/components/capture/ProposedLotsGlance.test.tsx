@@ -70,6 +70,21 @@ describe('ProposedLotsGlance', () => {
     expect(screen.getByRole('listitem', { name: 'ATmega328P' })).not.toHaveTextContent('·')
   })
 
+  it('marks lot status lines updating with the lead’s, but leaves Sorting to the lead state', () => {
+    render(
+      <ProposedLotsGlance
+        batchId="b"
+        lots={[{ ...lots[0], status: 'Research · Checking the datasheet' }, lots[1]]}
+        leadRunning
+        statusCurrent={false}
+      />,
+    )
+    const row = screen.getByRole('listitem', { name: lots[0].label })
+    expect(row).toHaveTextContent('Research · Checking the datasheet · Updating…')
+    expect(within(row).getByText(/Checking the datasheet/)).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByText('Sorting')).toBeInTheDocument()
+  })
+
   it('says when no lots are proposed yet', () => {
     render(<ProposedLotsGlance batchId="b" lots={[]} />)
 
@@ -185,4 +200,25 @@ it('keeps a stopped lead session’s last line without a spinner', () => {
   )
   expect(screen.getByRole('status')).toHaveTextContent('Grouped the reels')
   expect(container.querySelector('[aria-hidden="true"][style]')).toBeNull()
+})
+
+it('shows Updating… instead of Sorting and Finding… while the lead state awaits a read', () => {
+  const { rerender } = render(
+    <ProposedLotsGlance
+      batchId="b"
+      lots={[]}
+      leadStatus="Grouping"
+      leadState="updating"
+      statusCurrent={false}
+    />,
+  )
+  expect(screen.queryByText('Sorting')).not.toBeInTheDocument()
+  expect(screen.queryByText('Finding…')).not.toBeInTheDocument()
+  expect(screen.queryByText(/No lots yet/)).not.toBeInTheDocument()
+  expect(screen.getByText('Updating…')).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Examine · Grouping · Updating…')
+  expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true')
+
+  rerender(<ProposedLotsGlance batchId="b" lots={[]} leadState="unavailable" />)
+  expect(screen.getByText('Status unavailable')).toBeInTheDocument()
 })

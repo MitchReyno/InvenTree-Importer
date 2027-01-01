@@ -586,6 +586,37 @@ class ShardReportTests(unittest.TestCase):
             _markdown, code = publish(root, "success", "Intake integration", 4)
             self.assertEqual(code, 1)
 
+    def test_a_file_another_job_runs_is_not_expected_and_not_allowed(self) -> None:
+        moved = sorted(TIER)[0]
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_shard(root, "only", "Integration (1/1)", PASSING)
+            write_files(root, "only", [file for file in TIER if file != moved])
+            arguments = (root, "success", "Intake integration", 1, ("integration",))
+            markdown, code = publish(*arguments)
+            self.assertEqual(code, 1)
+            self.assertIn(moved, markdown)
+            _markdown, code = publish(*arguments, elsewhere=frozenset({moved}))
+            self.assertEqual(code, 0)
+            # Run here as well, it would have run twice.
+            write_files(root, "only", TIER)
+            markdown, code = publish(*arguments, elsewhere=frozenset({moved}))
+            self.assertEqual(code, 1)
+            self.assertIn(moved, markdown)
+
+    def test_a_list_of_files_run_elsewhere_must_be_readable(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp, "files.json")
+            self.assertEqual(shard_report.files_run_elsewhere(""), frozenset())
+            path.write_text('["a.test.ts"]', encoding="utf-8")
+            self.assertEqual(
+                shard_report.files_run_elsewhere(str(path)), frozenset({"a.test.ts"})
+            )
+            for text in ("{}", "[1]", "not JSON"):
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    shard_report.files_run_elsewhere(str(path))
+
     def test_main_needs_the_expected_shard_count(self) -> None:
         for value in (None, "", "four", "0"):
             environment = {

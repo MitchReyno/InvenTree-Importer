@@ -107,6 +107,8 @@ interface Props {
   onSettleShown?: () => void
   /** The lot's latest agent status line, where a session works on it. */
   agent?: LotStatus | null
+  /** The agent line was read after the last status hint. */
+  agentCurrent?: boolean
   onDirtyChange?: DirtyReport
 }
 
@@ -229,6 +231,7 @@ export function DecisionPanel({
   onQuickEditClosed,
   onDirtyChange,
   agent = null,
+  agentCurrent = true,
   settle = null,
   onSettleShown,
 }: Props) {
@@ -334,7 +337,7 @@ export function DecisionPanel({
       <Heading>{lot.label}</Heading>
       <RecordChain links={recordLinks(batch, lot, part, operatorLot, location)} />
       <LotRoundNote batch={batch} lot={lot} round={operatorLot?.last_round} on="Lots" />
-      <AgentLine batchId={batch.id} status={agent} />
+      <AgentLine batchId={batch.id} status={agent} current={agentCurrent} />
       <AgentQuestion
         batchId={batch.id}
         question={openQuestion}

@@ -86,7 +86,7 @@ export interface StageFacts {
   changes?: ChangeFacts
 }
 
-/** The `/3` effects a preparation adds for its lots, or the issues that block them. */
+/** The stage effects a preparation adds for its lots, or the issues that block them. */
 export interface StageScope {
   partImages: PartImageBinding[]
   gapsFills: GapsFill[]
@@ -234,11 +234,11 @@ interface PlannedImage {
 }
 
 /**
- * The `/3` Part images, stock attachments and datasheet fills of a preparation's lots. An
+ * The Part images, stock attachments and datasheet fills of a preparation's lots. An
  * add-stock or fill lot needs a confirmed stock image, and a confirmed Part image only when its
  * Part has none and no other selected lot for that Part confirms one; a lot's stock attachments, its single selection included, stop at eight; each
  * target Part gets at most one image and one datasheet, so lots confirming different ones are
- * blocked until they agree. A deployment without `owned-fake-effects/3` refuses them all.
+ * blocked until they agree.
  */
 export async function stageScope(
   client: PoolClient,
@@ -247,7 +247,6 @@ export async function stageScope(
   material: ManualMaterial,
   parts: readonly PartBinding[],
   lots: ReadonlyMap<string, StageFacts>,
-  stageCapable: boolean,
   {
     confirmedFills = noConfirmedFills,
     changesExistingParts = false,
@@ -650,32 +649,6 @@ export async function stageScope(
   )
   versions.push(...placed.versions)
   issues.push(...placed.issues)
-  if (!stageCapable && (partImages.length || gapsFills.length || attachments.length)) {
-    if (partImages.length) {
-      issues.push(
-        issue(
-          'part_image_unavailable',
-          'This target can’t set Part images: it needs the third effects version (owned-fake-effects/3).',
-        ),
-      )
-    }
-    if (gapsFills.length) {
-      issues.push(
-        issue(
-          'gaps_fill_unavailable',
-          'This target can’t fill an existing Part’s missing fields: it needs the third effects version (owned-fake-effects/3).',
-        ),
-      )
-    }
-    if (attachments.length) {
-      issues.push(
-        issue(
-          'stock_images_unavailable',
-          'This target can’t attach confirmed stock photos: it needs the third effects version (owned-fake-effects/3).',
-        ),
-      )
-    }
-  }
   if (!requireBoundedClosure(material.mediaInputs ?? new Map(), versions)) {
     issues.push(
       issue(

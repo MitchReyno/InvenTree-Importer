@@ -1,6 +1,7 @@
 export { deferred, sha256Hex } from './helpers.ts'
 export {
   CI_COUNTS,
+  DEEP_COUNTS,
   PROFILES,
   fullCorpus,
   runs,

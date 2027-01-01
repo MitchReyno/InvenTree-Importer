@@ -318,7 +318,7 @@ describe('inventory-match-fake', () => {
       .query(`DROP TABLE fake_match_part, fake_match_manufacturer_part, fake_match_supplier_part,
     fake_match_stock, fake_match_parameter, fake_match_attachment, fake_match_category,
     fake_match_category_parameter`)
-    fake = await inventoryFake(db.pool, 0, true, true, true, false)
+    fake = await inventoryFake(db.pool, 0, true, true, false)
     const devReader = readerFor(fake.origin)
     assert.deepEqual(
       await devReader.list({ kind: 'list_stock', part: '12', limit: 20, offset: 0 }),

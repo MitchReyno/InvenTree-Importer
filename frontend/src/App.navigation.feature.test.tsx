@@ -507,7 +507,7 @@ function preparation(id: string): ManualPreviewDto {
     plan_sha256: 'a'.repeat(64),
     review_fingerprint: 'b'.repeat(64),
     target_revision: fixture.revision,
-    capability: 'owned-fake-stock/1',
+    capability: 'owned-fake-effects/5',
     effects: [
       {
         lot_id: lot.id,

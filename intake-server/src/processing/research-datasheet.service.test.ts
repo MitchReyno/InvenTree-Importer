@@ -10,7 +10,7 @@ const URL_ = 'https://maker.example/res.pdf'
 
 const proposal = (value: object) => {
   const value_bytes = Buffer.from(JSON.stringify(value))
-  return { value_bytes, value_digest: sha256(value_bytes) }
+  return { value_bytes, value_digest: sha256(value_bytes), stale: false }
 }
 const research = (datasheet?: object) =>
   proposal({ schema_version: 'research/1', subject_id: LOT, ...(datasheet ? { datasheet } : {}) })
@@ -37,6 +37,13 @@ describe('research-datasheet.service', () => {
     const none = lot(research(), research({ url: URL_ })).client
     assert.isUndefined(await currentDatasheetUrl(none, LOT))
     assert.isUndefined(await currentDatasheetUrl(lot().client, LOT))
+  })
+
+  test('a stale newest Research leaves none, not the one it replaced', async () => {
+    const stale = { ...research({ url: URL_ }), stale: true }
+    const { client } = lot(stale, research({ url: 'https://old.example/' }))
+
+    assert.isUndefined(await currentDatasheetUrl(client, LOT))
   })
 
   test('a preparation reads it under the revisions its validation recorded', async () => {

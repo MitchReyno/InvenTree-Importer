@@ -1,9 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { randomUUID } from 'node:crypto'
 import { assert, expect, test, describe } from 'vitest'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
-import { transaction } from '#/db/database.ts'
-import { selectAttachmentRecovery } from '#/execution/attachments/attachment-recovery.service.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-plan.ts'
 import { createdPartPlan } from '#test/support/created-part.ts'
 import {
@@ -30,7 +27,7 @@ import { stateOf } from '#test/support/fourth-effects-runs.ts'
 useSystemClock()
 
 describe('deleted-part-effects', () => {
-  const VERSIONS: readonly PartEffectsVersion[] = [3, 4, 5]
+  const VERSIONS: readonly PartEffectsVersion[] = [4, 5]
   /** The conflict once both are gone: one for files, one for the Part's image and parameters. */
   const REASONS: Record<PartEffectKind, 'attachment_parent_missing' | 'part_missing'> = {
     part_attachment: 'attachment_parent_missing',
@@ -44,8 +41,8 @@ describe('deleted-part-effects', () => {
   )
 
   /** A run whose one Part effect was sent and left unknown with its PK, on a Part still there. */
-  async function unknownEffect(f: PartEffects, version: PartEffectsVersion, kind: PartEffectKind) {
-    const effect = await partEffect(f, version, kind)
+  async function unknownEffect(f: PartEffects, kind: PartEffectKind) {
+    const effect = await partEffect(f, kind)
     const { runId } = await f.reserve(effect.plan)
     await f.fixture.fake.fault(effect.uncertain)
     const result = await f.apply(runId)
@@ -67,7 +64,7 @@ describe('deleted-part-effects', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const { runId, key } = await unknownEffect(f, version, kind)
+          const { runId, key } = await unknownEffect(f, kind)
           const sent = (await writes(f)).length
           await f.fixture.fake.deletePart(PART)
           await expect(laterRun(f)).rejects.toThrow(/source_history_unsettled|source_reserved/)
@@ -106,7 +103,7 @@ describe('deleted-part-effects', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const { runId, key } = await unknownEffect(f, version, 'part_image')
+          const { runId, key } = await unknownEffect(f, 'part_image')
           const sent = (await writes(f)).length
           await f.fixture.fake.deletePart(PART)
           for (const answer of UNPROVING_PART_READS) {
@@ -161,7 +158,7 @@ describe('deleted-part-effects', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const { runId, key } = await unknownEffect(f, version, kind)
+          const { runId, key } = await unknownEffect(f, kind)
           await f.fixture.fake.deletePart(PART)
           for (const answer of UNPROVING_OWN_READS) {
             await f.fixture.fake.fault(answer)
@@ -185,7 +182,7 @@ describe('deleted-part-effects', () => {
     async () => {
       const f = await partEffectsFixture(4)
       try {
-        const { runId, key } = await unknownEffect(f, 4, 'part_attachment')
+        const { runId, key } = await unknownEffect(f, 'part_attachment')
         await f.fixture.fake.fault('attachment_large_404')
         await verify(f, runId, key)
         await f.fixture.fake.fault('none')
@@ -214,11 +211,8 @@ describe('deleted-part-effects', () => {
   const ORPHANS = OWN_RECORDS.filter(({ kind }) => kind !== 'parameter_fill')
 
   /** An unknown effect whose write InvenTree stored after its Part was deleted, with its PK. */
-  async function storedAfterDeletion(
-    f: PartEffects,
-    { version, kind, model }: (typeof ORPHANS)[number],
-  ) {
-    const { plan, key, uncertain } = await partEffect(f, version, kind)
+  async function storedAfterDeletion(f: PartEffects, { kind, model }: (typeof ORPHANS)[number]) {
+    const { plan, key, uncertain } = await partEffect(f, kind)
     const { runId } = await f.reserve(plan)
     await f.fixture.fake.fault(uncertain)
     let deleted = false
@@ -295,7 +289,7 @@ describe('deleted-part-effects', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const { runId, key } = await unknownEffect(f, version, kind)
+          const { runId, key } = await unknownEffect(f, kind)
           const [pk] = (await stateOf(f, runId, key)).remotePks
           await f.fixture.fake.changeOwnRecord(model, pk!)
           await verify(f, runId, key)
@@ -325,7 +319,7 @@ describe('deleted-part-effects', () => {
         for (const answer of ['none', 'part_read_unavailable', 'part_read_lost']) {
           const f = await partEffectsFixture(version)
           try {
-            const { runId, key } = await unknownEffect(f, version, kind)
+            const { runId, key } = await unknownEffect(f, kind)
             const sent = (await writes(f)).length
             await f.fixture.fake.deleteOwnRecord(model, (await stateOf(f, runId, key)).remotePks[0])
             await f.fixture.fake.fault(answer)
@@ -358,7 +352,7 @@ describe('deleted-part-effects', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const { runId, key } = await unknownEffect(f, version, kind)
+          const { runId, key } = await unknownEffect(f, kind)
           const effect = await verify(f, runId, key)
           // A dropped or misread reply hid a write that landed, so a clean check confirms it.
           assert.notStrictEqual(effect.state, 'recovery_required')
@@ -394,7 +388,7 @@ describe('deleted-part-effects', () => {
             const key = isImage
               ? partImageKey(plan.partImages![0])
               : partTransferKey(plan.partAttachments[0])
-            await f.fixture.fake.fault((await partEffect(f, version, kind)).uncertain)
+            await f.fixture.fake.fault((await partEffect(f, kind)).uncertain)
             await f.apply(runId)
             await f.fixture.fake.fault('none')
             assert.strictEqual((await stateOf(f, runId, key)).certainty, 'unknown')
@@ -426,8 +420,8 @@ describe('deleted-part-effects', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const datasheet = await partEffect(f, version, 'datasheet_fill')
-          const parameter = await partEffect(f, version, 'parameter_fill')
+          const datasheet = await partEffect(f, 'datasheet_fill')
+          const parameter = await partEffect(f, 'parameter_fill')
           const { runId } = await f.reserve({
             ...datasheet.plan,
             gapsFills: [...(datasheet.plan.gapsFills ?? []), ...(parameter.plan.gapsFills ?? [])],
@@ -462,7 +456,7 @@ describe('deleted-part-effects', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const { runId, key } = await unknownEffect(f, version, kind)
+          const { runId, key } = await unknownEffect(f, kind)
           await f.fixture.fake.deletePart(PART)
           const recovery = await f.recover(runId, key, 'verify_effect')
           let results = 0
@@ -494,7 +488,7 @@ describe('deleted-part-effects', () => {
     for (const version of VERSIONS) {
       const f = await partEffectsFixture(version)
       try {
-        const effect = await partEffect(f, version, 'datasheet_fill')
+        const effect = await partEffect(f, 'datasheet_fill')
         const { runId } = await f.reserve(effect.plan)
         await f.apply(runId, {
           checkpoint: async (phase, kind) => {
@@ -527,7 +521,7 @@ describe('deleted-part-effects', () => {
             const sent = proof === 'image' ? made.imageKey : made.attachmentKey
             const kind = proof === 'image' ? 'part_image' : 'part_attachment'
             const unsent = [made.parameterKey, made.imageKey, made.attachmentKey, f.capture.a.id]
-            await f.fixture.fake.fault((await partEffect(f, version, kind)).uncertain)
+            await f.fixture.fake.fault((await partEffect(f, kind)).uncertain)
             // Selected while the Part was still there, and dispatched only after it was deleted.
             const stale = await f.recover(runId, made.parameterKey, 'resume_effect')
             const resume = await f.recover(runId, sent, 'resume_effect')
@@ -567,9 +561,7 @@ describe('deleted-part-effects', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const effects = await Promise.all(
-            PART_EFFECT_KINDS.map((item) => partEffect(f, version, item)),
-          )
+          const effects = await Promise.all(PART_EFFECT_KINDS.map((item) => partEffect(f, item)))
           const { runId } = await f.reserve({
             evidence: effects.flatMap((effect) => effect.plan.evidence ?? []),
             partAttachments: effects.flatMap((effect) => effect.plan.partAttachments ?? []),
@@ -608,8 +600,8 @@ describe('deleted-part-effects', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const datasheet = await partEffect(f, version, 'datasheet_fill')
-          const attachment = await partEffect(f, version, 'part_attachment')
+          const datasheet = await partEffect(f, 'datasheet_fill')
+          const attachment = await partEffect(f, 'part_attachment')
           const { runId } = await f.reserve({
             evidence: [...datasheet.plan.evidence!, ...attachment.plan.evidence!],
             partAttachments: attachment.plan.partAttachments,
@@ -665,8 +657,9 @@ describe('deleted-part-effects', () => {
             return (await Promise.all(made)).every((state) => state.certainty === 'confirmed')
           })
           for (const effect of ['resume_effect', 'verify_effect'] as const) {
-            const wrong = version === 3 ? 'part_attachment_wrong_content' : 'attachment_wrong_bytes'
-            await f.fixture.fake.fault(effect === 'resume_effect' ? wrong : 'none')
+            await f.fixture.fake.fault(
+              effect === 'resume_effect' ? 'attachment_wrong_bytes' : 'none',
+            )
             const recovery = await f.recover(runId, gone.attachmentKey, effect)
             await f.apply(runId, { recoveryIds: [recovery] })
             await f.fixture.fake.deletePart((await stateOf(f, runId, gone.createKey)).remotePks[0])
@@ -692,46 +685,4 @@ describe('deleted-part-effects', () => {
       },
     )
   }
-
-  test('a /3 stock attachment, whose executor is separate, stays unknown when its Part is deleted', async () => {
-    const f = await partEffectsFixture(3)
-    try {
-      const evidence = await f.seedVersion('image/png', Buffer.from('synthetic stock photo'))
-      const line = f.stock('a')
-      const { runId } = await f.reserve({
-        operations: [line],
-        evidence: [evidence],
-        attachments: [
-          {
-            ...evidence,
-            artifactKey: randomUUID(),
-            stockOperationKey: line.operationKey,
-            destination: 'stock_attachment' as const,
-          },
-        ],
-      })
-      await f.fixture.fake.fault('attachment_changed_content')
-      const sent = await f.apply(runId)
-      await f.fixture.fake.fault('none')
-      assert.strictEqual(sent.attachments[0].certainty, 'unknown')
-      assert.strictEqual((await f.fixture.fake.stocks()).length, 1)
-
-      await f.fixture.fake.deletePart(PART)
-
-      assert.strictEqual((await f.fixture.fake.stocks()).length, 0, 'its stock goes with it')
-      const check = await transaction(f.fixture.db.pool, (client) =>
-        selectAttachmentRecovery(
-          client,
-          runId,
-          sent.attachments[0].artifactKey,
-          f.fixture.identity.actor,
-        ),
-      )
-      const after = await f.apply(runId, { recoveryIds: [check] })
-      assert.strictEqual(after.state, 'recovery_required')
-      assert.strictEqual(after.attachments[0].certainty, 'unknown')
-    } finally {
-      await f.dispose()
-    }
-  })
 })

@@ -21,6 +21,7 @@ import { backupArchive, restoreArchive } from '#/operations/archive.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 
 useSystemClock()
 
@@ -109,7 +110,10 @@ describe('operations-recovery', () => {
           async () => frames,
           (value) =>
             value.some(
-              (frame) => frame.type === 'changed' && frame.sequence === completed.cursor.sequence,
+              // Changes close together share a frame, which names the latest.
+              (frame) =>
+                frame.type === 'changed' &&
+                BigInt(frame.sequence) >= BigInt(completed.cursor.sequence),
             ),
         )
         assert.strictEqual(completed.confirmed_stock_ids.length, 1)
@@ -214,7 +218,8 @@ describe('operations-recovery', () => {
     async () => {
       const fixture = await manualProcess()
       const parent = await realpath(await mkdtemp(join(tmpdir(), 'intake-ops-secrets-')))
-      const token = 'saved-replacement-ops-0123456789abcdef'
+      // Another token InvenTree accepts, since a refused one is never saved.
+      const token = FAKE_WRITER_TOKEN
       try {
         await fixture.startWeb({ INTAKE_SECRETS_DIR: join(parent, 'secrets') })
         const bootstrap = await fetch(`${fixture.config.origin}/api/v1/bootstrap`)
@@ -272,7 +277,7 @@ describe('operations-recovery', () => {
         assert.ok(events.includes('request_failed'), stderr)
         assert.ok(events.includes('inventory_read_failed'), stderr)
         const password = new URL(fixture.api.url).password
-        for (const secret of [token, 'owned-fake-token', fixture.api.url, password]) {
+        for (const secret of [token, FAKE_READER_TOKEN, fixture.api.url, password]) {
           assert.strictEqual(stderr.includes(secret), false, 'a secret reached stderr')
           assert.strictEqual(stderr.includes(JSON.stringify(secret).slice(1, -1)), false)
         }

@@ -1,5 +1,5 @@
+import type { EffectsPlan } from './effects/effects-plan.ts'
 // Records the executor's services and repositories share.
-import type { ExecutablePlan } from './media-plan.ts'
 
 export interface Reservation {
   approvalId: string
@@ -16,7 +16,7 @@ export interface RunAuthority {
   approvalId: string
   commandId: string
   actorId: string
-  plan: ExecutablePlan
+  plan: EffectsPlan
   planDigest: string
 }
 
@@ -24,6 +24,18 @@ export interface OriginalSource {
   targetId: string
   sourceId: string
   originalSourceKey: string
+}
+
+/** What a deployment's row and its gate's activation both bind. */
+export interface Deployment {
+  deploymentId: string
+  epoch: string
+  targetId: string
+  contextId: string
+  origin: string
+  continuity: string
+  build: string
+  capability: string
 }
 
 export interface Designation {

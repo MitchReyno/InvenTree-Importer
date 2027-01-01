@@ -108,6 +108,41 @@ test('every profile runs on the local route, and any other route is refused', ()
   }
 })
 
+test('an owner left from an earlier version is refused by name, in either access mode', () => {
+  for (const mode of ['inventree-login', 'development-key']) {
+    assert.throws(
+      () =>
+        resolveDevelopmentSettings({ INTAKE_ACCESS_MODE: mode, INTAKE_OWNER_USER_ID: '7' }, STATE),
+      (error) => {
+        assert.equal(error.message, 'retired_development_setting')
+        assert.equal(error.names[0].name, 'INTAKE_OWNER_USER_ID')
+        return true
+      },
+    )
+  }
+})
+
+test('the local InvenTree fills in its own sign-in client, but not beside the operator’s secrets', () => {
+  const local = { INTAKE_USE_LOCAL_INVENTREE: 'true', INTAKE_ACCESS_MODE: 'inventree-login' }
+  const access = (settings) => resolveDevelopmentSettings({ ...local, ...settings }, STATE).access
+  const secrets = { INTAKE_SECRETS_DIR: '/private/secrets' }
+  const client = { INTAKE_SIGN_IN_CLIENT_ID: 'my-client' }
+  assert.equal(access({}).localClient, true)
+  assert.equal(access(client).localClient, false)
+  assert.equal(access({ ...client, ...secrets }).localClient, false)
+  assert.throws(
+    () => access(secrets),
+    (error) => {
+      assert.equal(error.message, 'sign_in_client_required')
+      assert.deepEqual(
+        error.names.map(({ name }) => name),
+        ['INTAKE_SIGN_IN_CLIENT_ID', 'INTAKE_SECRETS_DIR'],
+      )
+      return true
+    },
+  )
+})
+
 test('the sessions and VM tool switches are refused as unused, whatever they are set to', () => {
   for (const name of ['INTAKE_USE_AGENT_SESSIONS', 'INTAKE_VM_AGENT_TOOLS']) {
     for (const value of ['false', 'true', '0', 'maybe']) {

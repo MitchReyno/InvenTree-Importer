@@ -157,7 +157,7 @@ test('manual facade derives its approval path/body and preserves selected recove
   assert.deepEqual(await client.approve(approval, key), accepted)
   assert.strictEqual(calls[0].url, `http://127.0.0.1:4310/api/v1/preparations/${id}/approvals`)
   assert.strictEqual(calls[0].init.body, JSON.stringify(approval))
-  const recovery = { expected_run_revision: '9007199254740993', operation_keys: [id] }
+  const recovery = { expected_run_revision: '9007199254740993', effect_keys: [id] }
   assert.deepEqual(await client.recover(id, recovery, key), accepted)
   assert.strictEqual(calls[1].url, `http://127.0.0.1:4310/api/v1/runs/${id}/recover`)
   assert.strictEqual(calls[1].init.body, JSON.stringify(recovery))

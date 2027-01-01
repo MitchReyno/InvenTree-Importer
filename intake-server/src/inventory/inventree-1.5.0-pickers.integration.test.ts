@@ -5,7 +5,7 @@ import { catalogueReader } from '#/capture/catalogue.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { searchWords } from '#test/fixtures/inventree-1.5.0-search.ts'
-import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { caseNamed, recordingsOf } from '#test/support/inventree-recordings.ts'
 
@@ -116,7 +116,7 @@ describe('inventree-1.5.0-pickers', () => {
 
     beforeAll(async () => {
       db = await isolatedDatabase({ migrate: false })
-      fake = await inventoryFake(db.pool, 0, false, false, true, true, behaviour)
+      fake = await inventoryFake(db.pool, 0, false, true, true, behaviour)
       const world = (name: string) =>
         [...(caseNamed(name).response.body as { results: Json[] }).results].sort(
           (left, right) => Number(left.pk) - Number(right.pk),

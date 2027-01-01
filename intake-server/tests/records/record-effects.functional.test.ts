@@ -136,7 +136,7 @@ describe('record-effects', () => {
     { timeout: 120000 },
     async () => {
       const image = hostDecoder.image
-      const fixture = await manualFixture({ records: true, media: true })
+      const fixture = await manualFixture({ media: true })
       try {
         const { capture, companyDraft } = await draftedBatch(fixture, '43', async (batchId) => {
           const repository = mediaService(fixture.api.pool, fixture.config, fixture.store!)
@@ -210,7 +210,7 @@ describe('record-effects', () => {
     { timeout: 120000 },
     async () => {
       const image = hostDecoder.image
-      const fixture = await manualFixture({ records: true, media: true })
+      const fixture = await manualFixture({ media: true })
       try {
         const { capture } = await draftedBatch(fixture)
         const repository = mediaService(fixture.api.pool, fixture.config, fixture.store!)
@@ -251,13 +251,10 @@ describe('record-effects', () => {
           .value as CaptureSnapshotDto
         const runId = await approved(fixture, refreshed, capture.a.id)
         assert.strictEqual((await apply(fixture, runId)).state, 'settled_complete')
-        assert.strictEqual(await posts(fixture, '/api/stock/attachment/'), 1)
+        assert.strictEqual(await posts(fixture, '/api/attachment/'), 1)
         const state = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
-        assert.strictEqual(
-          state.attachments?.[0].certainty,
-          'confirmed',
-          JSON.stringify(state.attachments),
-        )
+        const photo = state.supported_effects!.find((effect) => effect.kind === 'stock_attachment')
+        assert.strictEqual(photo?.certainty, 'confirmed', JSON.stringify(photo))
       } finally {
         await fixture.dispose()
       }

@@ -6,27 +6,10 @@
 
 **Exclude** — Verify the [target profile and writer](ARCHITECTURE.md#designated-targets) separately before dispatch. For `/5` use its guides to [existing-Part changes](existing-part-changes.md), [purchase orders](purchase-orders.md), [datasheets](datasheets.md) and [provenance files](record-files.md).
 
-## Additive retained attachment children
+## Supported effects
 
-`media-plan.ts` adds `bench-media-plan/1` and `owned-fake-media/1` without reinterpreting
-stock-v1 bytes. Its supporting evidence and explicit attachment destinations are sealed
-and pinned inside original approval reservation. No current media pointer can reconstruct
-missing approved scope. Before any stock request, apply checks every supporting blob.
-
-`attachments/attachment-apply.service.ts` and its journal/state/recovery helpers use the same physical supervisor,
-external witness and source guard as stock. Each attachment read/write has its own committed
-intent. Confirmation requires exact downloaded bytes and stock/artifact identity. A lost ACK
-is unknown until explicit supported verification. A positive no-effect receipt permits only
-selected original-run attachment repair; the stock loop is skipped. Historical confirmation
-survives later removal and never grants replacement authority. The qualified protocol is an
-owned persistent fake, not an InvenTree API compatibility claim.
-
-## Additive supported effects
-
-`effects/effects-plan.ts` adds `bench-effects-plan/1` and `owned-fake-effects/1` beside the stock and
-media plans. Migration `0010_supported_effects.sql` adds the effects journal, Part identity
-and transfer tables, and the immutable triggers and projection events those rows use. Legacy
-stock and media bytes stay on their own versions. `applySupportedEffects` only orchestrates:
+`effects/effects-plan.ts` holds the effects plan, which is `/4` or `/5`. Its supporting evidence and attachment destinations are sealed and pinned inside the approval's reservation, so no current media pointer can reconstruct missing approved scope. Before any request, apply checks every supporting blob.
+Migration `0010_supported_effects.sql` adds the effects journal, Part identity and transfer tables, and the immutable triggers and projection events those rows use. `applySupportedEffects` only orchestrates:
 `effects-journal` commits one intent, result, effect or assessment; `effects-request` sends
 at most once and checkpoints; `effects-body` builds the create payload; `effects-preconditions`
 completes catalogue reads; `effects-evidence` attributes every trustworthy PK. Part
@@ -35,10 +18,7 @@ and source-hold updates use Drizzle on the same caller-owned client.
 
 ## Supervised record creation
 
-`bench-effects-plan/2` (build `bench-effects/2`, capability `owned-fake-effects/2`, its own
-supported-effects manifest) adds `create_location` and `create_company` beside the `/1`
-effects. A deployment row and its
-runner run one build, so retained `/1` runs keep their `/1` deployment. Both new effects derive
+A plan can hold `create_location` and `create_company`. Both derive
 from typed draft bindings keyed by the stable `draft_id`, have no dependencies and run before
 any Part or stock step. A new location's parent is an existing observed PK, re-read before its
 create. A stock line takes an observed location or a `locationOperationKey`, never both,
@@ -53,8 +33,7 @@ by draft identity and never creates again. New stock waits while its new locatio
 reused location or supplier not `onlyForParts`, is unconfirmed or failed an inspection; inspecting existing stock
 still runs. A lost or malformed create stays unknown under the
 original operation; only an explicit `verify_effect` of an attributed PK can confirm
-it, and nothing searches by name. Transport record creates require `/2` on an owned
-loopback target.
+it, and nothing searches by name.
 
 A new Part is one `POST /api/part/?tags=true` whose body is name, category, the approved tag
 names and `copy_category_parameters: false`. Extra observed tags still confirm. Missing
@@ -68,8 +47,7 @@ These checks use the owned inventory fake. They do not prove a live InvenTree mu
 
 ## Part images and gaps fills
 
-`bench-effects-plan/3` (build `bench-effects/3`, capability `owned-fake-effects/3`, manifest `bench-effects-capability/3`) admits every `/2` effect and adds three kinds; `/1` and `/2` bytes, digests, manifests and behaviour are unchanged, and their readers refuse `/3`.
-`effects/stage-effects-scope.ts` validates the new scope and derives its effects; preparation calls `supportedPlan` and then `encodeExecutablePlan` to encode the plan and validate it with the decoder used by approval and apply.
+`effects/stage-effects-scope.ts` validates these three kinds and derives their effects; preparation calls `supportedPlan` and then `encodeEffectsPlan` to encode the plan and validate it with the decoder used by approval and apply.
 
 - **`part_image`** sets the image of a Part created earlier in the run (it depends on that create) or of an existing Part, as one multipart `PATCH /api/part/<pk>/`.
 - **`datasheet_fill`** adds a retained PDF as a Part attachment commented "Datasheet" on an existing Part. The Part's `link` is never touched.
@@ -82,16 +60,12 @@ A field found filled is recorded in `executor_supported_conflict` (migration `00
 An unreadable or incomplete re-read stops the run as a catalogue read does. InvenTree has no conditional update, so a write landing between that re-read and the request can still be overwritten; the manifest states this window, and it is accepted rather than prevented.
 
 Attachment reuse is scoped to the target, original import source, resolved Part and content digest. The selected version stays in the approval and read receipts.
-The original upload supplies the artifact key and expected comment for metadata and byte verification. Stage-effects runners can reuse an upload across Capture subjects or versions.
-Earlier runners require the original transfer key, so preparation blocks an incompatible reuse before reserving stock. An earlier datasheet conflict and an upload awaiting confirmation produce distinct preparation issues.
+The original upload supplies the artifact key and expected comment for metadata and byte verification. An upload can be reused across Capture subjects or versions. An earlier datasheet conflict and an upload awaiting confirmation produce distinct preparation issues.
 
 An update whose reply is lost, or is an error other than a refusal, is still attributed to the record it was sent to. So is one interrupted before its result is recorded, as by a crash: its saved request names the record (`effects/write-target.ts`), and the next check first records the write as lost. A create or upload interrupted there names no record, so it takes the operator's answer ([A refused write, and a create with no retained record](#a-refused-write-and-a-create-with-no-retained-record)). Nothing is ever resent. A parameter create or update is confirmed by its response only when it names the row's Part (`model_type` `part.part` and `model_id`), template and value, and for an update the row it was sent to; otherwise, or when the response is lost, it stays unknown until `verify_effect` reads that row and finds the same Part, template and value.
 A Part image is a file: it is confirmed only when the image the Part's `image` field names, downloaded from same-origin `/media/part_images/` (`readPartImageFile`), has the approved version's bytes and hash.
 The executor checks it right after the upload; other bytes, or a lost download, leave it unknown for `verify_effect`. A datasheet follows the Part attachment rules: it is confirmed only by a downloaded-bytes check of its retained remote PK, so an upload interrupted after its PK is retained settles through verification, while one whose response is lost before the PK is retained takes the operator's answer and is never uploaded again.
-A `/3` stock line may carry up to eight stock attachments, each a distinct version, under the same 64-version evidence and byte limits for the plan.
-
-The transport sends the new kinds only through `sendPartImage`, `sendDatasheet` and `sendParameterFill`, each refused before any request unless the capability admits it: `owned-fake-effects/3` on an owned loopback target, or a `/4` capability (`CAPABILITY_GATES`); location and company creates accept `/2` or later.
-A runner serves one build, so a `/3` plan is refused by a `/1` or `/2` deployment at reservation and by an earlier runner before transport.
+A stock line may carry up to eight stock attachments, each a distinct version, under the same 64-version evidence and byte limits for the plan.
 
 ## Effects on a deleted record
 
@@ -102,8 +76,7 @@ Someone can delete the record an unknown effect made, or the Part or stock item 
 - **Still unknown**, on any other answer to that read, with another verification offered. That includes a record that still exists but was edited, or a stock item InvenTree moved when its location was deleted; putting it back or deleting it settles the effect, and so does the operator's "Keep it as it is".
 
 `settleDeletedCreate` covers every record create (location, company, Part, parameter, manufacturer, supplier, stock, and `/5`'s stock notes, catalogue records and company parts added to an existing Part) and a `/5` tags update.
-`settleDeletedParent` covers Part attachments under every version, datasheet fills, parameter fills and Part images from `/3`, stock attachments from `/4`, and `/5`'s changed parameters and manufacturer part datasheets.
-A `/1`–`/3` stock attachment goes through the separate `attachments/attachment-apply.service.ts`, on the owned fake only, and is not covered.
+`settleDeletedParent` covers Part attachments, datasheet fills, parameter fills, Part images, stock attachments and `/5`'s changed parameters and manufacturer part datasheets.
 The conflict's proof is InvenTree's deleted-record 404 for that model (`recordGone`), in the check's own read of the record by its known PK. InvenTree never gives that PK to another record, so the write can't be found there later.
 The Part or stock item's 404 alone proves nothing about an attachment or parameter, which can outlive it: 1.5.0 stores one that arrives after the deletion, and deleting a Part leaves its stock items' photos. An image is a field of the Part and tags of the stock item, so there that record's 404 is the proof.
 `settleDeletedParent` still reads the Part, stock item or manufacturer part, to say which went and to stop the run's other writes to it. If that is deleted too, an attachment or datasheet records `attachment_parent_missing` and a Part image, parameter fill or changed parameter `part_missing`. Otherwise, and for every create and tags update, the conflict is `own_record_missing`.
@@ -147,9 +120,9 @@ Migration `0099` admits the recovery kinds and conflicts, the named record (`rem
 ## Effects plan 4: barcode attribution, real replies and stock attachments
 
 `bench-effects-plan/4` (build `bench-effects/4`) has two capabilities on that one build: `owned-fake-effects/4` for an owned target and `inventree-effects/1` for a designated one.
-Each has its own manifest (`bench-effects-capability/4`), keyed by capability rather than by version as `/1`–`/3` are, and a plan's `manifestDigest` names the one for its capability.
-`/1`–`/3` bytes, digests and executors are unchanged. Preparation chooses the version by the deployment's capability (`effectsVersionFor`), and the runner configuration admits an owned `/4` profile and a designated profile with a media root.
-A `/4` plan holds every `/3` effect and derives two more kinds per stock line (`effects/stock-steps.ts`): its `link_stock_barcode`, which depends on the stock create, and one `stock_attachment` per stock photo, which depends on the create and the link.
+Each has its own manifest (`bench-effects-capability/4`), keyed by capability rather than by version, and a plan's `manifestDigest` names the one for its capability.
+Preparation chooses the version by the deployment's capability (`effectsVersionFor`), and the runner configuration admits an owned `/4` profile and a designated profile with a media root.
+Besides the effects above, a plan derives two kinds per stock line (`effects/stock-steps.ts`): its `link_stock_barcode`, which depends on the stock create, and one `stock_attachment` per stock photo, which depends on the create and the link.
 Derived steps don't count against the 100-effect budget (`catalogueEffects`); they have their own bound of ten lines with eight photos each.
 Migration `0072` admits the two kinds, the conflicts `attribution_key_taken` and `attribution_conflict`, and the recovery `resend_link`.
 Migration `0073` admits the conflicts `attribution_key_unlinked` and `link_not_attributed` and the recovery `settle_without_link`, and gives each journal intent an insert-ordered `sequence`.

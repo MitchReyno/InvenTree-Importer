@@ -27,7 +27,7 @@ describe('supported-journal.repository', () => {
           // The query fixes no order.
           return requests.sort()
         }
-        const effect = await partEffect(f, 4, 'part_attachment')
+        const effect = await partEffect(f, 'part_attachment')
         const { runId } = await f.reserve(effect.plan)
         await f.fixture.fake.fault(effect.uncertain)
         await f.apply(runId)

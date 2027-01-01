@@ -1,6 +1,6 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { accessChecks } from '#/access/checks.service.ts'
-import { ownerBinding, type AccessContext } from '#/access/context.ts'
+import { serverBinding, type AccessContext } from '#/access/context.ts'
 import { signInGate } from '#/access/gate.ts'
 import { grantAccess } from '#/access/grants.ts'
 import { sessionKeys } from '#/access/keys.ts'
@@ -10,9 +10,10 @@ import { registerAccess } from '#/access/routes.ts'
 import type { SignInSettings } from '#/access/settings.ts'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
-import { database } from '#/db/database.ts'
+import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
+import { createLogin } from '#/dev/logins.ts'
 import { grantFoundation } from '#/operations/grants.ts'
-import { isolatedDatabase, logTestRole, seedAuthority } from './database.ts'
+import { isolatedDatabase, seedAuthority } from './database.ts'
 import { TEST_CLIENT, testIssuer } from './test-issuer.ts'
 
 export const OWN_ORIGIN = 'http://127.0.0.1:4310'
@@ -24,18 +25,10 @@ export const OTHER_USER_ID = 8
 export async function signInWorld() {
   const db = await isolatedDatabase()
   const identity = await seedAuthority(db.pool)
-  const role = `intake_${randomUUID().replaceAll('-', '')}`
-  const password = randomUUID()
-  logTestRole(role)
-  await db.pool.query(
-    `CREATE ROLE ${role} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`,
-  )
+  const { name: role, url } = await createLogin(db.pool, db.url, DEFAULT_POOL_CONNECTIONS)
   await grantFoundation(db.pool, role)
   await grantAccess(db.pool, role)
-  const url = new URL(db.url)
-  url.username = role
-  url.password = password
-  const web = database(url.toString(), 2)
+  const web = database(url, 2)
   const issuer = await testIssuer({
     redirectUris: [OWN_ORIGIN, TAILNET_ORIGIN].map((origin) => `${origin}/api/v1/session/callback`),
   })
@@ -49,7 +42,6 @@ export async function signInWorld() {
   const settings: SignInSettings = {
     issuer: issuer.issuer,
     clientId: TEST_CLIENT.id,
-    ownerUserId: String(OWNER_ID),
     publicOrigins: [OWN_ORIGIN, TAILNET_ORIGIN],
   }
   const keySecret = randomBytes(32)
@@ -62,7 +54,7 @@ export async function signInWorld() {
       provider: identityProvider({ ...used, clientSecret: TEST_CLIENT.secret }),
       keys: sessionKeys(secret),
       publicOrigins: used.publicOrigins,
-      owner: ownerBinding(used, config),
+      binding: serverBinding(used, config),
     }
   }
 
@@ -152,9 +144,14 @@ export function browser(app: App, publicOrigin = OWN_ORIGIN) {
   }
 }
 
-/** A browser that has signed in as the owner. */
-export async function signedIn(world: SignInWorld, app: App, publicOrigin = OWN_ORIGIN) {
+/** A browser that has signed in, as the owner unless another user is named. */
+export async function signedIn(
+  world: SignInWorld,
+  app: App,
+  publicOrigin = OWN_ORIGIN,
+  userId = OWNER_ID,
+) {
   const tab = browser(app, publicOrigin)
-  await tab.follow(world.issuer.approve(await tab.begin(), OWNER_ID))
+  await tab.follow(world.issuer.approve(await tab.begin(), userId))
   return tab
 }

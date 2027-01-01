@@ -35,13 +35,6 @@ export function selectOpenQuestionRequest(client: PoolClient, questionId: string
   )
 }
 
-export function updateQuestionBinding(client: PoolClient, questionId: string, binding: string) {
-  return client.query('UPDATE public.processing_match_question SET binding=$2 WHERE id=$1', [
-    questionId,
-    binding,
-  ])
-}
-
 export function selectOpenQuestions(client: PoolClient, batchId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)

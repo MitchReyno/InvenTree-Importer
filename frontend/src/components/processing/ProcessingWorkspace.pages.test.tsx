@@ -13,8 +13,9 @@ import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/
 import { ProcessingWorkspace } from './ProcessingWorkspace'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
 import type { ProcessingClient } from '#/processing/types'
-import { ApiClientsProvider } from '#/context'
+import { ApiClientsProvider, RetainedPollIntervalContext } from '#/context'
 import { agentSettings } from '#/test/agent-settings'
 import { H, at, proposal } from '#/test/session-history'
 import {
@@ -58,6 +59,51 @@ test('Processing’s recent activity comes from the batch activity read, in the 
   ).toBeVisible()
   expect(within(card).getByText('Agent: no public datasheet found')).toBeVisible()
   expect(batchActivity).toHaveBeenCalledWith(batchId)
+})
+
+test('recent activity whose refresh fails reads again on its own with routine polling off', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
+  const [proposed] = proposal(3, 10, {
+    lotLink: { kind: 'lot', lot_id: H.lot, label: 'GE S2CN1 diodes' },
+  })
+  const entry = { job_id: H.job, stage: 'research', subject_id: H.lot, entry: proposed }
+  const batchActivity = vi.fn().mockResolvedValue({ entries: [entry] })
+  const queryClient = createServerQueryClient()
+  // A healthy live channel: routine polling is off.
+  render(
+    <ServerStateProvider scope={scope} client={queryClient}>
+      <RetainedPollIntervalContext.Provider value={false}>
+        <ProcessingWorkspace
+          batch={batch}
+          client={{ ...clientFixture(), batchActivity } as ProcessingClient}
+          view="overview"
+          navigate={vi.fn()}
+          onDirtyChange={vi.fn()}
+          onSaved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </RetainedPollIntervalContext.Provider>
+    </ServerStateProvider>,
+  )
+  const card = await screen.findByRole('region', { name: 'Recent activity' })
+  await within(card).findByText('Research proposed an identity', { exact: false })
+
+  // A live hint's refresh fails once; then the socket is quiet.
+  batchActivity.mockRejectedValueOnce(new Error('offline'))
+  await act(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: serverQueryKey(scope, 'processing', batchId, 'activity'),
+    })
+  })
+  expect(await within(card).findByText(/couldn’t be refreshed/)).toBeVisible()
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15_000)
+  })
+  await waitFor(() => expect(within(card).queryByText(/couldn’t be refreshed/)).toBeNull())
+  expect(batchActivity).toHaveBeenCalledTimes(3)
 })
 
 test('the fixture profile shows its jobs and questions by step, and claims no live session', async () => {

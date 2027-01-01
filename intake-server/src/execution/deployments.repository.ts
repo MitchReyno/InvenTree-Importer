@@ -1,27 +1,17 @@
+import type { EffectsPlan } from './effects/effects-plan.ts'
 import type { Pool, PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
 import { deploymentDesignations, executorDeployments } from './schema.ts'
-import type { ExecutablePlan } from './media-plan.ts'
-import type { Designation } from './model.ts'
+import type { Deployment, Designation } from './model.ts'
 
 export function selectDeploymentBinding(
   client: Pick<PoolClient, 'query'>,
-  plan: Pick<ExecutablePlan, 'deploymentId'>,
+  plan: Pick<EffectsPlan, 'deploymentId'>,
 ) {
   return client.query(
     `SELECT d.*, t.current_context_id,t.profile FROM executor_deployment d JOIN target t ON t.id=d.target_id WHERE d.id=$1`,
-    [plan.deploymentId],
-  )
-}
-
-export function selectDeploymentCapability(
-  client: PoolClient,
-  plan: Pick<ExecutablePlan, 'deploymentId'>,
-) {
-  return client.query<{ capability: string }>(
-    'SELECT capability FROM executor_deployment WHERE id=$1',
     [plan.deploymentId],
   )
 }
@@ -59,7 +49,7 @@ export function selectDeploymentWithTarget(
 
 export function selectDeploymentOrigin(
   pool: Pool,
-  authority: { plan: Pick<ExecutablePlan, 'deploymentId'> },
+  authority: { plan: Pick<EffectsPlan, 'deploymentId'> },
 ) {
   return executeDatabaseQuery(
     queryDatabase(pool)
@@ -115,24 +105,20 @@ export function selectTargetDeployment(
   )
 }
 
-export function insertDesignatedDeployment(
-  client: PoolClient,
-  designation: Designation,
-  row: { epoch: string; continuity: string; build: string },
-) {
+export function insertDeployment(client: PoolClient, deployment: Deployment) {
   return client.query(
     `INSERT INTO executor_deployment(
          id, epoch, target_id, context_id, origin, continuity, build, capability
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [
-      designation.deploymentId,
-      row.epoch,
-      designation.targetId,
-      designation.contextId,
-      designation.origin,
-      row.continuity,
-      row.build,
-      designation.capability,
+      deployment.deploymentId,
+      deployment.epoch,
+      deployment.targetId,
+      deployment.contextId,
+      deployment.origin,
+      deployment.continuity,
+      deployment.build,
+      deployment.capability,
     ],
   )
 }

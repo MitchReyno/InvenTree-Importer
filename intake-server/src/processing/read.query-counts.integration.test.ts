@@ -146,9 +146,8 @@ describe('server-read-optimizations', () => {
           assert.strictEqual(snapshot.jobs.length, jobCount)
           return {
             questions: snapshot.jobs.flatMap((job) => job.questions).length,
-            proposalQueries: spy.statements.filter(
-              (sql) =>
-                sql.includes('WITH ranked AS') && sql.includes('FROM public.processing_proposal'),
+            proposalQueries: spy.statements.filter((sql) =>
+              sql.includes('member.job_id = public.processing_proposal_job(p.id)'),
             ).length,
             questionQueries: spy.statements.filter(
               (sql) =>
@@ -261,8 +260,8 @@ describe('server-read-optimizations', () => {
       assert.deepEqual(repeated, [], name)
       counts[name] = sent.length
     }
-    // 149, 78 and 145 when last set; asking afresh, they were 534, 593 and 639.
-    assert.isAtMost(counts.processing, 150)
+    // 152, 81 and 145 when last set; asking afresh, they were 534, 593 and 639.
+    assert.isAtMost(counts.processing, 153)
     assert.isAtMost(counts.records, 85)
     assert.isAtMost(counts.sessions, 150)
   })

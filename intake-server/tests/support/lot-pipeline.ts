@@ -29,6 +29,7 @@ import { BlobStore } from '#/media/blobs/blob-store.service.ts'
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { transaction } from '#/db/database.ts'
 import { hostAgentProfile } from '#/processing/sessions/session-policy.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.service.ts'
 import { settlePendingSearches } from '#/processing/match/settle.service.ts'
 import { matchSearch } from '#/processing/match/search.service.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
@@ -59,6 +60,11 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
     }
     outcomes.push(...settled)
   }
+}
+
+/** Applies one batch of waiting Identify results, as the session worker does, on its role. */
+export function applyIdentifyResults(fixture: Fixture) {
+  return applyPendingIdentityWork(fixture.writer.pool, fixture.config)
 }
 
 /**

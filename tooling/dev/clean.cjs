@@ -2,13 +2,15 @@
 // Runs `pnpm dev:wipe-batches`, then `pnpm dev:inventree:reset`, keeping the app's settings.
 // A run with no flags only prints the plan. Removal needs --write.
 
-const { spawnSync } = require('node:child_process')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
 const { readdir, realpath, unlink } = require('node:fs/promises')
 const { join, resolve } = require('node:path')
 const { appStateRoot, developmentTargetFor } = require('./app-state.cjs')
-const { developmentEnvironment } = require('./environment.cjs')
+const { refusalLines } = require('./live-app.cjs')
+const { savedServerEnvironment } = require('./saved-servers.cjs')
 const { DevelopmentSettingsError, settingsRefusalLines } = require('./settings.cjs')
-const { holdDevelopmentApp, parseWipeArgs } = require('./wipe-batches.cjs')
+const { holdDevelopmentApp, parseWipeArgs, pauseRunningApp } = require('./wipe-batches.cjs')
 
 const repository = resolve(__dirname, '../..')
 const WIPE = join(__dirname, 'wipe-batches.cjs')
@@ -17,8 +19,8 @@ const INVENTREE = join(repository, 'tooling/inventree-dev/cli.cjs')
 const USAGE = `pnpm dev:clean
     Print what would be removed.
 pnpm dev:clean --write
-    Remove every batch, then wipe the local InvenTree and seed it again. Stop pnpm dev first.
-    Settings and saved agents stay.
+    Remove every batch, then wipe the local InvenTree and seed it again.
+    A running pnpm dev pauses meanwhile. Settings and saved agents stay.
 `
 
 const NOTHING_CHANGED = '\nNothing was changed. To do both, run: pnpm dev:clean --write\n'
@@ -56,8 +58,20 @@ async function removeWitnesses(root) {
   }
 }
 
-/** `run` takes a command's arguments and returns its exit status, which this passes on. */
-async function clean({ target, appState, write, run, log, clearWitnesses }) {
+/**
+ * Runs a command and resolves with its exit status. It shares the connections that keep the app
+ * paused, so the app stays paused for it even when this process is killed.
+ */
+async function runCommand(args, connections) {
+  const child = spawn(process.execPath, args, {
+    stdio: ['inherit', 'inherit', 'inherit', ...connections],
+  })
+  const [status] = await once(child, 'close')
+  return status ?? 1
+}
+
+/** `run` takes a command's arguments and resolves with its exit status, which this passes on. */
+async function clean({ target, appState, write, run, log, pause, clearWitnesses }) {
   // Batches read from another server, such as a live one, have nothing to do with this InvenTree.
   if (target.kind !== 'local-inventree') {
     throw new Error('clean_needs_local_inventree')
@@ -66,8 +80,23 @@ async function clean({ target, appState, write, run, log, clearWitnesses }) {
   if (appState) {
     throw new Error('clean_refused_explicit_app_state')
   }
+  // One pause for both commands, which then find no app running.
+  const resume = write ? await pause() : async () => {}
+  try {
+    return await wipeThenReset({
+      write,
+      run: (args) => run(args, resume.connections ?? []),
+      log,
+      clearWitnesses,
+    })
+  } finally {
+    await resume()
+  }
+}
+
+async function wipeThenReset({ write, run, log, clearWitnesses }) {
   const flags = write ? ['--write'] : []
-  const wiped = run([WIPE, ...flags])
+  const wiped = await run([WIPE, ...flags])
   if (wiped !== 0) {
     return wiped
   }
@@ -79,7 +108,7 @@ async function clean({ target, appState, write, run, log, clearWitnesses }) {
   } else {
     log('\n')
   }
-  const reset = run([INVENTREE, 'reset', '--keep-app', ...flags])
+  const reset = await run([INVENTREE, 'reset', '--keep-app', ...flags])
   if (!write) {
     log(NOTHING_CHANGED)
   } else if (reset !== 0) {
@@ -94,14 +123,15 @@ async function main() {
     process.stdout.write(USAGE)
     return
   }
-  const settings = await developmentEnvironment(repository)
+  const settings = await savedServerEnvironment()
   const { target } = await developmentTargetFor(settings)
   process.exitCode = await clean({
     target,
     appState: settings.INTAKE_APP_STATE,
     write,
-    run: (args) => spawnSync(process.execPath, args, { stdio: 'inherit' }).status ?? 1,
+    run: runCommand,
     log: (text) => process.stdout.write(text),
+    pause: async () => pauseRunningApp(await appStateRoot(settings)),
     clearWitnesses: async () => removeWitnesses(await appStateRoot(settings)),
   })
 }
@@ -111,10 +141,13 @@ if (require.main === module) {
     const lines =
       error instanceof DevelopmentSettingsError
         ? settingsRefusalLines(error)
-        : [/^[a-z0-9_]+$/.test(error?.message ?? '') ? error.message : 'dev_clean_failed']
+        : refusalLines(
+            error,
+            /^[a-z0-9_]+$/.test(error?.message ?? '') ? error.message : 'dev_clean_failed',
+          )
     process.stderr.write(`${lines.join('\n')}\n`)
     process.exitCode = 1
   })
 }
 
-module.exports = { INVENTREE, WIPE, clean, removeWitnesses }
+module.exports = { INVENTREE, WIPE, clean, removeWitnesses, runCommand }

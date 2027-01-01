@@ -8,7 +8,6 @@ import {
   type EffectsPlan,
 } from './effects-plan.ts'
 import type { SupportedState } from './effects-state.service.ts'
-import { isRealServerVersion } from './effects-version.ts'
 import { isStockStepKind, stockAttachmentKey } from './stock-steps.ts'
 import { existingPartChangeKey } from './existing-part-changes.ts'
 import { manufacturerDatasheetKey } from './manufacturer-datasheets.ts'
@@ -666,9 +665,6 @@ const linesSettled = (states: readonly SupportedState[]) =>
  * still offered beside the Part.
  */
 export function withUnconfirmedDependencies(plan: EffectsPlan, states: SupportedState[]) {
-  if (!isRealServerVersion(plan.version)) {
-    return states
-  }
   const held = states.filter((state) => {
     if (!neverSent(state) && waitsForOrder(plan, state, states)) {
       return true

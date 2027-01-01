@@ -69,6 +69,10 @@ describe('selection.service', () => {
 
     test('is blocked by a stock detail its deployment cannot apply, naming the lot', async () => {
       const batch = fakeManualBatch()
+      Object.assign(batch.tables.executor_deployment![0]!, {
+        capability: 'owned-fake-effects/4',
+        build: 'bench-effects/4',
+      })
       batch.tables.capture_selection!.push(
         selection(9, LOTS[1]!, 'stock_batch', { mode: 'set', value: '9402' }),
       )

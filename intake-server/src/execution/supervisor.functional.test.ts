@@ -12,7 +12,7 @@ const CHILD = { start: startRecordFiles }
 
 describe('supervisor', () => {
   test('a child sends a settled round’s provenance files, then gives the claim back', async () => {
-    const fixture = await manualFixture({ fifth: true })
+    const fixture = await manualFixture()
     onTestFinished(() => fixture.dispose())
     const { runId } = await appliedRound(fixture, { lots: ['a', 'b'] })
 
@@ -25,7 +25,7 @@ describe('supervisor', () => {
   })
 
   test('a child told to stop gives way, and one that has ended can be told too', async () => {
-    const fixture = await manualFixture({ fifth: true })
+    const fixture = await manualFixture()
     onTestFinished(() => fixture.dispose())
     const { runId } = await appliedRound(fixture, { lots: ['a', 'b'] })
     let child: Awaited<ReturnType<typeof startRecordFiles>> | undefined
