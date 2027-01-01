@@ -71,7 +71,8 @@ function captureServer() {
     /** `moveRegion`: takes the group's hidden regions along, then ends the marks between lots. */
     move(id: string, lot: string) {
       revision += 1
-      for (const item of [get(id), ...hiddenWith(id)]) {
+      const along = get(id).lot === lot ? [] : hiddenWith(id)
+      for (const item of [get(id), ...along]) {
         Object.assign(item, { lot, revision })
       }
       for (const item of regions) {

@@ -137,7 +137,6 @@ async function splitLot(client: PoolClient, scope: OperatorCommandScope, change:
         change.lot_id,
         childId,
         scope.nextRevision,
-        placed,
       )
     }
     created.push({ lot_id: childId, label: child.label })

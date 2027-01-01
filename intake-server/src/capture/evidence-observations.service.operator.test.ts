@@ -270,9 +270,9 @@ describe('evidence-observations.service', () => {
     })
 
     test('goes to another lot of a split with the region it is marked the same as', async () => {
-      const { client, one, placed, three } = await group('shown')
+      const { client, one, placed } = await group('shown')
 
-      await moveObservationsByOperator(client, BATCH, [one], FIRST, SECOND, '9', [one, three])
+      await moveObservationsByOperator(client, BATCH, [one], FIRST, SECOND, '9')
       assert.deepEqual(placed(), [
         [SECOND, null],
         [SECOND, one],
@@ -364,6 +364,10 @@ describe('evidence-observations.service', () => {
       }))
       const named = [ids[0]!, ids[2]!]
       await requireEachPlaced(client, BATCH, FIRST, named)
+      // Named, and deleted since.
+      await expect(requireEachPlaced(client, BATCH, FIRST, ids)).rejects.toMatchObject({
+        code: 'region_changed',
+      })
       removed.photo = false
 
       await expect(requireEachPlaced(client, BATCH, FIRST, named)).rejects.toMatchObject({

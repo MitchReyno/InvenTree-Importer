@@ -46,7 +46,12 @@ type Unfinished = {
 }
 
 /** What a move or a mark asked of a region. */
-type Asked = { observationId: string } & ({ lotId: string | null } | { sameAs: string | null })
+type Asked = { observationId: string } & (
+  | { lotId: string | null }
+  | { sameAs: string }
+  /** The regions it was shown as one item with, and asked to be parted from. */
+  | { partedFrom: string[] }
+)
 type MapAlert = {
   text: string
   /** What the command that failed asked for, which ends the alert once the batch shows it. */
@@ -54,15 +59,19 @@ type MapAlert = {
 }
 
 function shows(batch: CaptureSnapshotDto, asked: Asked) {
-  const region = batch.evidence_observations.find((item) => item.id === asked.observationId)
   const shown = shownRegion(batch.evidence_observations, asked.observationId)
-  if (!region || !shown) {
+  if (!shown) {
     return false
   }
   if ('lotId' in asked) {
     return shown.lot_id === asked.lotId
   }
-  return asked.sameAs ? shown.group.includes(asked.sameAs) : !region.same_item_as
+  if ('sameAs' in asked) {
+    return shown.group.includes(asked.sameAs)
+  }
+  // Alone because the others' photos were deleted is not parted.
+  const others = asked.partedFrom.filter((id) => shownRegion(batch.evidence_observations, id))
+  return others.length > 0 && !others.some((id) => shown.group.includes(id))
 }
 
 /** Review › Map: reads the evidence and applies its direct edits through the existing commands. */
@@ -212,7 +221,8 @@ export function ReviewMapStage({
     if (!mediaReadCurrent() || !shown || (sameAs && !sameAsShown)) {
       return false
     }
-    const asked = { observationId, sameAs }
+    const partedFrom = shown.group.filter((id) => id !== observationId)
+    const asked = sameAs ? { observationId, sameAs } : { observationId, partedFrom }
     setBusy(true)
     setAlert(null)
     try {

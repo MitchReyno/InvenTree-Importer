@@ -32,7 +32,7 @@ An observation on removed evidence is hidden, and its mark must not end unseen. 
 Hidden ones go wherever that one is moved, marked or split to. Another observation of the group moves alone.
 
 An operator's move, mark or accepted suggestion says the lot and group it was shown with. It is refused as `region_changed` when the read in its own transaction differs, because removing or restoring a photo doesn't raise the batch revision.
-A split that places some observations must place each one shown, or is refused the same way.
+A split that places some observations must place exactly those shown, or is refused the same way.
 The lead session's `read_batch` view carries the marks.
 
 Migration `0027` adds `capture_lot.formed_at`, which a `BEFORE INSERT` trigger always sets to `now()`, so neither the operator's role nor the lead session's can choose it, and the identity trigger keeps it unchanged.

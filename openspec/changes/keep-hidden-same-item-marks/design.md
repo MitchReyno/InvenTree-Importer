@@ -34,9 +34,11 @@ Revisions are not sent. Any capture edit raises the batch's revision, which is c
 
 Sending the media revision was rejected. It would refuse a move after every upload and crop.
 
+An `observation` edit could also move an existing region, without saying what was shown. The page never did, so the contract now takes a lot only for a new region.
+
 ## DR-5: Splits
 
-A split names the regions each new lot takes. Hidden regions follow their head, unless a new lot names them, and one marked with no shown region stays on the lot that was split, as before. A region the lot shows that no new lot names is one the operator never saw, such as one restored meanwhile. The split is refused as `region_changed`, and the dialog reads the lot again and asks where each goes, as it does when the lot's regions changed. A split that names no region leaves them all on the lot, as before. No contract field is needed. A merge moves every region of its lots, so no mark ends.
+A split names the regions each new lot takes. Hidden regions follow their head, and one marked with no shown region stays on the lot that was split, as before. The regions named must be exactly those the lot shows. One that isn't named was restored meanwhile, and one named that no longer shows was deleted, so its head is not known. The split is refused as `region_changed`, and the dialog reads the lot again and asks where each goes, as it does when the lot's regions changed. A split that names no region leaves them all on the lot, as before. No contract field is needed. A merge moves every region of its lots, so no mark ends.
 
 ## DR-6: What the operator sees
 
@@ -44,9 +46,11 @@ After `region_changed` the page says that the region or its photos changed, and 
 
 The page used to take a read only at a higher capture revision, which deleting or restoring a photo doesn't raise. It would then never show the restored region, and every new choice would be refused again. So it also takes a read at the same revision whose regions differ, made after a later event. A split, merge or bulk edit compares its reads the same way.
 
+The Map draws a region from two reads, the batch and the media, which can land apart. Until the media read has every region of a group, the Map offers no move or mark of it, because the operator can't see all it would affect.
+
 ## DR-7: The Map's alert
 
-The alert keeps what its command asked for. Once the batch shows that, the alert is cleared for good, so it does not return if the region changes later.
+The alert keeps what its command asked for. Once the batch shows that, the alert is cleared for good, so it does not return if the region changes later. A removed mark shows once a region it was marked with shows apart from it. Being shown alone, or as the head, can also come from a deleted photo.
 
 ## DR-8: A lot's limit counts hidden regions
 

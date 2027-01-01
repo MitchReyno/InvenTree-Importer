@@ -160,10 +160,9 @@ export const CaptureEdit = object({
     ConfirmCompanyPartChange,
     ConfirmLocationChange,
     ChooseBoughtAsChange,
-    /** Creates a region (no `observation_id`) or adjusts one; either marks it operator-edited. */
+    /** Creates a region, marked operator-edited. */
     object({
       kind: Type.Literal('observation'),
-      observation_id: Type.Optional(Id),
       evidence_version_id: Id,
       page: Type.Optional(Type.Integer({ minimum: 1, maximum: 10000 })),
       region: EvidenceRegion,
@@ -172,6 +171,18 @@ export const CaptureEdit = object({
         Type.Union([Type.Integer({ minimum: 0, maximum: 1000000 }), Type.Null()]),
       ),
       lot_id: Type.Optional(Type.Union([Id, Type.Null()])),
+    }),
+    /** Adjusts a region, which marks it operator-edited. Only `observation_move` moves one. */
+    object({
+      kind: Type.Literal('observation'),
+      observation_id: Id,
+      evidence_version_id: Id,
+      page: Type.Optional(Type.Integer({ minimum: 1, maximum: 10000 })),
+      region: EvidenceRegion,
+      readings: Type.Optional(OperatorEvidenceReadings),
+      visible_count: Type.Optional(
+        Type.Union([Type.Integer({ minimum: 0, maximum: 1000000 }), Type.Null()]),
+      ),
     }),
     /**
      * Marks an observation as the same physical item as another of its lot; null clears it. Refused

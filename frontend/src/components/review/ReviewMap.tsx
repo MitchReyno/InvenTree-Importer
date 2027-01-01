@@ -141,6 +141,12 @@ export function ReviewMap({
   const isSameItem = (id: string, other: string) =>
     shownRegion(batch.evidence_observations, id)?.group.includes(other) ?? false
 
+  // The batch may name a restored photo's region before the media read does. Until then a move or
+  // mark would end or change a mark that isn't on the page.
+  const allDrawn = (id: string) =>
+    shownRegion(batch.evidence_observations, id)?.group.every((one) => regionLabel.has(one)) ??
+    false
+
   const lotLabel = new Map(map.lots.map((lot) => [lot.id, lot.label]))
   // A merge or split retires lots; only active, unadded lots stay chosen.
   const chosen = merging.filter((id) => lotLabel.has(id) && !approvedLotIds.has(id))
@@ -288,9 +294,10 @@ export function ReviewMap({
                               (other) =>
                                 other.lotId === region.lotId &&
                                 other.id !== region.id &&
-                                !other.sameItemAs,
+                                !other.sameItemAs &&
+                                allDrawn(other.id),
                             )}
-                            disabled={disabled}
+                            disabled={disabled || !allDrawn(region.id)}
                             placeOf={placeOf}
                             isSameItem={isSameItem}
                             mark={markSameItem}
@@ -300,7 +307,7 @@ export function ReviewMap({
                           <RegionMove
                             region={region}
                             lots={map.lots}
-                            disabled={disabled}
+                            disabled={disabled || !allDrawn(region.id)}
                             placeOf={placeOf}
                             move={moveRegion}
                             newLot={newLotFromRegion}

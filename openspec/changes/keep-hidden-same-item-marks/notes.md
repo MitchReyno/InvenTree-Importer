@@ -12,7 +12,6 @@ A finding blocks when an operator can reach it in normal use, with one client or
 - 2027-01-02T02:30+11:00, task 1.4: the page never took a batch whose regions changed at the same capture revision, so "choose again" would have been refused each time. DR-6 now covers it.
 - 2027-01-02T02:30+11:00, task 1.3: the split check was first planned for the groups of named regions only. It now covers every region the lot shows, which is simpler and also catches an unmarked region restored meanwhile.
 - 2027-01-02T02:30+11:00, task 1.2: moves, splits and merges by the operator now refuse a lot over 100 regions (DR-8). Only the lead session's commands checked this before.
-- 2027-01-02T02:30+11:00, task 1.3: an `observation` edit that names an existing region and a lot follows DR-1 but sends nothing of what was shown, because the page never sends a lot for an existing region.
 
 ## Pre-review impact check
 
@@ -28,3 +27,15 @@ What was tried against the change:
 - A photo deleted or restored before the choice, between the choice and the save, and racing the save in PostgreSQL. A choice sent again on the newest revision after a conflict. By reading only: a resend with the same key is answered from its stored reply, before this check.
 - Each of four rules was removed from the server in turn, and the seeded test failed each time. With the page's rule for reads removed, the refusal and split tests fail.
 - A lot filled to 100 regions by hidden ones.
+
+## Review rounds
+
+Round 1, 2027-01-02T03:15+11:00, Codex `gpt-6.3-astra` on `f87a15568`: two blocking, three not. All fixed.
+
+- Blocking, pre-existing: a split parted a hidden region from the named one when that one's photo was deleted after the preview. The named regions must now be exactly those shown.
+- Blocking, introduced: the Map could send a restored region in `shown` before its media read drew it. DR-6 has the rule.
+- The alert for a removed mark cleared when the group's head changed. DR-7 has the rule.
+- An `observation` edit could still move an existing region unchecked. The contract no longer allows it.
+- The page's sequence fake moved hidden regions on a move to the same lot, which the server doesn't.
+
+Impact check of the fixes: every sender of `kind: 'observation'` was listed, and none gives both a region and a lot. Readers of `placed` were the split only; a merge names every region of its lots, hidden ones included, so it has no such check. The batch and media reads were compared: both leave out exactly the regions on deleted photos, so a region is undrawn only while one read is behind. The lot's own list, the unassigned list and the split dialog draw from the batch alone.

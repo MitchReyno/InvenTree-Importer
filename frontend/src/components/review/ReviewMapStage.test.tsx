@@ -652,6 +652,46 @@ describe('ReviewMapStage', () => {
     },
   )
 
+  it('keeps saying a mark was not removed when only the photo it names is deleted', async () => {
+    const user = userEvent.setup()
+    const third = { id: 'o3', name: 'Third', lot: 'a' }
+    const show = showMap(
+      read('8', [...grouped, { ...third, sameAs: 'o1' }]),
+      vi.fn(async () => false),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Again is not the same item' }))
+    await screen.findByRole('alert')
+
+    // The group is now shown under this region, and then it alone is left to show.
+    show(read('8', [again, { ...third, sameAs: 'o2' }]))
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be marked')
+    show(read('8', [again]))
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be marked')
+    show(read('9', [again, third]))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('offers no change to a region while one it is the same item as is not drawn', async () => {
+    const edit = vi.fn(async () => true)
+    const show = showMap(read('8', [bag, again]), edit)
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    // Another client restored a photo, and the media read that gives it has not landed.
+    const restored = read('8', [bag, again, { id: 'o3', name: 'Third', lot: 'a', sameAs: 'o1' }])
+    show({
+      ...restored,
+      evidence_observations: restored.evidence_observations.map((item) =>
+        item.id === 'o3' ? { ...item, evidence_version_id: 'restored' } : item,
+      ),
+    })
+
+    expect(picker('Move Bag to')).toBeDisabled()
+    expect(picker('Bag is the same item as')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'New lot from region: Bag' })).toBeDisabled()
+    expect(picker('Move Again to')).toBeEnabled()
+    // Bag was the only region it could be marked with.
+    expect(screen.queryByRole('combobox', { name: 'Again is the same item as' })).toBeNull()
+  })
+
   it('lets a new lot’s unfinished move be dismissed once that lot is retired', async () => {
     const user = userEvent.setup()
     const start = read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }])

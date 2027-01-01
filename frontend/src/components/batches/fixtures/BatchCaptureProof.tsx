@@ -405,7 +405,8 @@ function applyEdit(change: Change) {
   }
   const observations = batch.evidence_observations
   if (change.kind === 'observation') {
-    const before = observations.find((item) => item.id === change.observation_id)
+    const adjusted = 'observation_id' in change ? change.observation_id : undefined
+    const before = observations.find((item) => item.id === adjusted)
     const next = {
       ...(before ?? observations[0]),
       id:

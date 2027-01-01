@@ -1251,7 +1251,7 @@ async function applyOneObservationEdit(
     await requireEvidenceRegion(client, batchId, change.evidence_version_id, page, change.region)
     let id: string = randomUUID()
     let from: string | null = null
-    if (change.observation_id) {
+    if ('observation_id' in change) {
       const row = await lockActiveObservation(client, batchId, change.observation_id)
       if (row.evidenceVersionId !== change.evidence_version_id) {
         fail('observation_version_mismatch', 400)
@@ -1297,10 +1297,9 @@ async function applyOneObservationEdit(
         revision,
       })
     }
-    if (change.lot_id !== undefined) {
-      const now = await observationsShown(client, batchId)
-      const row = await lockActiveObservation(client, batchId, id)
-      await moveRegion(client, batchId, row, change.lot_id, now, revision)
+    if ('lot_id' in change && change.lot_id) {
+      await moveByOperator(client, batchId, id, null, change.lot_id, revision)
+      await requireLotRoom(client, change.lot_id)
     }
     return
   }
@@ -1361,8 +1360,8 @@ export async function activeObservationIds(client: PoolClient, batchId: string, 
 }
 
 /**
- * Refuses a split that leaves out an observation the lot shows, such as one whose photo was restored
- * since the operator chose where each goes. One that names none leaves them all on the lot it splits.
+ * Refuses a split made when the lot showed other observations, as when a photo was deleted or
+ * restored since the operator chose where each goes. One that names none leaves them all on the lot.
  */
 export async function requireEachPlaced(
   client: PoolClient,
@@ -1374,14 +1373,16 @@ export async function requireEachPlaced(
     return
   }
   const now = await observationsShown(client, batchId)
-  if (now.some((item) => item.lot_id === lotId && !placed.includes(item.id))) {
+  const unplaced = now.some((item) => item.lot_id === lotId && !placed.includes(item.id))
+  const hidden = placed.some((id) => !now.some((item) => item.id === id))
+  if (unplaced || hidden) {
     fail('region_changed', 409)
   }
 }
 
 /**
  * Operator split or merge: the observations move with the physical items and become edited. Those on
- * removed photos go with the one their group is shown under, unless the command places them itself.
+ * removed photos go with the one their group is shown under.
  */
 export async function moveObservationsByOperator(
   client: PoolClient,
@@ -1390,8 +1391,6 @@ export async function moveObservationsByOperator(
   from: string,
   to: string,
   nextRevision: string,
-  /** Every observation the command names, in whichever lot it puts them. */
-  placed: readonly string[] = observationIds,
 ) {
   if (!observationIds.length) {
     return
@@ -1402,7 +1401,7 @@ export async function moveObservationsByOperator(
   for (const observationId of observationIds) {
     const row = await lockActiveObservation(client, batchId, observationId)
     const along = await hiddenWith(client, batchId, row, now)
-    moving.push(...along.filter((id) => !placed.includes(id)))
+    moving.push(...along.filter((id) => !observationIds.includes(id)))
   }
   for (const observationId of moving) {
     const row = await lockActiveObservation(client, batchId, observationId)

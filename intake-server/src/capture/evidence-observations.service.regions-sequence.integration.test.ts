@@ -114,7 +114,7 @@ describe('evidence-observations.service', () => {
     })
   })
 
-  test('a split takes the regions on a deleted photo along, unless the photo is back', async () => {
+  test('a split takes the regions on a deleted photo along, unless what shows has changed', async () => {
     await withRegions(async (world) => {
       const [one, two, three, four, five] = (await world.stored()).map((item) => item.id)
       const { evidence_observations: shown, revision } = await world.read()
@@ -134,7 +134,13 @@ describe('evidence-observations.service', () => {
       await expect(world.split(children)).rejects.toMatchObject({ code: 'region_changed' })
       assert.deepEqual(await world.stored(), before)
 
+      // The regions named for a new lot are on the photo since deleted.
       await world.setPhoto('remove')
+      await expect(world.split([[one, two], [four]])).rejects.toMatchObject({
+        code: 'region_changed',
+      })
+      assert.deepEqual(await world.stored(), before)
+
       await world.split(children)
       const after = new Map((await world.stored()).map((item) => [item.id, item]))
       assert.strictEqual(after.get(one)!.lot, after.get(two)!.lot)
