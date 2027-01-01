@@ -85,7 +85,7 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
     reason: row && decodeIdentity(row).kind === 'operator' ? 'operator' : 'examine',
   }
   return fakePool([
-    { match: 'FROM public.capture_selection', reply: () => (given ? [{ found: 1 }] : []) },
+    { match: 'FROM public.capture_selection', reply: () => [{ name: true, identifier: given }] },
     // `notCurrent` and `selectReliesOnMovedOutcome`, for the amendments
     {
       match: 'WITH RECURSIVE scoped',

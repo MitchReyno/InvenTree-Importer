@@ -17,9 +17,13 @@ function kept(
   choice: object,
   {
     held = STRONG,
-    given = false,
+    given = {},
     binding = { part_subject_id: NEW },
-  }: { held?: MatchKeyDto; given?: boolean; binding?: Partial<MatchBindingDto> } = {},
+  }: {
+    held?: MatchKeyDto
+    given?: { name?: boolean; identifier?: boolean }
+    binding?: Partial<MatchBindingDto>
+  } = {},
 ) {
   const snapshot = {
     ...EMPTY_CAPTURE,
@@ -36,7 +40,10 @@ function kept(
     reason: 'operator',
   }
   const { pool } = fakePool([
-    { match: 'FROM public.capture_selection', reply: () => (given ? [{ found: 1 }] : []) },
+    {
+      match: 'FROM public.capture_selection',
+      reply: () => [{ name: false, identifier: false, ...given }],
+    },
     {
       match: 'SELECT request_bytes',
       reply: () => [{ request_bytes: Buffer.from(canonicalRecord(request)) }],
@@ -50,13 +57,15 @@ const named = { mode: 'create', spec: { name: 'Another' } }
 describe('kept-identifiers.service', () => {
   test('an empty draft a decision made keeps what Match holds, until it is given an identifier', async () => {
     assert.deepEqual(await kept({ mode: 'unset' }), [STRONG])
-    assert.deepEqual(await kept(named), [STRONG])
-    assert.isUndefined(await kept(named, { given: true }))
+    assert.deepEqual(await kept(named, { given: { name: true } }), [STRONG])
+    assert.isUndefined(await kept(named, { given: { name: true, identifier: true } }))
   })
 
-  test('a draft’s name replaces a name, which is all Match holds', async () => {
+  test('a draft’s name, cleared since or not, replaces a name, which is all Match holds', async () => {
     assert.deepEqual(await kept({ mode: 'unset' }, { held: NAME }), [NAME])
-    assert.isUndefined(await kept(named, { held: NAME }))
+    const given = { name: true }
+    assert.isUndefined(await kept(named, { held: NAME, given }))
+    assert.isUndefined(await kept({ mode: 'unset' }, { held: NAME, given }))
   })
 
   test('a Part the operator moved the lot to, or chose, decides itself', async () => {

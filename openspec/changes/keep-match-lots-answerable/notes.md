@@ -100,6 +100,10 @@ None.
 
 - **2027-01-01, task 2, round 5, own attempt to break it:** the same MPN read by Research, settled and decided again, then a more specific one; it merged with no question before the fix. A name kept as a weak key was already compared, so nothing new is asked about it. In the photo sequence Match may now refuse a command only while it is searching, or a reopen while a question is open, and a question left at the end must take an answer.
 
+- **2027-01-01, task 2, round 6, impact:** searched for every filter on `manufacturer_pk` and `supplier_pk`. Two decided what the operator confirmed: `confirmedKeysOf`, now gone, and Match's read (#1810). The others compare two companies. Searched for every reader of the saved draft versions: only `keptIdentifiers`.
+
+- **2027-01-01, task 2, round 6, own attempt to break it:** the same MPN confirmed by a drafted manufacturer over Examine's identity, then a closer one; a name-only draft cleared, before and after a New Part decision; a name held from an earlier draft, with the new one untouched, named and cleared; a conflict on a lot whose MPN both the operator and Research gave. Each failed before its fix.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -156,3 +160,7 @@ None.
   - Pre-existing, fixed: once Research had repeated the operator's MPN, a more specific one replaced it with no question, as the repeat took the field over and the new draft was empty. Reproduced.
   - Pre-existing, left as #1817 and planned with #1764: Already imported stands after the photos leave when Examine gave only a description. Reproduced on `main` too. It is settlement's rule, not `requestNow`'s, so the PR stays whole.
   - Introduced, fixed: the photo sequence took any refusal of a command as expected.
+- **Task 2, round 5 (`421806816`), Codex, one blocking, two others, all fixed:**
+  - Pre-existing: an MPN confirmed with a drafted manufacturer, agreeing with Examine's identity, was not protected from a closer one. Round 4 had found the same kind of case. Both came from a second idea of what the operator confirmed, so there is now one (DA-5). #1810 is the last place without it.
+  - Introduced: clearing a draft that gave only a name left the name as a search key.
+  - Introduced: a conflict question named the operator's part more than once.

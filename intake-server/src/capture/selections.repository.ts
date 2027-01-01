@@ -67,16 +67,20 @@ export function selectLatestSelection(
   )
 }
 
-/** Whether any version of the Part's draft gave an MPN or a SKU, one cleared since included. */
-export async function identifierGiven(client: PoolClient, batchId: string, partSubjectId: string) {
-  const rows = await client.query(
-    `SELECT 1 FROM public.capture_selection
-     WHERE batch_id=$1 AND subject_id=$2 AND field='choice'
-       AND btrim(concat(value->'spec'->'manufacturer'->>'mpn', value->'spec'->'supplier'->>'sku'))<>''
-     LIMIT 1`,
+/**
+ * Whether any version of the Part's draft gave a name, and an MPN or a SKU, one cleared since
+ * included.
+ */
+export async function selectDraftGiven(client: PoolClient, batchId: string, partSubjectId: string) {
+  const { rows } = await client.query<{ name: boolean; identifier: boolean }>(
+    `SELECT coalesce(bool_or(btrim(value->'spec'->>'name')<>''), false) AS name,
+       coalesce(bool_or(btrim(concat(value->'spec'->'manufacturer'->>'mpn',
+         value->'spec'->'supplier'->>'sku'))<>''), false) AS identifier
+     FROM public.capture_selection
+     WHERE batch_id=$1 AND subject_id=$2 AND field='choice'`,
     [batchId, partSubjectId],
   )
-  return (rows.rowCount ?? 0) > 0
+  return rows[0]!
 }
 
 export function insertSelection(

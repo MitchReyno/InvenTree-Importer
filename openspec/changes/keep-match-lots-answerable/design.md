@@ -49,9 +49,11 @@ After a New Part decision, the lot's identifiers stay the ones Match holds for t
 
 - Only a decision binds a lot to a Part that no search was asked for, so a lot the operator moves to another empty draft keeps nothing.
 
-- Whether the draft was ever given one is read from Capture's saved versions (`partIdentifierGiven`), not stored again.
+- Whether the draft was ever given one is read from Capture's saved versions (`partDraftGiven`), not stored again.
 
-- A draft's bare name isn't an identifier. It replaces another bare name, and nothing stronger.
+- A draft's bare name isn't an identifier. It replaces another bare name, and nothing stronger. Once the draft is cleared, so is a name it gave.
+
+- An identifier is the operator's when it names its company, by InvenTree's ID or by a drafted name (`namesCompany`). Research's amendments are compared with those the draft gives (`confirmedIdentifiers`) and those Match holds, whoever's identity the lot has and whatever was merged since. Match's read still has a filter of its own (#1810).
 
 - A correction stands on whatever identifiers Match holds as the operator's, whether or not the lot had photos when it was last searched. Match used to ignore those of a lot searched without photos, as they could have been Examine's. By DA-6 they no longer can.
 

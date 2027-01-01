@@ -28,7 +28,7 @@ import {
   propose,
   identifying,
 } from '#test/support/identify-lots.ts'
-import { snapshotOf, matchOf, openQuestion } from '#test/support/batch-routes.ts'
+import { edit, snapshotOf, matchOf, openQuestion } from '#test/support/batch-routes.ts'
 import { REEL } from '#test/support/known-parts.ts'
 
 useSystemClock()
@@ -1122,6 +1122,52 @@ describe('merging what identify mode found', () => {
     )
     assert.strictEqual(membership.rows[0].state, 'active')
     assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [])
+  })
+
+  test('Research asks before naming a closer MPN than one the operator confirmed by a drafted maker', async (t) => {
+    const { fixture, batchId, lot } = await identifying(t, REEL)
+    const reader = await fakeReader(t, fixture)
+    const session = await research(fixture, lot.id)
+    const token = await running(fixture, session.attemptId)
+    const reads = async (mpn: string) => {
+      const said = { resolution: 'resolved' as const, mpn, manufacturer: 'Diodes Inc.' }
+      const published = await propose(fixture, token, amendment(session.input, said))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      return applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+    }
+    assert.deepEqual(await reads('1N4148'), ['merged'])
+    await settleMatch(fixture, reader)
+    // The operator confirms the same, by a manufacturer InvenTree doesn't have yet.
+    const [category, maker] = [randomUUID(), randomUUID()]
+    const { targetId, targetContextId } = fixture.config
+    await fixture.db.pool.query(
+      `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+       VALUES ($1,$2,$3,$4,'category','81','Diodes',now(),$5)`,
+      [category, batchId, targetId, targetContextId, { kind: 'category' }],
+    )
+    const drafts = [{ draft_id: maker, kind: 'manufacturer', value: { name: 'Diodes Inc.' } }]
+    await edit(fixture, batchId, { kind: 'catalogue_draft', op: 'create', drafts })
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: '1N4148',
+      lot_ids: [lot.id],
+      spec: {
+        name: '1N4148',
+        category: {
+          observation_id: category,
+          target_context_id: targetContextId,
+          model: 'category',
+          pk: '81',
+        },
+        parameters: [],
+        manufacturer: { company: { draft_id: maker, kind: 'manufacturer' }, mpn: '1N4148' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    assert.strictEqual((await lotMatch(fixture, batchId, lot.id)).identity.kind, 'examine')
+    assert.deepEqual(await reads('1N4148W-7-F'), ['question'])
+    assert.strictEqual(openQuestion(await matchOf(fixture, batchId), lot.id)?.kind, 'conflict')
   })
 
   test('an unresolved amendment naming another part opens a conflict and leaves the identity as it was', async (t) => {

@@ -452,7 +452,11 @@ describe('identity-work.service', () => {
         await lot.settle()
         await lot.decide('new_part')
         await lot.conflict(`${MPN}-T5`)
-        assert.strictEqual((await lot.open())?.kind, 'conflict')
+        const question = (await lot.open())!
+        assert.strictEqual(question.kind, 'conflict')
+        // The question names it once, though the operator and Research both gave it.
+        const [, named] = /the identity so far is ([^.]*)\./.exec(JSON.stringify(question))!
+        assert.lengthOf(named!.split(MPN), 2, named)
         assert.deepEqual([...new Set(await lot.mpns())], [MPN])
       })
 
@@ -462,6 +466,21 @@ describe('identity-work.service', () => {
         assert.deepEqual(await lot.mpns(), ['RC0603JR-0710KL'])
         await lot.draft('A resistor', null)
         assert.deepEqual(await lot.mpns(), ['A resistor'])
+      })
+
+      test('a name its draft gave goes with that draft’s fields, decided or not', async (t) => {
+        for (const option of [undefined, 'new_part']) {
+          await testStep(t, option ?? 'not decided', async (step) => {
+            const lot = await withResearch(step, null, 'question', option)
+            const { fixture, batchId, a } = lot
+            assert.lengthOf((await lot.now()).keys, 1)
+            const { lots } = await snapshotOf(fixture, batchId)
+            const id = lots.find((item) => item.id === a.id)!.part_subject_id!
+            await edit(fixture, batchId, { kind: 'part', id, choice: { mode: 'unset' } })
+            await lot.sweep()
+            assert.deepEqual((await lot.now()).keys, [])
+          })
+        }
       })
 
       test('has none of them once the operator moves it to another empty draft', async (t) => {
