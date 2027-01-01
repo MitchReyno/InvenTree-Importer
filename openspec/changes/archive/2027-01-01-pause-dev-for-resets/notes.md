@@ -35,6 +35,11 @@ Nothing blocking. No test would have noticed the launcher's lock or the shared c
 
 Nothing blocking. The new VM lock test failed while another test's relay ran under the same VM name, so it now has its own name.
 
+## Delivery
+
+- **2027-01-01T15:14+11:00:** PR-A merged as #1743.
+- BI-011 also changes `development-launcher`, in other requirements, so the order of the two syncs doesn't matter.
+
 ## Open items
 
 - Pre-existing: [#1734](https://github.com/MitchReyno/InvenTree-Importer/issues/1734). A batch wipe alone leaves an app that has written to InvenTree unable to write. Pausing makes the wipe easier to run, and doesn't change what it leaves.

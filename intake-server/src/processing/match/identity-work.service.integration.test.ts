@@ -1,10 +1,9 @@
 import { assert, describe, test, type TestContext } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { applyIdentifyResults, formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
 import { citations, researchOutput, result, tools } from '#test/support/stage-outputs.ts'
 import { running, inputOf } from '#test/support/stage-sessions.ts'
-import { applyPendingIdentityWork } from './identity-work.service.ts'
 import type { TestHooks } from '@invimport/test-kit'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
@@ -53,7 +52,7 @@ async function researching(t: TestContext) {
     skus: async () =>
       (await searchKeys(fixture, lot.id)).filter((key: { kind: string }) => key.kind === 'sku'),
     apply: async () => {
-      const applied = await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+      const applied = await applyIdentifyResults(fixture)
       if (applied.length) {
         assert.deepEqual(await settleMatch(fixture, reader), ['keep'])
       }
@@ -146,7 +145,7 @@ describe('identity-work.service', () => {
         assert.ok(published.result.ok, JSON.stringify(published.result))
         return String(published.result.id)
       }
-      const apply = () => applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+      const apply = () => applyIdentifyResults(fixture)
       /** It gives a match note naming the part number. */
       const note = async (key: { kind: string; value: string }) => {
         await publish((manifest) =>

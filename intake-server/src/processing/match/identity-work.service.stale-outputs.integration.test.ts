@@ -17,7 +17,6 @@ import { grantMedia } from '#/media/grants.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { fieldsSuperseded } from '#/processing/currentness.service.ts'
 import { selectProposalsOnPastSets } from '#/processing/inputs.repository.ts'
-import { applyPendingIdentityWork } from './identity-work.service.ts'
 import { matchGate } from './gate.service.ts'
 import { requestDriftedSearches } from './match.service.ts'
 import { matchSearch } from './search.service.ts'
@@ -29,7 +28,7 @@ import { decodeIdentity, readMatch } from './state.service.ts'
 import { finishedIn } from '#/processing/lot-work.service.ts'
 import { currentLotFacts } from '#/processing/stable-identity.service.ts'
 import { fakeMatchReader } from '#test/support/match-reader.ts'
-import { formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
+import { applyIdentifyResults, formedBatch, settleMatch } from '#test/support/lot-pipeline.ts'
 import { replace } from '#test/support/continuation.ts'
 import { wake } from '#test/support/identify-lots.ts'
 import { catalogue } from '#test/support/field-figures.ts'
@@ -178,7 +177,7 @@ async function identifying(t: TestHooks) {
         key: { kind: 'mpn', value },
       })),
     })
-  const applied = () => applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  const applied = () => applyIdentifyResults(fixture)
   const settle = () => settleMatch(fixture, reader)
   /** Merges the output's identity work and settles its search as `step`. */
   const merge = async (stored: { ok: boolean; id?: unknown }, step: string) => {
@@ -801,9 +800,7 @@ describe('identity work beside stale outputs', () => {
     await lot.fake.seedMatch(FOUND_BY_OWN_KEY)
     await checkAgain(lot, 'question')
     assert.strictEqual((await answer(lot, 'fill_gaps_1')).status, 200)
-    assert.deepEqual(await applyPendingIdentityWork(lot.fixture.writer.pool, lot.fixture.config), [
-      'superseded',
-    ])
+    assert.deepEqual(await applyIdentifyResults(lot.fixture), ['superseded'])
     assert.deepEqual(await lot.notes(), [])
     await runs(lot, { research: 'gaps', images: 'stock' })
   })
