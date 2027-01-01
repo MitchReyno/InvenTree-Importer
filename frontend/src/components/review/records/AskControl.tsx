@@ -53,9 +53,11 @@ export function AskControl({
     waitReason ?? (ask.recipient ? undefined : `${step} takes no messages about this now.`)
   // A failure keeps the message on screen after the session it names has ended.
   const visible = Boolean(ask.recipient || request.held || problem)
-  // What the message sent from here was about; once either differs, "Asked" would be untrue.
-  const [about, setAbout] = useState<{ step: string; value: string | null } | null>(null)
-  const stillAbout = about !== null && about.step === step && about.value === value
+  // Everything a message sent now would be about. "Asked" holds only while all of it is the same.
+  // The Capture revision is left out: an unrelated edit doesn't change the question.
+  const subject = JSON.stringify([step, value, ask.source.recordKey, ask.recipient])
+  const [askedAbout, setAskedAbout] = useState<string | null>(null)
+  const stillAbout = askedAbout === subject
   const focus = useRef<'ask' | 'message' | null>(null)
   const messageRef = useRef<HTMLTextAreaElement>(null)
   const askedRef = useRef<HTMLElement>(null)
@@ -94,7 +96,7 @@ export function AskControl({
     if (unavailableReason || !ask.recipient || !ask.readyNow()) {
       return
     }
-    setAbout({ step, value })
+    setAskedAbout(subject)
     if (await request.submit(ask.recipient, text.trim(), ask.source)) {
       setOpened(false)
     }

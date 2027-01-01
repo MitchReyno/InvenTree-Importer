@@ -129,6 +129,33 @@ test('an ask that arrives after its field changed is told by its words, and Ask 
   expect(screen.queryByRole('status')).toBeNull()
 })
 
+test.each([
+  ['session', { recipient: { jobId: 'research-job', attemptId: 'later' } }],
+  ['record', { source: { recordKey: 'part:2', captureRevision: '9' } }],
+])('a receipt found after the %s changed leaves Ask available', async (_what, changed) => {
+  const user = userEvent.setup()
+  const send = vi.fn<RecordAsk['send']>().mockRejectedValueOnce(new Error('lost'))
+  const { props, rerender } = renderAsk(send)
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  await user.click(screen.getByRole('button', { name: 'Send to Research' }))
+  await screen.findByText(/was not confirmed/)
+  rerender(<AskControl {...props} ask={recordAsk({ send, ...changed })} value="Resistor" />)
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  expect(await screen.findByRole('status')).toHaveTextContent('“Please check.” was queued.')
+  expect(screen.getByRole('button', { name: 'Ask Research' })).toBeVisible()
+})
+
+test('an unrelated edit to the batch keeps Asked', async () => {
+  const user = userEvent.setup()
+  const { props, rerender } = renderAsk()
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  await user.click(screen.getByRole('button', { name: 'Send to Research' }))
+  await screen.findByText('Asked Research')
+  const source = { recordKey: 'part:1', captureRevision: '9' }
+  rerender(<AskControl {...props} ask={recordAsk({ source })} value="Resistor" />)
+  expect(screen.getByText('Asked Research')).toBeVisible()
+})
+
 test('a refused ask says why, and sends again as a new message', async () => {
   const user = userEvent.setup()
   const send = vi
