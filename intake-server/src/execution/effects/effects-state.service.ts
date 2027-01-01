@@ -6,7 +6,7 @@ import type { EffectsPlan } from './effects-plan.ts'
 import { answerFacts } from './answer-facts.service.ts'
 import type { AnswerFacts } from './create-answers.ts'
 import { attributedCreatePks } from './catalogue-body.ts'
-import { deletedRecords } from './deleted-records.ts'
+import { deletedRecords, type TargetRecord } from './deleted-records.ts'
 import { existingRecord, type ExistingRecord } from './existing-record.ts'
 import type { SupportedConflictReason } from '#/execution/schema.ts'
 import {
@@ -100,6 +100,8 @@ export interface SupportedState {
   ruledOutBy: RuledOutBy | null
   /** Confirmed, and the record it was written to is proven deleted since, or a datasheet's Part is. */
   parentDeleted: boolean
+  /** With `parentDeleted`, the Part its record was moved to, when that is the one deleted. */
+  movedToPart: string | null
   /** What the operator can answer for an unknown effect; null for a link, tags or a settled one. */
   answerFacts: AnswerFacts | null
 }
@@ -265,6 +267,7 @@ export async function supportedStates(
       targetDeleted: false,
       ruledOutBy: null,
       parentDeleted: false,
+      movedToPart: null,
       answerFacts: null,
     }
   })
@@ -355,10 +358,12 @@ export async function provenDeleted(client: Pool | PoolClient, runId: string) {
 /**
  * The records any run of a source, or its files' pass, last found deleted. One a later read has again isn't among them.
  * Only what is shown uses this: a run settles its own steps by its own journal (`provenDeleted`).
+ * `owned` are the records asked about that could have gone with their owner (`ownedRecords`).
  */
 export async function lastFoundDeleted(
   client: Pool | PoolClient,
   source: { targetId: string; originalKey: string },
+  owned: readonly TargetRecord[],
 ) {
   const missing = await selectSourceLooks(client, source, { statuses: [404] })
   verifyReplies(missing)
@@ -366,7 +371,8 @@ export async function lastFoundDeleted(
   if (!deleted.pks.length) {
     return deleted
   }
-  const looks = await selectSourceLooks(client, source, { statuses: [200, 404], pks: deleted.pks })
+  const pks = [...new Set([...deleted.pks, ...owned.map(({ pk }) => pk)])]
+  const looks = await selectSourceLooks(client, source, { statuses: [200, 404], pks })
   verifyReplies(looks)
   return deletedRecords(looks)
 }

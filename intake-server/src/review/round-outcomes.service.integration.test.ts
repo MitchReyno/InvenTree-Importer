@@ -205,7 +205,7 @@ describe('round-outcomes.service', () => {
   test('Records and the lot say a Part is gone once another lot’s round finds it deleted', async (t) => {
     const batch = await catalogueBatch(t)
     const { batch: snapshot, a, b, partId } = batch.capture
-    const { lot } = pages(batch.fixture, snapshot.id, a.id)
+    const { lot, run } = pages(batch.fixture, snapshot.id, a.id)
     await batch.edit({ kind: 'lot', id: b.id, part_subject_id: partId })
     const rounds = importRounds(batch.fixture, batch)
     const first = await rounds.round([a.id])
@@ -238,6 +238,13 @@ describe('round-outcomes.service', () => {
     assert.deepInclude(after.made, ['category', 'exists', '1', 'made'])
     const own = (await lot()).last_round!
     assert.deepInclude(own, { round_number: '1', outcome: 'gone', live: true })
+    // Neither round's own page says the Part is ready, in its Parts or in its rows.
+    for (const runId of [first.runId, second]) {
+      const { part_outputs: parts } = await run(runId)
+      assert.deepInclude(parts![0], { remote_pks: [pk], deleted: true, usable: false })
+    }
+    const rows = (await run(first.runId)).supported_effects!
+    assert.isTrue(rows.find(({ kind }) => kind === 'create_stock')!.parent_deleted)
   })
 
   test('a lot whose new location lost its parent names that step, and all of it can go again', async (t) => {

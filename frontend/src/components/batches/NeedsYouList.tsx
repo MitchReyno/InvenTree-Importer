@@ -16,7 +16,7 @@ const TABS: { tab: Tab; title: string }[] = [
 const KINDS: { group: Group; title: string }[] = [
   { group: 'question', title: 'Questions' },
   { group: 'problem', title: 'Problems' },
-  { group: 'failed_job', title: 'Failed attempts' },
+  { group: 'failed_job', title: 'Failed work' },
   { group: 'changed_lot', title: 'Lots' },
   { group: 'decision', title: 'Records' },
   { group: 'result', title: 'Results' },

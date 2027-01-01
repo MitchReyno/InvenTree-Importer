@@ -8,6 +8,7 @@ import {
   type LotFlagDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
+import { processingJob } from '@invimport/contracts/testing'
 import { projectAttention } from '#/attention/projection.ts'
 
 describe('projection', () => {
@@ -510,6 +511,23 @@ describe('projection', () => {
         ['A Research attempt was interrupted', `${batch}/processing/research`],
       ],
     )
+  })
+
+  test('a lot that failed before a session took it is not called a failed attempt', () => {
+    const waited = processingJob(
+      { subject_id: lot(1), stage: 'research', state: 'failed' },
+      { ended: true },
+    )
+    const attention = projectAttention({
+      batchId: batch,
+      processing: { ...processing, jobs: [waited] } as ProcessingSnapshotDto,
+      review,
+      manual,
+      records,
+    })
+
+    const [failed] = attention.items.filter((item) => item.group === 'failed_job')
+    assert.strictEqual(failed?.title, 'A Research session couldn’t start')
   })
 
   test('works without processing, as in setups with no runner', () => {

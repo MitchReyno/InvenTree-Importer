@@ -48,13 +48,25 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
   media_not_ready:
     'A photo or document this work uses isn’t ready: it is still being prepared, or it couldn’t be read. This retained input is no longer current.',
   media_input_capacity:
-    'Relevant media exceeds the supported input limit. Reduce the selected evidence scope before starting a new attempt.',
+    'This lot has more photos, documents and notes than one session can take, so no new session can start for it. Remove some photos or documents. If its notes are long, shortening them may be enough.',
   worker_version_conflict:
     'This retained attempt uses an older fixture version. Start a new attempt to continue.',
   unsupported_processing_input:
     'A session can’t take the attachment chosen for this lot’s Part. The lot waits until that attachment is set to Not chosen in Review.',
   retained_evidence_required:
     'This lot has no photo or note left to work from. It waits until you add a photo in Capture and choose this lot under “This evidence supports”. “Write a note” also works, but that note counts for every lot in the batch.',
+}
+
+/** Since its wait failed, the lot may have been cut down, or Match may have skipped this step. */
+const TOO_LARGE_TO_START =
+  'This lot had more photos, documents and notes than one session can take, so none started. If it still needs this step, remove some photos or documents, unless you already have. If its notes are long, shortening them may be enough. Then queue it again. That starts both its Research and its Images over, where Match lets them run.'
+
+function blockerAdvice(job: Job) {
+  if (!job.blocked_code) {
+    return undefined
+  }
+  const waited = job.attempt_id === undefined && job.state === 'failed'
+  return waited ? TOO_LARGE_TO_START : blockerLabels[job.blocked_code]
 }
 
 export function ProcessingJobCard({
@@ -87,6 +99,7 @@ export function ProcessingJobCard({
 }) {
   const subject = [...batch.lots, ...batch.parts].find((value) => value.id === job.subject_id)
   const reason = sessionReason(job) ?? STATE_REASON[job.state]
+  const advice = blockerAdvice(job)
   const attemptLine =
     job.state === 'unclaimed'
       ? 'Waiting for a session.'
@@ -115,7 +128,7 @@ export function ProcessingJobCard({
       </Row>
       <Small>{attemptLine}</Small>
       {earlier}
-      {job.blocked_code && <Paragraph role="status">{blockerLabels[job.blocked_code]}</Paragraph>}
+      {advice && <Paragraph role="status">{advice}</Paragraph>}
       {job.proposals.map((proposal) => (
         <div key={proposal.id}>
           <Paragraph>
@@ -164,7 +177,7 @@ export function ProcessingJobCard({
             disabledReason={waitReason}
             onClick={cancel}
           >
-            Cancel this attempt
+            {job.state === 'unclaimed' ? 'Cancel waiting' : 'Cancel this attempt'}
           </Button>
         )}
         {startFresh && (

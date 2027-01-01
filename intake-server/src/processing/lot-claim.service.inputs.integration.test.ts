@@ -278,6 +278,57 @@ describe('lot claim inputs', () => {
         assert.strictEqual(states.get(subject_id), 'queued')
       }
     }
+    const shown = (await batch.processing()).jobs.filter(
+      (job) => job.subject_id === other.subject_id,
+    )
+    assert.deepEqual(
+      shown.map((job) => [job.stage, job.state, job.blocked_code, job.attempt_id]),
+      stages.toSorted().map((stage) => [stage, 'failed', 'media_input_capacity', undefined]),
+    )
+  })
+
+  test('a lot that fails its first wait for its size is listed with the reason, and Start takes it once it fits', async (t) => {
+    let photos: string[] = []
+    const { fixture, batchId } = await formedBatch(t, {
+      note: '16 MHz crystal',
+      beforeMatch: async (formed, id) => {
+        const capture = (await formed.http(`/batches/${id}`)).value as CaptureSnapshotDto
+        const found = capture.lots.find((lot) => lot.origin === 'agent')!
+        photos = await seedNotedPhotos(formed, id, found.id, { count: 29, text: 'n'.repeat(8000) })
+      },
+    })
+    const capture = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+    const lot = capture.lots.find((candidate) => candidate.origin === 'agent')!
+    const shown = async () =>
+      (await processingOf(fixture, batchId)).jobs
+        .filter((job) => job.subject_id === lot.id && job.stage === 'research')
+        .map((job) => [job.state, job.blocked_code])
+    const { rows } = await fixture.db.pool.query(
+      'SELECT 1 FROM processing_attempt_lot m JOIN processing_job j ON j.id=m.job_id WHERE j.subject_id=$1',
+      [lot.id],
+    )
+    assert.lengthOf(rows, 0, 'a session took the lot')
+    assert.deepEqual(await shown(), [['failed', 'media_input_capacity']])
+    const archive = (archived: boolean) =>
+      fixture.db.pool.query('UPDATE capture_batch SET archived=$2 WHERE id=$1', [batchId, archived])
+    await archive(true)
+    assert.deepEqual(await shown(), [], 'archived')
+    await archive(false)
+
+    await fixture.db.pool.query(
+      `INSERT INTO media_evidence_note(id,batch_id,evidence_id,revision,text,actor_id)
+       SELECT gen_random_uuid(), $1, id, 2, 'Bench.', $2 FROM unnest($3::uuid[]) id`,
+      [batchId, fixture.identity.actor, photos],
+    )
+    const started = await fixture.http(`/batches/${batchId}/processing`, {
+      schema_version: 'bench-intake-processing/1',
+      expected_capture_revision: capture.revision,
+      subject_ids: [lot.id],
+      stages: ['research'],
+    })
+    assert.strictEqual(started.status, 202, JSON.stringify(started.value))
+    await claimPass(fixture, UNPACED)
+    assert.deepEqual(await shown(), [['queued', undefined]])
   })
 
   test('a lot whose input fits alone but not with its group’s lot IDs gets a session of its own', async (t) => {
@@ -536,7 +587,7 @@ describe('lot claim inputs', () => {
     assert.strictEqual(await batch.claim(), 0)
     assert.deepEqual(await batch.states(), ['unclaimed', 'unclaimed'])
     await attach(null)
-    assert.deepEqual(await batch.blockers(), [undefined, undefined])
+    assert.deepEqual(await batch.blockers(), ['media_input_capacity', undefined])
     assert.strictEqual(await batch.claim(), 2)
     assert.deepEqual(await batch.states(), ['failed', 'queued'])
   })
