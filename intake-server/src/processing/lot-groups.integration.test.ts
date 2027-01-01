@@ -538,6 +538,7 @@ describe('lot-groups', () => {
     assert.deepEqual(unavailable.get(job.job_id), {
       allowed: false,
       reason: 'processing_channel_unconfigured',
+      settings_revision: null,
     })
     await expect(
       replaceSession(fixture.api.pool, disabled, batchId, job.job_id, randomUUID(), body),
@@ -634,6 +635,7 @@ describe('lot-groups', () => {
     assert.deepEqual(unavailable.get(job.job_id), {
       allowed: false,
       reason: 'processing_channel_unconfigured',
+      settings_revision: null,
     })
     await expect(
       replaceSession(fixture.api.pool, disabled, batchId, job.job_id, randomUUID(), body),
@@ -643,7 +645,7 @@ describe('lot-groups', () => {
     const eligibility = await transaction(fixture.api.pool, (client) =>
       startFreshEligibility(client, fixture.config, [job.job_id]),
     )
-    assert.deepEqual(eligibility.get(job.job_id), { allowed: true })
+    assert.deepEqual(eligibility.get(job.job_id), { allowed: true, settings_revision: null })
     const key = randomUUID()
     const command = (commandKey: string) =>
       replaceSession(fixture.api.pool, fixture.config, batchId, job.job_id, commandKey, body)

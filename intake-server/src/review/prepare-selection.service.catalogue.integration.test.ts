@@ -379,11 +379,14 @@ describe('catalogue drafts through review, preparation and apply', () => {
       const spec = { ...choice.spec, name }
       return edit({ kind: 'part', id: capture.partId, choice: { mode: 'create', spec } })
     }
-    await named('NMC<b27')
-    assert.deepEqual(
-      (await issues()).map(({ code }) => code),
-      ['part_text_unsupported'],
-    )
+    for (const name of ['NMC<b27', 'N'.repeat(101)]) {
+      await named(name)
+      assert.deepEqual(
+        (await issues()).map(({ code }) => code),
+        ['part_text_unsupported'],
+        name,
+      )
+    }
     // Sent as InvenTree stores it, so its answer is what was sent.
     await named('NMC27C256\u200e')
 

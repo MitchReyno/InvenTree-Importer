@@ -177,7 +177,7 @@ async function refusesStartFresh(
   job: ResearchJob,
   reason: StartFreshRefusal,
 ) {
-  const refusal = { allowed: false, reason }
+  const refusal = { allowed: false, reason, settings_revision: null }
   const shown = (await processingOf(fixture, batchId)).jobs.find((row) => row.id === job.id)!
   assert.deepEqual(shown.start_fresh, refusal)
   const history = await readSessionHistory(fixture.api.pool, fixture.config, batchId, job.id)

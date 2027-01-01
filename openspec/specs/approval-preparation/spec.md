@@ -661,7 +661,7 @@ A drafted name, unit or choice SHALL be planned as InvenTree 1.5.0 stores it, wi
 
 ### Requirement: Part, location and supplier text is planned as InvenTree stores it
 
-A new Part's name, description, parameter values, MPN and SKU, and the name and description of a new location or supplier, SHALL be planned as InvenTree stores them, with their spaces trimmed and control characters removed. Text that InvenTree would refuse as HTML, or that cleaning leaves empty where InvenTree needs some, SHALL block preparation: with `part_text_unsupported` naming the lot and the field for a new Part, and with `batch_record_text_unsupported` naming the record and the field for the batch's new location or supplier. A Part an earlier round made SHALL NOT be blocked by its text, because nothing of it is sent again.
+A new Part's name, description, parameter values, MPN and SKU, and the name and description of a new location or supplier, SHALL be planned as InvenTree stores them, with their spaces trimmed and control characters removed. Text that InvenTree would refuse as HTML, or that cleaning leaves empty where InvenTree needs some, and a new Part's name, MPN or SKU longer than the 100 characters InvenTree takes, SHALL block preparation: with `part_text_unsupported` naming the lot and the field for a new Part, and with `batch_record_text_unsupported` naming the record and the field for the batch's new location or supplier. A Part an earlier round made SHALL NOT be blocked by its text, because nothing of it is sent again.
 
 #### Scenario: Invisible character in a name
 
@@ -674,6 +674,12 @@ A new Part's name, description, parameter values, MPN and SKU, and the name and 
 - **GIVEN** a new Part named `If<Imax`
 - **WHEN** its lot is prepared
 - **THEN** it is blocked with `part_text_unsupported`, naming the lot and the Part's name, and nothing is planned.
+
+#### Scenario: MPN longer than InvenTree takes
+
+- **GIVEN** a new Part whose MPN has 101 characters
+- **WHEN** its lot is prepared
+- **THEN** it is blocked with `part_text_unsupported`, naming the lot, the MPN and the limit, and nothing is planned.
 
 ### Requirement: Parameter values their templates would refuse
 

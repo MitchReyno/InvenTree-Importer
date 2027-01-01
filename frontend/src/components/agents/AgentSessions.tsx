@@ -28,6 +28,12 @@ import {
 } from '#/components/ui'
 import { FILTER_LABELS, NOTHING_MATCHES, plural, type SessionListRead } from '#/agents/session-list'
 import { useSessionList } from '#/agents/useSessionList'
+import { freshEligibility } from '#/processing/fresh-eligibility'
+import {
+  SETTINGS_VERIFY_MS,
+  useRecentSettings,
+  useSettingsCatchUp,
+} from '#/processing/useSettingsCatchUp'
 import { PauseButton } from './PauseButton'
 import { PauseAllAgents } from './PauseAllAgents'
 import { AgentsSkeleton } from './AgentsSkeleton'
@@ -164,15 +170,37 @@ export function AgentSessions({ client }: Props) {
     includeDisplay: true,
     refetchInterval: poll === false ? 10000 : poll,
   })
-  const { fresh, rows, statusStale } = sessionList
+  const { fresh, rows, statusStale, rowStale, rowFailed } = sessionList
   // Until the chosen filter's first read lands, the last one keeps the summary and chips in place.
   const selected = sessionList.list
   const list = selected ?? sessionList.previous
   const query = fresh.query
-  const settings = useFreshRead({
-    queryKey: serverQueryKey(scope, 'agent-settings'),
+  const settingsKey = serverQueryKey(scope, 'agent-settings')
+  const settingsFresh = useFreshRead({
+    queryKey: settingsKey,
     queryFn: () => client.settings(),
-  }).query
+    refetchInterval: SETTINGS_VERIFY_MS,
+  })
+  const settings = settingsFresh.query
+  const settingsRecent = useRecentSettings(settings.dataUpdatedAt)
+  useSettingsCatchUp(
+    rows.map((row) => row.start_fresh),
+    serverQueryKey(scope, 'agent-sessions'),
+    settings.data?.revision,
+    settingsKey,
+  )
+
+  const freshReason = (session: AgentSessionDto) =>
+    freshEligibility(
+      session.start_fresh,
+      { current: !rowStale.has(session.job_id), failed: rowFailed.has(session.job_id) },
+      {
+        revision: settings.data?.revision,
+        current: settingsFresh.nonStatusCurrent && settingsRecent,
+        failed: settingsFresh.phase === 'failed',
+      },
+    )
+
   // Pause and Resume send no revision, so they wait for a read started after the last live hint.
   const pauseReason = fresh.settledAfterHint ? undefined : (fresh.reason ?? 'Updating…')
   const groups = selected ? shownBatches(selected, rows) : []
@@ -187,11 +215,6 @@ export function AgentSessions({ client }: Props) {
 
   const limit = settings.data?.session_concurrency
 
-  // The account list is bounded; each session row says its own batch's pause, so both count.
-  const pausedBatches = new Set([
-    ...(list?.paused_batch_ids ?? []),
-    ...rows.filter((session) => session.paused).map((session) => session.batch_id),
-  ])
   const inUse = list?.totals.slots_in_use ?? 0
   const queued = list?.totals.queued ?? 0
 
@@ -324,8 +347,13 @@ export function AgentSessions({ client }: Props) {
                     {batch.archived && <Pill tone="neutral">Archived</Pill>}
                     {client.pause && !batch.archived && (
                       <PauseButton
-                        paused={pausedBatches.has(batch.batch_id)}
-                        unavailableReason={pauseReason}
+                        paused={batch.paused === true}
+                        // Past the summary's cap, no read says whether the batch is paused.
+                        unavailableReason={
+                          batch.paused === undefined
+                            ? 'Pause or resume this batch on its Processing page.'
+                            : pauseReason
+                        }
                         readyNow={fresh.settledAfterHintNow}
                         change={async (paused) => {
                           await client.pause!(batch.batch_id, paused)
@@ -342,6 +370,7 @@ export function AgentSessions({ client }: Props) {
                       names={batchNames}
                       loadFailure={client.failure}
                       statusStale={statusStale}
+                      freshReason={freshReason}
                       rawOutput={rawOutputReader(client)}
                     />
                   )}

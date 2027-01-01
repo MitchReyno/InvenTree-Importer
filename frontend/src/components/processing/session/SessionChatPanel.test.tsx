@@ -1,6 +1,10 @@
 import { StrictMode } from 'react'
 import { IntakeRequestError, processingClient } from '@invimport/contracts/client'
-import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
+import {
+  START_FRESH_REFUSAL_TEXT,
+  type SessionContinuationDto,
+  type SessionStateDto,
+} from '@invimport/contracts'
 import { act, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -964,4 +968,38 @@ test('a refusal that lands while the drawer is closed is told when it opens agai
   fireEvent.change(box, { target: { value: 'Count them again' } })
   expect(screen.queryByRole('alert')).toBeNull()
   fireEvent.change(box, { target: { value: '' } })
+})
+
+test.each([
+  [
+    'while the button gives it too',
+    START_FRESH_REFUSAL_TEXT.agent_settings_required,
+    /^This session can't continue\. .*can’t start yet/,
+  ],
+  [
+    'until the button waits for a newer answer',
+    'Updating…',
+    /^This session can't continue\. .*Checking whether/,
+  ],
+  [
+    'until its read fails',
+    'Status unavailable',
+    /^This session can't continue\. .*can’t tell whether/,
+  ],
+])('the advice gives a Start fresh refusal %s', (_when, freshReason, advice) => {
+  render(
+    <SessionChat
+      storeKey="batch:refused"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state="failed"
+      continuation={{ action: 'fresh', needs: [], fresh_refusal: 'agent_settings_required' }}
+      freshReason={freshReason}
+      send={vi.fn()}
+      startFresh={vi.fn()}
+    />,
+  )
+  expect(screen.getByText(advice)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Start a fresh session' })).toBeVisible()
 })

@@ -131,6 +131,8 @@ History and queued input stay on the same lineage; messages the old session wasn
 Unconfirmed sends are held by session (`processing/pending-sends.ts`), so any lot of a group finds them; each keeps the lot it went through for its retry. A lot's message box also answers for the lot's own sends to its other sessions, so a replaced session never hides one. Opening the session or refreshing retained state never triggers replacement; unavailable reads, an outstanding send or a busy/unavailable runner disable the action.
 The server remains authoritative for revision, scope and physical-slot checks.
 
+Every Start fresh, in a batch or on the Agents page, asks `processing/fresh-eligibility.ts` whether the server's decision still counts: its read must be current and, where the decision used the agent settings, the page must hold the same revision. Pressing it also needs reads started after the last live hint. History is never a source of eligibility.
+
 Both session views use one message box (`session/SessionComposer.tsx`), mounted whatever the history read does. A verified Processing read alone names the session a message goes to, and says by `chat_eligible` whether it would be taken; the history only places messages.
 Each session of a lot has its own chat draft, and the box writes to one session: the one on screen, or the lot's current one once the operator turns it there while the page's history lags. Text typed before a session changed stays in the box, unsendable, until the operator gives it to the new session. The lot's other drafts, a refused message among them, are listed beside the box and never put in it unasked.
 
