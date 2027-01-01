@@ -3,6 +3,7 @@ import { Banner, Button } from '#/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { serverQueryKey } from '#/queries/scope'
+import type { Standing } from '#/queries/standing'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads } from '#/queries/fresh-reads'
 import { RestructureDialog } from '#/components/operator/RestructureDialog'
@@ -31,6 +32,8 @@ type Props = {
   approvedLotIds?: ReadonlySet<string>
   /** True while the latest operator review is unread, so added lots may not be known yet. */
   restructureUnavailable?: boolean
+  /** How that review stands while it is unread. */
+  lineageStanding?: Standing
   onDirtyChange: (dirty: boolean) => void
   /** Counts discards of the batch's local edits; an unsaved region draft is dropped on each. */
   discarded?: number
@@ -62,6 +65,7 @@ export function ReviewMapStage({
   predecessors,
   approvedLotIds = NO_LOTS,
   restructureUnavailable = false,
+  lineageStanding,
   onDirtyChange,
   discarded,
 }: Props) {
@@ -386,6 +390,7 @@ export function ReviewMapStage({
           loading={fresh.phase === 'empty'}
           approvedLotIds={approvedLotIds}
           restructureUnavailable={restructureUnavailable}
+          lineageStanding={lineageStanding}
           retiredLotIds={retiredLotIds}
           predecessors={predecessors}
           disabled={disabled}

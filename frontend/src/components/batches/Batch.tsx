@@ -835,6 +835,7 @@ export function Batch({
   // While lineage is unknown, inherited files would read as unused, as the Map also holds.
   const newestReview =
     newest && readOperatorReview?.revision === newest.revision ? readOperatorReview : undefined
+  const lineageStanding = operatorReviewFailed ? 'unavailable' : 'updating'
   const lineageUnknown = operator !== undefined && !newestReview && gone.size > 0
   const unusedFiles = useMemo(
     () =>
@@ -939,6 +940,7 @@ export function Batch({
         retiredLotIds={retired}
         predecessors={predecessors}
         restructureUnavailable={operatorUnavailable}
+        lineageStanding={lineageStanding}
         approvedLotIds={approvedLotIds(currentOperatorReview, acceptedOperatorReview)}
         onDirtyChange={reportDirty}
       />
@@ -1025,7 +1027,6 @@ export function Batch({
     ? headerBatch.lots.filter((lot) => !lot.retired)
     : (newest?.lots.filter((lot) => !gone.has(lot.id)) ?? [])
   // Everything the header counts, by the reads it is shown from.
-  const lineageStanding = operatorReviewFailed ? 'unavailable' : 'updating'
   const headerStanding =
     newest && !restoredHeader
       ? worstStanding([
