@@ -15,6 +15,15 @@
 
 Nothing blocking. One leftover was removed: the agent worker's decoder image was optional only because the removed mode started no decoder.
 
+## Review round 2, on `45280c8ad`
+
+No findings. The branch was then rebased with no change to any patch.
+
+## Delivery
+
+- **2027-01-01T14:20+11:00:** PR-A merged as #1736, together with the pull request below it, #1735.
+- BI-011 also changes `development-launcher`, in other requirements, so the order of the two syncs doesn't matter.
+
 ## Open items
 
 None.

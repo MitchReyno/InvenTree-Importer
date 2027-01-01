@@ -5,8 +5,13 @@ x-planning:
   type: Maintenance
   priority: Low
   size: S
-  decision: In progress
+  decision: Done
   prerequisites: []
   intent: Six pnpm scripts repeat what another command does or have no user. Remove
     them with the code, tests and guidance that exist only for them, so the script
     list shows what people actually run.
+  delivery:
+    mergedImplementation: "#1736"
+    acceptance: "The six scripts and the code behind them were removed in #1736. CI
+      passed on it, and a normal start is tested to release a slot the guest
+      confirms late."
