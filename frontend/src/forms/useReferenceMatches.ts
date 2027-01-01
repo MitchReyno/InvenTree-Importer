@@ -41,24 +41,13 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     results: readonly CatalogueRecordDto[]
     exact: CatalogueRecordDto | null
     failed: boolean
-    /**
-     * The records loaded when it came, so others are known to be newer. Null when a load was
-     * running: that one was asked for earlier, and the text is searched again when it ends.
-     */
-    over: readonly CatalogueRecordDto[] | null
   } | null>(null)
-  const loaded = useRef<readonly CatalogueRecordDto[] | null>(null)
-  loaded.current = status === 'loading' ? null : candidates
   const [searching, setSearching] = useState(false)
   const generation = useRef(0)
 
   useEffect(() => {
     const query = input.trim()
     const mine = ++generation.current
-    if (!query) {
-      // As when the menu closes: by the next search the loaded records may be newer.
-      setRemote(null)
-    }
     if (!query || status === 'unavailable') {
       setSearching(false)
       return
@@ -69,26 +58,13 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
       search(query, controller.signal).then(
         (result) => {
           if (generation.current === mine) {
-            setRemote({
-              search,
-              query,
-              ...result,
-              failed: false,
-              over: loaded.current,
-            })
+            setRemote({ search, query, ...result, failed: false })
             setSearching(false)
           }
         },
         () => {
           if (generation.current === mine) {
-            setRemote({
-              search,
-              query,
-              results: [],
-              exact: null,
-              failed: true,
-              over: loaded.current,
-            })
+            setRemote({ search, query, results: [], exact: null, failed: true })
             setSearching(false)
           }
         },
@@ -100,20 +76,14 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     }
   }, [input, search, status])
 
-  const query = input.trim()
-  const current = remote?.search === search && remote.query === query ? remote : null
-
-  /** All InvenTree has answered for this text, matching or not, oldest first: a later one wins. */
-  const answered = useMemo<CatalogueRecordDto[]>(() => {
-    const found = [...(current?.results ?? []), ...(current?.exact ? [current.exact] : [])]
-    return current?.over && current.over !== candidates
-      ? [...found, ...candidates]
-      : [...candidates, ...found]
-  }, [candidates, current])
-
   const matches = useMemo<ReferenceMatch[]>(() => {
-    const merged = new Map(answered.map((record) => [record.pk, record]))
-    const exact = (current?.exact && merged.get(current.exact.pk)) ?? null
+    const query = input.trim()
+    const current = remote?.search === search && remote.query === query ? remote : null
+    const merged = new Map(candidates.map((record) => [record.pk, record]))
+    for (const record of current?.results ?? []) {
+      merged.set(record.pk, record)
+    }
+    const exact = current?.exact ?? null
     if (exact) {
       merged.delete(exact.pk)
     }
@@ -125,7 +95,9 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
       ...(exact ? [{ record: exact, tier: 'detail' as const }] : []),
       ...ranked.map(({ record, tier }) => ({ record: merged.get(record.pk)!, tier })),
     ]
-  }, [answered, current, query])
+  }, [candidates, input, remote, search])
 
-  return { matches, answered, searching, searchFailed: current?.failed ?? false }
+  const searchFailed = remote?.search === search && remote.failed && remote.query === input.trim()
+
+  return { matches, searching, searchFailed }
 }

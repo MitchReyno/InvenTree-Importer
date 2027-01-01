@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type {
-  CaptureObservationDto,
-  CaptureSnapshotDto,
-  CatalogueRecordDto,
-} from '@invimport/contracts'
+import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { identityBatch, identityId } from '#/test/identity-batch'
 import { heldCategories, matchingGroups, unreadCategories } from './category-options'
 
@@ -36,10 +32,8 @@ const holding = (...observations: CaptureObservationDto[]): CaptureSnapshotDto =
   ] as unknown as CaptureSnapshotDto['catalogue_drafts'],
 })
 
-type Category = Extract<CatalogueRecordDto, { kind: 'category' }>
-
-const record = (pk: string, path: string, structural = false): Category => ({
-  kind: 'category',
+const record = (pk: string, path: string, structural = false) => ({
+  kind: 'category' as const,
   pk,
   name: path.split('/').at(-1)!,
   description: '',
@@ -176,19 +170,11 @@ describe('matchingGroups', () => {
 
   const all = NAMES.map((name, index) => record(String(index + 100), path(name)))
 
-  /**
-   * What is listed for the typed text, with InvenTree answering `records`, near spellings too, and
-   * `loaded` the categories the page had from it before.
-   */
-  function listed(
-    typed: string,
-    batch: CaptureSnapshotDto,
-    records = all,
-    loaded: typeof all = [],
-  ) {
+  /** What is listed for the typed text, with InvenTree answering `records`, near spellings too. */
+  function listed(typed: string, batch: CaptureSnapshotDto, records = all) {
     return matchingGroups(
-      heldCategories(batch, { ...forPart, records, answered: [...loaded, ...records] }),
-      unreadCategories(batch, records, { forPart: true, answered: [...loaded, ...records] }),
+      heldCategories(batch, { ...forPart, records }),
+      unreadCategories(batch, records, { forPart: true }),
       records,
       typed,
     ).flatMap(({ options }) => options)
@@ -229,131 +215,6 @@ describe('matchingGroups', () => {
       expect(listed('smd passives', batch, tree)[0].pk).toBe('3')
       expect(listed('resistances', batch, tree)[0].pk).toBe('5')
     }
-  })
-
-  it('lists the same whether or not it knows the records that didn’t match, when none changed', () => {
-    const tree = ['ICs', 'ICs/Memory', 'Modules', 'Modules/Memory', 'Memory'].map((path, at) => ({
-      ...record(String(at + 1), path),
-      parent_pk: path.startsWith('ICs/') ? '1' : path.startsWith('Modules/') ? '3' : null,
-    }))
-    // InvenTree sent no path for the second, so the server gives its name.
-    const sent = tree.map((item) => (item.pk === '2' ? { ...item, path: item.name } : item))
-    for (let held = 0; held < 2 ** tree.length; held += 1) {
-      const reads = tree.flatMap((item, at) =>
-        held & (2 ** at)
-          ? [read(at + 1, item.pk, item.name, item.pk === '4' ? {} : { path: item.path })]
-          : [],
-      )
-      for (const typed of ['ic', 'em', 'mod', 'memory', 'ics/memory', 'modules/memory']) {
-        const records = sent.filter(({ path }) => path.toLowerCase().includes(typed)).slice(0, 1)
-        expect(listed(typed, holding(...reads), records, sent), `${held}, ${typed}`).toEqual(
-          listed(typed, holding(...reads), records, records),
-        )
-      }
-    }
-  })
-
-  describe('a category made where the batch read another', () => {
-    const SMD = 'Resistors/SMD'
-    // InvenTree refuses two of one name under one parent (category_create_duplicate_under_parent.json).
-    const there = record('2', SMD)
-    const held = read(1, '1', 'SMD', { path: SMD })
-
-    it.each([
-      ['moved', SMD, [record('1', 'Passives/SMD')]],
-      ['renamed', SMD, [record('1', 'Resistors/Surface mount')]],
-      ['renamed', 'SMD', [record('1', 'Resistors/Surface mount')]],
-      ['moved, the page having loaded it before that', SMD, [record('2', 'Old'), record('1', SMD)]],
-      ['moved or renamed, InvenTree having more than the page loads', SMD, []],
-      ['renamed, InvenTree having more than the page loads', 'SMD', []],
-    ])('leads the one since %s, for “%s”', (_how, typed, loaded) => {
-      const options = listed(typed, holding(held), [there], loaded)
-      expect(options.map(({ pk }) => pk)).toEqual(['2', '1'])
-    })
-
-    it('leads one not read yet whose loaded record is from before the change', () => {
-      const earlier = record('1', SMD)
-      const options = listed(SMD, holding(), [earlier, there], [earlier])
-      expect(options.map(({ pk }) => pk)).toEqual(['2', '1'])
-    })
-
-    it.each([
-      // The server gives the name alone for a category InvenTree sends no path for.
-      [
-        'one below another sent without its path',
-        'Memory',
-        { ...record('2', 'Memory'), parent_pk: '9' },
-      ],
-      [
-        'one whose name holds a “/”',
-        'ICs/Memory',
-        { ...record('2', 'ICs/Memory'), name: 'ICs/Memory' },
-      ],
-    ])('doesn’t lead %s', (_which, path, other) => {
-      const batch = holding(read(1, '1', 'Memory', { path }))
-      expect(listed(path, batch, [record('1', path), other])[0]!.value).toBe(identityId(1))
-    })
-
-    it('doesn’t lead one below a category, when the batch’s own name holds the “/”', () => {
-      const own = read(1, '1', 'ICs/Memory', { path: 'ICs/Memory' })
-      expect(listed('ics/memory', holding(own), [record('2', 'ICs/Memory')])[0]!.value).toBe(
-        identityId(1),
-      )
-    })
-
-    it.each([
-      ['loaded first', ['1', '2']],
-      ['loaded last', ['2', '1']],
-    ])('doesn’t lead one InvenTree now sends without its path, %s', (_order, pks) => {
-      const batch = holding(read(1, '1', 'Memory', { path: 'ICs/Memory' }))
-      const sent = [{ ...record('1', 'Memory'), parent_pk: '9' }, record('2', 'Memory')]
-      const records = pks.map((pk) => sent.find((item) => item.pk === pk)!)
-      expect(listed('memory', batch, records)[0]!.value).toBe(identityId(1))
-    })
-
-    it('keeps its lead on its name, which it has after moving', () => {
-      const batch = holding(
-        read(1, '1', 'SMD', { path: SMD }),
-        read(2, '2', 'SMD', { path: 'Capacitors/SMD' }),
-      )
-      const loaded = [record('1', 'Passives/SMD'), record('2', 'Capacitors/SMD')]
-      expect(listed('md', batch, [], loaded).map(({ value }) => value)).toEqual([
-        identityId(1),
-        identityId(2),
-      ])
-    })
-
-    it('loses its lead on a name it no longer has', () => {
-      const batch = holding(
-        read(1, '1', 'SMD', { path: SMD }),
-        read(2, '2', 'SMD', { path: 'Capacitors/SMD' }),
-      )
-      const loaded = [record('1', 'Resistors/Chip'), record('2', 'Capacitors/SMD')]
-      expect(listed('md', batch, [], loaded)[0]!.value).toBe(identityId(2))
-    })
-
-    it('leads it once the batch has read both', () => {
-      const batch = holding(held, read(2, '2', 'SMD', { path: SMD }))
-      const options = listed(SMD, batch, [there], [record('1', 'Passives/SMD')])
-      expect(options.map(({ value }) => value)).toEqual([identityId(2), identityId(1)])
-    })
-
-    it('doesn’t lead one that was moved and still has the name typed', () => {
-      const moved = record('1', 'Passives/SMD')
-      expect(listed('smd', holding(held), [there, moved])[0]!.value).toBe(identityId(1))
-    })
-
-    it('doesn’t lead the one the batch read where it still is', () => {
-      const memory = read(1, '1', 'SMD', { path: 'Passives/SMD' })
-      const records = [record('1', 'Passives/SMD'), there]
-      expect(listed('smd', holding(memory), records)[0]!.value).toBe(identityId(1))
-    })
-  })
-
-  it('a held category is found by the path InvenTree has only when InvenTree matched it', () => {
-    // Else its kind, which only a match corrects, would be out of date too.
-    const memory = record('1', 'ICs/Memory', true)
-    expect(listed('ic', holding(read(1, '1', 'Memory')), [], [memory])).toEqual([])
   })
 
   it('a typed name leads, whichever others the batch holds', () => {

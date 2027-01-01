@@ -84,7 +84,7 @@ export function CategoryPicker({
     // Also ends it when the picker goes before the read does.
     return () => latestReading.current?.(false)
   }, [isReading])
-  const { matches, answered, searching, searchFailed } = useReferenceMatches({
+  const { matches, searching, searchFailed } = useReferenceMatches({
     input,
     candidates: catalogue.candidates,
     status: catalogue.status,
@@ -93,20 +93,14 @@ export function CategoryPicker({
 
   const forPart = use === 'part'
   const records = useMemo(() => matches.map(({ record }) => record), [matches])
-  const held = heldCategories(batch, {
-    forPart,
-    value,
-    exclude,
-    records,
-    answered,
-  })
+  const held = heldCategories(batch, { forPart, value, exclude, records })
   const fixedOptions = [...(clearable ? NOT_CHOSEN : []), ...fixed].map((choice) => ({
     ...choice,
     known: [{ name: choice.label }],
     disabled: false,
   }))
   const own: CategoryOption[] = [...fixedOptions, ...held]
-  const found = unreadCategories(batch, records, { forPart, exclude, answered })
+  const found = unreadCategories(batch, records, { forPart, exclude })
   const groups = matchingGroups(own, found, records, input).filter(({ options }) => options.length)
   const options = groups.length === 1 && !groups[0].label ? groups[0].options : groups
 
