@@ -38,7 +38,7 @@ Inside a batch, the summary SHALL say the batch name with "no agents working" on
 - **WHEN** the masthead summary renders
 - **THEN** it reads "Research failed" without a count, and doesn't say "no agents working".
 
-#### Scenario: A truncated work list for a counted batch
+#### Scenario: A truncated work list beside the batch's own counts
 
 - **GIVEN** the open batch with its steps counted, and a work list cut at its limit
 - **WHEN** the masthead summary renders

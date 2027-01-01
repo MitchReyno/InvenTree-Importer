@@ -15,7 +15,7 @@ One flag was rejected: each change to the contracts' rewriter would then run eve
 
 ## Where each deep test runs
 
-- **Unit suites** switch profile in the job that always runs them. The frontend stays inside its 20-minute step limit: 11 and 4 minutes across its two jobs. The intake unit step took 16 minutes with coverage on, so a deep run gives it 30.
+- **Unit suites** switch profile in the job that always runs them. On slower runners the intake unit step took 16 minutes and the frontend component step 18, so a deep run gives each 30 instead of 20. The other frontend job takes 4.
 - **Tier files** run for up to 12 minutes each on top of shards that take 15, so each has a job, **Integration deep** or **Functional deep**. The shards leave those files out (`INTAKE_TEST_DEEP_ELSEWHERE`), and the rollup fails if a shard runs one or misses any other.
 - **The contracts comparison** takes up to 20 minutes, as long as a step may in Packages and tooling, so it has a job. The sample is then left out there, and the collected-files check is told so (`--elsewhere`).
 

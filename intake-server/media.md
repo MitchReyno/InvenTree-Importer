@@ -56,11 +56,11 @@ Workers reserve a decoder slot before claiming a command. A full dispatcher leav
 The claim takes the oldest command that is unclaimed or deferred; taking a deferred one deletes its deferral under the command's row lock, and a worker that finds the deferral already gone takes nothing.
 Any other failure still ends `interrupted`, which is never replayed. A one-shot worker run that defers says so, and the next run takes the command.
 
-Additive media plans seal supporting provenance and selected file destinations under the
-original approval/run. All supporting bytes are checked before stock dispatch. Attachment
-confirmation requires byte/hash and stock/artifact verification. Unknown ACKs authorize
-explicit reads only; positive no-effect repair never creates extra stock. Removed confirmed
-attachments remain historical effects and cannot be replaced. Check [deployment capabilities](src/execution/ARCHITECTURE.md#designated-targets) before enabling any effects.
+An effects plan seals its evidence and the file destinations chosen for it, under one approval and
+run. Every file is read from the store before the first request. An upload is confirmed by reading
+the attachment and its bytes back. One whose outcome is unknown is never sent again: it is checked
+when InvenTree gave its ID, and otherwise waits for the operator's answer. One proven not sent can
+be resumed. No recovery of a file creates stock. Check [deployment capabilities](src/execution/ARCHITECTURE.md#designated-targets) before enabling any effects.
 
 ### Question figures
 
@@ -95,8 +95,7 @@ An Images session's `images/1` crops (recipe `/2`, `bench-intake-view/2`) are re
 The operator confirms with the media edit `select_images` (`media/image-selections/image-selection-edit.service.ts`): each recipe `/2` must name a present, ready original of the batch with its digest and page size and fit its page; it becomes a derived crop through `media_derivation` and a decode command, reusing a queued or ready derivation of the same recipe.
 The set is appended to `media_image_selection` and its items (one Part image, up to eight ordered stock images); the latest row is the lot's current set, and an empty row clears it.
 The media worker derives a recipe `/2` as the decoder's lossless PNG crop. Removing a photo writes a new set without its crops for each affected lot; restoring it keeps them cleared.
-On a deployment whose capability is `owned-fake-effects/3`, preparation seals a lot's confirmed images into its `bench-effects-plan/3` plan (`review/stage-plan.service.ts`): each stock image becomes its own stock attachment, up to eight per lot with its ordinary attachment selection, and the Part image becomes one `part_image` effect for a Part the run creates or for an existing target that pass 3 read as having none.
-On `owned-fake-effects/1` or `/2` such a lot is blocked by name. Only tests provision a `/3` deployment.
+Preparation seals a lot's confirmed images into its plan (`review/stage-plan.service.ts`): each stock image becomes its own stock attachment, up to eight per lot with its ordinary attachment selection, and the Part image becomes one `part_image` effect for a Part the run creates or for an existing target that pass 3 read as having none.
 
 ### PDF page extracts
 

@@ -228,7 +228,7 @@ export function manualWorkspace(read: CaptureSnapshotDto = fixture): ManualWorks
     batch_id: read.id,
     revision: read.revision,
     supported: true,
-    capability: 'owned-fake-stock/1',
+    capability: 'owned-fake-effects/5',
     lots: read.lots.map((lot) => ({
       lot_id: lot.id,
       reviewed: false,

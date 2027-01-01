@@ -1,12 +1,11 @@
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
   shownSku,
   type ManualOrderLotDto,
   type ManualPreviewDto,
   type PreparationNodeDto,
 } from '@invimport/contracts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { placeholderKey } from '#/execution/effects/purchase-order-plan.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
 
 export const orderNodeKey = (draftId: string) => `order:${draftId}`
 
@@ -36,8 +35,8 @@ function lineDetail({ packs, pack_size: size, price }: NonNullable<ManualOrderLo
  * The plan's order, its lines and any made-up supplier part, as the preparation showed them. The
  * order InvenTree has stays `exists`: only what is made counts as new.
  */
-export function orderNodes(plan: ExecutablePlan, preview: ManualPreviewDto): OrderNode[] {
-  const order = isEffectsPlan(plan) ? plan.purchaseOrder : undefined
+export function orderNodes(plan: EffectsPlan, preview: ManualPreviewDto): OrderNode[] {
+  const order = plan.purchaseOrder
   const shown = preview.order_plan
   if (!order || !shown) {
     return []

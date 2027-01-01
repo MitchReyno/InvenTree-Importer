@@ -43,7 +43,7 @@ describe('inventree-1.7.8-orders-fake', () => {
 
   beforeAll(async () => {
     db = await isolatedDatabase({ migrate: false })
-    fake = await inventoryFake(db.pool, 0, false, false, true, true, 'inventree-1.5.0-fifth')
+    fake = await inventoryFake(db.pool, 0, false, true, true, 'inventree-1.5.0-fifth')
     await fake.seedMatch({
       parts: [
         { pk: PART, name: 'Order recording part 1' },

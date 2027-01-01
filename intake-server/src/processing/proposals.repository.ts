@@ -2,6 +2,8 @@ import { eq, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
+import { readsStaleSql } from './inputs.repository.ts'
+import { NEWEST_FOR_LOT } from './lot-order.ts'
 import type { CropRow } from './model.ts'
 import { processingProposals } from './schema.ts'
 
@@ -121,7 +123,7 @@ export function selectDoubtfulIdentityBatch(client: PoolClient, lotId: string) {
  * The scope's live batches, apart from `openBatchId`, with a current Examine record that gave a Low
  * or undetermined value of these fields, each with its stream's head. Every batch with an open field
  * question is among them, and so is one whose question was answered or whose lot is gone: only the
- * field model tells them apart. Records are decoded for these batches' current leads alone.
+ * field model tells them apart. A record counts whichever of the lead's sessions published it.
  */
 export async function selectDoubtfulBatches(
   client: PoolClient,
@@ -136,7 +138,8 @@ export async function selectDoubtfulBatches(
        FROM public.capture_batch b
        JOIN public.ui_stream e ON e.id=b.stream_id
        JOIN public.processing_job j ON j.batch_id=b.id AND j.stage='examine'
-       JOIN public.processing_proposal p ON p.attempt_id=j.current_attempt_id
+       JOIN public.processing_attempt a ON a.job_id=j.id
+       JOIN public.processing_proposal p ON p.attempt_id=a.id
        WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
          AND b.id IS DISTINCT FROM $5::uuid
          AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
@@ -225,18 +228,17 @@ export function selectBatchProposalImages(client: PoolClient, batchId: string) {
   )
 }
 
+/** A row when the newest stage output the attempt published for the lot isn't stale. */
 export function selectInForceLotProposal(client: PoolClient, attemptId: string, lotId: string) {
   return client.query(
-    `SELECT 1 FROM public.processing_proposal p
-     WHERE p.attempt_id=$1
-       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
-       AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' = ANY($3::text[])
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
-       AND EXISTS (SELECT 1 FROM public.processing_proposal_match pm
-                   JOIN public.processing_match m ON m.lot_id=pm.lot_id
-                   WHERE pm.proposal_id=p.id AND pm.outcome_revision=m.outcome_revision
-                     AND pm.identity_revision=m.identity_revision)
-     LIMIT 1`,
+    `SELECT 1 FROM (
+       SELECT p.id FROM public.processing_proposal p
+       JOIN public.processing_message msg ON msg.id=p.message_id
+       WHERE p.attempt_id=$1
+         AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
+         AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' = ANY($3::text[])
+       ORDER BY msg.sequence DESC, p.id DESC LIMIT 1) newest
+     WHERE NOT ${readsStaleSql('ARRAY[newest.id]')}`,
     [attemptId, lotId, ['research/1', 'images/1']],
   )
 }
@@ -273,39 +275,50 @@ export function selectProposalAttemptId(client: PoolClient, proposalId: string) 
   )
 }
 
-// TODO(#1690): a group's attempt number and sequence don't order a lot's sessions.
-/** The lot's current proposals under its outcome and identity, newest attempt first. */
+interface LotProposalRow {
+  id: string
+  value_bytes: Buffer
+  value_digest: Buffer
+  stale: boolean
+}
+
+/** The lot's proposals under this outcome and identity, newest first, the stale ones marked. */
 export function selectLotProposals(
   client: PoolClient,
   lotId: string,
   facts: { outcome_revision: string; identity_revision: string },
 ) {
-  return client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
-    `SELECT p.value_bytes, p.value_digest FROM public.processing_proposal p
+  return client.query<LotProposalRow>(
+    `SELECT p.id, p.value_bytes, p.value_digest,
+       ${readsStaleSql('ARRAY[p.id]')} AS stale
+     FROM public.processing_proposal p
      JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
      JOIN public.processing_message m ON m.id = p.message_id
      LEFT JOIN public.processing_attempt a ON a.id = p.attempt_id
+     LEFT JOIN public.processing_attempt_lot member
+       ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
      WHERE pm.lot_id = $1 AND pm.outcome_revision = $2 AND pm.identity_revision = $3
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id = p.id)
-     ORDER BY a.number DESC NULLS LAST, m.sequence DESC, p.id DESC`,
+     ORDER BY ${NEWEST_FOR_LOT}`,
     [lotId, facts.outcome_revision, facts.identity_revision],
   )
 }
 
-// TODO(#1690): a group's attempt number and sequence don't order a lot's sessions.
-/** A lot's proposals under its outcome and identity as Match has them now, newest first. */
+/** A lot's proposals under its outcome and identity as Match has them now, as above. */
 export function selectCurrentLotProposals(client: PoolClient, lotId: string) {
-  return client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
-    `SELECT p.value_bytes, p.value_digest FROM public.processing_proposal p
+  return client.query<LotProposalRow>(
+    `SELECT p.id, p.value_bytes, p.value_digest,
+       ${readsStaleSql('ARRAY[p.id]')} AS stale
+     FROM public.processing_proposal p
      JOIN public.processing_proposal_match pm ON pm.proposal_id = p.id
      JOIN public.processing_match current ON current.lot_id = pm.lot_id
        AND current.outcome_revision = pm.outcome_revision
        AND current.identity_revision = pm.identity_revision
      JOIN public.processing_message m ON m.id = p.message_id
      LEFT JOIN public.processing_attempt a ON a.id = p.attempt_id
+     LEFT JOIN public.processing_attempt_lot member
+       ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
      WHERE pm.lot_id = $1
-       AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id = p.id)
-     ORDER BY a.number DESC NULLS LAST, m.sequence DESC, p.id DESC`,
+     ORDER BY ${NEWEST_FOR_LOT}`,
     [lotId],
   )
 }

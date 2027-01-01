@@ -5,7 +5,7 @@ import { selectSentCreateIntent } from './supported-journal.repository.ts'
 import {
   hasOwnManufacturer,
   noteBody,
-  parameterModelType,
+  PARAMETER_MODEL_TYPE,
   partCreateBody,
   supportedCreateBody,
   type SupportedCreateBody,
@@ -22,7 +22,6 @@ import { isCatalogueCreateKind } from './catalogue-plan.ts'
 import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
 import { supportedStates, type SupportedState } from './effects-state.service.ts'
 import { effectStepKind, type EffectStep } from './effects-step.ts'
-import { isRealServerVersion } from './effects-version.ts'
 import { isCompanyPartKind } from './existing-part-changes.ts'
 import { linkedStockBody, orderCreateBody, receivedStockBody } from './order-bodies.ts'
 import { isReceivedLot, orderLotOf } from './order-steps.ts'
@@ -126,10 +125,7 @@ async function matchesPlan(
     const location = step.locationOperationKey
       ? attributed(step.locationOperationKey)
       : step.location
-    const real = isRealServerVersion(plan.version)
-    const sent = real
-      ? { quantity: step.quantity, ...sentDetails(step.details) }
-      : { quantity: step.quantity, barcode: step.barcode }
+    const sent = { quantity: step.quantity, ...sentDetails(step.details) }
     const partPk = step.part ?? attributed(step.partOperationKey)
     if (orderLotOf(plan, step.operationKey)) {
       if (partPk === null || location === undefined) {
@@ -147,7 +143,7 @@ async function matchesPlan(
     // Exactly these fields: an extra one would be compared with the record as if approved.
     return (
       has(sent) &&
-      (!real || Object.keys(body).length === Object.keys(sent).length + 2) &&
+      Object.keys(body).length === Object.keys(sent).length + 2 &&
       body.part !== null &&
       body.part === partPk &&
       'location' in body &&
@@ -189,7 +185,7 @@ async function matchesPlan(
     return false
   }
   if (step.kind === 'parameter') {
-    return body.model_type === parameterModelType(plan) && body.model_id === destination
+    return body.model_type === PARAMETER_MODEL_TYPE && body.model_id === destination
   }
   if (step.kind === 'supplier' && hasOwnManufacturer(step)) {
     const manufacturer = attributed(logicalEffectKey(step.partSubjectId, 'manufacturer'))

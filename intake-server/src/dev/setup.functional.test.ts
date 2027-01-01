@@ -23,7 +23,6 @@ import {
   FIFTH_EFFECTS_BUILD,
   OWNED_FIFTH_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
-import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
 
 useSystemClock()
@@ -145,7 +144,6 @@ describe('setup', () => {
       }
       const profile = state.runnerConfig.profile
       assert.strictEqual(profile.effectsCapability, OWNED_FIFTH_EFFECTS_CAPABILITY)
-      assert.strictEqual(profile.attachmentCapability, MEDIA_CAPABILITY)
       assert.strictEqual(profile.credential, FAKE_WRITER_TOKEN)
       assert.strictEqual(state.readKey, FAKE_READER_TOKEN)
       const activation = JSON.parse(

@@ -71,7 +71,7 @@ const FILE_KINDS = [
  * What the executor keeps of a write's reply (`retain`, effects-request.service.ts). A lost reply
  * leaves a PK only for an update, and a file is never confirmed by its upload.
  */
-function writeEvidence(plan: EffectsPlan, kind: string, write: SentWrite) {
+function writeEvidence(kind: string, write: SentWrite) {
   const { reply, body, updatedPk } = write
   const found = reply
     ? supportedResponseEvidence(
@@ -79,7 +79,7 @@ function writeEvidence(plan: EffectsPlan, kind: string, write: SentWrite) {
         Buffer.from(JSON.stringify(reply.body)),
         body,
         updatedPk === undefined ? 201 : 200,
-        replyRules(plan.version, kind),
+        replyRules(kind),
       )
     : { pks: [], confirmed: false }
   const onRecord = updatedPk === undefined || found.pks[0] === updatedPk
@@ -151,7 +151,7 @@ class FakeJournal {
       const kind = this.#kinds.get(operationKey)!
       const request = { kind, ...(updatedPk === undefined ? {} : { updatedPk }), body }
       const intent = this.#exchange(operationKey, 'create', request, reply)
-      const { certainty, remotePks } = writeEvidence(plan, kind, write)
+      const { certainty, remotePks } = writeEvidence(kind, write)
       this.insert('effect', { ...intent, certainty, remote_pks: remotePks })
     }
     for (const { operationKey, kind, request, body, corrupt, assesses, settles } of missing) {
@@ -440,7 +440,6 @@ function authorityRoutes(plan: EffectsPlan): Route[] {
     ['from "executor_supported_operation"', indexed],
     ['from "executor_part_transfer"', transfers],
     // The earlier executor's stock uploads: a run of these plans has none.
-    [/from "executor_attachment(_intent|_verification)?"/, []],
   ]
   return [
     { match: /^(BEGIN|COMMIT|ROLLBACK)$/, reply: () => [] },

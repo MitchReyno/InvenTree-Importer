@@ -75,7 +75,6 @@ const operation = (
   quantity: '10',
   certainty,
   remote_pk: pk,
-  recovery_allowed: false,
 })
 
 function run(n: number, value: Partial<ManualRunDto>): ManualRunDto {
@@ -113,7 +112,7 @@ const confirmed = run(1, {
   ] as ManualRunDto['part_outputs'],
 })
 const uncertain = run(2, {
-  capability: 'owned-fake-effects/3',
+  capability: 'owned-fake-effects/5',
   state: 'recovery_required',
   effect_certainty: 'unknown',
   attributed_stock_ids: ['7102'],
@@ -352,7 +351,6 @@ describe('Added', () => {
     expect(round).toHaveTextContent(
       'InvenTree may have made a change this round hasn’t confirmed, or the original physical owner may still be active. This round creates nothing again.',
     )
-    expect(round).not.toHaveTextContent('import reference')
     expect(within(round).queryByRole('button', { name: /create|retry|again/i })).toBeNull()
   })
 
@@ -380,7 +378,6 @@ describe('Added', () => {
       />,
     )
     const round = screen.getByRole('region', { name: 'Round 6' })
-    expect(round).not.toHaveTextContent('import reference')
     expect(round).toHaveTextContent(
       'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3. This round never creates it again.',
     )
@@ -555,7 +552,6 @@ describe('Added', () => {
       capability: 'inventree-effects/1',
       approved_at: '2026-12-21T09:00:00.000Z',
       part_attachments: [],
-      attachments: [],
       state,
       effect_certainty: facts.stock.certainty,
       confirmed_stock_ids: stockConfirmed ? [stockPk] : [],
@@ -1006,20 +1002,12 @@ describe('Added', () => {
     expect(strip).not.toHaveTextContent('Queued')
   })
 
-  it('a /4 round on the owned test inventory never says it checks by import reference', () => {
+  it('a /4 round on the owned test inventory says where to look', () => {
     setup([{ ...lostFourth(7), capability: 'owned-fake-effects/4' }], [], OWNED)
     const round = screen.getByRole('region', { name: 'Round 7' })
-    expect(round).not.toHaveTextContent('import reference')
     expect(round).toHaveTextContent(
       'It isn’t known whether Packet C was added to InvenTree. Look there for a stock item of RES-0144 10k resistor in Drawer 3.',
     )
-  })
-
-  it('a round that does not name its plan claims no import reference', () => {
-    const { capability: _, ...unnamed } = lostFourth(8)
-    setup([unnamed as ManualRunDto], [], OWNED)
-    const round = screen.getByRole('region', { name: 'Round 8' })
-    expect(round).not.toHaveTextContent('import reference')
   })
 
   it('behind the whole window, backs the outcome strip and the empty state', () => {
@@ -1066,11 +1054,11 @@ describe('Added', () => {
     )
   })
 
-  it('checks an uncertain stock item by its import reference and never offers to create it again', () => {
+  it('says an uncertain stock item isn’t known and never offers to create it again', () => {
     const { command, rerender } = setup([uncertain])
     const round = screen.getByRole('region', { name: 'Round 2' })
     expect(round).toHaveTextContent(
-      'Packet B’s result isn’t known yet; it is checked by its import reference. This round never creates it again.',
+      'Packet B’s result isn’t known yet. This round never creates it again.',
     )
     expect(within(round).queryByRole('button', { name: /Packet B/ })).not.toBeInTheDocument()
     expect(command).not.toHaveBeenCalled()
@@ -1393,21 +1381,27 @@ describe('Added', () => {
     ).toHaveTextContent(/^Packet D\s*\S/)
   })
 
-  it('counts a stopped round to resume and an attachment to repair as needing attention', async () => {
+  const unsentStep = (extra: Partial<SupportedEffectResultDto>): SupportedEffectResultDto => ({
+    ...uncertain.supported_effects![1]!,
+    ...extra,
+  })
+
+  it('counts a round to resume and one whose record changed as needing attention', async () => {
     const user = userEvent.setup()
     const stopped = run(3, {
       state: 'settled_incomplete',
-      effect_certainty: 'confirmed',
-      operations: [{ ...operation(lotA, 'none', null), recovery_allowed: true }],
+      effect_certainty: 'none',
+      supported_effects: [unsentStep({ certainty: 'none', recovery_action: 'resume_effect' })],
     })
     const repair = run(4, {
-      attachments: [
-        {
+      supported_effects: [
+        unsentStep({
           certainty: 'confirmed',
+          remote_pks: ['311'],
           verification: 'missing_or_changed',
-          recovery_action: 'repair_attachment',
-        },
-      ] as never,
+          recovery_action: 'verify_effect',
+        }),
+      ],
     })
     setup([confirmed, stopped, repair])
     await user.click(screen.getByRole('button', { name: 'Needs attention, 2' }))

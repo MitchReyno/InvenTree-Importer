@@ -201,7 +201,6 @@ export const partPreview: ManualPreviewDto = {
   target_revision: '1',
   capability: 'owned-fake-effects/5',
   part_attachments: [],
-  attachments: [],
   evidence: [],
   media_inputs_sha256: 'd'.repeat(64),
   supported_effects: partEffects(),
@@ -347,7 +346,6 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
         quantity: '25',
         certainty: stock,
         remote_pk: stockPks[0] ?? null,
-        recovery_allowed: false,
         part_label: 'RES-0144',
         location_label: 'Drawer 43',
       },
@@ -355,7 +353,6 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
     part_attachments: [],
     part_outputs: [],
     supported_effects: supported,
-    attachments: [],
     cursor: { stream_id: id(5), sequence: '9' },
   }
 }
