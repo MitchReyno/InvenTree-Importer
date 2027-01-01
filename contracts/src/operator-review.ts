@@ -99,20 +99,6 @@ export const IssueDisposition = object({
 const lotIds = (minItems: number, maxItems: number) =>
   Type.Array(Id, { minItems, maxItems, uniqueItems: true })
 
-/** Only named fields change; omitted fields keep their exact retained selection. */
-export const BulkEdit = object({
-  expected_revision: Revision,
-  preview: Type.Boolean(),
-  lot_ids: lotIds(1, MAX_ACTIVE_LOTS),
-  change: Type.Object(
-    {
-      quantity: Type.Optional(CaptureQuantity),
-      location: Type.Optional(CaptureLocation),
-    },
-    { additionalProperties: false, minProperties: 1 },
-  ),
-})
-
 export const OperatorImpact = object({
   /** Lots and Part proposals whose current review would no longer match. */
   invalidated_review_subject_ids: Type.Array(Id, { maxItems: 200 }),
@@ -130,6 +116,34 @@ export const OperatorImpact = object({
     object({ part_id: Type.Union([Id, Type.Null()]), label }),
     Type.Null(),
   ]),
+})
+
+/**
+ * A command is previewed, then applied with the impact its preview gave. It is refused as
+ * `impact_changed`, applying nothing, when it would do anything else by then: marking a lot
+ * reviewed, for one, leaves the batch's revision.
+ */
+const previewable = <T extends TProperties>(command: T) =>
+  Type.Union([
+    object({ expected_revision: Revision, preview: Type.Literal(true), ...command }),
+    object({
+      expected_revision: Revision,
+      preview: Type.Literal(false),
+      previewed: OperatorImpact,
+      ...command,
+    }),
+  ])
+
+/** Only named fields change; omitted fields keep their exact retained selection. */
+export const BulkEdit = previewable({
+  lot_ids: lotIds(1, MAX_ACTIVE_LOTS),
+  change: Type.Object(
+    {
+      quantity: Type.Optional(CaptureQuantity),
+      location: Type.Optional(CaptureLocation),
+    },
+    { additionalProperties: false, minProperties: 1 },
+  ),
 })
 
 const operatorOutcome = object({
@@ -154,9 +168,7 @@ const moveDestination = Type.Union([
   object({ kind: Type.Literal('none') }),
 ])
 
-export const Restructure = object({
-  expected_revision: Revision,
-  preview: Type.Boolean(),
+export const Restructure = previewable({
   change: Type.Union([
     object({
       kind: Type.Literal('split_lot'),

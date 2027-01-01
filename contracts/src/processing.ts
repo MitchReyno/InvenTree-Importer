@@ -832,6 +832,7 @@ export const StagePublishedProposal = Type.Union([
 
 export const ProcessingBlocker = Type.Union([
   Type.Literal('media_not_ready'),
+  // Also why a waiting lot's job failed with no attempt: its inputs, notes included, were too large.
   Type.Literal('media_input_capacity'),
   Type.Literal('worker_version_conflict'),
   // Only for an unclaimed lot: no session takes its inputs until the operator changes them.

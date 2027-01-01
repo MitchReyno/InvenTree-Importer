@@ -5,7 +5,7 @@ import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import {
   citations,
@@ -165,22 +165,17 @@ describe('successors of an identity that no longer stands', () => {
     const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
     // Split without moving its observations: nothing the identity kept changes but the lot's life.
     const current = await snapshotOf(fixture, batchId)
-    await operatorReviewService(fixture.db.pool, fixture.config).restructure(
-      batchId,
-      randomUUID(),
-      {
-        expected_revision: current.revision,
-        preview: false,
-        change: {
-          kind: 'split_lot',
-          lot_id: led.id,
-          children: [
-            { label: 'LED half A', quantity: '250' },
-            { label: 'LED half B', quantity: '250' },
-          ],
-        },
+    await previewedCommands(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
+      expected_revision: current.revision,
+      change: {
+        kind: 'split_lot',
+        lot_id: led.id,
+        children: [
+          { label: 'LED half A', quantity: '250' },
+          { label: 'LED half B', quantity: '250' },
+        ],
       },
-    )
+    })
     const facts = await transaction(fixture.runner.pool, (client) =>
       proposalCurrentnessFacts(client, batchId, [identityId]),
     )
@@ -292,22 +287,17 @@ describe('successors of an identity that no longer stands', () => {
       assert.strictEqual(published.ok, true, JSON.stringify(published))
       const research = await stageJob(batch, '16 mhz crystal', 'research')
       const current = await snapshotOf(fixture, batchId)
-      await operatorReviewService(fixture.db.pool, fixture.config).restructure(
-        batchId,
-        randomUUID(),
-        {
-          expected_revision: current.revision,
-          preview: false,
-          change: {
-            kind: 'split_lot',
-            lot_id: led.id,
-            children: [
-              { label: 'LED half A', quantity: '250' },
-              { label: 'LED half B', quantity: '250' },
-            ],
-          },
+      await previewedCommands(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
+        expected_revision: current.revision,
+        change: {
+          kind: 'split_lot',
+          lot_id: led.id,
+          children: [
+            { label: 'LED half A', quantity: '250' },
+            { label: 'LED half B', quantity: '250' },
+          ],
         },
-      )
+      })
       const facts = await transaction(fixture.runner.pool, (client) =>
         proposalCurrentnessFacts(client, batchId, [String(published.id)]),
       )

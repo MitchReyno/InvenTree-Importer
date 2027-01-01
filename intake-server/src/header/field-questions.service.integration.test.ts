@@ -18,7 +18,7 @@ import { setBatchPause } from '#/agents/pause.service.ts'
 import { transaction } from '#/db/database.ts'
 import { inboxProjection } from '#/inbox/projection.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { fieldQuestionMemory } from '#/processing/field-question-memory.ts'
 import { unreadableBatches } from '#/processing/unreadable-batches.ts'
 import { waitingBatches } from '#/processing/match/work.service.ts'
@@ -415,10 +415,9 @@ describe('field questions in the header', () => {
       if (live.length < 2) {
         return false
       }
-      return operatorReviewService(fixture.db.pool, fixture.config)
+      return previewedCommands(fixture.db.pool, fixture.config)
         .restructure(batchId, randomUUID(), {
           expected_revision: snapshot.revision,
-          preview: false,
           change: {
             kind: 'merge_lots',
             lot_ids: live.slice(0, 2).map((lot) => lot.id),

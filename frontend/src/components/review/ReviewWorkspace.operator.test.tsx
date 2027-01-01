@@ -244,6 +244,7 @@ test.each([new TypeError('connection reset'), new IntakeRequestError(500, 'inter
     expect(apply.mock.calls[1][1]).toEqual({
       expected_revision: '12',
       preview: false,
+      previewed: (await apply.mock.results[0].value).impact,
       lot_ids: [a, b],
       change,
     })

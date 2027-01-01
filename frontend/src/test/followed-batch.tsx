@@ -1,3 +1,4 @@
+import { same } from '#/capture/replan'
 import { act } from '@testing-library/react'
 import { vi } from 'vitest'
 import {
@@ -178,6 +179,33 @@ export function mountFollowed(
   }
 
   /**
+   * Another client marks a lot reviewed, which adds an event and leaves the revision
+   * (`markReviewed` in `intake-server/src/review/mark-reviewed.service.ts`, which refuses one with a
+   * problem or an open warning).
+   */
+  function marksReviewed(id: string) {
+    const { issues } = review.lots.find((lot) => lot.lot_id === id)!
+    const inTheWay = [
+      ...issuesOf(
+        current,
+        current.lots.find((lot) => lot.id === id)!,
+      ),
+      ...issues.filter((issue) => issue.disposition === null),
+    ]
+    if (inTheWay.length) {
+      throw new Error(`${id} can't be reviewed: ${inTheWay[0].code}`)
+    }
+    current = nextCapture(current, { events: 1 })
+    review = {
+      ...review,
+      cursor: current.cursor,
+      lots: review.lots.map((lot) =>
+        lot.lot_id === id ? { ...lot, review_state: 'reviewed' } : lot,
+      ),
+    }
+  }
+
+  /**
    * A split makes its lots and retires the first for good, in one revision that both reads show
    * (`intake-server/src/operator-review/operator-review.service.ts`). They keep its Part and location,
    * and each has its own quantity and the observations it names; the rest stay on the retired lot
@@ -286,23 +314,27 @@ export function mountFollowed(
     return reply
   }
 
-  const outcomes = new Map<string, OperatorOutcomeDto>()
+  const outcomes = new Map<string, { request: string; outcome: OperatorOutcomeDto }>()
 
   /**
-   * An operator command: refused off the batch's revision, or for a retired lot, and a preview saves
-   * nothing (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
+   * An operator command, whose key belongs to its action: refused off the batch's revision, for a retired lot, or when it would undo a
+   * review its preview didn't name. A preview saves nothing (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
    * `requireActiveLots` in `capture/operator-commands.service.ts`).
    */
   async function commanded(
-    input: { expected_revision: string; preview: boolean },
+    input: BulkEditDto | RestructureDto,
     key: string,
     lotIds: readonly string[],
     apply: () => void,
     made: Partial<OperatorImpactDto> = {},
   ): Promise<OperatorOutcomeDto> {
-    const known = outcomes.get(key)
+    const request = canonicalRecord(input)
+    const known = input.preview ? undefined : outcomes.get(key)
     if (known) {
-      return known
+      if (known.request !== request) {
+        throw new IntakeRequestError(409, 'payload_conflict')
+      }
+      return known.outcome
     }
     if (input.expected_revision !== current.revision) {
       throw new IntakeRequestError(412, 'revision_conflict')
@@ -312,27 +344,37 @@ export function mountFollowed(
     }
     const effects = {
       ...impact,
-      invalidated_review_subject_ids: [],
+      invalidated_review_subject_ids: review.lots
+        .filter((lot) => lotIds.includes(lot.lot_id) && lot.review_state === 'reviewed')
+        .map((lot) => lot.lot_id),
       affected_lot_ids: [...lotIds],
       ...made,
     }
     if (input.preview) {
       return { status: 'previewed', revision: current.revision, impact: effects }
     }
+    if (!same(effects, input.previewed)) {
+      throw new IntakeRequestError(409, 'impact_changed')
+    }
+    const before = new Set(current.lots.map((lot) => lot.id))
     apply()
+    const madeIds = current.lots.filter((lot) => !before.has(lot.id)).map((lot) => lot.id)
     const outcome: OperatorOutcomeDto = {
       status: 'applied',
       revision: current.revision,
-      impact: effects,
+      impact: {
+        ...effects,
+        created_lots: effects.created_lots.map((lot, at) => ({ ...lot, lot_id: madeIds[at] })),
+      },
     }
-    outcomes.set(key, outcome)
+    outcomes.set(key, { request, outcome })
     return outcome
   }
 
   async function bulkEdits(_id: string, input: BulkEditDto, key: string) {
     validate('BulkEdit', input)
     const { lot_ids: ids, change: values } = input
-    return commanded(input, key, ids, () => {
+    return commanded(input, `bulk_edit:${key}`, ids, () => {
       change(
         (read) => ({
           ...read,
@@ -343,11 +385,12 @@ export function mountFollowed(
     })
   }
 
-  async function restructures(_id: string, input: RestructureDto, key: string) {
+  async function restructures(_id: string, input: RestructureDto, sentKey: string) {
     validate('Restructure', input)
+    const key = `restructure:${sentKey}`
     const asked = input.change
     if (asked.kind === 'split_lot') {
-      // A preview's lots have no identity yet; what applying answers isn't read by the page.
+      // A preview's lots have no identity yet.
       const made = asked.children.map(({ label }) => ({ lot_id: null, label }))
       return commanded(input, key, [asked.lot_id], () => splits(asked.lot_id, asked.children), {
         retired_lot_ids: [asked.lot_id],
@@ -443,6 +486,7 @@ export function mountFollowed(
     edits,
     resumes: () => change((read) => ({ ...read, archived: false })),
     addLotUnread,
+    marksReviewed,
     splits,
     readsPartAgain,
     instructs,

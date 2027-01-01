@@ -3,6 +3,7 @@ import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
+import type { FakePhoto } from '#test/support/fake-media-batch.ts'
 import { fakeProcessingRead, type FakePublished } from '#test/support/fake-processing-read.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { MAX_JOB_RESULTS } from './limits.ts'
@@ -200,7 +201,7 @@ describe('read.service', () => {
         proposals: proposals.map((proposal) => ({ ...proposal, lot: FIRST.lot })),
         questions: [{ id: ASKED, lot: FIRST.lot }],
       })
-      Object.assign(setup.job(FIRST.job)!, { state, current_attempt_id: null })
+      setup.letGo(FIRST.job, state)
       return setup
     }
 
@@ -268,10 +269,15 @@ describe('read.service', () => {
 
         assert.deepInclude(job, { state, can_cancel: false })
         assert.notProperty(job, 'attempt_id')
+        assert.strictEqual(
+          job.blocked_code,
+          state === 'failed' ? 'media_input_capacity' : undefined,
+        )
         assert.deepEqual([job.proposals[0]!.id, job.questions[0]!.state], [SHEET, 'superseded'])
 
         const archived = { ...setup, snapshot: { ...setup.snapshot, archived: true as const } }
         assert.strictEqual((await jobOf(archived, FIRST)).state, 'superseded')
+        assert.notProperty(await jobOf(archived, FIRST), 'blocked_code')
         const lots = setup.snapshot.lots.map((lot) =>
           lot.id === FIRST.lot ? { ...lot, retired: true as const } : lot,
         )
@@ -279,14 +285,19 @@ describe('read.service', () => {
       }
     })
 
-    test('that never had a session is not listed', async () => {
+    test('that never had a session is listed only when it failed', async () => {
       const setup = await fakeProcessingRead()
-      Object.assign(setup.job(THIRD.job)!, { state: 'cancelled', current_attempt_id: null })
+      setup.letGo(THIRD.job, 'cancelled')
       setup.tables.processing_attempt_lot = setup
         .find('processing_attempt_lot', {})
         .filter(({ job_id }) => job_id !== THIRD.job)
 
       assert.isUndefined(await jobOf(setup, THIRD))
+      setup.job(THIRD.job)!.state = 'failed'
+      assert.deepInclude(await jobOf(setup, THIRD), {
+        state: 'failed',
+        blocked_code: 'media_input_capacity',
+      })
     })
   })
 
@@ -304,7 +315,7 @@ describe('read.service', () => {
         session_history: true,
       })
 
-      Object.assign(setup.job(FIRST.job)!, { state: 'unclaimed', current_attempt_id: null })
+      setup.letGo(FIRST.job, 'unclaimed')
       assert.strictEqual((await question()).state, 'superseded')
     })
 
@@ -351,6 +362,28 @@ describe('read.service', () => {
         [
           ['superseded', 0],
           ['superseded', 0],
+        ],
+      )
+    })
+
+    test('a lot that reads as superseded has no open questions, though its group goes on', async () => {
+      const decoding: FakePhoto = { n: 3, lots: [THIRD.lot], state: null }
+      const setup = await fakeProcessingRead({
+        batch: { photos: [{ n: 1, lots: [FIRST.lot] }, { n: 2, lots: [SECOND.lot] }, decoding] },
+        questions: [
+          { id: ASKED, lot: FIRST.lot },
+          { id: SETTLED, lot: SECOND.lot },
+        ],
+      })
+      decoding.lots = [SECOND.lot, THIRD.lot]
+
+      const { jobs } = await processingSummary(setup.client, setup.config, setup.snapshot)
+
+      assert.deepEqual(
+        jobs.map(({ id, open_questions, state }) => [id, state, open_questions]),
+        [
+          [FIRST.job, 'running', 1],
+          [SECOND.job, 'superseded', 0],
         ],
       )
     })

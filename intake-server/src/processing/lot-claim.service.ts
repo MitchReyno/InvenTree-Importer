@@ -754,7 +754,6 @@ async function restartOne(
 }
 
 /** Notify Processing readers in the transaction that ended this queue generation. */
-// TODO(#1644): Processing gives no reason for a lot that fails here, and doesn't list a first wait.
 async function endQueuedLot(
   client: PoolClient,
   batchId: string,

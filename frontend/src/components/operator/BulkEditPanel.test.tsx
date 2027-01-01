@@ -70,6 +70,7 @@ test('a previewed bulk edit applies to the selected lots and releases the guard'
     'batch-1',
     expect.objectContaining({
       preview: false,
+      previewed: impact,
       lot_ids: ['lot-a', 'lot-b'],
       change: { quantity: { mode: 'unknown' } },
     }),

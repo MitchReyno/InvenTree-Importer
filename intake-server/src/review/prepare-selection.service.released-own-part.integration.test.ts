@@ -13,6 +13,7 @@ import {
 } from '#test/support/stage-preparation.ts'
 import { snapshotOf, prepare, prepared } from '#test/support/batch-routes.ts'
 import { MPN, MAKER } from '#test/support/known-parts.ts'
+import { applyPreviewed } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -160,9 +161,8 @@ describe('preparing a lot whose Part an earlier round made', () => {
     )
 
     const { revision } = await snapshotOf(fixture, batchId)
-    const moved = await fixture.http(`/batches/${batchId}/restructures`, {
+    const moved = await applyPreviewed(fixture.http, `/batches/${batchId}/restructures`, {
       expected_revision: revision,
-      preview: false,
       change: {
         kind: 'move_lots',
         lot_ids: [a],

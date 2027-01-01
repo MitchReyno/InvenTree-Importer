@@ -143,18 +143,25 @@ function problemItems({ batchId, flags = [], review }: AttentionSources): Attent
     }))
 }
 
+/** A job that failed with no attempt was refused before a session could take its lot. */
+function failedOutcome(job: ProcessingSnapshotDto['jobs'][number]) {
+  if (job.state !== 'failed') {
+    return 'attempt was interrupted'
+  }
+  return job.attempt_id === undefined ? 'session couldn’t start' : 'attempt failed'
+}
+
 function failedJobItems({ batchId, processing }: AttentionSources): AttentionItemDto[] {
   return (processing?.jobs ?? [])
     .filter((job) => FAILED_JOB_STATES.has(job.state))
     .map((job) => {
       const step = STEP_BY_STAGE[job.stage] ?? 'overview'
-      const outcome = job.state === 'failed' ? 'failed' : 'was interrupted'
 
       return {
         key: `failed:${job.id}`,
         group: 'failed_job' as const,
         tab: 'processing' as const,
-        title: `${STEP_LABEL[step] ?? 'A Processing'} attempt ${outcome}`,
+        title: `${STEP_LABEL[step] ?? 'A Processing'} ${failedOutcome(job)}`,
         detail: null,
         route: `${batchId}/processing/${step}`,
       }

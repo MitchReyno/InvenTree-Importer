@@ -1389,6 +1389,22 @@ export interface OperatorCommandScope {
 const MAX_CAPTURE_SUBJECTS = 100
 
 /** Lock a batch for a T08 operator command with the same revision and archive rules as edits. */
+/**
+ * The ID of the `place`th lot or Part a command makes at a revision, in UUID form. Lots are read in ID
+ * order, and a Part takes values from its first, so a preview and its apply must make the same ones.
+ */
+function madeSubjectId(batchId: string, revision: string, place: number) {
+  const hex = sha256(JSON.stringify([batchId, revision, place])).toString('hex')
+  const variant = ((parseInt(hex[16], 16) & 3) | 8).toString(16)
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `8${hex.slice(13, 16)}`,
+    `${variant}${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-')
+}
+
 export async function lockCaptureForOperatorCommand(
   client: PoolClient,
   config: CaptureBinding,
@@ -1406,13 +1422,15 @@ export async function lockCaptureForOperatorCommand(
   const retiredResult = await selectRetiredLotIds(client, batchId)
   const nextRevision = (BigInt(retained.revision) + 1n).toString()
   let subjectCount = subjects.length
+  let made = 0
   const initial = await snapshot(client, config, batchId, retained)
 
   async function addSubject(kind: 'lot' | 'part', label: string) {
     if (subjectCount >= MAX_CAPTURE_SUBJECTS) {
       fail('capture_capacity', 409)
     }
-    const id = randomUUID()
+    made += 1
+    const id = madeSubjectId(batchId, nextRevision, made)
     await insertSubject(client, { batchId, id, kind, label })
     subjectCount += 1
     return id
