@@ -569,3 +569,9 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A message retried through another lot of a group told its result under the lot it was sent through. It is told where Retry was pressed.
 
   - The sequence test now checks that rule on every request, and adds a view with a cached, older history. It failed with the send half removed (three of three at the CI count) and with the retry half removed (one of three, and always in `SessionComposer.test.tsx`).
+
+  - Round 4 (`c63e162d1`): two blocking, both fixed.
+    - On a page whose history lagged, a message sent to the newer session appeared in the earlier one's transcript. The transcript now shows what was sent to the session it shows.
+    - An earlier session's page, before Processing had loaded, showed the newer session's draft in an open box, where typing replaced it. A page or drawer not yet known to be current hides a draft for another session and keeps its box closed, and closing such a drawer keeps the draft.
+
+  - Impact check before round 5: each thing these views show, and the session it comes from. The transcript, its overlay and the "another session" labels follow the session on screen; sending, the next step and the box follow Processing. The drawer reads its own session's history, so its transcript can't differ.

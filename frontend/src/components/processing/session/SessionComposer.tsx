@@ -70,6 +70,7 @@ export function SessionComposer({
       jobId={jobId}
       attemptId={attemptId ?? UNPINNED_SESSION}
       past={job !== undefined && attemptId !== undefined && !current}
+      unverified={job === undefined && attemptId !== undefined}
       shownAttemptId={history?.session.current_attempt_id}
       state={(current ? job.session_state : past?.session_state) ?? 'queued'}
       continuation={current ? job.continuation : past?.continuation}

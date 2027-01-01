@@ -100,7 +100,12 @@ export function SessionPage(props: Props) {
   const sendAttempt =
     props.attemptId ?? (props.verified ? props.job?.attempt_id : undefined) ?? undefined
   const storeKey = usePendingSendKey(batchId, sendAttempt ?? UNPINNED_SESSION)
-  const pending = usePendingSends(storeKey)
+  // The transcript shows what was sent to the session it shows, which can lag behind Processing.
+  const transcriptKey = usePendingSendKey(
+    batchId,
+    held?.session.current_attempt_id ?? sendAttempt ?? UNPINNED_SESSION,
+  )
+  const pending = usePendingSends(transcriptKey)
   // A definite "not found" wins over history read earlier, which may belong to another scope.
   if (isNotFound(query.error)) {
     return (

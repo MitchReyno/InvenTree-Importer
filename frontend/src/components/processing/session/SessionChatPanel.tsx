@@ -55,6 +55,8 @@ interface Props {
   attemptId: string
   /** Whether the lot has moved on from this session, which then takes nothing more. */
   past?: boolean
+  /** Whether no verified Processing read has said yet if the named session is the lot's own. */
+  unverified?: boolean
   /** The session on screen, for a draft typed before `attemptId` is known. */
   shownAttemptId?: string
   /**
@@ -191,6 +193,7 @@ export function SessionChatPanel({
   label = 'Message this session',
   attemptId,
   past = false,
+  unverified = false,
   shownAttemptId,
   sendUnavailable,
   readyNow = () => true,
@@ -219,8 +222,10 @@ export function SessionChatPanel({
   // Nothing new goes to a session that isn't on screen until the operator says so here.
   const [confirmedFor, setConfirmedFor] = useState<string | null>(null)
   const unseen = newerUnseen && confirmedFor !== target
-  // A past session's box shows only what was written for it.
-  const draft = past && foreign ? '' : kept
+  // A past session's box shows only what was written for it, as does one not yet known to be
+  // current. Typing there would replace the draft it hides.
+  const hidden = foreign && (past || unverified)
+  const draft = hidden ? '' : kept
   const keptProblem = usePendingProblem(draftKey)
   const ownRefusal = draft ? keptProblem : ''
   const elsewhere =
@@ -245,10 +250,13 @@ export function SessionChatPanel({
   const unconfirmed = unsettled.filter((send) => send.status === 'unconfirmed')
   // A cancelled session takes no messages, and one kept as history reads nothing sent to it.
   const cancelled = state === 'cancelled' || continuation?.stopped === 'cancelled'
-  const closed = cancelled || past || continuationEnded(continuation)
-  const closedReason = cancelled
-    ? 'This session was cancelled, so it can’t take messages.'
-    : 'This session is kept as history, so it can’t take messages.'
+  const ended = cancelled || past || continuationEnded(continuation)
+  const closed = ended || hidden
+  const closedReason = !ended
+    ? 'This lot has a draft for another session, so this box waits for Processing to load.'
+    : cancelled
+      ? 'This session was cancelled, so it can’t take messages.'
+      : 'This session is kept as history, so it can’t take messages.'
   const next = nextStep(state, continuation, lotLabel)
   const tooLong = draft.length > MAX_MESSAGE
   const sendBlocked =
@@ -374,7 +382,7 @@ export function SessionChatPanel({
       {unconfirmed.map((item) => (
         <Unconfirmed role="alert" key={item.key}>
           Sending “{item.text}”{' '}
-          {item.session.attemptId !== attemptId && 'to another session of this lot '}
+          {item.session.attemptId !== onScreen && 'to another session of this lot '}
           was not confirmed. It may already be queued.{' '}
           {retryProblem.key === item.key && retryProblem.problem}
           <span>
@@ -389,7 +397,7 @@ export function SessionChatPanel({
       ))}
       {returned.map((item) => (
         <Unconfirmed role="alert" key={item.key}>
-          “{item.text}” {item.session.attemptId !== attemptId && 'to another session of this lot '}
+          “{item.text}” {item.session.attemptId !== onScreen && 'to another session of this lot '}
           wasn’t queued. {item.problem}
           <span>
             {target !== undefined && !closed && item.jobId === jobId && (

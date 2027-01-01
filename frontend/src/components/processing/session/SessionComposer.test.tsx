@@ -295,3 +295,25 @@ test('a message sent through one lot of a group is told where its Retry was pres
   await userEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
   expect(await screen.findByText('“Look again” was queued.')).toBeVisible()
 })
+
+test('an earlier session’s page neither shows nor replaces a newer one’s draft while it loads', async () => {
+  show(next)
+  await userEvent.type(box(), 'For the second')
+  cleanup()
+
+  const composer = show({ attemptId: H.attempt, job: undefined })
+  expect(box()).toHaveValue('')
+  expect(box()).toBeDisabled()
+  expect(screen.getByText(/has a draft for another session/)).toBeVisible()
+  composer.show({ attemptId: H.attempt, job: jobIn(H.attempt2) })
+  composer.show(next)
+  expect(box()).toHaveValue('For the second')
+  expect(sendButton()).toBeEnabled()
+})
+
+test('a page still loading takes a draft where the lot has no other', async () => {
+  const composer = show({ job: undefined })
+  await userEvent.type(box(), 'Look again')
+  composer.show({})
+  expect(sendButton()).toBeEnabled()
+})

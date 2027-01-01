@@ -1042,8 +1042,9 @@ export function ProcessingWorkspace({
     if (sessionJobId) {
       const draftKey = chatDraftKey(drawerStoreKey, sessionJobId)
       const shown =
-        liveSessionJob !== undefined || pendingMessage(draftKey).writtenFor === drawerAttempt
-      // A replaced session's box doesn't show a draft for the newer one, so closing it keeps that.
+        (liveSessionJob !== undefined && !waitingForRead) ||
+        pendingMessage(draftKey).writtenFor === drawerAttempt
+      // A box that hides a draft for another session keeps it when it closes.
       if (shown) {
         clearPending(draftKey)
       }
