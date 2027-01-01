@@ -60,3 +60,8 @@
 - The header took whether a lot's input is current from its session, so a superseded lot read as current while its group went on. The same class and origin as round 7's finding.
 - The shared rule: whether a lot's work is current is the lot's own, and never looked up by the attempt it shares. Searched the intake server and the frontend for lookups by attempt. The header's two were the only ones left that take a lot's fact from it. The rest read the session's own state, failures, settings and members.
 - Introduced: a test deleted a lot's membership of a session, which the database refuses.
+
+**Round 9 (Codex), on `46144c248`:** one blocking finding and one lesser, both Introduced. No further case of round 8's class.
+
+- The requirement promised the reason for any lot too large for a session, but the read checks only the media limits. Kept the behaviour, since such a lot still fails with the reason when a session is due, and narrowed the requirement. The design lists the gap between the two limits.
+- Two tests ended a wait without clearing when it began, which the database refuses.

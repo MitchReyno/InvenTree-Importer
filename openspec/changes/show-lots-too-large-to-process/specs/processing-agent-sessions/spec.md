@@ -4,7 +4,7 @@
 
 ### Requirement: A lot over a session's limits says so
 
-In a live batch, a lot whose photos, documents and their notes are more than one session takes SHALL be shown in its own state with that as the reason, and SHALL NOT read as replaced by other work. A lot refused for its size when a session was due to take it SHALL be shown as Failed with the same reason until it is queued again. The reason SHALL say to remove photos or documents, and that shortening long notes may be enough.
+In a live batch, a lot over the media limits, for how many photos and documents one session takes and how much their notes hold, SHALL be shown in its own state with that as the reason, and SHALL NOT read as replaced by other work. A lot refused for its size when a session was due to take it SHALL be shown as Failed with the same reason until it is queued again. The reason SHALL say to remove photos or documents, and that shortening long notes may be enough.
 
 #### Scenario: A lot fails its first wait
 
@@ -27,7 +27,7 @@ In a live batch, a lot whose photos, documents and their notes are more than one
 
 ### Requirement: The size reason gives way where another says more
 
-A waiting lot whose Part has a selected attachment SHALL give the attachment as its reason in place of its size. A lot whose wait was cancelled or replaced SHALL give no reason. Other text that takes a session's whole input over its limit SHALL be measured only when a session is due or Start fresh is offered.
+A waiting lot whose Part has a selected attachment SHALL give the attachment as its reason in place of its size. A lot whose wait was cancelled or replaced SHALL give no reason. The limit on a session's whole input, which the media and all other text share, SHALL be checked only when a session is due or Start fresh is offered, so a lot over that limit alone SHALL give no reason before then.
 
 #### Scenario: The attachment comes first
 

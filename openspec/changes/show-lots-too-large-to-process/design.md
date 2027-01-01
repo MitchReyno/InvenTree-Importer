@@ -45,4 +45,5 @@ None. A tab open on an older build shows the reason in its old wording.
 
 ## Risks and open decisions
 
+- The whole-input limit (240 KiB) is below the limit on the media record alone (256 KiB). A lot between the two gives no reason until a session is due, when it fails with the reason, or until Start fresh is offered. It takes about 240 KiB of notes on fewer than 65 photos. Measuring it on each read is the alternative DA-1 rejects.
 - After the operator cuts the lot down, the reason stays until they queue it again. The card's wording covers both.

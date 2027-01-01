@@ -134,7 +134,11 @@ describe('a wait that ended', () => {
     setup.tables.processing_attempt_lot = setup
       .find('processing_attempt_lot', {})
       .filter(({ job_id }) => job_id !== waiting)
-    Object.assign(job(waiting)!, { state: 'failed', current_attempt_id: null })
+    Object.assign(job(waiting)!, {
+      state: 'failed',
+      current_attempt_id: null,
+      unclaimed_since: null,
+    })
     assert.deepEqual(await states(false), ['failed', 'failed'])
     assert.deepEqual(await states(true), ['superseded'])
   })

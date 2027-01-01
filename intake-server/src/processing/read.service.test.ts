@@ -246,7 +246,11 @@ describe('read.service', () => {
 
     test('that never had a session is listed only when it failed', async () => {
       const setup = await fakeProcessingRead()
-      Object.assign(setup.job(THIRD.job)!, { state: 'cancelled', current_attempt_id: null })
+      Object.assign(setup.job(THIRD.job)!, {
+        state: 'cancelled',
+        current_attempt_id: null,
+        unclaimed_since: null,
+      })
       setup.tables.processing_attempt_lot = setup
         .find('processing_attempt_lot', {})
         .filter(({ job_id }) => job_id !== THIRD.job)
