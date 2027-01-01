@@ -379,13 +379,16 @@ test("a start after a restart takes over when the system gave an old pid to anot
   await rm(root, { recursive: true })
 })
 
-test('a supervisor still holds its lock after the time zone changes', async () => {
+test('a supervisor still holds its lock after a clock or time zone change, or when ps fails', async () => {
   const root = await directory()
   const started = 'Fri Jan  1 15:18:10 2027'
   const cases = [
     ['Fri Jan  1 04:18:10 2027', /still running/],
-    ['Fri Jan  1 15:18:11 2027', /Removed a stale/],
-    ['Mon Jan  4 15:18:10 2027', /Removed a stale/],
+    ['Fri Jan  1 15:18:11 2027', /still running/],
+    ['Sat Jan  2 17:18:09 2027', /still running/],
+    [null, /still running/],
+    ['Fri Jan  1 15:18:20 2027', /Removed a stale/],
+    ['Sat Jan  2 18:18:10 2027', /Removed a stale/],
   ]
   for (const [now, expected] of cases) {
     await writeJson(join(root, 'supervisor.lock'), { pid: 42, nonce: 'old', startedAt: started })

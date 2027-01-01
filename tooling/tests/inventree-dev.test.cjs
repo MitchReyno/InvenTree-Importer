@@ -15,6 +15,7 @@ const { basename, join } = require('node:path')
 const { createHmac } = require('node:crypto')
 const { tmpdir } = require('node:os')
 const lib = require('../inventree-dev/lib.cjs')
+const { processStartedAt } = require('../dev/supervisor-lock.cjs')
 
 const COMPOSE_DIR = join(__dirname, '../inventree-dev')
 const serverState = {
@@ -629,8 +630,16 @@ test('locks left by a process whose pid another one now has are taken over', asy
     await writeFile(join(app, 'supervisor.lock'), JSON.stringify(reused))
     await mkdir(h.stateDir, { recursive: true, mode: 0o700 })
     await writeFile(join(h.stateDir, lib.FILES.lock), JSON.stringify(reused))
+    const { docker } = h.ctx
+    let written
+    h.ctx.docker = async (...args) => {
+      written ??= JSON.parse(await readFile(join(h.stateDir, lib.FILES.lock), 'utf8'))
+      return docker(...args)
+    }
     await lib.reset(h.ctx, { write: true, restart: false })
     assert(h.calls.some((call) => call[0] === 'compose' && call.includes('rm')))
+    // What the next run needs to tell this one from another process with its pid.
+    assert.equal(written.startedAt, processStartedAt(process.pid))
   } finally {
     await rm(h.root, { recursive: true })
   }

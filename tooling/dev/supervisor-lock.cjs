@@ -90,21 +90,20 @@ function childRecord(value) {
 }
 
 /**
- * Whether two start times differ only as a change of time zone would make them: `ps` prints local
- * time, and zones are whole quarter hours apart, 26 hours at most.
+ * Whether two start times can be one process's. `ps` prints local time, and zones are whole quarter
+ * hours apart, 26 hours at most. On Linux a clock adjustment can also move it by a second or so.
  */
-function differByTimeZone(left, right) {
-  const minutes = Math.abs(Date.parse(left) - Date.parse(right)) / 60_000
-  return minutes % 15 === 0 && minutes <= 26 * 60
+function sameStart(left, right) {
+  const seconds = Math.abs(Date.parse(left) - Date.parse(right)) / 1000
+  const fromQuarter = Math.abs(seconds - Math.round(seconds / 900) * 900)
+  return left === right || (fromQuarter <= 2 && seconds <= 26 * 3600 + 2)
 }
 
 function ownerLive(recorded, live) {
   if (!live) return false
   if (live.unreadable || !live.startedAt) return true
   if (!recorded.startedAt) return true
-  return (
-    live.startedAt === recorded.startedAt || differByTimeZone(live.startedAt, recorded.startedAt)
-  )
+  return sameStart(live.startedAt, recorded.startedAt)
 }
 
 function classifyChild(child, live, supervisorPid) {
@@ -112,6 +111,7 @@ function classifyChild(child, live, supervisorPid) {
   if (live.unreadable || !live.startedAt || live.command === null || !Number.isInteger(live.ppid)) {
     return 'unknown'
   }
+  // TODO(#1755): after a time zone change an orphan no longer matches, and is left running.
   if (child.startedAt) {
     return live.startedAt === child.startedAt ? 'owned' : 'reused'
   }
