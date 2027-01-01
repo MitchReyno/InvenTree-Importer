@@ -12,8 +12,8 @@ const COMPANY_ROLES: Record<string, { is_manufacturer: boolean; is_supplier: boo
 }
 
 /**
- * Names the detail reads give records no test seeded. The `/5` lists don't hold those records, so
- * the `/5` creates refuse to say whether such a name is free.
+ * Names the detail reads give records no test seeded. The lists don't hold those records, so
+ * creates refuse to say whether such a name is free.
  */
 export const UNSEEDED_NAMES = {
   category: ['Resistors', ...Object.values(CATEGORY_NAMES)],

@@ -1,7 +1,7 @@
 import type { Pool } from 'pg'
 import { missingPk, relatedPk, type Client, type Json } from './inventree-1.5.0-shared.ts'
 
-// The tables of `/5`'s purchase orders, and how a stock item names an order and a supplier part.
+// The tables of purchase orders, and how a stock item names an order and a supplier part.
 
 export async function initializeOrders(pool: Pool) {
   await pool.query(

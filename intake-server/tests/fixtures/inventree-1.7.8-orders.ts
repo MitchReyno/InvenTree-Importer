@@ -8,7 +8,7 @@ import {
   missingPk,
   notFoundAnswer,
   plainName,
-  recordedIn178,
+  recorded,
   relatedPk,
   textLength,
   unmodelledAnswer,
@@ -18,22 +18,27 @@ import {
   type Json,
   type Turn,
 } from './inventree-1.5.0-shared.ts'
-import { currencyOffered, sentTags, spelledTags, stockDetails } from './inventree-1.5.0-stock-details.ts'
+import {
+  currencyOffered,
+  sentTags,
+  spelledTags,
+  stockDetails,
+} from './inventree-1.5.0-stock-details.ts'
 import { orderReference, supplierPartRow } from './inventree-1.7.8-order-links.ts'
 
-// Purchase orders and their lines under `/5`, as the recorded 1.7.8 server answered them.
+// Purchase orders and their lines, as the recorded 1.7.8 server answered them.
 
 /** What the fake leaves out rather than work out: a total in one currency, and a time. */
 const OMITTED_FROM_ORDER = ['total_price', 'updated_at', 'supplier_detail']
 const OMITTED_FROM_LINE = ['total_price', 'order_detail']
 
-const CREATED = without(recordedIn178('sequence_order_create', 1), OMITTED_FROM_ORDER)
-const READ = without(recordedIn178('sequence_order_create', 5), OMITTED_FROM_ORDER)
-const ACTED = without(recordedIn178('sequence_order_issue', 3), OMITTED_FROM_ORDER)
-const LINE_CREATED = without(recordedIn178('sequence_order_line_create', 0), OMITTED_FROM_LINE)
-const [LINE_READ] = (
-  recordedIn178('sequence_order_line_create', 3) as { results: Json[] }
-).results.map((line) => without(line, OMITTED_FROM_LINE))
+const CREATED = without(recorded('sequence_order_create', 1), OMITTED_FROM_ORDER)
+const READ = without(recorded('sequence_order_create', 5), OMITTED_FROM_ORDER)
+const ACTED = without(recorded('sequence_order_issue', 3), OMITTED_FROM_ORDER)
+const LINE_CREATED = without(recorded('sequence_order_line_create', 0), OMITTED_FROM_LINE)
+const [LINE_READ] = (recorded('sequence_order_line_create', 3) as { results: Json[] }).results.map(
+  (line) => without(line, OMITTED_FROM_LINE),
+)
 
 export const PENDING = 10
 export const PLACED = 20

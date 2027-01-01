@@ -7,10 +7,10 @@ import {
   type Json,
   type Turn,
 } from './inventree-1.5.0-shared.ts'
-import { fifthUpload, imageForm } from './inventree-1.5.0-uploads.ts'
+import { readUpload, imageForm } from './inventree-1.5.0-uploads.ts'
 
-// How the `/5` behaviour decides whether it answers a request at all. A request is admitted only
-// when one row of the table (`FRONT_DOOR`, inventree-1.5.0-fifth-fake.ts) describes all of it.
+// How the fake decides whether it answers a request at all. A request is admitted only
+// when one row of the table (`FRONT_DOOR`, inventree-1.7.8-fake.ts) describes all of it.
 
 type Check = (value: string) => boolean
 type Checks = Record<string, Check>
@@ -31,7 +31,7 @@ export interface FrontDoorRow {
   media?: 'json' | 'image' | 'json or image' | 'attachment' | 'any'
   /** The queries it takes; without any, a query is refused. */
   query?: QueryRule[]
-  /** Answers the request; without it, the behaviour `/4` has does. */
+  /** Answers the request; without it, `inventreeFakeRequest` does. */
   answer?: (turn: Turn) => Promise<Answer>
   /** Where the request comes from: the app's code, the design or a recording. */
   from: string
@@ -64,7 +64,7 @@ export function filtered(must: Checks, filters: Checks): QueryRule {
 }
 
 /** Whether a query is one the rule describes. */
-export function queryTaken(
+function queryTaken(
   { must = {}, may = {}, some, keyed }: QueryRule,
   query: URLSearchParams,
 ) {
@@ -97,7 +97,7 @@ function content(media: FrontDoorRow['media'], bytes: Buffer, contentType: strin
     json,
     image: () => imageForm(bytes, contentType),
     'json or image': () => json() ?? imageForm(bytes, contentType),
-    attachment: () => (fifthUpload(bytes, contentType) ? nothing : null),
+    attachment: () => (readUpload(bytes, contentType) ? nothing : null),
     any: () => nothing,
   }
   return readers[media]()

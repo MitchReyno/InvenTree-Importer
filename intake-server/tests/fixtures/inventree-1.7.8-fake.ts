@@ -55,7 +55,7 @@ import {
   createCompanyPart,
   createLocation,
   createPart,
-  FIFTH_TABLES,
+  LISTED_TABLES,
   partDetail,
   patchPartImage,
 } from './inventree-1.5.0-records.ts'
@@ -90,19 +90,19 @@ import {
   settingDetail,
 } from './inventree-1.7.8-orders.ts'
 import { receiveOrder } from './inventree-1.7.8-receive.ts'
-import { FIFTH_ATTACHMENT_FILE, FIFTH_IMAGE_FILE } from './inventree-1.5.0-uploads.ts'
+import { ATTACHMENT_FILE, PART_IMAGE_FILE } from './inventree-1.5.0-uploads.ts'
 import { matchList } from './inventory-match-lists.ts'
 
-// The `/5` behaviour, which answers as InvenTree 1.7.8: every request it takes, one at a time.
+// The fake as InvenTree 1.7.8: every request it takes, one at a time.
 
 /**
  * A Match list, over the seeds and the run's own records. A row whose Part isn't held gets 501,
- * since InvenTree would describe it. Faults, as `/4`'s: `list_wrong_model`, `list_count_ahead` and
+ * since InvenTree would describe it. Faults: `list_wrong_model`, `list_count_ahead` and
  * `list_duplicate_first`.
  */
 async function recordList({ client, request, query, fault }: Turn): Promise<Answer> {
   const path = new URL(request.url!, 'http://inventree-fake.invalid').pathname
-  const listed = await matchList(client, path, query, fault, FIFTH_TABLES)
+  const listed = await matchList(client, path, query, fault, LISTED_TABLES)
   const page = listed as { count: number; results: Json[] }
   if (page.results.some((row) => row.part_detail === null)) {
     return unmodelledAnswer('part_detail_unseeded')
@@ -113,8 +113,7 @@ async function recordList({ client, request, query, fault }: Turn): Promise<Answ
 }
 
 /**
- * The Part list, or the connection probe's one Part, which is the one `/4`'s behaviour answers
- * with.
+ * The Part list, or the connection probe's one Part.
  */
 async function partList(turn: Turn): Promise<Answer> {
   if ([...turn.query.keys()].some((name) => PARAMETER_FILTER.test(name))) {
@@ -157,7 +156,7 @@ async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Ans
     if (!tags) {
       return unmodelledAnswer('stock_patch_tags')
     }
-    const reply = stockPatched(await detailed(client, row, true), tags)
+    const reply = stockPatched(await detailed(client, row), tags)
     return { status: 200, body: reply, stored: 'stock_tags' }
   }
   const details = query.has('tags') ? null : patchedStockDetails(body)
@@ -166,7 +165,7 @@ async function patchStock({ client, pk, query, body, fault }: Turn): Promise<Ans
   }
   await storeStockDetails(client, pk, details, true)
   const tags = await stockTags(client, pk)
-  return { status: 200, body: stockPatched(await detailed(client, row, true), tags) }
+  return { status: 200, body: stockPatched(await detailed(client, row), tags) }
 }
 
 /** `?tags=true` alone, or no query. */
@@ -225,10 +224,10 @@ const newestFiles = [
 ].map((name) => paged({ model_type: is(name), model_id: model, ordering: is('-upload_date') }))
 
 /**
- * Every request the `/5` behaviour answers. A request that no row describes in full gets 501
+ * Every request the fake answers. A request that no row describes in full gets 501
  * before anything is read or stored. Each row cites the app's code, the recording or the design
- * decision (D3 to D5) it was read from. A row without a handler is answered as `/4`'s behaviour
- * answers it.
+ * decision (D3 to D5) it was read from. A row without a handler is answered
+ * by `inventreeFakeRequest`.
  */
 export const FRONT_DOOR: FrontDoorRow[] = [
   { method: 'GET', path: /^\/api\/$/, from: 'api_root.json' },
@@ -397,8 +396,8 @@ export const FRONT_DOOR: FrontDoorRow[] = [
   reads('attachment', 'stock_attachment_read.json'),
   creates('attachment', '*_attachment_upload.json, D3', undefined, { media: 'attachment' }),
   creates('stock/attachment', 'legacy_stock_attachment_route.json', undefined, { media: 'any' }),
-  { method: 'GET', path: FIFTH_ATTACHMENT_FILE, from: 'sequence_media_proxy_download.json' },
-  { method: 'GET', path: FIFTH_IMAGE_FILE, from: 'sequence_part_image_proxy_download.json' },
+  { method: 'GET', path: ATTACHMENT_FILE, from: 'sequence_media_proxy_download.json' },
+  { method: 'GET', path: PART_IMAGE_FILE, from: 'sequence_part_image_proxy_download.json' },
 ]
 
 /** The faults that store a write and lose its reply, by the kind of write (`Answer.stored`). */
@@ -419,7 +418,6 @@ export const LOST_REPLIES: Record<string, string[]> = {
   order_receive_lost: ['order_receive'],
   order_complete_lost: ['order_complete'],
   order_note_lost: ['order_note'],
-  // The effects fake's own.
   part_drop_response: ['part_create'],
   part_image_drop: ['part_image'],
   parameter_fill_drop: ['parameter_create', 'parameter_update'],
@@ -428,7 +426,7 @@ export const LOST_REPLIES: Record<string, string[]> = {
 
 const pkAlone = ({ pk }: Json) => ({ pk })
 
-/** The effects fake's faults that store a write and answer it with something InvenTree wouldn't. */
+/** The faults that store a write and answer it with something InvenTree wouldn't. */
 const GARBLED_REPLIES: Record<string, { stored: string; reply: (body: Json) => unknown }> = {
   part_malformed: { stored: 'part_create', reply: pkAlone },
   part_multiple: {
@@ -467,7 +465,7 @@ function send(response: ServerResponse, outcome: Answer, fault: string) {
 }
 
 /** Answers one request, which `inTurn` keeps apart from every other. */
-export async function answerFifth(
+export async function answerRequest(
   pool: Pool,
   request: IncomingMessage,
   response: ServerResponse,
@@ -492,8 +490,7 @@ export async function answerFifth(
   if (detailReadFault(request, response, fault)) {
     return
   }
-  // Tokens, and the routes whose recordings `/4` already follows.
-  if (await inventreeFakeRequest(pool, request, response, bytes, fault, requestId, true)) {
+  if (await inventreeFakeRequest(pool, request, response, bytes, fault, requestId)) {
     return
   }
   if (request.method === 'GET' && fault === 'read_unavailable') {
@@ -511,7 +508,7 @@ export async function answerFifth(
 function holds(fault: string, { method, url }: IncomingMessage) {
   return fault === 'hold_reads'
     ? method === 'GET'
-    : fault === 'hold_response' && method === 'POST' && url === '/api/stock/'
+    : fault === 'hold_response' && method === 'POST' && /^\/api\/stock\/(\?|$)/.test(url!)
 }
 
 /**
@@ -540,7 +537,7 @@ async function currentFault(pool: Pool) {
 const turns = new WeakMap<Pool, Promise<unknown>>()
 
 /**
- * Runs work alone among a database's `/5` requests and changes, in the order they arrive. The turns
+ * Runs work alone among a database's requests and changes, in the order they arrive. The turns
  * belong to the pool, so two listeners sharing one also take turns; a second process, or a second
  * pool on the same database, wouldn't.
  */
