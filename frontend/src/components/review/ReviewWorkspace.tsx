@@ -27,6 +27,7 @@ import type {
 } from '@invimport/contracts'
 import { ReviewQueue, visibleQueueLotIds } from './ReviewQueue'
 import {
+  canSelect,
   blockingIssues,
   openWarnings,
   openQuestionsByLot,
@@ -226,6 +227,12 @@ export function ReviewWorkspace({
   // What is typed can still be saved on a newer batch: the save checks what it replaces.
   const typedReadable = drafts.dirty && !operatorReviewFailed
   const typed = superseded && typedReadable
+  const typedDisabled =
+    busy ||
+    (stale && !typed) ||
+    (reviewUnavailable && !typedReadable) ||
+    batch.archived ||
+    drafts.hasOtherSources('workspace')
   const [navigationBlocked, setNavigationBlocked] = useState(false)
   const [route, setRoute] = useState(() => initialLocation(batch))
   // The lot whose quick editor E asked to open; any successful navigation drops the request.
@@ -563,9 +570,11 @@ export function ReviewWorkspace({
           lotIds={route.filter === 'retired' ? [] : visibleIds}
           activeLotIds={activeLotIds}
           disabled={busy || stale || reviewUnavailable || drafts.hasOtherSources('workspace')}
+          typedDisabled={typedDisabled}
           maxReviewLots={maxSelected}
           selected={selected}
           setSelection={setSelection}
+          selectable={(id) => canSelect(workspace, id)}
           inspect={inspect}
           reviewLots={reviewLots}
           onDirtyChange={drafts.forSource('workspace')}
@@ -634,13 +643,7 @@ export function ReviewWorkspace({
                   batch.archived ||
                   drafts.hasOtherSources('workspace')
                 }
-                typedDisabled={
-                  busy ||
-                  (stale && !typed) ||
-                  (reviewUnavailable && !typedReadable) ||
-                  batch.archived ||
-                  drafts.hasOtherSources('workspace')
-                }
+                typedDisabled={typedDisabled}
                 inspect={inspect}
                 markReviewed={() => reviewLots([lot.id])}
                 processing={processing}

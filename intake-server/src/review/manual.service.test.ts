@@ -72,4 +72,13 @@ describe('manual.service', () => {
     })
     assert.isNull(await latestInboxRound(client, config, testId('7', 9)))
   })
+
+  test('the inbox says a round nobody has queued waits for that', async () => {
+    const { client, config } = service()
+
+    assert.deepInclude(await latestInboxRound(client, config, BATCH), {
+      state: 'queued',
+      round_need: 'queue',
+    })
+  })
 })

@@ -20,6 +20,9 @@ const batch = {
   lots: [{ id: 'l1', label: 'Reels', evidence_observation_ids: ['o1', 'o2'], retired: false }],
   parts: [],
   evidence_observations: [observation('o1', 'Reel'), observation('o2', 'Reel')],
+  notes: [],
+  context: [],
+  stock: { lots: [] },
 } as unknown as CaptureSnapshotDto
 
 it('keeps each observation with the new lot shown after another is removed', async () => {
@@ -30,7 +33,7 @@ it('keeps each observation with the new lot shown after another is removed', asy
       kind="split"
       batch={batch}
       lotIds={['l1']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -68,7 +71,7 @@ it('reports a draft from typing and rows, and is clean again once it matches the
       kind="split"
       batch={batch}
       lotIds={['l1']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure: vi.fn() } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -110,7 +113,7 @@ it('a refused apply of an unedited move leaves the guard released', async () => 
         { ...batch, parts: [{ id: 'p1', label: 'Resistor' }] } as unknown as CaptureSnapshotDto
       }
       lotIds={['l1']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -135,7 +138,7 @@ it('states what splitting and merging keep in the dialog itself, with no help po
     ],
   } as unknown as CaptureSnapshotDto
   const props = {
-    excludedLotIds: [],
+    read: async () => batch,
     client: { restructure: vi.fn() } as unknown as OperatorReviewClient,
     disabled: false,
     reload: vi.fn(),
@@ -188,7 +191,7 @@ it('a move chooses its destination from a segmented control and searches its Par
       kind="move"
       batch={twoParts}
       lotIds={['l1']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -228,7 +231,7 @@ it('a merge can leave out the Part proposal', async () => {
         } as unknown as CaptureSnapshotDto
       }
       lotIds={['l1', 'l2']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -258,7 +261,7 @@ it('a move with no Part proposal chosen names the error on the picker', async ()
       kind="move"
       batch={batch}
       lotIds={['l1']}
-      excludedLotIds={[]}
+      read={async () => batch}
       client={{ restructure } as unknown as OperatorReviewClient}
       disabled={false}
       reload={vi.fn()}
@@ -271,4 +274,68 @@ it('a move with no Part proposal chosen names the error on the picker', async ()
   expect(part).toHaveAttribute('aria-invalid', 'true')
   expect(part).toHaveAccessibleDescription(/Choose a Part proposal\./)
   expect(restructure).not.toHaveBeenCalled()
+})
+
+it('a lot that leaves the selection behind the dialog is still shown in the change it applies', async () => {
+  const user = userEvent.setup()
+  const restructure = previewOnly()
+  const lots = [
+    ...batch.lots,
+    { id: 'l2', label: 'Tubes', evidence_observation_ids: [], retired: false },
+  ]
+
+  const dialog = (lotIds: string[]) => (
+    <RestructureDialog
+      kind="move"
+      batch={{ ...twoParts, lots } as unknown as CaptureSnapshotDto}
+      lotIds={lotIds}
+      client={{ restructure } as unknown as OperatorReviewClient}
+      disabled={false}
+      read={async () => batch}
+      reload={vi.fn()}
+      onClose={vi.fn()}
+    />
+  )
+
+  const { rerender } = render(dialog(['l1', 'l2']))
+  rerender(dialog(['l1']))
+  await user.click(screen.getByRole('button', { name: 'Preview impact' }))
+  const preview = await screen.findByRole('region', { name: 'Impact preview' })
+  expect(preview).toHaveTextContent('Lots in this changeReels, Tubes')
+  expect(restructure.mock.calls[0][1].change.lot_ids).toEqual(['l1', 'l2'])
+})
+
+it('an observation whose new lot was removed moves to the first one when another is found', async () => {
+  const user = userEvent.setup()
+  const found = {
+    ...batch,
+    revision: '8',
+    lots: [{ ...batch.lots[0], evidence_observation_ids: ['o1', 'o2', 'o3'] }],
+    evidence_observations: [...batch.evidence_observations, observation('o3', 'Tube')],
+  } as unknown as CaptureSnapshotDto
+  const restructure = previewOnly().mockRejectedValueOnce(
+    new IntakeRequestError(412, 'revision_conflict'),
+  )
+  render(
+    <RestructureDialog
+      kind="split"
+      batch={batch}
+      lotIds={['l1']}
+      client={{ restructure } as unknown as OperatorReviewClient}
+      disabled={false}
+      read={async () => found}
+      reload={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  )
+  await user.click(screen.getByRole('button', { name: 'Add another new lot' }))
+  await user.type(screen.getByLabelText('New lot 3 label'), 'Third')
+  await user.click(screen.getByRole('button', { name: 'Remove new lot 1' }))
+  await user.type(screen.getByLabelText('New lot 1 quantity'), '1')
+  await user.type(screen.getByLabelText('New lot 2 quantity'), '2')
+  await user.click(screen.getByRole('button', { name: 'Preview impact' }))
+  await screen.findByText(/observations changed since you began/)
+  for (const name of ['Reel', 'Reel (2)', 'Tube']) {
+    expect(screen.getByLabelText(`Observation: ${name}`)).toHaveDisplayValue('New lot 1: Reels · 2')
+  }
 })

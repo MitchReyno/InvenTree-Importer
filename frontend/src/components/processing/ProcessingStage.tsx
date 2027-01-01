@@ -2,7 +2,6 @@ import type { BatchAttentionDto, CaptureSnapshotDto } from '@invimport/contracts
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
 import type { ProcessingClient } from '#/processing/types'
 import { ProcessingWorkspace } from './ProcessingWorkspace'
-import type { SharperRequestStore } from './ExamineView'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
 import { useBatchCommands } from '#/context'
 import type { DrawerRestoreStore } from '#/processing/drawer-restore'
@@ -24,7 +23,6 @@ interface Props {
   attention?: BatchAttentionDto
   /** The attention read failed, so Needs you cannot list everything the header counts. */
   attentionUnavailable?: boolean
-  sharperRequests?: SharperRequestStore
   drawerRestore?: DrawerRestoreStore
   answerOutcomes?: AnswerOutcomeStore
   savedStatus?: SavedStatusStore
@@ -55,7 +53,6 @@ export function ProcessingStage({
   focusLotId,
   attention,
   attentionUnavailable,
-  sharperRequests,
   drawerRestore,
   answerOutcomes,
   savedStatus,
@@ -82,7 +79,6 @@ export function ProcessingStage({
       focusLotId={focusLotId}
       attention={attention}
       attentionUnavailable={attentionUnavailable}
-      sharperRequests={sharperRequests}
       drawerRestore={drawerRestore}
       answerOutcomes={answerOutcomes}
       savedStatus={savedStatus}

@@ -940,6 +940,22 @@ export const SessionInboxSubmission = object({
 export const SessionInboxReceipt = object({ item_id: Id, seq: Revision })
 
 /**
+ * What a chat request asks besides its message. These are in the query, as the body is frozen so
+ * that every tab's committed receipt still replays.
+ */
+export const SessionInboxQuery = object({
+  /** Only returns a committed receipt; `message_not_committed` when there is none. */
+  receipt_only: Type.Optional(Type.Literal('true')),
+  /**
+   * The record an Ask in Records was written about, with the Capture revision it was read at. Both
+   * are given or neither. A new message is refused as `ask_source_changed` unless the record, at
+   * that revision, still leads to the lot or Part the session works on.
+   */
+  record_key: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+  capture_revision: Type.Optional(Revision),
+})
+
+/**
  * The retained bytes of a session proposal or question in `processing_message`, bound to the
  * session's attempt, command and opening manifest.
  */
@@ -1431,6 +1447,7 @@ export const sessionSchemas = {
   SessionInboxItem,
   SessionInboxSubmission,
   SessionInboxReceipt,
+  SessionInboxQuery,
 }
 export type SessionHistoryDto = Static<typeof SessionHistory>
 export type SessionHistoryBriefDto = Static<typeof SessionHistoryBrief>
@@ -1478,3 +1495,4 @@ export type SessionPhotoViewDto = Static<typeof SessionPhotoView>
 export type SessionInboxItemDto = Static<typeof SessionInboxItem>
 export type SessionInboxSubmissionDto = Static<typeof SessionInboxSubmission>
 export type SessionInboxReceiptDto = Static<typeof SessionInboxReceipt>
+export type SessionInboxQueryDto = Static<typeof SessionInboxQuery>

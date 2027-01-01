@@ -37,6 +37,7 @@ const REFUSED = caseNamed('stock_create_currency_unsupported').response
 function batchRoutes({
   readable = [RUN.runId, LATER_RUN.runId],
   retired = [] as string[],
+  excluded = [] as string[],
   confirmed = {} as Record<string, Date>,
 } = {}): Route[] {
   return [
@@ -52,6 +53,10 @@ function batchRoutes({
       reply: () => readable.map((id) => [id]),
     },
     { match: /from "capture_lot_retirement"/, reply: () => retired.map((id) => [id]) },
+    {
+      match: /from "capture_lot" where .*"excluded_at" is not null/,
+      reply: () => excluded.map((id) => [id]),
+    },
     {
       match: 'FROM public.capture_fill_confirmation',
       reply: ([, lots]) =>
@@ -166,6 +171,14 @@ describe('round-outcomes.service', () => {
     const { again, line } = await refusedRound({ retired })
     retired.push(line.operationKey)
     assert.deepEqual(await again(), {})
+  })
+
+  test('a refused lot needs nobody while it is excluded, and can still go again', async () => {
+    const excluded: string[] = []
+    const { again, line } = await refusedRound({ excluded })
+    assert.deepEqual(await again(), { may_prepare_again: true })
+    excluded.push(line.operationKey)
+    assert.deepEqual(await again(), { may_prepare_again: true, needs_nobody: true })
   })
 
   test('a book whose pages were attached can’t go again, since no round adds one alone', async () => {

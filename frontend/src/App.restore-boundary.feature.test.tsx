@@ -555,7 +555,7 @@ test('a hard reload shows nothing restored until bootstrap, then the open tab fe
       to_decide: 1,
       records: records.length,
     },
-    changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+    changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
     items: [
       {
         key: `decision:part:${partId}`,

@@ -103,24 +103,40 @@ Ready-to-add lot rows SHALL show a location only when it differs from the batch 
 
 ### Requirement: Added failures
 
-Each failure in Added SHALL come with its own fix, and never a plain retry that could duplicate a record:
+Each failure in Added SHALL come with its own fix while there is one, and never a plain retry that could duplicate a record:
 
 - an attachment never sent offers its retry;
-- a stock item left without its intake barcode says so, and that a lost link may still put the barcode on it;
-- a value InvenTree refused is named and linked to where it is set: its Part record or lot in Review, or its draft in Capture;
-- a create with no retained record names the record to look for in InvenTree.
+- a stock item the operator kept without its intake barcode says so, and that a lost link may still put the barcode on it;
+- a refused write names the value InvenTree refused, when InvenTree named it, and links to where that value is set;
+- a create with no retained record names the record to look for in InvenTree, when no check can find it;
+- a step no round can send any more says to do it by hand in InvenTree, and links to the record it goes on there and to nothing else. When that record was since found deleted it says so instead.
+
+Added SHALL offer a fix or a link only while it can be used. Whatever else this requirement says:
+
+- a retry needs a round that can still send the step;
+- a link to where a value is set needs a page that still sets it, and a step no later round took up;
+- a link into InvenTree needs its address, and one to the record of a step to do by hand also needs that record not to have been last found deleted;
+- a record to look for needs a create that isn't being sent or checked now.
+
+An archived batch SHALL say and link the same about a step to do by hand.
+
+A step to do by hand SHALL get that advice only once its round is over and the record it goes on is known, and never when:
+
+- it was to create a Part, stock item, location, company, category, parameter template, a template's link to a category, an order or an order line, or to issue an order;
+- InvenTree already had what it was to add, or the server has worked out that nobody needs it any more;
+- what stopped it was a deleted record, other than the value it was to change, a barcode already on an item or left off on purpose, or an order or order setting that wasn't as planned. The step's reason says that already.
 
 #### Scenario: Refused value
 
-- **GIVEN** a round whose only failure is a refused parameter template
+- **GIVEN** a round whose only failure is a parameter template InvenTree refused, naming its units
 - **WHEN** Added renders
-- **THEN** it says InvenTree refused the template's units and nothing was created, links to the draft, and counts nothing as unknown.
+- **THEN** it says InvenTree refused the template's units and nothing was created, links to the draft while the batch still has it, and counts nothing as unknown.
 
 #### Scenario: Refused update
 
-- **GIVEN** a round that filled an existing parameter with a value InvenTree refused
+- **GIVEN** a round that added every lot of its Part, and filled an existing parameter with a value InvenTree refused
 - **WHEN** Added renders
-- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part record in Review, and offers no check.
+- **THEN** it says InvenTree refused the new value and the value wasn't changed, links to the Part in InvenTree, and offers no check.
 
 #### Scenario: Refused upload
 
@@ -133,6 +149,18 @@ Each failure in Added SHALL come with its own fix, and never a plain retry that 
 - **GIVEN** a create the runner has sent and has no answer for yet
 - **WHEN** Added renders
 - **THEN** it says InvenTree may be adding it now and its result isn't known yet, and names nothing to look for.
+
+#### Scenario: Step left to do by hand
+
+- **GIVEN** a round that added a stock item but whose barcode link InvenTree refused
+- **WHEN** Added renders
+- **THEN** it says to set it on the stock item in InvenTree, and its one link opens that item there.
+
+#### Scenario: Record of a step to do by hand deleted
+
+- **GIVEN** that round, and a later one that found the item or its Part deleted
+- **WHEN** Added renders, whether or not the batch is archived
+- **THEN** it says the item was deleted in InvenTree, so it can't be done there either, and links to nothing.
 
 ### Requirement: Files in Changes say which they are
 
@@ -225,3 +253,44 @@ Added, Records, the lot page and Ready to add SHALL say, from one claim, what a 
 - **GIVEN** a confirmed change in Records
 - **WHEN** the page's read of InvenTree fails
 - **THEN** the change says it wasn't checked, and not that it is confirmed.
+
+### Requirement: When a round needs the operator
+
+A round SHALL ask for the operator only while they have something left to do about it, and attention, Added and its count, the header and the Batches page SHALL agree on what that is for the same round. The Batches page speaks only of a batch's latest round. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask. An unfinished round that the runner is working on SHALL NOT ask, since what isn't known yet may still be answered. What a round didn't make SHALL still be said and counted as not made once nobody is needed for it, unless a later round took it up. A record the operator kept as it was found SHALL be said as kept and not counted, while what it ruled out is counted. Added's filter SHALL cover every round, so a page open on one round of several SHALL link to all of them in its place, and say how many need attention when any do.
+
+What a round fell short in SHALL be accounted for when a later round took it up, when it is a record the operator kept as it was found, or when one of these holds:
+
+- it needed a record the operator kept, and no lot it could be for can be prepared again;
+- every lot it could be for is excluded and in no round, and it wasn't to go on a record this round made.
+
+Every lot that uses the same Part or record SHALL count as one a step could be for. A step for a lot that was since split or merged SHALL keep asking.
+
+#### Scenario: Kept as found
+
+- **GIVEN** a settled round that fell short only in a record the operator kept as it was found
+- **WHEN** the batch's attention is read
+- **THEN** the round isn't listed and doesn't count as failed.
+
+#### Scenario: Cleared change
+
+- **GIVEN** a settled round that added its lot but not a value change
+- **WHEN** the operator clears that change in Records
+- **THEN** the round still asks.
+
+#### Scenario: Excluded lot
+
+- **GIVEN** a settled round whose only unmade lot was refused
+- **WHEN** the operator excludes the lot, then includes it again
+- **THEN** the round stops asking, then asks again.
+
+#### Scenario: File missing from a new Part
+
+- **GIVEN** a round that made a new Part but neither its file nor its lot
+- **WHEN** the operator excludes the lot
+- **THEN** the round still asks, because the Part is there without its file.
+
+#### Scenario: Only by hand
+
+- **GIVEN** a round that made a new Part but not one of its parameters, nor its lot
+- **WHEN** a later round adds the lot
+- **THEN** the first round still asks, because no round can add the parameter.

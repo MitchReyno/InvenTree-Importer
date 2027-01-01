@@ -48,6 +48,7 @@ export const CI_COUNTS = {
   'intake/record-files-pass': 8,
   'intake/answers-sequence': 12,
   'intake/last-found-deleted': 200,
+  'intake/gone-with-its-part': 200,
   'intake/released-rounds': 2,
   'intake/stale-amendments': 4,
   'intake/answerable-questions': 6,
@@ -76,7 +77,9 @@ export const CI_COUNTS = {
   'frontend/record-edits': 60,
   'frontend/page-access': 300,
   'frontend/existing-part-changes': 12,
+  'frontend/previewed-changes': 150,
   'frontend/region-choice': 2000,
+  'frontend/agent-messages': 100,
 } as const satisfies Record<string, number>
 
 export type Harness = keyof typeof CI_COUNTS

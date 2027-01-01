@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { LotRoundDto, PlannedRoundDto, RoundRefDto } from '@invimport/contracts'
-import { confirmationTimes, retiredLots } from '#/capture/reads.service.ts'
+import { confirmationTimes, excludedLots, retiredLots } from '#/capture/reads.service.ts'
+import { allAnswered } from '#/db/database.ts'
 import {
   claimsReader,
   outcomeOf,
@@ -25,6 +26,7 @@ import {
 import type { ManualConfig } from './authority.service.ts'
 import { plannedKeys, type PlannedKey } from './earlier-rounds.service.ts'
 import { lastLook, recordOutcome, type LastLook } from './last-look.service.ts'
+import { goesOnMade, nothingLeft } from './nothing-left.service.ts'
 import { readableRunIds } from './run-access.service.ts'
 import { selectRoundNumbers } from './runs.repository.ts'
 
@@ -320,7 +322,11 @@ function plansAgain(plan: EffectsPlan, state: SupportedState, later: Claim['plan
   )
 }
 
-export type Again = { may_prepare_again?: true; prepared_again?: RoundRefDto }
+export type Again = {
+  may_prepare_again?: true
+  prepared_again?: RoundRefDto
+  needs_nobody?: true
+}
 
 /**
  * The steps never sent on a stock line its round never made. A deleted record rules out the line
@@ -343,8 +349,9 @@ function onLinesNeverMade(plan: EffectsPlan, states: readonly SupportedState[]) 
 
 /**
  * For each step a round never made: the later round approved to make it, or that a lot which needs
- * it can be prepared again. A step with neither has no other way on in the app: its Part was made,
- * its lots are in InvenTree, or a later round left it out.
+ * it can be prepared again, and whether nobody has anything left to do about it (`nothingLeft`). A
+ * step with none of these has no other way on in the app: its Part was made, its lots are in
+ * InvenTree, or a later round left it out.
  */
 export async function preparedAgain(
   client: PoolClient,
@@ -362,29 +369,38 @@ export async function preparedAgain(
     plan.targetId,
     plan.operations.map((line) => line.contributionKey),
   )
-  const retired = new Set((await retiredLots(client, batchId)).map((row) => row.lot_id))
+  const [retiredRows, excludedRows] = await allAnswered([
+    retiredLots(client, batchId),
+    excludedLots(client, batchId),
+  ])
+  const retired = new Set(retiredRows.map((row) => row.lot_id))
+  const excluded = new Set(excludedRows.map((row) => row.lot_id))
 
   const after = ({ claims: all }: ClaimChain) =>
     all.slice(all.findIndex((claim) => claim.runId === runId) + 1)
 
-  const found: { state: SupportedState; later: string[]; may: boolean }[] = []
+  const found: { state: SupportedState; later: string[]; may: boolean; settled: boolean }[] = []
   for (const state of over) {
     const own = await ownClaims(claims, plan, state)
     // No lot needs an order's note, but a round that makes the order again is one of its lots'.
     const needed = state.kind === 'order_note' ? orderCreateKey(plan) : state.operationKey
     const needing = linesNeeding(plan, needed ?? state.operationKey).flatMap((line) => {
       const chain = lots.get(line.contributionKey)
-      return chain ? [{ chain, retired: retired.has(line.operationKey) }] : []
+      const { operationKey: id } = line
+      return chain ? [{ chain, retired: retired.has(id), excluded: excluded.has(id) }] : []
     })
     const later = [...(own ? [own] : []), ...needing.map(({ chain }) => chain)]
       .flatMap(after)
       .filter((claim) => plansAgain(plan, state, claim.plan))
       .map((claim) => claim.runId)
-    const may =
-      !own?.live &&
-      !besideMadePages(plan, run.states, state) &&
-      needing.some((lot) => !lot.retired && !lot.chain.live)
-    found.push({ state, later, may })
+    const beside = besideMadePages(plan, run.states, state)
+    const may = !own?.live && !beside && needing.some((lot) => !lot.retired && !lot.chain.live)
+    const settled = nothingLeft({
+      ruledOutBy: state.ruledOutBy,
+      lots: needing.map(({ chain, ...lot }) => ({ ...lot, held: chain.live !== null })),
+      onMade: goesOnMade(plan, run.states, state.operationKey),
+    })
+    found.push({ state, later, may, settled })
   }
 
   const rounds = await roundsOf(
@@ -392,15 +408,22 @@ export async function preparedAgain(
     reader,
     found.flatMap(({ later }) => later),
   )
+
   return new Map(
-    found.map(({ state, later, may }): [string, Again] => {
+    found.map(({ state, later, may, settled }): [string, Again] => {
       const last = later
         .flatMap((id) => rounds.get(id) ?? [])
         .reduce<Round | null>((a, b) => (a && a.number > b.number ? a : b), null)
       if (last) {
         return [state.operationKey, { prepared_again: last.ref }]
       }
-      return [state.operationKey, may ? { may_prepare_again: true } : {}]
+      return [
+        state.operationKey,
+        {
+          ...(may ? { may_prepare_again: true } : {}),
+          ...(settled ? { needs_nobody: true } : {}),
+        },
+      ]
     }),
   )
 }

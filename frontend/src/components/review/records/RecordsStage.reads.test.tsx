@@ -362,8 +362,15 @@ describe('CompanyDecision', () => {
     const chat = vi.fn(async () => ({ id: 'inbox' }))
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
         ],
       })),
       session: vi.fn(),
@@ -533,8 +540,15 @@ describe('CompanyDecision', () => {
     const chat = vi.fn(async () => ({ id: 'inbox' }))
     const processing = {
       read: vi.fn(async () => ({
+        capture_revision: batch.revision,
         jobs: [
-          { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+          {
+            id: 'research-job',
+            attempt_id: 'research-attempt',
+            stage: 'research',
+            subject_id: partA,
+            session_state: 'running',
+          },
         ],
       })),
       session: vi.fn(),
@@ -794,7 +808,13 @@ describe('CompanyDecision', () => {
     const user = userEvent.setup()
     const processingRead = vi.fn(async () => ({
       jobs: [
-        { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+        {
+          id: 'research-job',
+          attempt_id: 'research-attempt',
+          stage: 'research',
+          subject_id: partA,
+          session_state: 'running',
+        },
       ],
     }))
     const processing = {

@@ -1,31 +1,14 @@
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
+import { inventreePage, RECORDS, type RecordModel } from '#/changes/inventree-records'
 import { PROMISES } from '#/changes/promises'
+import { sentenceCase } from '#/changes/round-words'
 import { waitingFor } from '#/changes/runner-waits'
 
 export type RecordFiles = NonNullable<ManualRunDto['record_files']>
 type Unattached = RecordFiles['unattached'][number]
 type FileRecord = Pick<Unattached, 'model' | 'pk'>
 type Reason = Unattached['reason']
-type Model = Unattached['model']
 type Ended = NonNullable<RecordFiles['ended']>
-
-/** Each kind of record as a link and a count name it, with its page in InvenTree’s web app. */
-const RECORDS: Record<Model, { one: string; many: string; path: string }> = {
-  part: { one: 'Part', many: 'Parts', path: 'part' },
-  manufacturerpart: {
-    one: 'manufacturer part',
-    many: 'manufacturer parts',
-    path: 'purchasing/manufacturer-part',
-  },
-  supplierpart: { one: 'supplier part', many: 'supplier parts', path: 'purchasing/supplier-part' },
-  stockitem: { one: 'stock item', many: 'stock items', path: 'stock/item' },
-  company: { one: 'company', many: 'companies', path: 'company' },
-  purchaseorder: {
-    one: 'purchase order',
-    many: 'purchase orders',
-    path: 'purchasing/purchase-order',
-  },
-}
 
 const provenanceFiles = (count: number) => `provenance ${count === 1 ? 'file' : 'files'}`
 
@@ -165,7 +148,7 @@ export function filesUnattached(files: RecordFiles, cancelled: boolean): Unattac
 }
 
 /** The step that makes each company record, and the value it is known by. */
-const MADE_WITH: Partial<Record<Model, { kinds: ReadonlySet<string>; by: string }>> = {
+const MADE_WITH: Partial<Record<RecordModel, { kinds: ReadonlySet<string>; by: string }>> = {
   manufacturerpart: { kinds: new Set(['manufacturer', 'add_manufacturer_part']), by: 'MPN' },
   supplierpart: { kinds: new Set(['supplier', 'add_supplier_part']), by: 'SKU' },
   company: { kinds: new Set(['create_company', 'create_manufacturer']), by: 'name' },
@@ -190,12 +173,12 @@ function labelOf({ model, pk }: FileRecord, run: ManualRunDto, batch: CaptureSna
 
 /** A file's record by its ID and name, with its page in InvenTree; null for one deleted there. */
 export function recordShown(record: Unattached, run: ManualRunDto, batch: CaptureSnapshotDto) {
-  const { one, path } = RECORDS[record.model]
+  const { one } = RECORDS[record.model]
   const label = labelOf(record, run, batch)
-  const id = `${one[0].toUpperCase()}${one.slice(1)} ${record.pk}`
+  const id = `${sentenceCase(one)} ${record.pk}`
   return {
     name: label ? `${id} · ${label}` : id,
-    path: record.reason === 'record_deleted' ? null : `web/${path}/${record.pk}/`,
+    path: record.reason === 'record_deleted' ? null : inventreePage(record),
   }
 }
 

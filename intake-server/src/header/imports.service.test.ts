@@ -44,6 +44,13 @@ describe('imports.service', () => {
     })
   })
 
+  test('a run nobody has queued says that is what it needs', async () => {
+    const { client, config } = fakeManualRun({ dispatches: [] })
+
+    const { work } = await importHeaderWork(client, config)
+    assert.deepInclude(work[0], { state: 'queued', round_need: 'queue' })
+  })
+
   test('a finished run is listed only on its own batch', async () => {
     const { finish, work } = header('finished')
     finish()
@@ -52,6 +59,7 @@ describe('imports.service', () => {
     assert.lengthOf((await work(testId('7', 9))).work, 0)
     assert.lengthOf((await work(BATCH)).work, 1)
   })
+
   test('a run whose preparation can’t be read is left out, and the list says it is partial', async (t) => {
     captureLogs(t)
     const { tables, work } = header('running')

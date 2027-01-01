@@ -544,6 +544,28 @@ test('a confirmed effect whose Part was found deleted says what it wrote may be 
   expect(screen.queryByText('Historical effect confirmed')).not.toBeInTheDocument()
 })
 
+test('a record moved to a Part found deleted since names that Part, not the one it was made on', () => {
+  render(
+    <EffectOutcome
+      effect={fill({
+        kind: 'manufacturer',
+        certainty: 'confirmed',
+        remote_pks: ['5501'],
+        parent_deleted: true,
+        moved_to_part: '201',
+      })}
+      busy={false}
+      recover={() => {}}
+    />,
+  )
+  expect(
+    screen.getByText(
+      /^InvenTree confirmed this when it was sent, but what it made was moved to Part 201, which has since been found deleted\./,
+    ),
+  ).toBeVisible()
+  expect(screen.queryByText(/Part 144/)).not.toBeInTheDocument()
+})
+
 test('an unsent effect whose record was deleted says it never will be sent, with no action', () => {
   const view = render(
     <EffectOutcome effect={fill({ target_deleted: true })} busy={false} recover={() => {}} />,
