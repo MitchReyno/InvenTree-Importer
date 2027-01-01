@@ -1109,6 +1109,12 @@ BI-032, BI-040 and BI-077 are archived, so nothing else holds the requirements t
 
 - **Round 4** (`fc2a36e79`): one blocking, the same kind again, in `sessions.notices.contract.test.ts`. Three rounds had each found a hand-written reply that a search missed, so the full contracts and frontend suites now run in CI on the draft, by starting `ci.yml` on the branch, before another round.
 
+- **Full CI on the draft** (`55f3da387`): every suite passed but one, so no incomplete reply is left. The stale-lots sequence test failed on a random seed. The same replay fails on `main`, so it is pre-existing, and is filed as [#1801](https://github.com/MitchReyno/InvenTree-Importer/issues/1801).
+
+### Before round 5
+
+- Merged `main` and searched the result for read levels: none. The tests where both sides changed the same file pass.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.

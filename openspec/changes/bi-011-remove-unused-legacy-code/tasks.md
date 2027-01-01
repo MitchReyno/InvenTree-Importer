@@ -319,7 +319,7 @@ Common gates for every delivery PR: `pnpm test`, `pnpm lint:readability`, `pnpm 
 
 - [x] 14.3 Remove; migration; write the deltas; regenerate contracts and move the write level on any projection difference.
 
-- [ ] 14.4 Run the common gates, with the three `legacy`-mode feature files unchanged.
+- [x] 14.4 Run the common gates, with the three `legacy`-mode feature files unchanged.
 
 ## 15. Sync specs and archive
 

@@ -250,7 +250,7 @@ describe('Match work in the header and attention reads', () => {
   })
 
   test('a paused, archived batch says it is archived in both reads', async (t) => {
-    const fixture = await manualFixture({ processing: true })
+    const fixture = await manualFixture({ match: true })
     testCleanup(t).after(() => fixture.dispose())
     const batchId = (await fixture.seedCapture()).batch.id
     await setBatchPause(fixture.api.pool, fixture.config, batchId, true)

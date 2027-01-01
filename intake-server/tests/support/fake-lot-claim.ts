@@ -1,4 +1,9 @@
-import type { MatchIdentityDto, MatchOutcomeDto, MatchPartCandidateDto } from '@invimport/contracts'
+import type {
+  MatchBindingDto,
+  MatchIdentityDto,
+  MatchOutcomeDto,
+  MatchPartCandidateDto,
+} from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { examineIdentity } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
@@ -8,13 +13,20 @@ import {
   lotClaimRuns,
   type LotClaimPacing,
 } from '#/processing/lot-claim.service.ts'
+import { MAX_PROCESSING_INPUT_BYTES } from '#/processing/limits.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sha256 } from '#/digest.ts'
 import { matchResult, UNBOUND } from './match-results.ts'
+import { settleFailedGroup } from '#/processing/lot-work.service.ts'
 import { outcomeState, outcomeWaits } from '#/processing/match/settle.service.ts'
-import { decisionModes, outcomeRecord, type MatchResult } from '#/processing/match/outcome.ts'
+import {
+  decisionModes,
+  IDENTIFY_MODES,
+  outcomeRecord,
+  type MatchResult,
+} from '#/processing/match/outcome.ts'
 import { BATCH, GROUP, LOTS, membership } from './fake-lot-group.ts'
-import { fakeLotWork, KEYS, outcomeRow, PROFILE } from './fake-lot-work.ts'
+import { fakeLotWork, KEYS, lotInput, outcomeRow, PROFILE, SEALED } from './fake-lot-work.ts'
 import {
   FAKE_BINDING,
   FAKE_STREAM,
@@ -35,14 +47,20 @@ function found(result: MatchResult) {
 }
 
 /** A lot's search, its first unless told otherwise, which found nothing in the inventory. */
-function searchRow(lot: string, identity: { kind: string } = IDENTITY, generation = '1') {
+function searchRow(
+  lot: string,
+  identity: { kind: string } = IDENTITY,
+  generation = '1',
+  result: Partial<MatchResult> = {},
+) {
+  const sought = matchResult({ lot_id: lot, generation, ...result })
   const request = Buffer.from(
     canonicalRecord({
       schema_version: 'bench-intake-match-request/1',
       batch_id: BATCH,
       lot_id: lot,
       generation,
-      keys: matchResult().keys,
+      keys: sought.keys,
       identity,
       reason: identity.kind,
     }),
@@ -55,7 +73,7 @@ function searchRow(lot: string, identity: { kind: string } = IDENTITY, generatio
     request_digest: sha256(request),
     requested_at: '2026-01-01 00:00:00+00',
     settlement: 'settled',
-    ...found(matchResult({ lot_id: lot, generation })),
+    ...found(sought),
     settled_at: '2026-01-01 00:00:00+00',
     attempts: 1,
     keys_digest: KEYS,
@@ -93,6 +111,8 @@ export function fakeLotClaim({
     perPass: Infinity,
     /** Examine's identities that went stale. */
     stale: [] as unknown[],
+    /** Jobs with an unread notice that would wake a session. */
+    noticed: new Set<unknown>(),
   }
   /** The identities Examine gave, by proposal. */
   const examined = new Map<unknown, Buffer>()
@@ -163,6 +183,45 @@ export function fakeLotClaim({
                 .some(({ job_id }) => work.job(job_id)!.current_attempt_id === id),
             )
             .map(({ id }) => ({ attempt_id: id, batch_id: BATCH })),
+      },
+      // `selectNoticedFinishedLots`: `finished` holds the lots whose output is in force
+      {
+        match: "WHERE j.state='ready' AND j.stage IN ('research','images')",
+        reply: ([only]) =>
+          LOTS.filter(
+            ({ job, lot }) =>
+              state.noticed.has(job) && !work.finished.has(lot) && (!only || only === job),
+          ).flatMap(({ job, lot }) => {
+            const attempt_id = work.job(job)!.current_attempt_id
+            const [member] = work.find('processing_attempt_lot', { attempt_id, job_id: job })
+            const failed = work.stateOf('processing_attempt', attempt_id) === 'failed'
+            return failed && work.job(job)!.state === 'ready' && member?.state === 'finished'
+              ? [
+                  {
+                    job_id: job,
+                    batch_id: BATCH,
+                    stream_id: FAKE_STREAM,
+                    lot_id: lot,
+                    stage: 'research',
+                    attempt_id,
+                    input_id: member.input_id,
+                  },
+                ]
+              : []
+          }),
+      },
+      // `streamHeads`
+      {
+        match: 'SELECT id, head::text AS head, now()::text AS at',
+        reply: ([ids]) =>
+          (ids as unknown[])
+            .flatMap((id) => work.find('ui_stream', { id }))
+            .map((row) => ({ ...row, at: 'now' })),
+      },
+      // `selectInputManifest`
+      {
+        match: 'SELECT manifest_bytes,manifest_digest FROM processing_input WHERE id=$1',
+        reply: ([id]) => work.find('processing_input', { id }),
       },
       // `tryLockLotClaim`
       { match: 'pg_try_advisory_xact_lock', reply: () => [{ free: !state.taken }] },
@@ -367,11 +426,21 @@ export function fakeLotClaim({
     // Last, since they answer any other read of the capture tables with nothing
     fallback: media.reads,
   })
+  /** The lot's earlier input, as sealed while Capture bound the lot this way. */
+  const sealUnder = (lot: unknown, binding: MatchBindingDto) => {
+    const { input } = LOTS.find((known) => known.lot === lot)!
+    const { bytes, digest } = lotInput(String(lot), undefined, { ...SEALED, binding })
+    Object.assign(work.find('processing_input', { id: input })[0]!, {
+      manifest_bytes: bytes,
+      manifest_digest: digest,
+    })
+  }
   for (const row of work.tables.processing_match!) {
     const part = batch.lotParts?.[String(row.lot_id)]
     if (part) {
       // The media batch's lots are all the operator's
       row.binding = { ...UNBOUND, operator: true, part_subject_id: part }
+      sealUnder(row.lot_id, row.binding as MatchBindingDto)
     }
     row.identity_bytes = Buffer.from(canonicalRecord(IDENTITY))
   }
@@ -469,7 +538,13 @@ export function fakeLotClaim({
   }
   /** Examine, not the operator, said what the lot is, in this proposal. */
   const examine = (lot: string, proposal_id: string) => {
-    examined.set(proposal_id, Buffer.from(canonicalRecord(examineIdentity({ subject_id: lot }))))
+    const { relies_on } = examineIdentity()
+    // An identity cites its own lot's observations (`agents/tools/handlers.service.ts`).
+    const sources = relies_on.sources.map((source) =>
+      source.kind === 'observation_set' ? { ...source, lot_id: lot } : source,
+    )
+    const given = examineIdentity({ subject_id: lot, relies_on: { ...relies_on, sources } })
+    examined.set(proposal_id, Buffer.from(canonicalRecord(given)))
     const identity = { kind: 'examine', proposal_id }
     work.find('processing_match', { lot_id: lot })[0]!.identity_bytes = Buffer.from(
       canonicalRecord(identity),
@@ -477,6 +552,83 @@ export function fakeLotClaim({
     const [search] = work.find('processing_match_search', { lot_id: lot })
     Object.assign(search!, searchRow(lot, identity))
   }
+  /**
+   * Examine gave the lot an MPN without its maker in this proposal, which `matchSearch` looks for
+   * locally only. Research identifies the lot first (`nextStep`).
+   */
+  const identifying = (lot_id: string, proposal_id: string) => {
+    examine(lot_id, proposal_id)
+    const [search] = work.find('processing_match_search', { lot_id })
+    const identity = { kind: 'examine', proposal_id }
+    const local = searchRow(lot_id, identity, '1', {
+      searched: 'local_only',
+      keys: [{ kind: 'mpn', mpn: '1N4148' }],
+    })
+    Object.assign(search!, local)
+    const outcome = outcomeRecord(lot_id, 1n, { kind: 'identify' }, IDENTIFY_MODES)
+    Object.assign(work.find('processing_match_outcome', { lot_id })[0]!, outcomeRow(outcome))
+    Object.assign(work.find('processing_match', { lot_id })[0]!, {
+      state: outcomeState(outcome),
+      waits: outcomeWaits(outcome),
+    })
+  }
   const states = () => LOTS.map(({ job }) => work.job(job)!.state)
-  return { ...work, claim, conclude, config, examine, groups, searchAgain, state, states }
+  /**
+   * The session of a lot claimed alone fails, and recovery ends its part: Done if it had finished
+   * the lot, or Failed as the second session in a row that hadn't.
+   */
+  const failSession = async (job_id: string, ended: 'finished' | 'failed') => {
+    const { current_attempt_id: attempt_id, subject_id } = work.job(job_id)!
+    work.find('agent_session', { attempt_id })[0]!.session_state = 'failed'
+    work.find('processing_attempt', { id: attempt_id })[0]!.state = 'failed'
+    work.job(job_id)!.state = 'failed'
+    if (ended === 'finished') {
+      work.finished.add(subject_id)
+    } else {
+      work.failedBefore.add(job_id)
+    }
+
+    await settleFailedGroup(await work.pool.connect(), config, String(attempt_id))
+  }
+
+  return {
+    ...work,
+    claim,
+    conclude,
+    config,
+    examine,
+    failSession,
+    groups,
+    identifying,
+    sealUnder,
+    searchAgain,
+    state,
+    states,
+  }
+}
+
+/** 15 noted photos of the lot from the `from`th, the first's note `last` characters long. */
+export function notedPhotos(lot: string, from: number, last: number) {
+  return Array.from({ length: 15 }, (_, index) => ({
+    n: from + index,
+    lots: [lot],
+    note: 'n'.repeat(index ? 8000 : last),
+  }))
+}
+
+/** The longest `last` with which those photos' lot still fits a session alone, measured once. */
+export function longestAlone() {
+  longest ??= measureLongest()
+  return longest
+}
+
+let longest: Promise<number> | undefined
+
+async function measureLongest() {
+  const [{ lot }] = LOTS as [(typeof LOTS)[0]]
+  const alone = fakeLotClaim({ cap: 1, batch: { photos: notedPhotos(lot, 10, 1) } })
+  await alone.claim()
+  const sizes = alone.tables.processing_input!.map((row) => (row.manifest_bytes as Buffer).length)
+  // The input holds a note twice.
+  return 1 + Math.floor((MAX_PROCESSING_INPUT_BYTES - Math.max(...sizes)) / 2)
 }

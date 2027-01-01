@@ -228,18 +228,24 @@ export function selectBatchProposalImages(client: PoolClient, batchId: string) {
   )
 }
 
+/**
+ * The newest stage output an attempt published for a lot, both SQL uuids. An earlier one was
+ * replaced, so it can't say whether the attempt finished the lot.
+ */
+export const newestStageOutputSql = (attempt: string, lot: string) =>
+  `SELECT p.id FROM public.processing_proposal p
+   JOIN public.processing_message msg ON msg.id=p.message_id
+   WHERE p.attempt_id=${attempt}
+     AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=(${lot})::text
+     AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' IN ('research/1','images/1')
+   ORDER BY msg.sequence DESC, p.id DESC LIMIT 1`
+
 /** A row when the newest stage output the attempt published for the lot isn't stale. */
 export function selectInForceLotProposal(client: PoolClient, attemptId: string, lotId: string) {
   return client.query(
-    `SELECT 1 FROM (
-       SELECT p.id FROM public.processing_proposal p
-       JOIN public.processing_message msg ON msg.id=p.message_id
-       WHERE p.attempt_id=$1
-         AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
-         AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' = ANY($3::text[])
-       ORDER BY msg.sequence DESC, p.id DESC LIMIT 1) newest
+    `SELECT 1 FROM (${newestStageOutputSql('$1', '$2::uuid')}) newest
      WHERE NOT ${readsStaleSql('ARRAY[newest.id]')}`,
-    [attemptId, lotId, ['research/1', 'images/1']],
+    [attemptId, lotId],
   )
 }
 

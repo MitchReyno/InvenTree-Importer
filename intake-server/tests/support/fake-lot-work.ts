@@ -135,7 +135,7 @@ export function fakeLotWork({
 }: FakeLotWorkOptions = {}) {
   /** The lots whose output this attempt published is still in force. */
   const finished = new Set<unknown>()
-  /** The jobs whose previous group failed too, with no Start fresh since. */
+  /** The jobs whose previous group failed before finishing them, with no Start fresh since. */
   const failedBefore = new Set<unknown>()
   /** Each lot's outputs its session must decide on. */
   const undecided = new Map<unknown, readonly { id: string; kind: string; reason: string }[]>()
@@ -171,10 +171,16 @@ export function fakeLotWork({
       ...routes,
       // `selectInForceLotProposal`
       {
-        match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text",
+        match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=($2::uuid)::text",
         reply: ([, lot]) => (finished.has(lot) ? [{}] : []),
       },
-      // `selectPreviousMembershipFailed`
+      // `selectOtherLotIdentities`, `selectOtherLotFacts` and `selectStableLotIdentity`: the lead has
+      // published nothing else for a lot
+      {
+        match: "convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text",
+        reply: () => [],
+      },
+      // `selectPreviousGroupFailed`, whether or not it asks about finished lots too
       {
         match: 'm.joined_at = (SELECT max(x.joined_at)',
         reply: ([id]) => (failedBefore.has(id) ? [{}] : []),
@@ -340,6 +346,14 @@ export function fakeLotWork({
               (row) =>
                 !ended.includes(String(row.state)) || (row.state === 'failed' && state === 'ready'),
             )
+            .map((row) => bump(row, { state })),
+      },
+      // `updateFinishedJobFailed`
+      {
+        match: "WHERE id=$1 AND current_attempt_id=$2 AND state='ready'",
+        reply: ([id, attempt, state]) =>
+          fake
+            .find('processing_job', { id, current_attempt_id: attempt, state: 'ready' })
             .map((row) => bump(row, { state })),
       },
       // `selectLotReaders`, of which only the queue entry a lot waits in is read here

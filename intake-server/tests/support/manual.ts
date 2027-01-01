@@ -1,22 +1,9 @@
+import { credentialCommandClient } from '#/agents/credentials/credential-command-channel.ts'
+import { commandLocks } from '#/agents/credentials/credential-commands.service.ts'
 import { settingsSave } from '@invimport/contracts/testing'
 import { manualSignIn } from './manual-sign-in.ts'
 import { WEB_CONNECTION_LIMIT } from '#/dev/connection-limit.ts'
-import { registerLive } from '#/live/routes.ts'
-import { registerProcessing } from '#/processing/routes.ts'
-import { registerAttention } from '#/attention/routes.ts'
-import { attentionReader } from '#/attention/reader.service.ts'
-import { registerRecords } from '#/records/routes.ts'
-import { recordsReader } from '#/records/reader.service.ts'
-import {
-  catalogueDraftsDeployed,
-  existingPartChangesDeployed,
-  stageEffectsDeployed,
-  stockDetailsDeployed,
-} from '#/review/authority.service.ts'
-import { partHoldingsReader } from '#/records/holdings.ts'
-import { existingValuesReader } from '#/records/existing.ts'
-import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
-import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
+import { grantAgentWriter } from '#/processing/grants.ts'
 import { createLogin, grantLogin } from '#/dev/logins.ts'
 import {
   activateOwnedDeployment,
@@ -24,8 +11,6 @@ import {
   ownedProfile,
   type OwnedDeployment,
 } from '#/dev/owned-deployment.ts'
-import { registerAgents } from '#/agents/routes.ts'
-import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import {
   FOURTH_EFFECTS_BUILD,
   OWNED_FOURTH_EFFECTS_CAPABILITY,
@@ -36,9 +21,7 @@ import {
 import { readMediaStoreIdentity } from '#/media/blobs/store-identity.service.ts'
 import { realpath } from 'node:fs/promises'
 import { BlobStore } from '#/media/blobs/blob-store.service.ts'
-import { grantMedia } from '#/media/grants.ts'
 import type { DatasheetSources } from '#/media/fetch/datasheet-fetch.service.ts'
-import { registerMediaRoutes } from '#/media/routes.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -54,25 +37,19 @@ import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import type { FakeBehaviour } from '../fixtures/inventree-1.5.0-shared.ts'
 import { FAKE_READER_TOKEN } from '#/dev/fake-tokens.ts'
 import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
-import { grantAccess } from '#/access/grants.ts'
-import { grantFoundation } from '#/operations/grants.ts'
-import { grantCapture } from '#/capture/grants.ts'
-import { grantManual } from '#/review/grants.ts'
 import { createServer } from '#/api/server.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
-import { registerCapture } from '#/capture/routes.ts'
-import { registerManual } from '#/review/routes.ts'
-import { captureRead } from '#/capture/read.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
-import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
-import { orderReader } from '#/inventory/order-reads.ts'
-import { orderSettings } from '#/review/purchase-order/order-settings.service.ts'
-import { matchCaptureHooks } from '#/processing/match/match.service.ts'
+import type { MatchReader } from '#/inventory/match-reads.ts'
 import { insertDeploymentDesignation } from '#/execution/deployments.service.ts'
 import { transaction } from '#/db/database.ts'
 import type { ManualRunnerConfig } from '#/review/runner/runner.service.ts'
 import { clientLevel } from './client-level.ts'
 import type { Own } from '@invimport/test-kit/owned'
+import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
+import type { SessionProfileId } from '#/processing/sessions/session-policy.ts'
+import { targetReads } from '#/target-reads.ts'
+import { registerWeb } from '#/web-routes.ts'
 
 /** The effects deployment the options ask for: `/5`, as the app deploys, unless they ask for `/4`. */
 function effectsDeployment(options: { fourth?: boolean; designated?: boolean }) {
@@ -118,17 +95,11 @@ export interface ManualFixtureOptions {
    * Nothing can be applied: only a designated profile may hold it.
    */
   designated?: boolean
-  /**
-   * Also serves synthetic Processing on the same disposable database, for connected journeys.
-   * Preparation has no Match step without `match`.
-   */
-  processing?: boolean
   /** Serves the app in sign-in mode, with the owner signed in through a test issuer. */
   signIn?: boolean
   /**
-   * Serves Match on the same database: Capture's Match hooks, and Match's reads over the fake for both
-   * the sweep and preparation's validation. Implies `processing`. Without it, `/5`'s preparation
-   * still reads the catalogue lists its new drafts could clash with, as `main.ts` lets it.
+   * Runs the app with a Processing profile, as every real server has, and gives its runner a role.
+   * Without it, preparation has no Match step, so a lot needs no settled Match.
    */
   match?: boolean
   /**
@@ -205,9 +176,6 @@ async function buildManualFixture(
   if (options.sessions) {
     options = { ...options, match: true }
   }
-  if (options.match) {
-    options = { ...options, processing: true }
-  }
   const { build, capability } = effectsDeployment(options)
   const { source } = options
   const db = source ? await cloneFormedTemplate(source.databaseName) : await isolatedDatabase()
@@ -279,25 +247,7 @@ async function buildManualFixture(
     )
     roles.push(name)
     release(() => dropRole(name))
-    if (purpose === 'api') {
-      await grantFoundation(db.pool, name)
-      await grantAccess(db.pool, name)
-      await grantCapture(db.pool, name)
-      // What the web's reads take without Processing served: a batch's jobs and questions, Match's
-      // included, and its lead's sealed input, which says whether the Match gate applies.
-      await db.pool.query(
-        `GRANT SELECT ON processing_job,processing_question,processing_attempt,processing_input,
-           processing_match,processing_match_question TO ${name}`,
-      )
-      if (options.media) {
-        await grantMedia(db.pool, name, 'api')
-      }
-      // Preparing a `/5` plan reads who gave each value, as every deployment's API role may.
-      if (options.processing || !options.fourth) {
-        await grantProcessing(db.pool, name, 'api')
-      }
-      await grantManual(db.pool, name, 'api')
-    } else if (purpose === 'agent_writer') {
+    if (purpose === 'agent_writer') {
       await grantAgentWriter(db.pool, name)
     } else {
       await grantLogin(db.pool, name, purpose)
@@ -311,7 +261,7 @@ async function buildManualFixture(
   const runner = await role('runner')
   const apply = await role('apply')
   const scheduler = await role('scheduler')
-  const processingRunner = options.processing ? await role('processing') : undefined
+  const processingRunner = options.match ? await role('processing') : undefined
   const writer = options.sessions ? await role('agent_writer') : undefined
   // The runner holds the writer token and the web the reader's, as the fake checks.
   const profile = ownedProfile(deployment)
@@ -336,7 +286,7 @@ async function buildManualFixture(
     deploymentId,
     readOrigin: origin,
     ...(options.media ? { mediaEnabled: true } : {}),
-    ...(options.processing ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
+    ...(options.match ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
     profileId: 'synthetic-session/1' as const,
   }
   const transport = inventoryTransport({
@@ -345,20 +295,19 @@ async function buildManualFixture(
     kind: 'protected-read-only',
     credential: FAKE_READER_TOKEN,
   })
-  const read = captureRead((operation) =>
-    transport.read({ targetId: identity.target, contextId: identity.context }, operation),
-  )
-  const targetBinding = { targetId: identity.target, contextId: identity.context }
-  const matchReads = matchReader({
-    matchList: (operation, timeoutMs) => transport.matchList(targetBinding, operation, timeoutMs),
-    read: (operation) => transport.read(targetBinding, operation),
-    targetContextId: identity.context,
+  // TODO(#1455): no real server lacks a profile.
+  const processing: ProcessingConfig = {
+    ...config,
+    channelSecret: config.channelSecret ?? '',
+    profileId: options.match ? config.profileId : (undefined as unknown as SessionProfileId),
+  }
+  const reads = targetReads(transport, { targetId: identity.target, contextId: identity.context })
+  /** As `main.ts` makes them. Neither connects until a credential command is sent. */
+  const credentialCommands = () => ({
+    worker: credentialCommandClient(api.pool, api.pool, processing),
+    locks: commandLocks(api.pool),
   })
-  const orderReads = orderReader({
-    matchList: (operation, timeoutMs) => transport.matchList(targetBinding, operation, timeoutMs),
-    read: (operation) => transport.read(targetBinding, operation),
-    readOrders: (operation, timeoutMs) => transport.readOrders(targetBinding, operation, timeoutMs),
-  })
+  let credentials: ReturnType<typeof credentialCommands> | undefined
   const signIn = options.signIn ? await manualSignIn(config, api.pool) : undefined
   release(async () => signIn?.issuer.close())
   /** Every route the app registered, for tests that walk them. */
@@ -370,70 +319,27 @@ async function buildManualFixture(
     // Read as the web role, as `main.ts` does.
     historyId = await readHistoryId(api.pool)
     const served = signIn?.serve()
+    credentials = credentialCommands()
     app = createServer(config, { mediaEnabled: Boolean(store), historyId }, served?.gate)
     routes.length = 0
     app.addHook('onRoute', ({ method, url }) => {
       routes.push(...[method].flat().map((name) => ({ method: name, url })))
     })
-    served?.register(app)
-    registerLive(app, api.pool, config, historyId)
-    registerCapture(app, api.pool, config, read, undefined, {
-      ...(options.match ? matchCaptureHooks(config as never) : { afterEdit: async () => {} }),
-      ...(options.orders ? { orderSettings: orderSettings(api.pool, config, orderReads) } : {}),
-    })
-    registerManual(
-      app,
-      api.pool,
+    await registerWeb(app, {
       config,
-      read,
-      {
-        metadata: (pk) =>
-          transport.readPartAttachmentMetadata(
-            { targetId: identity.target, contextId: identity.context },
-            pk,
-          ),
-        file: (input) =>
-          transport.readPartAttachmentFile(
-            { targetId: identity.target, contextId: identity.context },
-            input,
-          ),
-      },
-      // TODO(#1455): no real server lacks a profile. Without one, preparation has no Match step.
-      (options.match ? config : { ...config, channelSecret: '', profileId: undefined }) as never,
-      { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads), orders: orderReads },
-      served?.gate.requireFreshAccess,
-    )
-    if (store) {
-      registerMediaRoutes(app, api.pool, config, store, undefined, options.datasheets)
-    }
-    const readRecords = recordsReader(
-      api.pool,
-      config,
-      options.processing ? (config as never) : undefined,
-      Boolean(store),
-      {
-        stageEffects: stageEffectsDeployed(config),
-        stockDetails: stockDetailsDeployed(config),
-        catalogueCreation: catalogueDraftsDeployed(config),
-        existingPartChanges: existingPartChangesDeployed(config),
-      },
-    )
-    registerRecords(app, config, readRecords, {
-      read: existingValuesReader({
-        targetContextId: identity.context,
-        read: (operation) =>
-          transport.read({ targetId: identity.target, contextId: identity.context }, operation),
-      }),
-      part: partHoldingsReader(matchReads),
-      fence: () => requireCurrentTargetContext(api.pool, config),
+      processing,
+      database: { pool: api.pool, projection: api.pool, health: api.pool, historyId },
+      signIn: served,
+      deploymentId,
+      readOrigin: origin,
+      media: store && { store, datasheets: options.datasheets },
+      reads: { ...reads, match: { ...reads.match, ...options.wrapMatchReader?.(reads.match) } },
+      readToken: undefined,
+      credentials,
+      // Tests run each of these themselves, when they mean to.
+      background: undefined,
+      orders: options.orders ?? false,
     })
-    if (options.sessions) {
-      registerAgents(app, api.pool, config as never)
-    }
-    if (options.processing) {
-      registerProcessing(app, api.pool, config as never, lockCaptureForEdit)
-      registerAttention(app, config, attentionReader(api.pool, config, readRecords.withProcessing))
-    }
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     await authenticate()
   }
@@ -446,6 +352,9 @@ async function buildManualFixture(
   async function stop() {
     await app?.close()
     app = undefined
+    await credentials?.worker.close()
+    await credentials?.locks.close()
+    credentials = undefined
   }
   async function http(
     path: string,
@@ -537,7 +446,7 @@ async function buildManualFixture(
     /** The lead session's `agent_writer` role, with `sessions`. */
     writer,
     /** Match's reads over the fake, as the API's sweep uses them. */
-    matchReader: matchReads,
+    matchReader: reads.match,
     http,
     routes,
     /** Present with `signIn`. */
