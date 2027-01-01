@@ -2,9 +2,10 @@
 const { spawn } = require('node:child_process')
 const { lstat, mkdir, chmod, realpath } = require('node:fs/promises')
 const { join, resolve, sep, dirname } = require('node:path')
-const { developmentEnvironment } = require('./dev/environment.cjs')
+const { savedServerEnvironment } = require('./dev/saved-servers.cjs')
 const { settingsRefusalLines, DevelopmentSettingsError } = require('./dev/settings.cjs')
 const { appStateRoot } = require('./dev/app-state.cjs')
+const { refusalLines } = require('./dev/live-app.cjs')
 
 const repository = resolve(__dirname, '..')
 
@@ -156,7 +157,7 @@ async function main() {
   if (major !== 24) {
     throw new Error('pinned_node_24_required')
   }
-  const settings = await developmentEnvironment(repository)
+  const settings = await savedServerEnvironment()
   const code = await runCodexLogin({ settings })
   process.exitCode = code
 }
@@ -169,7 +170,7 @@ if (require.main === module) {
       return
     }
     const code = /^[a-z0-9_]+$/.test(error?.message ?? '') ? error.message : 'codex_login_failed'
-    process.stderr.write(`${code}\n`)
+    process.stderr.write(`${refusalLines(error, code).join('\n')}\n`)
     process.exitCode = 1
   })
 }

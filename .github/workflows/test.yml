@@ -178,7 +178,7 @@ jobs:
     # A draft skips this suite. Marking the pull request ready runs it, via ready_for_review.
     if: ${{ inputs.frontend && !inputs.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.deep && 40 || 30 }}
     strategy:
       # Let both shards finish, so each leaves its timings and coverage.
       fail-fast: false
@@ -199,7 +199,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/test-reports"
           node tooling/test-placement/vitest-collection.cjs --write "$RUNNER_TEMP/test-reports/vitest-projects.json"
       - name: Test
-        timeout-minutes: 20
+        timeout-minutes: ${{ inputs.deep && 30 || 20 }}
         # Named, so that a failure before the pipe fails the step.
         shell: bash
         env:

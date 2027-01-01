@@ -372,13 +372,13 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: cross-process template sharing (the sweep's tooling idea) is out of scope here. If PR-A shows formation is still a large share, it becomes its own follow-up.
 
-- [ ] 9.1 Shrink the listed arranges, confirming each with a temporary mutation.
+- [x] 9.1 Shrink the listed arranges, confirming each with a temporary mutation.
 
-- [ ] 9.2 Move `boundedImage` and, if clean, the figure refusal order to unit tests.
+- [x] 9.2 Move `boundedImage` and, if clean, the figure refusal order to unit tests.
 
-- [ ] 9.3 Re-record shard durations from the latest `main` speed report.
+- [x] 9.3 Re-record shard durations from the latest `main` speed report.
 
-- [ ] 9.4 Check the first nightly Deep run after PR-H merged, at the new counts and with the `report` job, and link it in `notes.md`.
+- [ ] 9.4 Check the first nightly Deep run after PR-H merged, at the new counts and with the `report` job, and link it in `notes.md`. *(PR-H merged 2027-01-01T06:45Z; all 12 Integration deep + Functional deep jobs passed on PR-H's own run `53098062342`; first nightly run has not fired yet and Task 8.4 `report` job was skipped per maintainer.)*
 
 - [ ] 9.5 Run the shared verification and record the speed comparison.
 

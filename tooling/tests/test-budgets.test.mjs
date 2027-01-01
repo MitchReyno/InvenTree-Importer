@@ -1207,12 +1207,12 @@ test('the intake unit run’s gate scales with its own files’ speed, whatever 
   const quick = timedFiles('intake-server', 400, 0.1).map((file) => ({ ...file, kind: 'unit' }))
   const at = (speed, seconds) =>
     failedGates([...filesOf('intake-server unit', speed), ...quick], { [INTAKE_GATE]: seconds })
-  // The larger share of the slowest whole run measured, 662 s, and that on a runner of normal speed.
-  assert.deepEqual(at(1.76, 390), [])
-  assert.deepEqual(at(1, 390), [
-    `${INTAKE_GATE}: 390.00 s elapsed over its gate of 290 s × 1.00 for this run's speed`,
+  // The second shard is the longer: up to 302 s at the reference speed, here on a slow runner.
+  assert.deepEqual(at(1.76, 531), [])
+  assert.deepEqual(at(1, 531), [
+    `${INTAKE_GATE}: 531.00 s elapsed over its gate of 340 s × 1.00 for this run's speed`,
   ])
-  assert.deepEqual(at(3, 471), [`${INTAKE_GATE}: 471.00 s elapsed over its ceiling of 470 s`])
+  assert.deepEqual(at(3, 561), [`${INTAKE_GATE}: 561.00 s elapsed over its ceiling of 560 s`])
 })
 
 const CONTRACTS_GATE = 'contracts test:unit'

@@ -43,13 +43,22 @@ type Props = {
   onOpen: OpenSession
   pageHref?: string
   recovery?: RowRecovery
+  /** The status line was read after the last status hint (or the read covers it). */
+  statusCurrent?: boolean
 }
 
 /**
  * One session: the row opens its drawer; a failed one leads with its cause and offers Start
  * fresh, its full session, its failure details and its lot.
  */
-export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: Props) {
+export function SessionRowItem({
+  session,
+  paused,
+  onOpen,
+  pageHref,
+  recovery,
+  statusCurrent = true,
+}: Props) {
   const [details, setDetails] = useState(false)
   const title = `${STEP_LABEL[session.step]} · ${session.subject}`
   const recoverable = NEEDS_RECOVERY.has(session.state)
@@ -77,7 +86,12 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
         <span id={`session-${session.jobId}-state`}>
           <StatePill {...workPill(session.state, null, { paused })} />
         </span>
-        {line && <SessionStatus id={`session-${session.jobId}-status`}>{line}</SessionStatus>}
+        {line && (
+          <SessionStatus id={`session-${session.jobId}-status`} aria-busy={!statusCurrent}>
+            {line}
+            {!statusCurrent && ' · Updating…'}
+          </SessionStatus>
+        )}
       </SessionRow>
       {session.lots && (
         <Below>

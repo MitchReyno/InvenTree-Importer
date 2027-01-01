@@ -82,7 +82,7 @@ const isNotFound = (error: unknown) =>
  */
 export function SessionPage(props: Props) {
   const { batchId, jobId, step, client } = props
-  const { query, loadOlder, older } = useSessionPageHistory(
+  const { query, loadOlder, older, refreshFailed } = useSessionPageHistory(
     client.history,
     batchId,
     jobId,
@@ -169,7 +169,7 @@ export function SessionPage(props: Props) {
       {shown && (
         <SessionLots lots={shown} paused={props.paused === true} label={`Lots in ${title}`} />
       )}
-      {(query.isRefetchError || query.fetchStatus === 'paused') && (
+      {refreshFailed && (
         <Small role="status">Session history could not be refreshed; showing the last copy.</Small>
       )}
       <Columns>

@@ -4,7 +4,6 @@
  */
 const { lstat, realpath } = require('node:fs/promises')
 const { sep } = require('node:path')
-const { parseArgs } = require('node:util')
 const { DevelopmentSettingsError } = require('./settings.cjs')
 const { requireMainSource, requireSameSource, watchLiveSource } = require('./live-source.cjs')
 
@@ -15,26 +14,12 @@ const DESIGNATE_USAGE =
  * What `pnpm dev:designate` was asked, or null for any other start. The address is retyped, so it
  * is compared with the settings before anything is touched.
  */
-function designationRequest(argv, target) {
-  if (!argv.includes('--designate')) {
+function designationRequest(asked, target) {
+  if (!asked.designate) {
     return null
   }
-  let values
-  try {
-    values = parseArgs({
-      args: argv,
-      options: {
-        designate: { type: 'boolean' },
-        'confirm-origin': { type: 'string' },
-        label: { type: 'string' },
-      },
-      strict: true,
-    }).values
-  } catch {
-    values = {}
-  }
-  const confirmOrigin = values['confirm-origin']
-  const label = values.label
+  const confirmOrigin = asked['confirm-origin']
+  const label = asked.label
   if (!confirmOrigin || !label) {
     throw refusal('explicit_designation_arguments_required', [DESIGNATE_USAGE])
   }
@@ -48,7 +33,7 @@ function designationRequest(argv, target) {
   }
   if (confirmOrigin !== target.origin) {
     throw refusal('designation_not_confirmed', [
-      '--confirm-origin must be exactly the address in INTAKE_INVENTREE_URL.',
+      '--confirm-origin must be exactly the address of the InvenTree these settings use.',
     ])
   }
   return { confirmOrigin, label }

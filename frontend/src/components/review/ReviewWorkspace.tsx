@@ -63,6 +63,8 @@ interface Props {
   mediaUnavailable?: boolean
   mediaLoading?: boolean
   processing?: ProcessingSnapshotDto
+  /** The Processing read's agent status lines were read after the last status hint. */
+  agentLinesCurrent?: boolean
   fieldQuestions?: readonly FieldQuestionDto[]
   /** Drawn from restored snapshots before Capture's read lands; commands are already disabled. */
   displayOnly?: boolean
@@ -185,6 +187,7 @@ export function ReviewWorkspace({
   mediaUnavailable,
   mediaLoading,
   processing,
+  agentLinesCurrent = true,
   fieldQuestions,
   displayOnly = false,
   waitReason,
@@ -622,6 +625,7 @@ export function ReviewWorkspace({
                 answerQuestion={answerQuestion}
                 answerWaitReason={answerWaitReason}
                 agent={agentLines.get(lot.id) ?? null}
+                agentCurrent={agentLinesCurrent}
                 settle={settle}
                 onSettleShown={settleShown}
                 editPart={openEditor}

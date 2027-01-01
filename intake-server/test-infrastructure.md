@@ -90,7 +90,8 @@ Every later `isolatedDatabase()` clones it, which costs about as much as creatin
 Each clone then gets a new media store identity, because migration `0005` generates that identity once per database. A schema change gets a new template on the next run, and a clone whose template another checkout has dropped rebuilds it once.
 Templates are shared by name across checkouts, so every run must use the same admin role (`postgres`, which both wrappers use): a clone keeps the builder's ownership of the objects it copies.
 
-Two kinds of database are not cloned. `isolatedDatabase({ migrate: false })` gives historical-upgrade fixtures an empty database. `retainedDev` databases are fully migrated, because they outlive the run.
+`isolatedDatabase({ migrate: false })` is not cloned: it gives historical-upgrade fixtures an empty database.
+`pnpm dev` does not use `isolatedDatabase`. `src/dev/retained-database.ts` makes its `intake_dev_*` databases and migrates each in full, because they outlive the run.
 
 `formedBatch` seals its lead in `intake_formed_<pid>_<id>` and clones that database for a later call in the same process with the same options.
 The effects fixtures (`fifthEffectsFixture`, `fourthEffectsFixture`) do the same with the batch `seedCapture` makes, before any run.

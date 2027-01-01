@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
+import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { useServerScope, useRetainedPollInterval } from '#/context'
 
 export type AttentionClient = { read: (batchId: string) => Promise<BatchAttentionDto> }
@@ -19,6 +20,8 @@ export function useBatchAttention(
   const queryClient = useQueryClient()
   const pollInterval = useRetainedPollInterval()
   const queryKey = serverQueryKey(scope, 'attention', batchId, revision ?? 'unknown')
+  // Reconciliation leaves a failed read to this owner, so it retries while failed.
+  const refetchInterval = useRecoveryInterval(queryKey, client !== undefined, pollInterval)
 
   return useQuery({
     queryKey,
@@ -27,7 +30,7 @@ export function useBatchAttention(
       client!.read(batchId),
     ),
     enabled: client !== undefined,
-    refetchInterval: pollInterval,
+    refetchInterval,
     placeholderData: (previous) => previous,
   })
 }

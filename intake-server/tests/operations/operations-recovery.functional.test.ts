@@ -21,7 +21,7 @@ import { backupArchive, restoreArchive } from '#/operations/archive.service.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import { ExternalGate } from '#/execution/ownership.service.ts'
 import { loadRun } from '#/execution/authority.service.ts'
-import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 
 useSystemClock()
 

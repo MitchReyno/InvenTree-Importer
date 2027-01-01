@@ -17,6 +17,13 @@ import { partHoldingsReader } from '#/records/holdings.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.service.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
+import { createLogin, grantLogin } from '#/dev/logins.ts'
+import {
+  activateOwnedDeployment,
+  insertOwnedDeployment,
+  ownedProfile,
+  type OwnedDeployment,
+} from '#/dev/owned-deployment.ts'
 import { registerAgents } from '#/agents/routes.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
 import {
@@ -33,7 +40,7 @@ import { grantMedia } from '#/media/grants.ts'
 import type { DatasheetSources } from '#/media/fetch/datasheet-fetch.service.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HISTORY_HEADER } from '@invimport/contracts'
@@ -42,23 +49,20 @@ import type {
   CaptureObservationDto,
   CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { canonical } from '@invimport/contracts/json'
-import { cloneFormedTemplate, isolatedDatabase, logTestRole, seedAuthority } from './database.ts'
+import { cloneFormedTemplate, isolatedDatabase, seedAuthority } from './database.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import type { FakeBehaviour } from '../fixtures/inventree-1.5.0-shared.ts'
-import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN } from '#/dev/fake-tokens.ts'
 import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
 import { grantAccess } from '#/access/grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
-import { durableExclusive } from '#/execution/ownership.service.ts'
 import { createServer } from '#/api/server.ts'
 import { readHistoryId } from '#/operations/history-identity.service.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerManual } from '#/review/routes.ts'
 import { captureRead } from '#/capture/read.ts'
-import type { TargetProfile } from '#/inventory/transport.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { orderReader } from '#/inventory/order-reads.ts'
@@ -95,7 +99,7 @@ interface SeededBatch {
 export interface SeededSource {
   databaseName: string
   identity: { actor: string; target: string; context: string }
-  deployment: { id: string; epoch: string }
+  deployment: OwnedDeployment
   seeded: SeededBatch
 }
 
@@ -136,7 +140,6 @@ export interface ManualFixtureOptions {
   wrapMatchReader?: (reader: MatchReader) => MatchReader
   /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
   orders?: boolean
-  retainedRoot?: string
   /**
    * Clones this database instead of seeding one, with its own roles, blob root, gate and fake.
    * The other options must be those it was sealed with.
@@ -155,10 +158,6 @@ export async function manualFixture(
 ) {
   if (own) {
     return buildManualFixture(options, own, true)
-  }
-  if (options.retainedRoot) {
-    // Its folder and database are kept whatever happens here.
-    return buildManualFixture(options, () => {}, false)
   }
   const releases: (() => Promise<void>)[] = []
   try {
@@ -197,16 +196,12 @@ async function buildManualFixture(
   }
   const { build, capability } = effectsDeployment(options)
   const { source } = options
-  const db = source
-    ? await cloneFormedTemplate(source.databaseName)
-    : await isolatedDatabase(options.retainedRoot ? { retainedDev: true } : {})
+  const db = source ? await cloneFormedTemplate(source.databaseName) : await isolatedDatabase()
   release(() => db.dispose())
   const identity = source
     ? { ...source.identity }
     : await seedAuthority(db.pool, options.designated ? { profile: 'designated-inventree' } : {})
-  const root = options.retainedRoot
-    ? await realpath(options.retainedRoot)
-    : await realpath(await mkdtemp(join(tmpdir(), 'bench-manual-')))
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-manual-')))
   release(() => rm(root, { recursive: true, force: true }))
   const blobRoot = join(root, 'blobs')
   const store = options.media
@@ -223,75 +218,52 @@ async function buildManualFixture(
   release(() => fake.close())
   // The app reads through the fake's own origin, so nothing contacts the designated one.
   const origin = options.designated ? 'https://inventory.example' : fake.origin
-  const deploymentId = source?.deployment.id ?? randomUUID()
-  const epoch = source?.deployment.epoch ?? randomUUID()
-  await transaction(db.pool, async (client) => {
+  const deployment = await transaction(db.pool, async (client) => {
     if (source) {
       // The cloned rows name the sealed fixture's fake. Nothing else in the database does.
       await client.query('SET LOCAL session_replication_role = replica')
       await client.query('UPDATE executor_deployment SET origin = $2 WHERE id = $1', [
-        deploymentId,
+        source.deployment.deploymentId,
         origin,
       ])
       await client.query(
         'UPDATE executor_origin_target SET listener = executor_origin_listener($2) WHERE target_id = $1',
         [identity.target, origin],
       )
-      return
+      return { ...source.deployment, origin }
     }
-    await client.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
-      deploymentId,
-      epoch,
-      identity.target,
-      identity.context,
+    const inserted = await insertOwnedDeployment(client, {
+      targetId: identity.target,
+      contextId: identity.context,
       origin,
-      'manual-owned-fake-1',
       build,
       capability,
-    ])
+    })
     if (options.designated) {
       await insertDeploymentDesignation(client, {
-        deploymentId,
-        targetId: identity.target,
-        contextId: identity.context,
+        ...inserted,
         kind: 'external',
         label: 'Test server',
-        origin,
-        capability,
         writerUsername: 'intake-writer',
         writerUserId: '3',
         apiVersion: 570,
       })
     }
+    return inserted
   })
+  const { deploymentId } = deployment
   const gateRoot = join(root, 'gate')
-  await mkdir(gateRoot, { mode: 0o700 })
-  await mkdir(join(gateRoot, 'witnesses'), { mode: 0o700 })
-  await durableExclusive(
-    join(gateRoot, 'activation.json'),
-    canonical({
-      enabled: true,
-      deploymentId,
-      epoch,
-      targetId: identity.target,
-      contextId: identity.context,
-      origin,
-      continuity: 'manual-owned-fake-1',
-      build,
-      capability,
-    }),
-  )
+  await activateOwnedDeployment(gateRoot, deployment)
   // The api role carries this fixture's pool and a `main.ts` web child at once.
   async function role(
     purpose: 'api' | 'runner' | 'apply' | 'scheduler' | 'processing' | 'agent_writer',
   ) {
-    const name = `intake_${randomUUID().replaceAll('-', '')}`
-    const password = randomUUID()
-    roles.push(name)
-    logTestRole(name)
-    await db.pool.query(
-      `CREATE ROLE ${name} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT ${purpose === 'api' ? DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT : 6}`,
+    const { name, url } = await createLogin(
+      db.pool,
+      db.url,
+      purpose === 'api' ? DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT : 6,
     )
+    roles.push(name)
     release(() => dropRole(name))
     if (purpose === 'api') {
       await grantFoundation(db.pool, name)
@@ -310,23 +282,16 @@ async function buildManualFixture(
       if (options.processing || !options.fourth) {
         await grantProcessing(db.pool, name, 'api')
       }
-    }
-    if (purpose === 'processing') {
-      await grantProcessing(db.pool, name, 'runner')
+      await grantManual(db.pool, name, 'api')
     } else if (purpose === 'agent_writer') {
       await grantAgentWriter(db.pool, name)
-    } else if (purpose === 'scheduler') {
-      await db.pool.query(`GRANT CREATE ON DATABASE ${db.name} TO ${name}`)
     } else {
-      await grantManual(db.pool, name, purpose)
+      await grantLogin(db.pool, name, purpose)
     }
-    const url = new URL(db.url)
-    url.username = name
-    url.password = password
-    const connection = database(url.toString())
+    const connection = database(url)
     connections.push(connection)
     release(() => connection.close())
-    return { name, url: url.toString(), ...connection }
+    return { name, url, ...connection }
   }
   const api = await role('api')
   const runner = await role('runner')
@@ -334,16 +299,8 @@ async function buildManualFixture(
   const scheduler = await role('scheduler')
   const processingRunner = options.processing ? await role('processing') : undefined
   const writer = options.sessions ? await role('agent_writer') : undefined
-  const profile: TargetProfile = {
-    kind: 'owned-disposable' as const,
-    targetId: identity.target,
-    contextId: identity.context,
-    origin,
-    protectedOrigins: ['https://protected.invalid'],
-    // The runner holds the writer token and the web the reader's, as the fake checks.
-    credential: FAKE_WRITER_TOKEN,
-    effectsCapability: capability,
-  }
+  // The runner holds the writer token and the web the reader's, as the fake checks.
+  const profile = ownedProfile(deployment)
   const runnerConfig: ManualRunnerConfig = {
     runnerDatabaseUrl: runner.url,
     schedulerDatabaseUrl: scheduler.url,
@@ -658,7 +615,7 @@ async function buildManualFixture(
       return {
         databaseName,
         identity,
-        deployment: { id: deploymentId, epoch },
+        deployment,
         seeded: structuredClone({ batch, a, b, partId }),
       }
     },

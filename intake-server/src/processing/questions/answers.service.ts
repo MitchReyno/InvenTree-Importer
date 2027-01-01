@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import { validate, type ProcessingAnswerDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { idempotent } from '#/db/authority.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import type { LockCapture } from '#/processing/capture.ts'
 import { channelToken, type ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { commandScope } from '#/processing/scope.service.ts'
@@ -57,7 +57,7 @@ export async function answerQuestion(
     await prepareMediaTransaction(client)
     return idempotent(client, scope, input, async () => {
       // Serialize different keys before inspecting a previous answer, including after lost COMMIT ACK.
-      await captureInTransaction(client, config, batchId, true)
+      await scopedBatchInTransaction(client, config, batchId, true)
       const originalReceipt = await adoptRetainedAnswer(client, config, batchId, questionId, input)
       if (originalReceipt) {
         return originalReceipt
