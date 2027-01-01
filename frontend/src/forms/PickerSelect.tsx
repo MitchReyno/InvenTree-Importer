@@ -59,9 +59,16 @@ export class PickerSelect<O> extends Select<O, false, GroupBase<O>> {
   }
 
   componentDidUpdate(prevProps: Base<O>['props'], prevState?: { focusedOptionId?: string | null }) {
-    const moved = prevState?.focusedOptionId !== this.state.focusedOptionId
-    if (this.state.place !== null && moved && prevProps.options !== this.props.options) {
-      this.scrollToFocusedOptionOnUpdate = true
+    if (prevProps.options !== this.props.options) {
+      // Rows can move under a pointer at rest, so the next hover counts only once it moves.
+      this.blockOptionHover = true
+      const moved = prevState?.focusedOptionId !== this.state.focusedOptionId
+      if (this.state.place !== null && moved) {
+        this.scrollToFocusedOptionOnUpdate = true
+      }
+    }
+    if (prevProps.inputValue !== this.props.inputValue && this.menuListRef) {
+      this.menuListRef.scrollTop = 0
     }
     super.componentDidUpdate(prevProps)
   }

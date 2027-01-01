@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { picker } from '#/test/picker'
@@ -83,6 +83,29 @@ test('the option the pointer reached stays highlighted too', async () => {
   await user.hover(screen.getByRole('option', { name: 'b' }))
   answer('xabc')
   expect(highlighted()).toBe('b')
+})
+
+test('a row that moves under a resting pointer isn’t a move to it', async () => {
+  const { user, onChange, answer } = show('abc')
+  await user.click(picker('Shelf'))
+  await user.hover(screen.getByRole('option', { name: 'b' }))
+  answer('xabc')
+  // A browser sends this for the row now under the pointer, with no mousemove.
+  fireEvent.mouseOver(screen.getByRole('option', { name: 'a' }))
+  expect(highlighted()).toBe('b')
+  await user.keyboard('{Enter}')
+  expect(onChange.mock.calls).toEqual([['b']])
+})
+
+test('typing scrolls back to the first option', async () => {
+  const { user } = show('abc')
+  await user.type(picker('Shelf'), 's{ArrowDown}{ArrowDown}')
+  const list = screen.getByRole('listbox')
+  list.scrollTop = 40
+  await user.keyboard('{ArrowUp}')
+  expect(list.scrollTop).toBe(40)
+  await user.keyboard('t')
+  expect(list.scrollTop).toBe(0)
 })
 
 test('typing again starts from the first option', async () => {

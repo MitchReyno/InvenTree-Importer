@@ -21,6 +21,8 @@ function shelves(ids: readonly string[], rebuilt: boolean) {
 const answer = fc.record({
   ids: fc.shuffledSubarray(['a', 'b', 'c', 'd', 'e']),
   rebuilt: fc.boolean(),
+  /** The row that ends up under a pointer at rest, when there is one. */
+  under: fc.option(fc.nat(59)),
 })
 const key = fc.constantFrom('ArrowDown' as const, 'ArrowUp' as const)
 const step = fc.oneof(
@@ -99,6 +101,14 @@ test('the highlight is where the operator put it, or else first, and Enter picks
         place = list[next] ?? place
       }
 
+      /** What a browser sends when a new list puts another row under a pointer at rest. */
+      function passUnder(at: number | null) {
+        const rows = screen.queryAllByRole('option')
+        if (at !== null && rows.length) {
+          fireEvent.mouseOver(rows[at % rows.length]!)
+        }
+      }
+
       render(<Picker />)
       try {
         for (const event of steps) {
@@ -113,6 +123,7 @@ test('the highlight is where the operator put it, or else first, and Enter picks
             case 'answer':
               await act(async () => setList(shelves(event.answer.ids, event.answer.rebuilt)))
               list = event.answer.ids
+              passUnder(event.answer.under)
               break
             case 'both': {
               const answered = () => setList(shelves(event.answer.ids, event.answer.rebuilt))
@@ -129,6 +140,7 @@ test('the highlight is where the operator put it, or else first, and Enter picks
                   answered()
                 }
               })
+              passUnder(event.answer.under)
               break
             }
             case 'hover': {
