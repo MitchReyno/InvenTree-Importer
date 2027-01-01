@@ -10,6 +10,8 @@ import type { OperatorReviewClient } from '#/operator/types'
 import { usePreviewedCommand } from '#/operator/usePreviewedCommand'
 import { ImpactSummary } from './ImpactSummary'
 import { observationNames } from './observation-names'
+import { SameItemNote } from './SameItemNote'
+import { markedWith } from '#/operator/same-item'
 import { ReviewUnread } from './ReviewUnread'
 import { useReportDirty } from '#/navigation/useReportDirty'
 
@@ -212,6 +214,12 @@ export function RestructureDialog({
 
   useReportDirty(isDirty || apply.pending || Boolean(preview?.noted), onDirtyChange)
 
+  /** The regions marked the same item as this one that the split sends to another new lot. */
+  const partedFrom = ({ id, child }: Values['observations'][number]) =>
+    markedWith(previewed.newest.evidence_observations, id)
+      .filter((other) => observations.some((item) => item.id === other && item.child !== child))
+      .map((other) => names.get(other) ?? 'unread item')
+
   /** A split leaves an observation it doesn't name on the retired lot, so each needs a new lot. */
   function missingObservations(on: CaptureSnapshotDto) {
     if (on.lots.find((lot) => lot.id === lotIds[0])?.retired) {
@@ -329,19 +337,28 @@ export function RestructureDialog({
                 <Fieldset>
                   <legend>Where each observation goes</legend>
                   {observations.map((observation, index) => (
-                    <ObservationLabel key={observation.id}>
-                      Observation: {names.get(observation.id) ?? 'unread item'}
-                      <Select {...register(`observations.${index}.child`)}>
-                        {children.fields.map((child, childIndex) => (
-                          <option key={child.id} value={child.key}>
-                            New lot {childIndex + 1}
-                            {childLabels[childIndex]?.label
-                              ? `: ${childLabels[childIndex].label}`
-                              : ''}
-                          </option>
-                        ))}
-                      </Select>
-                    </ObservationLabel>
+                    <div key={observation.id}>
+                      <SameItemNote below others={partedFrom(observation)}>
+                        {(describedBy) => (
+                          <ObservationLabel>
+                            Observation: {names.get(observation.id) ?? 'unread item'}
+                            <Select
+                              aria-describedby={describedBy}
+                              {...register(`observations.${index}.child`)}
+                            >
+                              {children.fields.map((child, childIndex) => (
+                                <option key={child.id} value={child.key}>
+                                  New lot {childIndex + 1}
+                                  {childLabels[childIndex]?.label
+                                    ? `: ${childLabels[childIndex].label}`
+                                    : ''}
+                                </option>
+                              ))}
+                            </Select>
+                          </ObservationLabel>
+                        )}
+                      </SameItemNote>
+                    </div>
                   ))}
                 </Fieldset>
               )}

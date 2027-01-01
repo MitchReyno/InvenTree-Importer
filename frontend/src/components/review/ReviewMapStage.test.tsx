@@ -652,6 +652,23 @@ describe('ReviewMapStage', () => {
     },
   )
 
+  it('says nothing of a move that fails after the batch showed it, wherever the region is by then', async () => {
+    const user = userEvent.setup()
+    const reply = deferred<boolean>()
+    const show = showMap(
+      read('8', [bag]),
+      vi.fn(() => reply.promise),
+    )
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
+    await user.click(screen.getByRole('button', { name: 'Move Bag' }))
+    show(read('9', [{ ...bag, lot: 'b', changedAt: '9' }]))
+    show(read('10', [{ ...bag, lot: 'c', changedAt: '10' }]))
+
+    await act(async () => reply.resolve(false))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('keeps saying a mark was not removed when only the photo it names is deleted', async () => {
     const user = userEvent.setup()
     const third = { id: 'o3', name: 'Third', lot: 'a' }
@@ -669,6 +686,30 @@ describe('ReviewMapStage', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('could not be marked')
     show(read('9', [again, third]))
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says on both regions of a pair, and to each control that moves one, what it is the same item as', async () => {
+    showMap(
+      read('8', [...grouped, { id: 'o3', name: 'Third', lot: 'a' }]),
+      vi.fn(async () => true),
+    )
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    for (const [name, other] of [
+      ['Bag', 'Again'],
+      ['Again', 'Bag'],
+    ]) {
+      for (const control of [
+        picker(`Move ${name} to`),
+        screen.getByRole('button', { name: `New lot from region: ${name}` }),
+      ]) {
+        expect(control).toHaveAccessibleDescription(
+          expect.stringContaining(`same item as ${other}`),
+        )
+      }
+    }
+    expect(picker('Move Third to')).not.toHaveAccessibleDescription(
+      expect.stringContaining('same item as'),
+    )
   })
 
   it('offers no change to a region while one it is the same item as is not drawn', async () => {

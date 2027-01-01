@@ -48,9 +48,11 @@ The page used to take a read only at a higher capture revision, which deleting o
 
 The Map draws a region from two reads, the batch and the media, which can land apart. Until the media read has every region of a group, the Map offers no move or mark of it, because the operator can't see all it would affect.
 
+Every control that moves a region says which mark that ends, and is described by it: the Map on both regions of a pair, the two lists of observations and the split dialog with "Same item as X. Moving it ends that." The lists never said that a region was marked, so a mark could end from there unseen. Regions on deleted photos go along, so they aren't named.
+
 ## DR-7: The Map's alert
 
-The alert keeps what its command asked for. Once the batch shows that, the alert is cleared for good, so it does not return if the region changes later. A removed mark shows once a region it was marked with shows apart from it. Being shown alone, or as the head, can also come from a deleted photo.
+The alert keeps what its command asked for. Once the batch shows that, the alert is cleared for good, so it does not return if the region changes later. That holds from when the command was sent, so a command that fails after the batch showed its change raises no alert. A removed mark shows once a region it was marked with shows apart from it. Being shown alone, or as the head, can also come from a deleted photo.
 
 ## DR-8: A lot's limit counts hidden regions
 

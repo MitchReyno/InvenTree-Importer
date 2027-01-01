@@ -13,6 +13,8 @@ import {
 import { Field } from '#/forms'
 import { ObservationMove } from './ObservationMove'
 import { observationNames } from './observation-names'
+import { SameItemNote } from './SameItemNote'
+import { markedWith } from '#/operator/same-item'
 import type { CaptureEdit } from '#/capture/types'
 
 type Observation = NonNullable<CaptureSnapshotDto['evidence_observations']>[number]
@@ -41,6 +43,9 @@ export function UnassignedObservations({ batch, edit, disabled }: Props) {
   const names = observationNames(observations)
 
   const describe = (o: Observation) => names.get(o.id) ?? 'unread item'
+
+  const marks = (observation: Observation) =>
+    markedWith(observations, observation.id).map((id) => names.get(id) ?? 'unread item')
 
   const decide = (change: Extract<CaptureEditDto['change'], { kind: 'observation_suggestion' }>) =>
     void edit?.(change)
@@ -74,49 +79,57 @@ export function UnassignedObservations({ batch, edit, disabled }: Props) {
                 />
               )}
               <span>{describe(observation)}</span>
-              <ObservationMove
-                batch={batch}
-                observationId={observation.id}
-                lotId={null}
-                name={describe(observation)}
-                edit={edit}
-                disabled={disabled}
-              />
-              {targets.map((lotId) => (
-                <Field key={lotId}>
-                  <Button
-                    type="button"
-                    aria-label={`Add ${describe(observation)} to ${lots.get(lotId)}`}
-                    disabled={disabled || !edit}
-                    onClick={() =>
-                      decide({
-                        kind: 'observation_suggestion',
-                        observation_id: observation.id,
-                        lot_id: lotId,
-                        decision: 'accept',
-                        shown: shownRegion(observations, observation.id)!,
-                      })
-                    }
-                  >
-                    Add to {lots.get(lotId)}
-                  </Button>
-                  <Button
-                    type="button"
-                    aria-label={`Dismiss ${describe(observation)} for ${lots.get(lotId)}`}
-                    disabled={disabled || !edit}
-                    onClick={() =>
-                      decide({
-                        kind: 'observation_suggestion',
-                        observation_id: observation.id,
-                        lot_id: lotId,
-                        decision: 'dismiss',
-                      })
-                    }
-                  >
-                    Dismiss
-                  </Button>
-                </Field>
-              ))}
+              <SameItemNote others={marks(observation)}>
+                {(describedBy) => (
+                  <>
+                    <ObservationMove
+                      batch={batch}
+                      observationId={observation.id}
+                      lotId={null}
+                      name={describe(observation)}
+                      edit={edit}
+                      disabled={disabled}
+                      describedBy={describedBy}
+                    />
+                    {targets.map((lotId) => (
+                      <Field key={lotId}>
+                        <Button
+                          type="button"
+                          aria-label={`Add ${describe(observation)} to ${lots.get(lotId)}`}
+                          aria-describedby={describedBy}
+                          disabled={disabled || !edit}
+                          onClick={() =>
+                            decide({
+                              kind: 'observation_suggestion',
+                              observation_id: observation.id,
+                              lot_id: lotId,
+                              decision: 'accept',
+                              shown: shownRegion(observations, observation.id)!,
+                            })
+                          }
+                        >
+                          Add to {lots.get(lotId)}
+                        </Button>
+                        <Button
+                          type="button"
+                          aria-label={`Dismiss ${describe(observation)} for ${lots.get(lotId)}`}
+                          disabled={disabled || !edit}
+                          onClick={() =>
+                            decide({
+                              kind: 'observation_suggestion',
+                              observation_id: observation.id,
+                              lot_id: lotId,
+                              decision: 'dismiss',
+                            })
+                          }
+                        >
+                          Dismiss
+                        </Button>
+                      </Field>
+                    ))}
+                  </>
+                )}
+              </SameItemNote>
               {revisions.map((revision) => (
                 <Field key={revision.id}>
                   <Small>Suggested revision: {describe(revision)}</Small>

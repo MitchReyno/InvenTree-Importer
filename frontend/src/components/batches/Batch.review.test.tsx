@@ -377,41 +377,40 @@ const crystal = {
   suggested_lot_ids: [],
 }
 
-const crystalPhoto = (): MediaClient => ({
+/** One photo for each of these versions. */
+const crystalPhotos = (versions: string[]) =>
+  ({
+    batch_id: batchId,
+    revision: '9',
+    groups: [],
+    evidence: versions.map((id, n) => ({
+      id: `90000000-0000-4000-8000-00000000010${n}`,
+      label: `Label ${n + 1}`,
+      linked_subject_ids: [a],
+      versions: [
+        {
+          id,
+          evidence_id: `90000000-0000-4000-8000-00000000010${n}`,
+          kind: 'original',
+          state: 'ready',
+          pages: [
+            {
+              page: 1,
+              width: 900,
+              height: 600,
+              preview_id: `90000000-0000-4000-8000-00000000020${n}`,
+            },
+          ],
+        },
+      ],
+    })),
+    attachments: [],
+    derivations: [],
+  }) as unknown as MediaSnapshotDto
+
+const crystalMedia = (): MediaClient => ({
   removalImpact: vi.fn(),
-  snapshot: vi.fn(
-    async () =>
-      ({
-        batch_id: batchId,
-        revision: '9',
-        groups: [],
-        evidence: [
-          {
-            id: '90000000-0000-4000-8000-000000000004',
-            label: 'Front label',
-            linked_subject_ids: [a],
-            versions: [
-              {
-                id: crystal.evidence_version_id,
-                evidence_id: '90000000-0000-4000-8000-000000000004',
-                kind: 'original',
-                state: 'ready',
-                pages: [
-                  {
-                    page: 1,
-                    width: 900,
-                    height: 600,
-                    preview_id: '90000000-0000-4000-8000-000000000005',
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-        attachments: [],
-        derivations: [],
-      }) as unknown as MediaSnapshotDto,
-  ),
+  snapshot: vi.fn(async () => crystalPhotos([crystal.evidence_version_id])),
   edit: vi.fn(),
   upload: vi.fn(),
 })
@@ -436,7 +435,7 @@ test('Batch sends the region move for a new lot at the revision that made the lo
       request.change.kind === 'add_lot' ? withLot : { ...withLot, revision: '14' },
     ),
   } as unknown as Client
-  const media = crystalPhoto()
+  const media = crystalMedia()
   render(
     <ApiClientsProvider value={{ media }}>
       <Batch
@@ -474,8 +473,13 @@ test('Batch sends the region move for a new lot at the revision that made the lo
 })
 
 test('a move refused because another photo was restored shows that region, and can be chosen again', async () => {
-  const other = { ...crystal, id: '90000000-0000-4000-8000-000000000006', same_item_as: crystal.id }
-  const again = { ...other, readings: { markings: ['Crystal again'] } }
+  const again = {
+    ...crystal,
+    id: '90000000-0000-4000-8000-000000000006',
+    evidence_version_id: '90000000-0000-4000-8000-000000000007',
+    readings: { markings: ['Crystal again'] },
+    same_item_as: crystal.id,
+  }
   const hidden = { ...batch, evidence_observations: [crystal] } as typeof batch
   // Restoring a photo raises the batch's event sequence, and not its revision.
   const restored = {
@@ -489,8 +493,10 @@ test('a move refused because another photo was restored shows that region, and c
     read: vi.fn(async () => restored).mockResolvedValueOnce(hidden),
     edit: vi.fn().mockRejectedValueOnce(new IntakeRequestError(409, 'region_changed')),
   } as unknown as Client
+  const media = crystalMedia()
+  const cache = createServerQueryClient()
   render(
-    <ApiClientsProvider value={{ media: crystalPhoto() }}>
+    <ApiClientsProvider value={{ media }}>
       <Batch
         id={batchId}
         route={`${batchId}/review/map`}
@@ -499,6 +505,13 @@ test('a move refused because another photo was restored shows that region, and c
         onDirtyChange={vi.fn()}
       />
     </ApiClientsProvider>,
+    {
+      wrapper: ({ children }) => (
+        <ServerStateProvider scope={fixtureScope} client={cache}>
+          {children}
+        </ServerStateProvider>
+      ),
+    },
   )
 
   const move = async () => {
@@ -511,12 +524,19 @@ test('a move refused because another photo was restored shows that region, and c
 
   expect(await screen.findByText(/A region changed after you chose/)).toBeVisible()
   expect(await screen.findByText(/^16 MHz crystal changed after you chose/)).toBeVisible()
-  expect(screen.getByRole('combobox', { name: 'Move Crystal again to' })).toBeVisible()
+  // The restored photo is not on the Map yet, so neither is the mark a move would end.
+  expect(screen.getByRole('combobox', { name: 'Move 16 MHz crystal to' })).toBeDisabled()
+  const both = [crystal.evidence_version_id, again.evidence_version_id]
+  vi.mocked(media.snapshot).mockResolvedValue(crystalPhotos(both))
+  await act(() =>
+    cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'media', batchId) }),
+  )
+  expect(await screen.findByRole('combobox', { name: 'Move Crystal again to' })).toBeVisible()
   await move()
   const shown = vi
     .mocked(client.edit)
     .mock.calls.map(([, { change }]) => change.kind === 'observation_move' && change.shown.group)
-  expect(shown).toEqual([[crystal.id], [crystal.id, other.id]])
+  expect(shown).toEqual([[crystal.id], [crystal.id, again.id]])
 })
 
 test('Review shows no unavailable banner while the operator review is first read, only once that read fails', async () => {

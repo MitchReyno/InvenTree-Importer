@@ -84,10 +84,14 @@ function captureServer() {
     /** `markSameItem`: a head brings its group to the target's root; the target is edited too. */
     mark(id: string, sameAs: string) {
       const root = get(sameAs).root ?? sameAs
-      if (get(id).lot !== get(sameAs).lot || root === (get(id).root ?? id)) {
+      if (get(id).lot !== get(sameAs).lot) {
         return false
       }
+      // `editBatch`: a mark that changes nothing is still a saved edit.
       revision += 1
+      if (root === (get(id).root ?? id)) {
+        return false
+      }
       for (const item of headOf(id).id === id ? groupOf(id) : [get(id)]) {
         Object.assign(item, { root, revision })
       }

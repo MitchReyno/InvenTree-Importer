@@ -54,7 +54,7 @@ type Asked = { observationId: string } & (
 )
 type MapAlert = {
   text: string
-  /** What the command that failed asked for, which ends the alert once the batch shows it. */
+  /** What the command that failed asked for. The alert shows only while the batch has not. */
   asked?: Asked
 }
 
@@ -102,6 +102,8 @@ export function ReviewMapStage({
   useReportRefreshing(fresh.phase === 'refreshing')
   const [busy, setBusy] = useState(false)
   const [alert, setAlert] = useState<MapAlert | null>(null)
+  // What the last move or mark asked for, from when it was sent until the batch shows it.
+  const [unmet, setUnmet] = useState<Asked | null>(null)
   const [unfinished, setUnfinished] = useState<Unfinished | null>(null)
   const [restructure, setRestructure] = useState<{
     kind: 'split' | 'merge' | 'move'
@@ -223,6 +225,7 @@ export function ReviewMapStage({
     }
     const partedFrom = shown.group.filter((id) => id !== observationId)
     const asked = sameAs ? { observationId, sameAs } : { observationId, partedFrom }
+    setUnmet(asked)
     setBusy(true)
     setAlert(null)
     try {
@@ -261,6 +264,7 @@ export function ReviewMapStage({
       return false
     }
     const asked = { observationId, lotId }
+    setUnmet(asked)
     setBusy(true)
     setAlert(null)
     try {
@@ -316,10 +320,12 @@ export function ReviewMapStage({
   } else if (unfinished && !unfinished.overtaken && unfinished.place !== placeOf(unfinished.from)) {
     setUnfinished({ ...unfinished, overtaken: true })
   }
-  // A command that failed here may have been saved, and then there is nothing to say of it.
-  if (alert?.asked && shows(batch, alert.asked)) {
-    setAlert(null)
+  // A command may be saved and then fail here, before or after the batch shows it. Once it has,
+  // there is nothing to say of it.
+  if (unmet && shows(batch, unmet)) {
+    setUnmet(null)
   }
+  const alertText = alert && (!alert.asked || alert.asked === unmet) ? alert.text : ''
   const retired = unfinished !== null && retiredLotIds.has(unfinished.lotId)
   const disabled = busy || batch.archived || !media || !query.data || !fresh.commandsReady
 
@@ -333,9 +339,9 @@ export function ReviewMapStage({
 
   return (
     <>
-      {alert && (
+      {alertText && (
         <div role="alert">
-          <Banner tone="bad">{alert.text}</Banner>
+          <Banner tone="bad">{alertText}</Banner>
         </div>
       )}
       {unfinished && !busy && (

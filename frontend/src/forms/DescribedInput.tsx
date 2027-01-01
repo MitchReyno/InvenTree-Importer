@@ -3,6 +3,7 @@ import { components, type GroupBase, type InputProps } from 'react-select'
 
 /** What `SearchablePicker` passes through react-select's props to its search field. */
 export type PickerSelectProps = {
+  /** The ids of what describes the field, its status line among them. */
   statusId?: string
   searchRef?: Ref<HTMLInputElement>
   /** Not react-select's own `required`, whose hidden input would block a form's submit. */

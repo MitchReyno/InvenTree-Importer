@@ -14,10 +14,20 @@ interface Props {
   name: string
   edit?: CaptureEdit
   disabled: boolean
+  /** The id of what says which mark a move ends. */
+  describedBy?: string
 }
 
 /** The operator's own move of one observation to another lot, or out of any lot. */
-export function ObservationMove({ batch, observationId, lotId, name, edit, disabled }: Props) {
+export function ObservationMove({
+  batch,
+  observationId,
+  lotId,
+  name,
+  edit,
+  disabled,
+  describedBy,
+}: Props) {
   const targets = batch.lots.filter((lot) => !lot.retired && lot.id !== lotId)
   const choice = useRegionChoice(
     () => regionPlace(batch.evidence_observations, observationId),
@@ -41,10 +51,12 @@ export function ObservationMove({ batch, observationId, lotId, name, edit, disab
         ]}
         value={target}
         disabled={disabled || !edit}
+        describedBy={describedBy}
         onChange={choice.choose}
       />
       <Button
         type="button"
+        aria-describedby={describedBy}
         disabled={disabled || !edit || !target}
         onClick={() =>
           void choice.send(async () =>

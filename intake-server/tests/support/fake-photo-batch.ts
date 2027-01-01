@@ -176,11 +176,11 @@ export function fakePhotoBatch() {
   return { ...batch, byAgent, find, kept, lot, lotOf, observe, removed, suggestedFor, writer }
 }
 
-/** A ten-pixel square of the photo, a different one for each `n` up to 9. */
+/** A ten-pixel square of the photo, a different one for each `n` up to 79. */
 export const region = (n: number) => ({
   kind: 'pixels' as const,
-  x: 10 * n,
-  y: 0,
+  x: 10 * (n % 10),
+  y: 10 * (Math.floor(n / 10) % 8),
   width: 10,
   height: 10,
   source_width: 100,

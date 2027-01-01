@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import {
   VisuallyHidden,
@@ -17,6 +17,8 @@ import { ReviewMapSkeleton } from './ReviewMapSkeleton'
 import { shownRegion, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { RegionStage } from './RegionStage'
 import { reviewMap, type MapEdge } from '#/operator/review-map'
+import { joinNames } from '#/media/removal'
+import { markedWith } from '#/operator/same-item'
 import { regionChanged, regionPlace, useRegionChoice } from '#/operator/useRegionChoice'
 import { color, radius, size, space, type, typeVar, zIndex } from '#/theme/generated/tokens'
 import type { CaptureEdit } from '#/capture/types'
@@ -90,6 +92,7 @@ export function ReviewMap({
   const [merging, setMerging] = useState<string[]>([])
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
   const canvas = useRef<HTMLDivElement>(null)
+  const markId = useId()
   const paths = useConnectorPaths(canvas, { batch, evidence, retiredLotIds, predecessors })
 
   if (loading) {
@@ -137,6 +140,10 @@ export function ReviewMap({
   const regionLabel = new Map(regions.map((region) => [region.id, region.label]))
 
   const placeOf = (id: string) => regionPlace(batch.evidence_observations, id)
+
+  // Said on each region of the pair, since moving either one parts them.
+  const marksOf = (id: string) =>
+    markedWith(batch.evidence_observations, id).flatMap((other) => regionLabel.get(other) ?? [])
 
   const isSameItem = (id: string, other: string) =>
     shownRegion(batch.evidence_observations, id)?.group.includes(other) ?? false
@@ -279,8 +286,11 @@ export function ReviewMap({
                       <li key={region.id}>
                         <span>
                           {region.label}
-                          {region.sameItemAs && (
-                            <Muted> · same item as {regionLabel.get(region.sameItemAs)}</Muted>
+                          {marksOf(region.id).length > 0 && (
+                            <Muted id={`${markId}-${region.id}`}>
+                              {' '}
+                              · same item as {joinNames(marksOf(region.id))}
+                            </Muted>
                           )}{' '}
                           <span aria-hidden="true">→</span>
                           {region.lotId && <VisuallyHidden> supports</VisuallyHidden>}{' '}
@@ -308,6 +318,9 @@ export function ReviewMap({
                             region={region}
                             lots={map.lots}
                             disabled={disabled || !allDrawn(region.id)}
+                            describedBy={
+                              marksOf(region.id).length > 0 ? `${markId}-${region.id}` : undefined
+                            }
                             placeOf={placeOf}
                             move={moveRegion}
                             newLot={newLotFromRegion}
@@ -472,6 +485,7 @@ function RegionMove({
   region,
   lots,
   disabled,
+  describedBy,
   placeOf,
   move,
   newLot,
@@ -479,6 +493,8 @@ function RegionMove({
   region: { id: string; label: string; lotId: string | null }
   lots: { id: string; label: string }[]
   disabled: boolean
+  /** The id of what the region is said to be the same item as. */
+  describedBy?: string
   placeOf: (observationId: string) => string
   move: (observationId: string, lotId: string | null) => Promise<unknown>
   newLot?: (observationId: string, label: string) => Promise<void>
@@ -510,12 +526,14 @@ function RegionMove({
         ]}
         value={target}
         disabled={disabled}
+        describedBy={describedBy}
         onChange={choice.choose}
       />
       <Button
         size="sm"
         disabled={disabled || !target}
         aria-label={`Move ${region.label}`}
+        aria-describedby={describedBy}
         onClick={() => void choice.send(() => move(region.id, target === 'none' ? null : target))}
       >
         Move
@@ -526,6 +544,7 @@ function RegionMove({
           variant="ghost"
           disabled={disabled}
           aria-label={`New lot from region: ${region.label}`}
+          aria-describedby={describedBy}
           onClick={() => void newLot(region.id, region.label)}
         >
           New lot from this

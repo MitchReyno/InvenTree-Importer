@@ -38,6 +38,22 @@ Observations marked as one item SHALL still show and count as one item when the 
 - **WHEN** A's photo is deleted
 - **THEN** B and C still show as one item, and the lot counts it once
 
+### Requirement: A move says which mark it ends
+
+Wherever the operator can move an observation that is marked the same item as another that shows, by a move, an accepted suggestion, a new lot or a split that sends them to different lots, Review SHALL say which observation it is the same item as, also to assistive technology at that control. It SHALL NOT offer to move or mark an observation on the Map while another of the same item is not drawn there.
+
+#### Scenario: A suggested lot for a marked region
+
+- **GIVEN** region A is marked the same item as region B, and Examine suggests another lot for A
+- **WHEN** the operator opens that lot
+- **THEN** the suggestion says A is the same item as B and that moving it ends that
+
+#### Scenario: A region with no visible pair
+
+- **GIVEN** region A is marked the same item as region B, and B's photo is deleted
+- **WHEN** the operator looks at A
+- **THEN** nothing says that moving A ends a mark
+
 ### Requirement: A changed region is not moved or marked
 
 A move or a same-item mark SHALL be refused, changing nothing, when the lot of an observation it is about, or the observations shown as the same item, changed since the operator chose. Deleting or restoring a photo counts as such a change. Review SHALL say so and let the operator choose again.

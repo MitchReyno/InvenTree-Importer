@@ -17,6 +17,8 @@ import { Field } from '#/forms'
 import { ObservationMove } from './ObservationMove'
 import { operatorReading, readingLine, readingSource } from '#/operator/value-evidence'
 import { ReadingMark } from './ReadingMark'
+import { SameItemNote } from './SameItemNote'
+import { markedWith } from '#/operator/same-item'
 import { observationNames } from './observation-names'
 import type { CaptureEdit } from '#/capture/types'
 
@@ -96,6 +98,9 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
 
   const describe = (observation: Observation) => names.get(observation.id) ?? 'unread item'
 
+  const marks = (observation: Observation) =>
+    markedWith(observations, observation.id).map((id) => names.get(id) ?? 'unread item')
+
   const crop = (observation: Observation) =>
     observation.region.kind === 'pixels' ? (
       <RegionChip
@@ -166,14 +171,19 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
             {crop(observation)}
             <Reading observation={observation} evidence={crop(observation)} />
             {observation.operator_edited && <Pill tone="neutral">Edited</Pill>}
-            <ObservationMove
-              batch={batch}
-              observationId={observation.id}
-              lotId={lot.id}
-              name={describe(observation)}
-              edit={edit}
-              disabled={disabled}
-            />
+            <SameItemNote others={marks(observation)}>
+              {(describedBy) => (
+                <ObservationMove
+                  batch={batch}
+                  observationId={observation.id}
+                  lotId={lot.id}
+                  name={describe(observation)}
+                  edit={edit}
+                  disabled={disabled}
+                  describedBy={describedBy}
+                />
+              )}
+            </SameItemNote>
           </li>
         ))}
       </List>
@@ -185,22 +195,29 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
               <li key={observation.id} aria-label="Suggested observation">
                 {crop(observation)}
                 <Reading observation={observation} evidence={crop(observation)} />
-                <Button
-                  type="button"
-                  aria-label={`Add ${describe(observation)} to ${lot.label}`}
-                  disabled={disabled || !edit}
-                  onClick={() => addToLot(observation)}
-                >
-                  Add to this lot
-                </Button>
-                <Button
-                  type="button"
-                  aria-label={`Dismiss ${describe(observation)} for ${lot.label}`}
-                  disabled={disabled || !edit}
-                  onClick={() => dismiss(observation, lot.id)}
-                >
-                  Dismiss
-                </Button>
+                <SameItemNote others={marks(observation)}>
+                  {(describedBy) => (
+                    <>
+                      <Button
+                        type="button"
+                        aria-label={`Add ${describe(observation)} to ${lot.label}`}
+                        aria-describedby={describedBy}
+                        disabled={disabled || !edit}
+                        onClick={() => addToLot(observation)}
+                      >
+                        Add to this lot
+                      </Button>
+                      <Button
+                        type="button"
+                        aria-label={`Dismiss ${describe(observation)} for ${lot.label}`}
+                        disabled={disabled || !edit}
+                        onClick={() => dismiss(observation, lot.id)}
+                      >
+                        Dismiss
+                      </Button>
+                    </>
+                  )}
+                </SameItemNote>
               </li>
             ))}
           </List>
