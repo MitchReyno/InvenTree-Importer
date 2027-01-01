@@ -82,6 +82,7 @@ export function SessionComposer({
       jobId={jobId}
       attemptId={session ?? UNPINNED_SESSION}
       past={job !== undefined && attemptId !== undefined && job.attempt_id !== attemptId}
+      current={isCurrent}
       elsewhere={elsewhere}
       writeToCurrent={() => {
         setTurnedTo(attemptId)

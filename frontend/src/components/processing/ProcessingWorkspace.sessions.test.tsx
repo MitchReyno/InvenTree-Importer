@@ -773,7 +773,7 @@ test.each(['the Processing read', 'the history'])(
 )
 
 /** A Research drawer whose session another tab replaces while its message is out. */
-async function replacedWhileSending() {
+async function replacedWhileSending({ unclaimed = false } = {}) {
   const user = userEvent.setup()
   const cache = createServerQueryClient()
   const read = groupRead([], false)
@@ -786,6 +786,10 @@ async function replacedWhileSending() {
   expect(client.chat).toHaveBeenCalledOnce()
 
   const replaced = structuredClone(read)
+  if (unclaimed) {
+    // Start fresh leaves the lot waiting, with no session, until one is claimed.
+    replaced.jobs = []
+  }
   replaced.jobs.forEach((job) => Object.assign(job, { attempt_id: laterAttempt }))
   client.read.mockResolvedValue(replaced)
   await act(async () => cache.invalidateQueries())
@@ -801,8 +805,11 @@ async function drawerOfReplacedSession() {
   return opened
 }
 
-test('a replaced session’s drawer says its message was queued before it closes', async () => {
-  const { user, drawer, out } = await replacedWhileSending()
+test.each([
+  ['replaced', false],
+  ['left with none yet', true],
+])('the drawer of a session %s says its message was queued first', async (_how, unclaimed) => {
+  const { user, drawer, out } = await replacedWhileSending({ unclaimed })
   await act(async () => out.resolve({ item_id: laterAttempt, seq: '3' }))
   expect(within(drawer).getByText('“Look again” was queued.')).toBeVisible()
   await user.click(within(drawer).getByRole('button', { name: 'Dismiss' }))

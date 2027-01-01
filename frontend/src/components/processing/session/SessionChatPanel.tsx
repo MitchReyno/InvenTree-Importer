@@ -56,6 +56,8 @@ interface Props {
   attemptId: string
   /** Whether the lot has moved on from this session, which then takes nothing more. */
   past?: boolean
+  /** Whether a verified read names this session as the lot's now. Neither holds until one has. */
+  current?: boolean
   /** Whether the lot's current session isn't the one on screen, which the box is then for. */
   elsewhere?: boolean
   /** Turns the box to the lot's current session, though the page doesn't show it yet. */
@@ -194,6 +196,7 @@ export function SessionChatPanel({
   label = 'Message this session',
   attemptId,
   past = false,
+  current = true,
   elsewhere = false,
   writeToCurrent,
   sendUnavailable,
@@ -203,14 +206,15 @@ export function SessionChatPanel({
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
   const [message, setMessage] = useState('')
-  // Whether this box is still on screen for a current session when an answer comes.
+  // Whether this box is still on screen for a current session when an answer comes. Any other may
+  // close at once, as a drawer does.
   const live = useRef(false)
   useEffect(() => {
-    live.current = !past
+    live.current = current
     return () => {
       live.current = false
     }
-  }, [past])
+  }, [current])
   // Kept outside this box, which another view's can replace before the answer comes.
   const recoveredAt = recoveredKey(storeKey, jobId)
   const recovered = usePendingQueued(recoveredAt)
@@ -298,7 +302,7 @@ export function SessionChatPanel({
 
   /**
    * Says a message was queued: in place, or by name where that could be missed, for a retry or a box
-   * that has gone or is past. The name is kept for this lot, where it was sent from.
+   * that has gone or isn't known to be current. The name is kept for this lot, where it was sent from.
    */
   const confirm = (text: string, retried: boolean) => {
     if (retried || !live.current) {
