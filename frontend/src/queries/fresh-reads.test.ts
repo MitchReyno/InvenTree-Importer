@@ -567,7 +567,18 @@ function seededRandom(seed: number) {
   }
 }
 
-type Step = 'hint' | 'status' | 'refetch' | 'settle' | 'covered' | 'fail' | 'reload' | 'advance'
+type Step =
+  | 'hint'
+  | 'status'
+  | 'refetch'
+  | 'settle'
+  | 'covered'
+  | 'fail'
+  | 'reload'
+  | 'rival'
+  | 'late'
+  | 'remount'
+  | 'advance'
 const STEPS: Step[] = [
   'hint',
   'status',
@@ -576,6 +587,9 @@ const STEPS: Step[] = [
   'covered',
   'fail',
   'reload',
+  'rival',
+  'late',
+  'remount',
   'advance',
   'advance',
 ]
@@ -592,21 +606,49 @@ test('seeded sequences: each gate and each reload is met by start order within i
     registry.attach()
     const random = seededRandom(seed)
     const pending: ReturnType<typeof deferred<Cursored>>[] = []
-    const observer = new QueryObserver(client, {
-      queryKey: keyA,
-      queryFn: registry.track(keyA, () => {
-        const next = deferred<Cursored>()
-        pending.push(next)
-        return next.promise
-      }),
-    })
-    const unsubscribe = observer.subscribe(() => undefined)
+
+    const mount = () =>
+      new QueryObserver(client, {
+        queryKey: keyA,
+        queryFn: registry.track(keyA, () => {
+          const next = deferred<Cursored>()
+          pending.push(next)
+          return next.promise
+        }),
+      })
+
+    let observer = mount()
+    let unsubscribe = observer.subscribe(() => undefined)
+    // A throttled tab: timers run behind the clock by this much.
+    let lag = 0
+    const timerClock = performance.now.bind(performance)
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => timerClock() + lag)
+
+    const elapsed = () => Date.now() + lag
+
+    // The remounted query's first read is out and no hint has landed since.
+    let cold = false
     let next = 0
     let head = 0n
     const log: string[] = []
     // When the mounted gate's command cutoff first went unmet by start order.
     let unmetSince: number | undefined
-    const reloads: { firstHint?: number; outcome?: 'resolved' | 'failed'; at?: number }[] = []
+    const reloads: {
+      /** When its bound started: on the clock, and on the timers that may run behind it. */
+      bound?: number
+      boundTimer?: number
+      outcome?: 'resolved' | 'failed'
+      at?: number
+    }[] = []
+
+    const startBounds = () => {
+      for (const reload of reloads) {
+        if (reload.outcome === undefined) {
+          reload.bound ??= elapsed()
+          reload.boundTimer ??= Date.now()
+        }
+      }
+    }
 
     const answer = (sequence: bigint): Cursored => ({
       stream_cursor: { stream_id: stream, sequence: String(sequence) },
@@ -615,7 +657,7 @@ test('seeded sequences: each gate and each reload is met by start order within i
     try {
       for (let step = 0; step < 50; step += 1) {
         const kind = STEPS[Math.floor(random() * STEPS.length)]
-        const now = Date.now()
+        const now = elapsed()
         log.push(kind)
         switch (kind) {
           case 'hint':
@@ -627,12 +669,27 @@ test('seeded sequences: each gate and each reload is met by start order within i
             })
             if (kind === 'hint') {
               unmetSince ??= now
-              for (const reload of reloads) {
-                if (reload.outcome === undefined) {
-                  reload.firstHint ??= now
-                }
+              startBounds()
+              if (cold) {
+                expect(client.getQueryState(keyA)?.fetchStatus, 'cold read kept').toBe('idle')
               }
+              cold = false
             }
+            break
+          case 'late':
+            lag += Math.floor(random() * 6_000)
+            break
+          case 'remount':
+            unsubscribe()
+            client.removeQueries({ queryKey: keyA, exact: true })
+            unmetSince = undefined
+            await vi.advanceTimersByTimeAsync(0)
+            if (random() < 0.5) {
+              registry.noteHint(only(keyA, COMMAND))
+            }
+            observer = mount()
+            unsubscribe = observer.subscribe(() => undefined)
+            cold = true
             break
           case 'refetch':
             void observer.refetch({ cancelRefetch: false })
@@ -643,6 +700,7 @@ test('seeded sequences: each gate and each reload is met by start order within i
             const read = pending[next]
             if (read) {
               next += 1
+              cold = false
               if (kind === 'fail') {
                 read.reject(new Error('offline'))
               } else {
@@ -652,7 +710,14 @@ test('seeded sequences: each gate and each reload is met by start order within i
             }
             break
           }
+          case 'rival':
           case 'reload': {
+            // A rival reload replaces the read the earlier ones await.
+            const replaces = kind === 'rival' && observer.getCurrentResult().data !== undefined
+            if (replaces && client.getQueryState(keyA)?.fetchStatus === 'fetching') {
+              startBounds()
+            }
+            cold = false
             const reload: (typeof reloads)[number] = {}
             reloads.push(reload)
             void readReplacingCancels({
@@ -660,11 +725,12 @@ test('seeded sequences: each gate and each reload is met by start order within i
               queryKey: keyA,
               after: registry.nextOrder(),
               read: async () =>
-                (await observer.refetch({ throwOnError: true, cancelRefetch: false })).data!,
+                (await observer.refetch({ throwOnError: true, cancelRefetch: kind === 'rival' }))
+                  .data!,
               signal: new AbortController().signal,
             }).then(
-              () => Object.assign(reload, { outcome: 'resolved', at: Date.now() }),
-              () => Object.assign(reload, { outcome: 'failed', at: Date.now() }),
+              () => Object.assign(reload, { outcome: 'resolved', at: elapsed() }),
+              () => Object.assign(reload, { outcome: 'failed', at: elapsed() }),
             )
             break
           }
@@ -676,19 +742,19 @@ test('seeded sequences: each gate and each reload is met by start order within i
         if (registry.adoptedAfterCommand(keyA)) {
           unmetSince = undefined
         }
-        const at = Date.now()
+        const at = elapsed()
         if (unmetSince !== undefined && at - unmetSince > REPLACED_READ_WAIT_MS) {
           expect(registry.unavailableSinceRead(keyA), 'shown key past its deadline').toBe(true)
         }
         for (const reload of reloads) {
-          if (reload.firstHint === undefined) {
+          if (reload.bound === undefined) {
             continue
           }
-          if (at - reload.firstHint > REPLACED_READ_WAIT_MS) {
+          if (Date.now() - reload.boundTimer! > REPLACED_READ_WAIT_MS) {
             expect(reload.outcome, 'reload past its bound').toBeDefined()
           }
           if (reload.outcome === 'resolved') {
-            expect(reload.at! - reload.firstHint, 'reload resolved after its bound').toBeLessThan(
+            expect(reload.at! - reload.bound, 'reload resolved after its bound').toBeLessThan(
               REPLACED_READ_WAIT_MS,
             )
           }
@@ -700,6 +766,7 @@ test('seeded sequences: each gate and each reload is met by start order within i
       })
     } finally {
       unsubscribe()
+      clock.mockRestore()
     }
   }
 })
@@ -811,6 +878,69 @@ test('a reload past its bound fails, even when a qualifying read lands before th
   await settle(a.pending[3], 'qualifying, but late')
   expect(result).toBeUndefined()
   expect(failure).toBeInstanceOf(ReadUnavailable)
+})
+
+test('a reload whose read a second reload replaces starts its bound, though no hint arrived', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+
+  const reload = () => {
+    const outcome: { failure?: unknown } = {}
+    void readReplacingCancels({
+      client,
+      queryKey: keyA,
+      after: registry.nextOrder(),
+      read: async () => (await a.observer.refetch({ throwOnError: true })).data!,
+      signal: new AbortController().signal,
+    }).catch((error: unknown) => (outcome.failure = error))
+    return outcome
+  }
+
+  const first = reload()
+  await vi.advanceTimersByTimeAsync(3_000)
+  const second = reload()
+  expect(a.pending).toHaveLength(3)
+  await vi.advanceTimersByTimeAsync(9_900)
+  expect(first.failure).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(first.failure).toBeInstanceOf(ReadUnavailable)
+  // The second reload's own read was never replaced, so nothing bounds it here.
+  expect(second.failure).toBeUndefined()
+})
+
+test('a shown key past its deadline reads unavailable before its late timer runs', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  registry.noteHint(only(keyA, COMMAND))
+  expect(registry.verified(keyA, a.mountOrder)).toBe(true)
+
+  const now = performance.now()
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(now + 10_001)
+  onTestFinished(() => clock.mockRestore())
+  expect(registry.unavailableSinceRead(keyA)).toBe(true)
+  expect(registry.verified(keyA, a.mountOrder)).toBe(false)
+
+  void a.observer.refetch()
+  await settle(a.pending[1], 'after the hint')
+  expect(registry.unavailableSinceRead(keyA)).toBe(false)
+  expect(registry.verified(keyA, a.mountOrder)).toBe(true)
+})
+
+test('a hint while the query is evicted leaves the remounted first read one a later hint cancels', async () => {
+  const registry = freshReads(client)
+  const first = observe(keyA)
+  await settle(first.pending[0], 'a1')
+  first.unsubscribe()
+  client.removeQueries({ queryKey: keyA, exact: true })
+  registry.noteHint(only(keyA, COMMAND))
+
+  const again = observe(keyA)
+  registry.noteHint(only(keyA, COMMAND))
+  await settle(again.pending[0], 'overtaken')
+  expect(client.getQueryData(keyA)).toBeUndefined()
+  expect(client.getQueryState(keyA)?.fetchStatus).toBe('idle')
 })
 
 test('a cancel with no hint leaves a gate whose cutoff is met without a deadline', async () => {

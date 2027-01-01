@@ -22,6 +22,8 @@ interface Request {
   startOrder: number
   /** A command-relevant hint arrived while it ran, so it can be retained but never verify. */
   overtaken?: boolean
+  /** It published, failed or was cancelled; a request begun before that replaces it. */
+  settled?: boolean
 }
 
 /** A stream position a hint announced, or a read's response carried. */
@@ -58,13 +60,15 @@ function cursorOf(data: unknown): StreamCursor | undefined {
 /** Every read is relevant: what an unscoped hint means. */
 const EVERY_READ = (): Relevance => ({ command: true, display: true })
 
-/** An awaited reload: its own cutoff, and its bound once a hint or an ineligible read starts it. */
+/** An awaited reload: its own cutoff, and its bound once its read is overtaken, replaced or ineligible. */
 interface Waiter {
   after: number
   onExpire: () => void
   /** `performance.now()` deadline; set once, never extended. */
   dueAt?: number
   timer?: ReturnType<typeof setTimeout>
+  /** It awaits a read already out, which another request can replace. */
+  reading?: boolean
 }
 
 /** A reload's handle on its registry-owned bound. */
@@ -96,6 +100,8 @@ interface KeyEntry {
   commandStamp: number
   /** The key's one availability deadline while a command cutoff is unsatisfied and it's watched. */
   overdue?: ReturnType<typeof setTimeout>
+  /** That deadline's `performance.now()` time, which holds even while its timer runs late. */
+  overdueAt?: number
   /** The deadline expired and no read has met the command cutoff since: the key reads unavailable. */
   overdueExpired?: boolean
   /** The order of the latest hint relevant to what this key displays. */
@@ -355,9 +361,13 @@ export class FreshReadRegistry {
    * revoke it.
    */
   verified(queryKey: QueryKey, mountOrder: number | undefined) {
-    const verifiedRead = this.#entries.get(hashKey(queryKey))?.verifiedRead
+    const entry = this.#entries.get(hashKey(queryKey))
+    const verifiedRead = entry?.verifiedRead
     return (
-      mountOrder !== undefined && verifiedRead !== undefined && verifiedRead.startOrder > mountOrder
+      !this.#pastDue(entry) &&
+      mountOrder !== undefined &&
+      verifiedRead !== undefined &&
+      verifiedRead.startOrder > mountOrder
     )
   }
 
@@ -429,6 +439,7 @@ export class FreshReadRegistry {
     const entry = this.#entries.get(hashKey(queryKey))
     return (
       entry?.overdueExpired === true ||
+      this.#pastDue(entry) ||
       (entry?.failedAt !== undefined && entry.failedAt > (entry.lastRead ?? 0))
     )
   }
@@ -531,6 +542,7 @@ export class FreshReadRegistry {
       // The bound is the due time, not the timer: a late callback can't let a result through.
       expired: () => waiter.dueAt !== undefined && performance.now() >= waiter.dueAt,
       joined: () => {
+        waiter.reading = true
         const entry = this.#entries.get(hash)
         const running = entry?.newest
         const fetching = this.#client.getQueryState(queryKey)?.fetchStatus === 'fetching'
@@ -563,12 +575,24 @@ export class FreshReadRegistry {
     if (entry.overdue !== undefined || !this.#shown(entry) || this.#commandMet(entry)) {
       return
     }
+    entry.overdueAt = performance.now() + REPLACED_READ_WAIT_MS
     entry.overdue = setTimeout(() => this.#expire(entry.queryKey), REPLACED_READ_WAIT_MS)
   }
 
   #clearOverdue(entry: KeyEntry) {
     clearTimeout(entry.overdue)
     entry.overdue = undefined
+    entry.overdueAt = undefined
+  }
+
+  /** The key's deadline has passed but its timer, throttled in a background tab, hasn't run. */
+  #pastDue(entry: KeyEntry | undefined) {
+    return (
+      entry?.overdueAt !== undefined &&
+      performance.now() >= entry.overdueAt &&
+      this.#shown(entry) &&
+      !this.#commandMet(entry)
+    )
   }
 
   #shown(entry: KeyEntry) {
@@ -594,7 +618,7 @@ export class FreshReadRegistry {
     if (!entry) {
       return
     }
-    entry.overdue = undefined
+    this.#clearOverdue(entry)
     if (!this.#shown(entry) || this.#commandMet(entry)) {
       return
     }
@@ -626,7 +650,10 @@ export class FreshReadRegistry {
       if (relevance.command) {
         this.#fence(entry)
         entry.commandStamp = order
-        entry.firstCommandStamp ||= order
+        // An evicted query has no read to keep: its next mount's first read replaces nothing.
+        if (this.#client.getQueryCache().get(hashKey(entry.queryKey))) {
+          entry.firstCommandStamp ||= order
+        }
         this.#armDeadlines(entry)
         if (boundary) {
           entry.startBoundary = order
@@ -656,6 +683,7 @@ export class FreshReadRegistry {
       if (entry?.newest && query.state.fetchStatus !== 'idle') {
         this.#armDeadlines(entry)
         entry.cancelled.add(entry.newest.generation)
+        entry.newest.settled = true
         entry.produced = undefined
         entry.expectRevert = true
         entries.push(entry)
@@ -708,6 +736,14 @@ export class FreshReadRegistry {
 
   #begin(hash: string, queryKey: QueryKey): Request {
     const entry = this.#entry(hash, queryKey)
+    if (entry.newest && !entry.newest.settled) {
+      // TanStack replaces a running read without a cancel the registry sees.
+      for (const waiter of this.#waiters.get(hash) ?? []) {
+        if (waiter.reading) {
+          this.#armWaiter(waiter)
+        }
+      }
+    }
     entry.generations += 1
     entry.newest = { generation: entry.generations, startOrder: this.nextOrder() }
     entry.produced = undefined
@@ -763,6 +799,9 @@ export class FreshReadRegistry {
         return
       case 'error':
       case 'pause':
+        if (action.type === 'error' && entry.newest) {
+          entry.newest.settled = true
+        }
         // A cancel is replaced, not failed.
         if (action.type === 'pause' || !isCancelledError(action.error)) {
           entry.failedAt = this.nextOrder()
@@ -811,6 +850,9 @@ export class FreshReadRegistry {
     }
     const produced = entry.produced
     entry.produced = undefined
+    if (entry.newest) {
+      entry.newest.settled = true
+    }
     // A write made while this result was being published (an observer writing in its callback)
     // is newer than the result, so the cache no longer holds what the request read.
     if (entry.manualUpdate === state.dataUpdateCount) {

@@ -178,14 +178,37 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
 ## Open items
 
+- 2027-01-01: merged `main` into PR-B3, 515 commits on. Decisions made in the merge:
+  - An `agent_settings` frame, new on `main`, is its own live signal and stays relevant to every read but the effectful ones, as on `main`. Saves are rare, and any read may depend on the settings.
+  - New families: `bought-as` and `existing-part` are `target-catalogue`; `raw-output-list` and `raw-output-turn` are `scope-summary`; `agent-readiness` and `provider-check` are `effectful`. `codex-login` and `records-existing` no longer exist.
+  - A saved reply that lands after a move to Processing is held as `landed` in `Batch.tsx`. `main` took it from the cache, but this branch adopts only verified reads, and a cache write is not one.
+  - `refetchInterval` may now be a function of the data, so the 15 s recovery wraps its result.
+  - `settledAfterHint` keeps this change's rule: a refresh no relevant hint asked for doesn't hold commands. Three tests written on `main` for the older rule now send a hint.
+
+- Round 7's findings are fixed, one rule each:
+  1. Any request begun while the key's last one is unsettled replaces it, so it starts the bound of every reload awaiting that read, whether or not the registry made the cancel.
+  2. The shown gate keeps its due time beside its timer. Past it, `verified` and `unavailableSinceRead` answer as expired before the timer runs.
+  3. A hint sets `firstCommandStamp` only while the query is in the cache.
+  - The seeded sequence test gained rival reloads, a clock that runs ahead of the timers, and eviction with a hint before the return. On the code before the fixes it failed at seed 11; it passes 1,500 seeds.
+  - Lifecycle of the new fields: `settled` is set when a request publishes, fails or is cancelled, and read only when the next begins. `reading` is set once a reload has joined its read, and read in the same place. `overdueAt` is set and cleared with `overdue`, and read by `#pastDue`.
+  - Pre-review pass: searched every reader of `verified`, `unavailableSinceRead`, `settledAfterHint`, `overdue` and `beginWait`, every `useQuery(` and every `latest_status` display. Tried: a second reload, a late timer with a qualifying and a non-qualifying read landing first, eviction with and without a hint, a reply landing on Processing with and without a verified read, and a settings frame during a settings read. It found the lost reply above and two stale guides, both fixed.
+
 - The runner's sign-in is tested against a gate it is handed (`ChatGPTSignIn.test.tsx`), including a poll already out when the gate latches, and the App tests drive a real 1002 close into the gate App creates. App creates exactly one gate and hands that same object to its clients and to `WriteGateContext`, so the two compose; no single test drives a 1002 close into an open sign-in dialog.
+
 - Task 1.4's unknown-kind reset belongs with topics: under `/1` every hint reconciles every read, and the projection reads only sequence numbers, so an unknown retained row is a plain hint. Task 1.4's wording now says so, and task 3 sends unknown kinds as resets.
+
 - Task 2.4b is tested in two halves: `tooling/tests/dev-ui-no-database.test.cjs` boots the no-database web API behind the dev UI with the runner proxy on and checks `X-Intake-History: none` reaches the browser origin and that `/personal-runner` calls reach a stand-in runner (it skips when a development VM holds the credential port); the frontend tests check that the header latches the gate and that the latched gate refuses `/personal-runner` mutations. No test drives a real browser through both.
+
 - The pre-PR-A decoder checks use the current schemas, which are the pre-PR-A ones for these responses: `ProviderStatus` is unchanged since the base, and the only `Bootstrap` change is the optional `history_id`, which PR-A never sends (the startup test asserts it is absent).
+
 - The event-kind audit is static and can't prove what a transaction wrote; each writer's kind is covered at runtime in `src/agents/agent-hints.integration.test.ts` and the answered-questions and session tests.
+
 - `min_sort` uses the history page cursor type, which clients treat as opaque. PR-C needs a comparable position to fence older pages against it, either by decoding the cursor in the browser or by adding a comparable field to the history page, without a protocol bump.
+
 - Known issues moved to GitHub issues on `main` (#479); this change's entries filed then: KI-089 to KI-093 as #521 to #525, KI-106 as #526, and KI-083 and KI-084 as #468 and #469 on `main`.
+
 - `#468` (Low): the live 100-stream cap is specified and inspected but not driven through a real WebSocket. `#469` (Medium): the Inbox's enriched query has no retained interval, so an untracked older batch's counts can stay stale on a truncated channel; this predates PR-B2b.
+
 - From the post-merge review of PR-B2b (#376): `#521` (Medium, a failed brief poll keeps removed evidence on screen with no notice), `#522` (Medium, polling fixtures reuse revisions and cursors the server would advance), `#523` (Medium, Records polling fixtures the endpoint can't produce), `#524` (Low, no wire tests for the binary, second-frame and timeout refusals) and `#525` (Medium, design.md's "Head moving backwards" still describes a regressing `changed` frame as current).
 
 ## Merging interactive-app (lot groups, Attention)
@@ -393,6 +416,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 - PR-B2b Round 11 (`gpt-6.2-sol` on `43f2ceea`, scoped to that test commit) was clean. Its one Minor, the held history response typed through an untyped mock, now uses `deferred<SessionHistoryDto>()`.
 
 - PR-B2b merged as #376 (`f8d6d121`) after CI passed on `b89f9e21`. A post-merge review of the squash commit (`gpt-6.2-sol`, at Mitch's request) found no merge loss from #338 or #375 and five Minor items, recorded as `#521` to `#525` (see open items), with `TODO(#521)` in `BriefBody.tsx`.
+
 - 2026-12-24: `#459`, `#460` and `#463` are fixed ahead of PR-B4, whose plan now starts from the result (design, "Built ahead of PR-B4").
   - Two rules conflicted: a named message must not reach another session, and the main spec's Start fresh scenarios give the fresh session the pending items. The coordinator chose to move unread messages only on an explicit Start fresh, from the approved specs. Mitch hasn't been asked separately.
   - Known limit: a moved message isn't shown in the whole-lot history of the other lots its new session holds. Both sessions' own histories and its lot's show it.
