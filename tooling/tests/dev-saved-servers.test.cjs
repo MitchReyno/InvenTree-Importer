@@ -25,6 +25,7 @@ const {
   useSavedServer,
 } = require('../dev/saved-servers.cjs')
 const { resolveDevelopmentSettings } = require('../dev/settings.cjs')
+const { hostEnvironment, serviceEnvironment } = require('../dev/stack.cjs')
 
 const READING = {
   address: 'https://inventory.example.invalid',
@@ -141,7 +142,9 @@ test('a new checkout at an old path doesn’t take over its server', async (t) =
   const defaults = JSON.parse(readFileSync(path, 'utf8'))
   defaults.checkouts[checkout].made -= 1000
   writeFileSync(path, JSON.stringify(defaults), { mode: 0o600 })
-  assert.equal((await use()).settings.INTAKE_INVENTREE_URL, undefined)
+  const { settings, lines } = await use()
+  assert.equal(settings.INTAKE_INVENTREE_URL, undefined)
+  assert.match(lines.join(), /default isn't used, because this checkout is newer/)
 })
 
 test('a saved server starts what the same settings in an env file would', async (t) => {
@@ -278,4 +281,15 @@ test('pnpm dev refuses an option it doesn’t know', () => {
       },
     )
   }
+})
+
+test('every process can be told to trust a private certificate authority', () => {
+  const shell = { PATH: '/bin', NODE_EXTRA_CA_CERTS: '/ca.pem', NODE_OPTIONS: '--x', TOKEN: 's' }
+  const env = serviceEnvironment(hostEnvironment(shell), {}, () => '/state')
+  assert.deepEqual(env, {
+    PATH: '/bin',
+    NODE_EXTRA_CA_CERTS: '/ca.pem',
+    INTAKE_DEV_STATE: '/state',
+    INTAKE_ENV_FILE: '',
+  })
 })

@@ -162,6 +162,15 @@ function applyRunnerConfigPath(state) {
   return state.version === 1 ? state.runnerConfigPath : state.writer.runnerConfigPath
 }
 
+/** What every child gets of the operator's shell. */
+function hostEnvironment(env) {
+  // The last lets Node trust a private certificate authority's InvenTree.
+  const names = ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'NODE_EXTRA_CA_CERTS']
+  return Object.fromEntries(
+    names.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]),
+  )
+}
+
 /** Children share the supervisor's resolved state directory and never re-read an env file. */
 function serviceEnvironment(baseEnv, settings, stateDirectory) {
   return {
@@ -224,6 +233,7 @@ module.exports = {
   setupWriterEnvironment,
   startsApplyRunner,
   applyRunnerConfigPath,
+  hostEnvironment,
   serviceEnvironment,
   confirmLocalInventree,
   startSupervision,

@@ -21,6 +21,7 @@ const READER_ROLES = neededRoles(false).roles
 
 export type AddressProblem =
   | 'certificate_untrusted'
+  | 'certificate_invalid'
   | 'unreachable'
   | 'not_inventree'
   | 'too_old'
@@ -61,7 +62,7 @@ function tooOld(version: unknown) {
 }
 
 const UNTRUSTED_CERTIFICATE =
-  /^(SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED|UNABLE_TO_(VERIFY|GET_ISSUER)|CERT_|ERR_TLS_CERT)/
+  /^(SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED|UNABLE_TO_(VERIFY|GET_ISSUER)|CERT_UNTRUSTED)/
 
 /** Why a server gave no answer. Its certificate is checked before anything is sent to it. */
 async function silence(url: URL): Promise<AddressProblem> {
@@ -70,8 +71,11 @@ async function silence(url: URL): Promise<AddressProblem> {
     await fetch(url, { redirect: 'manual', signal })
     return 'unreachable'
   } catch (error) {
-    const code = (error as { cause?: { code?: unknown } }).cause?.code
-    return UNTRUSTED_CERTIFICATE.test(String(code)) ? 'certificate_untrusted' : 'unreachable'
+    const code = String((error as { cause?: { code?: unknown } }).cause?.code)
+    if (UNTRUSTED_CERTIFICATE.test(code)) {
+      return 'certificate_untrusted'
+    }
+    return /^(CERT_|ERR_TLS_CERT)/.test(code) ? 'certificate_invalid' : 'unreachable'
   } finally {
     cancel()
   }

@@ -142,7 +142,8 @@ async function readDefaults(directory) {
     checkouts &&
     typeof checkouts === 'object' &&
     Object.values(checkouts).every(
-      (entry) => NAME.test(entry?.server) && Number.isFinite(entry.made),
+      (entry) =>
+        typeof entry?.server === 'string' && NAME.test(entry.server) && Number.isFinite(entry.made),
     )
   if (!valid) {
     throw refusal('saved_servers_unreadable', [
@@ -171,11 +172,15 @@ async function setDefaultServer(directory, checkout, name) {
   await replaceFile(defaultsPath(directory), `${JSON.stringify({ version: 1, checkouts })}\n`)
 }
 
+/** This checkout's server, or `former` when an earlier checkout at the same path chose it. */
 async function defaultServer(directory, checkout) {
   const checkouts = await readDefaults(directory)
   const path = await realpath(checkout)
   const entry = Object.hasOwn(checkouts, path) ? checkouts[path] : undefined
-  return entry?.made === (await madeAt(path)) ? entry.server : undefined
+  if (!entry) {
+    return {}
+  }
+  return entry.made === (await madeAt(path)) ? { name: entry.server } : { former: entry.server }
 }
 
 /** Holds a saved server while an app uses it or `pnpm dev:connect` changes it. */
@@ -290,9 +295,13 @@ async function useSavedServer(settings, { server, hold = false, checkout = repos
   const named = name !== undefined
   if (name === undefined) {
     // An empty env file asks for a clean start, which no checkout's own choice may change.
-    name = settings.INTAKE_ENV_FILE === '' ? undefined : await defaultServer(directory, checkout)
+    const chosenHere =
+      settings.INTAKE_ENV_FILE === '' ? {} : await defaultServer(directory, checkout)
+    name = chosenHere.name
     if (name === undefined) {
-      return unchanged
+      const { former } = chosenHere
+      const why = `Saved server ${former} isn't used, because this checkout is newer than that choice. Run \`pnpm dev:connect --server ${former}\` to use it here.`
+      return { ...unchanged, lines: former ? [why] : [] }
     }
     const chosen = inventorySetting(settings)
     if (chosen) {

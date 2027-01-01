@@ -46,7 +46,9 @@ const UNREACHABLE = 'InvenTree didn’t answer. Check the address and that it is
 
 const ADDRESS_PROBLEMS = {
   certificate_untrusted:
-    'This computer doesn’t trust that InvenTree’s certificate. For a private certificate authority, set NODE_EXTRA_CA_CERTS to its certificate file, here and for `pnpm dev`.',
+    'This computer doesn’t trust that InvenTree’s certificate. If it comes from a private certificate authority, set NODE_EXTRA_CA_CERTS to the authority’s certificate file in your shell, for this command and for `pnpm dev`.',
+  certificate_invalid:
+    'That InvenTree’s certificate has expired or is for another address. Fix the certificate, or use the address it is for.',
   unreachable: UNREACHABLE,
   not_inventree: 'That address answers, but not as InvenTree.',
   too_old: 'That InvenTree is older than 1.7.0, which is needed for safe sign-in. Update it first.',
@@ -299,7 +301,9 @@ function startAdvice(settings, name) {
 /** Designation stays a separate act: the operator types the address again. */
 async function offerDesignation(terminal, { name, address, isDesignated, designate }) {
   if (await isDesignated()) {
-    terminal.say('This server is already designated for writing.')
+    terminal.say(
+      'This server is already designated, for the writer it had then. If you have changed the writer since, follow “Discard an app instance” in docs/live-app.md before starting it.',
+    )
     return
   }
   terminal.say(
@@ -348,10 +352,6 @@ async function connect({ terminal, checks, settings, name, returnAddresses, stor
   if (stopping.length > 0) {
     stopping.forEach(terminal.say)
     terminal.say('Remove that first, then run this command again to finish.')
-  } else if (existing?.writerUserId && existing.writerUserId !== server.writerUserId) {
-    terminal.say(
-      'The writer changed. If this server was designated, follow “Discard an app instance” in docs/live-app.md. Otherwise run this command again to designate it.',
-    )
   } else {
     await offerDesignation(terminal, { name, address: server.address, ...designation })
   }
@@ -408,8 +408,12 @@ async function main() {
         // An API can outlive a killed launcher, and still holds its secrets folder.
         const secrets = join(directory, name, 'secrets')
         if (existsSync(secrets)) {
-          const unclaim = await claimStore(secrets).catch(() => {
-            throw refusal('saved_server_in_use', [`Stop the app that uses ${name} first.`])
+          const unclaim = await claimStore(secrets).catch((error) => {
+            throw error.message === 'secret_store_in_use'
+              ? refusal('saved_server_in_use', [`Stop the app that uses ${name} first.`])
+              : refusal('saved_server_unusable', [
+                  `${secrets} can’t be checked. Make sure nothing uses it, delete ${join(directory, name)}, then run this again.`,
+                ])
           })
           await unclaim()
         }

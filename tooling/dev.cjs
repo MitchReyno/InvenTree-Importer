@@ -21,6 +21,7 @@ const { developmentEnvironment } = require('./dev/environment.cjs')
 const { launcherArguments } = require('./dev/arguments.cjs')
 const { useSavedServer } = require('./dev/saved-servers.cjs')
 const {
+  hostEnvironment,
   agentChildEnvironment,
   apiChildEnvironment,
   apiTargetEnv,
@@ -58,11 +59,7 @@ const {
 // The launcher's redactor is this process's, which `launch` uses for every child line.
 const { registerConfigSecrets, registerEnvironmentSecrets, registerSecret } =
   intakeRequire('#/redaction/secrets.ts')
-const baseEnv = Object.fromEntries(
-  ['PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG']
-    .filter((key) => process.env[key] !== undefined)
-    .map((key) => [key, process.env[key]]),
-)
+const baseEnv = hostEnvironment(process.env)
 // The same environment `pnpm vm:setup` gives Lima and Docker, so both use the same engine.
 const vmEnv = hostToolEnv()
 

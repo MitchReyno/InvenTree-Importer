@@ -173,6 +173,7 @@ test('another address gets none of the saved secrets', async () => {
 test('another writer is used only once its cost has been accepted', async () => {
   const seen = await run(['', '', '', '', '', 'other', 'n', 'other', 'y'], {
     existing: SAVED,
+    designated: true,
     checks: {
       checkAccount: (_a, _t, role) => (role === 'writer' ? { ...WRITER, userId: '9' } : READER),
     },
@@ -180,6 +181,9 @@ test('another writer is used only once its cost has been accepted', async () => 
   assert.match(seen.text, /must be discarded/)
   assert.equal(seen.saved.writerUserId, '9')
   assert.match(seen.text, /Discard an app instance/)
+  // A server moved to another address is offered its own designation.
+  const moved = ['https://moved.example.invalid', 'b', 's', 'r', 'y', 'w', '']
+  assert.match((await run(moved, { existing: SAVED })).text, /One step is left/)
   // Turning approvals off keeps the writer, so turning them on again still notices another.
   const off = await run(['', '', '', '', 'n'], { existing: SAVED })
   assert.equal(off.saved.writerUserId, '5')

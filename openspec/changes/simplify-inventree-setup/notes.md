@@ -47,3 +47,13 @@ Nothing blocking. Fixed: what to do after a server is removed, a changed writer 
 Left as is: the writer isn't remembered after the address changes or the saved server is damaged. A run with the wrong writer is still refused.
 
 - **Impact of the fixes:** `defaults.json` is read and written only in `saved-servers.cjs`. The writer ID is read only by connect. An existing `defaults.json` of the old shape is refused, and none exists outside tests.
+
+### PR-B, round 2 (`ceb3fb80c`, Claude Opus 5.6)
+
+One blocking finding: the certificate advice named `NODE_EXTRA_CA_CERTS`, which `pnpm dev` didn't pass to its processes. It does now.
+
+Also fixed: a server moved to another address was told to discard the app, a skipped discard warning never came back, wrong advice for a secrets folder with the wrong permissions and for an expired certificate, and a former default ignored without a word. The closing message no longer depends on the saved writer ID, which caused these findings in both rounds.
+
+Left as is: Ctrl-\_ and Ctrl-Y can bring back text the operator typed or cut in their own terminal.
+
+- **Impact of the fixes:** `hostEnvironment` replaces the one list in `dev.cjs`, so every child, Docker included, gets the variable. Agent sessions build their own environment and never contact InvenTree.
