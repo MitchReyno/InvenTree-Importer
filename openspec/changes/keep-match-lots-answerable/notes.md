@@ -163,7 +163,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - `main` has the wrong owner, or lets a finding override the operator's MPN. Where this branch then drops a finding or asks, `main` had merged it over the operator's.
   - `main` drops what Research found, when an identifier is confirmed, cleared or moved. Sometimes its old decision then matches again, only because it forgot the finding. This branch asks.
   - `main` loses a draft's bare name on New Part and the decision with it. This branch keeps both, and another name or an identifier still replaces it.
-  - The same on both: #1831, which the orders also reached on an existing Part.
+  - The same on both: #1831, which the orders also reached on an existing Part, and #1856.
 
 ## Review findings
 
@@ -254,3 +254,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 - **Task 2, round 13 (`55b2eee6e`), Codex, one blocking, one other, both fixed:**
   - Introduced: when the operator gave an alias Research had read, Research's amendment stayed and put its own MPN over theirs. Reproduced, also with an earlier reading, and worse than `main`. The fifth finding of this class, so the missing cases were looked for by comparing random orders with `main` (round 14 above).
   - Introduced: the table's test took a lot whose search hadn't finished as one whose decision had gone.
+- **Task 2, round 14 (`11529f1ff`), Codex, one blocking, three others, all fixed:**
+  - Introduced: Research's readings could still put another manufacturer over the operator's, when it had named several whose names agree with each other. The comparison with `main` missed it, as its random orders had only two manufacturers, which never agree. They now have five, and the comparison was run again. The sixth finding of this class, so this task and task 3 are now one PR, with one rule for both.
+  - Introduced: the store without PostgreSQL made readings that rely on the identity, which Capture's edits would make stale; compared only the keys of a decision, not its identity revision; and had drafts with no observation for the category and no roles for the companies. It now checks each draft as Capture does.
+  - Pre-existing, left as #1856: found while fixing the first. A new reading whose manufacturer only agrees with the operator's replaces it with no question.

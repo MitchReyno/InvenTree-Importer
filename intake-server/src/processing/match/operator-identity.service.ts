@@ -5,7 +5,7 @@ import {
   identityProposals,
   mergeIdentity,
   operatorFields,
-  overridesMpn,
+  overridesGiven,
 } from './identity.service.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
 import { namesCompany, operatorKeys } from './keys.ts'
@@ -71,9 +71,9 @@ export async function operatorIdentity(
     if (current === identity) {
       return { identity, changed: false }
     }
-    // With a later reading gone, an earlier one can be the last to name an MPN.
+    // With a later reading gone, an earlier one can be the last to name the part.
     const { amendments: _overriding, ...without } = current
-    const overrides = overridesMpn(await identityProposals(client, current), keys)
+    const overrides = overridesGiven(await identityProposals(client, current), keys)
     return { identity: overrides ? without : current, changed: true }
   }
   const revision = (BigInt(identity.revision) + 1n).toString()

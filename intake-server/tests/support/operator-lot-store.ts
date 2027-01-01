@@ -10,6 +10,7 @@ import { validate } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { captureLot, captureSnapshot, examineIdentity, testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
+import { validatePartSpec } from '#/capture/part-spec.ts'
 import { sha256 } from '#/digest.ts'
 import {
   amendmentKind,
@@ -34,19 +35,36 @@ type Spec = Extract<Part['choice'], { mode: 'create' }>['spec']
 
 const TARGET = testId('d', 1)
 const CREATED_AT = '2026-11-02T00:00:00.000Z'
-const company = (at: number, pk: string) => ({
+const observed = <M extends 'company' | 'category' | 'part'>(at: number, model: M, pk: string) => ({
   observation_id: testId('8', at),
   target_context_id: TARGET,
-  model: 'company' as const,
+  model,
   pk,
 })
-const [MAKER, SHOP] = [company(1, '61'), company(2, '9')]
+/** Records of InvenTree the lot's drafts name, each as its observation in the batch has it. */
+const MAKERS = ['Yageo', 'National Instruments'].map((label, at) => ({
+  label,
+  reference: observed(at + 1, 'company', String(61 + at)),
+  mapping: { kind: 'company' as const, manufacturer: true, supplier: false },
+}))
+const SHOP = {
+  label: 'Shop',
+  reference: observed(5, 'company', '9'),
+  mapping: { kind: 'company' as const, manufacturer: false, supplier: true },
+}
+const CATEGORY = {
+  label: 'Resistors',
+  reference: observed(6, 'category', '81'),
+  mapping: { kind: 'category' as const },
+}
+const PART = { label: 'RES-0144', reference: observed(7, 'part', '144') }
 const [source] = examineIdentity().sources
 
-/** What an operator's draft gives: an MPN by the maker InvenTree has unless `by` drafts one. */
+/** What an operator's draft gives: an MPN by InvenTree's `from`, or by a maker drafted `by` name. */
 export type Draft = {
   name?: string | undefined
   mpn?: string | undefined
+  from?: 'Yageo' | 'National Instruments' | undefined
   by?: string | undefined
   sku?: string | undefined
 }
@@ -82,8 +100,8 @@ export function operatorLotStore(
   let parts: Part[] = []
   let part = ''
   let row: MatchRow | undefined
-  /** The keys the New Part decision in force was made for. */
-  let decidedFor: Buffer | undefined
+  /** What the New Part decision in force is pinned to, as `outcomePinned` compares it. */
+  let decidedFor: string | undefined
 
   const addPart = (choice: Part['choice'] = { mode: 'unset' }) => {
     part = testId('9', parts.length + 1)
@@ -109,14 +127,14 @@ export function operatorLotStore(
         actor_id: testId('e', 1),
         created_at: CREATED_AT,
       })) as unknown as CaptureSnapshotDto['catalogue_drafts'],
-      observations: [
-        { ...MAKER, label: 'Yageo' },
-        { ...SHOP, label: 'Shop' },
-      ].map(({ observation_id, ...rest }) => ({
-        id: observation_id,
-        observed_at: CREATED_AT,
-        ...rest,
-      })) as unknown as CaptureSnapshotDto['observations'],
+      observations: [...MAKERS, SHOP, CATEGORY, PART].map(
+        ({ reference: { observation_id, ...rest }, ...shown }) => ({
+          id: observation_id,
+          observed_at: CREATED_AT,
+          ...rest,
+          ...shown,
+        }),
+      ),
     })
 
   /** `processing_match_binding` (migration 0054), for a lot the operator added. */
@@ -259,6 +277,8 @@ export function operatorLotStore(
     return core_keys ?? keys
   }
 
+  const pins = () => `${row!.identityRevision} ${keysDigest(latestKeys()).toString('hex')}`
+
   const store = {
     follow,
     /** Gives the draft these values, or clears it. */
@@ -267,22 +287,30 @@ export function operatorLotStore(
       if (by && !makers.has(by)) {
         makers.set(by, testId('7', 100 + makers.size))
       }
-      const maker = by ? { draft_id: makers.get(by)!, kind: 'manufacturer' as const } : MAKER
+      const maker = by
+        ? { draft_id: makers.get(by)!, kind: 'manufacturer' as const }
+        : MAKERS.find(({ label }) => label === (given?.from ?? 'Yageo'))!.reference
       choose(
         given
           ? {
               mode: 'create',
               spec: {
                 name: given.name ?? 'A resistor',
-                category: { ...MAKER, observation_id: testId('8', 3), model: 'category', pk: '81' },
+                category: CATEGORY.reference,
                 parameters: [],
                 manufacturer: given.mpn ? { company: maker, mpn: given.mpn } : null,
-                supplier: given.sku ? { company: SHOP, sku: given.sku } : null,
+                supplier: given.sku ? { company: SHOP.reference, sku: given.sku } : null,
                 tags: [],
               } as unknown as Spec,
             }
           : { mode: 'unset' },
       )
+      // As Capture checks each edit before it saves it.
+      const { parts: saved, observations, catalogue_drafts } = snapshot()
+      const { choice } = saved.find(({ id }) => id === part)!
+      if (choice.mode === 'create') {
+        validatePartSpec(choice.spec, TARGET, observations, catalogue_drafts)
+      }
       await follow()
     },
     /** The operator moves the lot to an empty draft of their own. */
@@ -296,12 +324,12 @@ export function operatorLotStore(
         addPart()
         row = { ...row!, binding: binding() }
       }
-      decidedFor = keysDigest(latestKeys())
+      decidedFor = pins()
       await follow()
     },
     /** The operator decides the lot is the Part InvenTree has. */
     addStock: async () => {
-      addPart({ mode: 'set', value: { ...MAKER, model: 'part', pk: '144' } } as Part['choice'])
+      addPart({ mode: 'set', value: PART.reference } as Part['choice'])
       row = { ...row!, binding: binding() }
       decidedFor = undefined
       await follow()
@@ -318,7 +346,8 @@ export function operatorLotStore(
         subject_id: LOT,
         summary: 'Read the marking.',
         sources: [source!],
-        relies_on: { fields: ['identity'], sources: [source!] },
+        // The markings alone: one that relies on the identity goes stale when the operator edits it.
+        relies_on: { fields: ['markings'], sources: [source!] },
         resolution: 'resolved',
         ...{ mpn, mpn_evidence: evidence, manufacturer: maker, manufacturer_evidence: evidence },
         ...(aliases.length ? { aliases } : {}),
@@ -358,8 +387,8 @@ export function operatorLotStore(
       return { mpn: value('mpn'), maker: value('manufacturer') }
     },
     amendments: () => decodeIdentity(row!).amendments ?? [],
-    /** Whether the New Part decision is for what the lot was last searched by. */
-    stands: () => decidedFor?.equals(keysDigest(latestKeys())) ?? false,
+    /** Whether the New Part decision is for the lot's identity and keys now. */
+    stands: () => decidedFor === pins(),
   }
   return {
     ...store,

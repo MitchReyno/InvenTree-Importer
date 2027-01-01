@@ -59,7 +59,7 @@ After a New Part decision, the identifiers of a lot the operator added stay the 
 
 - When only who gives an identifier changed, Research's amendments stay (`amendmentsStand`). The identity gets a new revision, which records the new owner, and the amendments still current stay in it. What the lot says is the same, so its decision stands. A draft's bare name isn't counted, nor is whether InvenTree knows the company. When what the lot says did change, the amendments go, as they do today.
 
-- They also go when the operator gives another MPN than the one Research named last. That can be an alias Research gave, or its earlier reading, so the lot says the same as before. But an amendment takes over the MPN when it is merged, so keeping it would put Research's MPN over the operator's (`overridesMpn`). The same is asked when a reading goes stale, as an earlier one can then be the last to name an MPN. Another manufacturer already changes what the lot says.
+- They also go when the operator gives another MPN or manufacturer than the one Research named last. An MPN can be an alias Research gave, or its earlier reading, so the lot says the same as before. A manufacturer can be one Research named before. But an amendment takes over both fields when it is merged, so keeping it would put Research's over the operator's (`overridesGiven`). Manufacturers are compared as two names for one company, not by whether they agree: "National Instruments" agrees with "National Semiconductor". The same is asked when a reading goes stale, as an earlier one can then be the last to name them.
 
 - A lot ever searched under Examine's identity keeps nothing until task 4, and behaves as it does today. When its photos leave, Match takes Examine's identifiers as the operator's (#1325), and keeping those on a new Part would make that last longer. Task 4 ends that and removes this condition, so #1324 then covers those lots too.
 
@@ -88,6 +88,7 @@ Giving the draft only a name behaves as taking the identifier back does, and cha
 Three parts of this class belong elsewhere:
 
 - **#1831:** the cell marked 3. On an existing Part, a closer MPN is also merged with no question once Research has read the operator's own, whoever makes it. `main` does the same.
+- **#1856:** a new reading whose manufacturer only agrees with the operator's replaces it with no question, also as on `main`. It concerns a reading Match merges, not one it keeps.
 - **#1325 (task 4):** lots ever searched under Examine's identity. They keep nothing on a new Part, as today.
 - **Task 3:** an operator's correction of a lot Examine identified. It compares every key searched, so one the operator takes back can stay theirs (#1829).
 

@@ -13,23 +13,22 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## Task map and dependencies
 
-| Task | Type             | Outcome                                                              | Prerequisites       |
-| ---- | ---------------- | -------------------------------------------------------------------- | ------------------- |
-| 1    | Behaviour        | A question no answer is accepted for is replaced                     | None                |
-| 2    | Behaviour        | An operator lot keeps its identifiers on a new Part                  | None                |
-| 3    | Behaviour        | An operator's correction stays until they withdraw it, and then goes | PR-B merged         |
-| 4    | Behaviour        | A lot that loses its photos takes none of Examine's keys             | PR-C merged         |
-| 5    | Sync and archive | Specs synced and change archived                                     | PR-A to PR-D merged |
+| Task | Type             | Outcome                                                              | Prerequisites              |
+| ---- | ---------------- | -------------------------------------------------------------------- | -------------------------- |
+| 1    | Behaviour        | A question no answer is accepted for is replaced                     | None                       |
+| 2    | Behaviour        | An operator lot keeps its identifiers on a new Part                  | None                       |
+| 3    | Behaviour        | An operator's correction stays until they withdraw it, and then goes | Task 2                     |
+| 4    | Behaviour        | A lot that loses its photos takes none of Examine's keys             | PR-B merged                |
+| 5    | Sync and archive | Specs synced and change archived                                     | PR-A, PR-B and PR-D merged |
 
 ## PR delivery map
 
-| Bundle | Outcome and included work                           | Task/checklist coverage | Why this boundary is sensible                                                           | Prerequisites and merge order | Base, branch and subject                                                                                                                        | Verification and merge gates                       |
-| ------ | --------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| PR-A   | One rule for the amendments behind a lot            | Task 1                  | One rule fixes both issues                                                              | None                          | Base `main`; branch `fix/keep-match-lots-answerable`; subject `fix(keep-match-lots-answerable): replace questions no answer is accepted for`    | Checks in task 1, exact-head review, CI green      |
-| PR-B   | Where an operator's identifiers come from           | Task 2                  | Different code and a different rule from PR-A                                           | None                          | Base `main`; branch `fix/keep-operator-identifiers`; subject `fix(keep-match-lots-answerable): keep an operator's identifiers their own`        | Checks in task 2, exact-head review, CI green      |
-| PR-C   | One rule for a correction that is kept or withdrawn | Task 3                  | Split from PR-B. It is about lots Examine identified, and needs a sequence of its own   | PR-B merged                   | Base `main`; branch `fix/wind-down-corrections`; subject `fix(keep-match-lots-answerable): follow an operator's correction by one rule`         | Checks in task 3, exact-head review, CI green      |
-| PR-D   | What a lot keeps when its photos leave              | Task 4                  | Split from PR-B, whose rule stands alone. Review kept finding cases in the photo orders | PR-C merged                   | Base `main`; branch `fix/keep-photo-less-lots`; subject `fix(keep-match-lots-answerable): take none of Examine's identifiers when photos leave` | Checks in task 4, exact-head review, CI green      |
-| PR-Z   | Sync delta specs and archive the change             | Task 5                  | Closes the change once the work has merged                                              | PR-A to PR-D merged           | Base `main`; branch `docs/keep-match-lots-answerable-archive`; subject `docs(keep-match-lots-answerable): sync specs and archive`               | Overlap check, strict validation, review, CI green |
+| Bundle | Outcome and included work                 | Task/checklist coverage | Why this boundary is sensible                                                           | Prerequisites and merge order | Base, branch and subject                                                                                                                            | Verification and merge gates                         |
+| ------ | ----------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| PR-A   | One rule for the amendments behind a lot  | Task 1                  | One rule fixes both issues                                                              | None                          | Base `main`; branch `fix/keep-match-lots-answerable`; subject `fix(keep-match-lots-answerable): replace questions no answer is accepted for`        | Checks in task 1, exact-head review, CI green        |
+| PR-B   | Where an operator's identifiers come from | Tasks 2 and 3           | One rule for both kinds of lot. Review kept finding cases where two rules differed      | None                          | Base `main`; branch `fix/operator-identifiers-and-corrections`; subject `fix(keep-match-lots-answerable): keep an operator's identifiers their own` | Checks in tasks 2 and 3, exact-head review, CI green |
+| PR-D   | What a lot keeps when its photos leave    | Task 4                  | Split from PR-B, whose rule stands alone. Review kept finding cases in the photo orders | PR-B merged                   | Base `main`; branch `fix/keep-photo-less-lots`; subject `fix(keep-match-lots-answerable): take none of Examine's identifiers when photos leave`     | Checks in task 4, exact-head review, CI green        |
+| PR-Z   | Sync delta specs and archive the change   | Task 5                  | Closes the change once the work has merged                                              | PR-A, PR-B and PR-D merged    | Base `main`; branch `docs/keep-match-lots-answerable-archive`; subject `docs(keep-match-lots-answerable): sync specs and archive`                   | Overlap check, strict validation, review, CI green   |
 
 ## 1. Replace a question no answer is accepted for
 
@@ -93,13 +92,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 ## 3. Follow an operator's correction by one rule
 
-- PR delivery: PR-C.
+- PR delivery: PR-B, with task 2.
 
 - Outcome: a correction stays until the operator withdraws it, and a withdrawn one leaves a lot that can be answered and keeps what Research finds since.
 
 - Scope and approach: `correction.service.ts`, `operatorIdentity` and `identityNow` in `intake-server/src/processing/match/`. A lapsed correction follows the rule of a lot the operator added, with no identifiers.
 
-- Prerequisites: PR-B has merged.
+- Prerequisites: Task 2.
 
 - Acceptance: the delta scenarios this task adds for #1828, #1829 and #1830.
 
@@ -127,7 +126,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Scope and approach: `operatorKeysNow`, `correctionKeys` and the search requests in `intake-server/src/processing/match/`, as DA-6 says.
 
-- Prerequisites: PR-C has merged.
+- Prerequisites: PR-B has merged.
 
 - Acceptance: the delta scenario "All photos moved away", and those this task adds for the lot's decision and for a correction whose photos leave and come back.
 
@@ -153,7 +152,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: delta specs are merged into the main specs and the change is archived.
 
-- Prerequisites: PR-A to PR-D have merged.
+- Prerequisites: PR-A, PR-B and PR-D have merged.
 
 - Verification: `pnpm openspec:overlap --change keep-match-lots-answerable`, strict validation and no unchecked box.
 

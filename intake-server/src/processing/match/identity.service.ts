@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg'
 import { DecodeError, canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   MAX_MATCH_KEYS,
+  sameCompanyName,
   validate,
   type ExamineIdentityV2Dto,
   type MatchIdentityDto,
@@ -157,19 +158,26 @@ export async function searchKeysOf(
 }
 
 /**
- * Whether the MPN these amendments name last is another than the operator gives. It takes over that
- * field, so it would override theirs, even when it is for the same part: an alias or a closer one.
+ * Whether the MPN or maker these amendments name last is another than the operator gives. They take
+ * over those fields, even from a reading of the same part: an alias, a closer MPN or an earlier
+ * maker. Makers that only agree can be two companies, and no question is asked here.
  */
-export function overridesMpn(proposals: IdentityProposals, keys: readonly MatchKeyDto[]) {
-  const last = mergedMpn(proposals)
+export function overridesGiven(proposals: IdentityProposals, keys: readonly MatchKeyDto[]) {
+  const [mpn, maker] = [mergedMpn(proposals), makerOf(proposals)]
   return keys.some(
-    (key) => key.kind === 'mpn' && namesCompany(key) && last && mpnKey(key.mpn) !== mpnKey(last),
+    (key) =>
+      key.kind === 'mpn' &&
+      namesCompany(key) &&
+      ((mpn !== undefined && mpnKey(key.mpn) !== mpnKey(mpn)) ||
+        (maker !== undefined &&
+          key.manufacturer !== undefined &&
+          !sameCompanyName(key.manufacturer, maker))),
   )
 }
 
 /**
  * Whether Research's amendments still describe the lot when the operator gives `keys` after `held`:
- * it says the same, so only who gives an identifier changed, and none overrides the operator's MPN.
+ * it says the same, so only who gives an identifier changed, and none overrides the operator's.
  */
 export function amendmentsStand(
   proposals: IdentityProposals,
@@ -178,7 +186,7 @@ export function amendmentsStand(
 ) {
   const names = [...held, ...keys].filter((key) => !namesCompany(key))
   const [before, after] = [identityKeys(proposals, held), identityKeys(proposals, keys)]
-  return !overridesMpn(proposals, keys) && sayTheSame(before, after, names)
+  return !overridesGiven(proposals, keys) && sayTheSame(before, after, names)
 }
 
 /** The keys of an identity read from the database, with an operator lot's keys given. */
@@ -401,6 +409,7 @@ function overridesOperator(
     return true
   }
   const manufacturer = keyText(amendment.manufacturer)
+  // TODO(#1856): a maker whose name only agrees can be another company, and isn't asked about.
   const makers = confirmed('manufacturer')
   return Boolean(
     manufacturer && makers.length && !makers.some((maker) => companiesAgree(manufacturer, maker)),

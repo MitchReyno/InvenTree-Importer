@@ -1,4 +1,5 @@
 import { assert, describe, test } from 'vitest'
+import { sameCompanyName } from '@invimport/contracts'
 import { check, fc } from '@invimport/test-kit/sequence'
 import { operatorLotStore, type Draft, type Reading } from '#test/support/operator-lot-store.ts'
 
@@ -18,6 +19,7 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
       mpn: fc.option(mpn, { nil: undefined, freq: 4 }),
       // The maker InvenTree has is Yageo: a draft can name a new one the same.
       by: rarely(fc.constantFrom('New Maker', 'Yageo')),
+      from: fc.constantFrom('Yageo', 'National Instruments'),
       sku: rarely(fc.constantFrom('S-1', 'S-2', MADE_UP)),
     }),
   },
@@ -26,7 +28,10 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
     arbitrary: fc.record({
       kind: fc.constant('read' as const),
       mpn,
-      maker: fc.constantFrom('Yageo', 'Yageo', 'New Maker'),
+      // "National" agrees with both of the others that start with it, which are two companies.
+      maker: fc.constantFrom(
+        ...['Yageo', 'New Maker', 'National Instruments', 'National', 'National Semiconductor'],
+      ),
       ipn: rarely(fc.constant('IPN-9')),
       alias: rarely(mpn),
     }),
@@ -56,6 +61,7 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
   let reading: (Reading & { id: string }) | undefined
   // TODO(#1831): Research closes in on an MPN with no question when a drafted maker's, or on an
   // existing Part.
+  // TODO(#1856): so is a maker whose name agrees with another company's.
   let replaced = false
   let drafted = false
 
@@ -66,16 +72,16 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
     await lot.move()
   }
 
-  const gives = ({ name, mpn: gave, by, sku: typed }: Draft = {}) => {
+  const gives = ({ name, mpn: gave, from, by, sku: typed }: Draft = {}) => {
     const sku = typed === MADE_UP ? undefined : typed
     if (gave || sku) {
-      own = { mpn: gave, maker: gave && (by ?? 'Yageo'), sku }
+      own = { mpn: gave, maker: gave && (by ?? from ?? 'Yageo'), sku }
       given = true
       drafted = gave !== undefined && by !== undefined
     } else if (given) {
       own = {}
     }
-    return lot.draft(name ? { name, mpn: gave, by, sku: typed } : undefined)
+    return lot.draft(name ? { name, mpn: gave, from, by, sku: typed } : undefined)
   }
   /** Whether the operator gives nothing but what Research read last. */
   const sameAsRead = () =>
@@ -87,8 +93,9 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
       if (applied.outcome === 'merges') {
         reading = { ...event, id: applied.id }
         const unprotected = drafted || lot.onExistingPart()
-        const another = event.mpn !== own.mpn || event.maker !== own.maker
-        replaced = unprotected && own.mpn !== undefined && another
+        const another = event.mpn !== own.mpn
+        const agrees = own.maker !== undefined && !sameCompanyName(event.maker, own.maker)
+        replaced = own.mpn !== undefined && ((unprotected && another) || agrees)
       }
       return
     }
@@ -125,8 +132,10 @@ async function run([kept, events]: readonly [boolean, readonly Event[]]) {
     assert.deepEqual(await lot.own(), theirs, 'the operator’s are the last they gave')
     if (own.mpn && !(replaced && lot.amendments().includes(reading!.id))) {
       const { mpn: named, maker } = await lot.part()
-      const merged = `${maker} ${named}`
-      assert.strictEqual(merged, theirs[0], 'no finding overrides the operator’s part')
+      assert.strictEqual(named, own.mpn, 'no finding overrides the operator’s MPN')
+      // A reading can shorten or lengthen the same maker's name.
+      const same = sameCompanyName(String(maker), own.maker!)
+      assert.isTrue(same, `no finding overrides the operator’s maker: ${maker}, ${own.maker}`)
     }
     if (held && sameAsRead() && event.kind !== 'stale' && event.kind !== 'read') {
       assert.include(lot.amendments(), reading!.id, 'a change of owner keeps what Research found')
@@ -145,6 +154,7 @@ const [clear, madeUp] = [draft(), draft({ sku: MADE_UP })]
 const [supply, drafted] = [draft({ sku: 'S-1' }), { mpn: 'NM-10K', by: 'New Maker' }]
 const both = draft({ mpn: MPNS[0], sku: 'S-2' })
 const reading = { mpn: 'NM-10K', maker: 'New Maker', ipn: 'IPN-9' }
+const byMaker = (maker: string) => read({ mpn: 'NM-10K', maker })
 
 /** Orders chance seldom gives, each on a lot whose identifiers a decision kept. */
 const ORDERS: Record<string, Event[]> = {
@@ -168,6 +178,10 @@ const ORDERS: Record<string, Event[]> = {
   ],
   'the operator confirms what Research read, and takes it back': [
     ...[move, newPart, read(reading), draft(drafted), empty, draft(drafted), clear, move],
+  ],
+  'the operator confirms the first of three makers, each of which agrees with the one before': [
+    ...[move, ...['National Instruments', 'National', 'National Semiconductor'].map(byMaker)],
+    ...[draft({ mpn: 'NM-10K', from: 'National Instruments' }), edit],
   ],
   'an earlier, closer reading outlives the one the operator confirmed': [
     ...[move, read(reading), read({ ...reading, mpn: 'NM-10K-T5' }), read(reading)],
