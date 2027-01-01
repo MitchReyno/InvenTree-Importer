@@ -1,4 +1,4 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { fastClock, useSystemClock, withClock } from '#test/support/clocks.ts'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -806,13 +806,15 @@ describe('host-decoder', () => {
           })
           const samples = await decoderSamples()
           const digest = createHash('sha256').update(samples.photo).digest('hex')
-          await expect(
-            decodeIsolated(installed.image, {
-              version: 'media-decode/1',
-              digest,
-              bytes: samples.photo,
-            }),
-          ).rejects.toMatchObject({ message: 'decoder_dispatch_refused' })
+          await withClock(fastClock(20), async () => {
+            await expect(
+              decodeIsolated(installed!.image, {
+                version: 'media-decode/1',
+                digest,
+                bytes: samples.photo,
+              }),
+            ).rejects.toMatchObject({ message: 'decoder_dispatch_refused' })
+          })
           assert.strictEqual(launched, false, 'a request alone at the rendezvous is not decoded')
           assert.deepEqual(await readdir(directory), [`${process.pid}.arrived`])
         } finally {

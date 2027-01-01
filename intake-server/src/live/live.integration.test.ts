@@ -1,4 +1,4 @@
-import { useSystemClock } from '#test/support/clocks.ts'
+import { manualClock, useSystemClock, withClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -304,34 +304,62 @@ describe('live', () => {
   })
 
   test('a subscribed socket sends its heartbeat while the next projection is waiting on PostgreSQL', async () => {
-    const fixture = await manualFixture()
-    const lock = await fixture.db.pool.connect()
-    let socket: WebSocket | undefined
-    try {
-      const peer = await connect(fixture)
-      socket = peer.socket
-      peer.subscribe()
-      await until(
-        'peer ready frame',
-        async () => peer.frames,
-        (frames) => frames.some((frame) => frame.type === 'ready'),
-      )
-      // Hold the next projection across the ten-second heartbeat, within its statement deadline.
-      await new Promise((resolve) => setTimeout(resolve, 8000))
-      await lock.query('BEGIN')
-      await lock.query('LOCK TABLE public.capture_batch IN ACCESS EXCLUSIVE MODE')
-      const heartbeat = await until(
-        'heartbeat frame',
-        async () => peer.frames,
-        (frames) => frames.some((frame) => frame.type === 'heartbeat'),
-      )
-      assert.ok(heartbeat.some((frame) => frame.type === 'heartbeat'))
-    } finally {
-      await lock.query('ROLLBACK')
-      lock.release()
-      socket?.terminate()
-      await fixture.dispose()
-    }
+    const manual = manualClock(Date.now())
+    await withClock(manual.clock, async () => {
+      const fixture = await manualFixture()
+      const lock = await fixture.db.pool.connect()
+      let socket: WebSocket | undefined
+      try {
+        const peer = await connect(fixture)
+        socket = peer.socket
+        peer.subscribe()
+        await until(
+          'peer ready frame',
+          async () => peer.frames,
+          (frames) => frames.some((frame) => frame.type === 'ready'),
+        )
+        // Advance to 8 s in 1 s steps, waiting for each projection tick's query to go idle before
+        // advancing again so no projection trips its 5 s deadline, then lock capture_batch and
+        // confirm the next projection is blocked on PostgreSQL before advancing to the 10 s heartbeat.
+        const activeApiQueries = async () => {
+          const rows = await fixture.db.pool.query<{ wait_event_type: string | null }>(
+            `SELECT wait_event_type FROM pg_stat_activity
+             WHERE datname = current_database() AND usename = $1 AND state <> 'idle'`,
+            [fixture.api.name],
+          )
+          return rows.rows
+        }
+        for (let i = 0; i < 8; i += 1) {
+          manual.advance(1_000)
+          await until(
+            'projection tick settles',
+            async () => {
+              await new Promise((resolve) => setTimeout(resolve, 10))
+              return (await activeApiQueries()).length
+            },
+            (active) => active === 0,
+          )
+        }
+        await lock.query('BEGIN')
+        await lock.query('LOCK TABLE public.capture_batch IN ACCESS EXCLUSIVE MODE')
+        manual.advance(1_000)
+        await until('next projection is blocked on PostgreSQL', activeApiQueries, (rows) =>
+          rows.some((row) => row.wait_event_type === 'Lock'),
+        )
+        manual.advance(1_000)
+        const heartbeat = await until(
+          'heartbeat frame',
+          async () => peer.frames,
+          (frames) => frames.some((frame) => frame.type === 'heartbeat'),
+        )
+        assert.ok(heartbeat.some((frame) => frame.type === 'heartbeat'))
+      } finally {
+        await lock.query('ROLLBACK').catch(() => undefined)
+        lock.release()
+        socket?.terminate()
+        await fixture.dispose()
+      }
+    })
   })
 
   test('every kind an installed trigger writes to the event journal has topics', async () => {
