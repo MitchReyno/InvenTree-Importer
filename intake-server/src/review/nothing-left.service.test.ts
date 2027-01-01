@@ -21,6 +21,12 @@ describe('nothing-left.service', () => {
     assert.isFalse(ends([]))
   })
 
+  test('a step for a lot split or merged since asks, since others may want it', () => {
+    const split = lot({ retired: true, excluded: true })
+    assert.isFalse(ends([split]))
+    assert.isFalse(ends([split], { ruledOutBy: 'kept_as_found' }))
+  })
+
   test('a step on what its round made asks, though its lots are excluded', () => {
     assert.isFalse(ends([excluded], { onMade: true }))
   })

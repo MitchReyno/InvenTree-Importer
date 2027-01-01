@@ -1,10 +1,10 @@
 # Implementation notes
 
-PR-A delivers all four issues. PR-Z archives the change.
+PR-A delivers #1433, #1510 and part of #1505. PR-Z archives the change.
 
 ## Changes to the plan
 
-None.
+The plan began with four issues. Two parts moved to changes of their own, as the entries for rounds 4 and 8 record: the rest of #1505, and #1518.
 
 ## Unexpected challenges
 
@@ -98,3 +98,7 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
 
 - **2027-01-03, #1518 taken out:** its link, `destination_deleted` and the text that a record was deleted are gone, so a by-hand step links as it did before this change. Entries above that describe them are history. #1518 gets a change of its own, where the server gives one answer for the record a step goes on and whether it is still there. The work so far is on `feat/by-hand-destination`.
   - What stays of Added: a step that needs nobody is no longer advised to be done by hand. `GOES_ON` stays too, since it decides what still asks.
+
+- **2027-01-03, review round 9 (`d1e3c96e7`, Codex `gpt-6.3-astra`), one blocking and one not, both introduced.** #1518's removal was clean.
+  - Excluding a lot and then splitting it left the round quiet though the new lots were open. Splitting first and excluding both new lots left it asking for good. A lot split or merged since now always keeps its step asking, so no round is hidden. Following it to the lots it went into is which lot wants what, so the second order stays with the rest of #1505 in `same-change-per-step`.
+  - The opening of these notes still gave the first scope. Fixed.

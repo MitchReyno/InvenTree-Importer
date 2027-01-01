@@ -23,7 +23,7 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 
 A check under way withdraws every recovery, so a complete round keeps asking about what its last check missed until the new one answers.
 
-Anything else asks. The lots a step could be for are all those that use its record or Part (`linesNeeding`). The server doesn't ask which of them wanted a change, or whether a change in another round is the same one. Four reviews showed that needs a definition of its own, so a change that was cleared, that a later round left out, or that InvenTree already had still asks. The `same-change-per-step` change settles those.
+Anything else asks. The lots a step could be for are all those that use its record or Part (`linesNeeding`). The server doesn't ask which of them wanted a change, or whether a change in another round is the same one. Four reviews showed that needs a definition of its own, so a change that was cleared, that a later round left out, or that InvenTree already had still asks. So does a step for a lot split or merged since, because the lots it went into may still want it. The `same-change-per-step` change settles those.
 
 Rejected: an answer that a step was done by hand. It is a new stored record with its own lifecycle, and is filed as [#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702).
 
@@ -71,5 +71,5 @@ No migration. Read level 30.
 
 - A step that can only be done by hand still links to Records ([#1518](https://github.com/MitchReyno/InvenTree-Importer/issues/1518)), fixed next in a change of its own.
 - Batches still speaks only of the newest round ([#1706](https://github.com/MitchReyno/InvenTree-Importer/issues/1706)).
-- A round still asks about a change that was cleared, or that a later round left out ([#1505](https://github.com/MitchReyno/InvenTree-Importer/issues/1505)), and one can go quiet when a later round plans another value for the same parameter ([#1717](https://github.com/MitchReyno/InvenTree-Importer/issues/1717)). `same-change-per-step` owns both.
+- A round still asks about a change that was cleared or that a later round left out, and about a lot split or merged since, even once its new lots are excluded ([#1505](https://github.com/MitchReyno/InvenTree-Importer/issues/1505)), and one can go quiet when a later round plans another value for the same parameter ([#1717](https://github.com/MitchReyno/InvenTree-Importer/issues/1717)). `same-change-per-step` owns both.
 - A by-hand step, or one whose record was deleted in InvenTree, asks until the operator can say it was done ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)).

@@ -18,6 +18,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
 import { PART_144 } from '#test/support/existing-part-batch.ts'
 import { finishRound, loseSends } from '#test/support/losing-rounds.ts'
+import { splitLot } from '#test/support/lot-flags.ts'
 import { releasedBatch } from '#test/support/released-batch.ts'
 import { chooseEffect, readRun, startRun } from '#test/support/manual-dispatch.ts'
 import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
@@ -351,6 +352,11 @@ describe('when a round stops asking for somebody', () => {
     await exclude('Counted twice')
     assert.deepEqual((await needing()).header, [])
     await exclude(null)
+    assert.deepEqual((await needing()).header, [runId])
+
+    // Split while excluded, the lots it becomes are still to be added.
+    await exclude('Counted twice')
+    await splitLot(batch, batch.a)
     assert.deepEqual((await needing()).header, [runId])
   })
 })

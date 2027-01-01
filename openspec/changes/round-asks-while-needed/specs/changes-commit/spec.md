@@ -11,7 +11,7 @@ What a round didn't make SHALL be accounted for when a later round took it up, w
 - it needed a record the operator kept, and no lot it could be for can be prepared again;
 - every lot it could be for is excluded, and it wasn't to go on a record this round made.
 
-Every lot that uses the same Part or record SHALL count as one a step could be for.
+Every lot that uses the same Part or record SHALL count as one a step could be for. A step for a lot that was since split or merged SHALL keep asking.
 
 #### Scenario: Kept as found
 

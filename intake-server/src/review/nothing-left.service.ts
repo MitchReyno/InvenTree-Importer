@@ -61,6 +61,7 @@ export function goesOnMade(
 
 /** A lot of the round that a step could be for, as the batch has it now. */
 export interface StepLot {
+  /** It was split or merged, so others may still want what it was for. */
   retired: boolean
   excluded: boolean
   /** A round has it, this one or a later one. */
@@ -81,11 +82,15 @@ export interface UnmadeStep {
  * operator kept, or every lot it could be for is left out. Anything else still asks, since this
  * doesn't know which lot asked for a step or whether the change is still wanted.
  */
-// TODO(#1505): a change that was cleared, or that a later round left out, still asks.
+// TODO(#1505): a change that was cleared, or that a later round left out, still asks, and so does a
+// step for a lot split or merged since, whatever became of the lots it went into.
 export function nothingLeft({ ruledOutBy, lots, onMade }: UnmadeStep) {
+  if (lots.some((lot) => lot.retired)) {
+    return false
+  }
   // Keeping a record says at once that nothing which needs it is sent.
   if (ruledOutBy === 'kept_as_found') {
-    return lots.every((lot) => lot.retired || lot.excluded || lot.held)
+    return lots.every((lot) => lot.excluded || lot.held)
   }
   return !onMade && lots.length > 0 && lots.every((lot) => lot.excluded && !lot.held)
 }
