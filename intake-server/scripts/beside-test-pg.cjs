@@ -188,7 +188,12 @@ async function runBeside(docker, files, env, checkout = resolve(__dirname, '../.
   tar.stdout.destroy()
   tar.stdin.on('error', () => undefined)
   tar.stdin.end(list)
+  // A terminal's Ctrl-C reaches the container's client by itself; a stop sent to this process alone
+  // would leave it running, and its name taken.
+  const forward = () => container.kill('SIGTERM')
+  process.on('SIGTERM', forward)
   const [packed, ran] = await Promise.all([exited(tar), exited(container)])
+  process.off('SIGTERM', forward)
   if (ran === NOT_STARTED) {
     process.stderr.write(
       'The container did not start. If another run is using it, wait for that or leave out --beside-pg.\n',

@@ -99,10 +99,10 @@ describe('formed-batch reuse', () => {
         await session.query(`CREATE DATABASE ${escapeIdentifier(name)}`)
       }
       // A pass that finds the lock taken by another run does nothing, so try until one gets it.
-      const deadline = Date.now() + SWEEP_LOCK_WAIT_MS
+      const deadline = performance.now() + SWEEP_LOCK_WAIT_MS
       for (;;) {
         await dropAbandonedFormedTemplates(process.pid, new Set())
-        if (!(await formedNames(session, [own])).length || Date.now() >= deadline) {
+        if (!(await formedNames(session, [own])).length || performance.now() >= deadline) {
           break
         }
         await sleep(100)
@@ -123,7 +123,7 @@ describe('formed-batch reuse', () => {
 const SWEEP_LOCK_WAIT_MS = 10_000
 
 async function holdFormedSweepLock(holder: PoolClient) {
-  const deadline = Date.now() + SWEEP_LOCK_WAIT_MS
+  const deadline = performance.now() + SWEEP_LOCK_WAIT_MS
   for (;;) {
     const locked = await holder.query<{ acquired: boolean }>(
       `SELECT pg_try_advisory_lock(${FORMED_TEMPLATE_LOCK}) AS acquired`,
@@ -131,7 +131,7 @@ async function holdFormedSweepLock(holder: PoolClient) {
     if (locked.rows[0].acquired) {
       return
     }
-    if (Date.now() >= deadline) {
+    if (performance.now() >= deadline) {
       throw new Error('formed_template_lock_busy')
     }
     await sleep(100)
