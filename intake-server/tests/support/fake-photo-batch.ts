@@ -99,11 +99,15 @@ export function fakePhotoBatch() {
         return []
       },
     },
-    // Media's reads of the version, its preview and whether it is removed.
+    // `selectRemovedVersions` in src/media/removal/removals.repository.ts
     {
       match: 'SELECT v.id FROM public.media_version v',
-      reply: () => (removed.photo ? [{ id: PHOTO }] : []),
+      reply: ([batch, versions]) =>
+        removed.photo && batch === BATCH && (versions as string[]).includes(PHOTO)
+          ? [{ id: PHOTO }]
+          : [],
     },
+    // Media's reads of the version, its preview and whether it is removed.
     {
       match: /from "media_evidence_removal"/,
       reply: () => (removed.photo ? [[EVIDENCE, true, '2', '2026-01-02 00:00:00+00']] : []),

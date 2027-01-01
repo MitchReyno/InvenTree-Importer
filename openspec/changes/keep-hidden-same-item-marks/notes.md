@@ -66,6 +66,13 @@ Round 4, 2027-01-02T03:54+11:00, Codex `gpt-6.3-astra` on `cf196bc90`: one block
 - Introduced, fixed: a page test's second move got no answer, so it never showed that choosing again saves.
 - Pre-existing, fixed: the fixture page gave a new observation another one's mark.
 
+Round 5, 2027-01-02T04:03+11:00, Codex `gpt-6.3-astra` on `138a62b68`: none blocking, three Low, all fixed.
+
+- Introduced: a page test's batches didn't list the lot's observations on the lot.
+- Pre-existing: the fixture page gave a new observation an agent's session, and the photo fake answered for photos it wasn't asked about.
+
+`main` then took client level 24 (#1845), so this change's is 25.
+
 ## Open items
 
 - Pre-existing: #1851, accepting a suggested region doesn't say which lot it leaves.

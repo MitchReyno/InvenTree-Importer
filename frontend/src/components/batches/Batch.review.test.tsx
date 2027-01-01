@@ -480,21 +480,34 @@ test('a move refused because another photo was restored shows that region, and c
     readings: { markings: ['Crystal again'] },
     same_item_as: crystal.id,
   }
-  const hidden = { ...batch, evidence_observations: [crystal] } as typeof batch
+
+  // The server lists a lot's active observations on the lot too.
+  const showing = (observations: (typeof crystal)[], change: object = {}) =>
+    ({
+      ...batch,
+      ...change,
+      lots: batch.lots.map((lot) => ({
+        ...lot,
+        evidence_observation_ids: observations
+          .filter((item) => item.lot_id === lot.id)
+          .map((item) => item.id),
+      })),
+      evidence_observations: observations,
+    }) as unknown as typeof batch
+
+  const hidden = showing([crystal])
   // Restoring a photo raises the batch's event sequence, and not its revision.
-  const restored = {
-    ...hidden,
+  const restored = showing([crystal, again], {
     cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + 1) },
-    evidence_observations: [crystal, again],
-  } as typeof batch
+  })
   // The two are then in different lots, so the mark ends.
   const { same_item_as: _mark, ...unmarked } = again
-  const moved = {
-    ...restored,
-    revision: String(Number(batch.revision) + 1),
+  const revision = String(Number(batch.revision) + 1)
+  const taken = { ...crystal, lot_id: null as unknown as string, operator_edited: true, revision }
+  const moved = showing([taken, unmarked], {
+    revision,
     cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + 2) },
-    evidence_observations: [{ ...crystal, lot_id: null, operator_edited: true }, unmarked],
-  } as typeof batch
+  })
   history.replaceState(null, '', `#${batchId}/review/map`)
   const user = userEvent.setup()
   const client = {
