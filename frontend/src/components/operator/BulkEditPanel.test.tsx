@@ -16,6 +16,7 @@ const batch = {
   lots,
   parts: [],
   observations: [],
+  notes: [],
 } as unknown as CaptureSnapshotDto
 const impact: OperatorImpactDto = {
   invalidated_review_subject_ids: [],

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { captureNote } from '@invimport/contracts/testing'
 import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
@@ -85,6 +86,21 @@ test('a batch that moves on after a preview shows what the change does now befor
 
   await apply()
   await waitFor(() => expect(quantities()).toEqual(['12', '12']))
+})
+
+test('a lot given a note since a change was previewed is named as changed', async () => {
+  const { page, preview, apply } = await typeBulk()
+  await preview()
+  await screen.findByRole('button', { name: 'Apply to 2 lots' })
+  // A note raises the batch's revision, not its lot's (`capture/capture.service.ts`).
+  page.change((read) => {
+    const note = { subject_id: b, actor_id: read.actor_id, created_at: read.updated_at }
+    return { ...read, notes: [...read.notes, captureNote(note)] }
+  })
+  await apply()
+  expect(await screen.findByText(NOT_APPLIED)).toHaveTextContent(
+    'Changed since you began: Packet B.',
+  )
 })
 
 test('a bulk edit that wasn’t applied says so after the selection changes', async () => {

@@ -60,13 +60,18 @@ function unpreviewed(error: unknown) {
     : failureMessage(failure)
 }
 
-/** The named lots and Parts that are not as they were, by label. */
+/** The named lots and Parts that are not as they were, by label. A note leaves its lot's revision. */
 function changedSince(opened: CaptureSnapshotDto, now: CaptureSnapshotDto, ids: string[]) {
   const find = ({ lots, parts }: CaptureSnapshotDto, id: string) =>
     lots.find((lot) => lot.id === id) ?? parts.find((part) => part.id === id)
 
+  const facts = (read: CaptureSnapshotDto, id: string) => [
+    find(read, id),
+    read.notes.filter((note) => note.subject_id === id),
+  ]
+
   return ids
-    .filter((id) => !same(find(opened, id), find(now, id)))
+    .filter((id) => !same(facts(opened, id), facts(now, id)))
     .map((id) => find(now, id)?.label ?? find(opened, id)?.label ?? id)
 }
 
