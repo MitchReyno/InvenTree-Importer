@@ -35,6 +35,21 @@ describe('sendRequest', () => {
       ],
     ])
   })
+
+  it('keeps the key of a message a lookup didn’t find, until it is taken', async () => {
+    const chat = vi
+      .fn()
+      .mockRejectedValueOnce(new IntakeRequestError(409, 'message_not_committed'))
+      .mockResolvedValue({ item_id: 'item', seq: '1' })
+
+    const again = (key: string) => ({ ...request, text: 'Overtaken', key })
+
+    await expect(sendRequest(chat, 'batch', again('first'), true)).rejects.toThrow()
+    await sendRequest(chat, 'batch', { ...again('other'), attemptId: 'later' }, false)
+    await sendRequest(chat, 'batch', again('second'), false)
+    await sendRequest(chat, 'batch', again('third'), false)
+    expect(chat.mock.calls.map((call) => call[3])).toEqual(['first', 'other', 'first', 'third'])
+  })
 })
 
 describe('attemptSend', () => {

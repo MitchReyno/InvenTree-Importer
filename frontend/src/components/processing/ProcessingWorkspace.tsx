@@ -80,7 +80,8 @@ import { StepPage } from './StepPage'
 import { NotOfferedPill } from './NotOfferedPill'
 import { useModelCatalog } from '#/agents/useModelCatalog'
 import { modelName, notOffered, stepModel } from '#/agents/model-catalog'
-import { ExamineView, type SharperRequestStore, type SharperAsk } from './ExamineView'
+import { ExamineView } from './ExamineView'
+import type { SharperAsk } from './SharperPhoto'
 import { InstructionField } from './InstructionField'
 import { STEP_LABEL } from './ProcessingParts'
 import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
@@ -134,7 +135,6 @@ interface Props {
   sessionPageJobId?: string
   /** The one session of the page's job its link names, if any. */
   sessionPageAttemptId?: string
-  sharperRequests?: SharperRequestStore
   /** Brings an open session drawer back after an answer's reload remounts Processing. */
   drawerRestore?: DrawerRestoreStore
   /** The answers this tab confirmed, kept above Processing's remounts until a read has them. */
@@ -199,7 +199,6 @@ export function ProcessingWorkspace({
   sessionId = null,
   sessionPageJobId,
   sessionPageAttemptId,
-  sharperRequests,
   drawerRestore,
   answerOutcomes: batchOutcomes,
   savedStatus: batchSavedStatus,
@@ -1542,7 +1541,6 @@ export function ProcessingWorkspace({
                             edit={fenced ? undefined : edit}
                             locked={answerDirty || drafts.isDirty('instructions')}
                             sharper={sharper}
-                            requestStore={sharperRequests}
                             records={lotRecords.data?.records}
                             questions={fieldQuestions}
                             onDirtyChange={drafts.forSource('correction')}

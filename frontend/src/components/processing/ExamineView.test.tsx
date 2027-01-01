@@ -3,7 +3,7 @@ import { forgetSent, keepSent, sentKey } from '#/records/sent-answers'
 import userEvent from '@testing-library/user-event'
 import { act, render, screen, within } from '@testing-library/react'
 import { StrictMode } from 'react'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { render as renderInApp } from '#/test/render'
 import { setDebugMode } from '#/test/debug-mode'
 import type {
@@ -12,7 +12,9 @@ import type {
   ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { examinedFacts, examinedIdentity, examineIds } from '#/test/examine-records'
-import { createSharperRequestStore, ExamineView, type SharperAsk } from './ExamineView'
+import { clearPending } from '#/processing/pending-messages'
+import { ExamineView } from './ExamineView'
+import type { SharperAsk } from './SharperPhoto'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { AgentRequest } from '#/processing/agent-requests'
 
@@ -61,6 +63,8 @@ const batch = {
     observation('o3', 'v2', 'LED 0603 red', 'led'),
   ],
 } as unknown as CaptureSnapshotDto
+
+afterEach(() => act(() => clearPending('')))
 
 /** The lead session taking messages, with how each request to it is answered. */
 function sharperAsk(
@@ -590,11 +594,7 @@ it('a request still sending when the view remounts settles in the new view', asy
     })
   })
 
-  const store = createSharperRequestStore()
-
-  const view = () => (
-    <ExamineView batch={batch} lead={lead} media={media} sharper={sharper} requestStore={store} />
-  )
+  const view = () => <ExamineView batch={batch} lead={lead} media={media} sharper={sharper} />
 
   const first = render(view())
 

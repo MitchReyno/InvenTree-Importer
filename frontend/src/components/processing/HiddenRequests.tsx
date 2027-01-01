@@ -1,8 +1,4 @@
-import {
-  QueuedRequest,
-  RefusedRequest,
-  UnconfirmedRequest,
-} from '#/components/processing/UnconfirmedRequest'
+import { QueuedRequest, RefusedRequest, UnconfirmedRequest } from './UnconfirmedRequest'
 import { Small } from '#/components/ui'
 import type { AgentRequest } from '#/processing/agent-requests'
 import {
@@ -15,16 +11,16 @@ import { useAgentRequest } from '#/processing/useAgentRequest'
 type Send = (request: AgentRequest, receiptOnly: boolean) => Promise<unknown>
 
 /**
- * Asks sent or refused whose own control isn't on screen: another record is open, or the field,
- * conflict or record they were about has changed. They can only be looked up or let go here.
+ * Messages sent or refused whose own control isn't on screen: another record is open, or the field,
+ * conflict, record or photo they were about has gone. They can only be looked up or let go here.
  */
-export function HiddenAsks({ prefix, send }: { prefix: string; send: Send }) {
+export function HiddenRequests({ prefix, send }: { prefix: string; send: Send }) {
   return useHiddenRequests(prefix).map((storeKey) => (
-    <HiddenAsk key={storeKey} storeKey={storeKey} send={send} />
+    <HiddenRequest key={storeKey} storeKey={storeKey} send={send} />
   ))
 }
 
-function HiddenAsk({ storeKey, send }: { storeKey: string; send: Send }) {
+function HiddenRequest({ storeKey, send }: { storeKey: string; send: Send }) {
   const text = usePendingMessage(storeKey)
   const queued = usePendingQueued(storeKey)
   const request = useAgentRequest(storeKey, send)

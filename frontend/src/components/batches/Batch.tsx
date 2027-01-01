@@ -73,7 +73,6 @@ import {
 } from '#/context'
 import { RecordsStage } from '#/components/review/records/RecordsStage'
 import { ReviewMapStage } from '#/components/review/ReviewMapStage'
-import { createSharperRequestStore } from '#/components/processing/ExamineView'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
 import { createDrawerRestore } from '#/processing/drawer-restore'
 import { createAnswerOutcomes } from '#/processing/answer-outcomes'
@@ -168,8 +167,6 @@ export function Batch({
 
   // Remembered across tabs, which unmount the workspace, so bare Ready to add can return to it.
   const shownPreparation = useRef<string | null>(null)
-  // Sharper-photo requests awaiting confirmation, kept across Processing's revision remounts.
-  const sharperRequests = useMemo(createSharperRequestStore, [id])
   // Above Processing's remount key, so a drawer open when an answer reloads comes back.
   const drawerRestore = useMemo(createDrawerRestore, [id])
   // Confirmed answers outlive Processing's remounts until a read shows them answered.
@@ -854,7 +851,6 @@ export function Batch({
           focusLotId={parsed.kind === 'route' ? lotFromQuery(parsed.query) : null}
           attention={attentionForRevision}
           attentionUnavailable={attentionUnavailable}
-          sharperRequests={sharperRequests}
           drawerRestore={drawerRestore}
           answerOutcomes={answerOutcomes}
           savedStatus={savedStatus}

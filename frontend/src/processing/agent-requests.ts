@@ -66,19 +66,37 @@ export function recipientOf(
 }
 
 /**
+ * The keys of messages a receipt lookup didn't find. The first request can still be on its way, so
+ * the same message sent again keeps its key, and the server takes only one of them.
+ */
+const notFound = new Map<string, string>()
+
+/**
  * Sends a request. `receiptOnly` asks only whether it arrived: the page can't say its session still
  * takes messages, so nothing may be queued by asking.
  */
-export function sendRequest(
+export async function sendRequest(
   chat: NonNullable<ProcessingClient['chat']>,
   batchId: string,
-  { jobId, attemptId, text, key, source }: AgentRequest,
+  { jobId, attemptId, text, key: ownKey, source }: AgentRequest,
   receiptOnly: boolean,
 ) {
-  return chat(batchId, jobId, { idempotency_key: key, text, attempt_id: attemptId }, key, {
-    ...(receiptOnly ? { receipt_only: 'true' as const } : {}),
-    ...(source ? { record_key: source.recordKey, capture_revision: source.captureRevision } : {}),
-  })
+  const message = JSON.stringify([jobId, attemptId, text, source])
+  const key = notFound.get(message) ?? ownKey
+  const input = { idempotency_key: key, text, attempt_id: attemptId }
+  try {
+    const receipt = await chat(batchId, jobId, input, key, {
+      ...(receiptOnly ? { receipt_only: 'true' as const } : {}),
+      ...(source ? { record_key: source.recordKey, capture_revision: source.captureRevision } : {}),
+    })
+    notFound.delete(message)
+    return receipt
+  } catch (error) {
+    if (error instanceof IntakeRequestError && error.code === 'message_not_committed') {
+      notFound.set(message, key)
+    }
+    throw error
+  }
 }
 
 /** What each refusal means for the message. Every one of them queued nothing. */

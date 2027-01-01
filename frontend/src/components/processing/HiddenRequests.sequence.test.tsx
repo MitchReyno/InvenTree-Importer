@@ -5,8 +5,8 @@ import { check, fc } from '@invimport/test-kit/sequence'
 import type { AgentRequest, RecordAsk } from '#/processing/agent-requests'
 import { clearDrafts, clearPending, pendingMessage } from '#/processing/pending-messages'
 import { render } from '#/test/render'
-import { AskControl } from './AskControl'
-import { HiddenAsks } from './HiddenAsks'
+import { AskControl } from '#/components/review/records/AskControl'
+import { HiddenRequests } from './HiddenRequests'
 
 const KEY = 'batch:ask:part:1:category'
 
@@ -104,7 +104,7 @@ test('a sent message stays in sight until its outcome has been told, and is neve
 
       const page = () => (
         <>
-          <HiddenAsks prefix="batch:ask:" send={ask().send} />
+          <HiddenRequests prefix="batch:ask:" send={ask().send} />
           {shown && <AskControl step="Research" value="x" prefill="" storeKey={KEY} ask={ask()} />}
         </>
       )

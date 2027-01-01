@@ -7,8 +7,8 @@ import { clearPending, holdRequest, pendingMessage } from '#/processing/pending-
 import { deferred } from '#/test/deferred'
 import { recordAsk } from '#/test/record-ask'
 import { render } from '#/test/render'
-import { AskControl } from './AskControl'
-import { HiddenAsks } from './HiddenAsks'
+import { AskControl } from '#/components/review/records/AskControl'
+import { HiddenRequests } from './HiddenRequests'
 
 const KEY = 'batch:ask:part:1:category'
 const request = {
@@ -26,7 +26,7 @@ function show(send: RecordAsk['send'], control = false) {
 
   const page = (shown: boolean) => (
     <>
-      <HiddenAsks prefix="batch:ask:" send={send} />
+      <HiddenRequests prefix="batch:ask:" send={send} />
       {shown && <AskControl step="Research" value="x" prefill="" storeKey={KEY} ask={ask} />}
     </>
   )

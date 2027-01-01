@@ -1,13 +1,7 @@
-import { useRef, useState, useSyncExternalStore } from 'react'
+import { useRef, useState } from 'react'
 import styled from 'styled-components'
-import { useWriteGate } from '#/context'
-import {
-  attemptSend,
-  sameRecipient,
-  type AgentRecipient,
-  type AgentRequest,
-} from '#/processing/agent-requests'
-import { QueuedRequest, RefusedRequest, UnconfirmedRequest } from './UnconfirmedRequest'
+import { HiddenRequests } from './HiddenRequests'
+import { SharperButton, SharperOutcome, sharperPrefix, type SharperAsk } from './SharperPhoto'
 import type {
   BatchRecordDto,
   CaptureSnapshotDto,
@@ -36,7 +30,6 @@ import {
   SegmentedControl,
   SourceChip,
   linkTouchArea,
-  Small,
   RegionChip,
   REGION_CHIP_HEIGHT,
 } from '#/components/ui'
@@ -97,47 +90,6 @@ function photoNames(media: MediaSnapshotDto | undefined) {
   return names
 }
 
-/** A photo's request and how it stands; `refused` queued nothing, so asking again is a new one. */
-export type SharperRequests = Record<
-  string,
-  { request: AgentRequest; state: 'sending' | 'unconfirmed' | 'refused' | 'sent'; problem?: string }
->
-
-/** Asking the Examine lead session, through its chat, for a sharper photo. */
-export interface SharperAsk {
-  /** The lead session, while it takes messages. */
-  recipient?: AgentRecipient
-  /** Why asking waits, such as the read naming the lead session still landing. */
-  reason?: string
-  /** Whether that read is still current, asked at the press. */
-  readyNow: () => boolean
-  send: (request: AgentRequest, receiptOnly: boolean) => Promise<unknown>
-}
-
-/** Sharper-photo requests by evidence version; every mounted view sees each update. */
-export function createSharperRequestStore() {
-  let current: SharperRequests = {}
-  const listeners = new Set<() => void>()
-  return {
-    get: () => current,
-    set(version: string, entry: SharperRequests[string]) {
-      current = { ...current, [version]: entry }
-      listeners.forEach((listener) => listener())
-    },
-    clear(version: string) {
-      const { [version]: _cleared, ...rest } = current
-      current = rest
-      listeners.forEach((listener) => listener())
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-  }
-}
-
-export type SharperRequestStore = ReturnType<typeof createSharperRequestStore>
-
 /**
  * What the Examine lead session found: every region it read in each photo with the lot it
  * belongs to, then each lot with its observations, candidates and quantity basis.
@@ -151,7 +103,6 @@ export function ExamineView({
   sharper,
   onDirtyChange,
   locked = false,
-  requestStore,
   records,
   questions,
 }: {
@@ -169,8 +120,6 @@ export function ExamineView({
   onDirtyChange?: (dirty: boolean) => void
   /** Another unsaved Processing draft would be lost when a correction reloads Processing. */
   locked?: boolean
-  /** Outlives Processing's reload on each capture revision, so a retry keeps its key. */
-  requestStore?: SharperRequestStore
   /** The batch's records, which say how each lot uses its values. */
   records?: readonly BatchRecordDto[]
   /** The lots' open field questions. */
@@ -193,51 +142,8 @@ export function ExamineView({
   const saveAnswer: Save = async (change, fieldBasis, after, replan, given) =>
     (await edit?.(change, after, fieldBasis, replan, given)) ?? true
 
-  // Requests are kept per evidence version with their key and wording until confirmed, so a retry
-  // resends exactly the same request, even after the photo's name arrives or Processing reloads.
-  // A request outlives a reload mid-send, so its reply reaches whichever view is mounted then.
-  const [ownStore] = useState(createSharperRequestStore)
-  const store = requestStore ?? ownStore
-  const requests = useSyncExternalStore(store.subscribe, store.get)
-  const record = store.set
-  const gate = useWriteGate()
-  // The request last looked up for a photo that has gone, whose answer has no row of its own.
-  const [lookedUp, setLookedUp] = useState<string | null>(null)
   // The last evidence seen per version, so a failed media read keeps an open region editor.
   const seenEvidence = useRef(new Map<string, NonNullable<typeof media>['evidence'][number]>())
-
-  async function sendSharper(version: string, request: AgentRequest, receiptOnly?: boolean) {
-    record(version, { request, state: 'sending' })
-    const result = await attemptSend(() => sharper!.send(request, receiptOnly === true), {
-      sentBefore: receiptOnly !== undefined,
-      gate,
-    })
-    // One discarded while it was out stays gone.
-    if (store.get()[version]?.request.key !== request.key) {
-      return
-    }
-    if (result.outcome === 'saved') {
-      record(version, { request, state: 'sent' })
-    } else {
-      record(version, { request, state: result.outcome, problem: result.problem })
-    }
-  }
-
-  function askForSharper(version: string, name: string) {
-    if (!sharper?.recipient || sharper.reason || !sharper.readyNow()) {
-      return
-    }
-    void sendSharper(version, {
-      ...sharper.recipient,
-      key: crypto.randomUUID(),
-      text: `Please ask for a sharper photo of “${name}”: its markings are hard to read.`,
-    })
-  }
-
-  function retrySharper(version: string, request: AgentRequest) {
-    const current = sharper!.readyNow() && sameRecipient(request, sharper!.recipient)
-    void sendSharper(version, request, !current)
-  }
 
   const observations = batch.evidence_observations.filter((item) => item.status === 'active')
   const lots = new Map(batch.lots.map((lot) => [lot.id, lot]))
@@ -260,42 +166,12 @@ export function ExamineView({
     (lot, index) => allLots || index < LOTS_SHOWN || sentLots.has(lot.id),
   )
   // Removed evidence takes its observations from the batch; their lots' records stay, now stale.
-  // A request outlives its photo here, so it can still be resolved.
-  const orphans = Object.entries(requests).filter(
-    ([version, { state }]) =>
-      !photos.includes(version) &&
-      (state === 'unconfirmed' ||
-        state === 'refused' ||
-        (state === 'sent' && lookedUp === version)),
+  // A request outlives its photo and lens, so it can still be resolved.
+  const hiddenRequests = sharper && (
+    <HiddenRequests prefix={sharperPrefix(batch.id)} send={sharper.send} />
   )
-
-  const orphaned =
-    sharper &&
-    orphans.map(([version, { request, state, problem }]) =>
-      state === 'sent' ? (
-        <QueuedRequest key={version} text={request.text} onDismiss={() => store.clear(version)} />
-      ) : state === 'refused' ? (
-        <RefusedRequest
-          key={version}
-          text={request.text}
-          problem={problem ?? ''}
-          onDismiss={() => store.clear(version)}
-        />
-      ) : (
-        <UnconfirmedRequest
-          key={version}
-          text={request.text}
-          problem={problem}
-          onRetry={() => {
-            setLookedUp(version)
-            void sendSharper(version, request, true)
-          }}
-          onDiscard={() => store.clear(version)}
-        />
-      ),
-    )
   if (!observations.length && !formed.length) {
-    return orphaned?.length ? <>{orphaned}</> : null
+    return hiddenRequests ?? null
   }
   const capture = batchHref(batch.id, { tab: 'capture' })
 
@@ -346,7 +222,7 @@ export function ExamineView({
 
   return (
     <>
-      {orphaned}
+      {hiddenRequests}
       <Lens>
         <Muted>
           {plural(photos.length, 'file')} · {plural(observations.length, 'observation')} ·{' '}
@@ -416,32 +292,19 @@ export function ExamineView({
                       )}
                     </>
                   )}
-                  {sharper?.recipient && requests[version]?.state !== 'unconfirmed' && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={requests[version]?.state === 'sending'}
-                      reasonDisplay="quiet"
-                      disabledReason={sharper.reason}
-                      onClick={() => askForSharper(version, named?.name ?? `Photo ${index + 1}`)}
-                    >
-                      Ask for a sharper photo
-                    </Button>
+                  {sharper && (
+                    <SharperButton
+                      storeKey={`${sharperPrefix(batch.id)}${version}`}
+                      sharper={sharper}
+                      name={named?.name ?? `Photo ${index + 1}`}
+                    />
                   )}
                 </PhotoHead>
-                {sharper && requests[version]?.state === 'unconfirmed' && (
-                  <UnconfirmedRequest
-                    text={requests[version].request.text}
-                    problem={requests[version].problem}
-                    onRetry={() => retrySharper(version, requests[version].request)}
-                    onDiscard={() => store.clear(version)}
+                {sharper && (
+                  <SharperOutcome
+                    storeKey={`${sharperPrefix(batch.id)}${version}`}
+                    sharper={sharper}
                   />
-                )}
-                {requests[version]?.state === 'refused' && (
-                  <Small role="alert">{requests[version].problem}</Small>
-                )}
-                {requests[version]?.state === 'sent' && (
-                  <Small role="status">Asked Examine for a sharper photo.</Small>
                 )}
                 {edit && adjusting === version && evidenceOf(version) && (
                   <RegionStage

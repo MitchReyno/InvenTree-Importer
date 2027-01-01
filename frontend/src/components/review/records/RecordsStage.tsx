@@ -56,7 +56,7 @@ import { useReportRefreshing } from '#/context'
 import { RecordsSkeleton } from './RecordsSkeleton'
 import { MappingReader } from '#/components/capture/MappingReader'
 import { RecordDetail } from './RecordDetail'
-import { HiddenAsks } from './HiddenAsks'
+import { HiddenRequests } from '#/components/processing/HiddenRequests'
 import { ParameterMatrix } from './ParameterMatrix'
 import { type Save } from './draft'
 import {
@@ -353,7 +353,7 @@ export function RecordsStage({
       <AskReasonContext.Provider value={askReason}>
         <SavingContext.Provider value={{ saving, setSaving }}>
           {processing?.chat && (
-            <HiddenAsks
+            <HiddenRequests
               prefix={`${batch.id}:ask:`}
               send={(request, receiptOnly) =>
                 sendRequest(processing.chat!, batch.id, request, receiptOnly)
