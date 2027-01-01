@@ -39,7 +39,7 @@ export type Want =
     }
   /** The Part's image, which its lots choose, and its datasheet, which the Part itself has. */
   | { by: 'image'; versionId: string }
-  | { by: 'datasheet'; partSubjectId: string; versionId: string }
+  | { by: 'datasheet'; partSubjectId: string; digest: string }
 
 /** What a step writes, the records it writes it on or names, and which lots want it. */
 export interface PlannedWrite {
@@ -225,9 +225,10 @@ export function plannedWrite(
         return null
       }
       const part = partRef(planned, fill.part, fill.partSubjectId)
-      const { versionId } = fill.version
-      const want = { by: 'datasheet' as const, partSubjectId: fill.partSubjectId, versionId }
-      return { place: 'datasheet', on: [part], value: versionId, want }
+      // Lots that chose the same bytes are planned as one fill, whichever upload each chose.
+      const { blobDigest: digest } = fill.version
+      const want = { by: 'datasheet' as const, partSubjectId: fill.partSubjectId, digest }
+      return { place: 'datasheet', on: [part], value: digest, want }
     }
     case 'part_image': {
       const image = plan.partImages.find((item) => partImageKey(item) === operationKey)

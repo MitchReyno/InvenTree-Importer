@@ -40,6 +40,7 @@ const CHOICES = [
   /SELECT DISTINCT ON \(c\.lot_id, c\.part_pk, c\.role\)/,
   /media_image_selection/,
   /attachment_selection/,
+  /SELECT id, part_subject_id FROM public.capture_lot/,
 ]
 
 /** The batch's rounds 1 and 2, with the runs the reader may open and the lots split since. */

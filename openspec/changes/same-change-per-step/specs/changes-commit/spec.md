@@ -15,7 +15,7 @@ A later round SHALL take a step up only when it was approved to write the same t
 A lot SHALL want a step as follows, and as unknown choices can't show that nobody does, the round SHALL ask while none is recorded:
 
 - a parameter's value, or a manufacturer or supplier part, on a Part InvenTree has, only while it is the last the lot confirmed there, and the lot doesn't use another Part, a new one included. A lot with no Part for now still wants it;
-- a Part's image, only while it is the one the lot has chosen, and its datasheet, only while it is the file the Part has chosen;
+- a Part's image, only while it is the one the lot has chosen, and its datasheet, only while it is the file chosen for the Part as the batch has it. Two of the batch's Parts that are one in InvenTree each choose;
 - a datasheet for a manufacturer part this round was to add, and any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
 - anything else, always: a lot's stock and what goes with it, a new Part and its fields and attachments for each lot of the Part, and an order for each lot on it.
 
@@ -56,6 +56,18 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **GIVEN** a settled round that made neither a lot nor the value it confirmed
 - **WHEN** the operator splits the lot and excludes one of the halves, then the other
 - **THEN** the round asks until both are excluded.
+
+#### Scenario: Two of the batch's Parts are one in InvenTree
+
+- **GIVEN** a round that couldn't add the datasheet chosen for two of the batch's Parts, which are one Part in InvenTree
+- **WHEN** the operator clears it for one of them
+- **THEN** the round still asks, and names the lots of the other.
+
+#### Scenario: Split lot chose the same value
+
+- **GIVEN** a settled round that made neither a lot nor the value it confirmed
+- **WHEN** the operator splits the lot and confirms that value for one half
+- **THEN** Added says the change can be prepared again, and doesn't say to make it by hand.
 
 #### Scenario: Excluded lot
 

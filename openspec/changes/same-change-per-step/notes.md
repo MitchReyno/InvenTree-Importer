@@ -38,6 +38,12 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Pass over the fixes:** searched `git grep -nE "lastCompanyPartChoices|partsInUse|lotTargets|companyPartChoices\("`. Preparation, Records and the order still read only choices for the Part in use, through the same functions as before. **Tried:** a draft made by another round than this one, a draft whose create is still unknown (that create keeps its own round asking), one lot reached both wanting and not through a merge, and a real lot taken to no Part, a new Part and back.
   - The guidelines were again read after the first of these edits, then the edits checked against them.
 
+- **2027-01-02T00:52+11:00, round 3 (`586dad1b2`, same reviewer), two blocking and one not, all fixed:**
+  - Introduced: two of the batch's Parts can be one in InvenTree, and their one datasheet step was asked of only the first. Clearing it there ended the step while the other still wanted it.
+  - Pre-existing: Added said a change couldn't be sent again although a lot split from its own had confirmed it.
+  - Introduced, not blocking: issuing and completing an order left out a lot only linked to it.
+  - **Pass over the fixes:** searched how a plan joins lots' choices into one step (`stage-plan.service.ts`). Images join by version and values by text, as they are compared here. Datasheets join by bytes, so they are now compared by bytes too. Only `wanted-by.service.ts` reads `linesNeeding` outside tests. **Tried:** one Part cleared, then the other, one that never chose, two uploads of one file, and a split half's stock.
+
 ## Remaining limits
 
 The design lists them under risks. #1702 owns saying that a step was done by hand.

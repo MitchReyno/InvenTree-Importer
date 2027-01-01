@@ -63,7 +63,8 @@ function choices(fields: Partial<Choices> = {}): Choices {
       [LOT_A, IMAGE.versionId],
       [LOT_B, OTHER_IMAGE.versionId],
     ]),
-    files: new Map([[PART_SUBJECT, SHEET.versionId]]),
+    subjects: new Map([LOT_A, LOT_B].map((lot) => [lot, PART_SUBJECT])),
+    files: new Map([[PART_SUBJECT, SHEET.blobDigest]]),
     ...fields,
   }
 }
@@ -154,7 +155,7 @@ describe('wanted-by.service', () => {
       values: new Map([[field(LOT_A, '201'), '4.7 kΩ ']]),
       companies: new Map([chose(LOT_A, 'manufacturer', { company: ACME, number: 'MPN-3' })]),
       images: new Map([[LOT_A, OTHER_IMAGE.versionId]]),
-      files: new Map([[PART_SUBJECT, OTHER_SHEET.versionId]]),
+      files: new Map([[PART_SUBJECT, OTHER_SHEET.blobDigest]]),
     })
     const kinds = [
       'parameter_change',
@@ -305,6 +306,24 @@ describe('wanted-by.service', () => {
     for (const kind of ['parameter_change', 'add_manufacturer_part'] as const) {
       assert.deepEqual(wanting(partSteps, kind, moved, successors), [stays], kind)
     }
+  })
+
+  test('a datasheet is wanted while the Part its lot is of in the batch has that file', () => {
+    // Two of the batch's Parts are one in InvenTree, so their datasheet is one step.
+    const second = id(406)
+    const subjects = new Map([
+      [LOT_A, PART_SUBJECT],
+      [LOT_B, second],
+    ])
+    const after = (...files: [string, string | null][]) =>
+      wanting(partSteps, 'datasheet_fill', choices({ subjects, files: new Map(files) }))
+    const sheet = SHEET.blobDigest
+    assert.deepEqual(after([PART_SUBJECT, null], [second, sheet]), [LOT_B])
+    assert.deepEqual(after([PART_SUBJECT, sheet], [second, null]), [LOT_A])
+    assert.deepEqual(after([PART_SUBJECT, null], [second, null]), [])
+    // One that never chose a file goes by the Part the step was planned from.
+    assert.deepEqual(after([PART_SUBJECT, sheet]), [LOT_A, LOT_B])
+    assert.deepEqual(after([PART_SUBJECT, null]), [])
   })
 
   test('the batch’s supplier is wanted by every lot, whatever company part named it', () => {

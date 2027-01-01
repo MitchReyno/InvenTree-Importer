@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import type { CompanyPartChoiceDto } from '@invimport/contracts'
 import { lastCompanyPartChoices, partsInUse } from '#/capture/existing-part-choices.service.ts'
-import { confirmationTimes, latestFillConfirmations } from '#/capture/reads.service.ts'
+import { confirmationTimes, latestFillConfirmations, lotParts } from '#/capture/reads.service.ts'
 import { allAnswered } from '#/db/database.ts'
 import { isBatchSupplier, linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { everyStep } from '#/execution/effects/state-rules.ts'
@@ -34,7 +34,9 @@ export interface Choices {
   companies: ReadonlyMap<string, CompanyPartChoiceDto | null>
   /** The Part image each lot chose, null for none. A lot that chose no images isn't there. */
   images: ReadonlyMap<string, string | null>
-  /** The file each Part has as its attachment, null for none. One never asked isn't there. */
+  /** The batch's Part each lot is of. Several can be of one Part in InvenTree. */
+  subjects: ReadonlyMap<string, string | null>
+  /** The digest of the file each of those has, null for none. One never asked isn't there. */
   files: ReadonlyMap<string, string | null>
 }
 
@@ -43,12 +45,13 @@ export async function readChoices(
   batchId: string,
   lotIds: string[],
 ): Promise<Choices> {
-  const [parts, times, latest, companies, images, files] = await allAnswered([
+  const [parts, times, latest, companies, images, subjects, files] = await allAnswered([
     partsInUse(client, batchId, lotIds),
     confirmationTimes(client, batchId, lotIds),
     latestFillConfirmations(client, batchId, lotIds),
     lastCompanyPartChoices(client, batchId, lotIds),
     currentImageSelections(client, batchId),
+    lotParts(client, batchId, lotIds),
     chosenPartFiles(client, batchId),
   ])
   // A proposal gone stale was neither cleared nor replaced, so its value is still wanted.
@@ -67,6 +70,7 @@ export async function readChoices(
       companies.map((item) => [`${item.lotId}:${item.partPk}:${item.role}`, item.choice]),
     ),
     images: new Map(chosen),
+    subjects: new Map(subjects.rows.map((row) => [row.id, row.part_subject_id])),
     files,
   }
 }
@@ -93,8 +97,13 @@ function standingOf(want: Want, lotId: string, choices: Choices, made: MadeDraft
     }
     case 'image':
       return fileStanding(choices.images.get(lotId), want.versionId)
-    case 'datasheet':
-      return fileStanding(choices.files.get(want.partSubjectId), want.versionId)
+    case 'datasheet': {
+      const own = choices.files.get(choices.subjects.get(lotId) ?? want.partSubjectId)
+      return fileStanding(
+        own === undefined ? choices.files.get(want.partSubjectId) : own,
+        want.digest,
+      )
+    }
   }
 }
 
@@ -123,11 +132,11 @@ const chosenCompany = (company: CompanyPartChoiceDto['company'], made: MadeDraft
     ? { pk: made.get(company.draft_id) ?? null, draft: company.draft_id }
     : { pk: company.pk, draft: null }
 
-function fileStanding(chosen: string | null | undefined, versionId: string): Standing {
+function fileStanding(chosen: string | null | undefined, file: string): Standing {
   if (chosen === undefined) {
     return 'unsaid'
   }
-  return chosen === versionId ? 'wants' : 'declines'
+  return chosen === file ? 'wants' : 'declines'
 }
 
 /** Steps that only make a record others need, so a lot wants one for what it is needed by. */

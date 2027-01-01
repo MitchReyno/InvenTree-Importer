@@ -33,13 +33,17 @@ export function isBatchSupplier(
 
 /**
  * The stock lines a step was planned for: its own, those it comes after, those that need the record
- * it makes, and those of the Part it, or a step that needs it, writes to. The batch's new supplier goes with every
- * line, needed or not. Only their lots can bring the step into a later round.
+ * it makes, and those of the Part it, or a step that needs it, writes to. Issuing or completing an
+ * order is for every lot on it. The batch's new supplier goes with every line, needed or not. Only their lots can bring the step into a later round.
  */
 export function linesNeeding(plan: EffectsPlan, operationKey: string) {
   const step = plan.effects.find((effect) => effect.operationKey === operationKey)
-  if (step && (isStockStepKind(step.kind) || step.kind === 'complete_order')) {
+  if (step && isStockStepKind(step.kind)) {
     return plan.operations.filter((line) => step.dependencies.includes(line.operationKey))
+  }
+  if (step && (step.kind === 'issue_order' || step.kind === 'complete_order')) {
+    const onOrder = plan.purchaseOrder?.lots.map((lot) => lot.stockOperationKey)
+    return plan.operations.filter((line) => onOrder?.includes(line.operationKey))
   }
   if (step && isBatchSupplier(plan, step)) {
     return plan.operations

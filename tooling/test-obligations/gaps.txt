@@ -108,7 +108,6 @@ intake-server/src/media/docker-decoder.ts functional-test
 intake-server/src/media/encoding.service.ts integration-test
 intake-server/src/media/evidence.repository.ts integration-test
 intake-server/src/media/grants.ts integration-test
-intake-server/src/media/groups.repository.ts integration-test
 intake-server/src/media/image-selections/image-selections.repository.ts integration-test
 intake-server/src/media/local-launcher.ts functional-test
 intake-server/src/media/locks.repository.ts integration-test

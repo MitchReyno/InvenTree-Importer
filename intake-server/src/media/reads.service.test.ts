@@ -7,15 +7,15 @@ import { chosenPartFiles } from './reads.service.ts'
 describe('reads.service', () => {
   test('each Part’s chosen file is found, with none once it was cleared', async () => {
     const [chosen, cleared, lot] = [testId('b', 1), testId('b', 2), testId('a', 1)]
-    const version = testId('d', 1)
+    const digest = Buffer.alloc(32, 7)
     const { pool } = fakePool([
       {
         match: /from "media_attachment_selection"/,
-        // As the driver gives Drizzle its rows: ID, subject, mode, version, destination.
+        // As the driver gives Drizzle its rows: subject, mode, destination, digest.
         reply: () => [
-          [testId('e', 1), chosen, 'selected', version, 'part_attachment'],
-          [testId('e', 2), cleared, 'declined', null, 'part_attachment'],
-          [testId('e', 3), lot, 'selected', version, 'lot_attachment'],
+          [chosen, 'selected', 'part_attachment', digest],
+          [cleared, 'declined', 'part_attachment', null],
+          [lot, 'selected', 'lot_attachment', digest],
         ],
       },
     ])
@@ -25,7 +25,7 @@ describe('reads.service', () => {
     assert.deepEqual(
       [...files],
       [
-        [chosen, version],
+        [chosen, '07'.repeat(32)],
         [cleared, null],
       ],
     )

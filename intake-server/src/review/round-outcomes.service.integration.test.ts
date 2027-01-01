@@ -295,7 +295,7 @@ describe('when a round stops asking for somebody', () => {
     assert.strictEqual((await change()).conflict, 'existing_value_changed')
     const asks = async () => (await page.needing()).header.includes(runId)
     const clear = () => batch.accepted(batch.valueChange(tolerance, null, { base: '1%' }))
-    return { ...batch, change, asks, clear }
+    return { ...batch, page, runId, change, asks, clear }
   }
 
   test('a change no round made asks until it is cleared, also once its lot is added', async (t) => {
@@ -488,7 +488,7 @@ describe('when a round stops asking for somebody', () => {
   })
 
   test('a round that had a split lot still took the change up once that lot is split too', async (t) => {
-    const { a, change, asks, ...batch } = await stoppedChange(t, REFUSED_PRICE)
+    const { a, change, page, runId: first, ...batch } = await stoppedChange(t, REFUSED_PRICE)
     const { fixture, batchId } = batch
     await splitLot(batch, a)
     const { lots } = await snapshotOf(fixture, batchId)
@@ -497,6 +497,10 @@ describe('when a round stops asking for somebody', () => {
     await confirmImages(fixture, batchId, half, null, await crops(fixture, batchId, half, 1))
     const held = { ...tolerance, data: '2%' }
     await batch.accepted(batch.valueChange(held, '1%', { lot_id: half }))
+    // The half chose it for itself, so it can bring it into a round. The stock is another lot's.
+    assert.isTrue((await change()).may_prepare_again)
+    const stock = (await page.effects(first)).find(({ kind }) => kind === 'create_stock')!
+    assert.notProperty(stock, 'may_prepare_again')
     await batch.price(REFUSED_PRICE, half)
     await batch.decide(half)
     const { runId } = await batch.round([half])

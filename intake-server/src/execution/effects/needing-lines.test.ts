@@ -80,5 +80,13 @@ describe('needing-lines', () => {
       assert.deepEqual(lines(plan, orderStepKey(ORDER_DRAFT, kind)), [lot], kind)
     }
     assert.deepEqual(lines(plan, orderStepKey(lot, 'create_order_line')), [lot])
+
+    // One lot is received, and the other only linked to the order.
+    const linked = { ...orderLot(1), line: null, supplierPart: null }
+    const both = orderPlan(orderOf({ lots: [linked, orderLot(2)], finishes: true })).plan
+    for (const kind of ['issue_order', 'complete_order'] as const) {
+      const keys = [linked.stockOperationKey, lot]
+      assert.deepEqual(lines(both, orderStepKey(ORDER_DRAFT, kind)), keys, kind)
+    }
   })
 })

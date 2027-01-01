@@ -24,7 +24,7 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 | `add_manufacturer_part`                                                                                                  | The Part, the company and the number                                 | The lots whose last confirmation is that company and number                         |
 | `add_supplier_part`                                                                                                      | The Part, the supplier, the SKU and the manufacturer part it is for  | The lots whose last confirmation is that supplier and SKU                           |
 | `part_image`                                                                                                             | The Part and the file version                                        | The lots whose chosen Part image is that version                                    |
-| `datasheet_fill`                                                                                                         | The Part and the file version                                        | Every lot of the Part, while that version is the Part's chosen file                 |
+| `datasheet_fill`                                                                                                         | The Part and the file's bytes                                        | The lots of each of the batch's Parts, while that Part's chosen file is that one    |
 | `manufacturer_datasheet`                                                                                                 | The Part, the manufacturer part, whole or pages, and the version     | The lots that want the manufacturer part the round adds, else every lot of the Part |
 | `part_attachment`                                                                                                        | The Part and the file version                                        | Every lot of the Part                                                               |
 | `create_location`, `create_company`, `create_manufacturer`, `create_category`, `create_template`, `create_category_link` | The draft                                                            | The lots that want a step that needs it; for the batch's supplier, every lot        |
@@ -33,6 +33,7 @@ See the [proposal](proposal.md). Hiding a round that needs someone is worse than
 
 - **Records are compared by InvenTree's number once both have one**, and by draft otherwise. A drafted company has the number of the record any round made from it, in the plan and in a lot's choice alike. A manufacturer part that isn't made yet is compared by its Part, company and number.
 - **Values are compared character for character.** A value is sent exactly as it was approved, and what InvenTree would store for another spelling can't be known. So `1%` and `1 %` are two changes.
+- **Two of the batch's Parts can be one Part in InvenTree.** A round sends their datasheet once when they chose the same bytes. Each lot is then asked by the Part it is of in the batch, and by the one the step was planned from while its own never chose a file.
 - **A Part has one image and one datasheet.** Choosing another picture replaces the first, as another value does. Attachments aren't slots, so each file is a change of its own.
 - **A new Part's field leaves its value out**, because a draft has one value at a time and the field goes again only with its Part.
 
@@ -71,6 +72,8 @@ Rejected: matching by operation key, which is #1717. Also rejected: matching by 
 A later round counts as going without a value or company part only if it was approved after that choice was last confirmed. Nothing records when a file was chosen, so a later round without the file ends nothing. Clearing or replacing the file does. A lot made by a split or merge that chose nothing there went in without it, since it has no choice to clear.
 
 "InvenTree had one already" isn't an end of its own. What it has may not be what the operator chose, so the choice is theirs to clear.
+
+A lot made by a split or merge can bring a step into a round when it chose the same for itself, or when the step is for every lot of its Part. It then counts as one that can be prepared again. Its stock, tags, note, barcode, files and order line are its own, and never those of the lot it came from.
 
 ### DR-4. The page reads the lots and guesses nothing
 

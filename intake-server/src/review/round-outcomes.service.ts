@@ -439,7 +439,14 @@ function laterRuns(
     .map((claim) => claim.runId)
 }
 
-/** Whether one of the round's own lots that wants a step is free to take it into another round. */
+/** Steps of one lot, which the lots it was split or merged into have their own of. */
+const ofOneLot = (kind: string) =>
+  kind === 'create_stock' || kind === 'create_order_line' || isStockStepKind(kind)
+
+/**
+ * Whether a lot that wants a step is free to take it into another round: one of the round's own, or
+ * one made of those since that chose the same for itself.
+ */
 function canGoAgain(
   run: OwnRound,
   state: SupportedState,
@@ -450,9 +457,15 @@ function canGoAgain(
   // While nothing says who asked for it, any of its lots can take it along.
   const askers =
     wanting?.map(({ lotId }) => lotId) ?? everyLotOf(run, neededKey(plan, state), lots.successors)
-  return plan.operations.some(
-    ({ operationKey: lotId }) =>
-      askers.includes(lotId) && !lots.successors.has(lotId) && !lots.chainOf(lotId)?.live,
+
+  const isFree = (lotId: string) => !lots.successors.has(lotId) && !lots.chainOf(lotId)?.live
+
+  return (
+    plan.operations.some(
+      ({ operationKey }) => askers.includes(operationKey) && isFree(operationKey),
+    ) ||
+    (!ofOneLot(state.kind) &&
+      Boolean(wanting?.some(({ lotId, standing }) => standing === 'wants' && isFree(lotId))))
   )
 }
 
