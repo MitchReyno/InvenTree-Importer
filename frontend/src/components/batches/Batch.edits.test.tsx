@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
@@ -8,15 +8,23 @@ import { Batch } from '#/components/batches/Batch'
 import { createWriteGate, WritesBlocked, type WriteGate } from '#/lifecycle/write-gate'
 import {
   a,
+  b,
   batch,
   batchId,
   c,
   installOperatorReviewTest,
   manualClient,
   operatorClient,
+  partId,
 } from '#/test/operator-review'
 import { deferred } from '#/test/deferred'
-import { applied, mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
+import {
+  applied,
+  mountFollowed,
+  observedBatch,
+  observedPhoto,
+  splitBatch,
+} from '#/test/followed-batch'
 import { mediaClient } from '#/test/media-evidence'
 import { render } from '#/test/render'
 
@@ -373,6 +381,57 @@ test('a region on the Map moved by another client says so, though the Map alread
   expect(left()).toBe(25)
   await save()
   await waitFor(() => expect(left()).toBe(40))
+})
+
+/** The first lot's Part comparison, with another existing Part chosen. */
+async function choosePart() {
+  // The lot split earlier keeps its Part, and is no longer one the choice reaches.
+  const page = mountFollowed(`review/lots/${a}`, {
+    ...splitBatch,
+    lots: splitBatch.lots.map((lot) => (lot.retired ? { ...lot, part_subject_id: partId } : lot)),
+  })
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Compare matches' }))
+  await user.click(screen.getByRole('radio', { name: /#31/ }))
+
+  return {
+    page,
+    use: () => user.click(screen.getByRole('button', { name: /^Use #31 for/ })),
+    chosen() {
+      const { choice } = page.saved().parts[0]
+      return choice.mode === 'set' ? choice.value.pk : choice.mode
+    },
+  }
+}
+
+test('a Part chosen from the comparison is saved once another client has changed the batch', async () => {
+  const { page, use, chosen } = await choosePart()
+  page.addLotUnread()
+  await page.readAgain('manual')
+  await page.readAgain('operator-review')
+  await use()
+  await waitFor(() => expect(chosen()).toBe('31'))
+})
+
+test('a Part chosen for lots that have changed since says so, and is saved on the next press', async () => {
+  const { page, use, chosen } = await choosePart()
+  page.splits(b)
+  await page.readAgain('manual')
+  await use()
+  // The page's own message is behind the dialog.
+  const dialog = within(screen.getByRole('dialog'))
+  expect(await dialog.findByText(/The lots sharing it changed since you began/)).toBeVisible()
+  expect(chosen()).toBe('29')
+  await use()
+  await waitFor(() => expect(chosen()).toBe('31'))
+})
+
+test('a Part choice with no answer says in the dialog that it may not be saved', async () => {
+  const { page, use } = await choosePart()
+  page.client.edit.mockRejectedValueOnce(new IntakeRequestError(500, 'internal_error'))
+  await use()
+  const dialog = within(screen.getByRole('dialog'))
+  expect(await dialog.findByText(/not confirmed as saved/)).toBeVisible()
 })
 
 /** Processing with the first lot's marking typed as `Mine`, over an agent's `LM358`. */

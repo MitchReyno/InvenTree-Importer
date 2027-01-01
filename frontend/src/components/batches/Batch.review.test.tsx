@@ -31,7 +31,7 @@ import {
 
 installOperatorReviewTest()
 
-test('an actual Batch revision conflict retains the compared shared Part choice', async () => {
+test('a compared Part choice the batch keeps outrunning is kept', async () => {
   history.replaceState(null, '', `#${batchId}/review/lots/${a}`)
   const user = userEvent.setup()
   const client = {
@@ -54,11 +54,12 @@ test('an actual Batch revision conflict retains the compared shared Part choice'
   await user.click(await screen.findByRole('button', { name: 'Compare matches' }))
   await user.click(screen.getByRole('radio', { name: /^#31/ }))
   await user.click(screen.getByRole('button', { name: 'Use #31 for 2 lots' }))
-  await screen.findByText(/Another client saved first/)
+  await screen.findByText(/What you entered is kept/)
   expect(screen.getByRole('dialog', { name: 'Compare matches · Shared resistor' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Use #31 for 2 lots' })).toBeVisible()
   expect(screen.getByRole('button', { name: 'Archive batch', hidden: true })).toBeDisabled()
-  expect(client.edit).toHaveBeenCalledTimes(1)
+  // Sent once, then again on each of three newer batches.
+  expect(client.edit).toHaveBeenCalledTimes(4)
   await user.click(screen.getByRole('button', { name: 'Discard Part choice' }))
   await user.click(screen.getByRole('button', { name: 'Close' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

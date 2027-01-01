@@ -334,6 +334,13 @@ export function applied(
       ),
     }
   }
+  if (change.kind === 'part' && change.choice) {
+    const { id, choice } = change
+    return {
+      ...read,
+      parts: read.parts.map((part) => (part.id === id ? { ...part, choice } : part)),
+    }
+  }
   if (change.kind === 'lot_exclusion') {
     const { reason } = change
     const excluded = reason === null ? undefined : { reason, at: read.updated_at }

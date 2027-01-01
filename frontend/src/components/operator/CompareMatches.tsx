@@ -2,9 +2,10 @@ import { useState } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, type, typeVar } from '#/theme/generated/tokens'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
-import { DebugDetails, Paragraph, Small, Button, Dialog, localTime } from '#/components/ui'
+import { Banner, DebugDetails, Paragraph, Small, Button, Dialog, localTime } from '#/components/ui'
 import { OptionRow } from '#/forms'
 import { useReportDirty } from '#/navigation/useReportDirty'
+import { useReplan, type Replaced } from '#/capture/replan'
 import type { CaptureEdit } from '#/capture/types'
 
 type Part = CaptureSnapshotDto['parts'][number]
@@ -42,6 +43,12 @@ function lotLabels(batch: CaptureSnapshotDto, ids: string[]) {
   return ids.map((id) => batch.lots.find((lot) => lot.id === id)?.label ?? id)
 }
 
+/** What the operator confirms a choice over: the Part's own, and the lots it reaches. */
+const confirmed = ({ choice }: Part, lotIds: string[]): Replaced => ({
+  'Part choice': choice,
+  'lots sharing it': [...lotIds].sort(),
+})
+
 /** Existing Part candidates side by side; choosing one is a separate, confirmed shared edit. */
 export function CompareMatches({
   batch,
@@ -56,6 +63,9 @@ export function CompareMatches({
   const [saving, setSaving] = useState(false)
   const [pending, setPending] = useState<Observation | null>(null)
   useReportDirty(pending !== null, onDirtyChange)
+  const replan = useReplan(pending !== null)
+  // Said here too: the page's own message is behind this dialog.
+  const [problem, setProblem] = useState('')
   const candidates = partCandidates(batch)
   const current = part.choice.mode === 'set' ? part.choice.value.pk : null
   const partNotes = batch.notes.filter((note) => note.subject_id === part.id)
@@ -63,20 +73,44 @@ export function CompareMatches({
   async function confirm(observation: Observation) {
     // A saved revision remounts the dialog; a resolved refusal keeps the local choice.
     setSaving(true)
-    try {
-      await edit({
-        kind: 'part',
-        id: part.id,
-        choice: {
-          mode: 'set',
-          value: {
-            observation_id: observation.id,
-            target_context_id: observation.target_context_id,
-            model: 'part',
-            pk: observation.pk,
-          },
+    setProblem('')
+    const change = {
+      kind: 'part' as const,
+      id: part.id,
+      choice: {
+        mode: 'set' as const,
+        value: {
+          observation_id: observation.id,
+          target_context_id: observation.target_context_id,
+          model: 'part' as const,
+          pk: observation.pk,
         },
+      },
+    }
+    const again = replan(
+      confirmed(part, affectedLotIds),
+      (latest) => {
+        const now = latest.parts.find((item) => item.id === part.id)
+        const sharing = latest.lots.filter((lot) => lot.part_subject_id === part.id && !lot.retired)
+        return now
+          ? confirmed(
+              now,
+              sharing.map((lot) => lot.id),
+            )
+          : null
+      },
+      () => change,
+    )
+    let moved = ''
+    try {
+      const saved = await edit(change, undefined, undefined, (latest) => {
+        const planned = again(latest)
+        moved = 'problem' in planned ? planned.problem : ''
+        return planned
       })
+      if (saved === false) {
+        setProblem(moved || NOT_SAVED)
+      }
     } finally {
       setSaving(false)
     }
@@ -179,6 +213,7 @@ export function CompareMatches({
             onChange={(id) => {
               const candidate = candidates.find((value) => value.id === id) ?? null
               setPending(candidate)
+              setProblem('')
               onDirtyChange?.(candidate !== null)
             }}
           />
@@ -194,6 +229,11 @@ export function CompareMatches({
             {lotLabels(batch, affectedLotIds).join(', ')}.
           </Paragraph>
           <Small>Their current reviews will no longer match and must be repeated.</Small>
+          {problem && (
+            <div role="alert">
+              <Banner tone="bad">{problem}</Banner>
+            </div>
+          )}
           <span>
             <Button disabled={disabled || saving} onClick={() => void confirm(pending)}>
               Use #{pending.pk} for {affectedLotIds.length} lot
@@ -203,6 +243,7 @@ export function CompareMatches({
               disabled={saving}
               onClick={() => {
                 setPending(null)
+                setProblem('')
                 onDirtyChange?.(false)
               }}
             >
@@ -216,6 +257,8 @@ export function CompareMatches({
 }
 
 const KEEP = 'keep'
+const NOT_SAVED =
+  'The choice was not confirmed as saved. Discard it and close this to see why on the page.'
 
 const ChoiceSet = styled.fieldset`
   margin: ${space[6]} 0 0;

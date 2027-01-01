@@ -518,7 +518,7 @@ export function DecisionPanel({
           batch={batch}
           part={part}
           affectedLotIds={[lot.id, ...sharing.map((other) => other.id)]}
-          disabled={disabled || drafts.hasOtherSources('compare')}
+          disabled={typedDisabled || drafts.hasOtherSources('compare')}
           edit={edit}
           onClose={() => setComparing(false)}
           onDirtyChange={drafts.forSource('compare')}

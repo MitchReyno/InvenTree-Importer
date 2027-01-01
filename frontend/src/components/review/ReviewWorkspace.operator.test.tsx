@@ -121,14 +121,19 @@ test('a shared Part choice confirms every affected lot before saving', async () 
   expect(confirm).toHaveTextContent('This shared choice affects 2 lots: Packet A, Packet B.')
   expect(edit).not.toHaveBeenCalled()
   await user.click(within(confirm).getByRole('button', { name: 'Use #31 for 2 lots' }))
-  expect(edit).toHaveBeenCalledWith({
-    kind: 'part',
-    id: partId,
-    choice: {
-      mode: 'set',
-      value: { observation_id: otherPart, target_context_id: context, model: 'part', pk: '31' },
+  expect(edit).toHaveBeenCalledWith(
+    {
+      kind: 'part',
+      id: partId,
+      choice: {
+        mode: 'set',
+        value: { observation_id: otherPart, target_context_id: context, model: 'part', pk: '31' },
+      },
     },
-  })
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
 })
 
 test('each queue lot is one row that opens the lot, showing its thumbnail and state', async () => {
