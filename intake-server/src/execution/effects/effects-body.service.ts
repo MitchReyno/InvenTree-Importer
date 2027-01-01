@@ -5,7 +5,6 @@ import {
   type EffectsPlan,
   type EffectsStockOperation,
 } from './effects-plan.ts'
-import { isRealServerVersion } from './effects-version.ts'
 import { STOCK_NOTE_TITLE, noteHtml } from '#/inventory/note-html.ts'
 import { sentDetails } from './stock-line-details.ts'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
@@ -22,13 +21,8 @@ import { isOrderStepKind } from './purchase-order-plan.ts'
 
 export type SupportedCreateBody = Record<string, string | string[] | null | boolean>
 
-/**
- * The model type a parameter create names: `/3` sends the dotted label, which InvenTree 1.5.0
- * refuses; later ones send `part`, as `parameter_create.json` recorded, and reads back `part.part`.
- */
-export function parameterModelType(plan: Pick<EffectsPlan, 'version'>) {
-  return isRealServerVersion(plan.version) ? 'part' : 'part.part'
-}
+/** A parameter create sends `part`, as `parameter_create.json` recorded, and reads back `part.part`. */
+export const PARAMETER_MODEL_TYPE = 'part'
 
 /** The Part a subject's later effects may be written to, or null while none is known or usable. */
 export async function confirmedPartPk(
@@ -132,7 +126,7 @@ export async function supportedCreateBody(
     return null
   }
   if (step.kind === 'parameter') {
-    return { ...input, model_type: parameterModelType(plan), model_id: part }
+    return { ...input, model_type: PARAMETER_MODEL_TYPE, model_id: part }
   }
   if (step.kind === 'supplier' && hasOwnManufacturer(step)) {
     return supplierCreateBody(pool, runId, plan, step.partSubjectId, { ...input, part })
@@ -202,14 +196,12 @@ async function stockCreateBody(
     return null
   }
   // The key is linked in its own step after the create, so a real server's create sends none.
-  return isRealServerVersion(plan.version)
-    ? {
-        part: resolved,
-        quantity: step.quantity,
-        location: step.location,
-        ...sentDetails(step.details),
-      }
-    : { part: resolved, quantity: step.quantity, location: step.location, barcode: step.barcode }
+  return {
+    part: resolved,
+    quantity: step.quantity,
+    location: step.location,
+    ...sentDetails(step.details),
+  }
 }
 
 async function supplierCreateBody(

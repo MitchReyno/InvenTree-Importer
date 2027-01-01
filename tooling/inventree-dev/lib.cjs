@@ -11,6 +11,11 @@ const {
 } = require('node:fs/promises')
 const { join } = require('node:path')
 const { createHash, createHmac, randomBytes } = require('node:crypto')
+const {
+  lockHolderRunning,
+  processStartedAt,
+  supervisorRunning,
+} = require('../dev/supervisor-lock.cjs')
 
 const PROJECT = 'bench-inventree-dev'
 const OWNER_LABEL = 'bench-intake.owner'
@@ -508,22 +513,14 @@ async function lockHolder(path) {
   }
 }
 
-function alive(pid) {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return error.code !== 'ESRCH'
-  }
-}
-
 /** One `up`, `seed` or `reset` at a time; the lock appears whole or not at all. */
 async function withLock(ctx, action) {
   await privateDirectory(ctx.stateDir)
   const path = join(ctx.stateDir, FILES.lock)
   const nonce = randomBytes(16).toString('hex')
   const draft = `${path}.${nonce}`
-  await writeFile(draft, JSON.stringify({ pid: process.pid, nonce }), { mode: 0o600, flag: 'wx' })
+  const lock = { pid: process.pid, nonce, startedAt: processStartedAt(process.pid) }
+  await writeFile(draft, JSON.stringify(lock), { mode: 0o600, flag: 'wx' })
   try {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -536,7 +533,7 @@ async function withLock(ctx, action) {
       // An unreadable or half-written lock is treated as held; only a dead holder is replaced.
       const holder = await lockHolder(path)
       if (holder === undefined) continue // released meanwhile: just retry
-      if (holder === null || alive(holder.pid)) throw refuse('inventree_dev_lock_held')
+      if (holder === null || lockHolderRunning(holder)) throw refuse('inventree_dev_lock_held')
       await ctx.lockRace?.('after-read')
       const aside = `${path}.stale-${nonce}`
       try {
@@ -644,18 +641,8 @@ async function supervisorLocks(ctx, prefix = '') {
     for (const entry of entries.filter(
       (item) => item.isDirectory() && item.name.startsWith(prefix),
     )) {
-      const lock = join(root, entry.name, 'supervisor.lock')
-      let text
-      try {
-        text = await readFile(lock, 'utf8')
-      } catch {
-        continue
-      }
-      let pid
-      try {
-        pid = JSON.parse(text).pid
-      } catch {}
-      if (!Number.isInteger(pid) || alive(pid)) held.push(join(root, entry.name))
+      const app = join(root, entry.name)
+      if (await supervisorRunning(app)) held.push(app)
     }
   }
   return held

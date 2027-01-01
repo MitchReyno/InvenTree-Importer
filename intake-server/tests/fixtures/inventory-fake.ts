@@ -28,7 +28,7 @@ import {
 import { answerFifth, inTurn } from './inventree-1.5.0-fifth-fake.ts'
 import { editParameter } from './inventree-1.5.0-parameters.ts'
 import { initializeFifthFake, lockPart, setPurchaseable } from './inventree-1.5.0-records.ts'
-import { FIRST_PKS, notFound, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
+import { FIRST_PKS, type FakeBehaviour } from './inventree-1.5.0-shared.ts'
 import {
   commitDeferredTags,
   dropDeferredTags,
@@ -52,7 +52,6 @@ import {
   type FakeOrderSetting,
   type OrderAction,
 } from './inventree-1.7.8-orders.ts'
-import { attachmentFakeRequest, initializeAttachmentFake } from './attachment-fake.ts'
 import {
   FakeBadRequest,
   fullPart,
@@ -72,7 +71,6 @@ export async function inventoryFake(
   pool: Pool,
   port = 0,
   names = false,
-  media = false,
   effects = false,
   initialize = true,
   /**
@@ -95,9 +93,6 @@ export async function inventoryFake(
     if (effects) {
       await initializeEffectsFake(pool)
     }
-    if (media) {
-      await initializeAttachmentFake(pool)
-    }
     if (inventree) {
       await initializeInventreeFake(pool)
     }
@@ -116,7 +111,7 @@ export async function inventoryFake(
         await inTurn(pool, () => answerFifth(pool, request, response, bytes))
         return
       }
-      const { row, fault, stock } = await transaction(pool, async (client) => {
+      const { row, fault } = await transaction(pool, async (client) => {
         const row = (
           await client.query(
             'INSERT INTO fake_request(method,path,body) VALUES ($1,$2,$3) RETURNING id',
@@ -125,19 +120,7 @@ export async function inventoryFake(
         ).rows[0]
         const fault = (await client.query('SELECT fault FROM fake_control WHERE id=1')).rows[0]
           .fault
-        let stock
-        const ownedFakeStock =
-          !inventree && request.method === 'POST' && request.url === '/api/stock/'
-        if (ownedFakeStock && fault !== 'redirect') {
-          const value = JSON.parse(bytes.toString())
-          stock = (
-            await client.query(
-              'INSERT INTO fake_stock(request_id,part,location,quantity,barcode) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-              [row.id, value.part, value.location, value.quantity, value.barcode],
-            )
-          ).rows[0]
-        }
-        return { row, fault, stock }
+        return { row, fault }
       })
       if (detailReadFault(request, response, fault)) {
         return
@@ -156,10 +139,6 @@ export async function inventoryFake(
       ) {
         return
       }
-      if (media && (await attachmentFakeRequest(pool, request, response, bytes, fault))) {
-        return
-      }
-      void row
       response.setHeader('content-type', 'application/json')
       if (request.method === 'GET') {
         if (fault === 'read_unavailable') {
@@ -190,21 +169,6 @@ export async function inventoryFake(
           )
           return
         }
-        const stockMatch = /^\/api\/stock\/([1-9][0-9]*)\/$/.exec(request.url!)
-        if (stockMatch) {
-          const stored = (
-            await pool.query(
-              'SELECT pk,part,location,quantity,barcode FROM fake_stock WHERE pk=$1',
-              [stockMatch[1]],
-            )
-          ).rows[0]
-          if (!stored) {
-            notFound(response, 'StockItem')
-            return
-          }
-          response.end(JSON.stringify(stored))
-          return
-        }
         const url = new URL(request.url!, 'http://inventory-fake.invalid')
         const match = /^\/api\/(part|stock\/location)\/([1-9][0-9]*)\/$/.exec(url.pathname)
         if (!match) {
@@ -218,40 +182,7 @@ export async function inventoryFake(
         response.end(JSON.stringify({ pk: match[2], ...(names ? { name } : {}), ...tags }))
         return
       }
-      if (fault === 'redirect') {
-        response.writeHead(307, { location: '/forbidden-redirect-sink' }).end()
-        return
-      }
-      if (fault === 'drop_response') {
-        response.destroy()
-        return
-      }
-      if (fault === 'hold_response') {
-        while (
-          (await pool.query('SELECT fault FROM fake_control WHERE id=1')).rows[0].fault ===
-            'hold_response' &&
-          !response.destroyed
-        )
-          await new Promise((resolve) => setTimeout(resolve, 25))
-      }
-      response.statusCode = 201
-      if (fault === 'stock_multiple') {
-        response.end(JSON.stringify([{ pk: stock.pk }, { pk: '7777' }]))
-        return
-      }
-      response.end(
-        JSON.stringify(
-          fault === 'malformed'
-            ? { pk: stock.pk }
-            : {
-                pk: stock.pk,
-                part: stock.part,
-                location: stock.location,
-                quantity: stock.quantity,
-                barcode: stock.barcode,
-              },
-        ),
-      )
+      response.writeHead(404).end('{}')
     })().catch(() => {
       if (!response.destroyed) response.writeHead(500).end('{}')
     })

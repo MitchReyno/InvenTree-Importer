@@ -10,7 +10,6 @@ import { answerOffered } from '#/execution/effects/create-answers.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
 import { fifthEffectsFixture, fourthEffectsFixture } from './fourth-effects.ts'
-import { stageEffectsFixture } from './stage-effects.ts'
 import { stateOf } from './fourth-effects-runs.ts'
 
 /** The existing Part whose effects are left unknown before someone deletes it. */
@@ -24,7 +23,7 @@ export const PART_EFFECT_KINDS = [
   'parameter_create',
 ] as const
 export type PartEffectKind = (typeof PART_EFFECT_KINDS)[number]
-export type PartEffectsVersion = 3 | 4 | 5
+export type PartEffectsVersion = 4 | 5
 
 /** An image upload is refused without its type's signature (`/5`'s fake), and nothing reads further. */
 export function pngOf(text: string) {
@@ -53,14 +52,12 @@ export function ownModel(kind: string): 'attachment' | 'parameter' | null {
   return kind === 'parameter_fill' || kind === 'parameter_create' ? 'parameter' : 'attachment'
 }
 
-const FIXTURES = { 3: stageEffectsFixture, 4: fourthEffectsFixture, 5: fifthEffectsFixture }
+const FIXTURES = { 4: fourthEffectsFixture, 5: fifthEffectsFixture }
 
 /** A fixture with an existing Part that has one empty parameter row and no image. */
 export async function partEffectsFixture(version: PartEffectsVersion) {
   const f = await FIXTURES[version]()
   await f.fixture.fake.seedMatch({
-    // The later fixtures seed the Part themselves.
-    parts: version === 3 ? [{ pk: Number(PART), name: 'RES-0144', image: null }] : [],
     parameters: [{ pk: 5501, model_type: 'part', model_id: Number(PART), template: 202, data: '' }],
   })
   if (version === 5) {
@@ -87,11 +84,9 @@ export type PartEffects = Awaited<ReturnType<typeof partEffectsFixture>>
  */
 export async function partEffect(
   f: PartEffects,
-  version: PartEffectsVersion,
   kind: PartEffectKind,
 ): Promise<{ plan: Partial<StageEffectsPlanInput>; key: string; uncertain: string }> {
   const target = { partSubjectId: f.capture.partId, part: PART }
-  const wrongFile = version === 3 ? 'part_attachment_wrong_content' : 'attachment_wrong_bytes'
   if (kind === 'parameter_fill') {
     const fill = {
       kind: 'parameter' as const,
@@ -141,7 +136,7 @@ export async function partEffect(
     return {
       plan: { evidence: [evidence], gapsFills: [fill] },
       key: gapsFillKey(fill),
-      uncertain: wrongFile,
+      uncertain: 'attachment_wrong_bytes',
     }
   }
   const transfer: PartTransfer = {
@@ -155,7 +150,7 @@ export async function partEffect(
   return {
     plan: { evidence: [evidence], partAttachments: [transfer] },
     key: partTransferKey(transfer),
-    uncertain: wrongFile,
+    uncertain: 'attachment_wrong_bytes',
   }
 }
 

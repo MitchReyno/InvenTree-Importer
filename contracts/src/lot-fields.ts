@@ -1,3 +1,4 @@
+import { namesTheItem } from './examine-identity.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import type { CapturePartSpecDto } from './capture-catalogue.ts'
 import type { FieldOutcome } from './value-outcome.ts'
@@ -245,6 +246,12 @@ function lotOutputs<T>(context: LotContext, schema: string) {
     )
     .map((entry) => ({ id: entry.proposal.id, value: entry.proposal.value as T }))
 }
+
+/** Examine's identity for the lot; a later output of markings alone doesn't replace it. */
+const examineIdentity = (context: LotContext) =>
+  lotOutputs<ExamineIdentityV2Dto>(context, 'examine-identity/2').find(({ value }) =>
+    namesTheItem(value),
+  )
 
 const count = (sources: readonly unknown[] | undefined) => sources?.length ?? 0
 
@@ -651,7 +658,7 @@ function operatorIdentity(context: LotContext) {
 }
 
 function identityFields(context: LotContext, candidates: readonly Candidate[]): LotField[] {
-  const examine = lotOutput<ExamineIdentityV2Dto>(context, 'examine-identity/2')
+  const examine = examineIdentity(context)
   const picks = identityPicks(context, candidates, examine)
   const operator = operatorIdentity(context)
   const keys: MatchKeyDto[] = picks.mpn
@@ -919,7 +926,7 @@ function tagFields(context: LotContext): LotField[] {
       tag: { tag: 'NOS', present: holdsTag(capture, context.lot.id, 'NOS') },
     })
   }
-  const identity = lotOutput<ExamineIdentityV2Dto>(context, 'examine-identity/2')
+  const identity = examineIdentity(context)
   const nsn = identity?.value.nsn
   if (identity && nsn) {
     const tag = `nsn:${nsn.value}`

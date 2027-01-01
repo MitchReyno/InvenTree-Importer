@@ -28,6 +28,9 @@ Search: `git grep` in `intake-server/src` for `notCurrent`, `pinnedIdentityCurre
 | `current-reliance`, `identity-notices`, `brief`, `brief-values`, `brief-removal`, `lot-claim`, `kept-outputs`, `session-replacement`, `start-fresh-eligibility` | Outputs a session cites, is given or is pinned to                                                                   | Unchanged. None reads a question                                                                                                                                                                   |
 | `identicalIdentity` (`stable-identity.service.ts`)                                                                                                              | Examine's identity, as published again                                                                              | Unchanged. An amendment that only opened a question isn't part of it                                                                                                                               |
 | `repairLotIdentity` (`stable-identity.service.ts`), for a claim                                                                                                 | The base and its amendments, through `identitySources`                                                              | Unchanged. A claim runs work, which an open question holds                                                                                                                                         |
+| `heldAmendments` (`reads.service.ts`), for which outputs still count                                                                                            | Amendments in the identity, waiting, or behind an open question                                                     | New in `main`. Found the question by its ID, so one asked again by Decide again didn't count. Now goes through the generation                                                                      |
+| `answerableLots` (`work.service.ts`), for the header and Records                                                                                                | Everything an answer asks about                                                                                     | `answerRefusal` itself, unchanged                                                                                                                                                                  |
+| `lotMayRunSql` (`held.repository.ts`), for the queue                                                                                                            | The outcome, its identity and the binding                                                                           | Unchanged. `matchHolds` beside it already holds a lot with an open question                                                                                                                        |
 | `correctionStands`, `operatorKeysNow`                                                                                                                           | Who the lot's identifiers belong to                                                                                 | Task 2                                                                                                                                                                                             |
 
 ## Changes to the plan
@@ -71,6 +74,10 @@ None.
 
 - **2027-01-01, round 9, own attempt to break it:** the same correction with amendments or notes added, another lot's search, Examine's identity in between, and a question asked after the change. The repository test covers each.
 
+- **2027-01-01, round 10, impact:** `main` with #1703 merged in. Its `readsStaleSql` says what counts as stale and replaces this change's own pair of conditions. Which amendments are asked about is still this change's. `selectHeldAmendments` came with it and broke DA-4's rule after Decide again, fixed.
+
+- **2027-01-01, round 10, own attempt to break it:** searched `main`'s new code for every other read of a question by the ID its amendment opened; there is none. The old join fails the extended test.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -106,3 +113,5 @@ None.
   - Introduced: round 6's finding above had the wrong origin.
 - **Round 8 (`7a94e014f`), Codex, none blocking, one other, fixed:**
   - Introduced: a correction that lapsed and one made since can have the same revision, so a question asked under the first was told as dropped under the second. The notice now asks whether any search since was for another base, by the rule `selectSearchedAmendments` already had. Both use one SQL condition.
+- **Round 9 (`226ec26b2`), Codex, none blocking, one other, fixed:**
+  - Introduced: the table above left out `answerableLots` and `lotMayRunSql`. Both are right as they are.

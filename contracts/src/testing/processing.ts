@@ -1,3 +1,4 @@
+import { Type, type Static } from '@sinclair/typebox'
 import type { CaptureSnapshotDto } from '../capture.ts'
 import type {
   ExamineFactsV1Dto,
@@ -11,15 +12,25 @@ import { checked, checkedArgument, checkedPart } from './checked.ts'
 import { TEST_IDS } from './ids.ts'
 import { checkEvents, ProcessingStepInput, raised } from './steps.ts'
 
+const JobOptions = Type.Object(
+  { ended: Type.Optional(Type.Boolean()) },
+  { additionalProperties: false },
+)
+
 /**
  * A queued Research job for the default lot. The read always says whether it can be cancelled; a
  * queued current attempt of a live batch can (`canCancelProcessingAttempt`, `processing/state.service.ts`).
- * An unclaimed job gets no attempt defaults, as its row carries none (`processing/read.service.ts`).
+ * An unclaimed job gets no attempt defaults, as its row carries none (`processing/read.service.ts`),
+ * nor does one whose wait `ended` without a session.
  */
-export function processingJob(overrides: Partial<ProcessingJobDto> = {}): ProcessingJobDto {
+export function processingJob(
+  overrides: Partial<ProcessingJobDto> = {},
+  options: Static<typeof JobOptions> = {},
+): ProcessingJobDto {
+  const { ended = false } = checkedPart('ProcessingJob options', JobOptions, options)
   checkedArgument('ProcessingJob', overrides)
   const attempt =
-    overrides.state === 'unclaimed'
+    overrides.state === 'unclaimed' || ended
       ? {}
       : {
           attempt_id: TEST_IDS.attempt,
@@ -34,7 +45,7 @@ export function processingJob(overrides: Partial<ProcessingJobDto> = {}): Proces
     revision: '1',
     state: 'queued',
     ...attempt,
-    can_cancel: true,
+    can_cancel: !ended,
     proposals: [],
     questions: [],
     ...overrides,
@@ -182,9 +193,9 @@ export function processingProblem(
 }
 
 /**
- * The fields of an unclaimed job, which has no attempt yet: the server's `waiting` rows (`read.service.ts`)
- * carry only these, and may name what in its inputs keeps it waiting (`waitingInputBlocker` in
- * `processing/model.ts`), and may keep questions from earlier attempts but no proposals.
+ * The fields of a job with no attempt, unclaimed or ended before a claim: the server's rows for them
+ * (`read.service.ts`) carry only these. An unclaimed one may name what in its inputs keeps it waiting
+ * (`waitingInputBlocker` in `processing/model.ts`). Both keep questions and outputs of earlier attempts.
  */
 const UNCLAIMED_FIELDS = new Set([
   'id',
@@ -199,6 +210,9 @@ const UNCLAIMED_FIELDS = new Set([
 ])
 
 const WAITING_BLOCKERS = new Set(['unsupported_processing_input', 'retained_evidence_required'])
+
+/** The states a wait ends in when no session took the lot (`processing_job_unclaimed_check`). */
+const ENDED_STATES: ReadonlySet<string> = new Set(['superseded', 'cancelled', 'failed'])
 
 const CLAIMED_FIELDS = ['attempt_id', 'input_sha256', 'attempt_number', 'qualification'] as const
 
@@ -219,7 +233,9 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     ) {
       return `job ${job.id} is ${job.state} but blocked by ${job.blocked_code}`
     }
-    if (job.state !== 'unclaimed') {
+    const ended =
+      ENDED_STATES.has(job.state) && CLAIMED_FIELDS.every((field) => job[field] === undefined)
+    if (job.state !== 'unclaimed' && !ended) {
       // A claimed row always names its attempt in full (`processing/read.service.ts`).
       const missing = CLAIMED_FIELDS.find((field) => job[field] === undefined)
       if (missing) {
@@ -229,11 +245,18 @@ export function jobsProblem(jobs: ProcessingJobDto[]): string | undefined {
     }
     // Only a Research or Images lot job waits for a claim (`LOT_GROUP_STAGES`, `processing/model.ts`).
     if (job.stage !== 'research' && job.stage !== 'images') {
-      return `job ${job.id} is ${job.stage} but unclaimed`
+      return `job ${job.id} is ${job.stage} but has no attempt`
     }
     const extra = Object.keys(job).find((field) => !UNCLAIMED_FIELDS.has(field))
-    if (extra || job.proposals.length > 0) {
-      return `job ${job.id} is unclaimed but carries ${extra ?? 'proposals'}`
+    if (extra) {
+      return `job ${job.id} has no attempt but carries ${extra}`
+    }
+    // Only a waiting lot says what blocks it.
+    if (ended && job.blocked_code) {
+      return `job ${job.id} is ${job.state} but blocked by ${job.blocked_code}`
+    }
+    if (ended && job.can_cancel) {
+      return `job ${job.id} is ${job.state} but can be cancelled`
     }
   }
   return undefined

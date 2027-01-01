@@ -1,7 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { outcomeOf, type Claim, type ClaimOutcome } from '#/execution/claims.service.ts'
 import type { DeletedRecords } from '#/execution/effects/deleted-records.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { lastFoundDeleted, type SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { withDeletions } from '#/execution/effects/state-rules.ts'
 
@@ -26,9 +25,7 @@ export async function lastLook(
     }
   }
   return (claim, state) =>
-    isEffectsPlan(claim.plan)
-      ? withDeletions(claim.plan, claim.states, state, deleted.get(sourceOf(claim))!)
-      : state
+    withDeletions(claim.plan, claim.states, state, deleted.get(sourceOf(claim))!)
 }
 
 /** What a round did with a new record, `gone` when the record or what it is on was deleted. */

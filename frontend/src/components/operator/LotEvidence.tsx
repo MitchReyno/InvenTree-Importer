@@ -162,7 +162,7 @@ export function LotEvidence({
             <Field key={proposal.id}>
               <span>
                 {/* TODO(#1054): shown for every candidate, whatever the job's qualification. */}
-                <Pill tone="neutral">Fixture-only</Pill> {job.stage} · attempt {job.attempt_number}{' '}
+                <Pill tone="neutral">Fixture-only</Pill> {job.stage}{' '}
                 {proposal.currentness?.state === 'stale' && <Pill tone="warn">Stale</Pill>}
               </span>
               <Paragraph>{proposal.value.summary}</Paragraph>

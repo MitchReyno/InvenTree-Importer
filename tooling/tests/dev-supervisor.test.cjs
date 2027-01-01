@@ -10,6 +10,7 @@ const {
   claimSupervisorLock,
   inspectProcess,
   processStartedAt,
+  supervisorRunning,
 } = require('../dev/supervisor-lock.cjs')
 const { bindSessionEnd, finishOwnedRun } = require('../dev/session.cjs')
 
@@ -350,6 +351,60 @@ test('a changed parent requests shutdown and an unknown lookup does not', async 
   } finally {
     steady.close()
   }
+})
+
+test("a start after a restart takes over when the system gave an old pid to another user's process", async () => {
+  // Pid 1 is root's on macOS and Linux, so signalling it is refused unless the tests run as root.
+  const other = inspectProcess(1)
+  assert.equal(other.unreadable, false)
+  assert.ok(other.startedAt)
+  const root = await directory()
+  const before = 'Thu Jan  1 00:00:00 1998'
+  const messages = []
+  await writeJson(join(root, 'supervisor.lock'), { pid: 1, nonce: 'old', startedAt: before })
+  await writeJson(join(root, 'running.json'), {
+    children: [{ name: 'apply', pid: 1, startedAt: before }],
+  })
+  assert.equal(await supervisorRunning(root), false)
+  const release = await claimSupervisorLock(root, {
+    signal: () => assert.fail('nothing may be signalled'),
+    log: (line) => messages.push(line),
+  })
+  assert.deepEqual(messages, ['Removed a stale development supervisor lock.'])
+  assert.equal(await supervisorRunning(root), true)
+  await release()
+  assert.equal(await supervisorRunning(root), false)
+  await writeFile(join(root, 'supervisor.lock'), '{')
+  assert.equal(await supervisorRunning(root), true)
+  await rm(root, { recursive: true })
+})
+
+test('a supervisor still holds its lock after a clock or time zone change, or when ps fails', async () => {
+  const root = await directory()
+  const started = 'Fri Jan  1 15:18:10 2027'
+  const cases = [
+    ['Fri Jan  1 04:18:10 2027', /still running/],
+    ['Fri Jan  1 15:18:11 2027', /still running/],
+    ['Sat Jan  2 17:18:09 2027', /still running/],
+    [null, /still running/],
+    ['Fri Jan  1 15:18:20 2027', /Removed a stale/],
+    ['Sat Jan  2 18:18:10 2027', /Removed a stale/],
+  ]
+  for (const [now, expected] of cases) {
+    await writeJson(join(root, 'supervisor.lock'), { pid: 42, nonce: 'old', startedAt: started })
+    const messages = []
+    const release = await claimSupervisorLock(root, {
+      pid: 99,
+      inspect: async (pid) => live(pid === 42 ? now : 'new', 'node tooling/dev.cjs', 1),
+      signal: () => assert.fail('nothing may be signalled'),
+      log: (line) => messages.push(line),
+    }).catch((error) => {
+      assert.equal(error.message, 'development_supervisor_lock_exists_inspect_owned_state')
+    })
+    assert.match(messages.join('\n'), expected, now)
+    await release?.()
+  }
+  await rm(root, { recursive: true })
 })
 
 test('an unreadable orphan keeps the lock and is not killed', async () => {

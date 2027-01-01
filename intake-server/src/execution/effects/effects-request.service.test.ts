@@ -19,7 +19,7 @@ const lost = async (): Promise<Response> => {
 }
 
 /** One effect of a run and the request that sends it, whatever the reply. */
-async function sending(version: 3 | 4 = 3, plan = newRecordsPlan({ version }).plan) {
+async function sending(version: 4 | 5 = 4, plan = newRecordsPlan({ version }).plan) {
   const { keys } = newRecordsPlan({ version })
   const run = await effectsRun(plan)
   const stepOf = (key: string): EffectStep =>
@@ -127,7 +127,7 @@ describe('effects-request.service', () => {
       [json(201, body), 'unknown'],
       [lost, 'unknown'],
     ] as const) {
-      const { request, state } = await sending(3, plan)
+      const { request, state } = await sending(4, plan)
       await request('create', spec, send, { key })
 
       assert.deepInclude(await state(key), { certainty, remotePks: [EMPTY_PARAMETER] })

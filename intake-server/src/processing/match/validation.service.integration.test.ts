@@ -25,7 +25,7 @@ describe('what pass 3 reads and compares', () => {
   test('stock found only by its canonical nsn: tag resolves its Part in pass 3', async (t) => {
     const fixture = await matchFixture(t, {
       parts: [{ pk: 300, name: 'Diode, military' }],
-      stock: [{ pk: 9300, part: 300, quantity: '40', tags: [`nsn:${NSN}`] }],
+      stock: [{ pk: 930, part: 300, quantity: '40', tags: [`nsn:${NSN}`] }],
     })
     const capture = await draftLots(fixture, { a: MPN, b: MPN })
     const found = await validationSearch(

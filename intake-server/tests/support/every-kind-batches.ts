@@ -9,7 +9,7 @@ import { observe, edit } from './batch-routes.ts'
 import type { ManualFixture } from './manual.ts'
 
 /** The fixture of each effects plan version that prepares a lot's Part, oldest first. */
-export const VERSIONS = ['stage', 'fourth', 'fifth'] as const
+export const VERSIONS = ['fourth', 'fifth'] as const
 export type Version = (typeof VERSIONS)[number]
 
 /** An order's own steps aren't here: neither batch asks for one. */
@@ -20,24 +20,24 @@ const SINCE: Record<
   PlannedKind,
   { existing: Version; created?: Version } | { created: Version; existing?: Version }
 > = {
-  create_location: { existing: 'stage', created: 'stage' },
-  create_company: { existing: 'stage', created: 'stage' },
-  create_stock: { existing: 'stage', created: 'stage' },
+  create_location: { existing: 'fourth', created: 'fourth' },
+  create_company: { existing: 'fourth', created: 'fourth' },
+  create_stock: { existing: 'fourth', created: 'fourth' },
   link_stock_barcode: { existing: 'fourth', created: 'fourth' },
   stock_tags: { existing: 'fifth', created: 'fifth' },
   stock_note: { existing: 'fifth', created: 'fifth' },
   stock_attachment: { existing: 'fourth', created: 'fourth' },
-  part_image: { existing: 'stage', created: 'stage' },
-  datasheet_fill: { existing: 'stage' },
-  parameter_fill: { existing: 'stage' },
+  part_image: { existing: 'fourth', created: 'fourth' },
+  datasheet_fill: { existing: 'fourth' },
+  parameter_fill: { existing: 'fourth' },
   parameter_change: { existing: 'fifth' },
   add_manufacturer_part: { existing: 'fifth' },
   add_supplier_part: { existing: 'fifth' },
-  create_part: { created: 'stage' },
-  parameter: { created: 'stage' },
-  manufacturer: { created: 'stage' },
-  supplier: { created: 'stage' },
-  part_attachment: { created: 'stage' },
+  create_part: { created: 'fourth' },
+  parameter: { created: 'fourth' },
+  manufacturer: { created: 'fourth' },
+  supplier: { created: 'fourth' },
+  part_attachment: { created: 'fourth' },
   create_category: { created: 'fifth' },
   create_template: { created: 'fifth' },
   create_category_link: { created: 'fifth' },

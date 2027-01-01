@@ -11,7 +11,6 @@ import {
   effectsManifestDigestFor,
   datasheetPlacementAdmitted,
   existingPartChangesAdmitted,
-  stageEffectsAdmitted,
   stockDetailsAdmitted,
   type CapabilityKind,
 } from '#/execution/effects/effects-capability.ts'
@@ -49,10 +48,6 @@ describe('effects-capability', () => {
 
   /** The spec's "Target effect capability gating" table, written out independently. */
   const EXPECTED: Record<string, { holder: string; admits: CapabilityKind[] }> = {
-    'owned-fake-media/1': { holder: 'owned-disposable', admits: ['stock_attachment'] },
-    'owned-fake-effects/1': { holder: 'owned-disposable', admits: BASE },
-    'owned-fake-effects/2': { holder: 'owned-disposable', admits: [...BASE, ...RECORD] },
-    'owned-fake-effects/3': { holder: 'owned-disposable', admits: [...BASE, ...RECORD, ...STAGE] },
     'owned-fake-effects/4': {
       holder: 'owned-disposable',
       admits: FOURTH,
@@ -91,10 +86,8 @@ describe('effects-capability', () => {
     }
   })
 
-  test('a barcode link needs the fourth effects version; unknown capabilities admit nothing', () => {
-    assert.strictEqual(capabilityAdmits('owned-fake-effects/3', 'link_stock_barcode'), false)
-    assert.strictEqual(capabilityAdmits('owned-fake-effects/4', 'link_stock_barcode'), true)
-    for (const capability of [undefined, '', 'owned-fake-stock/1', 'inventree-effects/3']) {
+  test('an unknown or earlier capability admits nothing and is held by no profile', () => {
+    for (const capability of [undefined, '', 'owned-fake-effects/3', 'inventree-effects/3']) {
       for (const kind of EVERY_KIND) {
         assert.strictEqual(capabilityAdmits(capability, kind), false, `${capability} ${kind}`)
       }
@@ -105,7 +98,6 @@ describe('effects-capability', () => {
   test('only the fifth version adds stock details, a batch’s drafts, existing-Part changes and datasheets', () => {
     for (const capability of ['owned-fake-effects/5', 'inventree-effects/2']) {
       assert.ok(stockDetailsAdmitted(capability))
-      assert.ok(stageEffectsAdmitted(capability))
       assert.ok(catalogueCreationAdmitted(capability))
       assert.ok(existingPartChangesAdmitted(capability))
       assert.ok(datasheetPlacementAdmitted(capability))

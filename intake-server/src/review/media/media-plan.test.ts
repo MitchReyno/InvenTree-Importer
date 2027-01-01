@@ -3,13 +3,11 @@ import { assert, describe, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { canonicalMedia } from '#/media/encoding.service.ts'
 import type { MediaInputs } from '#/media/inputs.service.ts'
-import type { DeploymentBinding } from '#/review/authority.service.ts'
 import type { ManualMaterial } from '#/review/model.ts'
 import { croppedFrom, mediaInputs, originalVersion, selected } from '#test/support/media-inputs.ts'
 import {
   evidenceVersion,
   mediaManifestDigest,
-  preparedPlan,
   retainedEvidence,
   selectedAttachments,
 } from './media-plan.ts'
@@ -31,17 +29,6 @@ function material(inputs?: ReadonlyMap<string, MediaInputs>) {
   })
   return { effects: [effect(OTHER), effect(LOT)], mediaInputs: inputs } as unknown as ManualMaterial
 }
-
-const binding = (capability: string) =>
-  ({
-    deploymentId: testId('b', 5),
-    epoch: testId('b', 6),
-    targetId: testId('b', 7),
-    contextId: testId('b', 8),
-    continuity: 'kept',
-    build: 'build',
-    capability,
-  }) as unknown as DeploymentBinding
 
 describe('media-plan', () => {
   test('an original is its own authority; a crop names its original and its recipe', () => {
@@ -136,38 +123,5 @@ describe('media-plan', () => {
     )
     assert.notStrictEqual(digest, mediaManifestDigest(new Map([[OTHER, second]])))
     assert.notStrictEqual(digest, mediaManifestDigest(new Map([[LOT, mediaInputs(LOT, [other])]])))
-  })
-
-  test('a stock deployment plans stock only and refuses retained media', () => {
-    const plan = preparedPlan(binding('owned-fake-stock/1'), 'source', 'key', material())
-    const inputs = new Map([[LOT, mediaInputs(LOT, [photo])]])
-
-    assert.strictEqual(plan.version, 'bench-stock-plan/1')
-    assert.notProperty(plan, 'evidence')
-    assert.throws(
-      () => preparedPlan(binding('owned-fake-stock/1'), 'source', 'key', material(inputs)),
-      'unsupported_media_capability',
-    )
-  })
-
-  test('a media deployment adds the evidence, attachments and manifest digest', () => {
-    const inputs = new Map([[LOT, mediaInputs(LOT, [photo], [selected(1, LOT, photo)])]])
-    const plan = preparedPlan(binding('owned-fake-media/1'), 'source', 'key', material(inputs))
-
-    assert(plan.version === 'bench-media-plan/1')
-    assert.deepEqual([plan.build, plan.capability], ['bench-media/1', 'owned-fake-media/1'])
-    assert.strictEqual(plan.mediaInputsDigest, mediaManifestDigest(inputs))
-    assert.lengthOf(plan.operations, 2)
-    assert.deepEqual(
-      [plan.evidence, plan.attachments].map((items) => items.map((item) => item.versionId)),
-      [[photo.versionId], [photo.versionId]],
-    )
-  })
-
-  test('an effects deployment is never planned here', () => {
-    assert.throws(
-      () => preparedPlan(binding('owned-fake-effects/3'), 'source', 'key', material()),
-      'effects_preparation_requires_retained_bindings',
-    )
   })
 })

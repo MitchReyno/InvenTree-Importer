@@ -2,8 +2,6 @@ import { assert, expect, test, describe } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { MEDIA_CAPABILITY, MEDIA_EXECUTOR_BUILD } from '#/execution/media-plan.ts'
-import { EXECUTOR_BUILD } from '#/execution/plan.ts'
 import { readRunnerConfig, runnerBuild, runnerReadyLine } from './runner-config.ts'
 
 describe('runner-config', () => {
@@ -27,7 +25,7 @@ describe('runner-config', () => {
     kind: 'owned-disposable' as const,
     origin: 'http://127.0.0.1:4311',
     protectedOrigins: ['https://protected.invalid'],
-    effectsCapability: 'owned-fake-effects/3' as const,
+    effectsCapability: 'owned-fake-effects/4' as const,
   }
   const DESIGNATED = {
     kind: 'designated-inventree' as const,
@@ -86,15 +84,13 @@ describe('runner-config', () => {
     assert.strictEqual(runnerBuild(fifth), 'bench-effects/5')
   })
 
-  test('a runner without an effects capability serves media, or stock alone', async () => {
-    const owned = { ...OWNED, effectsCapability: undefined }
-    const stock = await withConfig(config(owned), readRunnerConfig)
-    assert.strictEqual(runnerBuild(stock), EXECUTOR_BUILD)
-    const media = config(
-      { ...owned, attachmentCapability: MEDIA_CAPABILITY },
-      { mediaBlobRoot: '/private/blobs' },
-    )
-    assert.strictEqual(runnerBuild(await withConfig(media, readRunnerConfig)), MEDIA_EXECUTOR_BUILD)
+  test('an owned runner without a capability it can apply is refused', async () => {
+    for (const effectsCapability of [undefined, 'owned-fake-effects/3', 'owned-fake-stock/1']) {
+      await expect(
+        withConfig(config({ ...OWNED, effectsCapability }), readRunnerConfig),
+        effectsCapability,
+      ).rejects.toThrow('unsupported_effects_capability')
+    }
   })
 
   test('a runner profile that is neither owned loopback nor designated is refused', async () => {
@@ -129,17 +125,10 @@ describe('runner-config', () => {
         'designated owned-fake capability',
         config({
           ...DESIGNATED,
-          effectsCapability: 'owned-fake-effects/3',
+          effectsCapability: 'owned-fake-effects/4',
         }),
       ],
       ['designated without a capability', config({ ...DESIGNATED, effectsCapability: undefined })],
-      [
-        'designated media capability',
-        config({
-          ...DESIGNATED,
-          attachmentCapability: 'owned-fake-media/1',
-        }),
-      ],
       [
         'designated self-asserted binding',
         config({
@@ -159,29 +148,17 @@ describe('runner-config', () => {
     }
   })
 
-  test('an owned runner holding owned-fake-effects/4 is accepted, with or without owned media', async () => {
-    const fourth = { ...OWNED, effectsCapability: 'owned-fake-effects/4' }
-    const read = await withConfig(config(fourth), readRunnerConfig)
-    assert.strictEqual(read.profile.effectsCapability, 'owned-fake-effects/4')
-    // `/4` uploads through `/api/attachment/`, so its approved bytes need no owned media endpoint.
-    const blobs = await withConfig(
-      config(fourth, { mediaBlobRoot: '/private/blobs' }),
-      readRunnerConfig,
-    )
-    assert.strictEqual(blobs.mediaBlobRoot, '/private/blobs')
-    assert.strictEqual(blobs.profile.attachmentCapability, undefined)
-  })
-
-  test('a designated runner may read approved bytes from a blob root, never an owned media endpoint', async () => {
-    const read = await withConfig(
-      config(DESIGNATED, { mediaBlobRoot: '/private/blobs' }),
-      readRunnerConfig,
-    )
-    assert.strictEqual(read.mediaBlobRoot, '/private/blobs')
-    assert.strictEqual(read.profile.attachmentCapability, undefined)
+  test('either kind of runner may read approved bytes from a blob root', async () => {
+    for (const profile of [OWNED, DESIGNATED]) {
+      const read = await withConfig(
+        config(profile, { mediaBlobRoot: '/private/blobs' }),
+        readRunnerConfig,
+      )
+      assert.strictEqual(read.mediaBlobRoot, '/private/blobs')
+    }
     await expect(
-      withConfig(config(OWNED, { mediaBlobRoot: '/private/blobs' }), readRunnerConfig),
-    ).rejects.toThrow(/media_capability_required/)
+      withConfig(config(OWNED, { mediaBlobRoot: ' ' }), readRunnerConfig),
+    ).rejects.toThrow('media_storage_configuration_required')
   })
 
   test('the ready line names the runner’s profile kind', () => {

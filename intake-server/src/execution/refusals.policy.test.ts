@@ -4,7 +4,6 @@ import { assert, describe, test } from 'vitest'
 
 /** The refusals Review shows by name. As a plain error, each would be answered as a server error. */
 const REFUSED = [
-  'create_not_recoverable',
   'deployment_binding_mismatch',
   'original_contribution_already_approved',
   'source_history_unsettled',

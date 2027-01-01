@@ -15,6 +15,7 @@ import {
   type AskingField,
   type QuestionFigureDto,
   MATERIAL_FACTS,
+  namesTheItem,
   type SealedMatchDto,
   type SessionAskArgsV2Dto,
   type SessionStageAskArgsDto,
@@ -659,21 +660,6 @@ async function requireDeliveredSources(
   }
 }
 
-/**
- * Whether an Examine identity says what the item is: anything beyond its markings, a field it
- * could not determine included, since Match and the field's question start from that too.
- */
-function carriesIdentity(
-  proposal: Extract<StageProposalDto, { schema_version: 'examine-identity/2' }>,
-) {
-  return (
-    proposal.candidates.length > 0 ||
-    [proposal.maker, proposal.nsn, proposal.undetermined, proposal.match_notes].some(
-      (value) => value !== undefined,
-    )
-  )
-}
-
 /** Whether a proposal relies on its own lot's observation set. */
 function reliesOnOwnSet(proposal: StageProposalDto) {
   return proposal.relies_on.sources.some(
@@ -690,7 +676,7 @@ function requireOwnObservationSet(proposal: StageProposalDto) {
   if (
     proposal.schema_version === 'examine-identity/2' &&
     // Anything but markings says what the item is, whatever fields it names.
-    (proposal.relies_on.fields.includes('identity') || carriesIdentity(proposal)) &&
+    namesTheItem(proposal) &&
     reliedObservationSet(proposal) === null
   ) {
     refuse(

@@ -20,7 +20,7 @@ describe('editing a Part’s record', () => {
   }
 
   test('a shared company maps on every Part in one revision, attributed to the operator', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const { batchId, partA, partB, refs, batch } = await recordBatch(fixture)
       const before = await selections(fixture, batchId)
@@ -61,7 +61,7 @@ describe('editing a Part’s record', () => {
   })
 
   test('a company map to one without that role is refused and changes nothing', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const { batchId, partA, partB, refs, batch } = await recordBatch(fixture)
       const refusedEdit = await record(
@@ -80,7 +80,7 @@ describe('editing a Part’s record', () => {
   })
 
   test('a template map without a Part’s category mapping is refused unless that Part is excluded', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const { batchId, partA, partB, refs, batch } = await recordBatch(fixture)
       const target = { kind: 'parameter_template' as const, pk: '201' }
@@ -115,7 +115,7 @@ describe('editing a Part’s record', () => {
   })
 
   test('a category change is refused while a parameter is neither mapped nor dropped', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const { batchId, partA, refs, batch } = await recordBatch(fixture)
       const target = { kind: 'part' as const, part_subject_id: partA }
@@ -144,7 +144,7 @@ describe('editing a Part’s record', () => {
   })
 
   test('editing a Part marks its reviewed lots changed since review, and no others', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const { batchId, partA, a, b, c, refs } = await recordBatch(fixture)
       const current = await snapshotOf(fixture, batchId)
@@ -180,7 +180,7 @@ describe('editing a Part’s record', () => {
   })
 
   test('a description is set on one Part and clearing removes it from the spec', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const { batchId, partA, batch } = await recordBatch(fixture)
       const target = { kind: 'part' as const, part_subject_id: partA }
@@ -204,7 +204,7 @@ describe('editing a Part’s record', () => {
   })
 
   test('an edit made from an earlier value is refused, and a repeated command keeps its first answer', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const { batchId, partA, refs, batch } = await recordBatch(fixture)
       const target = { kind: 'parameter' as const, part_subject_id: partA, template_pk: '201' }

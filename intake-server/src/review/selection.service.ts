@@ -1,5 +1,4 @@
 import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
-import { capabilityAdmits } from '#/execution/effects/effects-capability.ts'
 import type { PoolClient } from 'pg'
 import type { ManualPrepareScopeDto, ManualScopeDto } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
@@ -67,60 +66,13 @@ export async function checkedSelection(
   const issues = [...material.issues, ...warningIssues(material)]
   if (!binding) {
     issues.push(
-      issue(
-        'unsupported_capability',
-        'Stock execution is available only for a separately configured owned fake target.',
-      ),
+      issue('unsupported_capability', 'This target has no deployment that can add stock.'),
     )
   }
-  const capability = binding?.capability
   if (binding) {
     for (const [lotId, stock] of material.stockDetails) {
-      issues.push(...stockDetailIssues(lotId, stock, capability))
+      issues.push(...stockDetailIssues(lotId, stock, binding.capability))
     }
-  }
-  const locationRefused =
-    Boolean(material.locations.length) && !capabilityAdmits(capability, 'create_location')
-  const companyRefused =
-    Boolean(material.companies.length) && !capabilityAdmits(capability, 'create_company')
-  if (locationRefused || companyRefused) {
-    issues.push(
-      issue(
-        'record_creation_unavailable',
-        'Creating a new location or supplier is not available for this target. Choose an existing record, or keep the draft for later.',
-      ),
-    )
-  }
-  if (material.parts.length && !capabilityAdmits(capability, 'create_part')) {
-    issues.push(
-      issue(
-        'unsupported_part_creation',
-        'This deployment does not support explicit Part creation.',
-      ),
-    )
-  }
-  // Retained media is carried as a stock or Part attachment.
-  const mediaAdmitted =
-    capabilityAdmits(capability, 'stock_attachment') ||
-    capabilityAdmits(capability, 'part_attachment')
-  if (material.mediaInputs?.size && !mediaAdmitted) {
-    issues.push(
-      issue(
-        'unsupported_media_capability',
-        'This retained media scope needs the separately qualified owned fake media capability.',
-      ),
-    )
-  }
-  const partAttachmentSelected = [...(material.mediaInputs?.values() ?? [])].some((inputs) =>
-    inputs.attachments.some((selection) => selection.destination === 'part_attachment'),
-  )
-  if (partAttachmentSelected && !capabilityAdmits(capability, 'part_attachment')) {
-    issues.push(
-      issue(
-        'unsupported_part_attachment',
-        'This deployment does not support Part attachments. Decline the Part attachment or use the owned fake effects capability.',
-      ),
-    )
   }
   issues.push(
     ...(await historyIssues(
