@@ -101,7 +101,7 @@ Each setting below is independent, and its name says what it controls. Switches 
 | `INTAKE_RUN_AGENTS_IN_VM`                        | `false`                                | `true` runs agents through the shared VM, with the pairing in `INTAKE_VM_PAIR` (default `vm-pair` in the development state directory) on `INTAKE_VM_PORT` (default 14313), and serves the VM's credential management.                                                                                                                                                                                                                                |
 | `INTAKE_VM_EVIDENCE_IMAGE`                       | `preview`                              | Set `original` to remove the coordinator's 12 MiB frame limit on an evidence reply; only the 20 MiB upload limit then bounds one. Every fetched image is still the bounded preview, so no reply reaches that frame. Restart the coordinator after changing.                                                                                                                                                                                          |
 | `INTAKE_VM_EVIDENCE_DELIVERY`                    | `file`                                 | `file` returns a temporary image path and citation metadata without inline image bytes to VM agents. They must open the path with their image/file tool, and are told not to load it into scripts, which can exhaust the worker's memory. The 8 MiB run budget does not withhold those images. Restart the launcher after changing. Set `inline` to include the image in the tool response and keep the budget. Sessions on the host are unaffected. |
-| `INTAKE_ACCESS_MODE`                             | `development-key`                      | How browsers get access. `inventree-login` asks the owner to [sign in with InvenTree](sign-in.md). It needs a real InvenTree, plus `INTAKE_SIGN_IN_CLIENT_ID` and `INTAKE_OWNER_USER_ID`. `INTAKE_SIGN_IN_ISSUER` defaults to `/o` on the InvenTree the app reads. The launcher passes its own addresses, so `INTAKE_PUBLIC_ORIGINS` is only for `dev:intake`.                                                                                       |
+| `INTAKE_ACCESS_MODE`                             | `development-key`                      | How browsers get access. `inventree-login` asks people to [sign in with InvenTree](sign-in.md). The local InvenTree needs nothing else. An external one needs `INTAKE_SIGN_IN_CLIENT_ID` and its secret. `INTAKE_SIGN_IN_ISSUER` defaults to `/o` on the InvenTree the app reads. The launcher passes its own addresses, so `INTAKE_PUBLIC_ORIGINS` is only for `dev:intake`.                                                                        |
 
 The processing switches select one of the existing profiles, which the startup output names:
 
@@ -164,11 +164,8 @@ Any valid token, the reader's included, can download an attachment or Part image
 
 **A stack made before InvenTree 1.7** isn't upgraded. `up`, `seed`, `env`, `check-sign-in` and `pnpm dev:credentials` stop with `inventree_dev_reset_required` and change nothing. Wipe it with `pnpm dev:inventree:reset --write`.
 
-A later `up` skips that init when this same image was already initialized, both saved tokens are still unexpired and unrevoked, static files are still on the data volume, `scripts/bootstrap.py` is unchanged, and the database still has the migration count init recorded.
-Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes.
-The file holds the image digest, a hash of the bootstrap script, the migration count and the sign-in return addresses, and no secrets.
-
-A new image version within 1.7 still stops the server and worker first, then runs init so that image's migrations apply. A new database, a missing or expired token, a missing ready file, a wiped static tree, a migration count that no longer matches, private state without a sign-in client, or changed sign-in return addresses also runs init.
+Init runs again only when something it made has changed or gone: the image, the database, a token, the static files, the bootstrap script, the sign-in client or its return addresses. Otherwise a later `up` skips it. A new image within 1.7 stops the server and worker first, so its migrations apply.
+`.bench-intake-ready` on the data volume records what init last finished, and no secrets.
 
 ```bash
 pnpm dev:inventree up           # start, make ready and seed (idempotent)
@@ -190,9 +187,11 @@ That user can't create parameter templates, which need a staff user. For `invimp
 
 The stack turns on InvenTree's experimental OAuth2/OIDC provider and registers a client for the app. It also creates two accounts: `intake-owner`, with the writer's permissions, and `intake-limited`, which can only view. `pnpm dev:credentials` prints their passwords and the client values.
 
-After changing the InvenTree version, run `pnpm dev:inventree check-sign-in` against it before relying on sign-in. It drives the whole flow and reports anything the app relies on that has changed. It changes only those two accounts and the client, and puts them back. If it is interrupted, run it again to restore them.
+After changing the InvenTree version, run `pnpm dev:inventree check-sign-in` against it before relying on sign-in. It reports anything the app relies on that has changed. It changes those two accounts and the client, then puts them back. If it is interrupted, run it again.
 
-To sign in to the app with `intake-owner`, follow [Set up Bench Intake](sign-in.md#set-up-bench-intake) with those client values. The registered addresses cover the default port only.
+To sign in to the app, set `INTAKE_ACCESS_MODE=inventree-login` and run `pnpm dev`. It uses that client and keeps its secret in the app's own `secrets` folder. With `INTAKE_SECRETS_DIR` set, [add the client yourself](sign-in.md#set-up-bench-intake). The registered addresses cover the default port only.
+
+The stack's proxy sends you on to InvenTree's authorise prompt [after you log in](sign-in.md#send-people-back-after-they-log-in).
 
 ### Writing to the local development InvenTree
 

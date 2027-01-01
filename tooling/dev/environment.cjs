@@ -10,6 +10,7 @@ const SETTINGS = new Set([
   'INTAKE_ACCESS_MODE',
   'INTAKE_SIGN_IN_ISSUER',
   'INTAKE_SIGN_IN_CLIENT_ID',
+  // Known only so that `pnpm dev` and the API can refuse it.
   'INTAKE_OWNER_USER_ID',
   'INTAKE_PUBLIC_ORIGINS',
   'INTAKE_DEV_PORT',
@@ -69,6 +70,7 @@ const API_SETTINGS = new Set([
   'INTAKE_ACCESS_MODE',
   'INTAKE_SIGN_IN_ISSUER',
   'INTAKE_SIGN_IN_CLIENT_ID',
+  // Known only so that `pnpm dev` and the API can refuse it.
   'INTAKE_OWNER_USER_ID',
   'INTAKE_PUBLIC_ORIGINS',
   'PATH',

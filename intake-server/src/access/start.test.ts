@@ -32,7 +32,6 @@ describe('starting sign-in mode', () => {
     INTAKE_ACCESS_MODE: 'inventree-login',
     INTAKE_SIGN_IN_ISSUER: 'https://inventree.example/o',
     INTAKE_SIGN_IN_CLIENT_ID: 'bench-intake',
-    INTAKE_OWNER_USER_ID: '7',
     INTAKE_READ_ORIGIN: 'https://inventree.example',
     INTAKE_DATABASE_URL: 'postgres://127.0.0.1/test',
     INTAKE_DEV_API_KEY: 'fake-test-key-only',
@@ -59,9 +58,9 @@ describe('starting sign-in mode', () => {
     const logs = captureLogs(t)
     const noSecret = await start(complete())
     addClientSecret()
-    const { INTAKE_OWNER_USER_ID: _owner, ...noOwner } = complete()
-    const noOwnerId = await start(noOwner)
-    for (const mode of [noSecret, noOwnerId]) {
+    const { INTAKE_SIGN_IN_CLIENT_ID: _client, ...noClient } = complete()
+    const noClientId = await start(noClient)
+    for (const mode of [noSecret, noClientId]) {
       assert(mode)
       assert.isFalse(mode.ready)
       const access = await mode.gate.access({ headers: {} } as never)
@@ -70,7 +69,7 @@ describe('starting sign-in mode', () => {
     const setup = logs.records.filter(({ event }) => event === 'sign_in_setup_required')
     expect(setup).toMatchObject([
       { missing: [CLIENT_SECRET_FILE] },
-      { missing: ['INTAKE_OWNER_USER_ID'] },
+      { missing: ['INTAKE_SIGN_IN_CLIENT_ID'] },
     ])
   })
 })

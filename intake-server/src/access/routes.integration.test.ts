@@ -6,6 +6,7 @@ import { captureLogs } from '#test/support/logs.ts'
 import {
   browser,
   OTHER_USER_ID,
+  OWN_ORIGIN,
   OWNER_ID,
   signedIn,
   signInWorld,
@@ -72,23 +73,57 @@ describe('sign-in routes', () => {
     assert.match(after.csrf_token!, /^[0-9a-f]{64}$/)
   })
 
-  test('another InvenTree user is refused, and their new tokens are revoked', async () => {
+  test('two users work side by side as one operator, and one signing out leaves the other', async () => {
     const app = world.start()
-    const tab = browser(app)
-    const reply = await tab.follow(world.issuer.approve(await tab.begin(), OTHER_USER_ID))
-    assert.strictEqual(reply.headers.location, '/?sign_in=access_denied')
-    assert.strictEqual((await tab.bootstrap()).status, 'sign_in_required')
-    assert.deepStrictEqual(await sessions(), [])
-    await app.close()
-    assert.isUndefined(world.issuer.pairs.find((pair) => pair.userId === OTHER_USER_ID))
+    const first = await signedIn(world, app)
+    const second = await signedIn(world, app, OWN_ORIGIN, OTHER_USER_ID)
+    const workspace = async (tab: typeof first) =>
+      (await tab.send('GET', '/api/v1/workspace-probe')).json()
+    assert.deepStrictEqual(await workspace(first), { batch: 'private' })
+    assert.deepStrictEqual(await workspace(second), { batch: 'private' })
+    const { rows } = await world.db.pool.query(
+      `SELECT subject, operator_id FROM operator_identity
+       WHERE client_id = 'bench-intake-test' ORDER BY subject`,
+    )
+    assert.deepStrictEqual(
+      rows,
+      [OWNER_ID, OTHER_USER_ID].map((id) => ({
+        subject: String(id),
+        operator_id: world.identity.actor,
+      })),
+    )
+    const { csrf_token: csrf } = await second.bootstrap()
+    await second.send('POST', '/api/v1/session/sign-out', { csrf: csrf! })
+    assert.strictEqual((await second.bootstrap()).status, 'sign_in_required')
+    assert.strictEqual((await first.bootstrap()).status, 'configured')
   })
 
-  test('the user InvenTree reports must be the owner too, not only the ID token', async () => {
+  test('a user without the permissions signs in to a refusal that lists them', async () => {
+    world.issuer.faults.withoutRoles = [OTHER_USER_ID]
+    const app = world.start()
+    const permitted = await signedIn(world, app)
+    const tab = await signedIn(world, app, OWN_ORIGIN, OTHER_USER_ID)
+    const seen = await tab.send('GET', '/api/v1/bootstrap')
+    assert.strictEqual(seen.json().status, 'access_denied')
+    assert.include(seen.json().missing_permissions, 'stock.view')
+    const refused = await tab.send('GET', '/api/v1/workspace-probe')
+    assert.deepStrictEqual([refused.statusCode, refused.json().code], [403, 'access_denied'])
+    assert.notInclude(refused.body, 'private')
+    assert.strictEqual((await permitted.bootstrap()).status, 'configured')
+  })
+
+  test('tokens that name different users make no session, and are revoked', async (t) => {
+    const logs = captureLogs(t)
     world.issuer.faults.reportedUser = OTHER_USER_ID
-    const tab = browser(world.start())
+    const app = world.start()
+    const tab = browser(app)
+    const [before] = world.issuer.pairs.slice(-1)
     const reply = await tab.follow(world.issuer.approve(await tab.begin(), OWNER_ID))
-    assert.strictEqual(reply.headers.location, '/?sign_in=access_denied')
+    assert.strictEqual(reply.headers.location, '/?sign_in=failed')
     assert.deepStrictEqual(await sessions(), [])
+    await app.close()
+    assert.strictEqual(world.issuer.pairs.at(-1), before)
+    assert.isDefined(logs.records.find(({ reason }) => reason === 'different_users'))
   })
 
   const badTokens: Record<string, (world: SignInWorld) => void> = {
@@ -330,7 +365,12 @@ describe('sign-in routes', () => {
     const elsewhere = world.context({ clientId: 'another-client' })
     const old = await transaction(world.db.pool, async (client) => {
       const id = '00000000-0000-4000-8000-0000000000aa'
-      await insertIdentity(client, { id, ...elsewhere.owner, createdAt: new Date() })
+      await insertIdentity(client, {
+        id,
+        ...elsewhere.binding,
+        subject: String(OWNER_ID),
+        createdAt: new Date(),
+      })
       return createSession(client, elsewhere, id, {
         accessToken: 'other-access-token',
         refreshToken: 'other-refresh-token',
@@ -414,14 +454,13 @@ describe('sign-in routes', () => {
   })
 
   const otherServers: Record<string, () => ReturnType<SignInWorld['context']>> = {
-    'another owner': () => world.context({ ownerUserId: String(OTHER_USER_ID) }),
     'another issuer': () => world.context({ issuer: `${world.issuer.origin}/other` }),
     'another client': () => world.context({ clientId: 'another-client' }),
     'another key': () => world.context({}, randomBytes(32)),
     'another target context': () => {
       const context = world.context()
       const targetContextId = '00000000-0000-4000-8000-00000000000a'
-      return { ...context, owner: { ...context.owner, targetContextId } }
+      return { ...context, binding: { ...context.binding, targetContextId } }
     },
   }
   test('a changed server ends the session, on use or at startup, and sends no token', async () => {
@@ -437,25 +476,6 @@ describe('sign-in routes', () => {
       await world.start(changed()).ready()
       assert.deepStrictEqual(await sessions(), [], `${name}, at startup`)
     }
-  })
-
-  test('a changed owner signs in to the same operator, and the first binding is kept', async () => {
-    await signedIn(world, world.start())
-    const app = world.start(world.context({ ownerUserId: String(OTHER_USER_ID) }))
-    const tab = browser(app)
-    await tab.follow(world.issuer.approve(await tab.begin(), OTHER_USER_ID))
-    assert.strictEqual((await tab.bootstrap()).status, 'configured')
-    const { rows } = await world.db.pool.query(
-      `SELECT subject, operator_id FROM operator_identity
-       WHERE client_id = 'bench-intake-test' ORDER BY subject`,
-    )
-    assert.deepStrictEqual(
-      rows,
-      [OWNER_ID, OTHER_USER_ID].map((id) => ({
-        subject: String(id),
-        operator_id: world.identity.actor,
-      })),
-    )
   })
 
   test('InvenTree being unreachable is not the operator’s fault, and starting works later', async () => {
