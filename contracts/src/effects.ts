@@ -320,6 +320,8 @@ export const SupportedEffectResult = object({
    * wrote may have gone too, or be left on no record.
    */
   parent_deleted: Type.Optional(Type.Literal(true)),
+  /** With `parent_deleted`: the Part its record was moved to, when that is the one deleted. */
+  moved_to_part: Type.Optional(PositivePk),
   /** The confirmed stock item a link, tags step or stock attachment belongs to, to inspect it by. */
   stock_item: Type.Optional(PositivePk),
   /** This round never made it, and a lot that needs it can be prepared and approved again. */
