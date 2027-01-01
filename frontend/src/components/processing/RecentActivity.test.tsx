@@ -18,7 +18,7 @@ function item(entry: Entry, overrides: Partial<BatchActivityEntryDto> = {}): Bat
 }
 
 function show(entries: BatchActivityEntryDto[]) {
-  validate('BatchActivity', { entries })
+  validate('BatchActivity', { entries, stream_cursor: { stream_id: H.stream, sequence: '1' } })
   render(<RecentActivity batchId={H.batch} entries={entries} />)
   return screen.getByRole('list', { name: 'Recent activity' })
 }

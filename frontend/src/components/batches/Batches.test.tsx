@@ -26,6 +26,7 @@ const saved = {
     active_jobs: 1,
     latest_round: null as InboxWorkflowDto['latest_round'],
     thumbnail: { preview_id: '30000000-0000-4000-8000-000000000003', label: 'Packet original' },
+    possible_duplicates: 0,
   },
 }
 

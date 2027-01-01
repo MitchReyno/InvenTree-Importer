@@ -217,7 +217,7 @@ describe('header-work', () => {
         ready_lots: 0,
       }
       const counted = (result: Awaited<ReturnType<typeof headerWork>>, batchId: string) =>
-        result.batch_steps?.find((entry) => entry.batch_id === batchId)?.steps
+        result.batch_steps.find((entry) => entry.batch_id === batchId)?.steps
 
       const open = await headerWork(fixture.api.pool, config, second.batch.id)
       assert.deepEqual(counted(open, second.batch.id), {

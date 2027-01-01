@@ -70,7 +70,10 @@ test('recent activity whose refresh fails reads again on its own with routine po
     lotLink: { kind: 'lot', lot_id: H.lot, label: 'GE S2CN1 diodes' },
   })
   const entry = { job_id: H.job, stage: 'research', subject_id: H.lot, entry: proposed }
-  const batchActivity = vi.fn().mockResolvedValue({ entries: [entry] })
+  const batchActivity = vi.fn().mockResolvedValue({
+    entries: [entry],
+    stream_cursor: { stream_id: H.stream, sequence: '1' },
+  })
   const queryClient = createServerQueryClient()
   // A healthy live channel: routine polling is off.
   render(

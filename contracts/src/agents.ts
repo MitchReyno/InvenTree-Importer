@@ -33,7 +33,7 @@ export const DEFAULT_MODEL_BEFORE_SAVE: Record<AgentProviderId, string> = {
   codex: 'gpt-6.1-sol',
 }
 /** The steps that can name their own provider and model; any other step uses the default. */
-export const AGENT_SETTINGS_STAGES = ['examine', 'research', 'images', 'inventory'] as const
+export const AGENT_SETTINGS_STAGES = ['examine', 'research', 'images'] as const
 export type AgentSettingsStage = (typeof AGENT_SETTINGS_STAGES)[number]
 
 // Bounded by the request body; the model ID pattern and its 128-character limit are checked on
@@ -59,7 +59,6 @@ export const AgentStageSelections = object({
   examine: Type.Optional(AgentStageSelection),
   research: Type.Optional(AgentStageSelection),
   images: Type.Optional(AgentStageSelection),
-  inventory: Type.Optional(AgentStageSelection),
 })
 // Bounded here as the request body is; the 1,000-character limit itself is checked on save, which
 // answers invalid_agent_settings.
@@ -67,7 +66,7 @@ const stepInstructions = Type.String({
   minLength: 1,
   maxLength: 2 * STEP_INSTRUCTIONS_MAX_CHARACTERS,
 })
-/** Each agent step's own instructions; a step without any is absent. Inventory has none. */
+/** Each agent step's own instructions; a step without any is absent. */
 export const AgentStageInstructions = object({
   examine: Type.Optional(stepInstructions),
   research: Type.Optional(stepInstructions),
@@ -250,7 +249,7 @@ export const AgentSessionList = object({
       session_state: Type.Union([SessionState, Type.Null()]),
       failure: Type.Optional(SessionFailureSummary),
       /** How the session continues from the row's job. */
-      continuation: Type.Optional(SessionContinuation),
+      continuation: SessionContinuation,
       latest_status: Type.Union([SessionLatestStatus, Type.Null()]),
       /** Its batch's agents are paused: it starts no new work until resumed. */
       paused: Type.Optional(Type.Literal(true)),
@@ -303,7 +302,7 @@ export const AgentSessionList = object({
     object({
       batch_id: Id,
       archived: Type.Boolean(),
-      /** Whether the batch's agents are paused; absent from older servers. */
+      /** Whether the batch's agents are paused; the server doesn't send it yet. */
       paused: Type.Optional(Type.Boolean()),
       sessions: sessionCount,
       matching: sessionCount,
@@ -317,7 +316,7 @@ export const AgentSessionList = object({
   /** More batches are in scope than the summary holds. */
   batches_truncated: Type.Optional(Type.Literal(true)),
   /** Every paused batch of the account, whether or not its sessions are on this page. */
-  paused_batch_ids: Type.Optional(Type.Array(Id, { maxItems: 1000 })),
+  paused_batch_ids: Type.Array(Id, { maxItems: 1000 }),
   /** More batches are paused than the list holds; each session row still says its own. */
   paused_truncated: Type.Optional(Type.Literal(true)),
   next_before: Type.Union([AgentSessionCursor, Type.Null()]),
