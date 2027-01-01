@@ -139,8 +139,26 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
   - The header's Inventory step said "Waiting for you" while a queued recovery was all a round had left, though nobody was needed. Round 7's fix made the step read as unfinished, and unfinished reads as waiting. Round 10 settled that an import that needs somebody never reads otherwise; this is the other half. No step waits for the operator unless the import itself does or has failed (`segmentSteps`).
   - Not blocking, fixed: the two Added tests skipped round numbers and used a Part result without two required fields.
 
-- **2027-01-01, review round 20 (`085550079`, Codex `gpt-6.3-astra`), none blocking and one not, introduced and left:** a later round never counts as taking up an order that was left as it is, since that one was sent. So its round keeps asking. It is recorded on #1505, which owns what a later round left out.
+- **2027-01-01, review round 20 (`085550079`, Codex `gpt-6.3-astra`), none blocking and one not, pre-existing and left:** a later round never counts as taking up an order that was left as it is, since that one was sent. So its round keeps asking, as every such round did before this change. It is recorded on #1505, which owns what a later round left out.
 
 - **2027-01-01, review round 21 (`138b2b845`, `main` taken in, Codex `gpt-6.3-astra`), none blocking and one not, introduced and fixed:** the lots that were retired and those left out were read one after the other. `main` now pipelines reads that don't need each other (`allAnswered`), so they are sent together.
 
 - **2027-01-01, `main` no longer has read levels:** the fields' read level 30 is gone with them. `to_queue` is always sent, so the contract now requires it. `round_need` and `needs_nobody` stay optional, since each is sent only when it applies.
+
+- **2027-01-01, review round 22 (`e30756f91`, `main` taken in, Codex `gpt-6.3-astra`), none blocking and one not, introduced:** the Changes proof's count of rounds to queue is always 0. It is fixed in `by-hand-step-record`.
+
+- **2027-01-01, delivered by #1780.**
+
+- **2027-01-01, review of the archive (`e004fae25`, Codex `gpt-6.3-astra`), four blocking and one not, all in the wording:** the synced rules said more than the code does. They now leave out a round the runner is working on, tell a kept record from what it ruled out, limit the Batches page to the latest round (#1706), and say what comes before "Waiting to be queued". Round 20's origin above is corrected to pre-existing.
+
+- **2027-01-01, second review of the archive (`4ab027de3`, Codex `gpt-6.3-astra`), two blocking and one not, in the wording again:** the link to every round and its count have conditions, and a queued job outranks "Waiting to be queued" as a running one does. Two rounds found the same kind of fault, so every sentence of the new rules was then read against `roundNeed`, `nothingLeft`, `BatchState` and Added. That found one more: an excluded lot accounts for a step only while no round has it.
+
+## Final open items
+
+All pre-existing:
+
+- \#1505: a change that was cleared or that a later round left out still asks, as does a step for a lot split or merged since, and an order left as it is. Owner: the follow-up `same-change-per-step`.
+- \#1717: a later round with another value for the same parameter silences a change nobody made. Same owner.
+- \#1518: a step to do by hand links to Records. Owner: `by-hand-step-record`.
+- \#1702: nothing records that a step was done by hand in InvenTree, or settles one whose record was deleted there, so its round keeps asking.
+- \#1706: Batches says a batch is complete while an earlier round still needs somebody.

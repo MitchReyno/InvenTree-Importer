@@ -65,11 +65,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change round-asks-while-needed`, strict validation and no unchecked box.
 
-- [ ] 2.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 2.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 2.2 Run `pnpm openspec:overlap --change round-asks-while-needed`, then sync the delta specs into the main specs.
+- [x] 2.2 Run `pnpm openspec:overlap --change round-asks-while-needed`, then sync the delta specs into the main specs.
 
-- [ ] 2.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 2.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`.
 
