@@ -1,5 +1,5 @@
 import type { MatchBindingDto, SessionStateDto } from '@invimport/contracts'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { matchHolds } from '#/processing/match/held.repository.ts'
@@ -80,18 +80,19 @@ export function selectMemberJobs(client: PoolClient, attemptId: string) {
   )
 }
 
-export function selectJobMembership(client: PoolClient, attemptId: string, id: string) {
+function jobMemberships(client: PoolClient, where: SQL | undefined) {
   return executeDatabaseQuery(
     queryDatabase(client)
       .select({
         grouped: sql<boolean>`EXISTS (SELECT 1 FROM public.processing_lot_group g
-                                       WHERE g.attempt_id = ${attemptId}::uuid)`,
+                                       WHERE g.attempt_id = ${processingAttempts.id})`,
         membership: processingAttemptLots.state,
         held: sql<boolean>`${matchHolds(queryDatabase(client))}`,
         subjectId: processingJobs.subjectId,
         attemptState: processingAttempts.state,
         sessionState: sql<SessionStateDto | null>`(SELECT s.session_state FROM public.agent_session s
-                                                    WHERE s.attempt_id = ${attemptId}::uuid)`,
+                                                    WHERE s.attempt_id = ${processingAttempts.id})`,
+        jobId: processingJobs.id,
       })
       .from(processingJobs)
       .innerJoin(processingAttempts, eq(processingAttempts.id, processingJobs.currentAttemptId))
@@ -102,8 +103,20 @@ export function selectJobMembership(client: PoolClient, attemptId: string, id: s
           eq(processingAttemptLots.jobId, processingJobs.id),
         ),
       )
-      .where(and(eq(processingJobs.id, id), eq(processingJobs.currentAttemptId, attemptId))),
+      .where(where),
   )
+}
+
+export function selectJobMembership(client: PoolClient, attemptId: string, id: string) {
+  return jobMemberships(
+    client,
+    and(eq(processingJobs.id, id), eq(processingJobs.currentAttemptId, attemptId)),
+  )
+}
+
+/** Each job's membership in its current attempt. */
+export function selectCurrentMemberships(client: PoolClient, jobIds: readonly string[]) {
+  return jobMemberships(client, inArray(processingJobs.id, [...jobIds]))
 }
 
 export function countActivePeers(client: PoolClient, attemptId: string, jobId: string) {

@@ -79,6 +79,7 @@ const snapshot: ProcessingSnapshotDto = {
   batch_id: H.batch,
   capture_revision: '8',
   runner_status: 'native_unverified',
+  archived: false,
   cursor: batch.cursor,
   jobs: [
     {

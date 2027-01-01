@@ -1212,7 +1212,7 @@ export const ProcessingSnapshot = object({
   /** The batch's agents are paused: its sessions start no new work until resumed. */
   paused: Type.Optional(Type.Literal(true)),
   /** Whether the batch is archived, from the same read as its jobs. */
-  archived: Type.Optional(Type.Boolean()),
+  archived: Type.Boolean(),
 })
 
 /** A batch's asked fields, at most one question for each asking field of its hundred lots. */

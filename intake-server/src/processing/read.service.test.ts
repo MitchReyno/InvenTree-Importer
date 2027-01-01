@@ -63,6 +63,47 @@ describe('read.service', () => {
       }
     })
 
+    test('says which lots’ sessions take a message, by what the inbox checks', async () => {
+      const setup = await fakeProcessingRead()
+      const eligible = async (of = setup) =>
+        (await read(of)).jobs.map(({ chat_eligible: takes }) => takes)
+
+      assert.deepEqual(await eligible(), [true, true, undefined])
+      setup.facts.heldLots = [SECOND.lot]
+      assert.deepEqual(await eligible(), [true, false, undefined])
+      setup.facts.heldLots = []
+      const [session] = setup.find('agent_session', { attempt_id: setup.attempt })
+      session!.session_state = 'cancelling'
+      assert.deepEqual(await eligible(), [false, false, undefined])
+      session!.session_state = 'finished'
+      const archived = { ...setup, snapshot: { ...setup.snapshot, archived: true as const } }
+      assert.deepEqual(await eligible(archived), [false, false, undefined])
+      assert.isTrue((await read(archived)).archived)
+      assert.isFalse((await read(setup)).archived)
+    })
+
+    test('a lot whose Part’s photo isn’t ready is superseded, but its session takes a message', async () => {
+      const part = testId('6', 1)
+      const setup = await fakeProcessingRead({
+        batch: {
+          parts: [part],
+          photos: [
+            ...LOTS.map(({ lot }, index) => ({ n: index + 1, lots: [lot] })),
+            { n: LOTS.length + 1, lots: [part], state: null },
+          ],
+        },
+      })
+      const lots = setup.snapshot.lots.map((lot) =>
+        lot.id === FIRST.lot ? { ...lot, part_subject_id: part } : lot,
+      )
+
+      assert.deepInclude(await jobOf({ ...setup, snapshot: { ...setup.snapshot, lots } }, FIRST), {
+        state: 'superseded',
+        blocked_code: 'media_not_ready',
+        chat_eligible: true,
+      })
+    })
+
     test('says when it is paused, and when no runner can be reached', async () => {
       const setup = await fakeProcessingRead()
       setup.facts.paused = true
@@ -93,7 +134,7 @@ describe('read.service', () => {
       const job = await jobOf(setup, FIRST, { sessions: false })
 
       assert.deepEqual(job.questions, [])
-      for (const none of ['session_state', 'continuation', 'earlier_sessions']) {
+      for (const none of ['session_state', 'chat_eligible', 'continuation', 'earlier_sessions']) {
         assert.notProperty(job, none)
       }
       assert.lengthOf((await jobOf(setup, FIRST)).questions, 1)

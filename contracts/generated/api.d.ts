@@ -12919,7 +12919,7 @@ export interface components {
             cursor: components["schemas"]["LiveCursor"];
             /** @constant */
             paused?: true;
-            archived?: boolean;
+            archived: boolean;
         };
         ProcessingReceipt: {
             batch_id: string;

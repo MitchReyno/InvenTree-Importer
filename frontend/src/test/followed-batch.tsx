@@ -470,6 +470,7 @@ function jobs({ revision, cursor }: CaptureSnapshotDto, examine: boolean) {
     batch_id: batchId,
     capture_revision: revision,
     runner_status: 'fixture_only',
+    archived: false,
     cursor,
     jobs: [
       {

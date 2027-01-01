@@ -483,7 +483,7 @@ test('every builder given a Processing read applies the Processing rules to it',
   const other = { ...valid, batch_id: TEST_IDS.job }
   assert.throws(
     () => batchRecords(capture, { processing: other }),
-    /ProcessingSnapshot refuses the built value: batch, revision and cursor/,
+    /ProcessingSnapshot refuses the built value: batch, revision, archive and cursor/,
   )
   assert.doesNotThrow(() => batchRecords(capture, { processing: valid }))
 })
@@ -495,7 +495,7 @@ test('processingSnapshot refuses a previous read passed as overrides, as it sets
     () => processingSnapshot(capture, previous),
     /ProcessingSnapshot refuses the built value: \/batch_id is set from the Capture read/,
   )
-  const { batch_id: _b, capture_revision: _r, cursor: _c, ...rest } = previous
+  const { batch_id: _b, capture_revision: _r, archived: _a, cursor: _c, ...rest } = previous
   assert.doesNotThrow(() => processingSnapshot(capture, rest))
 })
 
@@ -860,6 +860,14 @@ test('a Processing step refuses a queue with no event, a Capture read that rewin
     () => nextProcessing(processing, { events: 1, capture: archived }),
     /can be cancelled on an archived batch/,
   )
+  assert.throws(
+    () =>
+      nextProcessing(processing, { events: 1, capture: archived }, (read) => ({
+        ...read,
+        jobs: read.jobs.map((job) => ({ ...job, can_cancel: false, chat_eligible: true })),
+      })),
+    /takes messages on an archived batch/,
+  )
   assert.doesNotThrow(() =>
     nextProcessing(processing, { events: 1, capture: archived }, (read) => ({
       ...read,
@@ -868,7 +876,7 @@ test('a Processing step refuses a queue with no event, a Capture read that rewin
   )
   assert.strictEqual(
     processingProblem(processingSnapshot(lots), archived),
-    "batch, revision and cursor are not the Capture read's",
+    "batch, revision, archive and cursor are not the Capture read's",
   )
 })
 

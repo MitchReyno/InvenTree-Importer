@@ -94,6 +94,7 @@ function snapshotWith(job: ProcessingJobDto, captureRevision = '8'): ProcessingS
     batch_id: H.batch,
     capture_revision: captureRevision,
     runner_status: 'native_unverified',
+    archived: false,
     cursor: batch.cursor,
     jobs: [job],
   }

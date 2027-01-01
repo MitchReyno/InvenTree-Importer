@@ -10,6 +10,7 @@ import {
   selectCurrentMember,
   selectMemberOpenQuestion,
   selectActiveMemberInputs,
+  selectCurrentMemberships,
   selectJobMembership,
   selectLotReaders,
   selectMemberSealedBinding,
@@ -198,6 +199,10 @@ export function memberJobs(client: PoolClient, attemptId: string) {
 
 export function jobMembership(client: PoolClient, attemptId: string, id: string) {
   return selectJobMembership(client, attemptId, id)
+}
+
+export function currentMemberships(client: PoolClient, jobIds: readonly string[]) {
+  return selectCurrentMemberships(client, jobIds)
 }
 
 export function lotReaders(client: PoolClient, jobIds: readonly string[]) {
