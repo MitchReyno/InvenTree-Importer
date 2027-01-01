@@ -70,3 +70,10 @@
 
 - Introduced: the design said that the whole-input limit takes about 240 KiB of notes. An input holds each photo's note twice, so about 120 KiB can reach it.
 - Two tests took a lot from its session and left it a member, one Introduced and one Pre-existing. One helper now does this for every such test.
+
+**Round 11 (Codex), on `92a9f0cc9`:** nothing blocking. One test fixture leaves a released lot's question open, Pre-existing, filed as #1819. Delivered in #1804.
+
+## Final open items
+
+- A lot over the whole-input limit alone gives no reason until a session is due. This is a limit of the design, listed in its risks.
+- \#1819, a test fixture, Pre-existing.
