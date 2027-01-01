@@ -8,7 +8,14 @@ import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { applied, mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
 import { mediaClient } from '#/test/media-evidence'
-import { a, b, batchId, installOperatorReviewTest } from '#/test/operator-review'
+import {
+  a,
+  approvedLot,
+  b,
+  batchId,
+  installOperatorReviewTest,
+  operatorReview,
+} from '#/test/operator-review'
 
 installOperatorReviewTest()
 
@@ -163,6 +170,38 @@ test('a bulk edit discarded while a newer batch is read leaves the next one to i
   await act(async () => answer.resolve())
   await apply()
   await waitFor(() => expect(quantities()).toEqual(['9', '9']))
+})
+
+test('a lot approved while a bulk edit is typed is passed over by select all, which still clears', async () => {
+  const { page, user } = await typeBulk()
+  const read = vi.mocked(page.manual.workspace).getMockImplementation()!
+  vi.mocked(page.manual.workspace).mockImplementation(async (...asked) => {
+    const workspace = await read(...asked)
+    return {
+      ...workspace,
+      lots: workspace.lots.map((lot) =>
+        lot.lot_id === b
+          ? {
+              ...lot,
+              reviewed: false,
+              issues: approvedLot(operatorReview.lots.find(({ lot_id }) => lot_id === b)!).issues,
+            }
+          : lot,
+      ),
+    }
+  })
+  page.addLotUnread()
+  await page.readAgain('manual')
+  await waitFor(() =>
+    expect(screen.getByRole('checkbox', { name: 'Select Packet B' })).toBeDisabled(),
+  )
+
+  const all = screen.getByRole('checkbox', { name: /all/i })
+  await user.click(all)
+  expect(all).toBeChecked()
+  await user.click(all)
+  expect(all).not.toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).not.toBeChecked()
 })
 
 test('a bulk edit that wasn’t applied says so after the selection changes', async () => {

@@ -37,7 +37,7 @@ import { PreparationIssues } from './PreparationIssues'
 import { ReviewWorkspace } from './ReviewWorkspace'
 import { ReviewSkeleton } from './ReviewSkeleton'
 import { ChangesSkeleton } from '#/components/changes/ChangesSkeleton'
-import { releasedLots } from '#/operator/review-model'
+import { canSelect, releasedLots } from '#/operator/review-model'
 import { ReadyToAdd } from '#/components/changes/ReadyToAdd'
 import { Added } from '#/components/changes/Added'
 import { useTargetNavigation } from '#/header/useTargetNavigation'
@@ -230,13 +230,7 @@ export function ManualWorkspace({
   }
 
   // A retained approval or a removed lot leaves the selection; history keeps it.
-  const selectable = (id: string) =>
-    !workspace ||
-    workspace.lots.some(
-      (lot) =>
-        lot.lot_id === id &&
-        !lot.issues.some((problem) => problem.code === 'original_contribution_already_approved'),
-    )
+  const selectable = (id: string) => !workspace || canSelect(workspace, id)
 
   const validSelected = selected.filter(selectable)
 

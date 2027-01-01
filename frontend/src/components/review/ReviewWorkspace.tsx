@@ -27,6 +27,7 @@ import type {
 } from '@invimport/contracts'
 import { ReviewQueue, visibleQueueLotIds } from './ReviewQueue'
 import {
+  canSelect,
   blockingIssues,
   openWarnings,
   openQuestionsByLot,
@@ -573,6 +574,7 @@ export function ReviewWorkspace({
           maxReviewLots={maxSelected}
           selected={selected}
           setSelection={setSelection}
+          selectable={(id) => canSelect(workspace, id)}
           inspect={inspect}
           reviewLots={reviewLots}
           onDirtyChange={drafts.forSource('workspace')}

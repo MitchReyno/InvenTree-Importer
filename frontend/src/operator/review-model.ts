@@ -10,6 +10,7 @@ import {
   type OperatorReviewDto,
   type FieldQuestionDto,
   type LotRoundDto,
+  type ManualWorkspaceDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { display } from '#/capture/display'
@@ -481,3 +482,11 @@ export function partProvenance(choice: CaptureSnapshotDto['parts'][number]['choi
       return 'unset'
   }
 }
+
+/** A lot that can be selected to act on: one still in the workspace, with no approval retained. */
+export const canSelect = ({ lots }: Pick<ManualWorkspaceDto, 'lots'>, id: string) =>
+  lots.some(
+    ({ lot_id, issues }) =>
+      lot_id === id &&
+      !issues.some(({ code }) => code === 'original_contribution_already_approved'),
+  )

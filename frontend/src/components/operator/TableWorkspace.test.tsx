@@ -41,6 +41,7 @@ function show(selected: string[], props: Partial<Props> = {}) {
           setSelection(ids)
           change(ids)
         }}
+        selectable={() => true}
         inspect={vi.fn()}
         reviewLots={reviewLots}
         {...props}

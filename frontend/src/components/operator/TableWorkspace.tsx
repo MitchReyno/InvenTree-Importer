@@ -27,6 +27,8 @@ interface Props {
   /** The selection shared with the Workspace view. */
   selected: string[]
   setSelection: (ids: string[]) => void
+  /** Whether a lot can join it now, which the batch held for what is typed may not show. */
+  selectable: (lotId: string) => boolean
   inspect: (lotId: string) => void
   reviewLots: (lotIds: string[]) => void
   onDirtyChange?: (dirty: boolean) => void
@@ -56,6 +58,7 @@ export function TableWorkspace({
   maxReviewLots,
   selected: shared,
   setSelection,
+  selectable,
   inspect,
   reviewLots,
   onDirtyChange,
@@ -141,6 +144,7 @@ export function TableWorkspace({
         media={media}
         lotIds={lotIds}
         selected={selection}
+        selectable={selectable}
         disabled={typedDisabled}
         toggle={toggle}
         toggleAll={toggleAll}
