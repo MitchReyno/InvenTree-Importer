@@ -61,11 +61,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change pause-dev-for-resets`, strict validation, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup.
 
-- [ ] 2.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 2.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 2.2 Run `pnpm openspec:overlap --change pause-dev-for-resets`, then sync the delta spec.
+- [x] 2.2 Run `pnpm openspec:overlap --change pause-dev-for-resets`, then sync the delta spec.
 
-- [ ] 2.3 Record final open items and the delivery in `notes.md` and `.openspec.yaml`, archive the change and repair active links to its new path.
+- [x] 2.3 Record final open items and the delivery in `notes.md` and `.openspec.yaml`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`.
 
