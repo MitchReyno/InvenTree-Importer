@@ -33,12 +33,29 @@ function script(name) {
   return [{ part: 'tests', script: name }]
 }
 
-/** One run for each of the level's projects, as the frontend's test job times them. */
-function eachProject(suite, level) {
-  return LEVELS[suite][level].map((project) => ({ part: project, project }))
+/** Frontend projects that CI splits over shards, by how many. */
+const SHARDED_PROJECTS = { component: 2 }
+
+/** The runs of one frontend project: one, or one for each of its shards. */
+function projectRuns(project) {
+  const count = SHARDED_PROJECTS[project]
+  if (count === undefined) {
+    return [{ part: project, project }]
+  }
+
+  return Array.from({ length: count }, (_, index) => ({
+    part: `${project}-${index + 1}`,
+    project,
+    shard: `${index + 1}/${count}`,
+  }))
 }
 
-/** One run for each shard of a tier's script, as its CI job's matrix runs them. */
+/** The runs of each of the level's projects, as the frontend's test jobs time them. */
+function eachProject(suite, level) {
+  return LEVELS[suite][level].flatMap(projectRuns)
+}
+
+/** One run for each shard of a script, as its CI job's matrix runs them. */
 function shards(name, count) {
   return Array.from({ length: count }, (_, index) => ({
     part: `shard-${index + 1}`,
@@ -61,7 +78,7 @@ const MEASURED = {
   'test-kit': byScript('packages'),
   'media-decoder': byScript('packages'),
   'intake-server': {
-    unit: { job: 'intake-unit', runs: script('test:unit') },
+    unit: { job: 'intake-unit', runs: shards('test:unit', 2) },
     other: { job: 'intake-policy', runs: script('test:policy') },
     // The tiers that need PostgreSQL and real processes run whole only in CI, so `pnpm coverage`
     // leaves them out. A level names its projects here, since the levels table has none for it.
@@ -69,14 +86,14 @@ const MEASURED = {
       job: 'intake-integration',
       ciOnly: true,
       projects: ['integration'],
-      runs: shards('test:pg', 4),
+      runs: shards('test:pg', 5),
     },
     functional: {
       job: 'intake-functional',
       ciOnly: true,
       projects: ['functional', 'functional-serial'],
       runs: [
-        ...shards('test:functional:parallel', 4),
+        ...shards('test:functional:parallel', 3),
         { part: 'serial', script: 'test:functional:serial' },
       ],
     },
