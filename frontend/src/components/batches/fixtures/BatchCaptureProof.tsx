@@ -132,7 +132,7 @@ const scope = {
 
 const batchId = '10000000-0000-4000-8000-000000000001'
 
-const lotId = (n: number) => `50000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`
+const lotId = (n: number) => `50000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
 const lotNames = [
   '10 kΩ resistor 0603 — packet A',
@@ -519,14 +519,14 @@ function applyEdit(change: Change) {
       captureLot({
         id,
         label: change.label,
-        contribution_key: lotId(index + 40),
+        contribution_key: lotId(index + 10_000),
         part_subject_id: change.part_subject_id,
       }),
     ]
     batch.notes = [
       ...batch.notes,
       captureNote({
-        id: lotId(index + 60),
+        id: lotId(index + 20_000),
         subject_id: id,
         text: change.note,
         actor_id: batch.actor_id,

@@ -86,6 +86,11 @@ Round 7, 2027-01-02T04:43+11:00, Codex `gpt-6.3-astra` on `33e7c56d4`: none bloc
 
 Rounds 4 to 7 all found fixtures cast past the contract. That test file's batches and photos are now built by one helper each, which the contract checks.
 
+Round 8, 2027-01-02T04:57+11:00, Codex `gpt-6.3-astra` on `429d3ae33`: none blocking, three Low, all fixed.
+
+- Introduced: a page test's new lot had a note older than the batch it was added to, and the fixture page's IDs ran out of digits at its 40th lot.
+- Pre-existing: that page test's first region was in an operator's lot without the operator having put it there.
+
 ## Open items
 
 - Pre-existing: #1851, accepting a suggested region doesn't say which lot it leaves.
