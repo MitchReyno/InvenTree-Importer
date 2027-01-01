@@ -6,6 +6,9 @@ import { operatorIdentities, type IdentityRow } from './schema.ts'
 /** What makes an InvenTree user this operator, apart from the row's own ID and time. */
 export type IdentityBinding = Omit<IdentityRow, 'id' | 'createdAt'>
 
+/** The same without the user: one operator, on one InvenTree through one client. */
+export type ServerBinding = Omit<IdentityBinding, 'subject'>
+
 /** Adds the binding unless it is already there. */
 export async function insertIdentity(client: PoolClient, row: IdentityRow) {
   await executeDatabaseQuery(

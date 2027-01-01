@@ -117,7 +117,6 @@ function signInEnvironment(access, inventoryOrigin, tailnet) {
     // Sign-in must use the server the app reads, so its usual address is the default.
     INTAKE_SIGN_IN_ISSUER: access.issuer ?? `${inventoryOrigin}/o`,
     ...(access.clientId ? { INTAKE_SIGN_IN_CLIENT_ID: access.clientId } : {}),
-    ...(access.ownerUserId ? { INTAKE_OWNER_USER_ID: access.ownerUserId } : {}),
     ...(tailnet ? { INTAKE_PUBLIC_ORIGINS: tailnet.origin } : {}),
   }
 }

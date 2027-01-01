@@ -17,13 +17,13 @@ A **live app** is `pnpm dev` with writes to an external InvenTree turned on. App
 
 ## Set up InvenTree
 
-1. Make three separate users. None needs to be staff or a superuser, except that only a staff writer can create parameter templates.
+1. Make these separate users. None needs to be staff or a superuser, except that only a staff writer can create parameter templates.
 
-   | User   | Permissions                                                                                                    |
-   | ------ | -------------------------------------------------------------------------------------------------------------- |
-   | Owner  | You. The permissions a server that can write needs, in [signing in](sign-in.md#set-up-inventree)               |
-   | Reader | View on parts, part categories, stock, stock locations and purchase orders                                     |
-   | Writer | View, add and change on parts, stock, stock locations and purchase orders, and view and add on part categories |
+   | User   | Permissions                                                                                                                          |
+   | ------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+   | People | You, and anyone else who should approve. The permissions a server that can write needs, in [signing in](sign-in.md#set-up-inventree) |
+   | Reader | View on parts, part categories, stock, stock locations and purchase orders                                                           |
+   | Writer | View, add and change on parts, stock, stock locations and purchase orders, and view and add on part categories                       |
 
 2. Create an API token for the reader and one for the writer.
 
@@ -47,7 +47,6 @@ A **live app** is `pnpm dev` with writes to an external InvenTree turned on. App
    INTAKE_INVENTREE_WRITER_TOKEN_FILE=/private/folder/writer-token
    INTAKE_ACCESS_MODE=inventree-login
    INTAKE_SIGN_IN_CLIENT_ID=<client ID>
-   INTAKE_OWNER_USER_ID=<owner's user ID>
    INTAKE_USE_MOCK_AI_AGENTS=false
    ```
 
