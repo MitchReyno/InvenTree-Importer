@@ -108,6 +108,8 @@ Archive, round 2, 2027-01-02, same reviewer on `a2ebe60e6`: one blocking, introd
 
 - **Impact check:** each control the requirement lists against the components that render `SameItemNote` or pass its `describedBy`.
 
+Archive, round 3, 2027-01-02, same reviewer on `4e888c3f7`: no findings. CI then refused the archive's Done without its merged pull request and acceptance, which the metadata now names.
+
 ## Open items
 
 - Pre-existing: #1851, accepting a suggested region doesn't say which lot it leaves.

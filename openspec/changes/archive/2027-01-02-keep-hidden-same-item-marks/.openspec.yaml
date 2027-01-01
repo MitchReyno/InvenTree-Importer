@@ -6,3 +6,7 @@ x-planning:
   size: M
   prerequisites: []
   decision: Done
+  delivery:
+    mergedImplementation: "#1843"
+    acceptance: The unit, component, PostgreSQL, functional and end-to-end jobs passed on
+      bb89513cd, the head that merged, and its last review found nothing blocking.
