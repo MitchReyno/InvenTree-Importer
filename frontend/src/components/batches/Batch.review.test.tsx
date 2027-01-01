@@ -387,7 +387,10 @@ const crystal: CaptureEvidenceObservationDto = {
   suggested_lot_ids: [],
 }
 
-/** One photo for each of these versions. A `deleted` one comes after them, listed apart. */
+/**
+ * One photo for each of these versions. A `deleted` one comes after them, listed apart, as
+ * `projectMediaSnapshot` and `projectRemoved` in `intake-server/src/media/projection.ts` do.
+ */
 function crystalPhotos(
   versions: string[],
   { revision = '9', deleted }: { revision?: string; deleted?: string } = {},

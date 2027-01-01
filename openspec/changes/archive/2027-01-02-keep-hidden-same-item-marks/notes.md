@@ -99,6 +99,11 @@ The full integration run on `554b36d2e` found one test that still corrected a re
 
 Round 10, 2027-01-02T05:25+11:00, Codex `gpt-6.3-astra` on `bb89513cd`, the head that merged in #1843: none blocking, one Low, introduced and fixed in the archive's pull request. A page test's photo read left out the deleted photo, which the server lists apart.
 
+Archive, round 1, 2027-01-02, Codex `gpt-6.3-astra` on `1b056cc31`: none blocking, two Low, both introduced and fixed: the page test's deleted photo cited no server code, and this record was missing.
+
+- **Impact check:** the overlap check, links to the change's old path, and each synced requirement against the merged code.
+- **Tried:** a stale batch revision, which is refused before the region check and also drops the choice, and a photo's ID, label and preview before and after it is restored.
+
 ## Open items
 
 - Pre-existing: #1851, accepting a suggested region doesn't say which lot it leaves.
