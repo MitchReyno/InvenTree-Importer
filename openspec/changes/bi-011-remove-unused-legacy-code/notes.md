@@ -1036,6 +1036,10 @@ BI-042 and BI-043 are archived, so the specs they held are free for this change 
   - Ran the corrected executor flows in process, as functional tests run only in CI, and the image tools suite on its shared helpers.
   - Merged `main` up to #1739. It failed `lint:tests` on its own: #1405 and #1744 had left three helpers copied between the image tools' tests. They are shared here (`tests/support/batch-photo.ts`).
 
+- **Round 2** (`1fe70cdd5`): nothing blocking, two non-blocking, both fixed. The second restart comparison in `manual-runner.functional` still started the runner before its read. `media.md` said an unknown upload can only be checked, but one with no known ID waits for the operator's answer.
+
+- **Before round 3.** Read every stop, start and run comparison in `manual-runner.functional`: both comparisons now read while the runner is stopped. Checked the `media.md` sentence against `isCheckable` and the "Apply attachment confirmation" requirement.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.

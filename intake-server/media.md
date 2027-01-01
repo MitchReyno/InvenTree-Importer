@@ -58,8 +58,9 @@ Any other failure still ends `interrupted`, which is never replayed. A one-shot 
 
 An effects plan seals its evidence and the file destinations chosen for it, under one approval and
 run. Every file is read from the store before the first request. An upload is confirmed by reading
-the attachment and its bytes back. One whose outcome is unknown can only be checked. One proven not
-sent can be resumed, and no recovery of a file creates stock. Check [deployment capabilities](src/execution/ARCHITECTURE.md#designated-targets) before enabling any effects.
+the attachment and its bytes back. One whose outcome is unknown is never sent again: it is checked
+when InvenTree gave its ID, and otherwise waits for the operator's answer. One proven not sent can
+be resumed. No recovery of a file creates stock. Check [deployment capabilities](src/execution/ARCHITECTURE.md#designated-targets) before enabling any effects.
 
 ### Question figures
 

@@ -403,9 +403,9 @@ describe('manual-runner', () => {
         await fixture.stopWeb()
         await fixture.restartFake()
         await fixture.startWeb()
-        await fixture.startRunner()
         const restored = (await fixture.http(`/runs/${run.run_id}`)).value as ManualRunDto
         assert.deepEqual(restored, run)
+        await fixture.startRunner()
         const second = await prepared(
           fixture,
           capture.batch.id,
