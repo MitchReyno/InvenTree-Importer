@@ -1,12 +1,12 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { assert, expect, test, type TestContext, describe } from 'vitest'
-import { executedTuples, seedsFrom, testCleanup } from '@invimport/test-kit'
+import { assert, expect, test, describe } from 'vitest'
+import { executedTuples, seedsFrom } from '@invimport/test-kit'
 import { rawOutputEvents } from './events.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
-import { processingFixture } from '#test/support/processing.ts'
+import { ownedProcessingFixture } from '#test/support/processing.ts'
 import { generator } from '#test/support/continuation.ts'
 import { lotSession } from '#test/support/sessions.ts'
 import {
@@ -24,13 +24,7 @@ import { startLogCapture } from '#test/support/logs.ts'
 useSystemClock()
 
 describe('raw-output-connection', () => {
-  type Fixture = Awaited<ReturnType<typeof processingFixture>>
-
-  async function fixtureFor(t: TestContext) {
-    const fixture = await processingFixture()
-    testCleanup(t).after(() => fixture.dispose())
-    return fixture
-  }
+  type Fixture = Awaited<ReturnType<typeof ownedProcessingFixture>>
 
   /** Raw output's backends, as the server sees them. */
   async function rawOutputBackends(fixture: Fixture) {
@@ -88,7 +82,7 @@ describe('raw-output-connection', () => {
   }
 
   test('raw output opens only with a connection to spare in the role and the database', async (t) => {
-    const fixture = await fixtureFor(t)
+    const fixture = await ownedProcessingFixture(t)
     const name = `intake_${randomUUID().replaceAll('-', '')}`
     const password = randomUUID()
     await fixture.db.pool.query(
@@ -156,7 +150,7 @@ describe('raw-output-connection', () => {
   })
 
   test('losing the connection fails waiting work, never reconnects, and is reported once', async (t) => {
-    const fixture = await fixtureFor(t)
+    const fixture = await ownedProcessingFixture(t)
     const connection = await open(fixture)
     let lost = 0
     connection.onLost(() => {
@@ -260,7 +254,7 @@ describe('raw-output-connection', () => {
   const BACKUP_LOCK = 'SHARE'
 
   test("a store behind a backup's lock loses its record, and the next one is stored", async (t) => {
-    const fixture = await fixtureFor(t)
+    const fixture = await ownedProcessingFixture(t)
     const attempt = await sessionWithTurns(fixture, 2)
     const connection = await open(fixture)
     const writer = startRawOutputWriter(connection, new AbortController().signal)
@@ -289,7 +283,7 @@ describe('raw-output-connection', () => {
   })
 
   test("a sweep behind a backup's lock fails its run, and the next scheduled run deletes", async (t) => {
-    const fixture = await fixtureFor(t)
+    const fixture = await ownedProcessingFixture(t)
     const attempt = await sessionWithTurns(fixture, 1)
     await seedExpired(fixture, attempt, 1)
     const connection = await open(fixture)
@@ -317,7 +311,7 @@ describe('raw-output-connection', () => {
   })
 
   test('a store cut at its deadline gives the connection to the sweep queued behind it', async (t) => {
-    const fixture = await fixtureFor(t)
+    const fixture = await ownedProcessingFixture(t)
     const attempt = await sessionWithTurns(fixture, 1)
     await seedExpired(fixture, attempt, 1)
     const connection = await open(fixture)
@@ -339,7 +333,7 @@ describe('raw-output-connection', () => {
   })
 
   test('any order of locks, stores and sweeps leaves one usable connection', async (t) => {
-    const fixture = await fixtureFor(t)
+    const fixture = await ownedProcessingFixture(t)
     const seeds = seedsFrom('intake/raw-output-connection', [20261223, 7, 688])
     const executed = executedTuples('intake/raw-output-connection', 'default')
     const EVENTS = ['lock', 'unlock', 'store', 'cut store', 'sweep', 'refused store'] as const

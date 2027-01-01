@@ -89,6 +89,7 @@ export function inputCurrency(
   return incompatibleQueued ? { current, blockedCode: 'worker_version_conflict' } : { current }
 }
 
+// TODO(#1639): a job whose media is only over a limit reads as superseded.
 export function currentJobState(
   job: SelectedJob,
   currency: Pick<InputCurrency, 'current'>,

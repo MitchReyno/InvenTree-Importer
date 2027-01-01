@@ -6,7 +6,8 @@ import { assert, describe, test } from 'vitest'
 import { registerAccess } from '#/access/routes.ts'
 import { CALLBACK_PATH } from '#/access/sign-in.service.ts'
 import { devConfig } from '#/config.ts'
-import { registrations } from '#test/support/all-routes.ts'
+import { registerWeb } from '#/web-routes.ts'
+import { everyRoute } from '#test/support/all-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { createServer, LIVE_ROUTE } from './server.ts'
 
@@ -55,13 +56,6 @@ const RAW_BODIES: Readonly<Record<string, string>> = {
   'POST /api/v1/batches/{batchId}/media/originals': 'application/octet-stream',
 }
 
-/** What `main.ts` registers that adds no route. */
-const WITHOUT_API_ROUTES = [
-  'registerCatalogueLookups',
-  'registerFrontendAssets',
-  'registerMatchSweep',
-]
-
 const template = (url: string) => url.replace(/:([A-Za-z_]+)/g, '{$1}')
 
 /** Creates the server, calling `record` for every route it is given, its own included. */
@@ -90,10 +84,12 @@ async function servedRoutes(): Promise<Map<string, RouteOptions>> {
       }
     }
   })
-  registerAccess(app, {} as never, {} as never, {} as never)
-  for (const register of Object.values(registrations(app))) {
-    register()
+  const signIn = {
+    gate: {} as never,
+    ready: true,
+    register: () => registerAccess(app, {} as never, {} as never, {} as never),
   }
+  await registerWeb(app, { ...everyRoute(), signIn })
   // Loads the routes without `ready()`, whose hooks start work.
   await app.after()
   return routes
@@ -218,13 +214,6 @@ function differences(key: string, route: RouteOptions, operation: Operation): st
 }
 
 describe('published routes', () => {
-  test('every registration main.ts makes is made here', async () => {
-    const main = await readFile(new URL('../main.ts', import.meta.url), 'utf8')
-    const made = new Set([...main.matchAll(/\b(register[A-Z]\w*)\(/g)].map(([, name]) => name))
-    const here = Object.keys(registrations(createServer(devConfig({}))))
-    assert.deepEqual([...made].toSorted(), [...here, ...WITHOUT_API_ROUTES].toSorted())
-  })
-
   test('the document lists exactly the routes the server serves', async () => {
     const served = [...(await servedRoutes()).keys()]
     const published = [...(await publishedOperations()).keys()]
