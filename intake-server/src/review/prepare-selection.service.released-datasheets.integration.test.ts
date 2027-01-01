@@ -73,7 +73,7 @@ async function makerBatch(t: TestContext) {
 
 /** A lot of a new Part with a manufacturer part and a datasheet, in rounds refused its stock. */
 async function newPartBatch(t: TestContext) {
-  const { fixture, batchId, lotId } = await BATCHES.created(t, 'fifth')
+  const { fixture, batchId, lotId } = await BATCHES.created(t)
   const edit = async (changeOf: (current: CaptureSnapshotDto) => CaptureEditDto['change']) => {
     const current = (await snapshotOf(fixture, batchId)) as CaptureSnapshotDto
     const { status, value } = await fixture.http(`/batches/${batchId}/edits`, {

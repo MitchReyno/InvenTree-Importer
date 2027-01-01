@@ -20,18 +20,12 @@ interface Round {
   archive: ManualEvidenceArchiveDto | undefined
 }
 
-/**
- * What became of a round's provenance files and its order's archive; undefined for a plan without
- * them.
- */
+/** What became of a round's provenance files and its order's archive. */
 export async function recordFilesRead(
   client: PoolClient,
   config: ManualConfig,
   { runId, plan, states, dispatch, cancelled, archive }: Round,
-): Promise<RecordFilesDto | undefined> {
-  if (!plan.recordFiles) {
-    return undefined
-  }
+): Promise<RecordFilesDto> {
   const { settled, files, archiveHeldAlready } = await roundFiles(client, runId, plan, states)
   const provenance = files.filter(({ purpose }) => purpose === 'provenance')
   const archiveFile = files.find(({ purpose }) => purpose === 'archive')

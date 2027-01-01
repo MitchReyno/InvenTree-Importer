@@ -130,7 +130,7 @@ type JournalTable = 'intent' | 'result' | 'effect' | 'assessment' | 'conflict'
 /**
  * One run's journal in memory. Later reads see what was inserted, and a second intent with the same
  * run, operation, kind and attempt is refused, as migration 0010's UNIQUE constraint does. It holds
- * no link: `/4` link recovery needs recoveries and key scans that this doesn't model.
+ * no link: link recovery needs recoveries and key scans that this doesn't model.
  */
 class FakeJournal {
   readonly #kinds: Map<string, string>

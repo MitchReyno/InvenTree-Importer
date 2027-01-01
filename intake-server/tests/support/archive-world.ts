@@ -22,8 +22,8 @@ export const DISABLED = {
   contextId: testId('b', 5),
   origin: 'http://127.0.0.1:8000',
   continuity: 'kept',
-  build: 'bench-effects/4',
-  capability: 'owned-fake-effects/4',
+  build: 'bench-effects/5',
+  capability: 'owned-fake-effects/5',
 }
 
 export const hex = (bytes: Buffer) => sha256(bytes).toString('hex')

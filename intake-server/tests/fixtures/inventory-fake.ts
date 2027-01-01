@@ -74,8 +74,8 @@ export async function inventoryFake(
   effects = false,
   initialize = true,
   /**
-   * `inventree-1.5.0` answers as the recorded server for `/4`, and `inventree-1.5.0-fifth` for
-   * `/5` as well; both need `effects`.
+   * `inventree-1.5.0` answers as the recorded 1.5.0 server, and `inventree-1.5.0-fifth` as
+   * 1.7.8, for every request a plan sends; both need `effects`.
    */
   behaviour: FakeBehaviour = 'owned-fake',
 ) {
@@ -204,10 +204,6 @@ export async function inventoryFake(
       }
     },
     async fault(value: string) {
-      if (fifth && value.startsWith('hold_')) {
-        // A held request would keep the requests behind it waiting for their turn.
-        throw new Error('fake_unmodelled_hold')
-      }
       await change(() => pool.query('UPDATE fake_control SET fault=$1 WHERE id=1', [value]))
     },
     async records() {

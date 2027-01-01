@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, test, describe } from 'vitest'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import { decodeEffectsPlan, effectsVersionFor } from '#/execution/effects/effects-plan.ts'
+import { decodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
 import {
   buildRealServerPlan,
@@ -14,7 +14,7 @@ import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
 
 useSystemClock()
 
-describe('fourth-effects-plan', () => {
+describe('the steps of an effects plan', () => {
   const SOURCE = '00000000-0000-4000-8000-000000000031'
   const ids = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
   const version = {
@@ -73,10 +73,10 @@ describe('fourth-effects-plan', () => {
     }
   }
 
-  test('a /4 plan derives one link per stock line and one upload per stock attachment', () => {
-    const { plan } = buildRealServerPlan(input(), 'owned-fake-effects/4')
-    assert.strictEqual(plan.version, 'bench-effects-plan/4')
-    assert.strictEqual(plan.build, 'bench-effects/4')
+  test('a plan derives one link per stock line and one upload per stock attachment', () => {
+    const { plan } = buildRealServerPlan(input(), 'owned-fake-effects/5')
+    assert.strictEqual(plan.version, 'bench-effects-plan/5')
+    assert.strictEqual(plan.build, 'bench-effects/5')
     assert.deepEqual(
       plan.effects.map((effect) => [effect.kind, effect.operationKey, effect.dependencies]),
       [
@@ -87,23 +87,21 @@ describe('fourth-effects-plan', () => {
     )
   })
 
-  test('both /4 capabilities share the build and keep their own manifests', () => {
-    const owned = buildRealServerPlan(input(), 'owned-fake-effects/4').plan
-    const designated = buildRealServerPlan(input(), 'inventree-effects/1').plan
+  test('both capabilities share the build and keep their own manifests', () => {
+    const owned = buildRealServerPlan(input(), 'owned-fake-effects/5').plan
+    const designated = buildRealServerPlan(input(), 'inventree-effects/2').plan
     assert.strictEqual(designated.build, owned.build)
-    assert.strictEqual(designated.capability, 'inventree-effects/1')
+    assert.strictEqual(designated.capability, 'inventree-effects/2')
     assert.notStrictEqual(designated.manifestDigest, owned.manifestDigest)
-    assert.strictEqual(effectsVersionFor('inventree-effects/1'), 'bench-effects-plan/4')
-    assert.strictEqual(effectsVersionFor('owned-fake-effects/4'), 'bench-effects-plan/4')
-    assert.strictEqual(owned.manifestDigest, effectsManifestDigestFor('owned-fake-effects/4'))
+    assert.strictEqual(owned.manifestDigest, effectsManifestDigestFor('owned-fake-effects/5'))
   })
 
-  test('a /4 plan with a changed derived step or another capability digest is refused', () => {
-    const { plan } = buildRealServerPlan(input(), 'owned-fake-effects/4')
+  test('a plan with a changed derived step or another capability digest is refused', () => {
+    const { plan } = buildRealServerPlan(input(), 'owned-fake-effects/5')
     const tampered = [
       { ...plan, effects: plan.effects.slice(1) },
       { ...plan, effects: plan.effects.map((effect) => ({ ...effect, dependencies: [] })) },
-      { ...plan, manifestDigest: effectsManifestDigestFor('inventree-effects/1') },
+      { ...plan, manifestDigest: effectsManifestDigestFor('inventree-effects/2') },
       { ...plan, capability: 'owned-fake-effects/3' },
     ]
     for (const value of tampered) {
@@ -112,9 +110,9 @@ describe('fourth-effects-plan', () => {
     }
   })
 
-  test('derived /4 steps do not use the catalogue effect budget', () => {
+  test('derived steps do not use the catalogue effect budget', () => {
     const lines = Array.from({ length: 10 }, (_, n) => stock(n + 1))
-    const { plan } = buildRealServerPlan(input({ operations: lines }), 'owned-fake-effects/4')
+    const { plan } = buildRealServerPlan(input({ operations: lines }), 'owned-fake-effects/5')
     assert.strictEqual(plan.effects.length, 11)
     assert.strictEqual(planCapacityIssue(plan), null)
   })

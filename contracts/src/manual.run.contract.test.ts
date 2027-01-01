@@ -10,7 +10,7 @@ const run = {
   revision: '1',
   round_number: '1',
   approved_at: '2026-11-08T09:42:00.000Z',
-  capability: 'inventree-effects/1',
+  capability: 'inventree-effects/2',
   state: 'settled_complete',
   effect_certainty: 'confirmed',
   confirmed_stock_ids: ['7101'],

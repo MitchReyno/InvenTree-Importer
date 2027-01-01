@@ -27,7 +27,7 @@ const DATASHEET = {
 
 /** A lot that gives an existing Part an image and a datasheet, in rounds refused its stock. */
 async function fileBatch(t: TestContext) {
-  const { fixture, batchId, lotId } = await BATCHES.existing(t, 'fifth')
+  const { fixture, batchId, lotId } = await BATCHES.existing(t)
   const { pool } = fixture.db
   const edit = async (change: Record<string, unknown>) => {
     const { revision } = await snapshotOf(fixture, batchId)

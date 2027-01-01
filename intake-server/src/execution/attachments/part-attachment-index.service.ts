@@ -73,6 +73,7 @@ function indexedTransfers(plan: EffectsPlan) {
           partOperationKey: null,
           artifactKey: fill.artifactKey,
           version: fill.version,
+          comment: null,
           prior: null,
         },
       })

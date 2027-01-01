@@ -6,7 +6,11 @@ import {
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
 import { approvedTagNamesValid } from '#/inventory/tags.ts'
-import { effectsManifestDigestFor, type GatedCapability } from './effects-capability.ts'
+import {
+  effectsCapable,
+  effectsManifestDigestFor,
+  type EffectsCapability,
+} from './effects-capability.ts'
 import { stockSteps, isStockStepKind, type StockStepKind } from './stock-steps.ts'
 import { MAX_PART_FILES, Quantity, validate, type CapturePartSpecDto } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
@@ -50,11 +54,7 @@ import {
   manufacturerDatasheetEffects,
   type ManufacturerDatasheet,
 } from './manufacturer-datasheets.ts'
-import {
-  FIFTH_EFFECTS_VERSION,
-  FOURTH_EFFECTS_VERSION,
-  type EffectsVersion,
-} from './effects-version.ts'
+import { EFFECTS_VERSION } from './effects-version.ts'
 import {
   MAX_ORDER_STEPS,
   checkOrderLots,
@@ -79,21 +79,17 @@ import {
 export {
   companyCreateKey,
   logicalEffectKey,
-  FIFTH_EFFECTS_VERSION,
-  type EffectsVersion,
+  EFFECTS_VERSION,
+  effectsCapable,
+  type EffectsCapability,
   type RecordPrior,
 }
 
-/** `bench-effects-plan/4`'s one build, held by the owned fake and by designated servers. */
-export const FOURTH_EFFECTS_BUILD = 'bench-effects/4'
-export const OWNED_FOURTH_EFFECTS_CAPABILITY = 'owned-fake-effects/4'
-export const DESIGNATED_FOURTH_EFFECTS_CAPABILITY = 'inventree-effects/1'
-/** `bench-effects-plan/5`'s one build, held as `/4`'s is. */
-export const FIFTH_EFFECTS_BUILD = 'bench-effects/5'
-export const OWNED_FIFTH_EFFECTS_CAPABILITY = 'owned-fake-effects/5'
-export const DESIGNATED_FIFTH_EFFECTS_CAPABILITY = 'inventree-effects/2'
-export type EffectsBuild = typeof FOURTH_EFFECTS_BUILD | typeof FIFTH_EFFECTS_BUILD
-export type EffectsCapability = GatedCapability
+/** The plan's one build. The fake and a designated server each hold it under their own capability. */
+export const EFFECTS_BUILD = 'bench-effects/5'
+export const OWNED_EFFECTS_CAPABILITY = 'owned-fake-effects/5'
+export const DESIGNATED_EFFECTS_CAPABILITY = 'inventree-effects/2'
+export type EffectsBuild = typeof EFFECTS_BUILD
 export type EffectKind =
   | 'create_part'
   | 'parameter'
@@ -108,54 +104,6 @@ export type EffectKind =
   | 'manufacturer_datasheet'
   | OrderStepKind
   | StockStepKind
-
-/**
- * Each plan version keeps its own build and capabilities; a deployment and its runner run one.
- * Each has two capabilities on one build, so the fake runs the executor a real server does.
- */
-export const EFFECTS_VERSIONS = {
-  [FOURTH_EFFECTS_VERSION]: {
-    build: FOURTH_EFFECTS_BUILD,
-    capabilities: [OWNED_FOURTH_EFFECTS_CAPABILITY, DESIGNATED_FOURTH_EFFECTS_CAPABILITY],
-  },
-  [FIFTH_EFFECTS_VERSION]: {
-    build: FIFTH_EFFECTS_BUILD,
-    capabilities: [OWNED_FIFTH_EFFECTS_CAPABILITY, DESIGNATED_FIFTH_EFFECTS_CAPABILITY],
-  },
-} as const satisfies Record<
-  EffectsVersion,
-  { build: EffectsBuild; capabilities: readonly EffectsCapability[] }
->
-
-function versionHolding(capability: string | undefined) {
-  return (Object.keys(EFFECTS_VERSIONS) as EffectsVersion[]).find((name) =>
-    (EFFECTS_VERSIONS[name].capabilities as readonly string[]).includes(capability ?? ''),
-  )
-}
-
-/** The plan version a deployment's capability prepares. */
-export function effectsVersionFor(capability: EffectsCapability): EffectsVersion {
-  const version = versionHolding(capability)
-  if (!version) {
-    throw new Error('effects_plan_version_unavailable')
-  }
-  return version
-}
-
-/** The build a deployment holding `capability` runs, if it is an effects capability. */
-export function effectsBuildFor(capability: string | undefined): EffectsBuild | undefined {
-  const version = versionHolding(capability)
-  return version ? EFFECTS_VERSIONS[version].build : undefined
-}
-
-export function isEffectsVersion(version: unknown): version is EffectsVersion {
-  return typeof version === 'string' && Object.hasOwn(EFFECTS_VERSIONS, version)
-}
-
-/** Whether a deployment holding `capability` runs a plan version. */
-export function effectsCapable(capability: string | undefined): capability is EffectsCapability {
-  return versionHolding(capability) !== undefined
-}
 
 /** The catalogue effects a plan's budget counts; its stock lines' and order's steps are apart. */
 export function catalogueEffects(plan: Pick<EffectsPlan, 'effects'>) {
@@ -186,12 +134,12 @@ export interface CompanyBinding {
   spec: CompanySpec
   specDigest: string
   prior: RecordPrior | null
-  /** `/5` only: Parts name it and the batch's settings don't, so not every line came from it. */
+  /** Parts name it and the batch's settings don't, so not every line came from it. */
   onlyForParts?: true
 }
 export interface PartBinding {
   subjectId: string
-  /** Only a `/5` spec may name catalogue drafts; `catalogue` holds each. */
+  /** It may name catalogue drafts; `catalogue` holds each. */
   spec: CapturePartSpecDto
   specDigest: string
   prior: RecordPrior | null
@@ -213,13 +161,13 @@ export interface EffectsStockOperation {
   locationOperationKey: string | null
   quantity: string
   barcode: string
-  /** `/5` only: what the create sends besides Part, quantity and location, and its note's text. */
-  details?: StockLineDetails
-  /** `/5` only: the tags set after the link; none derives no step. */
-  tags?: string[]
+  /** What the create sends besides Part, quantity and location, and its note's text. */
+  details: StockLineDetails
+  /** The tags set after the link; none derives no step. */
+  tags: string[]
 }
 export interface EffectsPlan {
-  version: EffectsVersion
+  version: typeof EFFECTS_VERSION
   build: EffectsBuild
   capability: EffectsCapability
   deploymentId: string
@@ -242,21 +190,23 @@ export interface EffectsPlan {
   companies: CompanyBinding[]
   partImages: PartImageBinding[]
   gapsFills: GapsFill[]
-  /** `/5` only: the catalogue drafts its Parts use, each after the ones it names. */
-  catalogue?: CatalogueBinding[]
-  /** `/5` only. */
-  existingPartChanges?: ExistingPartChange[]
-  /** `/5` only: each datasheet, with the whole document it was cut from after it. */
-  manufacturerDatasheets?: ManufacturerDatasheet[]
-  /** `/5` only: what the round's provenance files rest on, which the preparation keeps. */
-  recordFiles?: {
+  /** The catalogue drafts its Parts use, each after the ones it names. */
+  catalogue: CatalogueBinding[]
+  existingPartChanges: ExistingPartChange[]
+  /** Each datasheet, with the whole document it was cut from after it. */
+  manufacturerDatasheets: ManufacturerDatasheet[]
+  /** What the round's provenance files rest on, which the preparation keeps. */
+  recordFiles: {
     basisDigest: string
     /** The files the order's archive holds; absent when the round attaches none. */
     archiveDigest?: string
   }
-  /** `/5` only, and only in a batch that asks for an order. */
+  /** Only in a batch that asks for an order. */
   purchaseOrder?: PurchaseOrderPlan
 }
+
+/** A plan whose provenance files' basis is still to be named. */
+export type PlanBeforeFiles = Omit<EffectsPlan, 'recordFiles'>
 
 const isDigest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
@@ -409,17 +359,12 @@ export function partEffects(
 export const MAX_PLAN_PARTS = 10
 
 /** The catalogue effects one plan holds, apart from the steps its stock lines derive. */
-export function maxCatalogueEffects(version: EffectsVersion) {
-  return version === FIFTH_EFFECTS_VERSION ? 300 : 100
-}
+export const MAX_CATALOGUE_EFFECTS = 300
 
 export const MAX_PLAN_OPERATIONS = 10
 
-/** The most steps a plan's stock lines derive: each its link, its uploads and, on `/5`, its tags and note. */
-function maxStockSteps(version: EffectsVersion) {
-  const own = version === FIFTH_EFFECTS_VERSION ? 3 : 1
-  return MAX_PLAN_OPERATIONS * (own + MAX_STOCK_ATTACHMENTS_PER_STOCK)
-}
+/** The most steps a plan's stock lines derive: each its link, tags, note and uploads. */
+const MAX_STOCK_STEPS = MAX_PLAN_OPERATIONS * (3 + MAX_STOCK_ATTACHMENTS_PER_STOCK)
 
 /** Retained evidence versions per plan, each derived crop and its original counted. */
 export const MAX_PLAN_EVIDENCE = 64
@@ -435,17 +380,16 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   verifyBytes(bytes, digest)
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   const parsed = strictJson(text)
-  const version = (parsed as Record<string, unknown> | null)?.version
-  if (!isEffectsVersion(version)) {
+  if ((parsed as Record<string, unknown> | null)?.version !== EFFECTS_VERSION) {
     throw new Error('unsupported_effects_plan')
   }
-  const detailed = version === FIFTH_EFFECTS_VERSION
-  const ordered = detailed && Object.hasOwn(parsed as object, 'purchaseOrder')
+  const ordered = Object.hasOwn(parsed as object, 'purchaseOrder')
   const value = record(parsed, [
     ...(ordered ? ['purchaseOrder'] : []),
-    ...(detailed
-      ? ['catalogue', 'existingPartChanges', 'manufacturerDatasheets', 'recordFiles']
-      : []),
+    'catalogue',
+    'existingPartChanges',
+    'manufacturerDatasheets',
+    'recordFiles',
     'locations',
     'companies',
     'partImages',
@@ -472,8 +416,8 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   ])
   if (
     canonical(value) !== text ||
-    value.build !== EFFECTS_VERSIONS[version].build ||
-    !(EFFECTS_VERSIONS[version].capabilities as readonly unknown[]).includes(value.capability) ||
+    value.build !== EFFECTS_BUILD ||
+    !effectsCapable(value.capability as string | undefined) ||
     typeof value.continuity !== 'string' ||
     !value.continuity ||
     value.continuity.length > 256
@@ -501,7 +445,7 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     value.parts.length > MAX_PLAN_PARTS ||
     !Array.isArray(value.effects) ||
     value.effects.length >
-      maxCatalogueEffects(version) + maxStockSteps(version) + (ordered ? MAX_ORDER_STEPS : 0) ||
+      MAX_CATALOGUE_EFFECTS + MAX_STOCK_STEPS + (ordered ? MAX_ORDER_STEPS : 0) ||
     !Array.isArray(value.operations) ||
     !value.operations.length ||
     value.operations.length > MAX_PLAN_OPERATIONS
@@ -510,9 +454,9 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   }
   const subjects = new Set<string>()
   const locations = decodeLocations(value.locations, subjects)
-  const companies = decodeCompanies(value.companies, subjects, detailed)
-  const catalogue = detailed ? decodeCatalogue(value.catalogue, subjects) : []
-  const changes = detailed ? decodeExistingPartChanges(value.existingPartChanges) : []
+  const companies = decodeCompanies(value.companies, subjects)
+  const catalogue = decodeCatalogue(value.catalogue, subjects)
+  const changes = decodeExistingPartChanges(value.existingPartChanges)
   const expectedEffects: EffectOperation[] = [
     ...recordEffects(locations, companies),
     ...catalogueCreates(catalogue),
@@ -520,7 +464,7 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   for (const item of value.parts) {
     const part = record(item, ['subjectId', 'spec', 'specDigest', 'prior'])
     id(part.subjectId)
-    validate(detailed ? 'CapturePartSpec' : 'InventoryPartSpec', part.spec)
+    validate('CapturePartSpec', part.spec)
     const spec = part.spec as CapturePartSpecDto
     if (
       part.specDigest !== partSpecDigest(spec) ||
@@ -533,12 +477,10 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     recordPrior(part.prior)
     expectedEffects.push(...partEffects(part as unknown as PartBinding, catalogue, companies))
   }
-  if (detailed) {
-    checkCatalogueUse(value.parts as PartBinding[], catalogue, companies, changeDraftIds(changes))
-    const named = namedSuppliers(value.parts as PartBinding[], changes)
-    if (companies.some((binding) => binding.onlyForParts && !named.has(binding.draftId))) {
-      throw new Error('unselected_company_effect')
-    }
+  checkCatalogueUse(value.parts as PartBinding[], catalogue, companies, changeDraftIds(changes))
+  const named = namedSuppliers(value.parts as PartBinding[], changes)
+  if (companies.some((binding) => binding.onlyForParts && !named.has(binding.draftId))) {
+    throw new Error('unselected_company_effect')
   }
 
   const order = ordered
@@ -553,7 +495,8 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const contributions = new Set<string>()
   for (const item of value.operations) {
     const operation = record(item, [
-      ...(detailed ? ['details', 'tags'] : []),
+      'details',
+      'tags',
       'operationKey',
       'contributionKey',
       'part',
@@ -571,9 +514,7 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     ) {
       throw new Error('invalid_stock_quantity')
     }
-    if (detailed) {
-      checkStockLineDetails(operation.details, operation.tags)
-    }
+    checkStockLineDetails(operation.details, operation.tags)
     if (operation.location !== null) {
       pk(operation.location)
     }
@@ -681,18 +622,16 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
       throw new Error('company_logo_evidence_missing')
     }
   }
-  // A `/5` Part takes the whole document beside the pages cut from it.
-  const filesPerPart = detailed ? MAX_PART_FILES : 1
   if (
     !Array.isArray(value.partAttachments) ||
-    value.partAttachments.length > MAX_PLAN_PARTS * filesPerPart
+    value.partAttachments.length > MAX_PLAN_PARTS * MAX_PART_FILES
   ) {
     throw new Error('invalid_part_attachment_scope')
   }
   const transferKeys = new Set<string>()
   for (const item of value.partAttachments) {
     const transfer = record(item, [
-      ...(detailed ? ['comment'] : []),
+      'comment',
       'artifactKey',
       'partSubjectId',
       'destinationKey',
@@ -775,7 +714,7 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   const bound = (subjectId: string) =>
     (value.parts as PartBinding[]).some((part) => part.subjectId === subjectId)
 
-  if (detailed && !transferCommentsHold(transfers, bound, versions)) {
+  if (!transferCommentsHold(transfers, bound, versions)) {
     throw new Error('part_attachment_comment_changed')
   }
   expectedEffects.push(...partTransferEffects(transfers))
@@ -795,16 +734,14 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
     companies,
   })
   expectedEffects.push(...existingPartEffects(changes, catalogue, companies))
-  if (detailed) {
-    requireRecordFiles(value.recordFiles, ordered)
-    const datasheets = decodeManufacturerDatasheets(value.manufacturerDatasheets, {
-      versions,
-      parts: value.parts as PartBinding[],
-      operations: value.operations as EffectsStockOperation[],
-      changes,
-    })
-    expectedEffects.push(...manufacturerDatasheetEffects(datasheets))
-  }
+  requireRecordFiles(value.recordFiles, ordered)
+  const datasheets = decodeManufacturerDatasheets(value.manufacturerDatasheets, {
+    versions,
+    parts: value.parts as PartBinding[],
+    operations: value.operations as EffectsStockOperation[],
+    changes,
+  })
+  expectedEffects.push(...manufacturerDatasheetEffects(datasheets))
   if (order) {
     const context = {
       originalSourceKey: value.originalSourceKey as string,
@@ -865,7 +802,7 @@ function effectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
   if (canonical(value.effects) !== canonical(expectedEffects)) {
     throw new Error('effect_index_mismatch')
   }
-  if (catalogueEffects(value as unknown as EffectsPlan).length > maxCatalogueEffects(version)) {
+  if (catalogueEffects(value as unknown as EffectsPlan).length > MAX_CATALOGUE_EFFECTS) {
     throw new Error('invalid_effects_scope')
   }
   return value as unknown as EffectsPlan
@@ -880,7 +817,7 @@ export function encodeEffectsPlan(plan: EffectsPlan) {
 }
 
 export const MAX_PLAN_RECORDS = 4
-/** A `/5` plan's new suppliers: the batch's own, and one for each line's Part. */
+/** A plan's new suppliers: the batch's own, and one for each line's Part. */
 export const MAX_PLAN_SUPPLIERS = MAX_PLAN_OPERATIONS + 1
 const RECORD_NAME = 100
 const RECORD_DESCRIPTION = 250
@@ -916,17 +853,12 @@ function decodeLocations(value: unknown, subjects: Set<string>): LocationBinding
   })
 }
 
-function decodeCompanies(
-  value: unknown,
-  subjects: Set<string>,
-  detailed: boolean,
-): CompanyBinding[] {
-  const max = detailed ? MAX_PLAN_SUPPLIERS : MAX_PLAN_RECORDS
-  if (!Array.isArray(value) || value.length > max) {
+function decodeCompanies(value: unknown, subjects: Set<string>): CompanyBinding[] {
+  if (!Array.isArray(value) || value.length > MAX_PLAN_SUPPLIERS) {
     throw new Error('invalid_effects_scope')
   }
   return value.map((item) => {
-    const marked = detailed && Object.hasOwn(Object(item), 'onlyForParts')
+    const marked = Object.hasOwn(Object(item), 'onlyForParts')
     const binding = record(item, [
       'draftId',
       'spec',

@@ -6,7 +6,7 @@ import { closeInterruptedWrites, latestSend } from './effects-journal.service.ts
 
 useSystemClock()
 
-const { plan, keys } = newRecordsPlan({ version: 5, makes: 'stock', stockTags: ['NOS'] })
+const { plan, keys } = newRecordsPlan({ makes: 'stock', stockTags: ['NOS'] })
 const ITEM = '7101'
 const CRASH = new Error('crash')
 

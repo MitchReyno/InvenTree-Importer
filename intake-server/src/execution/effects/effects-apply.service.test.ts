@@ -123,7 +123,7 @@ describe('effects-apply.service', () => {
 
   test('only this run’s recoveries, under its own capability', async () => {
     const { apply, deps, inventory } = await newRecordsRun({ makes: 'stock' })
-    const profile = { ...deps.profile, effectsCapability: 'owned-fake-effects/5' as const }
+    const profile = { ...deps.profile, effectsCapability: 'inventree-effects/2' as const }
 
     await expect(apply([testId('8', 9)])).rejects.toThrow('recovery_scope_mismatch')
     await expect(apply([], { profile })).rejects.toThrow('effects_apply_capability_unavailable')

@@ -270,7 +270,7 @@ async function blocksOf({ given, part }: Case, media: MediaSnapshotDto) {
     } as unknown as ManualMaterial,
     part === 'new' ? [{ subjectId: PART, prior: null, spec } as unknown as PartBinding] : [],
     new Map(LOTS.map((lot) => [lot, facts])),
-    { placesDatasheets: true },
+    {},
   )
   return new Map(
     issues

@@ -34,6 +34,8 @@ export function stockLine(n: number) {
     locationOperationKey: null,
     quantity: '10',
     barcode: contributionBarcode(SOURCE, contributionKey),
+    details: {},
+    tags: [],
   }
 }
 

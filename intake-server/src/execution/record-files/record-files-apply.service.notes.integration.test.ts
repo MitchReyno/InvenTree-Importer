@@ -3,7 +3,7 @@ import type { GivenAnswer } from '#/execution/effects/create-answers.ts'
 import { noteEffectKey } from '#/execution/effects/stock-steps.ts'
 import { answerEffect } from '#test/support/create-answers.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { effectsFixture } from '#test/support/effects-fixture.ts'
 import { reserveWithFiles } from '#test/support/record-files-sent.ts'
 import { selectFileBytes } from './record-files.repository.ts'
 
@@ -19,7 +19,7 @@ interface Document {
 
 /** One round of a stock line with notes, and what its files say. */
 async function notedRound() {
-  const f = await fifthEffectsFixture()
+  const f = await effectsFixture()
   const { fake } = f.fixture
   const line = f.stock('a', { details: { batch: '9402', notes: NOTES } })
   const run = await reserveWithFiles(f, { operations: [line] })

@@ -1,7 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import { decodeEffectsPlan, effectsVersionFor, maxCatalogueEffects } from './effects-plan.ts'
+import { decodeEffectsPlan } from './effects-plan.ts'
 import { effectsManifestDigestFor } from './effects-capability.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { linkEffectKey, noteEffectKey, stockAttachmentKey, tagsEffectKey } from './stock-steps.ts'
@@ -15,17 +15,16 @@ const DETAILS = {
   purchase_price_currency: 'AUD',
 }
 const TAGS = ['NOS', 'nsn:5961-00-123-4567']
-const fifth = () =>
-  newRecordsPlan({ version: 5, makes: 'stock', details: DETAILS, stockTags: TAGS })
+const detailed = () => newRecordsPlan({ makes: 'stock', details: DETAILS, stockTags: TAGS })
 
 const decode = (value: unknown) => {
   const bytes = Buffer.from(canonical(value))
   return decodeEffectsPlan(bytes, sha256(bytes))
 }
 
-describe('fifth-effects-plan', () => {
+describe('stock details in an effects plan', () => {
   test('a line holds its details and tags, and is linked, tagged, noted, then given its files', () => {
-    const { plan, keys } = fifth()
+    const { plan, keys } = detailed()
     assert.strictEqual(plan.version, 'bench-effects-plan/5')
     assert.strictEqual(plan.build, 'bench-effects/5')
     assert.deepInclude(plan.operations[0], { details: DETAILS, tags: TAGS })
@@ -52,7 +51,7 @@ describe('fifth-effects-plan', () => {
   })
 
   test('a line with no detail and no tag holds both empty, and has no tags step', () => {
-    const { plan } = newRecordsPlan({ version: 5, makes: 'stock' })
+    const { plan } = newRecordsPlan({ makes: 'stock' })
     assert.deepInclude(plan.operations[0], { details: {}, tags: [] })
     assert.notInclude(
       plan.effects.map(({ kind }) => kind),
@@ -62,7 +61,7 @@ describe('fifth-effects-plan', () => {
   })
 
   test('a plan is refused when a line’s details, tags or tags step were changed', () => {
-    const { plan } = fifth()
+    const { plan } = detailed()
     const line = (fields: object) => ({
       ...plan,
       operations: plan.operations.map((operation, index) =>
@@ -90,37 +89,22 @@ describe('fifth-effects-plan', () => {
     }
   })
 
-  test('an earlier version’s line can hold neither details nor tags', () => {
-    const { plan } = newRecordsPlan({ version: 4, makes: 'stock' })
-    for (const fields of [{ details: {} }, { tags: [] }, { details: {}, tags: [] }]) {
-      const operations = plan.operations.map((operation) => ({ ...operation, ...fields }))
-      assert.throws(() => decode({ ...plan, operations }))
-    }
-  })
-
-  test('both capabilities encode this version, whose catalogue budget alone is larger', () => {
-    assert.strictEqual(effectsVersionFor('owned-fake-effects/5'), 'bench-effects-plan/5')
-    assert.strictEqual(effectsVersionFor('inventree-effects/2'), 'bench-effects-plan/5')
-    assert.strictEqual(maxCatalogueEffects('bench-effects-plan/5'), 300)
-    assert.strictEqual(maxCatalogueEffects('bench-effects-plan/4'), 100)
-  })
-
-  // Taken from the build before `/5` existed, so a change to an earlier plan's bytes fails here.
-  const EARLIER_DIGESTS = {
-    fourth: '0e10424c631c274d829cdfb05371d6934972b7826c77b7819ecadf859242c410',
-    'owned-fake-effects/4': '6ea1f2905c2271fdbbfcaabbfe593efde4684530dea76faeecbd56b373e11a46',
-    'inventree-effects/1': 'f405c2a6f95d7bc33e38861ceb439416029781560ddca4c60496c4830f0634fb',
+  // An approval seals these bytes, so a change to them needs a plan version of its own.
+  const DIGESTS = {
+    plan: '78b49df6f5b5ed80e5ac44920b064157d1e5cde05718d47dca97d98c5196e374',
+    'owned-fake-effects/5': '576d7f65661524c60aa64e17928d58dccdbc4c645506cf4187aea10ae9e879ca',
+    'inventree-effects/2': 'ed69456fc368743bd11fa27c5f3b7183005b55bc6a8702d6248789bd96c7fbaa',
   }
 
-  test('/4 plan bytes and manifests are unchanged by /5', () => {
-    const { plan } = newRecordsPlan({ version: 4 })
+  test('the bytes of a plan and of each manifest are the ones approvals hold', () => {
+    const { plan } = newRecordsPlan()
     assert.deepEqual(
       {
-        fourth: sha256(canonical(plan)).toString('hex'),
-        'owned-fake-effects/4': effectsManifestDigestFor('owned-fake-effects/4'),
-        'inventree-effects/1': effectsManifestDigestFor('inventree-effects/1'),
+        plan: sha256(canonical(plan)).toString('hex'),
+        'owned-fake-effects/5': effectsManifestDigestFor('owned-fake-effects/5'),
+        'inventree-effects/2': effectsManifestDigestFor('inventree-effects/2'),
       },
-      EARLIER_DIGESTS,
+      DIGESTS,
     )
   })
 })
