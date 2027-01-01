@@ -147,7 +147,10 @@ export function Added({
         <Main>
           {focused && runs.length > 1 && (
             <Small>
-              <Link href={batchHref(batch.id, { tab: 'changes', view: 'added' })}>
+              <Link
+                href={batchHref(batch.id, { tab: 'changes', view: 'added' })}
+                onClick={() => setFilter('all')}
+              >
                 Show every round
               </Link>
               {attention > 0 && ` · ${attention} need${attention === 1 ? 's' : ''} attention`}

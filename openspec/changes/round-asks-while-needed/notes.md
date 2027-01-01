@@ -120,3 +120,5 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
 - **2027-01-01, review round 14 (`eee9ba792`, Codex `gpt-6.3-astra`), one blocking and one not:**
   - Pre-existing (#146), fixed: on a page open on one round, which an approval opens, "Needs attention, 1" could show nothing, because it counted every round but filtered the one shown. Found while fixing it: the filter also stayed on from the list, so approving the next round could open an empty page. The filter is now only on the list. A page open on one round shows that round whatever it needs, links to every round and says how many need attention.
   - Introduced, fixed: the excluded lot of round 11's test was missing from the workspace read, which lists every lot with why it can't be added.
+
+- **2027-01-01, review round 15 (`a5ab88c9a`, Codex `gpt-6.3-astra`), none blocking and two not, both introduced and fixed:** "Show every round" went back to the list with its old filter still on, and now clears it. The excluded lot in round 11's test read as reviewed, which the server never says of a lot that can't be added.

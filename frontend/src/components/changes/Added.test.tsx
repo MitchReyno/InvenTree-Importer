@@ -1247,7 +1247,7 @@ describe('Added', () => {
         batch={{ ...batch, lots }}
         workspace={{
           ...read,
-          lots: [...read.lots, { lot_id: lotD, reviewed: true, issues: [issue] }],
+          lots: [...read.lots, { lot_id: lotD, reviewed: false, issues: [issue] }],
         }}
         busy={false}
         command={vi.fn()}
@@ -1286,10 +1286,13 @@ describe('Added', () => {
     expect(screen.getByRole('region', { name: 'Round 1' })).toBeVisible()
     expect(screen.queryByRole('group', { name: 'Filter rounds' })).toBeNull()
     expect(screen.getByText(/· 1 needs attention/)).toBeVisible()
-    expect(screen.getByRole('link', { name: 'Show every round' })).toHaveAttribute(
-      'href',
-      `#${batch.id}/changes/added`,
-    )
+    const every = screen.getByRole('link', { name: 'Show every round' })
+    expect(every).toHaveAttribute('href', `#${batch.id}/changes/added`)
+
+    await user.click(every)
+    rerender(page())
+    expect(screen.getByRole('region', { name: 'Round 1' })).toBeVisible()
+    expect(screen.getByRole('region', { name: 'Round 2' })).toBeVisible()
   })
 
   it('a refused barcode link leads nowhere, since no page sets it, and its item is still added', () => {
