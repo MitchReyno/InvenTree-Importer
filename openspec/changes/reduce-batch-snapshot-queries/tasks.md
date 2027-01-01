@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: PR-A merged.
 
-- Acceptance: the same scope, lock and unknown-subject refusals; the same manifests byte for byte.
+- Acceptance: the same scope, source, unknown-subject and media-limit refusals, and the same locks; the same manifests byte for byte. A media read or reservation no longer fails with `capture_capacity` or a damaged Capture (design D2), and a test shows it while the Capture read still refuses.
 
 - TDD approach: a statement-count test for reading and reserving a lot's media. Existing tests cover refusals and manifests.
 
@@ -101,7 +101,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: a failing-statement test and an equality test on a real database, and a test that the statements are sent before the first answer.
 
-- Verification: `db`, capture, live projection and raw output tests; the three-file measurement.
+- Verification: `db`, capture, live projection, raw output and figure preview deadline tests; the three-file measurement.
 
 - Risks and decisions: design D3.
 

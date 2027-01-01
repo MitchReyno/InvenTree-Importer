@@ -24,6 +24,8 @@ Accepted: a caller that moves no longer refuses a batch whose snapshot is too la
 
 Most repeats come from one place. The media input code builds the whole snapshot to check scope, then again through `mediaSnapshot`, though its caller usually holds one already. It needs only the scope check and the batch's subject IDs, so it reads those, fresh each time. Inside one `captureInTransaction` the batch row is read once rather than twice.
 
+A media read or reservation then no longer refuses a batch because its Capture contents are damaged (`DecodeError`) or over the size limit (`capture_capacity`). It keeps every other refusal: scope, native source, an unknown subject, and the media limits. Commands and page reads that act on Capture facts still read the snapshot themselves, so they still refuse that batch. An edit cannot leave a batch over the limit, because it reads the snapshot before it commits.
+
 Rejected: passing a snapshot on to be used again. The batch lock does not hold all of it still. The event cursor moves when a session reports progress, which takes no batch lock, so a reused snapshot could carry an old one. A cache keyed on the client has the same fault, and every capture write would have to clear it.
 
 Deliberate second reads stay: `lockedCapture` reads after waiting for its locks, an edit reads before, after and once published, and answers compare the batch before and after.
@@ -41,7 +43,7 @@ So a batch costs one round trip for its row, one for its contents and, with grou
 
 - **Consistency.** At read committed each statement takes its own snapshot, as today. The statements run closer together, so the window between them shrinks.
 - **Errors.** Each statement has its own `Sync`. In a transaction, the ones after a failure fail with `25P02`, and `Promise.all` rejects with the first failure, which is the cause. The rollback is sent after them.
-- **Cancelling.** `cancelRunningStatement` cancels the statement running now. Any already sent after it still run, so it suits only callers that send one at a time. The live projection and raw output do, and raw output's own connection does not pipeline.
+- **Cancelling.** `cancelRunningStatement` cancels the statement running now. Any already sent after it still run, so it suits only callers that send one at a time. The live projection, raw output and the figure preview's deadline do, and raw output's own connection does not pipeline.
 - **Connection state.** `pg` deprecates `client.activeQuery`, which `cancelRunningStatement` reads. The upgrade keeps it working, without printing a deprecation warning.
 
 Rejected: one statement returning JSON, for the type losses the proposal lists.

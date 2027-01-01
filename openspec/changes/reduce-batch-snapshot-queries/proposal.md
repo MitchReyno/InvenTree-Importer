@@ -38,7 +38,7 @@ In scope:
 4. More HTTP connections, only if measurements after 1–3 still show requests waiting for one.
 5. Test-only: cheaper database clones, and a way to run named integration files beside PostgreSQL. Each is kept only if it measures faster.
 
-Two edge cases change. A snapshot over its size limit, or one holding damaged stored data, used to refuse an image request or a background media step that never used the contents. Those now go ahead. Reading the batch is still refused.
+Two edge cases change. A snapshot over its size limit, or one holding damaged stored data, used to refuse an image request, a media read or a background media step that never used the contents. Those now go ahead. Reading the batch is still refused.
 
 Non-goals: caching a snapshot across transactions, rewriting the snapshot's SQL, prepared statements, and any change to what a snapshot holds.
 
