@@ -367,10 +367,9 @@ export function ExamineView({
                 )}
                 {edit && adjusting === version && evidenceOf(version) && (
                   <RegionStage
-                    batchId={batch.id}
+                    batch={batch}
                     evidence={evidenceOf(version)!}
                     label={named?.name ?? `Photo ${index + 1}`}
-                    observations={observations}
                     // Saving waits for the media read, which checks the region's photo.
                     disabled={lockedFor('region') || !media}
                     save={edit}

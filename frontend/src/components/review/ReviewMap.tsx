@@ -202,10 +202,9 @@ export function ReviewMap({
             <RegionStage
               // A discard of the batch's local edits drops the region draft too.
               key={`${selectedFile}:${discarded}`}
-              batchId={batch.id}
+              batch={batch}
               evidence={evidence.find((file) => file.id === selectedFile)!}
               label={fileLabel.get(selectedFile) ?? 'Selected file'}
-              observations={batch.evidence_observations}
               disabled={disabled}
               save={editRegion}
               onDirtyChange={onRegionDirtyChange}
