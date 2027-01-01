@@ -18,7 +18,6 @@ import { partName } from '#/records/model'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
 import { observationOf, supplier, template } from '#/test/inventree-picks'
-import { picker } from '#/test/picker'
 import { chooses, id, partA, partB, readBatch as readable } from '#/test/records-stage'
 import { render } from '#/test/render'
 import { RecordDetail } from './RecordDetail'
@@ -95,6 +94,14 @@ function toggled(batch: CaptureSnapshotDto, partId: string) {
   const choice = now.choice.mode === 'create' ? { mode: 'unset' as const } : mine.choice
   return chooses(batch, partId, choice)
 }
+
+/** Plain lookups, because `ByRole` checks visibility and would dominate this test's time. */
+const controls = <T extends HTMLElement = HTMLInputElement>(selector: string) => [
+  ...document.body.querySelectorAll<T>(selector),
+]
+
+const nameOf = (control: HTMLInputElement | HTMLButtonElement) =>
+  control.getAttribute('aria-label') ?? control.labels?.[0]?.textContent ?? ''
 
 /** The record as the server's Records answer gives it, or none once no Part uses it. */
 const recordIn = (capture: CaptureSnapshotDto, target: RecordRefDto) =>
@@ -239,13 +246,17 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
 
   render(<Page />, { clients: { catalogue: recordCatalogue(form.found, readBatch) } })
 
-  const isOpen = () => screen.queryByRole('combobox', { name: form.label }) !== null
+  const field = () => controls('[role=combobox]').find((box) => nameOf(box) === form.label)
 
-  const button = (name: string) => screen.queryByRole<HTMLButtonElement>('button', { name })
+  const isOpen = () => field() !== undefined
+
+  const button = (name: string) =>
+    controls<HTMLButtonElement>('button').find((item) => item.textContent === name) ?? null
 
   const ready = (name: string) => button(name)?.disabled === false
 
-  const question = () => screen.queryByRole('group', { name: /^Parts using this/ })
+  const question = () =>
+    controls<HTMLElement>('[role=group][aria-label^="Parts using this"]')[0] ?? null
 
   /** The Parts the page names, in `where`. */
   const named = (where: string) =>
@@ -254,23 +265,25 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
   const listed = () => named(screen.queryByText(/^Applies to/)?.textContent ?? '')
 
   const chosen = () =>
-    isOpen() && !picker(form.label).closest('[class*="control"]')!.textContent!.startsWith('Choose')
+    isOpen() && !field()!.closest('[class*="control"]')!.textContent!.startsWith('Choose')
 
   const reading = () => screen.queryByText(/^Reading /) !== null
 
-  const boxes = () => screen.queryAllByRole<HTMLInputElement>('checkbox')
+  const boxes = () => controls('input[type=checkbox]')
 
   const edited = () => chosen() || leftOut.size > 0
 
   const begun = () => edited() || reading()
 
   const unmapped = () =>
-    screen
-      .queryAllByRole<HTMLInputElement>('combobox', { name: /^Mapping in/ })
+    controls('[role=combobox]')
+      .filter((box) => nameOf(box).startsWith('Mapping in'))
       .find(
         (box) =>
           !box.disabled && box.closest('[class*="control"]')!.textContent!.startsWith('No mapping'),
       )
+
+  const offered = () => controls<HTMLElement>('[role=option]')
 
   const others = () => {
     server = toggled(server, pickFrom([partA, partB]))
@@ -281,11 +294,15 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
 
   const steps: Record<string, { when: () => boolean; do: () => Promise<void> | void }> = {
     pick: {
-      when: () => isOpen() && !(picker(form.label) as HTMLInputElement).disabled,
+      when: () => field()?.disabled === false,
       do: async () => {
         const name = pickFrom(form.found).name
-        fireEvent.keyDown(picker(form.label), { key: 'ArrowDown' })
-        const option = await screen.findByRole('option', { name: new RegExp(`^${name}`) })
+        fireEvent.keyDown(field()!, { key: 'ArrowDown' })
+        const option = await waitFor(() => {
+          const match = offered().find((item) => item.textContent.startsWith(name))
+          expect(match).toBeDefined()
+          return match!
+        })
         const before = begun()
         const seen = listed()
         const withClick = random() < 0.4
@@ -326,8 +343,12 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
       when: () => unmapped() !== undefined,
       do: async () => {
         fireEvent.keyDown(unmapped()!, { key: 'ArrowDown' })
-        const options = await screen.findAllByRole('option', { name: /^Category / })
-        await act(async () => void fireEvent.click(options[0]!))
+        const option = await waitFor(() => {
+          const match = offered().find((item) => item.textContent.startsWith('Category '))
+          expect(match).toBeDefined()
+          return match!
+        })
+        await act(async () => void fireEvent.click(option))
       },
     },
     found: { when: () => reads.length > 0, do: () => act(async () => reads.shift()!.end(true)) },
