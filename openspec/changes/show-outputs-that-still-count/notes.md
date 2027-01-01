@@ -32,3 +32,5 @@ Round 10, on `27690159a`, found four, all fixed: an accepted second candidate of
 Round 11, on `1e1aec53c`, found three. Two are fixed: a stale output that kept a parameter's credit still offered its alternatives, and test jobs shared an attempt. The third is pre-existing and left: a value picked from an output's alternatives reads as the operator's (#1726).
 
 Round 12, on `06e68c5a4`, found no fault in the code. It found one line of `records.md` that round 11 had made wrong and two test fixtures, all fixed.
+
+Round 13, on `7b90eca80`, found no fault in the code. BI-028's plan had a suggestion name its attempt, which the read doesn't give for an earlier session's output, so it now names the proposal alone. Two more tests build their jobs with the checked builder.

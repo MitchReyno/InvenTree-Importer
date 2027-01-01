@@ -2,6 +2,7 @@ import {
   EMPTY_CAPTURE,
   examineFacts as checkedFacts,
   examineIdentity as checkedIdentity,
+  processingJob,
 } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { CI_COUNTS, runs } from '@invimport/test-kit'
@@ -157,15 +158,18 @@ const proposal = (n: number, value: object, state: 'current' | 'stale' = 'curren
   currentness: state === 'current' ? { state } : { state, reason: 'source_superseded' },
 })
 
-const job = (n: number, stage: string, proposals: object[]) => ({
-  id: id(n),
-  // Examine's one job is of the batch, not of a lot.
-  subject_id: stage === 'examine' ? null : lot,
-  stage,
-  state: 'ready',
-  proposals,
-  questions: [],
-})
+type Job = ProcessingSnapshotDto['jobs'][number]
+const job = (n: number, stage: 'examine' | 'research', proposals: object[]) =>
+  processingJob({
+    id: id(n),
+    attempt_id: id(n + 100),
+    // Examine's one job is of the batch, not of a lot.
+    subject_id: stage === 'examine' ? null : lot,
+    stage,
+    state: 'ready',
+    can_cancel: false,
+    proposals: proposals as Job['proposals'],
+  })
 
 const processing = (jobs: object[]) =>
   ({ batch_id: id(1), jobs }) as unknown as ProcessingSnapshotDto

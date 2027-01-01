@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE } from './testing/index.ts'
+import { EMPTY_CAPTURE, processingJob } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, test } from 'vitest'
 import {
@@ -1363,7 +1363,7 @@ test('a parameter keeps the values it was not given and why, and a Part names th
 })
 
 test('a stale output keeps a parameter’s credit, but not the alternatives that could be used', () => {
-  const [{ proposals, ...job }] = catalogueJob(partA, {
+  const [{ proposals }] = catalogueJob(partA, {
     ...partACatalogue,
     parameters: [
       {
@@ -1381,7 +1381,15 @@ test('a stale output keeps a parameter’s credit, but not the alternatives that
       settings: DEFAULT_DECISION_SETTINGS,
       capture,
       processing: {
-        jobs: [{ ...job, proposals: [{ ...proposals[0], currentness }] }],
+        jobs: [
+          processingJob({
+            id: id(720),
+            subject_id: lotOf[partA],
+            state: 'ready',
+            can_cancel: false,
+            proposals: [{ ...proposals[0]!, currentness } as (typeof proposals)[number]],
+          }),
+        ],
       } as unknown as ProcessingSnapshotDto,
       lotGroups: null,
     })
