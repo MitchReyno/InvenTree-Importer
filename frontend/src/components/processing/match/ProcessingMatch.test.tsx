@@ -12,6 +12,7 @@ import {
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
 import { deferred } from '#/test/deferred'
 import { matchLot, matchOutcome, matchPart, matchQuestion } from '#/test/match'
 import { render } from '#/test/render'
@@ -262,9 +263,12 @@ test('the answer goes while a newer read is out, since it names the revisions it
   const { client } = await show(both)
   const reading = deferred<BatchMatchDto>()
   client.match.mockReturnValueOnce(reading.promise)
-  await act(async () => void cache.invalidateQueries())
+  await act(async () => {
+    freshReads(cache).noteHint()
+    void cache.invalidateQueries()
+  })
   expect(client.match).toHaveBeenCalledTimes(2)
-  // Searching again names no revision, so it waits for that read.
+  // Searching again names no revision, so it waits for a read made since the live change.
   await press(all)
   expect(client.checkMatches).not.toHaveBeenCalled()
   await press(each)

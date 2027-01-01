@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import { createServerQueryClient } from '#/queries/client'
@@ -9,7 +9,10 @@ import { serverState } from '#/test/server-state'
 import { useBatchAttention } from './useBatchAttention'
 
 const cache = createServerQueryClient()
-afterEach(() => cache.clear())
+afterEach(() => {
+  cache.clear()
+  vi.useRealTimers()
+})
 
 it('useBatchAttention reads each revision’s counts, showing the last until they land', async () => {
   // Only which read it was matters here.
@@ -36,4 +39,21 @@ it('useBatchAttention reads each revision’s counts, showing the last until the
     wrapper: serverState(cache),
   })
   expect(off.result.current.fetchStatus).toBe('idle')
+})
+
+it('useBatchAttention tries a failed read again within 15 s with routine polling off', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const read = vi
+    .fn<(batchId: string) => Promise<BatchAttentionDto>>()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ revision: '1' } as BatchAttentionDto)
+  const { result } = renderHook(() => useBatchAttention({ read }, 'b', '1'), {
+    wrapper: serverState(cache),
+  })
+  await waitFor(() => expect(result.current.isError).toBe(true))
+
+  await act(() => vi.advanceTimersByTimeAsync(15_100))
+  await waitFor(() => expect(result.current.data?.revision).toBe('1'))
+  await act(() => vi.advanceTimersByTimeAsync(31_000))
+  expect(read).toHaveBeenCalledTimes(2)
 })

@@ -1,15 +1,36 @@
-import { renderHook, waitFor } from '@testing-library/react'
-import { focusManager } from '@tanstack/react-query'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { QueryClient } from '@tanstack/react-query'
 import { expect, it, vi } from 'vitest'
-import { SESSION_STATUS_REFRESH_MS, useSessionStatuses } from './session-status'
+import { useSessionStatuses } from './session-status'
 import type { ProcessingClient } from './types'
 import type { ReactNode } from 'react'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { RetainedPollIntervalContext } from '#/context'
+import { createServerQueryClient, RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
+import { freshReads } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
+import { deferred } from '#/test/deferred'
 import { fixtureScope } from '#/test/render'
 
 function wrapper({ children }: { children: ReactNode }) {
   return <ServerStateProvider scope={fixtureScope}>{children}</ServerStateProvider>
 }
+
+/** Live updates connected: no retained poll, so only hints and recovery re-read. */
+function liveWrapper(client: QueryClient) {
+  return function Live({ children }: { children: ReactNode }) {
+    return (
+      <ServerStateProvider scope={fixtureScope} client={client}>
+        <RetainedPollIntervalContext.Provider value={false}>
+          {children}
+        </RetainedPollIntervalContext.Provider>
+      </ServerStateProvider>
+    )
+  }
+}
+
+const statusKey = (revision: string) =>
+  serverQueryKey(fixtureScope, 'processing', 'b', 'status', revision)
 
 const job = (id: string, stage: string, subject: string | null, text: string | null, at = '') => ({
   id,
@@ -50,7 +71,13 @@ it('reads nothing where sessions are not supported', () => {
     () => useSessionStatuses({ read } as unknown as ProcessingClient, 'b', '1'),
     { wrapper },
   )
-  expect(result.current).toEqual({ lead: undefined, leadRunning: false, lots: new Map() })
+  expect(result.current).toEqual({
+    lead: undefined,
+    leadRunning: false,
+    leadState: 'current',
+    statusCurrent: true,
+    lots: new Map(),
+  })
   expect(read).not.toHaveBeenCalled()
 })
 
@@ -85,11 +112,12 @@ it('drops its statuses when a later read fails, so Capture stops claiming sortin
   )
   await waitFor(() => expect(result.current.leadRunning).toBe(true))
   rerender({ revision: '2' })
-  await waitFor(() => expect(result.current.leadRunning).toBe(false))
+  await waitFor(() => expect(result.current.leadState).toBe('unavailable'))
+  expect(result.current.leadRunning).toBe(false)
   expect(result.current.lead).toBeUndefined()
 })
 
-it('re-reads on its interval, since status lines move without a capture change', async () => {
+it('polls only while live updates are unavailable', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   try {
     const read = vi
@@ -97,13 +125,78 @@ it('re-reads on its interval, since status lines move without a capture change',
       .mockResolvedValueOnce({ jobs: [job('lead', 'examine', null, 'Finding items')] })
       .mockResolvedValue({ jobs: [job('lead', 'examine', null, 'Grouping reels')] })
     const client = { read, history: vi.fn() } as unknown as ProcessingClient
-    const { result } = renderHook(() => useSessionStatuses(client, 'b', '1'), { wrapper })
-    await waitFor(() => expect(result.current.lead).toBe('Finding items'))
-    await vi.advanceTimersByTimeAsync(SESSION_STATUS_REFRESH_MS)
-    await waitFor(() => expect(result.current.lead).toBe('Grouping reels'))
+    const live = renderHook(() => useSessionStatuses(client, 'b', '1'), {
+      wrapper: liveWrapper(createServerQueryClient()),
+    })
+    await waitFor(() => expect(live.result.current.lead).toBe('Finding items'))
+    await vi.advanceTimersByTimeAsync(RETAINED_POLL_INTERVAL_MS * 3)
+    expect(read).toHaveBeenCalledTimes(1)
+    live.unmount()
+
+    const polling = renderHook(() => useSessionStatuses(client, 'b', '1'), { wrapper })
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    await vi.advanceTimersByTimeAsync(RETAINED_POLL_INTERVAL_MS + 100)
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3))
+    polling.unmount()
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('a status-only hint shows the lines updating but keeps Sorting; a session hint holds Sorting until a new read', async () => {
+  const cache = createServerQueryClient()
+  const first = deferred<unknown>()
+  const second = deferred<unknown>()
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce({ jobs: [job('lead', 'examine', null, 'Sorting reels')] })
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+  const client = { read, history: vi.fn() } as unknown as ProcessingClient
+  const { result } = renderHook(() => useSessionStatuses(client, 'b', '1'), {
+    wrapper: liveWrapper(cache),
+  })
+  await waitFor(() => expect(result.current.leadRunning).toBe(true))
+  expect(result.current).toMatchObject({ leadState: 'current', statusCurrent: true })
+
+  // Status traffic: the line is stale, the running claim isn't.
+  act(() => freshReads(cache).noteHint(() => ({ command: false, display: true })))
+  expect(result.current).toMatchObject({
+    leadRunning: true,
+    leadState: 'current',
+    statusCurrent: false,
+  })
+  act(() => {
+    void cache.invalidateQueries({ queryKey: statusKey('1') })
+  })
+  await act(async () => first.resolve({ jobs: [job('lead', 'examine', null, 'Still sorting')] }))
+  await waitFor(() => expect(result.current.statusCurrent).toBe(true))
+  expect(result.current.lead).toBe('Still sorting')
+
+  // A session change: Sorting and Finding… wait for a read after it.
+  act(() => freshReads(cache).noteHint())
+  expect(result.current).toMatchObject({ leadRunning: false, leadState: 'updating' })
+  act(() => {
+    void cache.invalidateQueries({ queryKey: statusKey('1') })
+  })
+  await act(async () => second.resolve({ jobs: [job('lead', 'examine', null, 'Sorted')] }))
+  await waitFor(() => expect(result.current.leadState).toBe('current'))
+  expect(result.current.leadRunning).toBe(true)
+})
+
+it('a failed read reports the lead unavailable, and a cancelled attempt never shows as sorting', async () => {
+  const read = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({
+      jobs: [{ ...job('lead', 'examine', null, 'Sorting reels'), state: 'cancelled' }],
+    })
+  const client = { read, history: vi.fn() } as unknown as ProcessingClient
+  const { result } = renderHook(() => useSessionStatuses(client, 'b', '1'), {
+    wrapper: liveWrapper(createServerQueryClient()),
+  })
+  await waitFor(() => expect(result.current.leadState).toBe('unavailable'))
+  expect(result.current.leadRunning).toBe(false)
 })
 
 it('after a failed read, a new revision does not bring back the old lines while it loads', async () => {
@@ -122,7 +215,7 @@ it('after a failed read, a new revision does not bring back the old lines while 
       { initialProps: { revision: '1' }, wrapper },
     )
     await waitFor(() => expect(result.current.lead).toBe('Sorting reels'))
-    await vi.advanceTimersByTimeAsync(SESSION_STATUS_REFRESH_MS)
+    await vi.advanceTimersByTimeAsync(RETAINED_POLL_INTERVAL_MS + 100)
     await waitFor(() => expect(result.current.lead).toBeUndefined())
     rerender({ revision: '2' })
     await vi.advanceTimersByTimeAsync(10)
@@ -131,25 +224,6 @@ it('after a failed read, a new revision does not bring back the old lines while 
     finish({ jobs: [job('lead', 'examine', null, 'Done sorting')] })
     await waitFor(() => expect(result.current.lead).toBe('Done sorting'))
   } finally {
-    vi.useRealTimers()
-  }
-})
-
-it('keeps re-reading while the tab is hidden, as its timer always did', async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true })
-  focusManager.setFocused(false)
-  try {
-    const read = vi
-      .fn()
-      .mockResolvedValueOnce({ jobs: [job('lead', 'examine', null, 'Finding items')] })
-      .mockResolvedValue({ jobs: [job('lead', 'examine', null, 'Grouping reels')] })
-    const client = { read, history: vi.fn() } as unknown as ProcessingClient
-    const { result } = renderHook(() => useSessionStatuses(client, 'b', '1'), { wrapper })
-    await waitFor(() => expect(result.current.lead).toBe('Finding items'))
-    await vi.advanceTimersByTimeAsync(SESSION_STATUS_REFRESH_MS)
-    await waitFor(() => expect(result.current.lead).toBe('Grouping reels'))
-  } finally {
-    focusManager.setFocused(undefined)
     vi.useRealTimers()
   }
 })

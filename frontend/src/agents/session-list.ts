@@ -127,16 +127,33 @@ export function failureHeadline(failure: SessionFailureSummaryDto | undefined) {
  * its lots once its anchor lot moved on.
  */
 export function mergedRows(pages: readonly (AgentSessionListDto | undefined)[]) {
+  return suppliedRows(pages).map(({ row }) => row)
+}
+
+/** The jobs whose merged row came from a page that isn't current, so its status may be old. */
+export function rowsFromStalePages(
+  pages: readonly (AgentSessionListDto | undefined)[],
+  current: readonly boolean[],
+): ReadonlySet<string> {
+  return new Set(
+    suppliedRows(pages)
+      .filter(({ page }) => !current[page])
+      .map(({ row }) => row.job_id),
+  )
+}
+
+/** Each merged row with the index of the page that supplied it. */
+function suppliedRows(pages: readonly (AgentSessionListDto | undefined)[]) {
   const seen = new Set<string>()
-  const rows: AgentSessionDto[] = []
-  for (const page of pages) {
-    for (const row of page?.sessions ?? []) {
+  const rows: { row: AgentSessionDto; page: number }[] = []
+  pages.forEach((list, page) => {
+    for (const row of list?.sessions ?? []) {
       if (!seen.has(row.job_id) && !seen.has(row.attempt_id)) {
         seen.add(row.job_id).add(row.attempt_id)
-        rows.push(row)
+        rows.push({ row, page })
       }
     }
-  }
+  })
   return rows
 }
 

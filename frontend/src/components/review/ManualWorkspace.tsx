@@ -211,6 +211,7 @@ export function ManualWorkspace({
     return readReplacingCancels({
       client: queryClient,
       queryKey: workspaceKey,
+      after: freshReads(queryClient).nextOrder(),
       read: async () => {
         const result = await workspaceQuery.refetch({ throwOnError: true })
         if (!result.data) {
@@ -497,6 +498,7 @@ export function ManualWorkspace({
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}
         processing={processingFresh.data}
+        agentLinesCurrent={processingFresh.displayCurrent}
         fieldQuestions={fieldQuestions}
         displayOnly={displayOnly}
         waitReason={waitReason}

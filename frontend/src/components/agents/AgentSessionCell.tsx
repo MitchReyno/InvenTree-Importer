@@ -26,6 +26,8 @@ type RowProps = {
   lots?: readonly SessionLot[]
   names: BatchNames | undefined
   loadFailure?: FailureLoader
+  /** False while a status hint is newer than the read that supplied the status line. */
+  statusCurrent?: boolean
   rawOutput?: RawOutputReader
 }
 
@@ -40,6 +42,7 @@ export function AgentSessionCell({
   lots,
   names,
   loadFailure,
+  statusCurrent = true,
   rawOutput,
 }: RowProps) {
   const [details, setDetails] = useState(false)
@@ -81,7 +84,12 @@ export function AgentSessionCell({
         />
       )}
       {showFailure && !details && <FailureSummary failure={session.failure} />}
-      {!showFailure && session.latest_status && <Status>{session.latest_status.text}</Status>}
+      {!showFailure && session.latest_status && (
+        <Status>
+          {session.latest_status.text}
+          {!statusCurrent && ' · Updating…'}
+        </Status>
+      )}
       {notes.length > 0 && <Status>{notes.join(' · ')}</Status>}
       <EarlierAttempts
         count={session.earlier_attempt_count}
