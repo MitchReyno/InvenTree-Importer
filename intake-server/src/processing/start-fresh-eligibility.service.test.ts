@@ -2,7 +2,7 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
+import { fakeLotClaim, longestAlone, notedPhotos } from '#test/support/fake-lot-claim.ts'
 import { decisionModes, outcomeRecord } from './match/outcome.ts'
 import { partCandidate } from '#test/support/match-results.ts'
 import { BATCH, LOTS } from '#test/support/fake-lot-group.ts'
@@ -90,6 +90,12 @@ describe('start-fresh-eligibility.service', () => {
     }
   })
 
+  test('a lot its group finished may start again only once that session failed', () => {
+    assert.isTrue(replaceableSession(true, 'finished', 'failed'))
+    assert.isFalse(replaceableSession(true, 'finished', 'running'))
+    assert.isFalse(replaceableSession(true, 'finished', 'finished'))
+  })
+
   test('only a lot can be retired; a batch job has none', () => {
     const snapshot = {
       lots: [{ id: 'live' }, { id: 'retired', retired: true }],
@@ -147,6 +153,30 @@ describe('start-fresh-eligibility.service', () => {
 
     searchAgain(FIRST.lot, {})
     assert.strictEqual((await eligibility())[0], 'match_waiting')
+  })
+
+  test('a lot its next claim would fail for its size may not start again', async () => {
+    const longest = await longestAlone()
+    // Finished by a session that then failed, never finished by one, and never taken by one.
+    for (const ended of ['finished', 'failed', undefined] as const) {
+      const photos = notedPhotos(FIRST.lot, 10, longest)
+      const { claim, eligibility, failSession, failUnclaimed, states } = world({
+        cap: 1,
+        batch: { photos },
+      })
+      if (ended) {
+        await claim()
+        await failSession(FIRST.job, ended)
+        assert.strictEqual(states()[0], ended === 'finished' ? 'ready' : 'failed')
+      } else {
+        failUnclaimed()
+      }
+      assert.strictEqual((await eligibility())[0], 'allowed', ended)
+
+      photos[0]!.note += 'n'
+
+      assert.strictEqual((await eligibility())[0], 'processing_input_capacity', ended)
+    }
   })
 
   test('nothing starts again for a retired lot or an archived batch', async () => {

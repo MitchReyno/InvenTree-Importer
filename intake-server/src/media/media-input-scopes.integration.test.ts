@@ -20,6 +20,7 @@ import {
   readMediaInputScopes,
 } from '#/media/inputs.service.ts'
 import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
+import { mediaRemovalImpact, operatorMediaSnapshot } from '#/media/read.service.ts'
 import {
   insertScopeCommand,
   mediaScopeFixture,
@@ -192,6 +193,54 @@ describe('media-input-scopes', () => {
         'SELECT count(*)::text AS count FROM media_command_binding',
       )
       assert.strictEqual(retained.rows[0].count, '0')
+    } finally {
+      await rollback(client)
+      client.release()
+      await fixture.dispose()
+    }
+  })
+
+  test('media is read and reserved for a batch whose Capture contents can’t be read', async () => {
+    const fixture = await mediaScopeFixture()
+    const client = await fixture.pool.connect()
+    try {
+      const [evidence] = await fixture.seedEvidence([fixture.firstLotId])
+      await client.query('BEGIN')
+      // A guard keeps the column as it was created.
+      await client.query('SET LOCAL session_replication_role = replica')
+      await client.query('UPDATE capture_batch SET creation_notices=$2::jsonb WHERE id=$1', [
+        fixture.batch.id,
+        '[{"field":"unknown"}]',
+      ])
+      await client.query('COMMIT')
+
+      await client.query('BEGIN')
+      const scopes = [[fixture.firstLotId]]
+      const [read] = await readMediaInputScopes(client, fixture.binding, fixture.batch.id, scopes)
+      const [held] = await lockMediaInputScopes(client, fixture.binding, fixture.batch.id, scopes)
+      assert.deepEqual(
+        read.versions.map((version) => version.versionId),
+        [evidence.versionId],
+      )
+      assert.strictEqual(held.manifestDigest, read.digest.toString('hex'))
+      await expect(
+        lockMediaInputScopes(client, fixture.binding, fixture.batch.id, [[randomUUID()]]),
+      ).rejects.toSatisfy((value) => captureFailure('not_found')(value) === true)
+      await client.query('ROLLBACK')
+
+      await expect(
+        captureService(fixture.pool, fixture.binding).read(fixture.batch.id),
+      ).rejects.toThrow('invalid_contract')
+      // The operator's page and removal preview name lots, so they need the contents.
+      const evidenceIds = [evidence.evidenceId]
+      for (const operatorRead of [
+        () => operatorMediaSnapshot(client, fixture.binding, fixture.batch.id),
+        () => mediaRemovalImpact(client, fixture.binding, fixture.batch.id, evidenceIds),
+      ]) {
+        await client.query('BEGIN')
+        await expect(operatorRead()).rejects.toThrow('invalid_contract')
+        await client.query('ROLLBACK')
+      }
     } finally {
       await rollback(client)
       client.release()

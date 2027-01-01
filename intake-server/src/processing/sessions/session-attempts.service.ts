@@ -83,6 +83,12 @@ export interface SealedSessionInput {
   pages: readonly SealedBriefPage[]
 }
 
+/** The media selection an input is sealed with. */
+export interface SessionMedia {
+  manifest: string
+  manifestDigest: string
+}
+
 type SessionJob = { id: string; subject_id: string | null; stage: Stage | 'examine' }
 
 /**
@@ -96,7 +102,7 @@ export async function prepareSessionAttempt(
   profileId: SessionProfileId,
   snapshot: CaptureSnapshotDto,
   job: SessionJob,
-  media: { manifest: string; manifestDigest: string },
+  media: SessionMedia,
   {
     lockSettings = true,
     pinnedProposalIds = [],

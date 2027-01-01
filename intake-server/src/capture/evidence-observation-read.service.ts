@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg'
+import { allAnswered } from '#/db/database.ts'
 import type { CaptureEvidenceObservationDto } from '@invimport/contracts'
 import { selectVisibleEvidenceObservations } from './evidence-observations.repository.ts'
 import { selectMemberships } from './lot-evidence.repository.ts'
@@ -17,9 +18,11 @@ export async function readEvidenceObservations(
   client: PoolClient,
   batchId: string,
 ): Promise<EvidenceObservationRead> {
-  const rows = await selectVisibleEvidenceObservations(client, batchId)
+  const [rows, allMembers] = await allAnswered([
+    selectVisibleEvidenceObservations(client, batchId),
+    selectMemberships(client, batchId),
+  ])
   const visible = new Set(rows.map((row) => row.id))
-  const allMembers = await selectMemberships(client, batchId)
   const members = allMembers.filter((member) => visible.has(member.observationId))
   const activeByLot = new Map<string, string[]>()
   const lotOf = new Map<string, string>()

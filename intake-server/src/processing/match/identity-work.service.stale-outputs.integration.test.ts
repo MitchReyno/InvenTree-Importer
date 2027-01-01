@@ -35,7 +35,7 @@ import { catalogue } from '#test/support/field-figures.ts'
 import { reliedNow } from '#test/support/relied-values.ts'
 import { running, inputOf, lotInputOf } from '#test/support/stage-sessions.ts'
 import { citations, result, revisions, tools } from '#test/support/stage-outputs.ts'
-import { edit, matchCommand, snapshotOf } from '#test/support/batch-routes.ts'
+import { edit, matchCommand, observedOf, snapshotOf } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -112,19 +112,7 @@ async function identifying(t: TestHooks) {
     }
   }
 
-  const lotNow = async () => {
-    const snapshot = await snapshotOf(fixture, batchId)
-    const lot = snapshot.lots.find((item) => item.id === lotId)!
-    const observation = snapshot.evidence_observations.find(
-      (item) => item.id === lot.evidence_observation_ids[0],
-    )!
-    const cited = {
-      kind: 'evidence_observation',
-      evidence_observation_id: observation.id,
-      revision: observation.revision,
-    }
-    return { lot, observation, cited }
-  }
+  const lotNow = () => observedOf(fixture, batchId, lotId)
   const publish = async (kind: string, rests: Reliance, said: object) => {
     const { lot, cited } = await lotNow()
     const set = { kind: 'observation_set', lot_id: lotId, version: lot.observation_set_version }

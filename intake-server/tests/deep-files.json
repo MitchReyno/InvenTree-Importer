@@ -7,6 +7,7 @@
   "src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts",
   "src/agents/raw-output/storage.service.connection.integration.test.ts",
   "src/agents/raw-output/storage.service.integration.test.ts",
+  "src/execution/apply.service.answers-sequence.integration.test.ts",
   "src/execution/apply.service.fourth-effects-sequence.integration.test.ts",
   "src/capture/capture-stock-details.integration.test.ts",
   "src/capture/capture-catalogue-drafts.integration.test.ts",

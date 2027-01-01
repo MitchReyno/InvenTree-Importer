@@ -30,7 +30,7 @@ async function main() {
   await mkdir(stateRoot, { mode: 0o700 })
   let worker: ReturnType<typeof spawn> | undefined
   try {
-    await fixture.start({ port, assets, live: true })
+    await fixture.start({ port, assets })
     const capture = await fixture.seedCapture()
     worker = spawn(
       process.execPath,
