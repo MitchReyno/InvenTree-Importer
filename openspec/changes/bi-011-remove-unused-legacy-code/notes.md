@@ -1115,6 +1115,8 @@ BI-032, BI-040 and BI-077 are archived, so nothing else holds the requirements t
 
 - Merged `main` and searched the result for read levels: none. The tests where both sides changed the same file pass.
 
+- **Round 5** (`a14f59049`): nothing blocking. Task 14.4 said the three `legacy`-mode files were unchanged. Their `legacy` tests are, but another test in `App.restore-boundary.feature.test.tsx` lost its health-format branch and gained `stream_cursor`, so the task now says tests.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.
