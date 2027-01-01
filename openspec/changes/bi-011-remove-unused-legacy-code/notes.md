@@ -1042,6 +1042,8 @@ BI-042 and BI-043 are archived, so the specs they held are free for this change 
 
 - **Round 3** (`26da460e3`): no findings. CI on it found one: `run-media-pg.cjs` still named the deleted `media-executor` suite. Searched for the name of every file this change deletes outside plans and timing data: nothing else names one.
 
+- **Round 4** (`02bfc8463`): nothing blocking. It expected the copied-helper list to conflict with #1758. Merging `main` after that kept both removals, and adds only #1758's fix of a preview test's timing (#1749).
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.
