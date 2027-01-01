@@ -9,6 +9,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { orderedBatch, ORDERED_PART } from '#test/support/ordered-batch.ts'
 import { applyInProcess } from '#test/support/in-process-apply.ts'
 import { pick, seededRandom } from '#test/support/seeded-sequence.ts'
+import { applyPreviewed } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -165,8 +166,12 @@ describe('lot-bought-as.service', () => {
     await choose({ pk: REEL })
     const restructure = async (change: object) => {
       const { revision } = (await fixture.http(`/batches/${batchId}`)).value
-      const body = { expected_revision: revision, preview: false, change }
-      const { status, value } = await fixture.http(`/batches/${batchId}/restructures`, body)
+      const body = { expected_revision: revision, change }
+      const { status, value } = await applyPreviewed(
+        fixture.http,
+        `/batches/${batchId}/restructures`,
+        body,
+      )
       assert.strictEqual(status, 200, JSON.stringify(value))
       return (value as RestructureResultDto).impact.created_lots.map(({ lot_id: id }) => id!)
     }
