@@ -7,7 +7,7 @@ Six pnpm scripts repeat another command or have no user. One of them, `agents:re
 ## Change identity and linked items
 
 - Canonical change name: `remove-unused-package-scripts`. It has no BI number.
-- Related changes: [BI-011](../bi-011-remove-unused-legacy-code/proposal.md) removes unused legacy code in the apps. It doesn't cover these scripts.
+- Related changes: [BI-011](../../bi-011-remove-unused-legacy-code/proposal.md) removes unused legacy code in the apps. It doesn't cover these scripts.
 
 ## Current behavior and evidence
 
