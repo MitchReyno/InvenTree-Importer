@@ -396,13 +396,15 @@ export function SessionChatPanel({
           </span>
         </Unconfirmed>
       ))}
-      {/* An earlier session's page leaves the lot's other drafts to its current one. */}
+      {/* An earlier session's page leaves the lot's other drafts to its current one. Until a read
+          says which this is, they are only shown. */}
       {!past &&
         others.map(({ id, text, problem: why }) => (
           <Unconfirmed role={why ? 'alert' : 'note'} key={id}>
             Draft for {id === draftKey ? 'this' : 'another'} session of this lot: “{text}” {why}
             <span>
               {id !== draftKey &&
+                current &&
                 !closed &&
                 !elsewhere &&
                 !misaddressed &&
@@ -413,9 +415,11 @@ export function SessionChatPanel({
                     </Button>{' '}
                   </>
                 )}
-              <Button type="button" onClick={() => confirmPending(id)}>
-                Discard draft
-              </Button>
+              {current && (
+                <Button type="button" onClick={() => confirmPending(id)}>
+                  Discard draft
+                </Button>
+              )}
             </span>
           </Unconfirmed>
         ))}

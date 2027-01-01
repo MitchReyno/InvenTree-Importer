@@ -308,6 +308,10 @@ test('an earlier session’s page never puts a newer one’s draft in its box', 
 
   const composer = show({ attemptId: H.attempt, job: undefined })
   expect(box()).toHaveValue('')
+  // It may turn out to be an earlier one, so it can't move or drop that draft yet.
+  expect(screen.getByText(/“For the second”/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Use it for this session' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Discard draft' })).toBeNull()
   composer.show({ attemptId: H.attempt, job: jobIn(H.attempt2) })
   expect(screen.queryByText(/For the second/)).toBeNull()
   composer.show(next)

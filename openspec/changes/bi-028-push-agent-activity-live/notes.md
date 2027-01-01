@@ -605,3 +605,5 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 11 (`2b9364191`): one blocking and one minor, both pre-existing and fixed.
     - "Queued." stayed, or appeared, under a newer session on a page that follows the lot. A confirmation now keeps its message and session, and is named once the box is for another.
     - The transcript went on marking a cancelled session as working until the history was read again. A verified Processing read now decides that for the session it names.
+
+  - Round 12 (`26e5c1fc0`): nothing blocking. Its one minor is fixed: a page still loading could move or discard another session's draft, though it might prove to be an earlier session's. It now only lists such drafts until a verified read names its session as current.
