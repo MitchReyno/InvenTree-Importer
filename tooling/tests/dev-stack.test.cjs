@@ -5,9 +5,7 @@ const { join } = require('node:path')
 const {
   agentChildEnvironment,
   apiChildEnvironment,
-  developmentNeedsDocker,
   prepareDevelopment,
-  recoverOnlyEnv,
   supervisedEnv,
 } = require('../dev/stack.cjs')
 const { resolveDevelopmentSettings } = require('../dev/settings.cjs')
@@ -391,35 +389,6 @@ test('the session worker gets the pinned decoder image and no socket of its own'
   assert.equal('INTAKE_MEDIA_DISPATCH_SOCKET' in worker, false)
 })
 
-test('docker is skipped only for a reap check that uses an external database and no VM', () => {
-  const fake = { kind: 'fake' }
-  const local = { kind: 'local-inventree' }
-  const external = { INTAKE_DEV_ADMIN_URL: 'postgresql://postgres:x@127.0.0.1:1/postgres' }
-  const image = { ...external, INTAKE_MEDIA_DECODER_IMAGE: `sha256:${'a'.repeat(64)}` }
-  assert.equal(developmentNeedsDocker({}, fake, { reapAgents: false, managedVm: false }), true)
-  assert.equal(
-    developmentNeedsDocker(external, fake, { reapAgents: false, managedVm: false }),
-    true,
-  )
-  assert.equal(developmentNeedsDocker(image, fake, { reapAgents: false, managedVm: false }), true)
-  assert.equal(
-    developmentNeedsDocker(external, fake, { reapAgents: true, managedVm: false }),
-    false,
-  )
-  assert.equal(developmentNeedsDocker(external, fake, { reapAgents: true, managedVm: true }), true)
-  assert.equal(
-    developmentNeedsDocker(external, local, { reapAgents: true, managedVm: false }),
-    true,
-  )
-  assert.equal(
-    developmentNeedsDocker({ INTAKE_DEV_ADMIN_URL: '' }, fake, {
-      reapAgents: true,
-      managedVm: false,
-    }),
-    true,
-  )
-})
-
 test('both children get the resolved profile and route, and no drain setting', () => {
   const state = { version: 3, processingUrl: 'p', schedulerUrl: 's' }
   const launch = (settings) => {
@@ -470,31 +439,6 @@ test('both children get the resolved profile and route, and no drain setting', (
     INTAKE_TARGET_PROFILE: 'fake',
     INTAKE_SECRETS_DIR: '/state/secrets',
   })
-})
-
-test('the recover-only check gets the worker environment in its check mode', () => {
-  const settings = {
-    INTAKE_USE_MOCK_AI_AGENTS: 'false',
-    INTAKE_RUN_AGENTS_IN_VM: 'true',
-  }
-  const resolved = resolveDevelopmentSettings(settings, { stateDirectory: '/state' })
-  const agentEnv = agentChildEnvironment({
-    resolved,
-    settings,
-    profile: resolved.profile,
-    root: '/state/root',
-    state: { version: 3, processingUrl: 'p', schedulerUrl: 's' },
-    publicOrigin: 'http://127.0.0.1:4330',
-    targetEnv: { INTAKE_READ_ORIGIN: 'https://inventory.example.com' },
-  })
-  assert.equal('INTAKE_AGENT_RECOVER_ONLY' in agentEnv, false)
-  const shared = { PATH: '/bin' }
-  const env = recoverOnlyEnv(shared, { INTAKE_BLOB_ROOT: '/state/blobs' }, agentEnv)
-
-  assert.equal(env.INTAKE_AGENT_RECOVER_ONLY, '1')
-  assert.equal(env.INTAKE_PROCESSING_PROFILE, 'shared-vm-agent/4')
-  assert.equal(env.INTAKE_BLOB_ROOT, '/state/blobs')
-  assert.equal(env.PATH, '/bin')
 })
 
 test('a requested sign-in mode reaches the API whole, and is never started as anything else', () => {
@@ -564,7 +508,6 @@ test('setup is told where the writer token is only to write or to designate', ()
       publicOrigin: 'http://127.0.0.1:4330',
       readKey: 'synthetic-read-token',
       designation: options.designation ?? null,
-      reapAgents: Boolean(options.reapAgents),
     })
   const writes = { INTAKE_INVENTREE_WRITABLE: '1', INTAKE_ORIGIN: 'http://127.0.0.1:4330' }
   assert.deepEqual(environment(live), { ...writes, INTAKE_INVENTREE_WRITER_TOKEN_FILE: TOKEN_FILE })
@@ -577,8 +520,7 @@ test('setup is told where the writer token is only to write or to designate', ()
     INTAKE_DESIGNATE_LABEL: 'Workshop',
   })
   for (const [target, options] of [
-    [live, { reapAgents: true }],
-    [{ kind: 'local-inventree' }, { reapAgents: true }],
+    [live, { readOnly: true }],
     [{ kind: 'local-inventree' }, { readOnly: true }],
     [reading, { readOnly: true }],
     [{ kind: 'fake' }, {}],

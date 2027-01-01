@@ -89,16 +89,9 @@ function agentChildEnvironment({
 
 /**
  * What setup is told besides the target. Only a start that writes, or a designation, gets what
- * leads to the writer token; a check of held agent slots writes nothing.
+ * leads to the writer token.
  */
-function setupWriterEnvironment({
-  target,
-  resolved,
-  publicOrigin,
-  readKey,
-  designation,
-  reapAgents,
-}) {
+function setupWriterEnvironment({ target, resolved, publicOrigin, readKey, designation }) {
   const live = target.kind === 'read-only' && target.live === true
   const tokenFile = live
     ? { INTAKE_INVENTREE_WRITER_TOKEN_FILE: resolved.live.writerTokenFile }
@@ -111,7 +104,7 @@ function setupWriterEnvironment({
       INTAKE_DESIGNATE_LABEL: designation.label,
     }
   }
-  const writes = (live || target.kind === 'local-inventree') && !resolved.readOnly && !reapAgents
+  const writes = (live || target.kind === 'local-inventree') && !resolved.readOnly
   return writes ? { ...tokenFile, INTAKE_INVENTREE_WRITABLE: '1', INTAKE_ORIGIN: publicOrigin } : {}
 }
 
@@ -193,24 +186,6 @@ async function confirmLocalInventree(settings, target, prepared, readLocalInvent
 }
 
 /**
- * Whether this run talks to a Docker engine. The reap check with an external database does not:
- * it starts no media worker and no shared server. Every other run does, including one that
- * already has a decoder image, because the media worker still launches that image.
- */
-function developmentNeedsDocker(settings, target, options) {
-  if (target.kind === 'local-inventree') {
-    return true
-  }
-  if (options.managedVm) {
-    return true
-  }
-  if (!settings.INTAKE_DEV_ADMIN_URL) {
-    return true
-  }
-  return !options.reapAgents
-}
-
-/**
  * The supervisor's startup order: services with the shared child env, the scoped state root,
  * its lock, then a re-check that the local instance did not change before the lock was held.
  */
@@ -242,14 +217,8 @@ function supervisedEnv(shared, scope, extra) {
   return { ...rest, ...scope, ...extra }
 }
 
-/** The recover-only check's environment (`pnpm agents:reap`): the worker's, in its check mode. */
-function recoverOnlyEnv(shared, scope, agentEnv) {
-  return { ...supervisedEnv(shared, scope, agentEnv), INTAKE_AGENT_RECOVER_ONLY: '1' }
-}
-
 module.exports = {
   agentChildEnvironment,
-  recoverOnlyEnv,
   apiChildEnvironment,
   supervisedEnv,
   prepareDevelopment,
@@ -258,7 +227,6 @@ module.exports = {
   startsApplyRunner,
   applyRunnerConfigPath,
   serviceEnvironment,
-  developmentNeedsDocker,
   confirmLocalInventree,
   startSupervision,
 }
