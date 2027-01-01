@@ -28,6 +28,7 @@ import {
   Link,
   Small,
   ProgressSegments,
+  StandingNote,
   StatePill,
   WORK_STATE,
   type WorkState,
@@ -46,7 +47,7 @@ interface Props {
   attention?: BatchAttentionDto
   unavailable: boolean
   fresh: boolean
-  /** Fresh, and read after the last session change: who works and what holds a slot are current. */
+  /** Fresh, and read after the last session change: who works, slots held and counts are current. */
   current?: boolean
   /** The status lines shown were read after the last status hint (or the read's cursor covers it). */
   statusCurrent?: boolean
@@ -144,6 +145,11 @@ export function ActivityPopover({
         </Note>
       )}
       {data && !fresh && <Note role="status">This workflow observation is stale.</Note>}
+      {data && fresh && !current && (
+        <Note>
+          <StandingNote standing="updating" />
+        </Note>
+      )}
       {batches.map((batch) => {
         const ownCounts = batch === batchId && countsFromAttention ? attention : undefined
         const counts = batchStepCounts(data, batch, ownCounts)

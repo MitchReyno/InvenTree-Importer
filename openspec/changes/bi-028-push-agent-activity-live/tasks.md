@@ -381,6 +381,8 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - [x] 7.0f PR-B5d2: the batch header, Needs You and the unused-file counts (tests, code, docs).
 
+- [x] 7.0g PR-B5d3: the masthead's popover and headline (tests, code, docs).
+
 - [ ] 7.1 RED: renderer, command and server-check tests from the scope above and the shared test list.
 
 - [ ] 7.2 GREEN: the qualification, the contract and server changes, and the audits.
