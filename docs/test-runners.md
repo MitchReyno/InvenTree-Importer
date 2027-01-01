@@ -91,7 +91,7 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
   - **A whole run**, `frontend scripts` or `test-kit test:unit`, against its elapsed time in the reference. Both run a few quick tests, so they are mostly start-up.
 - Only finished work counts, because a run or file that stops early has a short time. A file that failed or skipped every case is left out, and so is a whole run whose command failed.
 - Taking the lowest limits what a change that slows some groups can loosen: the factor rises no further than the lowest group it left alone. A slow runner slows them all. Contracts is judged beside the media decoder and the test kit, which share its runner, so slower validators do not pass as a slow one.
-  **The intake server's unit job and the component job run one group each.** There, a change that slows most files' cases raises the factor as a slow runner does, and can pass until the gate's ceiling (#689). Slower imports or file-level setup do not, because no file's time includes them.
+  **The intake server's unit shards and the component shards run one group each.** Their rollups join the shards' files and add up their elapsed times, so each is judged as one run. There, a change that slows most files' cases raises the factor as a slow runner does, and can pass until the gate's ceiling (#689). Slower imports or file-level setup do not, because no file's time includes them.
 - Refresh the reference when a tooling test says too few files are left, or when a change makes one of several groups quicker, which can lower the factor for its job. The summary shows each group's speed.
   Download several CI runs' `test-speed-*` artifacts, from jobs whose tests passed, slow and fast, but never from a [deep run](#deep-runs-in-ci), of every job that runs the package's groups, and run `node tooling/test-budgets/update-reference.cjs <package> <speed.json>...`. It keeps the reference at about the same scale: one changed group takes its new times, and the others move only by the usual variation between groups.
   After renaming test files, rename them in `reference.json` as well. A refresh needs five matching files in each group.
@@ -147,7 +147,8 @@ Other seeded tests, such as those added after the profiles' plan, keep fixed cou
 - A push to `main` never runs deep, and neither does a draft.
 - The required checks still cover every test that moved. **Integration** and **Functional** fail unless their deep jobs passed, and **Packages and tooling** fails unless **Contracts deep** did.
 - A deep run does not measure coverage for the integration and functional tiers, since its deep jobs take some of their files. **Test speed** is skipped when `deep` is set, because ten times the work would read as slow tests.
-- To add a tier file, list it in `deep-files.json` and in the matrix of its tier's deep job in `intake-tests.yml`. A test holds the two equal.
+- To add a tier file, list it in `deep-files.json` and in a group of its tier's deep job in `intake-tests.yml`. A test holds the two equal, and refuses a group that mixes kinds.
+  A group shares one job, which runs two of its files at a time. Put a quick file in an existing group, and give one that runs for more than about five minutes its own.
 
 ## Coverage
 
@@ -168,9 +169,10 @@ A run is one level's tests, so that its report belongs to that level. `tooling/t
 | `contracts`, `test-kit`, `media-decoder` | `test:unit`                                         | `test:other`                                       |
 | `intake-server`                          | `test:unit`                                         | `test:policy`                                      |
 
+The `component` project and the intake server's `test:unit` are one run for each of their two shards.
 The intake server has two more levels, which only CI runs: `integration`, one run for each of the four `test:pg` shards, and `functional`, one for each of the four `test:functional:parallel` shards and one for `test:functional:serial`.
 
-Each run writes to its own part, `coverage/<suite>/<level>/<part>/lcov.info`, where the part is `tests` for a script, the project's name for a frontend run, and `shard-1` to `shard-4` or `serial` for a tier's shard.
+Each run writes to its own part, `coverage/<suite>/<level>/<part>/lcov.info`, where the part is `tests` for a script, the project's name for a frontend run, and `shard-1` onwards or `serial` for a shard. The `component` project's two shards are `component-1` and `component-2`.
 A level's parts are then merged into `coverage/<suite>/<level>/lcov.info`, which editor coverage extensions read. A level missing a part gets no merged report, and a part that is empty or ends inside a record counts as missing.
 
 **Locally**, `pnpm coverage` makes those runs and prints one table of lines, functions and branches: a row for each level, and a row for each suite over both, where a line counts once and is covered when either level ran it.

@@ -53,7 +53,18 @@ function runArguments(suite, run) {
     return [...filter, 'run', run.script]
   }
 
-  return [...filter, 'exec', 'vitest', 'run', '--project', run.project]
+  const shard = run.shard ? [`--shard=${run.shard}`] : []
+
+  return [...filter, 'exec', 'vitest', 'run', '--project', run.project, ...shard]
+}
+
+/** One measured run's environment: where its report goes, and a script's shard. */
+function runEnvironment(suite, level, run, env = process.env) {
+  return {
+    ...env,
+    [COVERAGE_DIRECTORY]: partDirectory(COVERAGE, suite, level, run.part),
+    ...(run.script && run.shard ? { TEST_SHARD: run.shard } : {}),
+  }
 }
 
 /** Makes one level's runs; true when every one passed. */
@@ -62,10 +73,7 @@ function runLevel(suite, level) {
   for (const run of MEASURED[suite][level].runs) {
     const made = spawnSync('pnpm', runArguments(suite, run), {
       cwd: ROOT,
-      env: {
-        ...process.env,
-        [COVERAGE_DIRECTORY]: partDirectory(COVERAGE, suite, level, run.part),
-      },
+      env: runEnvironment(suite, level, run),
       stdio: 'inherit',
     })
     passed = passed && made.status === 0
@@ -101,7 +109,7 @@ function main(argv) {
   return exitCode(results, { failOnTests: true })
 }
 
-module.exports = { parseArguments, runArguments }
+module.exports = { parseArguments, runArguments, runEnvironment }
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2))

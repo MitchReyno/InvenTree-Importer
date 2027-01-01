@@ -433,6 +433,18 @@ test('a run names each of its projects', () => {
   ])
 })
 
+test('a shard is passed to Vitest, and one that does not exist is refused', () => {
+  assert.equal(projectArguments(['component'], 'r.json', '2/2').at(-1), '--shard=2/2')
+  assert.ok(!projectArguments(['component'], 'r.json').join(' ').includes('--shard'))
+  const shardOf = (...given) =>
+    parseCli(['out', 'list.json', '--only', 'component', ...given]).shard
+  assert.equal(shardOf('--shard', '1/2'), '1/2')
+  assert.equal(shardOf(), null)
+  for (const given of [[], ['2'], ['0/2'], ['3/2'], ['1/2x'], ['--only']]) {
+    assert.throws(() => shardOf('--shard', ...given), /--shard needs <index>\/<count>/)
+  }
+})
+
 test('every Vitest project is in exactly one CI run', () => {
   assert.deepEqual(RUNS.flat().sort(), [...PROJECTS].sort())
 })
@@ -464,6 +476,25 @@ test('a CI job can run one project subset from the full collection list', () => 
 function timingsOf(flags) {
   return measure(parseArguments(['speed.json', '--artifact', 'test-speed-a', ...flags]))
 }
+
+test('a run split into shards takes their times together, and fails when one of them did', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'shards-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const shard = (name, elapsed, failed) => {
+    const path = join(directory, name)
+    writeFileSync(path, JSON.stringify({ elapsed, failed }))
+    return ['--elapsed-file', path]
+  }
+  const first = shard('1.json', { a: 100.5 }, [])
+  const second = shard('2.json', { a: 90, b: 7 }, ['a'])
+  const joined = timingsOf([...first, ...second])
+  assert.deepEqual([joined.elapsed, joined.failedRuns], [{ a: 190.5, b: 7 }, ['a']])
+  assert.deepEqual(joined.missing, [])
+  // A shard that left no time is named, so its half is not read as a quick run.
+  const lone = timingsOf([...first, '--elapsed-file', '/nonexistent/shard-2/elapsed.json'])
+  assert.deepEqual([lone.elapsed, lone.missing], [{ a: 100.5 }, ['shard-2/elapsed.json']])
+  assert.deepEqual(timingsOf([]).elapsed, {})
+})
 
 test('a missing report is named without the runner’s path, and is not a file that did not run', () => {
   const { files, missing, unreported } = timingsOf([
