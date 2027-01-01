@@ -20,7 +20,7 @@ import {
 import { identitySource, matchSummary } from '#/processing/match-view'
 import type { ProcessingClient } from '#/processing/types'
 import { serverQueryKey } from '#/queries/scope'
-import { useFreshRead } from '#/queries/useFreshRead'
+import { useFreshRead, type FreshReason } from '#/queries/useFreshRead'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import { MatchBatchAnswer } from './MatchBatchAnswer'
 import { MatchQuestionForm } from './MatchQuestionForm'
@@ -36,12 +36,12 @@ type Props = {
   questionId?: string
   retiredLotIds: ReadonlySet<string>
   /**
-   * Whether the batch is archived, and whether its Processing read was made since the last live
-   * hint, as shown and at a press.
+   * Whether the batch is archived, and why its Processing read isn't one made since the last live
+   * hint, if it isn't; `settledNow` asks again at a press.
    */
   processing: {
     archived: boolean
-    settled: boolean
+    unavailableReason?: FreshReason
     settledNow: () => boolean
   }
   /** Shown from restored snapshots: nothing can be sent. */
@@ -125,8 +125,12 @@ export function ProcessingMatch({
     if (archived) {
       return 'Resume the batch to change its matches.'
     }
-    if (displayOnly || busy || !fresh.settledAfterHint || !processing.settled) {
-      return fresh.reason ?? 'Updating…'
+    const reasons = [fresh.reason, processing.unavailableReason]
+    if (reasons.includes('Status unavailable')) {
+      return 'Status unavailable'
+    }
+    if (displayOnly || busy || !fresh.settledAfterHint || processing.unavailableReason) {
+      return 'Updating…'
     }
     return undefined
   }

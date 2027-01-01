@@ -106,7 +106,7 @@ async function show({
       client={(available ? client : {}) as unknown as ProcessingClient}
       questionId={questionId}
       retiredLotIds={new Set(retired)}
-      processing={{ archived, settled: true, settledNow: () => true, ...processing }}
+      processing={{ archived, settledNow: () => true, ...processing }}
       displayOnly={displayOnly}
       dirty={false}
       onDirtyChange={vi.fn()}
@@ -192,8 +192,11 @@ test('a check waits for Processing’s read after a live hint, as shown and at t
   expect(client.checkMatches).not.toHaveBeenCalled()
   cleanup()
 
-  await show({ processing: { settled: false } })
-  expect(button(all)).toHaveAccessibleDescription('Updating…')
+  for (const reason of ['Updating…', 'Status unavailable'] as const) {
+    await show({ processing: { unavailableReason: reason } })
+    expect(button(all)).toHaveAccessibleDescription(reason)
+    cleanup()
+  }
 })
 
 test('a lot’s own Search sends only that lot', async () => {

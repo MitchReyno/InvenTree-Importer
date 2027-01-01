@@ -429,7 +429,9 @@ test.each([
   await waitFor(() => expect(send.hasAttribute('disabled')).toBe(processing))
   const reason = within(drawer).queryByText('Resume the batch to send messages.')
   expect(reason !== null).toBe(processing)
-  expect(screen.queryByText(/read-only while this batch is archived/) !== null).toBe(processing)
+  // The header still offers what the page's own batch allows, so the banner doesn't name Resume yet.
+  expect(screen.queryByText(/archived elsewhere/) !== null).toBe(processing)
+  expect(screen.queryByText(/read-only while this batch is archived/)).toBeNull()
 })
 
 test('the drawer closes Send while the Processing read has failed', async () => {

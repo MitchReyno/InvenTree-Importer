@@ -1414,8 +1414,9 @@ export function ProcessingWorkspace({
       {archived && (
         <div role="status">
           <Banner tone="plain">
-            Processing is read-only while this batch is archived. Resume it in the batch header to
-            make changes.
+            {batch.archived
+              ? 'Processing is read-only while this batch is archived. Resume it in the batch header to make changes.'
+              : 'Processing is read-only: this batch was archived elsewhere. The batch header offers Resume once this page catches up, which waits for any unsaved draft.'}
           </Banner>
         </div>
       )}
@@ -1519,7 +1520,7 @@ export function ProcessingWorkspace({
                     retiredLotIds={retiredLotIds}
                     processing={{
                       archived,
-                      settled: fresh.settledAfterHint,
+                      unavailableReason: revisionlessReason,
                       settledNow: fresh.settledAfterHintNow,
                     }}
                     displayOnly={displayOnly}
