@@ -8,6 +8,9 @@ const {
   lstat,
   realpath,
   chmod,
+  readdir,
+  readFile,
+  rename,
   rm,
 } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
@@ -25,6 +28,16 @@ const {
   runBatchWipe,
   truncateSql,
 } = require('../dev/wipe-batches.cjs')
+const { setWitnessesAside, witnessFiles } = require('../dev/witness-files.cjs')
+
+/** A wipe of an app that has written nothing to InvenTree, unless `options` says otherwise. */
+function runWipe(options) {
+  return runBatchWipe({
+    countWitnesses: async () => 0,
+    setAside: async () => ({ count: 0 }),
+    ...options,
+  })
+}
 
 function table(schema, name) {
   return { schema, name }
@@ -188,7 +201,7 @@ test('--yes, which applied migrations still print, is refused and names --write'
 test('a dry run prints the plan and writes nothing', async () => {
   let transacted = false
   const lines = []
-  const result = await runBatchWipe({
+  const result = await runWipe({
     databaseName: 'intake_dev_example',
     catalog: sampleCatalog(),
     counts: new Map([['public.capture_batch', 1]]),
@@ -240,10 +253,10 @@ test('writing requires a stopped app, and does not take the lock to refuse', asy
       throw new Error('blobs should not be removed')
     },
   }
-  await assert.rejects(runBatchWipe({ ...base, appRunning: true }), /development_app_running/)
+  await assert.rejects(runWipe({ ...base, appRunning: true }), /development_app_running/)
   assert.equal(held, false)
   await assert.rejects(
-    runBatchWipe({
+    runWipe({
       ...base,
       appRunning: false,
       holdApp: async () => {
@@ -277,10 +290,10 @@ test('a running app that can pause is paused for a write, after the plan is prin
     },
     removeBlobs: async () => 0,
   }
-  await runBatchWipe({ ...options, write: false })
+  await runWipe({ ...options, write: false })
   assert.deepEqual(steps, [])
   assert.match(lines.join(''), /With --write it pauses, then starts again/)
-  await runBatchWipe({ ...options, write: true })
+  await runWipe({ ...options, write: true })
   assert.deepEqual(steps, ['pause', 'wipe', 'resume'])
 })
 
@@ -288,7 +301,7 @@ test('a write truncates linked tables, rotates history, then removes media files
   const statements = []
   let blobsRemoved = false
   const lines = []
-  const result = await runBatchWipe({
+  const result = await runWipe({
     databaseName: 'intake_dev_example',
     blobRoot: join('state', 'retained', 'blobs'),
     catalog: sampleCatalog(),
@@ -326,7 +339,7 @@ test('a failed history update removes no media files and releases the lock', asy
   let blobsRemoved = false
   let released = false
   await assert.rejects(
-    runBatchWipe({
+    runWipe({
       databaseName: 'intake_dev_example',
       blobRoot: join('state', 'retained', 'blobs'),
       catalog: sampleCatalog(),
@@ -358,7 +371,7 @@ test('a write holds the supervisor lock until the media files are gone', async (
   t.after(() => rm(root, { recursive: true, force: true }))
   const catalog = sampleCatalog()
   const held = { transact: false, blobs: false }
-  await runBatchWipe({
+  await runWipe({
     databaseName: 'intake_dev_example',
     blobRoot: join('state', 'retained', 'blobs'),
     catalog,
@@ -395,7 +408,7 @@ test('a write refuses when the tables changed after the plan was printed', async
   let transacted = false
   const lines = []
   await assert.rejects(
-    runBatchWipe({
+    runWipe({
       databaseName: 'intake_dev_example',
       catalog,
       counts: new Map([['public.capture_batch', 1]]),
@@ -426,7 +439,7 @@ test('a write refuses when configuration starts pointing at a batch', async () =
   let released = false
   let transacted = false
   await assert.rejects(
-    runBatchWipe({
+    runWipe({
       databaseName: 'intake_dev_example',
       catalog,
       counts: new Map([['public.capture_batch', 1]]),
@@ -493,6 +506,7 @@ test('the app record accepts only this app database and its media root', async (
   const read = await readAppRecord(root)
   assert.equal(read.databaseName, databaseName)
   assert.equal(read.targetKind, 'local-inventree')
+  assert.equal(read.ownsInventree, true)
   assert.equal(JSON.stringify(read).includes('secret'), false)
 
   await chmod(join(root, 'app.json'), 0o644)
@@ -515,4 +529,216 @@ test('a database that is not an intake database is refused', () => {
       }),
     /capture_batch_missing/,
   )
+})
+
+test('only the local InvenTree and the mock count as the development one', async (t) => {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'wipe-batches-app-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const apps = [
+    [{ version: 1 }, true],
+    [{ version: 3, target: { kind: 'local-inventree' } }, true],
+    [{ version: 2, target: { kind: 'read-only', live: true } }, false],
+    [{ version: 2, target: { kind: 'local-inventree' } }, false],
+    [{ version: 1, target: { kind: 'read-only' } }, false],
+    [{ version: 3 }, false],
+  ]
+  for (const [fields, expected] of apps) {
+    const record = {
+      databaseName: `intake_dev_${'a'.repeat(32)}`,
+      blobRoot: join(root, 'retained', 'blobs'),
+      ...fields,
+    }
+    await writeFile(join(root, 'app.json'), JSON.stringify(record), { mode: 0o600 })
+    const { ownsInventree } = await readAppRecord(root)
+    assert.equal(ownsInventree, expected, JSON.stringify(fields))
+  }
+})
+
+const WITNESSES = ['1', '2', '3'].map(
+  (digit) => `${digit.repeat(8)}-1111-4111-8111-111111111111.json`,
+)
+
+/** An app that has written three records, and a wipe of it that runs on its real files. */
+async function writtenApp(t) {
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'wipe-witnesses-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const gate = join(root, 'retained/gate')
+  const witnesses = join(gate, 'witnesses')
+  const aside = join(root, 'retained/set-aside-witnesses')
+  await mkdir(witnesses, { recursive: true, mode: 0o700 })
+  await writeFile(join(gate, 'activation.json'), '{}')
+  for (const name of WITNESSES) {
+    await writeFile(join(witnesses, name), name)
+  }
+  const steps = []
+  const lines = []
+  const catalog = sampleCatalog()
+
+  /** The names in each folder of files set aside, oldest run first. */
+  async function setAside() {
+    const folders = await readdir(aside).catch(() => [])
+    return Promise.all(folders.map(async (name) => (await readdir(join(aside, name))).sort()))
+  }
+
+  return {
+    root,
+    gate,
+    witnesses,
+    aside,
+    steps,
+    left: () => readdir(witnesses),
+    setAside,
+    output: () => lines.join(''),
+    wipe: (options) =>
+      runWipe({
+        databaseName: 'intake_dev_example',
+        blobRoot: join(root, 'retained', 'blobs'),
+        catalog,
+        counts: new Map([['public.capture_batch', 1]]),
+        blobFiles: 0,
+        write: true,
+        appRunning: false,
+        root,
+        ownsInventree: true,
+        countWitnesses: async () => (await witnessFiles(root)).names.length,
+        setAside: () => setWitnessesAside(root),
+        ...openWrite(catalog),
+        holdApp: async () => {
+          steps.push('hold')
+          return async () => steps.push('release')
+        },
+        log: (line) => lines.push(line),
+        transact: async (work) => {
+          steps.push('commit')
+          await work(async () => ({ rowCount: 1 }))
+        },
+        removeBlobs: async () => {
+          steps.push('blobs')
+          return 0
+        },
+        ...options,
+      }),
+  }
+}
+
+test('the plan says where the witness files would go, and moves none', async (t) => {
+  const app = await writtenApp(t)
+  await app.wipe({ write: false })
+  assert.match(app.output(), /Would set aside 3 records of InvenTree writes/)
+  assert.ok(app.output().includes(app.aside))
+  assert.match(app.output(), /run: pnpm dev:wipe-batches --write\n$/)
+  assert.equal((await app.left()).length, 3)
+  assert.deepEqual(await app.setAside(), [])
+})
+
+test('a write sets the witness files aside unchanged, and keeps the gate', async (t) => {
+  const app = await writtenApp(t)
+  await app.wipe()
+  assert.deepEqual(app.steps, ['hold', 'commit', 'blobs', 'release'])
+  assert.deepEqual(await app.left(), [])
+  assert.deepEqual(await app.setAside(), [WITNESSES])
+  assert.deepEqual((await readdir(app.gate)).sort(), ['activation.json', 'witnesses'])
+  const [folder] = await readdir(app.aside)
+  const moved = join(app.aside, folder)
+  assert.equal(await readFile(join(moved, WITNESSES[0]), 'utf8'), WITNESSES[0])
+  assert.equal((await lstat(moved)).mode & 0o077, 0)
+  assert.ok(app.output().includes(moved))
+})
+
+test('files set aside earlier are never overwritten', async (t) => {
+  const app = await writtenApp(t)
+  await app.wipe()
+  await writeFile(join(app.witnesses, WITNESSES[0]), 'later')
+  await app.wipe()
+  const kept = await app.setAside()
+  assert.deepEqual(kept.map((names) => names.length).sort(), [1, 3])
+})
+
+test('another InvenTree refuses before anything is touched, and says what to do', async (t) => {
+  const app = await writtenApp(t)
+  await assert.rejects(app.wipe({ ownsInventree: false }), (error) => {
+    assert.equal(error.message, 'wipe_would_block_inventree_writes')
+    assert.match(error.details.join('\n'), /3 records[^]*check InvenTree before approving/)
+    assert.ok(error.details.join('\n').includes(app.root))
+    return true
+  })
+  assert.deepEqual(app.steps, [])
+  assert.equal((await app.left()).length, 3)
+
+  await app.wipe({ ownsInventree: false, write: false })
+  assert.match(app.output(), /With --write this refuses:/)
+  assert.match(app.output(), /\nNothing was changed\.\n$/)
+})
+
+test('another InvenTree first written to after the plan refuses before the commit', async (t) => {
+  const app = await writtenApp(t)
+  const counts = [0, 1]
+  const wipe = app.wipe({ ownsInventree: false, countWitnesses: async () => counts.shift() })
+  await assert.rejects(wipe, /wipe_would_block_inventree_writes/)
+  assert.deepEqual(app.steps, ['hold', 'release'])
+})
+
+test('an app that never wrote to another InvenTree can still be wiped', async (t) => {
+  const app = await writtenApp(t)
+  await rm(app.witnesses, { recursive: true })
+  await app.wipe({ ownsInventree: false })
+  assert.deepEqual(app.steps, ['hold', 'commit', 'blobs', 'release'])
+  assert.deepEqual(await app.setAside(), [])
+})
+
+test('a wipe that does not commit leaves every witness file guarding its rows', async (t) => {
+  const app = await writtenApp(t)
+  const transact = async () => {
+    throw new Error('connection_lost')
+  }
+  await assert.rejects(app.wipe({ transact }), /connection_lost/)
+  assert.equal((await app.left()).length, 3)
+  assert.deepEqual(await app.setAside(), [])
+})
+
+test('a stop after the commit, before or between moves, is finished by the next run', async (t) => {
+  for (const moves of [0, 1, 2]) {
+    const app = await writtenApp(t)
+    let moved = 0
+    async function move(from, to) {
+      if (moved === moves) {
+        throw new Error('disk_full')
+      }
+      await rename(from, to)
+      moved += 1
+    }
+    const setAside = () => setWitnessesAside(app.root, { move })
+    await assert.rejects(app.wipe({ setAside }), /disk_full/)
+    assert.deepEqual(app.steps, ['hold', 'commit', 'release'])
+    assert.equal((await app.left()).length, 3 - moves)
+    assert.match(app.output(), /can't write to InvenTree\. Run pnpm dev:wipe-batches --write again/)
+
+    await app.wipe()
+    assert.deepEqual(await app.left(), [])
+    assert.deepEqual((await app.setAside()).flat().sort(), WITNESSES)
+  }
+})
+
+test('media files that cannot be removed do not leave the app unable to write', async (t) => {
+  const app = await writtenApp(t)
+  const removeBlobs = async () => {
+    throw new Error('blob_symlink_refused')
+  }
+  await assert.rejects(app.wipe({ removeBlobs }), /blob_symlink_refused/)
+  assert.deepEqual(await app.left(), [])
+})
+
+test('a witness folder that holds anything else, or is a link, stops it before the plan', async (t) => {
+  const app = await writtenApp(t)
+  await writeFile(join(app.witnesses, 'notes.txt'), '')
+  await assert.rejects(app.wipe(), (error) => {
+    assert.equal(error.message, 'unexpected_gate_contents')
+    assert.ok(error.details[0].includes(app.witnesses))
+    return true
+  })
+  await rm(join(app.witnesses, 'notes.txt'))
+  await rename(app.witnesses, join(app.root, 'elsewhere'))
+  await symlink(join(app.root, 'elsewhere'), app.witnesses)
+  await assert.rejects(app.wipe(), /unexpected_gate_contents/)
+  assert.deepEqual(app.steps, [])
 })
