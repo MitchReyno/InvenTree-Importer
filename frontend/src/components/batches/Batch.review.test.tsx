@@ -10,6 +10,7 @@ import { expect, test, vi } from 'vitest'
 import { type MediaSnapshotDto } from '@invimport/contracts'
 import type { ProcessingClient } from '#/processing/types'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { pickOption } from '#/test/picker'
 import { render } from '#/test/render'
 import { Batch } from '#/components/batches/Batch'
 import type { Client } from '#/capture/client'
@@ -351,32 +352,73 @@ test('a failed delivery of saved instructions keeps its retry after the save rel
   ).toBeVisible()
 })
 
+const crystal = {
+  id: '90000000-0000-4000-8000-000000000001',
+  evidence_version_id: '90000000-0000-4000-8000-000000000002',
+  page: 1,
+  region: {
+    kind: 'pixels',
+    x: 0,
+    y: 0,
+    width: 1,
+    height: 1,
+    source_width: 9,
+    source_height: 9,
+  },
+  readings: { markings: ['16 MHz crystal'] },
+  visible_count: null,
+  status: 'active',
+  supersedes_observation_id: null,
+  origin: 'agent',
+  agent_session_id: '90000000-0000-4000-8000-000000000003',
+  operator_edited: false,
+  revision: '12',
+  lot_id: a,
+  suggested_lot_ids: [],
+}
+
+const crystalPhoto = (): MediaClient => ({
+  removalImpact: vi.fn(),
+  snapshot: vi.fn(
+    async () =>
+      ({
+        batch_id: batchId,
+        revision: '9',
+        groups: [],
+        evidence: [
+          {
+            id: '90000000-0000-4000-8000-000000000004',
+            label: 'Front label',
+            linked_subject_ids: [a],
+            versions: [
+              {
+                id: crystal.evidence_version_id,
+                evidence_id: '90000000-0000-4000-8000-000000000004',
+                kind: 'original',
+                state: 'ready',
+                pages: [
+                  {
+                    page: 1,
+                    width: 900,
+                    height: 600,
+                    preview_id: '90000000-0000-4000-8000-000000000005',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        attachments: [],
+        derivations: [],
+      }) as unknown as MediaSnapshotDto,
+  ),
+  edit: vi.fn(),
+  upload: vi.fn(),
+})
+
 test('Batch sends the region move for a new lot at the revision that made the lot', async () => {
   const e = '30000000-0000-4000-8000-000000000007'
-  const region = {
-    id: '90000000-0000-4000-8000-000000000001',
-    evidence_version_id: '90000000-0000-4000-8000-000000000002',
-    page: 1,
-    region: {
-      kind: 'pixels',
-      x: 0,
-      y: 0,
-      width: 1,
-      height: 1,
-      source_width: 9,
-      source_height: 9,
-    },
-    readings: { markings: ['16 MHz crystal'] },
-    visible_count: null,
-    status: 'active',
-    supersedes_observation_id: null,
-    origin: 'agent',
-    agent_session_id: '90000000-0000-4000-8000-000000000003',
-    operator_edited: false,
-    revision: '12',
-    lot_id: a,
-    suggested_lot_ids: [],
-  }
+  const region = crystal
   const regioned = { ...batch, evidence_observations: [region] } as typeof batch
   const withLot = {
     ...regioned,
@@ -394,44 +436,7 @@ test('Batch sends the region move for a new lot at the revision that made the lo
       request.change.kind === 'add_lot' ? withLot : { ...withLot, revision: '14' },
     ),
   } as unknown as Client
-  const media: MediaClient = {
-    removalImpact: vi.fn(),
-    snapshot: vi.fn(
-      async () =>
-        ({
-          batch_id: batchId,
-          revision: '9',
-          groups: [],
-          evidence: [
-            {
-              id: '90000000-0000-4000-8000-000000000004',
-              label: 'Front label',
-              linked_subject_ids: [a],
-              versions: [
-                {
-                  id: region.evidence_version_id,
-                  evidence_id: '90000000-0000-4000-8000-000000000004',
-                  kind: 'original',
-                  state: 'ready',
-                  pages: [
-                    {
-                      page: 1,
-                      width: 900,
-                      height: 600,
-                      preview_id: '90000000-0000-4000-8000-000000000005',
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-          attachments: [],
-          derivations: [],
-        }) as unknown as MediaSnapshotDto,
-    ),
-    edit: vi.fn(),
-    upload: vi.fn(),
-  }
+  const media = crystalPhoto()
   render(
     <ApiClientsProvider value={{ media }}>
       <Batch
@@ -459,8 +464,59 @@ test('Batch sends the region move for a new lot at the revision that made the lo
   })
   expect(moved[1]).toEqual({
     expected_revision: '13',
-    change: { kind: 'observation_move', observation_id: region.id, lot_id: e },
+    change: {
+      kind: 'observation_move',
+      observation_id: region.id,
+      lot_id: e,
+      shown: { lot_id: region.lot_id, group: [region.id] },
+    },
   })
+})
+
+test('a move refused because another photo was restored shows that region, and can be chosen again', async () => {
+  const other = { ...crystal, id: '90000000-0000-4000-8000-000000000006', same_item_as: crystal.id }
+  const again = { ...other, readings: { markings: ['Crystal again'] } }
+  const hidden = { ...batch, evidence_observations: [crystal] } as typeof batch
+  // Restoring a photo raises the batch's event sequence, and not its revision.
+  const restored = {
+    ...hidden,
+    cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + 1) },
+    evidence_observations: [crystal, again],
+  } as typeof batch
+  history.replaceState(null, '', `#${batchId}/review/map`)
+  const user = userEvent.setup()
+  const client = {
+    read: vi.fn(async () => restored).mockResolvedValueOnce(hidden),
+    edit: vi.fn().mockRejectedValueOnce(new IntakeRequestError(409, 'region_changed')),
+  } as unknown as Client
+  render(
+    <ApiClientsProvider value={{ media: crystalPhoto() }}>
+      <Batch
+        id={batchId}
+        route={`${batchId}/review/map`}
+        client={client}
+        manual={manualClient()}
+        onDirtyChange={vi.fn()}
+      />
+    </ApiClientsProvider>,
+  )
+
+  const move = async () => {
+    await pickOption(user, 'Move 16 MHz crystal to', 'No lot')
+    await user.click(screen.getByRole('button', { name: 'Move 16 MHz crystal' }))
+  }
+
+  await screen.findByRole('combobox', { name: 'Move 16 MHz crystal to' })
+  await move()
+
+  expect(await screen.findByText(/A region changed after you chose/)).toBeVisible()
+  expect(await screen.findByText(/^16 MHz crystal changed after you chose/)).toBeVisible()
+  expect(screen.getByRole('combobox', { name: 'Move Crystal again to' })).toBeVisible()
+  await move()
+  const shown = vi
+    .mocked(client.edit)
+    .mock.calls.map(([, { change }]) => change.kind === 'observation_move' && change.shown.group)
+  expect(shown).toEqual([[crystal.id], [crystal.id, other.id]])
 })
 
 test('Review shows no unavailable banner while the operator review is first read, only once that read fails', async () => {

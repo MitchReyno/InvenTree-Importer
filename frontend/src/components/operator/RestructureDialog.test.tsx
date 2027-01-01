@@ -339,3 +339,45 @@ it('an observation whose new lot was removed moves to the first one when another
     expect(screen.getByLabelText(`Observation: ${name}`)).toHaveDisplayValue('New lot 1: Reels · 2')
   }
 })
+
+it('asks where a region goes whose photo was restored once the split was previewed', async () => {
+  const user = userEvent.setup()
+
+  const cursor = (sequence: string) => ({ stream_id: 'stream', sequence })
+
+  // Restoring a photo raises the batch's event sequence, and not its revision.
+  const restored = {
+    ...batch,
+    cursor: cursor('9'),
+    lots: [{ ...batch.lots[0], evidence_observation_ids: ['o1', 'o2', 'o3'] }],
+    evidence_observations: [...batch.evidence_observations, observation('o3', 'Tube')],
+  } as unknown as CaptureSnapshotDto
+  const restructure = previewOnly()
+  render(
+    <RestructureDialog
+      kind="split"
+      batch={{ ...batch, cursor: cursor('8') } as unknown as CaptureSnapshotDto}
+      lotIds={['l1']}
+      client={{ restructure } as unknown as OperatorReviewClient}
+      disabled={false}
+      read={async () => restored}
+      reload={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  )
+  await user.type(screen.getByLabelText('New lot 1 quantity'), '1')
+  await user.type(screen.getByLabelText('New lot 2 quantity'), '2')
+  await user.click(screen.getByRole('button', { name: 'Preview impact' }))
+  const apply = await screen.findByRole('button', { name: /^(Apply|Split)/ })
+  restructure.mockRejectedValueOnce(new IntakeRequestError(409, 'region_changed'))
+  await user.click(apply)
+
+  await screen.findByText(/observations changed since you began/)
+  expect(screen.getByLabelText('Observation: Tube')).toHaveDisplayValue(/^New lot 1/)
+  await user.click(screen.getByRole('button', { name: 'Preview impact' }))
+  await waitFor(() => expect(restructure).toHaveBeenCalledTimes(3))
+  const { children } = restructure.mock.calls[2][1].change
+  expect(
+    children.flatMap((child: { observation_ids?: string[] }) => child.observation_ids ?? []).sort(),
+  ).toEqual(['o1', 'o2', 'o3'])
+})

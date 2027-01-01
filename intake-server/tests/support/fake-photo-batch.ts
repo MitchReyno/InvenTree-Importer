@@ -77,7 +77,7 @@ export function fakePhotoBatch() {
           members().find((row) => row.evidence_observation_id === id && row.status === 'active')
             ?.lot_id
         for (const row of observations()) {
-          if (row.same_item_as && (!lotOf(row.id) || lotOf(row.id) !== lotOf(row.same_item_as))) {
+          if (row.same_item_as && lotOf(row.id) !== lotOf(row.same_item_as)) {
             row.same_item_as = null
           }
         }

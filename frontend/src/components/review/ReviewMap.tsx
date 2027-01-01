@@ -14,7 +14,7 @@ import {
 } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import { ReviewMapSkeleton } from './ReviewMapSkeleton'
-import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+import { shownRegion, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { RegionStage } from './RegionStage'
 import { reviewMap, type MapEdge } from '#/operator/review-map'
 import { regionChanged, regionPlace, useRegionChoice } from '#/operator/useRegionChoice'
@@ -137,6 +137,9 @@ export function ReviewMap({
   const regionLabel = new Map(regions.map((region) => [region.id, region.label]))
 
   const placeOf = (id: string) => regionPlace(batch.evidence_observations, id)
+
+  const isSameItem = (id: string, other: string) =>
+    shownRegion(batch.evidence_observations, id)?.group.includes(other) ?? false
 
   const lotLabel = new Map(map.lots.map((lot) => [lot.id, lot.label]))
   // A merge or split retires lots; only active, unadded lots stay chosen.
@@ -277,7 +280,8 @@ export function ReviewMap({
                           {region.lotId && <VisuallyHidden> supports</VisuallyHidden>}{' '}
                           {region.lotId ? lotLabel.get(region.lotId) : <Muted>no lot</Muted>}
                         </span>
-                        {markSameItem && region.lotId && (
+                        {/* A pair in no lot is offered only its way apart. */}
+                        {markSameItem && (region.lotId || region.sameItemAs) && (
                           <SameItem
                             region={region}
                             others={regions.filter(
@@ -288,6 +292,7 @@ export function ReviewMap({
                             )}
                             disabled={disabled}
                             placeOf={placeOf}
+                            isSameItem={isSameItem}
                             mark={markSameItem}
                           />
                         )}
@@ -530,18 +535,21 @@ function SameItem({
   others,
   disabled,
   placeOf,
+  isSameItem,
   mark,
 }: {
   region: { id: string; label: string; sameItemAs?: string }
   others: { id: string; label: string; file: string }[]
   disabled: boolean
   placeOf: (observationId: string) => string
+  /** Whether the two show as one item, whichever of its regions they are shown under. */
+  isSameItem: (observationId: string, other: string) => boolean
   mark: (observationId: string, sameAs: string | null) => Promise<unknown>
 }) {
   // Marking joins both regions' groups, so the choice is about both.
   const choice = useRegionChoice(
     (other) => `${placeOf(region.id)} ${placeOf(other)}`,
-    (other) => region.sameItemAs === other,
+    (other) => isSameItem(region.id, other),
   )
   const chosen = choice.value
   if (region.sameItemAs) {

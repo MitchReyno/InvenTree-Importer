@@ -1,0 +1,30 @@
+# Notes
+
+## Scope and bar
+
+In scope: every operator command that moves a region or changes a mark, and the Map's alert, as the proposal says. Non-goals: how a lot's count treats hidden regions, the agents' own commands, and the page's general message after a lost answer.
+
+A finding blocks when an operator can reach it in normal use, with one client or two, and it loses or wrongly changes a mark or a region's lot, or leaves them unable to choose again.
+
+## Decisions and departures
+
+- 2027-01-02T02:30+11:00, task 1.2: the head rule (DR-1) settles a case the owner's decision leaves open, a shown region that isn't the head. It moves alone, because the operator has just parted it from the region the hidden ones are marked with.
+- 2027-01-02T02:30+11:00, task 1.4: the page never took a batch whose regions changed at the same capture revision, so "choose again" would have been refused each time. DR-6 now covers it.
+- 2027-01-02T02:30+11:00, task 1.3: the split check was first planned for the groups of named regions only. It now covers every region the lot shows, which is simpler and also catches an unmarked region restored meanwhile.
+- 2027-01-02T02:30+11:00, task 1.2: moves, splits and merges by the operator now refuse a lot over 100 regions (DR-8). Only the lead session's commands checked this before.
+- 2027-01-02T02:30+11:00, task 1.3: an `observation` edit that names an existing region and a lot follows DR-1 but sends nothing of what was shown, because the page never sends a lot for an existing region.
+
+## Pre-review impact check
+
+Before round 1, 2027-01-02T02:50+11:00. Every reader of `same_item_as` was searched for (`same_item_as`, `sameItemAs`, `lotItemCount`, `readEvidenceObservations`):
+
+- The Map, its count and `useRegionChoice` read the head the same way as a marked first region. `SameItem` compared only the region's own mark, so it now asks whether the two show as one item.
+- `brief-removal.service.ts` drops a link to a hidden observation from a frozen brief, and `estimate-evidence.ts` digests the mark with the regions shown. Both already changed when a photo was deleted.
+- Every place that orders two reads of a batch was listed (`isNewer` in `Batch.tsx`, `newest` in `usePreviewedCommand.ts`). A save's reply could also overwrite a later cached read of the same revision, so it uses the same rule now.
+
+What was tried against the change:
+
+- The first region hidden, another hidden, both hidden; the head or another region moved, marked, unmarked, suggested, split and merged; out of any lot and back.
+- A photo deleted or restored before the choice, between the choice and the save, and racing the save in PostgreSQL. A choice sent again on the newest revision after a conflict. By reading only: a resend with the same key is answered from its stored reply, before this check.
+- Each of four rules was removed from the server in turn, and the seeded test failed each time. With the page's rule for reads removed, the refusal and split tests fail.
+- A lot filled to 100 regions by hidden ones.

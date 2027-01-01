@@ -14,6 +14,7 @@ import {
   activeObservationIds,
   markLotEdited,
   moveObservationsByOperator,
+  requireEachPlaced,
 } from './evidence-observations.service.ts'
 import { carriedStock } from './stock-details.service.ts'
 import { insertDisposition, insertInstruction } from './instructions.repository.ts'
@@ -112,6 +113,8 @@ async function splitLot(client: PoolClient, scope: OperatorCommandScope, change:
   requireActiveLots(scope, [change.lot_id])
   const original = lot(scope, change.lot_id)
   const created: OperatorImpactDto['created_lots'] = []
+  const placed = change.children.flatMap((child) => child.observation_ids ?? [])
+  await requireEachPlaced(client, scope.batchId, change.lot_id, placed)
   for (const child of change.children) {
     const childId = await scope.addLot(child.label, original.part_subject_id)
     await scope.setSelection(childId, 'quantity', { mode: 'set', value: child.quantity })
@@ -134,6 +137,7 @@ async function splitLot(client: PoolClient, scope: OperatorCommandScope, change:
         change.lot_id,
         childId,
         scope.nextRevision,
+        placed,
       )
     }
     created.push({ lot_id: childId, label: child.label })

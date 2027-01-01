@@ -1,6 +1,7 @@
 import type { CaptureEditDto, ProposeLotArgsDto } from '@invimport/contracts'
 import { LOTS } from './fake-manual-batch.ts'
 import { BATCH } from './fake-manual-run.ts'
+import { chosenOn } from './shown-regions.ts'
 import { fakePhotoBatch, PHOTO, region } from './fake-photo-batch.ts'
 import { captureService } from '#/capture/capture.service.ts'
 import { proposeLot, recordObservation, regroup } from '#/capture/evidence-observations.service.ts'
@@ -15,8 +16,15 @@ export function fakeLead() {
   const { client, config, pool, tables, writer } = photo
   const revision = () => String(tables.capture_batch![0]!.revision)
   const service = captureService(pool, config)
-  const edit = (change: CaptureEditDto['change']) =>
-    service.edit(BATCH, `edit ${revision()}`, { expected_revision: revision(), change })
+  let sent = 0
+  const send = (change: CaptureEditDto['change'], expected_revision = revision()) => {
+    sent += 1
+    return service.edit(BATCH, `edit ${sent}`, { expected_revision, change })
+  }
+  const shown = async () => (await service.read(BATCH)).evidence_observations
+  /** An edit as Review sends it, chosen on the batch as it is now. */
+  const edit = async (change: Record<string, unknown>) =>
+    send(chosenOn(await shown(), change) as CaptureEditDto['change'])
   const propose = (args: Partial<ProposeLotArgsDto> & { observation_ids: string[] }) =>
     proposeLot(client, writer, { base_revision: revision(), ...args })
   const move = (moves: [observation: string, lot: string][], base_revision = revision()) =>
@@ -32,5 +40,5 @@ export function fakeLead() {
       readings: readings('NEW'),
       ...change,
     })
-  return { ...photo, edit, move, propose, record, revision }
+  return { ...photo, edit, move, propose, record, revision, send, shown }
 }

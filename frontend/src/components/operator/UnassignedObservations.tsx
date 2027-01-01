@@ -1,6 +1,6 @@
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
-import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { shownRegion, type CaptureEditDto, type CaptureSnapshotDto } from '@invimport/contracts'
 import { observationImage } from '#/media/images'
 import {
   HelpButton,
@@ -94,6 +94,7 @@ export function UnassignedObservations({ batch, edit, disabled }: Props) {
                         observation_id: observation.id,
                         lot_id: lotId,
                         decision: 'accept',
+                        shown: shownRegion(observations, observation.id)!,
                       })
                     }
                   >

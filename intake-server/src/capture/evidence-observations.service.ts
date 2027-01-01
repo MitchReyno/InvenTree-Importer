@@ -12,8 +12,9 @@ import type {
   RegroupMoveDto,
   LotFormingOutcomeDto,
   EvidenceReadingsDto,
+  ShownRegionDto,
 } from '@invimport/contracts'
-import { lotItemCount, validate } from '@invimport/contracts'
+import { lotItemCount, sameShownRegion, shownRegion, validate } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { lockMediaRevision } from '#/media/batches.service.ts'
 import { removedVersionIds, requirePresentVersion } from '#/media/removal/removal.service.ts'
@@ -26,10 +27,11 @@ import {
   lockEvidenceObservations,
   lockSuggestedObservation,
   selectLotCountFacts,
-  selectSameItemFollowers,
+  selectSameItemGroup,
   updateEvidenceObservation,
   updateEvidenceObservations,
 } from './evidence-observations.repository.ts'
+import { readEvidenceObservations } from './evidence-observation-read.service.ts'
 import {
   countActiveMembers,
   deleteMembership,
@@ -93,6 +95,7 @@ async function requireObservationRoom(client: PoolClient, batchId: string) {
   }
 }
 
+/** Counts those on removed photos too, since restoring a photo adds them to what the batch shows. */
 async function requireLotRoom(client: PoolClient, lotId: string) {
   const rows = await countActiveMembers(client, lotId)
   if (Number(rows.rows[0].count) > MAX_LOT_OBSERVATIONS) {
@@ -865,8 +868,70 @@ async function moveByOperator(
   }
 }
 
-/** A same-item mark holds only while both observations are active in one lot; moves end it. */
-// TODO(#1711): also ends the mark of a region whose photo is removed, which the operator can't see.
+/** What the batch shows of its observations now, by the read the operator's page is given. */
+async function observationsShown(client: PoolClient, batchId: string) {
+  const { observations } = await readEvidenceObservations(client, batchId)
+  return observations
+}
+
+type ObservationsShown = Awaited<ReturnType<typeof observationsShown>>
+
+/**
+ * Refuses a move or mark of an observation that isn't in the lot, or shown with the same item, as
+ * when the operator chose. Deleting or restoring a photo changes that without a Capture revision.
+ */
+function requireShown(
+  now: ObservationsShown,
+  observationId: string,
+  chosenOn: ShownRegionDto | null,
+) {
+  const shown = shownRegion(now, observationId)
+  if (!shown || !chosenOn || !sameShownRegion(shown, chosenOn)) {
+    fail('region_changed', 409)
+  }
+}
+
+/** Whether the page shows this observation as the one its group's others are the same item as. */
+const isGroupHead = (now: ObservationsShown, id: string) =>
+  now.some((item) => item.id === id && !item.same_item_as)
+
+/**
+ * The observations on removed photos that go where this one goes. They stay with the one their group
+ * is shown under, so that their marks never end without the operator seeing it.
+ */
+async function hiddenWith(
+  client: PoolClient,
+  batchId: string,
+  row: Pick<LockedObservation, 'id' | 'sameItemAs'>,
+  now: ObservationsShown,
+) {
+  if (!isGroupHead(now, row.id)) {
+    return []
+  }
+  const group = await selectSameItemGroup(client, batchId, row.sameItemAs ?? row.id)
+  return group.map(({ id }) => id).filter((id) => !now.some((item) => item.id === id))
+}
+
+/** Moves an observation, with those on removed photos that go along, and marks each edited. */
+async function moveRegion(
+  client: PoolClient,
+  batchId: string,
+  row: LockedObservation,
+  to: string | null,
+  now: ObservationsShown,
+  revision: bigint,
+) {
+  const along = row.lotId === to ? [] : await hiddenWith(client, batchId, row, now)
+  for (const id of [row.id, ...along]) {
+    await updateEvidenceObservation(client, id, { operatorEdited: true, revision })
+    await moveByOperator(client, batchId, id, row.lotId, to, revision)
+  }
+  if (to) {
+    await requireLotRoom(client, to)
+  }
+}
+
+/** A same-item mark holds only while both observations are in one lot, or in none; moves end it. */
 async function dropBrokenSameItems(client: PoolClient, batchId: string) {
   await clearBrokenSameItems(client, batchId)
 }
@@ -906,6 +971,9 @@ async function markSameItem(
     fail('observation_not_found', 404)
   }
 
+  const now = await observationsShown(client, batchId)
+  requireShown(now, row.id, change.shown)
+
   const edited = (ids: string[], sameItemAs?: string | null) =>
     updateEvidenceObservations(client, ids, {
       operatorEdited: true,
@@ -916,29 +984,33 @@ async function markSameItem(
   // Every observation whose mark changes, with its mark before and after.
   const marked: { id: string; before: string | null; after: string | null }[] = []
   if (!target) {
-    // Clearing a mark that isn't set changes nothing, so the observation keeps its revision.
-    if (row.sameItemAs === null) {
+    // Clearing a mark that isn't shown changes nothing, so the observation keeps its revision.
+    if (isGroupHead(now, row.id)) {
       return undefined
     }
     await edited([row.id], null)
     marked.push({ id: row.id, before: row.sameItemAs, after: null })
   } else {
+    requireShown(now, target.id, change.same_as_shown)
     if (!row.lotId || row.lotId !== target.lotId) {
       fail('same_item_different_lots', 409)
     }
+    const own = row.sameItemAs ?? row.id
     const root = target.sameItemAs ?? target.id
     // Marking it the same as the group it is already in, either way round, changes nothing.
-    if (row.sameItemAs === root || root === row.id) {
+    if (own === root) {
       return undefined
     }
-    if (root !== row.id) {
-      const followers = await selectSameItemFollowers(client, batchId, row.id)
-      await edited([row.id, ...followers.map((follower) => follower.id)], root)
-      marked.push({ id: row.id, before: row.sameItemAs, after: root })
-      for (const follower of followers) {
-        marked.push({ id: follower.id, before: row.id, after: root })
-      }
+    // The one its group is shown under brings the group, those on removed photos included.
+    const group = isGroupHead(now, row.id) ? await selectSameItemGroup(client, batchId, own) : []
+    const others = group.filter((member) => member.id !== row.id)
+    for (const member of [row, ...others]) {
+      marked.push({ id: member.id, before: member.sameItemAs, after: root })
     }
+    await edited(
+      marked.map((mark) => mark.id),
+      root,
+    )
     await edited([target.id])
   }
   if (row.lotId) {
@@ -1226,17 +1298,20 @@ async function applyOneObservationEdit(
       })
     }
     if (change.lot_id !== undefined) {
-      await moveByOperator(client, batchId, id, from, change.lot_id, revision)
+      const now = await observationsShown(client, batchId)
+      const row = await lockActiveObservation(client, batchId, id)
+      await moveRegion(client, batchId, row, change.lot_id, now, revision)
     }
     return
   }
   if (change.kind === 'observation_move') {
     const row = await lockActiveObservation(client, batchId, change.observation_id)
-    await updateEvidenceObservation(client, row.id, { operatorEdited: true, revision })
-    await moveByOperator(client, batchId, row.id, row.lotId, change.lot_id, revision)
+    const now = await observationsShown(client, batchId)
+    requireShown(now, row.id, change.shown)
+    await moveRegion(client, batchId, row, change.lot_id, now, revision)
     return
   }
-  if (change.lot_id) {
+  if ('lot_id' in change && change.lot_id) {
     const members = await selectMembership(client, batchId, change.lot_id, change.observation_id)
     if (members[0]?.status !== 'suggested') {
       fail('suggestion_not_found', 404)
@@ -1246,8 +1321,9 @@ async function applyOneObservationEdit(
       return
     }
     const row = await lockActiveObservation(client, batchId, change.observation_id)
-    await updateEvidenceObservation(client, row.id, { operatorEdited: true, revision })
-    await moveByOperator(client, batchId, row.id, row.lotId, change.lot_id, revision)
+    const now = await observationsShown(client, batchId)
+    requireShown(now, row.id, change.shown)
+    await moveRegion(client, batchId, row, change.lot_id, now, revision)
     return
   }
   const suggestions = await lockSuggestedObservation(client, batchId, change.observation_id)
@@ -1284,7 +1360,29 @@ export async function activeObservationIds(client: PoolClient, batchId: string, 
   return rows.map((row) => row.id)
 }
 
-/** Operator split or merge: the observations move with the physical items and become edited. */
+/**
+ * Refuses a split that leaves out an observation the lot shows, such as one whose photo was restored
+ * since the operator chose where each goes. One that names none leaves them all on the lot it splits.
+ */
+export async function requireEachPlaced(
+  client: PoolClient,
+  batchId: string,
+  lotId: string,
+  placed: readonly string[],
+) {
+  if (!placed.length) {
+    return
+  }
+  const now = await observationsShown(client, batchId)
+  if (now.some((item) => item.lot_id === lotId && !placed.includes(item.id))) {
+    fail('region_changed', 409)
+  }
+}
+
+/**
+ * Operator split or merge: the observations move with the physical items and become edited. Those on
+ * removed photos go with the one their group is shown under, unless the command places them itself.
+ */
 export async function moveObservationsByOperator(
   client: PoolClient,
   batchId: string,
@@ -1292,9 +1390,21 @@ export async function moveObservationsByOperator(
   from: string,
   to: string,
   nextRevision: string,
+  /** Every observation the command names, in whichever lot it puts them. */
+  placed: readonly string[] = observationIds,
 ) {
+  if (!observationIds.length) {
+    return
+  }
   const revision = BigInt(nextRevision)
+  const now = await observationsShown(client, batchId)
+  const moving = [...observationIds]
   for (const observationId of observationIds) {
+    const row = await lockActiveObservation(client, batchId, observationId)
+    const along = await hiddenWith(client, batchId, row, now)
+    moving.push(...along.filter((id) => !placed.includes(id)))
+  }
+  for (const observationId of moving) {
     const row = await lockActiveObservation(client, batchId, observationId)
     if (row.lotId !== from) {
       fail('observation_not_in_lot', 409)
@@ -1302,6 +1412,7 @@ export async function moveObservationsByOperator(
     await updateEvidenceObservation(client, observationId, { operatorEdited: true, revision })
     await moveByOperator(client, batchId, observationId, from, to, revision)
   }
+  await requireLotRoom(client, to)
   // After every move, so a marked pair that moves together keeps its mark.
   await dropBrokenSameItems(client, batchId)
 }

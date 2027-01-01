@@ -15004,7 +15004,9 @@
                 "required": [
                   "kind",
                   "observation_id",
-                  "same_as"
+                  "same_as",
+                  "shown",
+                  "same_as_shown"
                 ],
                 "properties": {
                   "kind": {
@@ -15025,6 +15027,75 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "shown": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "lot_id",
+                      "group"
+                    ],
+                    "properties": {
+                      "lot_id": {
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "group": {
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "same_as_shown": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "lot_id",
+                          "group"
+                        ],
+                        "properties": {
+                          "lot_id": {
+                            "anyOf": [
+                              {
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "group": {
+                            "minItems": 1,
+                            "maxItems": 100,
+                            "uniqueItems": true,
+                            "type": "array",
+                            "items": {
+                              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                              "type": "string"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               },
@@ -15034,7 +15105,8 @@
                 "required": [
                   "kind",
                   "observation_id",
-                  "lot_id"
+                  "lot_id",
+                  "shown"
                 ],
                 "properties": {
                   "kind": {
@@ -15055,6 +15127,120 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "shown": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "lot_id",
+                      "group"
+                    ],
+                    "properties": {
+                      "lot_id": {
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "group": {
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "kind",
+                  "observation_id",
+                  "lot_id",
+                  "decision",
+                  "shown"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "observation_suggestion",
+                    "type": "string"
+                  },
+                  "observation_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "lot_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "decision": {
+                    "const": "accept",
+                    "type": "string"
+                  },
+                  "shown": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "lot_id",
+                      "group"
+                    ],
+                    "properties": {
+                      "lot_id": {
+                        "anyOf": [
+                          {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "group": {
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "kind",
+                  "observation_id",
+                  "decision"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "observation_suggestion",
+                    "type": "string"
+                  },
+                  "observation_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "decision": {
+                    "const": "accept",
+                    "type": "string"
                   }
                 }
               },
@@ -15080,16 +15266,8 @@
                     "type": "string"
                   },
                   "decision": {
-                    "anyOf": [
-                      {
-                        "const": "accept",
-                        "type": "string"
-                      },
-                      {
-                        "const": "dismiss",
-                        "type": "string"
-                      }
-                    ]
+                    "const": "dismiss",
+                    "type": "string"
                   }
                 }
               }

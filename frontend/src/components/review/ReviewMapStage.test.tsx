@@ -383,6 +383,7 @@ describe('ReviewMapStage', () => {
         kind: 'observation_move',
         observation_id: 'o1',
         lot_id: 'b',
+        shown: { lot_id: 'a', group: ['o1'] },
       },
       undefined,
     )
@@ -445,6 +446,8 @@ describe('ReviewMapStage', () => {
       kind: 'observation_same_item',
       observation_id: 'o2',
       same_as: 'o1',
+      shown: { lot_id: 'a', group: ['o2'] },
+      same_as_shown: { lot_id: 'a', group: ['o1'] },
     })
 
     const marked = {
@@ -466,6 +469,8 @@ describe('ReviewMapStage', () => {
       kind: 'observation_same_item',
       observation_id: 'o2',
       same_as: null,
+      shown: { lot_id: 'a', group: ['o1', 'o2'] },
+      same_as_shown: null,
     })
   })
 
@@ -589,6 +594,64 @@ describe('ReviewMapStage', () => {
     expect(screen.queryByText(/changed after you chose/)).toBeNull()
   })
 
+  const [bag, again] = [
+    { id: 'o1', name: 'Bag', lot: 'a' },
+    { id: 'o2', name: 'Again', lot: 'a' },
+  ]
+  const grouped = [bag, { ...again, sameAs: 'o1' }]
+
+  it.each([
+    {
+      does: 'move',
+      before: [bag],
+      press: async (user: ReturnType<typeof userEvent.setup>) => {
+        await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
+        await user.click(screen.getByRole('button', { name: 'Move Bag' }))
+      },
+      after: [{ ...bag, lot: 'b' }],
+      says: 'could not be moved',
+    },
+    {
+      does: 'same-item mark',
+      before: [bag, again],
+      press: async (user: ReturnType<typeof userEvent.setup>) => {
+        await searchAndPick(user, 'Again is the same item as', 'bag', /Bag/)
+        await user.click(screen.getByRole('button', { name: 'Mark Again as the same item' }))
+      },
+      after: grouped,
+      says: 'could not be marked',
+    },
+    {
+      does: 'removed mark',
+      before: grouped,
+      press: (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'Again is not the same item' })),
+      after: [bag, again],
+      says: 'could not be marked',
+    },
+  ])(
+    'stops saying a $does failed once the batch shows it',
+    async ({ before, press, after, says }) => {
+      const user = userEvent.setup()
+      const show = showMap(
+        read('8', before),
+        vi.fn(async () => false),
+      )
+      await screen.findByRole('combobox', { name: 'Move Bag to' })
+      await press(user)
+      expect(await screen.findByRole('alert')).toHaveTextContent(says)
+
+      // A read that doesn't show it leaves the alert.
+      show(read('9', before))
+      expect(screen.getByRole('alert')).toHaveTextContent(says)
+      show(read('10', after))
+      expect(screen.queryByRole('alert')).toBeNull()
+      // Undone by someone later, which is no failure of the operator's command.
+      show(read('11', before))
+      expect(screen.queryByRole('alert')).toBeNull()
+    },
+  )
+
   it('lets a new lot’s unfinished move be dismissed once that lot is retired', async () => {
     const user = userEvent.setup()
     const start = read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }])
@@ -699,6 +762,7 @@ describe('ReviewMapStage', () => {
           kind: 'observation_move',
           observation_id: 'o1',
           lot_id: 'n',
+          shown: { lot_id: 'a', group: ['o1'] },
         },
         // The move follows the new lot's save, so it names that save's revision.
         '5',
@@ -729,6 +793,7 @@ describe('ReviewMapStage', () => {
         kind: 'observation_move',
         observation_id: 'o1',
         lot_id: 'n',
+        shown: { lot_id: 'a', group: ['o1'] },
       },
       undefined,
     )

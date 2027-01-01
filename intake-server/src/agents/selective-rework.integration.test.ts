@@ -5,6 +5,7 @@ import { formedBatch, photoWithNote, settleClear } from '#test/support/lot-pipel
 import { transaction } from '#/db/database.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.service.ts'
+import { edit } from '#test/support/batch-routes.ts'
 
 useSystemClock()
 
@@ -165,11 +166,11 @@ describe('selective-rework', () => {
     const crystal = await formed.lot('16 mhz crystal')
     const snapshot = await formed.read()
     const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
-    const moved = await formed.fixture.http(`/batches/${formed.batchId}/edits`, {
-      expected_revision: snapshot.revision,
-      change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
+    await edit(formed.fixture, formed.batchId, {
+      kind: 'observation_move',
+      observation_id: observation.id,
+      lot_id: crystal.id,
     })
-    assert.strictEqual(moved.status, 200)
     const lead = (await processing(formed)).find((job) => job.stage === 'examine')!
     for (const proposal of lead.proposals.filter((p) => p.value.subject_id === led.id)) {
       assert.deepEqual(proposal.currentness, { state: 'stale', reason: 'evidence_removed' })
@@ -239,11 +240,11 @@ describe('selective-rework', () => {
     await run(formed, research.attempt_id)
     const snapshot = await formed.read()
     const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
-    const moved = await formed.fixture.http(`/batches/${formed.batchId}/edits`, {
-      expected_revision: snapshot.revision,
-      change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
+    await edit(formed.fixture, formed.batchId, {
+      kind: 'observation_move',
+      observation_id: observation.id,
+      lot_id: crystal.id,
     })
-    assert.strictEqual(moved.status, 200)
     const job = (await processing(formed)).find((item) => item.id === research.job_id)!
     // Research relied on the crystal's identity, which the move made stale.
     assert.deepEqual(job.proposals[0].currentness, { state: 'stale', reason: 'lot_regrouped' })
@@ -264,9 +265,10 @@ describe('selective-rework', () => {
     }
     const snapshot = await formed.read()
     const observation = snapshot.evidence_observations.find((item) => item.lot_id === led.id)!
-    await formed.fixture.http(`/batches/${formed.batchId}/edits`, {
-      expected_revision: snapshot.revision,
-      change: { kind: 'observation_move', observation_id: observation.id, lot_id: crystal.id },
+    await edit(formed.fixture, formed.batchId, {
+      kind: 'observation_move',
+      observation_id: observation.id,
+      lot_id: crystal.id,
     })
     for (const lineage of [images.job_id, research.job_id]) {
       assert.ok((await inbox(formed, lineage)).some((item) => item.kind === 'revision'))

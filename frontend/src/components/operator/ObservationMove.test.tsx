@@ -41,6 +41,7 @@ it('moves an observation to another live lot or out of any lot', async () => {
     kind: 'observation_move',
     observation_id: 'o1',
     lot_id: 'l2',
+    shown: { lot_id: 'l1', group: ['o1'] },
   })
   await pickOption(user, 'Move Reel to', 'No lot')
   await user.click(screen.getByRole('button', { name: 'Move' }))
@@ -48,6 +49,7 @@ it('moves an observation to another live lot or out of any lot', async () => {
     kind: 'observation_move',
     observation_id: 'o1',
     lot_id: null,
+    shown: { lot_id: 'l1', group: ['o1'] },
   })
 })
 

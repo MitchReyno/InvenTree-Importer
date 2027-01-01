@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Banner, Button } from '#/components/ui'
 import { useQueryClient } from '@tanstack/react-query'
-import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+import { shownRegion, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads } from '#/queries/fresh-reads'
@@ -45,6 +45,26 @@ type Unfinished = {
   overtaken?: boolean
 }
 
+/** What a move or a mark asked of a region. */
+type Asked = { observationId: string } & ({ lotId: string | null } | { sameAs: string | null })
+type MapAlert = {
+  text: string
+  /** What the command that failed asked for, which ends the alert once the batch shows it. */
+  asked?: Asked
+}
+
+function shows(batch: CaptureSnapshotDto, asked: Asked) {
+  const region = batch.evidence_observations.find((item) => item.id === asked.observationId)
+  const shown = shownRegion(batch.evidence_observations, asked.observationId)
+  if (!region || !shown) {
+    return false
+  }
+  if ('lotId' in asked) {
+    return shown.lot_id === asked.lotId
+  }
+  return asked.sameAs ? shown.group.includes(asked.sameAs) : !region.same_item_as
+}
+
 /** Review › Map: reads the evidence and applies its direct edits through the existing commands. */
 export function ReviewMapStage({
   batch,
@@ -72,7 +92,7 @@ export function ReviewMapStage({
   const query = fresh.query
   useReportRefreshing(fresh.phase === 'refreshing')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [alert, setAlert] = useState<MapAlert | null>(null)
   const [unfinished, setUnfinished] = useState<Unfinished | null>(null)
   const [restructure, setRestructure] = useState<{
     kind: 'split' | 'merge' | 'move'
@@ -92,7 +112,7 @@ export function ReviewMapStage({
       return false
     }
     setBusy(true)
-    setError('')
+    setAlert(null)
     try {
       const next = await media.edit(
         batch.id,
@@ -107,7 +127,7 @@ export function ReviewMapStage({
       void queryClient.invalidateQueries({ queryKey: key })
       return true
     } catch {
-      setError('The link could not be saved. Refresh and try again.')
+      setAlert({ text: 'The link could not be saved. Refresh and try again.' })
       void query.refetch()
       return false
     } finally {
@@ -144,7 +164,7 @@ export function ReviewMapStage({
     const knownLotIds = batch.lots.map((lot) => lot.id)
     const place = placeOf(from)
     setBusy(true)
-    setError('')
+    setAlert(null)
     try {
       // The batch edit reports failure as false rather than throwing.
       const saved = await edit({ kind: 'add_lot', label, note, part_subject_id: null })
@@ -157,11 +177,12 @@ export function ReviewMapStage({
         (lot) => !knownLotIds.includes(lot.id) && lot.label === label,
       )
       if (!accepted || !created) {
-        setError(
-          from.kind === 'file'
-            ? 'The lot was made, but its file was not linked. Link it from the Map.'
-            : 'The lot was made, but its region was not moved. Move it from the Map.',
-        )
+        setAlert({
+          text:
+            from.kind === 'file'
+              ? 'The lot was made, but its file was not linked. Link it from the Map.'
+              : 'The lot was made, but its region was not moved. Move it from the Map.',
+        })
         return
       }
       // This closure's batch predates the new lot, so the move names the accepted revision.
@@ -171,7 +192,7 @@ export function ReviewMapStage({
         true,
       )
     } catch {
-      setError('The lot could not be made. Refresh and try again.')
+      setAlert({ text: 'The lot could not be made. Refresh and try again.' })
     } finally {
       setBusy(false)
     }
@@ -186,23 +207,28 @@ export function ReviewMapStage({
   }
 
   async function markSameItem(observationId: string, sameAs: string | null) {
-    if (!mediaReadCurrent()) {
+    const shown = shownRegion(batch.evidence_observations, observationId)
+    const sameAsShown = sameAs && shownRegion(batch.evidence_observations, sameAs)
+    if (!mediaReadCurrent() || !shown || (sameAs && !sameAsShown)) {
       return false
     }
+    const asked = { observationId, sameAs }
     setBusy(true)
-    setError('')
+    setAlert(null)
     try {
       const saved = await edit({
         kind: 'observation_same_item',
         observation_id: observationId,
         same_as: sameAs,
+        shown,
+        same_as_shown: sameAsShown || null,
       })
       if (saved === false) {
-        setError('The region could not be marked. Refresh and try again.')
+        setAlert({ text: 'The region could not be marked. Refresh and try again.', asked })
       }
       return saved !== false
     } catch {
-      setError('The region could not be marked. Refresh and try again.')
+      setAlert({ text: 'The region could not be marked. Refresh and try again.', asked })
       return false
     } finally {
       setBusy(false)
@@ -219,22 +245,29 @@ export function ReviewMapStage({
     if (!continuation && !mediaReadCurrent()) {
       return false
     }
+    // As this press showed it, also when it first made the lot.
+    const shown = shownRegion(batch.evidence_observations, observationId)
+    if (!shown) {
+      return false
+    }
+    const asked = { observationId, lotId }
     setBusy(true)
-    setError('')
+    setAlert(null)
     try {
       const change = {
         kind: 'observation_move' as const,
         observation_id: observationId,
         lot_id: lotId,
+        shown,
       }
       const saved = await edit(change, revision)
       if (saved === false) {
-        setError('The region could not be moved. Refresh and try again.')
+        setAlert({ text: 'The region could not be moved. Refresh and try again.', asked })
         return false
       }
       return true
     } catch {
-      setError('The region could not be moved. Refresh and try again.')
+      setAlert({ text: 'The region could not be moved. Refresh and try again.', asked })
       return false
     } finally {
       setBusy(false)
@@ -273,6 +306,10 @@ export function ReviewMapStage({
   } else if (unfinished && !unfinished.overtaken && unfinished.place !== placeOf(unfinished.from)) {
     setUnfinished({ ...unfinished, overtaken: true })
   }
+  // A command that failed here may have been saved, and then there is nothing to say of it.
+  if (alert?.asked && shows(batch, alert.asked)) {
+    setAlert(null)
+  }
   const retired = unfinished !== null && retiredLotIds.has(unfinished.lotId)
   const disabled = busy || batch.archived || !media || !query.data || !fresh.commandsReady
 
@@ -286,9 +323,9 @@ export function ReviewMapStage({
 
   return (
     <>
-      {error && (
+      {alert && (
         <div role="alert">
-          <Banner tone="bad">{error}</Banner>
+          <Banner tone="bad">{alert.text}</Banner>
         </div>
       )}
       {unfinished && !busy && (

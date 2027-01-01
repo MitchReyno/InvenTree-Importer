@@ -8729,17 +8729,47 @@ export interface components {
                 kind: "observation_same_item";
                 observation_id: string;
                 same_as: string | null;
+                shown: {
+                    lot_id: string | null;
+                    group: string[];
+                };
+                same_as_shown: {
+                    lot_id: string | null;
+                    group: string[];
+                } | null;
             } | {
                 /** @constant */
                 kind: "observation_move";
                 observation_id: string;
                 lot_id: string | null;
+                shown: {
+                    lot_id: string | null;
+                    group: string[];
+                };
+            } | {
+                /** @constant */
+                kind: "observation_suggestion";
+                observation_id: string;
+                lot_id: string;
+                /** @constant */
+                decision: "accept";
+                shown: {
+                    lot_id: string | null;
+                    group: string[];
+                };
+            } | {
+                /** @constant */
+                kind: "observation_suggestion";
+                observation_id: string;
+                /** @constant */
+                decision: "accept";
             } | {
                 /** @constant */
                 kind: "observation_suggestion";
                 observation_id: string;
                 lot_id?: string;
-                decision: "accept" | "dismiss";
+                /** @constant */
+                decision: "dismiss";
             };
         };
         CaptureObserve: {

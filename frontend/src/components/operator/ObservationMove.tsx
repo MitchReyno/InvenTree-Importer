@@ -1,6 +1,6 @@
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { shownRegion, type CaptureSnapshotDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { ChoicePicker } from '#/forms'
 import type { CaptureEdit } from '#/capture/types'
@@ -24,7 +24,8 @@ export function ObservationMove({ batch, observationId, lotId, name, edit, disab
     (value) => value === (lotId ?? 'none'),
   )
   const target = choice.value
-  if (!targets.length && lotId === null) {
+  const shown = shownRegion(batch.evidence_observations, observationId)
+  if (!shown || (!targets.length && lotId === null)) {
     return null
   }
   return (
@@ -51,6 +52,7 @@ export function ObservationMove({ batch, observationId, lotId, name, edit, disab
               kind: 'observation_move',
               observation_id: observationId,
               lot_id: target === 'none' ? null : target,
+              shown,
             }),
           )
         }

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { shownRegion, type CaptureSnapshotDto } from '@invimport/contracts'
 import { observationImage } from '#/media/images'
 import {
   HelpButton,
@@ -109,13 +109,34 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
       />
     ) : null
 
-  const decide = (observation: Observation, decision: 'accept' | 'dismiss', lotId?: string) =>
+  /** Turns down a suggested lot, or without one, a suggested revision. */
+  const dismiss = (observation: Observation, lotId?: string) =>
     void edit?.({
       kind: 'observation_suggestion',
       observation_id: observation.id,
       ...(lotId ? { lot_id: lotId } : {}),
-      decision,
+      decision: 'dismiss',
     })
+
+  const takeRevision = (observation: Observation) =>
+    void edit?.({
+      kind: 'observation_suggestion',
+      observation_id: observation.id,
+      decision: 'accept',
+    })
+
+  const addToLot = (observation: Observation) => {
+    const shown = shownRegion(batch.evidence_observations, observation.id)
+    if (shown) {
+      void edit?.({
+        kind: 'observation_suggestion',
+        observation_id: observation.id,
+        lot_id: lot.id,
+        decision: 'accept',
+        shown,
+      })
+    }
+  }
 
   return (
     <section aria-label="Observations">
@@ -168,7 +189,7 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
                   type="button"
                   aria-label={`Add ${describe(observation)} to ${lot.label}`}
                   disabled={disabled || !edit}
-                  onClick={() => decide(observation, 'accept', lot.id)}
+                  onClick={() => addToLot(observation)}
                 >
                   Add to this lot
                 </Button>
@@ -176,7 +197,7 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
                   type="button"
                   aria-label={`Dismiss ${describe(observation)} for ${lot.label}`}
                   disabled={disabled || !edit}
-                  onClick={() => decide(observation, 'dismiss', lot.id)}
+                  onClick={() => dismiss(observation, lot.id)}
                 >
                   Dismiss
                 </Button>
@@ -197,7 +218,7 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
                   type="button"
                   aria-label={`Use the suggested revision: ${describe(observation)}`}
                   disabled={disabled || !edit}
-                  onClick={() => decide(observation, 'accept')}
+                  onClick={() => takeRevision(observation)}
                 >
                   Use this revision
                 </Button>
@@ -205,7 +226,7 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
                   type="button"
                   aria-label={`Dismiss the suggested revision: ${describe(observation)}`}
                   disabled={disabled || !edit}
-                  onClick={() => decide(observation, 'dismiss')}
+                  onClick={() => dismiss(observation)}
                 >
                   Dismiss
                 </Button>
