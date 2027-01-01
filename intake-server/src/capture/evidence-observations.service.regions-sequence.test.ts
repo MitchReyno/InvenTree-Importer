@@ -17,14 +17,18 @@ function world(): RegionWorld {
   const ids = [1, 2, 3, 4, 5].map((n) =>
     lead.observe(n, FIRST, n % 2 ? {} : { evidence_version_id: OTHER_PHOTO }),
   )
+  let compared: boolean | undefined
   return {
     lots: [FIRST, SECOND],
-    // The batch's read passes these on unchanged, and reading the rest of it every step is slow.
-    // The PostgreSQL test reads the whole batch.
-    read: async () => ({
-      revision: lead.revision(),
-      evidence_observations: (await readEvidenceObservations(lead.client, BATCH)).observations,
-    }),
+    // The whole batch is slow to read, so it is read only at the start and after each photo change.
+    read: async () => {
+      const { observations } = await readEvidenceObservations(lead.client, BATCH)
+      if (compared !== lead.removed.photo) {
+        assert.deepEqual(await lead.shown(), observations, 'the batch shows its regions otherwise')
+        compared = lead.removed.photo
+      }
+      return { revision: lead.revision(), evidence_observations: observations }
+    },
     stored: async () =>
       ids.map((id) => ({
         id,
