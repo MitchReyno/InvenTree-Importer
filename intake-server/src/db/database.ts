@@ -53,8 +53,6 @@ class PooledClient extends Client {
 
 /** A pool's connections unless its caller asks for another number. */
 export const DEFAULT_POOL_CONNECTIONS = 4
-/** What API requests share. A page asks for many images at once, and its own reads wait with them. */
-export const HTTP_CONNECTIONS = 4
 
 /** Explicit database only; no default connection, secret discovery or import-time work. */
 /** `applicationName` labels the pool's sessions in `pg_stat_activity`. */
