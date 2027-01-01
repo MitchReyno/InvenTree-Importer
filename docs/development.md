@@ -216,8 +216,8 @@ Secrets are generated per machine and kept in the private state directory (`INTA
 Nothing secret is committed or passed on a command line.
 
 One checkout drives the InvenTree services, because they mount that checkout's scripts. `up` refuses with `inventree_dev_owned_by_other_checkout` while another checkout's containers exist; run `pnpm dev:inventree down` there first.
-A reset gives the instance a new ID, so the next `local-inventree` app starts in a fresh namespace. `pnpm dev:inventree:reset --write` refuses, naming the namespace, while a `local-inventree` app is running, because its read token would no longer exist; stop `pnpm dev` first.
-`pnpm dev:inventree:reset --write --database-server` also wipes the shared database server and every intake dev database. It refuses, naming the namespace, while a live supervisor lock is held under `~/.local/state/bench-intake`, and when `INTAKE_APP_STATE` is set.
+A reset gives the instance a new ID, so the next `local-inventree` app starts in a fresh namespace. `pnpm dev:inventree:reset --write` [pauses](#wiping-data-while-the-app-runs) each running `local-inventree` app, because its read token will no longer exist.
+`pnpm dev:inventree:reset --write --database-server` also wipes the shared database server and every intake dev database. It pauses every app with a supervisor lock under `~/.local/state/bench-intake`, and refuses when one can't pause or `INTAKE_APP_STATE` is set.
 Neither reset can see app namespaces at other explicit `INTAKE_APP_STATE` paths, so stop those apps yourself first.
 
 ### Shared database server
@@ -255,11 +255,16 @@ Configuration and anything the change can still read stay ([Database contents](.
 `pnpm dev:wipe-batches --write` removes the batches and the rows linked to them: photos, sessions, review, apply history and the stored media files.
 Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay.
 
-Use it when a migration's refusal names it. Stop `pnpm dev` first; it cannot start during the removal. If the tables are no longer the ones the plan printed, the write stops and changes nothing.
+Use it when a migration's refusal names it. If the tables are no longer the ones the plan printed, the write stops and changes nothing.
 
 Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches.
 
 `pnpm dev:clean --write` does this and then resets the local InvenTree, keeping the app and its settings. Without `--write` it only prints the plan. Afterwards, check a saved default location or supplier, whose number may now be another record's, and set up InvenTree sign-in again. Don't use it if an app at an explicit `INTAKE_APP_STATE` reads the same InvenTree.
+
+### Wiping data while the app runs
+
+With `--write`, `dev:wipe-batches`, `dev:inventree:reset` and `dev:clean` pause a running `pnpm dev`: it stops its processes, waits, and starts again in the same terminal when the command ends, even if that fails. Agent turns stop, as on Ctrl-C.
+A live app, one still starting and one from an older version can't pause, so the command refuses with `development_app_running` or `reset_refused_supervisor_running`. `development_app_pause_failed` means the app didn't stop cleanly; nothing was wiped.
 
 Private state defaults to `$HOME/.local/state/bench-intake/app-<server id>`, a namespace scoped to the database server; set `INTAKE_APP_STATE` to another private directory **outside the repository** to select a separate retained app.
 Setup creates an `intake_dev_…` database and dedicated runtime roles. Its synthetic credentials and fixed fake-server port remain in private configuration; the shared PostgreSQL administrator credential is used only during setup/migrations.

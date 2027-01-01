@@ -2,7 +2,7 @@
 // Clears batches from the development database `pnpm dev` is using.
 // Settings, agent configuration, batch defaults and the inventory designation stay.
 // A run with no flags only prints the plan. Removal needs --write.
-// The write holds the development supervisor lock, and stops if the tables changed after the plan.
+// The write pauses a running `pnpm dev`, holds the development supervisor lock, and stops if the tables changed after the plan.
 
 const { lstat, readdir, readFile, realpath, rmdir, unlink } = require('node:fs/promises')
 const { createRequire } = require('node:module')
@@ -11,6 +11,7 @@ const { pathToFileURL } = require('node:url')
 const { developmentEnvironment } = require('./environment.cjs')
 const { settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
 const { appStateRoot } = require('./app-state.cjs')
+const { pauseApps, pauseSocket } = require('./pause.cjs')
 const { claimSupervisorLock, inspectProcess } = require('./supervisor-lock.cjs')
 
 const repository = resolve(__dirname, '../..')
@@ -68,10 +69,13 @@ const HISTORY_SQL = 'UPDATE public.history_identity SET id = gen_random_uuid() W
 const NOTHING_CHANGED =
   '\nNothing was changed. To remove these batches, run: pnpm dev:wipe-batches --write\n'
 
+const CANNOT_PAUSE =
+  'cannot pause, because it is a live app, still starting or from an older version. Stop it before passing --write.'
+
 const USAGE = `pnpm dev:wipe-batches
     Print the batches and linked rows the current development database would lose.
 pnpm dev:wipe-batches --write
-    Remove them. Stop pnpm dev first. Settings and the InvenTree server stay.
+    Remove them. A running pnpm dev pauses meanwhile. Settings and the InvenTree server stay.
 `
 
 function tableId(schema, name) {
@@ -211,7 +215,15 @@ function bare(id) {
   return id.startsWith('public.') ? id.slice('public.'.length) : id
 }
 
-function formatReport({ databaseName, targetKind, plan, counts, blobFiles, appRunning }) {
+function formatReport({
+  databaseName,
+  targetKind,
+  plan,
+  counts,
+  blobFiles,
+  appRunning,
+  appPauses = false,
+}) {
   const batches = counts.get('public.capture_batch') ?? 0
   const where = targetKind ? `${databaseName} (${targetKind})` : databaseName
   const lines = [
@@ -247,7 +259,12 @@ function formatReport({ databaseName, targetKind, plan, counts, blobFiles, appRu
     lines.push('', `Would remove ${blobFiles} stored media files.`)
   }
   if (appRunning) {
-    lines.push('', 'pnpm dev is running. Stop it before passing --write.')
+    lines.push(
+      '',
+      appPauses
+        ? 'pnpm dev is running. With --write it pauses, then starts again.'
+        : `pnpm dev is running and ${CANNOT_PAUSE}`,
+    )
   }
   return `${lines.join('\n')}\n`
 }
@@ -350,6 +367,7 @@ async function runBatchWipe({
   blobFiles: storedFiles,
   write,
   appRunning,
+  appPauses = false,
   holdApp,
   readCatalog,
   log,
@@ -371,13 +389,14 @@ async function runBatchWipe({
       counts,
       blobFiles: storedFiles,
       appRunning,
+      appPauses,
     }),
   )
   if (!write) {
     log(NOTHING_CHANGED)
     return { wrote: false, plan }
   }
-  if (appRunning) {
+  if (appRunning && !appPauses) {
     throw new Error('development_app_running')
   }
   // The plan above was read before this lock. Hold it so pnpm dev cannot start, then read the tables again.
@@ -507,6 +526,30 @@ async function appIsRunning(root) {
   return inspectProcess(pid) !== null
 }
 
+/** Pauses the app running at `root`, if one is, and returns what starts it again. */
+async function pauseRunningApp(root) {
+  const roots = (await appIsRunning(root)) ? [root] : []
+  return pauseApps(roots, { log: (text) => process.stdout.write(text) })
+}
+
+/** Holds the lock with the app paused. Releasing it starts the app again. */
+async function pauseAndHold(root) {
+  const resume = await pauseRunningApp(root)
+  try {
+    const release = await holdDevelopmentApp(root)
+    return async () => {
+      try {
+        await release()
+      } finally {
+        await resume()
+      }
+    }
+  } catch (error) {
+    await resume()
+    throw error
+  }
+}
+
 /** The same exclusive lock `pnpm dev` takes, held until the caller releases it. */
 async function holdDevelopmentApp(root) {
   try {
@@ -610,7 +653,8 @@ async function main() {
       blobFiles: storedFiles,
       write: args.write,
       appRunning: running,
-      holdApp: () => holdDevelopmentApp(root),
+      appPauses: running && (await pauseSocket(root)) !== undefined,
+      holdApp: () => pauseAndHold(root),
       readCatalog: () => loadCatalog(client),
       log: (line) => process.stdout.write(line),
       transact: (work) => transact(client, work),
@@ -643,6 +687,7 @@ module.exports = {
   formatReport,
   holdDevelopmentApp,
   parseWipeArgs,
+  pauseRunningApp,
   readAppRecord,
   removeBlobResidue,
   runBatchWipe,
