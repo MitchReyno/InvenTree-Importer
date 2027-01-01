@@ -228,7 +228,8 @@ export async function deleteItem(pool: Pool, item: string) {
  */
 export async function deletePart(pool: Pool, part: string) {
   await transaction(pool, async (client) => {
-    if (await recordDeleted(client, 'part', part)) {
+    const held = await recordHeld(client, 'fake_part', part)
+    if (!held && (await recordDeleted(client, 'part', part))) {
       return
     }
     await deleteAttachments(client, 'part', part)

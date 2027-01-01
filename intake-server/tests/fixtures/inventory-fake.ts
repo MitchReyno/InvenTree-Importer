@@ -303,7 +303,7 @@ export async function inventoryFake(
     async keyItem(pk: string, data: string) {
       await change(() => keyItem(pool, pk, data))
     },
-    /** The stock items a request or `addItem` made, with the key hash each carries. */
+    /** The stock items a request or someone in InvenTree made, not the seeds, with the key hash each carries. */
     async items() {
       const result = await pool.query(
         'SELECT pk, part, location, quantity, barcode_hash FROM fake_stock WHERE pk >= $1 ORDER BY pk',

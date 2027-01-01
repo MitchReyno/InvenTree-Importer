@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 import { categoryKnown, companyChoice, companyWithRole } from './inventree-1.5.0-catalogue-fake.ts'
 import { insertRecord, recordHeld, type PartFlagTable } from './effects-fake.ts'
-import { listedRow, matchRows } from './inventory-match-lists.ts'
+import { listedRow, matchRows, type ReadList } from './inventory-match-lists.ts'
 import {
   hasFields,
   IMAGE_REFUSED,
@@ -29,7 +29,7 @@ import { sentTags, spelledTags } from './inventree-1.5.0-stock-details.ts'
 const MAX_DESCRIPTION_LENGTH = 250
 
 /** A record as its list serialises it without the details a list asks for, or null if none. */
-export async function recordReply(client: Client, path: string, pk: string): Promise<Json | null> {
+export async function recordReply(client: Client, path: ReadList, pk: string): Promise<Json | null> {
   const row = await listedRow(client, path, pk)
   return row ? (await matchRows(client, path, new URLSearchParams(), [row]))[0]! : null
 }

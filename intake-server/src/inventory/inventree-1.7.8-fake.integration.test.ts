@@ -2557,7 +2557,11 @@ describe('inventree-1.7.8-fake', () => {
         { pk: 4108, part: 4107, quantity: '1', batch: 'B2' },
         { pk: 4109, part: 4103, quantity: '1', batch: 'B2' },
       ],
-      attachments: [{ pk: 4106, model_type: 'part', model_id: 4103 }],
+      attachments: [
+        { pk: 4106, model_type: 'part', model_id: 4103, upload_date: '2026-12-01T09:00:00Z' },
+        { pk: 4110, model_type: 'part', model_id: 4103, upload_date: '2026-12-02T10:00:00Z' },
+        { pk: 4111, model_type: 'part', model_id: 4103, upload_date: '2026-12-02T08:00:00Z' },
+      ],
     })
     const parameter = { model_type: 'part', model_id: 4103, template: 4101, data: 'a' }
     const made = (await send('POST', '/api/parameter/', parameter)).body as Json
@@ -2577,6 +2581,9 @@ describe('inventree-1.7.8-fake', () => {
     assert.deepEqual(await pks(`${stock}&batch=B2`), [4108, 4109])
     assert.deepEqual(await pks(`${stock}&part=4103&batch=B1`), [item])
     assert.deepEqual(await pks(`${stock}&part=4103&tags__name=${NSN_TAG}`), [item])
+    // One day's files go by PK, whatever time each was sent.
+    const files = '/api/attachment/?model_type=part&model_id=4103&ordering=-upload_date&offset=0'
+    assert.deepEqual(await pks(files), [4111, 4110, 4106])
     // A seed has no file to describe.
     await refuses([['GET', '/api/attachment/4106/']])
   })
@@ -2618,6 +2625,10 @@ describe('inventree-1.7.8-fake', () => {
     // A company nobody seeded keeps the name its seed gave.
     assert.deepEqual(await makers(), ['Renamed maker', 'As seeded'])
 
+    await fake.deletePart('4123')
+    const part = { pk: 4123, name: 'Seeded again' }
+    await fake.seedMatch({ parts: [part] })
+    assert.strictEqual((await send('GET', '/api/part/4123/')).status, 200)
     await fake.deletePart('4123')
     for (const path of [
       '/api/part/4123/',

@@ -16,7 +16,7 @@ The outcome is one table for each kind of record. A seed is an insert with a cho
 
 On `main` at `6c13cecc`:
 
-- Seven pairs of tables hold seeded and created Parts, manufacturer parts, supplier parts, parameters, attachments, stock and companies. `inventree-1.5.0-records.ts` joins them in seven `fake_listed_*` views, and the catalogue module joins companies in an eighth.
+- Seven pairs of tables hold seeded and created Parts, manufacturer parts, supplier parts, parameters, attachments, stock and companies. `inventree-1.5.0-records.ts` joins six of them in `fake_listed_*` views, and the catalogue module joins companies in a seventh.
 - Three of a run's record types share `fake_supported`, and two share `fake_record`, each as a `family` with a JSON body.
 - A stock item's details and tags are in two more tables that only a created item can have, so a seeded item's detail read answers 501.
 - `deletePart` names eleven tables. `storeValue` updates a parameter in both of its tables.
@@ -34,7 +34,7 @@ In scope:
 
 Non-goals:
 
-- No change to what the mock answers for a record a run created. The recordings stay the guard.
+- No change to what the mock answers for a record a run created, except the order of one day's files (design D8). The recordings stay the guard.
 - No new modelled request.
 - The `owned-fake` behaviour stays. Match's tests seed partial records that InvenTree's rules would refuse.
 - Flags a test puts on any Part, seeded or not (locked, virtual, not purchaseable, a default location) keep their own tables. They were never split.

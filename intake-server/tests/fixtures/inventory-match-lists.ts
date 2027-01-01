@@ -6,15 +6,17 @@ import { FIRST_PKS, pagedRows, type Client, type Json } from './inventree-1.5.0-
 
 export class FakeBadRequest extends Error {}
 
-const LISTED: Record<string, string> = {
+const LISTED = {
   '/api/part/': 'fake_part',
   '/api/parameter/': 'fake_parameter',
   '/api/company/part/manufacturer/': 'fake_listed_manufacturer_part',
   '/api/company/part/': 'fake_listed_supplier_part',
-}
+} as const
+
+export type ReadList = keyof typeof LISTED
 
 /** A record's row as its list holds it, or undefined if the mock has none. */
-export async function listedRow(client: Client, path: string, pk: string) {
+export async function listedRow(client: Client, path: ReadList, pk: string) {
   const { rows } = await client.query(`SELECT * FROM ${LISTED[path]} WHERE pk = $1`, [pk])
   return rows[0] as Json | undefined
 }
@@ -160,13 +162,20 @@ function stockItems(query: URLSearchParams): MatchPage {
   }
 }
 
-function modelScoped(table: 'parameter' | 'attachment', order: string) {
+/**
+ * Rows that tie go by PK in the same direction (`InvenTreeOrderingFilter`, InvenTree/filters.py).
+ * Files of one day tie, since `Attachment.upload_date` is a date (common/models.py).
+ */
+function modelScoped(table: 'parameter' | 'attachment', field: 'template' | 'upload_date') {
+  const order = field === 'upload_date' ? "(upload_date AT TIME ZONE 'UTC')::date" : field
+  const direction = (query: URLSearchParams) =>
+    query.get('ordering') === `-${field}` ? 'DESC' : 'ASC'
   return (query: URLSearchParams): MatchPage => ({
     sql: `
       SELECT * FROM fake_${table}
       WHERE ($1::text IS NULL OR model_type = $1)
         AND ($2::bigint IS NULL OR model_id = $2)
-      ORDER BY ${order}${query.get('ordering') === `-${order}` ? ' DESC' : ''}, pk`,
+      ORDER BY ${order} ${direction(query)}, pk ${direction(query)}`,
     values: [query.get('model_type'), idFilter(query, 'model_id')],
   })
 }

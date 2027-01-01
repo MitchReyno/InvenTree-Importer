@@ -5,10 +5,11 @@
 Departures and surprises:
 
 - The store is in `effects-fake.ts`, which already made the run's tables. PR-B names it.
-- `fake_stock.edited`, `fake_stock.barcode` and the request of every record but stock had no reader, so they are gone. `fake.stocks()` read the same rows as `fake.items()`, which stays and lists only what a request or `addItem` made.
+- `fake_stock_detail.edited`, `fake_stock.barcode` and the request of every record but stock had no reader, so they are gone. `fake.stocks()` read the same rows as `fake.items()`, which stays and lists only what a request or `addItem` made.
 - Companies take one PK range, so an unseeded company from 12001 to 14000 now reads as a placeholder. Two cases that named 12999 as never made name 14999.
 - `owned-fake` lists as InvenTree does. One Match test relied on the difference: it asked for category 999's parameters to get every one. A category below the generated PKs counts as known, so it asks for 14999.
 - A seeded `part.part` parameter is stored as `part`, as a create's is.
+- One day's files now list by PK in the direction asked for (design D8). Before, a create's uploads listed oldest first under `-upload_date`.
 - Removed case: "a stock create whose details fail to store leaves no item". The item and its details are one insert now.
 - Test queries that want only what a run made say so, by PK range, by `request_id` for stock, or by `bytes` for an upload.
 
@@ -20,6 +21,16 @@ Pre-review impact check:
 - Siblings: each deletion and update in the mock was read against the list of tables in `effects-fake.ts`.
 - State: the design's state table.
 - Adversarial pass: a Part seeded again after its deletion, a company part whose company is seeded later, a seeded item tagged, keyed and deleted, and a development mock with the old tables.
+
+## PR-A review round 1 (fresh independent reviewer, at `8b35763b`)
+
+One behaviour finding, and false statements in the plan, the guide and two comments. All are fixed.
+
+- Introduced, blocking: uploads listed newest first where they had listed oldest first, and nothing said so. Decided from InvenTree's source and pinned by two cases.
+- Introduced: a Part seeded again after its deletion couldn't be deleted again. It can now, with a case. The adversarial pass had listed this and looked only at the read.
+- Introduced: two functions took any text as a list path. They take the four paths again.
+
+Impact check of the fixes: every reader of an attachment list's order is `newestAttachmentsPath`'s caller or a test. The other `deletePart` callers delete a Part once, or twice with nothing seeded between.
 
 ## Open items
 

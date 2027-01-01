@@ -16,7 +16,7 @@ export async function prepareFakeInventory(pool: Pool): Promise<string> {
 }
 
 /**
- * Refuses tables that kept seeded and created records apart, which every read would fail on. The
+ * Refuses tables that kept seeded and created records apart, which no read here can use. The
  * app's batches name records only they hold, so they are left as they are.
  */
 async function requireRecordTables(pool: Pool) {
