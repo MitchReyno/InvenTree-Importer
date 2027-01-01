@@ -2,7 +2,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 // The synthetic lead's turns over a saved checkpoint.
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { syntheticLeadTurn } from './synthetic-lead.ts'
 import {
@@ -49,14 +49,7 @@ describe('synthetic-lead.checkpoints', () => {
       await expect(syntheticLeadTurn(call, leadInput(), cwd, [])).rejects.toThrow(
         /synthetic_estimate_refused/,
       )
-      // A reading that carries no note text is still vouched for by the corrected note; only the
-      // identity's note source has changed.
-      const path = join(cwd, 'synthetic-lead.json')
-      const checkpoint = JSON.parse(await readFile(path, 'utf8')) as {
-        observations: Record<string, { readFrom?: string } | null>
-      }
-      Object.values(checkpoint.observations).forEach((observation) => delete observation?.readFrom)
-      await writeFile(path, JSON.stringify(checkpoint))
+      // Trimmed alike, so the readings still hold; only the identity's note source has changed.
       const corrected = { ...PHOTO, note: `${PHOTO.note} ` }
       server.notes.set(PHOTO.evidenceId, corrected.note)
 

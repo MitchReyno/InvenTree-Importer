@@ -10,6 +10,7 @@ export function retainedFailure(
     summary: 'The provider could not be reached.',
     recovery: 'Start a fresh session.',
     details_available: true,
+    failed_at: '2026-11-06T01:10:00.000Z',
     ...extra,
   }
   validate('SessionFailureSummary', failure)

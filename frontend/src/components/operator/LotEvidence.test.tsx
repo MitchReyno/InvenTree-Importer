@@ -41,6 +41,7 @@ const processing = {
       stage: 'research',
       state: 'ready',
       attempt_number: '1',
+      can_cancel: false,
       proposals: [
         {
           id: '60000000-0000-4000-8000-000000000006',

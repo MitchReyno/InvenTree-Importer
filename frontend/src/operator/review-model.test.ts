@@ -250,6 +250,7 @@ describe('stepped questions in Review', () => {
       input_sha256: 'a'.repeat(64),
       attempt_number: '1',
       qualification: 'native_unverified',
+      can_cancel: true,
       proposals: [],
       questions: [stepped('q-lot', 'a'), stepped('q-part', 'p')],
     } satisfies ProcessingJobDto

@@ -74,7 +74,9 @@ function makeAgentsClient(sessionsImpl?: () => Promise<AgentSessionListDto>) {
     sessionsImpl ??
       (async () =>
         sessionList({
-          sessions: [sessionRow({ state: 'running', occupies_lane: true })],
+          sessions: [
+            sessionRow({ state: 'running', session_state: 'running', occupies_lane: true }),
+          ],
           totals: { slots_in_use: 1, queued: 0, waiting: 0 },
         })),
   )
@@ -185,7 +187,7 @@ test('editing Instructions across poll intervals makes zero Sessions or Web rese
   await act(async () => {
     freshSessions.resolve(
       sessionList({
-        sessions: [sessionRow({ state: 'running', occupies_lane: true })],
+        sessions: [sessionRow({ state: 'running', session_state: 'running', occupies_lane: true })],
         totals: { slots_in_use: 1, queued: 0, waiting: 0 },
       }),
     )

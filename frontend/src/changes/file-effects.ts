@@ -27,7 +27,7 @@ export function fileNames(media: Pick<MediaSnapshotDto, 'evidence' | 'removed'>)
     ...media.evidence,
     ...(media.removed ?? []).map((item) => ({
       id: item.id,
-      versions: item.removed_versions ?? [],
+      versions: item.removed_versions,
     })),
   ]
   for (const file of files) {

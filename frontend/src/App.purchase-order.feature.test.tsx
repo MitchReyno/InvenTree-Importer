@@ -157,6 +157,7 @@ const round: ManualRunDto = {
   batch_id: batchId,
   revision: '3',
   round_number: '1',
+  approved_at: '2026-11-08T09:30:00.000Z',
   capability: 'owned-fake-effects/5',
   state: 'settled_complete',
   effect_certainty: 'confirmed',

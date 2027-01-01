@@ -64,7 +64,7 @@ describe('images-review', () => {
     assert.isFalse(crops([{ ...crop, state: 'queued' }]))
   })
 
-  test('a proposal from an older server names no attempt', () => {
+  test('a proposal may name no attempt', () => {
     const { attempt_id: _attempt, ...older } = PROPOSAL
 
     assert.isTrue(conforms('ProcessingImagesProposal', older))

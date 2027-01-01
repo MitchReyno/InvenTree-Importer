@@ -97,6 +97,7 @@ describe('removal', () => {
             removed_revision: '2',
             removed_at: '2026-11-24T12:00:00.000Z',
             position: 0,
+            removed_versions: [{ id: mediaId(20), kind: 'original', media_type: 'image/jpeg' }],
           },
         ],
       }).values(),
