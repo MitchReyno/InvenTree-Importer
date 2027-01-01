@@ -191,7 +191,7 @@ function preserved(anchor, files) {
 // exact versions count, newest last. Add one only after checking that it runs the previous verifier.
 const invocations = [
   '921aaf32ef1f8bd508cefc9401c88f2ab95694ad',
-  '9c65cd814abe0e68676e3a969c7bfe3e6ccdb802',
+  '9356ca0b1bac546ff65e7dad0f6b73d3c44422cf',
 ]
 function keepsVerifier(before, files) {
   for (const path of [entry, verifier]) {
@@ -302,6 +302,7 @@ function replayStart(first, base, anchor, get) {
     )
       continue
     // The first version could succeed without a verifier, so it proves the import only.
+    // TODO(#1747): a push still being verified counts as unproven.
     if (verifiedPush(commit, get, invocations.slice(1))) return commit
   }
   if (!verifiedPush(first, get, invocations)) throw Error('Missing verified import push')
@@ -447,8 +448,10 @@ function verify(number) {
   if (!push) {
     confirm()
     // The push compares a checkpoint with main as it is then, and a stale one has to be restored.
-    const changed = git(['diff', '--name-only', base, merge, '--', checkpoint])
-    if (changed && api('git/ref/heads/main').object.sha !== base) {
+    // Only an advance names its own base. A repair puts back an older one.
+    const files = filesAt(merge)
+    const advances = files.has(checkpoint) && JSON.parse(blob(files, checkpoint)).revision === base
+    if (advances && api('git/ref/heads/main').object.sha !== base) {
       throw Error('Refresh the checkpoint from main')
     }
   }

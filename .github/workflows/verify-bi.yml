@@ -59,10 +59,11 @@ jobs:
               exit 1
             fi
             if ! git fetch --no-tags origin "refs/pull/$PR_NUMBER/merge" +refs/heads/main:refs/remotes/origin/main; then
-              # Its merge ref goes when it closes, and the push that merged it is checked.
+              # The merge ref goes when it closes, and can go when a newer commit conflicts with main.
               [[ "$GITHUB_EVENT_NAME" == workflow_run ]]
-              [[ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .state)" == closed ]]
-              echo "::notice::Nothing verified. The pull request is closed."
+              now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.state + " " + .head.sha')
+              [[ "$now" != "open $CI_HEAD" ]]
+              echo "::notice::Nothing verified. The pull request closed or has a newer commit."
               exit 0
             fi
           fi

@@ -359,8 +359,9 @@ test('first-parent history rejects damaged ownership until restoration and suppo
     prHead = feature,
     liveMain = restored,
     laterHead = prHead,
+    main = restored,
   ) => {
-    git('fetch', '-q', '.', merge, '+' + restored + ':refs/remotes/origin/main')
+    git('fetch', '-q', '.', merge, '+' + main + ':refs/remotes/origin/main')
     return run(
       process.execPath,
       [
@@ -401,6 +402,19 @@ test('first-parent history rejects damaged ownership until restoration and suppo
   const pinnedMerge = mergeOf(restored, pinned)
   assert.equal(JSON.parse(pullRequest(pinnedMerge, pinned, pinned)).base, restored)
   assert.throws(() => pullRequest(pinnedMerge, pinned, pinned, feature), /Refresh the checkpoint/)
+  // Putting back what was there before a broken checkpoint landed does not.
+  write(checkpoint, 'broken')
+  const brokenMain = commit()
+  git('rm', '-q', '-f', checkpoint)
+  write('repair', 'repair')
+  const repair = commit()
+  git('switch', '-q', '--detach', brokenMain)
+  const repairMerge = mergeOf(brokenMain, repair)
+  assert.equal(
+    JSON.parse(pullRequest(repairMerge, repair, repair, feature, repair, brokenMain)).base,
+    brokenMain,
+  )
+  git('switch', '-q', '--detach', restored)
   // Main may have moved since the checkout, as long as it was fetched with the merge.
   git('switch', '-q', '--detach', repaired)
   assert.equal(JSON.parse(pullRequest(mergeOf(restored, feature), feature)).base, restored)
