@@ -196,6 +196,20 @@ test('editing Instructions across poll intervals makes zero Sessions or Web rese
   await waitFor(() => expect(pauseAll).not.toHaveAttribute('aria-disabled'))
 })
 
+test('the settings are read again every 45 s only while the slot meter is in view', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const observer = installFakeIntersectionObserver()
+  const api = makeAgentsClient()
+  render(<AgentsSection client={api.client} onDirtyChange={vi.fn()} subsection="instructions" />)
+  await screen.findByRole('textbox', { name: /Instructions for every new batch/i })
+  await act(() => vi.advanceTimersByTimeAsync(50_000))
+  expect(api.settings).toHaveBeenCalledTimes(1)
+
+  observer.setVisible('sessions', true)
+  await act(() => vi.advanceTimersByTimeAsync(50_000))
+  expect(api.settings).toHaveBeenCalledTimes(2)
+})
+
 test('direct link to Web research reads readiness without reading Sessions, and readiness failure leaves unrelated settings usable', async () => {
   installFakeIntersectionObserver()
   fetchSpy.mockRejectedValueOnce(new Error('readiness_unavailable'))

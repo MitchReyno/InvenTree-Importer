@@ -42,6 +42,7 @@ test('a failed Agents row offers Raw output with debug mode off, with no code or
   const user = userEvent.setup()
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Sessions"
       rows={[sessionRow({ state: 'failed', session_state: 'failed', failure: FAILURE })]}
       names={{ title: 'Batch', subjects: new Map([[S.lot(1), 'Lot one']]) }}
@@ -63,6 +64,7 @@ test('a failed Agents row offers Raw output with debug mode off, with no code or
 test('a running Agents row offers no Raw output', () => {
   render(
     <AgentSessionTable
+      freshReason={() => undefined}
       caption="Sessions"
       rows={[sessionRow({ state: 'running', session_state: 'running' })]}
       names={{ title: 'Batch', subjects: new Map() }}

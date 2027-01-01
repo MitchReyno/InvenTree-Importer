@@ -69,9 +69,9 @@ The test-target note SHALL appear here and in the Ready to add footer only when 
 
 #### Scenario: Uncertain stock result
 
-- **GIVEN** a stock item, under a plan before `/4`, whose create result is unknown
+- **GIVEN** a stock item whose create result is unknown
 - **WHEN** Added renders
-- **THEN** it says the item's result isn't known yet and is checked by its import reference, offers no create-again action, and updates once the result is known.
+- **THEN** it says the item's result isn't known, offers no create-again action, and updates once the result is known.
 
 #### Scenario: Lost create under the `/4` plan
 
@@ -89,7 +89,7 @@ The test-target note SHALL appear here and in the Ready to add footer only when 
 
 - **GIVEN** a run read without its plan's capability and a stock create whose result is unknown
 - **WHEN** Added renders
-- **THEN** it makes no import-reference claim and uses the `/4` wording: the result isn't known yet when a record is matched, otherwise which Part and location to inspect.
+- **THEN** it says the same as for any other run: the result isn't known yet when a record is matched, otherwise which Part and location to inspect.
 
 ### Requirement: Lot rows name only an overriding location
 
@@ -180,7 +180,7 @@ Each file of a Part or its manufacturer part in Ready to add and Added SHALL giv
 
 ### Requirement: Added stock checks follow the run's plan
 
-An uncertain stock result SHALL be checked as the run's own plan allows, whatever the current connection: by import reference under a plan before `/4`. Under `/4` and later, whose stock create carries no import reference, Added SHALL say the result isn't known yet when a record is matched, and otherwise which Part and location to look in.
+A stock create carries no import reference, so nothing looks an uncertain one up by it. Whatever the current connection, Added SHALL say the result isn't known yet when a record is matched, and otherwise which Part and location to look in.
 
 #### Scenario: Fifth plan version
 

@@ -1261,6 +1261,7 @@ describe('session-tools', () => {
         listed.sessions.filter((item) => item.batch_id === batchId).every((item) => item.paused),
       )
       assert.deepEqual(listed.paused_batch_ids, [batchId])
+      assert.equal(listed.batches.find((entry) => entry.batch_id === batchId)?.paused, true)
 
       assert.deepEqual(await setBatchPause(fixture.api.pool, fixture.config, batchId, false), {
         batch_id: batchId,
@@ -1273,6 +1274,7 @@ describe('session-tools', () => {
       const resumed = await listAgentSessions(fixture.api.pool, fixture.config)
       assert.ok(resumed.sessions.every((item) => !item.paused))
       assert.deepEqual(resumed.paused_batch_ids, [])
+      assert.equal(resumed.batches.find((entry) => entry.batch_id === batchId)?.paused, false)
 
       // Pause all reaches every live batch of the account, and Resume all clears them.
       const other = await fixture.seedCapture()

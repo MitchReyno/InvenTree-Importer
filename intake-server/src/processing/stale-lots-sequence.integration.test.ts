@@ -44,7 +44,12 @@ import { selectOutputsToDecide } from './identity-notices.repository.ts'
 import { attemptNotHeld, lotMayRunSql } from './match/held.repository.ts'
 import { matchGate } from './match/gate.service.ts'
 import { applyPendingIdentityWork } from './match/identity-work.service.ts'
-import { identityPinCurrent, identitySources, lotMayRun } from './match/modes.service.ts'
+import {
+  effectiveMatch,
+  identityPinCurrent,
+  identitySources,
+  lotMayRun,
+} from './match/modes.service.ts'
 import { currentOutcome, readMatch, searchPending } from './match/state.service.ts'
 import { proposalCurrentnessFacts } from './read.service.ts'
 import { processingAttempts, processingJobs } from './schema.ts'
@@ -650,7 +655,18 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
     const match = 'match' in manifest ? manifest.match : undefined
     const work = { attemptId, lineageId: jobId }
     const gate = await read((client) => matchGate(client, lotId, 'research', match, work))
-    return !gate.allowed && gate.reason !== 'outcome_changed'
+    if (!gate.allowed) {
+      return gate.reason !== 'outcome_changed'
+    }
+    const { outcome } =
+      (await read((client) => effectiveMatch(client, attemptId, match, lotId))) ?? {}
+    const [row] = (
+      await pool.query<{ revision: string }>(
+        'SELECT outcome_revision::text AS revision FROM processing_match WHERE lot_id=$1',
+        [lotId],
+      )
+    ).rows
+    return outcome ? outcome.revision !== row?.revision : false
   }
 
   /** Keeps one of the lot's outputs, whole or patched, with its reliance moved or restated. */
