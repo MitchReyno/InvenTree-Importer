@@ -37,3 +37,9 @@
 - Introduced: the contract builder refused a waiting lot over the media limit, which the server now sends.
 - Pre-existing, in text this change modifies: an ended wait was said to keep its own state in an archived batch too. It reads as superseded there.
 - Introduced: two comments on archived batches left out that a waiting job still reads as waiting.
+
+**Round 5 (Codex), on `4a92427e2`:** one blocking finding, Introduced, and two lesser.
+
+- A failed wait's advice was wrong once the lot had been cut down or Match skipped the step. It is now conditional on both.
+- Introduced: a comment said that only Start queues such a lot again. Removed.
+- Pre-existing, low: a waiting lot's button says "Cancel this attempt", though it has none. Fixed here, since this change puts a reason beside it.

@@ -10,7 +10,7 @@
 
 A lot job that is `failed` with no attempt was refused for its size, so the read gives it `blocked_code: media_input_capacity`, and nothing new is stored. `selectEndedJobs` lists it whether or not a session ever had it. Other ends of a first wait, such as Cancel, have nothing to show and stay unlisted. So does a failed one once its batch is archived, where a listed job that isn't waiting reads as superseded by changed inputs.
 
-The reason says why the wait failed, and stays until the lot is queued again. So the card says the lot *had* too much, and to queue it again once it has less.
+The reason says why the wait failed, and stays until the lot is queued again. So the card says the lot *had* too much. Its advice holds for a lot already cut down, and for one whose step Match has since skipped.
 
 **Rejected:** measuring the lot on each read to say whether it fits now. It would seal an input for each such lot on every read. **Rejected:** a second code for the text limit. The operator does the same about either.
 

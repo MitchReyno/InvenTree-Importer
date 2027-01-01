@@ -75,8 +75,19 @@ it('says a job ended with no session, beside what its earlier one found', () => 
 
   expect(screen.getByText(/^Ended before a session took it/)).toBeVisible()
   expect(screen.getByText('Identity 74HC00.')).toBeVisible()
-  expect(screen.getByRole('status')).toHaveTextContent(/so none started.*then queue it again/)
+  expect(screen.getByRole('status')).toHaveTextContent(
+    /so none started. If it still needs this step.*unless you already have, then queue it again/,
+  )
   expect(screen.queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
+})
+
+it('offers to cancel the wait of a lot no session has, rather than an attempt', () => {
+  const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
+  const waiting = processingJob({ state: 'unclaimed', blocked_code: 'media_input_capacity' })
+  render(<ProcessingJobCard job={waiting} {...props} />)
+
+  expect(screen.getByRole('button', { name: 'Cancel waiting' })).toBeEnabled()
+  expect(screen.getByRole('status')).toHaveTextContent(/more photos, documents and notes/)
 })
 
 it('labels stale candidates, and those with a question open', () => {

@@ -57,9 +57,9 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
     'This lot has no photo or note left to work from. It waits until you add a photo in Capture and choose this lot under “This evidence supports”. “Write a note” also works, but that note counts for every lot in the batch.',
 }
 
-/** A lot whose wait for a session failed may have been cut down since, and only Start tries again. */
+/** Since its wait failed, the lot may have been cut down, or Match may have skipped this step. */
 const TOO_LARGE_TO_START =
-  'This lot had more photos, documents and notes than one session can take, so none started. Remove some, or shorten its notes, then queue it again.'
+  'This lot had more photos, documents and notes than one session can take, so none started. If it still needs this step, remove some or shorten its notes, unless you already have, then queue it again.'
 
 function blockerAdvice(job: Job) {
   if (!job.blocked_code) {
@@ -177,7 +177,7 @@ export function ProcessingJobCard({
             disabledReason={waitReason}
             onClick={cancel}
           >
-            Cancel this attempt
+            {job.state === 'unclaimed' ? 'Cancel waiting' : 'Cancel this attempt'}
           </Button>
         )}
         {startFresh && (
