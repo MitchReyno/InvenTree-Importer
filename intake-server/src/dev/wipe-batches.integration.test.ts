@@ -28,7 +28,8 @@ describe('wipe-batches', () => {
     await cp(f.fixture.gateRoot, gate, { recursive: true })
     const { pool } = f.fixture.db
     await reconcileWitnesses(pool, gate)
-    return { pool, root, gate, witnesses: await readdir(join(gate, 'witnesses')) }
+    const { origin } = f.fixture.runnerConfig.profile
+    return { pool, root, gate, origin, witnesses: await readdir(join(gate, 'witnesses')) }
   }
 
   test('an app that has written can write again after its batches are wiped', async (t) => {
@@ -43,7 +44,7 @@ describe('wipe-batches', () => {
         state: {
           databaseName: 'intake_dev_example',
           blobRoot: join(app.root, 'retained/blobs'),
-          ownsInventree: true,
+          developmentOrigin: app.origin,
         },
         write: true,
         appRunning: false,

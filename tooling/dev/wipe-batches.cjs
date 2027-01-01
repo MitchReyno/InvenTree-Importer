@@ -16,7 +16,7 @@ const { appStateRoot } = require('./app-state.cjs')
 const { refusalLines } = require('./live-app.cjs')
 const { pauseApps, pauseSocket } = require('./pause.cjs')
 const { claimSupervisorLock, supervisorRunning } = require('./supervisor-lock.cjs')
-const { setAsideRoot, setWitnessesAside, witnessFiles } = require('./witness-files.cjs')
+const { inspectWitnesses, setAsideRoot, setWitnessesAside } = require('./witness-files.cjs')
 
 const repository = resolve(__dirname, '../..')
 const intake = join(repository, 'intake-server')
@@ -225,24 +225,26 @@ function writeRecords(count) {
   return count === 1 ? '1 record' : `${count} records`
 }
 
+const NO_WITNESSES = { count: 0, movable: true }
+
 /** What a wipe does with the app's witness files, for the plan it prints. */
-function witnessPlanLines({ root, witnesses, ownsInventree }) {
-  if (witnesses === 0) {
+function witnessPlanLines({ root, witnesses }) {
+  if (witnesses.count === 0) {
     return []
   }
-  if (!ownsInventree) {
+  if (!witnesses.movable) {
     return ['', 'With --write this refuses:', ...witnessRefusalLines({ root, witnesses })]
   }
   return [
     '',
-    `Would set aside ${writeRecords(witnesses)} of InvenTree writes, which would otherwise stop this app writing again.`,
+    `Would set aside ${writeRecords(witnesses.count)} of InvenTree writes, which would otherwise stop this app writing again.`,
     `They are moved, never deleted, to ${setAsideRoot(root)}`,
   ]
 }
 
 function witnessRefusalLines({ root, witnesses }) {
   return [
-    `This app has ${writeRecords(witnesses)} of writes to an InvenTree that is not known to be the local development one.`,
+    `This app has ${writeRecords(witnesses.count)} of writes to an InvenTree that is not known to be the local development one.`,
     'They stop stock being added twice, and only the batches can show what they stand for. Without the batches the app could never write again.',
     `To keep the app, leave its batches. To start again, stop it, move ${root} somewhere safe and set the app up again.`,
     'The new app will not know what this one added, so check InvenTree before approving the same lots.',
@@ -250,8 +252,8 @@ function witnessRefusalLines({ root, witnesses }) {
 }
 
 /** Refuses while witness files guard an InvenTree that outlives this app's data. */
-function requireWitnessesMovable({ root, witnesses, ownsInventree }) {
-  if (witnesses > 0 && !ownsInventree) {
+function requireWitnessesMovable({ root, witnesses }) {
+  if (!witnesses.movable) {
     throw Object.assign(new Error('wipe_would_block_inventree_writes'), {
       details: witnessRefusalLines({ root, witnesses }),
     })
@@ -271,8 +273,7 @@ function formatReport({
   appRunning,
   appPauses = false,
   root,
-  witnesses = 0,
-  ownsInventree = false,
+  witnesses = NO_WITNESSES,
 }) {
   const batches = counts.get('public.capture_batch') ?? 0
   const where = targetKind ? `${databaseName} (${targetKind})` : databaseName
@@ -308,7 +309,7 @@ function formatReport({
   if (blobFiles > 0) {
     lines.push('', `Would remove ${blobFiles} stored media files.`)
   }
-  lines.push(...witnessPlanLines({ root, witnesses, ownsInventree }))
+  lines.push(...witnessPlanLines({ root, witnesses }))
   if (appRunning) {
     lines.push(
       '',
@@ -344,9 +345,13 @@ function assertBlobRoot(blobRoot) {
   }
 }
 
+/** Follows no link at any level, so media removal reaches nothing outside the store. */
 async function collectBlobFiles(directory, files, directories) {
   let entries
   try {
+    if ((await lstat(directory)).isSymbolicLink()) {
+      throw new Error('blob_symlink_refused')
+    }
     entries = await readdir(directory)
   } catch (error) {
     if (error && error.code === 'ENOENT') {
@@ -420,8 +425,7 @@ async function runBatchWipe({
   appRunning,
   appPauses = false,
   root,
-  ownsInventree = false,
-  countWitnesses,
+  readWitnesses,
   setAside,
   holdApp,
   readCatalog,
@@ -436,7 +440,7 @@ async function runBatchWipe({
     )
     throw new Error('batch_wipe_would_remove_configuration')
   }
-  const witnesses = await countWitnesses()
+  const witnesses = await readWitnesses()
   log(
     formatReport({
       databaseName,
@@ -448,14 +452,13 @@ async function runBatchWipe({
       appPauses,
       root,
       witnesses,
-      ownsInventree,
     }),
   )
   if (!write) {
-    log(witnesses > 0 && !ownsInventree ? '\nNothing was changed.\n' : NOTHING_CHANGED)
+    log(witnesses.movable ? NOTHING_CHANGED : '\nNothing was changed.\n')
     return { wrote: false, plan }
   }
-  requireWitnessesMovable({ root, witnesses, ownsInventree })
+  requireWitnessesMovable({ root, witnesses })
   if (appRunning && !appPauses) {
     throw new Error('development_app_running')
   }
@@ -476,8 +479,8 @@ async function runBatchWipe({
       )
       throw new Error('batch_wipe_plan_changed')
     }
-    // The app may have written since the plan, so count again now that it is stopped.
-    requireWitnessesMovable({ root, witnesses: await countWitnesses(), ownsInventree })
+    // The app may have written since the plan, so read them again now that it is stopped.
+    requireWitnessesMovable({ root, witnesses: await readWitnesses() })
     await transact(async (query) => {
       await query(truncateSql(fresh.wipe))
       const updated = await query(HISTORY_SQL)
@@ -606,22 +609,30 @@ async function holdDevelopmentApp(root) {
 const APP_RECORD_MAX_BYTES = 32768
 
 /**
- * Whether this app writes to an InvenTree kept only for development: the local one, or the
- * built-in mock, which names no target. Each must be recorded just as setup writes it, as
+ * Where this app writes, when that is an InvenTree kept only for development: the local one, or
+ * the built-in mock, which names no target. Each must be recorded just as setup writes it, as
  * intake-server/src/dev/state.ts requires, so a damaged record counts as another InvenTree.
  */
-async function writesToDevelopmentInventree({ version, target, runnerConfig }) {
+async function developmentOrigin({ version, target, runnerConfig }) {
   if (version === 3) {
-    const module = await import(pathToFileURL(join(intake, 'src/dev/target.ts')).href)
-    return isDeepStrictEqual(target, { ...module.LOCAL_INVENTREE })
+    const { LOCAL_INVENTREE } = await import(pathToFileURL(join(intake, 'src/dev/target.ts')).href)
+    return isDeepStrictEqual(target, { ...LOCAL_INVENTREE }) ? LOCAL_INVENTREE.origin : undefined
   }
   const profile = runnerConfig?.profile
-  return (
+  const isMock =
     version === 1 &&
     target === undefined &&
     profile?.kind === 'owned-disposable' &&
-    /^http:\/\/127\.0\.0\.1:\d+$/.test(profile.origin)
-  )
+    isLoopbackOrigin(profile.origin)
+  return isMock ? profile.origin : undefined
+}
+
+function isLoopbackOrigin(value) {
+  if (typeof value !== 'string' || !URL.canParse(value)) {
+    return false
+  }
+  const url = new URL(value)
+  return url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.origin === value
 }
 
 /** The database and media root recorded for this development app. */
@@ -664,7 +675,7 @@ async function readAppRecord(root) {
     databaseName: value.databaseName,
     blobRoot: value.blobRoot,
     targetKind,
-    ownsInventree: await writesToDevelopmentInventree(value),
+    developmentOrigin: await developmentOrigin(value),
   }
 }
 
@@ -705,8 +716,7 @@ async function wipeApp({ client, root, state, ...options }) {
     transact: (work) => transact(client, work),
     removeBlobs: removeBlobResidue,
     root,
-    ownsInventree: state.ownsInventree,
-    countWitnesses: async () => (await witnessFiles(root)).names.length,
+    readWitnesses: () => inspectWitnesses(root, state.developmentOrigin),
     setAside: () => setWitnessesAside(root),
     ...options,
   })
