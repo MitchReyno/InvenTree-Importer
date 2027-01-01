@@ -4,7 +4,7 @@ PR-A is implemented. Planned, not yet implemented: PR-B to PR-D as the [task map
 
 ## Changes to the plan
 
-- **2026-12-21, PR-E no longer needed.** Mitch decided to move every agent profile to `/7` stage inputs ([`bi-077-move-agent-profiles-to-stage-inputs`](../archive/2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/)), after which [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) removes the `/6` pipeline. Neither the default configuration (`synthetic-session/1`, local route) nor `shared-vm-agent/4` seals `/6`, so #386 is reachable only through the opt-in host, VM-without-tool-worker and synthetic bridge profiles, or through `/6` state retained from them (a `/6` lead's successors, queued `/6` attempts and resumable `/6` sessions), until BI-077 merges and the development databases are wiped. BI-011's removal of `/6` is now the planned fix for #386. When this plan is next revised, drop PR-E, task 8, the spec requirement "A `/6` proposal with a superseded source is stored stale" in `specs/processing-agent-sessions/spec.md`, the proposal's and design's PR-E text, and PR-E in `.openspec.yaml`'s planning fields, so the requirement is never synced and the backlog stops listing it.
+- **2026-12-21, PR-E no longer needed.** Mitch decided to move every agent profile to `/7` stage inputs ([`bi-077-move-agent-profiles-to-stage-inputs`](../archive/2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/)), after which [`bi-011-remove-unused-legacy-code`](../archive/2027-01-02-bi-011-remove-unused-legacy-code/) removes the `/6` pipeline. Neither the default configuration (`synthetic-session/1`, local route) nor `shared-vm-agent/4` seals `/6`, so #386 is reachable only through the opt-in host, VM-without-tool-worker and synthetic bridge profiles, or through `/6` state retained from them (a `/6` lead's successors, queued `/6` attempts and resumable `/6` sessions), until BI-077 merges and the development databases are wiped. BI-011's removal of `/6` is now the planned fix for #386. When this plan is next revised, drop PR-E, task 8, the spec requirement "A `/6` proposal with a superseded source is stored stale" in `specs/processing-agent-sessions/spec.md`, the proposal's and design's PR-E text, and PR-E in `.openspec.yaml`'s planning fields, so the requirement is never synced and the backlog stops listing it.
 
 - **2026-12-24, BI-077 has merged.** [`bi-077-move-agent-profiles-to-stage-inputs`](../archive/2026-12-24-bi-077-move-agent-profiles-to-stage-inputs/) retired the synthetic VM route, so a guest refuses a `synthetic-session/1` input. Leave synthetic manifests out of the frozen guest corpus. That needs no new schema identifier, because no coordinator sends one (AGENTS.md, Database contents).
 
@@ -20,6 +20,11 @@ PR-A is implemented. Planned, not yet implemented: PR-B to PR-D as the [task map
   - Components refer to each other since #1277, so the projection writes references out at every depth. It walks schemas with `mapSubschemas`, which the generator uses to write those references, and fails on one it can't resolve.
   - The history check reads the base from the merge commit's first parent, as the test obligation checks do, rather than fetching it.
   - A frozen schema is compared with its annotations left out, so rewording a comment on the inbox request is allowed.
+
+- **2027-01-02, spec wording follows [BI-011](../archive/2027-01-02-bi-011-remove-unused-legacy-code/).** That change removed `/6` and the plain route, and edited this change's deltas as it was archived, so that syncing them can't bring the old wording back.
+  - The `/6` currentness requirement and task 8 are gone.
+  - A turn waits 45 s whatever it runs, and a route with no connection fails only with `agent_vm_unavailable`.
+  - The manifest revisions are described without `/6`. Their schemas have to be chosen again from `/7` before PR-C1: the design's revision table, the `21e8eb19` fixtures and tasks 2.2, 5.5.3, 6.2.1 and 6.2.11 still name `/6` and the plain route.
 
 ## Unexpected challenges
 

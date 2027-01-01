@@ -574,7 +574,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
 - `native-agent/3` also runs Research and Images, so its packs change too (design D12, tasks 6 and 10).
 - `LOT_ONLY` and the session runner's tool lists replace `STAGE_LOT_ONLY` and `STAGE_ONLY`. A new tool must be in both files.
 - A patch path's index goes to 99, not 63: `sources` holds up to 100 entries.
-- The `/6` pipeline is gone, so the non-goal about earlier inputs is removed. The `processing-coordination` delta keeps the main spec's words about them; BI-011 owns removing those.
+- The `/6` pipeline is gone, so the non-goal about earlier inputs is removed. BI-011 removed the words about them from the `processing-coordination` delta and the main spec when it was archived.
 - `RESPONSE_GUIDANCE` and "override judgement" were BI-072's planned names. The code has `valueNotices`, which a kept output must reach through `publish`'s shared store. Task 4.1 finds the notices' current response wording.
 
 **Answered since the plan was written:** a message that arrives after a turn's last tool call is not lost (BI-072's live check, with a chat message on Claude; Codex was not checked).

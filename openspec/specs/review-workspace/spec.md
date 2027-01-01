@@ -72,7 +72,7 @@ Review › Map SHALL show how evidence became lots:
 - evidence on one side and lots on the other, with links between them;
 - flags for evidence used by no lot and for lots resting on a single piece of evidence;
 - direct edits: merge, split, move evidence to a lot, and create a lot from evidence;
-- a free-text instruction sent to the lot-forming agent, shown only when agent sessions exist.
+- a free-text instruction sent to the lot-forming agent, shown while the batch's Examine lead session exists and is not cancelled.
 
 Links SHALL be drawn at region level when observations exist, and at file level until then.
 
@@ -90,7 +90,7 @@ Links SHALL be drawn at region level when observations exist, and at file level 
 
 #### Scenario: Map before agent sessions
 
-- **GIVEN** a profile without agent sessions or observations
+- **GIVEN** a batch with no observations and no Examine lead session yet
 - **WHEN** the Map opens
 - **THEN** it shows file-level links and the direct edits, and no instruction field appears.
 

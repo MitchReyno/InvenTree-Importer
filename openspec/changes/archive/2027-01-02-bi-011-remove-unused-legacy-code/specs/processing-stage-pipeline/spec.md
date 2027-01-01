@@ -8,6 +8,46 @@
 
 ## MODIFIED Requirements
 
+### Requirement: Selective rework from answers and edits
+
+An answer, or an operator correction of a proposal, SHALL be delivered to the session that asked and to every session that relies on the changed field. That includes sessions which started from it but have published nothing yet. When an answer changes the identity, Research and Images SHALL receive it through their inbox rather than being cancelled.
+
+For `/7` Research and Images sessions, which serve lot groups, an identity change that the group's own session did not make SHALL instead release that lot from the group and requeue it as its own job through Match, and the session SHALL receive a revision naming the release; its other lots continue. The session's own amendment, and the merge and search it triggers, SHALL keep the lot in the group.
+
+#### Scenario: Corrected part number
+
+- **GIVEN** Research running on candidate 74HC00, and Images finished
+- **WHEN** the operator answers the identity question with 74HCT00
+- **THEN** both sessions receive the answer, their old proposals are stale at once and replaced when revised, and the quantity proposal stays current.
+
+#### Scenario: Correction and own amendment in one group
+
+- **GIVEN** a `/7` Research session serving lots A and B
+- **WHEN** the operator corrects lot A's identity, and the session's own amendment refines lot B's identity
+- **THEN** lot A is released and requeued through Match with the session told, and lot B stays in the group.
+
+### Requirement: Examine stage and parallel successors
+
+Every profile a server can be configured with (`native-agent/3`, `shared-vm-agent/4` and `synthetic-session/1`, which runs only on the host) SHALL seal `bench-intake-input/7`. The stage order SHALL be the Examine lead session, then the app's Match step for each lot (see processing-match), then per-lot Research and Images in the modes Match sets; a lot with Examine evidence and no strong key runs identify-mode Research before Match's key search, and an operator-added lot without one goes to an app question. No Inventory agent session SHALL be queued. Examine SHALL publish what Match searches with (the markings verbatim, the ranked candidates, the maker, a visible NSN and its match notes) as one `examine-identity/2` proposal per lot, and its other findings (the quantity estimate, packaging, date code, condition and NOS signals) as one `examine-facts/1` for the lot.
+
+#### Scenario: No Inventory session
+
+- **GIVEN** a lot whose Research and Images outputs are current
+- **WHEN** processing continues
+- **THEN** no Inventory session is queued, and the lot's target comes from its Match decision.
+
+#### Scenario: Legacy batch display
+
+- **GIVEN** a request that names a `reading` or `identifying` job, stage or step
+- **WHEN** it reaches the API or the Processing route
+- **THEN** the API refuses the stage name, and Processing shows no Reading or Identifying step. Only the Examine pipeline exists.
+
+#### Scenario: Every configuration starts the stage pipeline
+
+- **GIVEN** a new batch with no Examine lead, under each of `native-agent/3`, `shared-vm-agent/4` and `synthetic-session/1`
+- **WHEN** the Examine trigger creates the lead and Start queues the lot stages
+- **THEN** every input sealed is `bench-intake-input/7`, and no Inventory job is queued
+
 ### Requirement: Successors start on a stable identity
 
 Research and Images for a lot SHALL each start as soon as that lot's identity is stable: Examine has published a current identity proposal for it, and the lot's observations have not changed since. For a `/7` lot without evidence for Examine, the operator's confirmed identifiers, kept as a revisioned identity, take the place of Examine's proposal. They SHALL NOT wait for each other or for Examine to finish. They SHALL NOT wait for other lots, except that a `/7` lot waits to be sealed into its lot group as the `processing-agent-sessions` requirement "Lot groups are sealed when a session can start and the queue is still" says: until a session queued now could take a concurrency slot, and until the stage's queue in the batch has been still for the quiet period or can fill a group.

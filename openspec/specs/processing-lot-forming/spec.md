@@ -8,7 +8,7 @@ One batch-level Examine lead session turns captured evidence into proposed lots,
 
 ### Requirement: One Examine lead session per batch
 
-When a batch has ready evidence that no observation covers, and no evidence has become ready for a quiet period, the system SHALL queue one Examine lead session for the batch. The default quiet period is 20 seconds. At most one lead session per batch SHALL be active or queued. It SHALL NOT start for an archived batch, or when no agent default is saved. A finished lead session SHALL be resumed, not replaced, when new work arrives for it.
+When a batch has ready evidence that no observation covers, and no evidence has become ready for a quiet period, the system SHALL queue one Examine lead session for the batch. The default quiet period is 20 seconds. At most one lead session per batch SHALL be active or queued. It SHALL NOT start for an archived batch, or, under a provider profile, when no agent default is saved; a synthetic session needs no saved default. A finished lead session SHALL be resumed, not replaced, when new work arrives for it.
 
 #### Scenario: Photos finish preparing
 
@@ -21,6 +21,12 @@ When a batch has ready evidence that no observation covers, and no evidence has 
 - **GIVEN** a pending quiet period
 - **WHEN** another photo becomes ready
 - **THEN** the quiet period restarts, and no second lead session is queued.
+
+#### Scenario: Synthetic lead without a saved default
+
+- **GIVEN** the `synthetic-session/1` profile, no saved Agent settings and a batch with ready photos and no lots
+- **WHEN** the quiet period passes
+- **THEN** one Examine lead session is queued for the batch.
 
 ### Requirement: Observations with regions
 
@@ -106,9 +112,9 @@ The system SHALL record each agent-created observation, lot, observation link an
 
 #### Scenario: Estimated count only
 
-- **GIVEN** a lead session on an input earlier than `/7` proposes a lot with a count of 50
-- **WHEN** the lot is created
-- **THEN** its quantity is an estimated suggestion attributed to the session, and Review still requires the operator to accept or replace it before approval.
+- **GIVEN** an Examine lead session that created a lot and published its facts with a quantity of 50 at Medium
+- **WHEN** the operator opens the lot in Review
+- **THEN** the quantity shows as an estimate attributed to the session, the lot's stored quantity is unset, and nothing is approved.
 
 #### Scenario: Estimate from the typed output
 
