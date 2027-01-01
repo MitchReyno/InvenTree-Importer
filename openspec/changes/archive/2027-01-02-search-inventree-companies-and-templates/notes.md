@@ -18,6 +18,8 @@
 
 - **#1863** (pre-existing, Medium): a category picked while it is changed elsewhere is saved over that change without asking.
 
+- **#1873** (introduced, Low): two test fixtures give states the server wouldn't.
+
 - **#1849** (pre-existing, Medium): the category parameter mapping pickers are empty in a new batch until a mapping is read by its ID.
 
 - **#1850** (pre-existing, Low): a lot's own Part, location and supplier pickers in Capture list only records read by ID.
@@ -135,3 +137,17 @@ Nothing blocking, two not. CI then failed two tests, so the two were fixed in th
 - `readBatch` belongs to the signed-in operator and has its lots' notes. `recordCatalogue` checks its requests and replies against the contracts.
 - The reload test gave its prepared read to the page's poll on a slow run, so it turns the poll off. Waiting past a poll made it fail before, and pass now.
 - The contract test of the catalogue route's path names the two new models.
+
+## Round 12 (Codex, on 671322b6f)
+
+Nothing blocking, two not. Both are fixtures, and are #1873.
+
+## Sync and archive
+
+- The "Target semantic read allowlist" names the two new reads. `bi-005-purchase-order-support` restates that requirement, so its delta names them too and its own sync won't drop them.
+- `load-inventory-details-on-demand` only adds another requirement to `capture-reference-selection`, so the order of the two syncs doesn't matter.
+- The archive's review found its `decision` still In progress, which makes `pnpm openspec:backlog` refuse every change. It is Done, with its delivery.
+- The spec said a company without the role is never offered. One the batch read while it had the role still is, as design D2 allows, so the requirement and its scenarios now say so.
+- Round 3 found the same class again: a spec sentence promising more than the design. Each was fixed by stating the rule. A record offered fitted when it was last read, and is checked again when chosen. A value saved elsewhere is shown once the page has read it. List searches refuse ASCII control characters, which the older sentences on the same reads now say too.
+- Every sentence this PR adds to a spec was then read against the code, one at a time. Four more were corrected: the identity question's choice between manufacturers of one name isn't searched, what "last read" meant when the picker and the batch differ, what is typed when InvenTree is down, and that a later choice overtakes a failed read.
+- Round 4 found three more, and a fourth turned up while fixing them: a pick that was overtaken no longer holds a save, a value saved meanwhile is asked about when the read ends, a parent-only category isn't one a Part's picker can take, and typing an ID InvenTree doesn't have hides the batch's own copy.

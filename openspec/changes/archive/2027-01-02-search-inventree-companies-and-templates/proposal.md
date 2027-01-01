@@ -11,7 +11,7 @@ Afterwards the pickers for one Part search InvenTree as the category pickers do.
 - Canonical change name: `search-inventree-companies-and-templates`, unnumbered.
 - Part of #1531, which stays open for the two forms that change several Parts.
 - Related changes:
-  - [`bi-087-search-inventree-categories`](../archive/2026-12-28-bi-087-search-inventree-categories/) did this for categories and left companies and templates out on purpose. This is its follow-up.
+  - [`bi-087-search-inventree-categories`](../2026-12-28-bi-087-search-inventree-categories/) did this for categories and left companies and templates out on purpose. This is its follow-up.
   - \#1516 (which option leads when a moved category ties) is separate. Nothing here changes how options are ranked.
 
 ## Current behavior and evidence
