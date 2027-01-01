@@ -104,21 +104,11 @@ export function mountFollowed(
       { events: 1, batch: 1, ...(lot ? { lots: { [lot]: 1 } } : {}) },
       next,
     )
-    const labels = new Map(current.lots.map(({ id, label }) => [id, label]))
     review = {
       ...review,
       revision: current.revision,
       cursor: current.cursor,
-      // The lots as they now are (`intake-server/src/operator-review/projection.service.ts`). An
-      // edited one was reviewed as it was before (`review-state.service.ts` beside it).
-      lots: review.lots.map((item) => ({
-        ...item,
-        label: labels.get(item.lot_id) ?? item.label,
-        review_state:
-          item.lot_id === lot && item.review_state === 'reviewed'
-            ? ('changed_after_review' as const)
-            : item.review_state,
-      })),
+      lots: listed(current, review.lots, lot),
     }
     return current
   }
@@ -136,18 +126,9 @@ export function mountFollowed(
     })
   }
 
-  const listed = (lots: CaptureSnapshotDto['lots'], predecessors: string[] = []) =>
-    lots.map((lot) =>
-      operatorLot(lot.id, lot.label, {
-        part_subject_id: lot.part_subject_id,
-        predecessor_lot_ids: predecessors,
-      }),
-    )
-
   function addLotUnread() {
     const lot = newLot()
     change((read) => ({ ...read, lots: [...read.lots, lot] }))
-    review = { ...review, lots: [...review.lots, ...listed([lot])] }
   }
 
   /**
@@ -168,7 +149,9 @@ export function mountFollowed(
     }))
     review = {
       ...review,
-      lots: [...review.lots.filter((lot) => lot.lot_id !== lotId), ...listed(made, [lotId])],
+      lots: review.lots.map((lot) =>
+        made.some(({ id }) => id === lot.lot_id) ? { ...lot, predecessor_lot_ids: [lotId] } : lot,
+      ),
       retired_lots: [
         ...review.retired_lots,
         {
@@ -364,20 +347,58 @@ export function applied(
 }
 
 /**
+ * The review's lots: the batch's active ones as they now are, with what was known of each
+ * (`intake-server/src/operator-review/projection.service.ts`). An edited one was reviewed as it was
+ * before (`review-state.service.ts` beside it).
+ */
+function listed(
+  { lots }: CaptureSnapshotDto,
+  known: OperatorReviewDto['lots'],
+  edited?: string,
+): OperatorReviewDto['lots'] {
+  const active = lots.filter((lot) => !lot.retired)
+  return active.map(({ id, label, part_subject_id: part }) => {
+    const before = known.find((lot) => lot.lot_id === id) ?? operatorLot(id, label, {})
+    const changed = id === edited && before.review_state === 'reviewed'
+    return {
+      ...before,
+      label,
+      part_subject_id: part,
+      shared_lot_ids: active
+        .filter((lot) => lot.id !== id && part !== null && lot.part_subject_id === part)
+        .map((lot) => lot.id),
+      review_state: changed ? 'changed_after_review' : before.review_state,
+    }
+  })
+}
+
+/**
  * What stops a lot, as `intake-server/src/review/model.ts` finds it. The batch has a default location
  * and no group ones, so a location is never missing.
  */
 function issuesOf(
-  { parts }: CaptureSnapshotDto,
+  { archived, parts }: CaptureSnapshotDto,
   lot: CaptureSnapshotDto['lots'][number],
 ): ManualIssueDto[] {
-  const issue = (code: string, message: string) => ({ code, message, lot_id: lot.id, run_id: null })
+  const issue = (code: string, message: string, lotId: string | null = lot.id) => ({
+    code,
+    message,
+    lot_id: lotId,
+    run_id: null,
+  })
 
+  const paused = archived
+    ? [issue('batch_archived', 'Resume this batch before reviewing or approving.', null)]
+    : []
   if (lot.retired) {
-    return [issue('lot_retired', 'This lot was split or merged; review its successor lots.')]
+    return [
+      ...paused,
+      issue('lot_retired', 'This lot was split or merged; review its successor lots.'),
+    ]
   }
   const choice = parts.find((part) => part.id === lot.part_subject_id)?.choice.mode
   return [
+    ...paused,
     ...(choice === 'set' || choice === 'create'
       ? []
       : [
