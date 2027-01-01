@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: PR-A merged.
 
-- Acceptance: the same scope, source, unknown-subject and media-limit refusals, and the same locks; the same manifests byte for byte. A media read or reservation no longer fails with `capture_capacity` or a damaged Capture (design D2), and a test shows it while the Capture read still refuses.
+- Acceptance: the same scope, source, unknown-subject and media-limit refusals, and the same locks; the same manifests byte for byte. Reading or reserving media inputs, and `mediaSnapshot`, no longer fail with `capture_capacity` or on a damaged Capture (design D2). The operator's media page and removal preview use Capture facts, so they still do, and a test shows it while the Capture read still refuses.
 
 - TDD approach: a statement-count test for reading and reserving a lot's media. Existing tests cover refusals and manifests.
 
@@ -79,13 +79,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: repeats that are deliberate second reads stay.
 
-- [ ] 2.1 Trace the repeats left after PR-A, by caller.
+- [x] 2.1 Trace the repeats left after PR-A, by caller.
 
-- [ ] 2.2 RED: a statement-count test for media inputs.
+- [x] 2.2 RED: a statement-count test for media inputs.
 
-- [ ] 2.3 GREEN: read the scope and subject IDs alone, and the batch row once.
+- [x] 2.3 GREEN: read the scope and subject IDs alone, and the batch row once.
 
-- [ ] 2.4 Measure and run the affected files.
+- [x] 2.4 Measure and run the affected files.
 
 ## 3. Pipeline the snapshot
 

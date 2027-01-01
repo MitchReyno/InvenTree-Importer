@@ -11,7 +11,7 @@ import { FAKE_WRITER_TOKEN } from './fake-tokens.ts'
 
 const OWNED_CONTINUITY = 'manual-owned-fake-1'
 
-type OwnedDeployment = Deployment & {
+export type OwnedDeployment = Deployment & {
   capability: NonNullable<TargetProfile['effectsCapability']>
 }
 
