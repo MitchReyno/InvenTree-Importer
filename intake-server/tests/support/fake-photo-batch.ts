@@ -77,7 +77,7 @@ export function fakePhotoBatch() {
           members().find((row) => row.evidence_observation_id === id && row.status === 'active')
             ?.lot_id
         for (const row of observations()) {
-          if (row.same_item_as && (!lotOf(row.id) || lotOf(row.id) !== lotOf(row.same_item_as))) {
+          if (row.same_item_as && lotOf(row.id) !== lotOf(row.same_item_as)) {
             row.same_item_as = null
           }
         }
@@ -99,11 +99,15 @@ export function fakePhotoBatch() {
         return []
       },
     },
-    // Media's reads of the version, its preview and whether it is removed.
+    // `selectRemovedVersions` in src/media/removal/removals.repository.ts
     {
       match: 'SELECT v.id FROM public.media_version v',
-      reply: () => (removed.photo ? [{ id: PHOTO }] : []),
+      reply: ([batch, versions]) =>
+        removed.photo && batch === BATCH && (versions as string[]).includes(PHOTO)
+          ? [{ id: PHOTO }]
+          : [],
     },
+    // Media's reads of the version, its preview and whether it is removed.
     {
       match: /from "media_evidence_removal"/,
       reply: () => (removed.photo ? [[EVIDENCE, true, '2', '2026-01-02 00:00:00+00']] : []),
@@ -176,11 +180,11 @@ export function fakePhotoBatch() {
   return { ...batch, byAgent, find, kept, lot, lotOf, observe, removed, suggestedFor, writer }
 }
 
-/** A ten-pixel square of the photo, a different one for each `n` up to 9. */
+/** A ten-pixel square of the photo, a different one for each `n` up to 79. */
 export const region = (n: number) => ({
   kind: 'pixels' as const,
-  x: 10 * n,
-  y: 0,
+  x: 10 * (n % 10),
+  y: 10 * (Math.floor(n / 10) % 8),
   width: 10,
   height: 10,
   source_width: 100,

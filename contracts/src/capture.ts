@@ -9,6 +9,7 @@ import {
   CaptureEvidenceObservation,
   OperatorEvidenceReadings,
   EvidenceRegion,
+  ShownRegion,
 } from './evidence-observations.ts'
 import { InventoryModel, InventoryMapping, mappedReference } from './effects.ts'
 import {
@@ -159,10 +160,9 @@ export const CaptureEdit = object({
     ConfirmCompanyPartChange,
     ConfirmLocationChange,
     ChooseBoughtAsChange,
-    /** Creates a region (no `observation_id`) or adjusts one; either marks it operator-edited. */
+    /** Creates a region, marked operator-edited. */
     object({
       kind: Type.Literal('observation'),
-      observation_id: Type.Optional(Id),
       evidence_version_id: Id,
       page: Type.Optional(Type.Integer({ minimum: 1, maximum: 10000 })),
       region: EvidenceRegion,
@@ -172,27 +172,57 @@ export const CaptureEdit = object({
       ),
       lot_id: Type.Optional(Type.Union([Id, Type.Null()])),
     }),
-    /** Marks an observation as the same physical item as another of its lot; null clears it. */
+    /** Adjusts a region, which marks it operator-edited. Only `observation_move` moves one. */
+    object({
+      kind: Type.Literal('observation'),
+      observation_id: Id,
+      evidence_version_id: Id,
+      page: Type.Optional(Type.Integer({ minimum: 1, maximum: 10000 })),
+      region: EvidenceRegion,
+      readings: Type.Optional(OperatorEvidenceReadings),
+      visible_count: Type.Optional(
+        Type.Union([Type.Integer({ minimum: 0, maximum: 1000000 }), Type.Null()]),
+      ),
+    }),
+    /**
+     * Marks an observation as the same physical item as another of its lot; null clears it. Refused
+     * when either isn't as it was shown, as after a photo is deleted or restored.
+     */
     object({
       kind: Type.Literal('observation_same_item'),
       observation_id: Id,
       same_as: Type.Union([Id, Type.Null()]),
+      shown: ShownRegion,
+      /** The other region as shown; null when the mark is cleared. */
+      same_as_shown: Type.Union([ShownRegion, Type.Null()]),
     }),
-    /** Moves an observation to another lot, or out of any lot. */
+    /** Moves an observation to another lot, or out of any lot, refused likewise. */
     object({
       kind: Type.Literal('observation_move'),
       observation_id: Id,
       lot_id: Type.Union([Id, Type.Null()]),
+      shown: ShownRegion,
     }),
-    /**
-     * Resolves a lead-session suggestion: a membership suggestion names its lot; a suggested
-     * revision of an observation is named by the suggestion's own id.
-     */
+    /** Moves an observation to the lot the lead session suggested, refused likewise. */
+    object({
+      kind: Type.Literal('observation_suggestion'),
+      observation_id: Id,
+      lot_id: Id,
+      decision: Type.Literal('accept'),
+      shown: ShownRegion,
+    }),
+    /** Takes a suggested revision of an observation, named by the suggestion's own id. */
+    object({
+      kind: Type.Literal('observation_suggestion'),
+      observation_id: Id,
+      decision: Type.Literal('accept'),
+    }),
+    /** Dismisses either kind of suggestion; one of a lot names it. */
     object({
       kind: Type.Literal('observation_suggestion'),
       observation_id: Id,
       lot_id: Type.Optional(Id),
-      decision: Type.Union([Type.Literal('accept'), Type.Literal('dismiss')]),
+      decision: Type.Literal('dismiss'),
     }),
   ]),
 })

@@ -12,7 +12,9 @@ import {
 } from '#/components/ui'
 import { Field } from '#/forms'
 import { ObservationMove } from './ObservationMove'
-import { observationNames } from './observation-names'
+import { observationNames } from '#/operator/observation-names'
+import { useShownRegions } from '#/operator/useShownRegions'
+import { SameItemNote } from './SameItemNote'
 import type { CaptureEdit } from '#/capture/types'
 
 type Observation = NonNullable<CaptureSnapshotDto['evidence_observations']>[number]
@@ -29,6 +31,8 @@ interface Props {
  */
 export function UnassignedObservations({ batch, edit, disabled }: Props) {
   const observations = batch.evidence_observations
+  const names = observationNames(observations)
+  const regionOf = useShownRegions(observations, names)
   const lots = new Map(batch.lots.filter((lot) => !lot.retired).map((lot) => [lot.id, lot.label]))
   // Also those left on a lot the operator split, merged or retired.
   const unassigned = observations.filter(
@@ -37,8 +41,6 @@ export function UnassignedObservations({ batch, edit, disabled }: Props) {
   if (!unassigned.length) {
     return null
   }
-
-  const names = observationNames(observations)
 
   const describe = (o: Observation) => names.get(o.id) ?? 'unread item'
 
@@ -59,6 +61,7 @@ export function UnassignedObservations({ batch, edit, disabled }: Props) {
           const revisions = observations.filter(
             (o) => o.status === 'suggested' && o.supersedes_observation_id === observation.id,
           )
+          const region = regionOf(observation.id)
           const targets = observation.suggested_lot_ids.filter((id) => lots.has(id))
           return (
             <li key={observation.id}>
@@ -74,26 +77,32 @@ export function UnassignedObservations({ batch, edit, disabled }: Props) {
                 />
               )}
               <span>{describe(observation)}</span>
-              <ObservationMove
-                batch={batch}
-                observationId={observation.id}
-                lotId={null}
-                name={describe(observation)}
-                edit={edit}
-                disabled={disabled}
-              />
+              <SameItemNote region={region} />
+              {region && (
+                <ObservationMove
+                  batch={batch}
+                  region={region}
+                  lotId={null}
+                  name={describe(observation)}
+                  edit={edit}
+                  disabled={disabled}
+                />
+              )}
               {targets.map((lotId) => (
                 <Field key={lotId}>
                   <Button
                     type="button"
                     aria-label={`Add ${describe(observation)} to ${lots.get(lotId)}`}
-                    disabled={disabled || !edit}
+                    aria-describedby={region?.describedBy}
+                    disabled={disabled || !edit || !region}
                     onClick={() =>
+                      region &&
                       decide({
                         kind: 'observation_suggestion',
                         observation_id: observation.id,
                         lot_id: lotId,
                         decision: 'accept',
+                        shown: region.shown,
                       })
                     }
                   >

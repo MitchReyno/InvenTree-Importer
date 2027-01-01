@@ -27,6 +27,8 @@ type Props = {
   invalid?: boolean
   disabled?: boolean
   status?: string
+  /** The id of text elsewhere that also describes the picker. */
+  describedBy?: string
   labelHidden?: boolean
   compact?: boolean
   menuInLayer?: boolean
@@ -61,6 +63,7 @@ export function ChoicePicker({
   invalid,
   disabled = false,
   status,
+  describedBy,
   labelHidden,
   compact,
   menuInLayer,
@@ -106,6 +109,7 @@ export function ChoicePicker({
       noOptionsMessage={() => (input.trim() ? `No ${noun} match` : `No ${noun}`)}
       placeholder={placeholder}
       status={status}
+      describedBy={describedBy}
       required={required}
       invalid={invalid}
       labelHidden={labelHidden}

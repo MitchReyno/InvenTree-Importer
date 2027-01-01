@@ -26,7 +26,13 @@ Region crops come from the decoded preview through `media/region-crops.ts` into 
 
 Migration `0028` adds `capture_evidence_observation.same_item_as`, set by the operator's `observation_same_item` edit: one observation of a lot shows the same physical item as another of that lot, so `lotItemCount` (contracts) counts the group once, by its largest visible count.
 A mark across lots is refused (`same_item_different_lots`). Groups stay flat, every mark naming the group's first observation, and both observations become operator-edited so the lead session cannot move either; the lead session has no grant on the column and may not insert a marked row.
-After every operator observation edit and split or merge, marks whose two observations are no longer active in one lot are cleared, and reads ignore any that remain.
+After every operator observation edit and split or merge, marks are cleared whose two observations are no longer active in one lot, or both in none.
+
+An observation on removed evidence is hidden, and its mark must not end unseen. So a group is shown under its first observation or, when that is hidden, the oldest still shown.
+Hidden ones go wherever that one is moved, marked or split to. Another observation of the group moves alone.
+
+An operator's move, mark or accepted suggestion says the lot and group it was shown with. It is refused as `region_changed` when the read in its own transaction differs, because removing or restoring a photo doesn't raise the batch revision.
+A split that places some observations must place exactly those shown, or is refused the same way.
 The lead session's `read_batch` view carries the marks.
 
 Migration `0027` adds `capture_lot.formed_at`, which a `BEFORE INSERT` trigger always sets to `now()`, so neither the operator's role nor the lead session's can choose it, and the identity trigger keeps it unchanged.

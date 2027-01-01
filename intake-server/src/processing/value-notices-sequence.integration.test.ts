@@ -60,6 +60,7 @@ import { ageNotices, overrideItems } from '#test/support/value-notices.ts'
 import { ValueRecord, type StoredOutput } from '#test/support/value-record.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
 import { recordsWithProcessing } from '#test/support/records-read.ts'
+import { chosenOn } from '#test/support/shown-regions.ts'
 
 useSystemClock()
 
@@ -830,11 +831,11 @@ async function run(
       ],
     }
   }
-  const edit = async (change: object) => {
+  const edit = async (change: Record<string, unknown>) => {
     const before = await snapshotOf(fixture, batchId)
     const { status } = await fixture.http(`/batches/${batchId}/edits`, {
       expected_revision: before.revision,
-      change,
+      change: chosenOn(before.evidence_observations, change),
     })
     if (status === 200) {
       record.edited(change as CaptureEditDto['change'], before)
@@ -1575,7 +1576,11 @@ async function run(
 }
 
 /** A cancelled lead is told nothing more, whatever the operator replaces. */
-async function cancelled(batch: Batch, lotId: string, edit: (change: object) => Promise<number>) {
+async function cancelled(
+  batch: Batch,
+  lotId: string,
+  edit: (change: Record<string, unknown>) => Promise<number>,
+) {
   await batch.fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
     batch.leadAttempt,
   ])

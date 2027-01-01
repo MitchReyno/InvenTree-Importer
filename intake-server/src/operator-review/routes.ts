@@ -23,6 +23,9 @@ const answerRefusal = answerRefusals({
     if (code === 'payload_conflict') {
       return 'This request key was already used for a different command.'
     }
+    if (code === 'region_changed') {
+      return 'The lot’s observations or their photos changed since. Nothing was applied.'
+    }
     return code === 'revision_conflict'
       ? 'Another client saved first. Your unsaved input has not been applied.'
       : 'This review command could not be accepted; inspect the current review state.'
@@ -31,7 +34,7 @@ const answerRefusal = answerRefusals({
     if (code === 'payload_conflict') {
       return 'none'
     }
-    return code === 'revision_conflict' ? 'refresh' : 'review'
+    return code === 'revision_conflict' || code === 'region_changed' ? 'refresh' : 'review'
   },
   wrap: (cause, request) =>
     new OperatorReviewFailed('operator_review_failed', { cause, context: routeIdContext(request) }),

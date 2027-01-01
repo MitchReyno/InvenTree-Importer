@@ -548,12 +548,12 @@ export function applied(
       lots: read.lots.map((lot) => (lot.id === change.lot_id ? { ...lot, excluded } : lot)),
     }
   }
-  if (change.kind === 'observation') {
+  if (change.kind === 'observation' && 'observation_id' in change) {
     return {
       ...read,
       // The lot using the reading is edited, and looked at again (`evidence-observations.service.ts`).
       lots: read.lots.map((lot) =>
-        lot.evidence_observation_ids.includes(change.observation_id ?? '')
+        lot.evidence_observation_ids.includes(change.observation_id)
           ? { ...lot, operator_edited: lot.origin === 'agent', reexamine: true }
           : lot,
       ),

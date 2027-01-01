@@ -23,13 +23,15 @@
  * checks;
  * level 23 reads up to eleven readings in each question a changed answer's refusal gives, not eight;
  * level 24 deletes files with the impact the dialog showed, which the server checks;
- * level 25 reads a round as applied with `owned-fake-effects/5` or `inventree-effects/2` alone.
+ * level 25 reads a round as applied with `owned-fake-effects/5` or `inventree-effects/2` alone;
+ * level 26 moves or marks a region with the lot and same-item regions it was shown with, which the server
+ * checks.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 25
+export const CLIENT_LEVEL = 26
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

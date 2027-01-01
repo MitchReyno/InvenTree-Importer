@@ -8712,7 +8712,6 @@ export interface components {
             } | {
                 /** @constant */
                 kind: "observation";
-                observation_id?: string;
                 evidence_version_id: string;
                 page?: number;
                 region: components["schemas"]["EvidenceRegion"];
@@ -8726,20 +8725,64 @@ export interface components {
                 lot_id?: string | null;
             } | {
                 /** @constant */
+                kind: "observation";
+                observation_id: string;
+                evidence_version_id: string;
+                page?: number;
+                region: components["schemas"]["EvidenceRegion"];
+                readings?: {
+                    markings: string[];
+                    text?: string;
+                    /** @description Where the value was read: a printed label, a packing slip, handwriting, a distributor’s page, the manufacturer’s own page, or a datasheet, whoever hosts it. */
+                    source_kind?: "label" | "packing_slip" | "handwriting" | "distributor_page" | "manufacturer_page" | "datasheet";
+                };
+                visible_count?: number | null;
+            } | {
+                /** @constant */
                 kind: "observation_same_item";
                 observation_id: string;
                 same_as: string | null;
+                shown: {
+                    lot_id: string | null;
+                    group: string[];
+                };
+                same_as_shown: {
+                    lot_id: string | null;
+                    group: string[];
+                } | null;
             } | {
                 /** @constant */
                 kind: "observation_move";
                 observation_id: string;
                 lot_id: string | null;
+                shown: {
+                    lot_id: string | null;
+                    group: string[];
+                };
+            } | {
+                /** @constant */
+                kind: "observation_suggestion";
+                observation_id: string;
+                lot_id: string;
+                /** @constant */
+                decision: "accept";
+                shown: {
+                    lot_id: string | null;
+                    group: string[];
+                };
+            } | {
+                /** @constant */
+                kind: "observation_suggestion";
+                observation_id: string;
+                /** @constant */
+                decision: "accept";
             } | {
                 /** @constant */
                 kind: "observation_suggestion";
                 observation_id: string;
                 lot_id?: string;
-                decision: "accept" | "dismiss";
+                /** @constant */
+                decision: "dismiss";
             };
         };
         CaptureObserve: {

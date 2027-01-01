@@ -33,6 +33,13 @@ describe('captureCommandRefusal', () => {
     }
   })
 
+  it('says a region is not as it was shown, and to choose again', () => {
+    expect(captureCommandRefusal(new IntakeRequestError(409, 'region_changed'))).toEqual({
+      kind: 'region_changed',
+      message: expect.stringMatching(/region changed after you chose.*Choose again/),
+    })
+  })
+
   it('reads a command this page couldn’t send as refused', () => {
     expect(captureCommandRefusal(new WritesBlocked('no_database'))).toMatchObject({
       kind: 'refused',

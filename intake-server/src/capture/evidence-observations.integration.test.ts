@@ -19,6 +19,7 @@ import {
   regroup,
   type LeadWriter,
 } from '#/capture/evidence-observations.service.ts'
+import { chosenOn } from '#test/support/shown-regions.ts'
 
 useSystemClock()
 
@@ -67,7 +68,7 @@ describe('evidence-observations', () => {
           const current = await read()
           return fixture.http(`/batches/${batchId}/edits`, {
             expected_revision: current.revision,
-            change,
+            change: chosenOn(current.evidence_observations, change),
           })
         },
       })

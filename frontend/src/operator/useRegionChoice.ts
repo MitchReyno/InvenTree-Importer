@@ -37,9 +37,8 @@ interface Held {
 
 /**
  * A choice that holds only while the regions it is about stay where they were when it was made.
- * `placeOf` must read the batch whose revision the command is sent at: the server refuses any other
- * revision, so no move or mark can land between this check and the save. Removing or restoring a
- * photo doesn't raise that revision, so it can.
+ * `placeOf` must read the batch whose revision the command is sent at, and the command must say what
+ * that batch shows of each region: the server refuses another revision, or a region not as shown.
  *
  * `isDone` says the batch already shows the choice, as after a save whose answer was lost.
  */
