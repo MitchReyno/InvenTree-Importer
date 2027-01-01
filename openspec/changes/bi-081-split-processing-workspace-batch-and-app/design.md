@@ -12,7 +12,7 @@ Nontrivial: each file mixes state owners whose timing (render order, Effect orde
 - No behaviour change:
   - the same requests at the same moments, focus moves and dirty-guard reports;
   - the same hooks in the same order, so the same Effects run in the same order with the same dependencies.
-- **A hook moves only as a contiguous run.** A custom hook may replace a run of hook calls only when nothing else sits between them, and it is called where the run was. Anything else that is extracted is a plain function.
+- **A hook moves only as a contiguous run.** A run is an unbroken span of source, with the values derived between its hooks. It moves whole and in order, no hook in the span stays behind, and the custom hook is called where the span was. Anything else that is extracted is a plain function.
 - Every new file with logic ships a colocated test of the right project ([frontend testing](../../../frontend/TESTING.md#vitest-projects)): `unit` for plain functions, `unit-dom` for hooks.
 
 ## Decisions and alternatives
@@ -99,7 +99,7 @@ Each PR runs:
 
 - `pnpm typecheck`, `pnpm lint:frontend`, `pnpm build`, `pnpm test:obligations` and the suites that reach the moved file; the whole of `pnpm test:frontend` runs in CI;
 - `pnpm --filter @invimport/frontend check:request-targets`;
-- the screenshot diff: `pnpm screenshots:frontend -- --update` on the base commit, then `pnpm screenshots:frontend`, which must report no changed shot.
+- the screenshot diff: `pnpm screenshots:frontend -- --update` on the base commit, then `pnpm screenshots:frontend`, which must report no changed shot. Until #1782 is fixed, every page but `header-disclosure` is compared with `--only`. A difference on a page that also varies between captures of the base is settled by capturing both commits again.
 
 The result goes on the PR as evidence. The e2e journey `e2e/journeys/routes.spec.ts` runs in CI.
 

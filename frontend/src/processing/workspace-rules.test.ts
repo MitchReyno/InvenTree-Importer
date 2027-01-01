@@ -52,9 +52,11 @@ const ready: StartFreshContext = {
 }
 const allowed = { allowed: true } as const
 const notReplaceable = { allowed: false, reason: 'session_not_replaceable' } as const
+const noMedia = { allowed: false, reason: 'media_not_ready' } as const
 const retired = { allowed: false, reason: 'subject_retired' } as const
 
 const ARCHIVED = /archived/
+const NO_MEDIA = /isn’t ready/
 const RETIRED = /lot was retired/
 
 describe('freshUnavailable', () => {
@@ -94,6 +96,7 @@ describe('lastingRefusal', () => {
     expect(lastingRefusal(job, ready, none)).toBeUndefined()
     expect(lastingRefusal({ ...job, start_fresh: notReplaceable }, ready, none)).toBeUndefined()
     expect(lastingRefusal({ ...job, start_fresh: retired }, ready, none)).toMatch(RETIRED)
+    expect(lastingRefusal({ ...job, start_fresh: noMedia }, ready, none)).toMatch(NO_MEDIA)
     expect(lastingRefusal(undefined, { ...ready, offline: true }, none)).toBe(
       'Processing status is unavailable.',
     )

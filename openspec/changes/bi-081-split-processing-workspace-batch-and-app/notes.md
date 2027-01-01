@@ -81,3 +81,6 @@ Implementation started on 2027-01-01.
 - **2026-12-23T00:57+11:00, round 5, Codex, on `5a56af4f`:** N3 (non-blocking), valid: dropped the claim that timestamps match commits, and recorded round 4's impact check. Rejected: none.
   - Pre-review impact check: review metadata only.
 - **2026-12-23T01:02+11:00, round 6, Codex, on `f2bc91d8`:** N2, valid: added round 5's impact check. Rejected: none. Impact check: notes only.
+- **2027-01-01T19:30+11:00, PR-A round 1, Codex gpt-6.2-sol, on `6e80c8f0`:** 3 blocking, 3 non-blocking.
+  - Fixed: what a contiguous run is (the App span has derived values between its hooks); the App suite count; the screenshot exclusion; a second lasting refusal in the `lastingRefusal` test.
+  - Rejected: that `client.replaceSession`, `batch.archived` and the question list are now read earlier. Each is a plain value fixed for the render, so no caller can see a different one.

@@ -39,7 +39,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: none.
 
-- Acceptance: the ProcessingWorkspace suites pass unchanged; `workspace-rules.test.ts` covers each function; the screenshot diff shows no change.
+- Acceptance: the ProcessingWorkspace suites pass unchanged; `workspace-rules.test.ts` covers each function; the screenshot diff shows no change on the pages it can capture (#1782).
 
 - TDD approach: write `workspace-rules.test.ts` against the extracted functions with hand-written expected values; show one case discriminates by flipping a condition, then restore it from a backup.
 
@@ -88,7 +88,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - Prerequisites: none.
 
 - Acceptance:
-  - The twelve `App.*.feature` suites and `write-gate.dom.test.ts` pass unchanged.
+  - The thirteen `App.*.feature` suites, `ProcessingShell.feature` and `write-gate.dom.test.ts` pass unchanged.
   - The new hook tests and the latch regression the design describes pass.
   - The screenshot diff shows no change.
 
