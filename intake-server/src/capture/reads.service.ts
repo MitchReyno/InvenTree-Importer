@@ -49,7 +49,11 @@ import {
 } from './lots.repository.ts'
 import { selectObservationLabels, selectTemplateLabels } from './observations.repository.ts'
 import { canReadExecutorRuns } from './privileges.repository.ts'
-import { selectConfirmationTimes, selectLatestFillConfirmations } from './selections.repository.ts'
+import {
+  identifierGiven,
+  selectConfirmationTimes,
+  selectLatestFillConfirmations,
+} from './selections.repository.ts'
 import { selectSubjectDisplay, selectSubjectIds } from './subjects.repository.ts'
 
 // Capture's reads and row locks for other modules, which call them on their own client.
@@ -260,4 +264,9 @@ export function observationLabels(client: PoolClient, batchId: string, ids: read
 export async function confirmationTimes(client: PoolClient, batchId: string, lotIds: string[]) {
   const { rows } = await selectConfirmationTimes(client, batchId, lotIds)
   return new Map(rows.map((row) => [`${row.lot_id}:${row.part_pk}:${row.field}`, row.confirmed_at]))
+}
+
+/** Whether the operator has ever given this Part's draft an MPN or a SKU, even if cleared since. */
+export function partIdentifierGiven(client: PoolClient, batchId: string, partSubjectId: string) {
+  return identifierGiven(client, batchId, partSubjectId)
 }

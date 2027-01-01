@@ -67,6 +67,18 @@ export function selectLatestSelection(
   )
 }
 
+/** Whether any version of the Part's draft gave an MPN or a SKU, one cleared since included. */
+export async function identifierGiven(client: PoolClient, batchId: string, partSubjectId: string) {
+  const rows = await client.query(
+    `SELECT 1 FROM public.capture_selection
+     WHERE batch_id=$1 AND subject_id=$2 AND field='choice'
+       AND btrim(concat(value->'spec'->'manufacturer'->>'mpn', value->'spec'->'supplier'->>'sku'))<>''
+     LIMIT 1`,
+    [batchId, partSubjectId],
+  )
+  return (rows.rowCount ?? 0) > 0
+}
+
 export function insertSelection(
   client: PoolClient,
   selection: {

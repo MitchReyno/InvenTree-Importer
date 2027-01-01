@@ -242,6 +242,14 @@ function companyDraftName(snapshot: CaptureSnapshotDto, draftId: string) {
     : supplierDraft(snapshot, draftId)?.value.name
 }
 
+/** Whether a key is a confirmed identifier: an MPN with its maker or a SKU with its supplier. */
+export function namesCompany(key: MatchKeyDto) {
+  return (
+    (key.kind === 'mpn' && (key.manufacturer_pk !== undefined || key.manufacturer !== undefined)) ||
+    (key.kind === 'sku' && (key.supplier_pk !== undefined || key.supplier !== undefined))
+  )
+}
+
 export function operatorKeys(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
   const part = snapshot.parts.find((candidate) => candidate.id === lot.part_subject_id)
   if (!part || part.choice.mode !== 'create') {

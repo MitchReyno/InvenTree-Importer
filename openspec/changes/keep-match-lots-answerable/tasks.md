@@ -63,7 +63,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: an operator's identifiers survive a New Part decision, and only theirs count as theirs.
 
-- Scope and approach: `operatorKeysNow` in `intake-server/src/processing/match/match.service.ts`, as DA-5 and DA-6 say.
+- Scope and approach: `keptIdentifiers`, `operatorKeysNow` and `requestNow` in `intake-server/src/processing/match/`, as DA-5 and DA-6 say.
 
 - Prerequisites: None.
 
@@ -71,17 +71,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - TDD approach: a failing PostgreSQL case for each issue first. One that can't happen is closed with the evidence.
 
-- Verification: PostgreSQL cases for each scenario, and a seeded sequence of decisions, edits, notes and photo moves.
+- Verification: PostgreSQL cases for each scenario, and the seeded sequences `intake/operator-identifiers` and `intake/identified-operator-lot`.
 
-- Risks and decisions: DA-6 leaves what happens to the lot's decision to the reproduction.
+- Risks and decisions: None.
 
-- [ ] 2.1 Reproduce #1324 and #1325, and settle DA-6.
+- [x] 2.1 Reproduce #1324 and #1325, and settle DA-6.
 
-- [ ] 2.2 Keep the operator's identifiers until the new Part confirms one.
+- [x] 2.2 Keep the operator's identifiers until the new Part confirms one.
 
-- [ ] 2.3 Keep Examine's and a note's keys from becoming the operator's.
+- [x] 2.3 Keep Examine's and a note's keys from becoming the operator's.
 
-- [ ] 2.4 Add the seeded sequence test and update the Match guide.
+- [x] 2.4 Add the seeded sequence test and update the Match guide.
 
 ## 3. Sync specs and archive
 

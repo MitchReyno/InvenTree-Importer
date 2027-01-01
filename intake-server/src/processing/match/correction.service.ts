@@ -14,7 +14,8 @@ import {
   searchKeysOf,
 } from './identity.service.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.service.ts'
-import { companiesAgree, mpnKey, operatorKeys, operatorLot } from './keys.ts'
+import { companiesAgree, mpnKey, namesCompany, operatorKeys, operatorLot } from './keys.ts'
+import { keptIdentifiers } from './kept-identifiers.service.ts'
 import {
   decodeIdentity,
   decodeRequest,
@@ -37,12 +38,7 @@ type Lot = CaptureSnapshotDto['lots'][number]
  * confirms nothing.
  */
 export function confirmedIdentifiers(snapshot: CaptureSnapshotDto, lot: Lot): MatchKeyDto[] {
-  return operatorKeys(snapshot, lot).filter(
-    (key) =>
-      (key.kind === 'mpn' &&
-        (key.manufacturer_pk !== undefined || key.manufacturer !== undefined)) ||
-      (key.kind === 'sku' && (key.supplier_pk !== undefined || key.supplier !== undefined)),
-  )
+  return operatorKeys(snapshot, lot).filter(namesCompany)
 }
 
 /**
@@ -129,8 +125,8 @@ export async function confirmsMergedIdentity(
 
 /**
  * The identifiers an Examine lot's correction rests on: those its draft confirms or, on an existing
- * Part, which has no draft, those the correction was searched with. A lot last searched without
- * evidence corrected nothing: its keys may be ones Examine gave before the evidence left it.
+ * Part or one a New Part decision made, those the correction was searched with. A lot last searched without
+ * evidence corrected nothing: what it was given then was never set against Examine's reading.
  */
 async function correctionKeys(
   client: PoolClient,
@@ -140,7 +136,8 @@ async function correctionKeys(
 ) {
   const part = snapshot.parts.find((item) => item.id === lot.part_subject_id)
   if (part?.choice.mode !== 'set') {
-    return confirmedIdentifiers(snapshot, lot)
+    const kept = await keptIdentifiers(client, snapshot, lot, row)
+    return kept?.filter(namesCompany) ?? confirmedIdentifiers(snapshot, lot)
   }
   return row.binding.operator ? [] : operatorKeysOf(client, row.lotId, decodeIdentity(row))
 }
@@ -319,7 +316,7 @@ export async function followCorrections(client: PoolClient, after: CaptureSnapsh
     if (part?.choice.mode !== 'create') {
       continue
     }
-    const confirmed = confirmedIdentifiers(after, lot)
+    const confirmed = await correctionKeys(client, after, lot, row)
     if (await correctionStands(client, after, lot, row)) {
       if (stillConfirms(confirmed, await requestedKeys(client, row))) {
         continue

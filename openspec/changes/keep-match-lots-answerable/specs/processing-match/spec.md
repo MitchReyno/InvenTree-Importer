@@ -40,7 +40,7 @@ From when a merged amendment goes stale until the lot has been matched again wit
 
 ### Requirement: An operator's identifiers stay their own
 
-On a lot the operator added, Match SHALL keep the identifiers they confirmed apart from the keys Research adds. Once a decision puts the lot on an existing Part, those identifiers SHALL stay the lot's core keys, and a note's key SHALL NOT become the operator's. After a New Part decision moves the lot to a new Part, they SHALL stay its core keys until that Part first confirms an identifier. Keys Match derived from Examine's identity SHALL NOT become the operator's when the lot loses its photos.
+On a lot the operator added, Match SHALL keep the identifiers they confirmed apart from the keys Research adds. Once a decision puts the lot on an existing Part, those identifiers SHALL stay the lot's core keys, and a note's key SHALL NOT become the operator's. After a New Part decision moves the lot to a new Part, they SHALL stay its core keys until that Part is first given an identifier. The same SHALL hold for an operator's correction of a lot Examine identified.
 
 #### Scenario: A note while filling what's missing
 
@@ -54,19 +54,36 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 - **WHEN** they decide it again as New Part, and then edit something else in the batch
 - **THEN** the lot keeps the MPN and the decision stays in force.
 
+#### Scenario: Moved to another empty draft
+
+- **GIVEN** that lot on its new Part
+- **WHEN** the operator moves it to another Part that gives no identifier
+- **THEN** the lot has no identifiers, and Match asks what it is.
+
 #### Scenario: Identifiers cleared on the new Part
 
 - **GIVEN** that lot, once its new Part has confirmed another MPN
 - **WHEN** the operator clears it
 - **THEN** the lot has no identifiers.
 
+## ADDED Requirements
+
+### Requirement: A lot that loses its photos keeps its decision and none of Examine's keys
+
+When a lot the operator added loses the photos Examine identified it from, Examine's identifiers and keys from Research's notes SHALL NOT become the operator's. On an existing Part, the lot SHALL stay as the operator decided it for that Part. If they decided something else since, Match SHALL ask.
+
 #### Scenario: All photos moved away
 
 - **GIVEN** a lot Examine identified, with a cross-reference from Research, on an existing Part
 - **WHEN** the operator moves all its photos to another lot
-- **THEN** neither Examine's identifiers nor the cross-reference become the operator's.
+- **THEN** neither Examine's identifiers nor the cross-reference become the operator's
+- **AND** the lot stays add stock, or fill what's missing, on that Part as they decided it.
 
-## ADDED Requirements
+#### Scenario: All photos moved away from a lot left out
+
+- **GIVEN** a lot Examine identified on an existing Part, which the operator then answered was already imported
+- **WHEN** they move all its photos to another lot
+- **THEN** Match asks about the lot.
 
 ### Requirement: A question goes with the amendment that opened it
 

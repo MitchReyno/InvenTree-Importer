@@ -5,6 +5,7 @@ import { assert, describe, test, type TestContext } from 'vitest'
 import { transaction } from '#/db/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import {
+  identifierGiven,
   insertContext,
   insertFillConfirmation,
   insertSelection,
@@ -87,6 +88,30 @@ describe('selections.repository', () => {
         contexts.map((row) => row.value),
         [{ text: 'last' }],
       )
+    })
+  })
+
+  test('a draft has been given an identifier once any version had an MPN or a SKU', async (t) => {
+    const { pool, batchId, lot, actorId } = await batchOf(t)
+    await transaction(pool, async (client) => {
+      const given = () => identifierGiven(client, batchId, lot)
+      let version = 90
+      const save = async (spec: object | null) => {
+        version += 1
+        const value = spec ? { mode: 'create', spec } : { mode: 'unset' }
+        await insertSelection(client, {
+          ...{ batchId, subjectId: lot, field: 'choice', version: String(version), value },
+          ...{ observationId: null, actorId },
+        })
+      }
+      await save(null)
+      await save({ name: 'Resistor', manufacturer: null, supplier: null })
+      await save({ name: 'Resistor', manufacturer: { mpn: ' ' }, supplier: null })
+      assert.strictEqual(await given(), false)
+      await save({ name: 'Resistor', manufacturer: null, supplier: { sku: '311-10K' } })
+      await save({ name: 'Resistor', manufacturer: null, supplier: null })
+      assert.strictEqual(await given(), true)
+      assert.strictEqual(await identifierGiven(client, randomUUID(), lot), false)
     })
   })
 })

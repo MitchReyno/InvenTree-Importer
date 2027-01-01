@@ -95,6 +95,8 @@ export async function recordOperatorChoice(
     identity: MatchIdentityDto
     keys: readonly MatchKeyDto[]
     coreKeys: readonly MatchKeyDto[]
+    /** A decision for this Part already made, whose kind and Research are kept. */
+    standing?: MatchOutcomeDto
   },
 ) {
   const requested = await requestSearch(client, {
@@ -110,8 +112,8 @@ export async function recordOperatorChoice(
   const row = (await lockMatch(client, input.lotId))!
   await closeQuestion(client, row, 'superseded')
   const outcome = await recordOutcome(client, row, {
-    basis: { kind: 'decision', decision: 'add_stock' },
-    modes: CHOSEN_MODES,
+    basis: input.standing?.basis ?? { kind: 'decision', decision: 'add_stock' },
+    modes: { ...CHOSEN_MODES, ...(input.standing ? { research: input.standing.research } : {}) },
     covered: coveredOf({ candidates: [] }),
     generation,
     targetPartPk: input.partPk,
@@ -126,6 +128,7 @@ export async function recordOperatorChoice(
     revision,
     skippedStages(outcome),
   )
+  return requested
 }
 
 /**

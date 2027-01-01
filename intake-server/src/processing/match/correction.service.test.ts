@@ -10,7 +10,7 @@ import {
 } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
-import { LOT, matchRow, PROPOSAL } from '#test/support/match-results.ts'
+import { LOT, matchRow, PROPOSAL, UNBOUND } from '#test/support/match-results.ts'
 import {
   confirmedIdentifiers,
   confirmsMergedIdentity,
@@ -63,7 +63,7 @@ const key: MatchKeyDto = {
 }
 
 /** A database whose lot was last searched with `keys` under `row`, from Examine's identity. */
-function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[]) {
+function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[], given = false) {
   const proposal = examineIdentity({
     subject_id: LOT,
     candidates: [
@@ -85,6 +85,7 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
     reason: row && decodeIdentity(row).kind === 'operator' ? 'operator' : 'examine',
   }
   return fakePool([
+    { match: 'FROM public.capture_selection', reply: () => (given ? [{ found: 1 }] : []) },
     // `notCurrent` and `selectReliesOnMovedOutcome`, for the amendments
     {
       match: 'WITH RECURSIVE scoped',
@@ -163,6 +164,17 @@ describe('correction.service', () => {
     assert.isFalse(await correctionStands(client(unseen, [key]), ...at, unseen))
     const examined = matchRow(examine)
     assert.isFalse(await correctionStands(client(examined, [key]), ...at, examined))
+  })
+
+  test('on the empty draft a New Part decision made a correction stands, but never on a bare name', async () => {
+    const row = matchRow(operator, { binding: { ...UNBOUND, part_subject_id: 'part' } })
+    const stands = (keys: MatchKeyDto[], given = false) =>
+      correctionStands(client(row, keys, given), ...captured({}), row)
+
+    assert.isTrue(await stands([key]))
+    assert.isFalse(await stands([{ kind: 'mpn', mpn: 'Op-amp 2' }]))
+    // The draft gave an identifier, and the operator cleared it.
+    assert.isFalse(await stands([key], true))
   })
 
   test("a draft that says what Examine's identity says corrects nothing", async () => {
