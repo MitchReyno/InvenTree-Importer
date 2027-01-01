@@ -279,7 +279,7 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
   const owed = (batch: Batch, effects: Fields[]) => [
     ...(batch.existing.length ? [{ model: 'part', pk: batch.part!.value.pk as string }] : []),
     ...effects.flatMap(({ kind, remote_pks: [pk] }) =>
-      FILED[kind] ? [{ model: FILED[kind], pk: pk as string }] : [],
+      FILED[kind] && pk ? [{ model: FILED[kind], pk: pk as string }] : [],
     ),
     ...(batch.ordered && !effects.some(({ kind }) => kind === 'create_order')
       ? [{ model: 'purchaseorder', pk: String(heldOrder(server, batch.ordered)!.pk) }]
@@ -362,12 +362,23 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     const states = kept.run.supported_effects.map(({ certainty }: Fields) => certainty)
     if (states.includes('unknown')) {
       kept.run.state = 'recovery_required'
-    } else if (states.includes('none')) {
-      kept.run.state = 'settled_incomplete'
-    } else {
-      kept.run.state = 'settled_complete'
-      sendFiles(kept)
+      kept.run.record_files.state = 'waiting'
+      return
     }
+    kept.run.state = states.includes('none') ? 'settled_incomplete' : 'settled_complete'
+    sendFilesLater(kept)
+  }
+
+  /**
+   * Files go out after each settled dispatch, and their end is a new revision
+   * (`record-files-pass.service.ts`, `finishRound`). They outlast the next two reads.
+   */
+  const sendFilesLater = (kept: Kept) => {
+    const { revision, record_files: files } = kept.run
+    const sending = { revision, record_files: { ...files, state: 'sending', ended: null } }
+    kept.waits.push(sending, sending)
+    sendFiles(kept)
+    kept.run.revision = String(Number(revision) + 1)
   }
 
   const recover = (
@@ -431,6 +442,10 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
       return { run_id: runId }
     }
     if (kind === 'runs') {
+      // `run-commands.service.ts`.
+      if (runs.get(id)!.run.revision !== body.expected_run_revision) {
+        throw new AppRefusal(path, 412, JSON.stringify({ code: 'revision_conflict' }))
+      }
       if (action === 'start') {
         start(id)
       } else if (action === 'recover') {

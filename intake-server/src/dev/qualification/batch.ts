@@ -199,7 +199,7 @@ type Recovery = ManualRecoveryCommandDto extends infer Each
 
 /** Sends one of the operator's recoveries, and resolves once the run has done it. */
 async function recover(app: AppApi, runId: string, recovery: Recovery) {
-  const { revision } = await readRun(app, runId)
+  const { revision } = await until('the run being still', () => readRun(app, runId), isStill)
   const at = { expected_run_revision: revision, ...recovery } as ManualRecoveryCommandDto
   await app.send(`/runs/${runId}/recover`, at)
   return settled(app, runId)
@@ -235,6 +235,13 @@ export const isSettled = (run: ManualRunDto) =>
   SETTLED.has(run.state) && run.dispatch_state !== 'queued' && run.dispatch_state !== 'running'
 
 export const filesEnded = (run: ManualRunDto) => run.record_files?.state === 'ended'
+
+/**
+ * Whether nothing works on the run. Its files go out after each settled dispatch, even with steps
+ * left to resume, and each change of theirs is a new revision.
+ */
+const isStill = (run: ManualRunDto) =>
+  isSettled(run) && ['waiting', 'ended'].includes(run.record_files?.state ?? 'ended')
 
 /** The run once its writes are over, or wait for the operator. */
 export const settled = (app: AppApi, runId: string) =>
