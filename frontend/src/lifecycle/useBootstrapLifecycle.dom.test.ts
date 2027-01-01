@@ -203,28 +203,33 @@ test('a health reply naming no history asks bootstrap which build answered', asy
 test('in sign-in mode, a refused read and a check for access each ask bootstrap what access there is', async () => {
   const { intake, now, bootstraps } = await openPage()
 
-  const signedIn = () => signInBootstrapReply({ history_id: fixtureHistory })
-
-  intake.on('GET /api/v1/bootstrap', signedIn)
+  let status: 'configured' | 'access_denied' = 'configured'
+  intake.on('GET /api/v1/bootstrap', () =>
+    signInBootstrapReply({ history_id: fixtureHistory, status }),
+  )
   act(() => now().refreshBootstrap())
   await waitFor(() => expect(now().accessControl).not.toBeNull())
 
   intake.on('GET /api/v1/batches', () =>
-    fail(
-      403,
-      'access_denied',
-      'none',
-      'Your InvenTree account does not have the permissions required to use Bench Intake.',
-    ),
+    status === 'configured'
+      ? { batches: [], truncated: false }
+      : fail(
+          403,
+          'access_denied',
+          'none',
+          'Your InvenTree account does not have the permissions required to use Bench Intake.',
+        ),
   )
+  status = 'access_denied'
   const before = bootstraps()
-  const refused = await act(() => now().writeGate.fetch('/api/v1/batches'))
-  expect(refused.status).toBe(403)
+  const read = now().writeGate.fetch('/api/v1/batches')
+  await waitFor(() => expect(now().accessControl?.page.view).not.toBe('working'))
   expect(bootstraps()).toBe(before + 1)
 
   const checked = deferred<void>()
   intake.on('POST /api/v1/session/check', async () => {
     await checked.promise
+    status = 'configured'
     return { status: 'checked' }
   })
   act(() => now().accessControl!.checkAgain())
@@ -233,4 +238,6 @@ test('in sign-in mode, a refused read and a check for access each ask bootstrap 
   checked.resolve()
   await waitFor(() => expect(bootstraps()).toBe(before + 2))
   await waitFor(() => expect(now().accessControl?.checking).toBe(false))
+  expect((await read).status).toBe(200)
+  expect(bootstraps()).toBe(before + 2)
 })
