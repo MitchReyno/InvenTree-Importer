@@ -43,7 +43,7 @@ import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
 import { isLaterRead } from '#/capture/later-read'
-import { batchStanding, worstStanding } from '#/queries/standing'
+import { batchStanding, worstStanding, type Standing } from '#/queries/standing'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import styled from 'styled-components'
 import { typeVar } from '#/theme/generated/tokens'
@@ -835,8 +835,19 @@ export function Batch({
   // While lineage is unknown, inherited files would read as unused, as the Map also holds.
   const newestReview =
     newest && readOperatorReview?.revision === newest.revision ? readOperatorReview : undefined
-  const lineageStanding = operatorReviewFailed ? 'unavailable' : 'updating'
   const lineageUnknown = operator !== undefined && !newestReview && gone.size > 0
+  // For the header and the Map. Lots don't change without a revision, so Capture's read is judged by
+  // the newest revision any read names and by whether it failed.
+  const lotsStanding = newest
+    ? batchStanding(
+        [{ revision: newest.revision, standing: readUnavailable ? 'unavailable' : 'current' }],
+        [readOperatorReview?.revision, attentionShown?.revision],
+      )
+    : 'updating'
+  let historyStanding: Standing = 'current'
+  if (lineageUnknown) {
+    historyStanding = operatorReviewFailed ? 'unavailable' : 'updating'
+  }
   const unusedFiles = useMemo(
     () =>
       reviewing && newest && mediaShown && !lineageUnknown
@@ -940,7 +951,7 @@ export function Batch({
         retiredLotIds={retired}
         predecessors={predecessors}
         restructureUnavailable={operatorUnavailable}
-        lineageStanding={lineageStanding}
+        standing={worstStanding([lotsStanding, historyStanding])}
         approvedLotIds={approvedLotIds(currentOperatorReview, acceptedOperatorReview)}
         onDirtyChange={reportDirty}
       />
@@ -1030,17 +1041,18 @@ export function Batch({
   const headerStanding =
     newest && !restoredHeader
       ? worstStanding([
-          batchStanding([
-            { revision: newest.revision, standing: readUnavailable ? 'unavailable' : 'current' },
-            ...(attentionShown
-              ? [{ revision: attentionShown.revision, standing: attentionFresh.standing }]
-              : []),
-          ]),
+          lotsStanding,
+          attentionShown
+            ? batchStanding(
+                [{ revision: attentionShown.revision, standing: attentionFresh.standing }],
+                [newest.revision],
+              )
+            : 'current',
           // A missing count reads as none, so a read still to come is said too. The header names a
           // failed attention read itself.
           attention && !attentionShown && !attentionUnavailable ? 'updating' : 'current',
           reviewing && media ? mediaFresh.standing : 'current',
-          reviewing && media && lineageUnknown ? lineageStanding : 'current',
+          reviewing && media ? historyStanding : 'current',
         ])
       : 'updating'
 

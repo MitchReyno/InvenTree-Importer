@@ -274,37 +274,17 @@ describe('ReviewMap', () => {
     expect(within(photo).queryByRole('button', { name: /^Unlink/ })).not.toBeInTheDocument()
   })
 
-  it.each([
-    ['updating', 'Updating…'],
-    ['unavailable', 'Status unavailable'],
-  ] as const)(
-    'leaves a split lot’s file out of the total until its history is read: %s',
-    (standing, said) => {
-      map({
-        evidence: [
-          file('f9', 'Old photo', ['gone']),
-          file('f4', 'Stray photo', []),
-        ] as unknown as MediaSnapshotDto['evidence'],
-        retiredLotIds: new Set(['gone']),
-        restructureUnavailable: true,
-        lineageStanding: standing,
-      })
-      expect(screen.getByText('1 file in no lot')).toBeVisible()
-      expect(screen.getByText(said)).toBeVisible()
-    },
-  )
-
-  it('marks the single-file count while a split’s history can still add lots to it', () => {
+  it('leaves a split lot’s file out of the total until its history is read', () => {
     map({
-      // Another lot uses the split lot's photo, so the photo itself waits for nothing.
       evidence: [
-        file('f9', 'Shared photo', ['a', 'gone']),
+        file('f9', 'Old photo', ['gone']),
+        file('f4', 'Stray photo', []),
       ] as unknown as MediaSnapshotDto['evidence'],
       retiredLotIds: new Set(['gone']),
       restructureUnavailable: true,
-      lineageStanding: 'unavailable',
+      standing: 'unavailable',
     })
-    expect(screen.getByText('1 lot on a single file')).toBeVisible()
+    expect(screen.getByText('1 file in no lot')).toBeVisible()
     expect(screen.getByText('Status unavailable')).toBeVisible()
   })
 

@@ -376,6 +376,40 @@ test('the Map takes a newer batch while a region is being edited, even once its 
   expect(left).toHaveValue(2)
 })
 
+test.each([
+  ['the batch', 'capture'],
+  ['its lot history', 'operator-review'],
+] as const)(
+  'the Map and the header say so when %s can’t be read after a change',
+  async (_what, failing) => {
+    const files: MediaSnapshotDto = {
+      batch_id: batchId,
+      revision: splitBatch.revision,
+      groups: [],
+      // Another lot uses the split lot's photo, so the photo itself waits for nothing.
+      evidence: [photoEvidence(1, 'Shared photo', { linked_subject_ids: [a, c] })],
+      attachments: [],
+      derivations: [],
+    }
+    validate('MediaSnapshot', files)
+    const media = { snapshot: vi.fn(async () => files) } as unknown as MediaClient
+    const page = mountFollowed('review/map', splitBatch, undefined, undefined, media)
+    expect(await screen.findByRole('heading', { name: 'How photos became lots' })).toBeVisible()
+    await waitFor(() => expect(screen.queryByText('Updating…')).toBeNull())
+    expect(screen.queryByText('Status unavailable')).toBeNull()
+
+    page.addLotUnread()
+    const read = failing === 'capture' ? page.client.read : page.operator.read
+    vi.mocked(read).mockRejectedValue(new Error('offline'))
+    await page.readAgain('operator-review')
+    await page.readAgain('capture')
+    await waitFor(() => expect(screen.getAllByText('Status unavailable')).toHaveLength(2), {
+      timeout: 5000,
+    })
+    expect(screen.queryByText('Updating…')).toBeNull()
+  },
+)
+
 test('a read that recovers after a move to Processing leaves its drawer open', async () => {
   const user = userEvent.setup()
   const page = mountFollowed('review/records')

@@ -84,7 +84,12 @@ describe('ReviewMapStage', () => {
             reload: vi.fn(async () => undefined),
           })}
         >
-          <ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={batch}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -124,7 +129,12 @@ describe('ReviewMapStage', () => {
             reload: vi.fn(async () => undefined),
           })}
         >
-          <ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={batch}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -146,7 +156,12 @@ describe('ReviewMapStage', () => {
             reload: vi.fn(async () => undefined),
           })}
         >
-          <ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={batch}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -180,7 +195,7 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange: vi.fn(),
     }
-    render(<ReviewMapStage batch={batch} {...props} />, {
+    render(<ReviewMapStage standing="current" batch={batch} {...props} />, {
       commands: { edit, reload: vi.fn(async () => undefined) },
       clients: { media: client },
     })
@@ -215,11 +230,19 @@ describe('ReviewMapStage', () => {
     const saving = deferred<CaptureSnapshotDto>()
     const edit = vi.fn(() => saving.promise)
     const cache = createServerQueryClient()
-    render(<ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />, {
-      cache,
-      commands: { edit, reload: vi.fn(async () => undefined) },
-      clients: { media: client },
-    })
+    render(
+      <ReviewMapStage
+        standing="current"
+        batch={batch}
+        retiredLotIds={new Set()}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        cache,
+        commands: { edit, reload: vi.fn(async () => undefined) },
+        clients: { media: client },
+      },
+    )
     const make = await screen.findByRole('button', { name: 'New lot from this: Stray photo' })
     await waitFor(() => expect(make).toBeEnabled())
     fireEvent.click(make)
@@ -255,11 +278,19 @@ describe('ReviewMapStage', () => {
     } as unknown as CaptureSnapshotDto
     const saving = deferred<CaptureSnapshotDto>()
     const cache = createServerQueryClient()
-    render(<ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />, {
-      cache,
-      commands: { edit: vi.fn(() => saving.promise), reload: vi.fn(async () => undefined) },
-      clients: { media: client },
-    })
+    render(
+      <ReviewMapStage
+        standing="current"
+        batch={batch}
+        retiredLotIds={new Set()}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        cache,
+        commands: { edit: vi.fn(() => saving.promise), reload: vi.fn(async () => undefined) },
+        clients: { media: client },
+      },
+    )
     const make = await screen.findByRole('button', { name: 'New lot from this: Stray photo' })
     await waitFor(() => expect(make).toBeEnabled())
     fireEvent.click(make)
@@ -281,10 +312,18 @@ describe('ReviewMapStage', () => {
     const user = userEvent.setup()
     const client = media()
     const edit = vi.fn(async () => false as const)
-    render(<ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />, {
-      commands: { edit, reload: vi.fn(async () => undefined) },
-      clients: { media: client },
-    })
+    render(
+      <ReviewMapStage
+        standing="current"
+        batch={batch}
+        retiredLotIds={new Set()}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        commands: { edit, reload: vi.fn(async () => undefined) },
+        clients: { media: client },
+      },
+    )
     await user.click(await screen.findByRole('button', { name: 'New lot from this: Stray photo' }))
     await waitFor(() => expect(edit).toHaveBeenCalledOnce())
     expect(client.edit).not.toHaveBeenCalled()
@@ -294,10 +333,18 @@ describe('ReviewMapStage', () => {
     const user = userEvent.setup()
     const client = media()
     const edit = vi.fn(async () => true)
-    render(<ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />, {
-      commands: { edit, reload: vi.fn(async () => undefined) },
-      clients: { media: client },
-    })
+    render(
+      <ReviewMapStage
+        standing="current"
+        batch={batch}
+        retiredLotIds={new Set()}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        commands: { edit, reload: vi.fn(async () => undefined) },
+        clients: { media: client },
+      },
+    )
     await user.click(await screen.findByRole('button', { name: 'New lot from this: Stray photo' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The lot was made, but its file was not linked. Link it from the Map.',
@@ -377,7 +424,12 @@ describe('ReviewMapStage', () => {
         <BatchCommandsProvider
           value={batchCommands({ edit, reload: vi.fn(async () => undefined) })}
         >
-          <ReviewMapStage batch={regioned} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={regioned}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -406,7 +458,12 @@ describe('ReviewMapStage', () => {
         <BatchCommandsProvider
           value={batchCommands({ edit, reload: vi.fn(async () => undefined) })}
         >
-          <ReviewMapStage batch={moved} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={moved}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -435,7 +492,7 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange: vi.fn(),
     }
-    const view = render(<ReviewMapStage batch={twoViews} {...props} />, {
+    const view = render(<ReviewMapStage standing="current" batch={twoViews} {...props} />, {
       commands: { edit, reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
@@ -466,7 +523,7 @@ describe('ReviewMapStage', () => {
           : item,
       ),
     } as CaptureSnapshotDto
-    view.rerender(<ReviewMapStage batch={marked} {...props} />)
+    view.rerender(<ReviewMapStage standing="current" batch={marked} {...props} />)
     expect(screen.getByRole('listitem', { name: 'Packet A' })).toHaveTextContent(
       '200 counted · 1 seen twice',
     )
@@ -512,12 +569,19 @@ describe('ReviewMapStage', () => {
 
   function showMap(shown: CaptureSnapshotDto, edit: (...args: never[]) => Promise<unknown>) {
     const props = { retiredLotIds: new Set<string>(), onDirtyChange: vi.fn() }
-    const view = render(<ReviewMapStage batch={shown} {...props} />, {
+    const view = render(<ReviewMapStage standing="current" batch={shown} {...props} />, {
       commands: { edit: edit as never, reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
     return (next: CaptureSnapshotDto, retired: string[] = []) =>
-      view.rerender(<ReviewMapStage batch={next} {...props} retiredLotIds={new Set(retired)} />)
+      view.rerender(
+        <ReviewMapStage
+          standing="current"
+          batch={next}
+          {...props}
+          retiredLotIds={new Set(retired)}
+        />,
+      )
   }
 
   it('drops a chosen lot once another client moves the region, and says so', async () => {
@@ -909,7 +973,7 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange: vi.fn(),
     }
-    render(<ReviewMapStage batch={regioned} {...props} />, {
+    render(<ReviewMapStage standing="current" batch={regioned} {...props} />, {
       commands: { edit, reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
@@ -944,7 +1008,7 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange: vi.fn(),
     }
-    render(<ReviewMapStage batch={regioned} {...props} />, {
+    render(<ReviewMapStage standing="current" batch={regioned} {...props} />, {
       commands: { edit, reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
@@ -975,7 +1039,12 @@ describe('ReviewMapStage', () => {
         <BatchCommandsProvider
           value={batchCommands({ edit, reload: vi.fn(async () => undefined) })}
         >
-          <ReviewMapStage batch={regioned} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={regioned}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -1018,6 +1087,7 @@ describe('ReviewMapStage', () => {
           value={batchCommands({ edit, reload: vi.fn(async () => undefined) })}
         >
           <ReviewMapStage
+            standing="current"
             batch={regioned}
             retiredLotIds={new Set()}
             onDirtyChange={onDirtyChange}
@@ -1048,7 +1118,7 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange,
     }
-    const view = render(<ReviewMapStage {...props} discarded={0} />, {
+    const view = render(<ReviewMapStage standing="current" {...props} discarded={0} />, {
       commands: { edit: vi.fn(async () => false), reload: vi.fn(async () => undefined) },
       clients: { media: versioned() },
     })
@@ -1058,7 +1128,7 @@ describe('ReviewMapStage', () => {
 
     await user.click(within(stage()).getByRole('button', { name: 'Adjust 1N4148' }))
     expect(within(stage()).getByLabelText('Left')).toBeInTheDocument()
-    view.rerender(<ReviewMapStage {...props} discarded={1} />)
+    view.rerender(<ReviewMapStage standing="current" {...props} discarded={1} />)
     expect(within(stage()).queryByLabelText('Left')).toBeNull()
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
   })
@@ -1085,7 +1155,12 @@ describe('ReviewMapStage', () => {
             reload: vi.fn(async () => undefined),
           })}
         >
-          <ReviewMapStage batch={twoPages} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={twoPages}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -1103,7 +1178,12 @@ describe('ReviewMapStage', () => {
         <BatchCommandsProvider
           value={batchCommands({ edit, reload: vi.fn(async () => undefined) })}
         >
-          <ReviewMapStage batch={regioned} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={regioned}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </BatchCommandsProvider>
       </ApiClientsProvider>,
     )
@@ -1139,13 +1219,14 @@ describe('ReviewMapStage', () => {
       retiredLotIds: new Set<string>(),
       onDirtyChange: vi.fn(),
     }
-    const view = render(<ReviewMapStage batch={batch} {...props} />, {
+    const view = render(<ReviewMapStage standing="current" batch={batch} {...props} />, {
       commands: { edit: vi.fn(async () => false), reload: vi.fn(async () => undefined) },
       clients: { media: client },
     })
     await user.click(await screen.findByRole('button', { name: 'New lot from this: Stray photo' }))
     view.rerender(
       <ReviewMapStage
+        standing="current"
         batch={
           {
             ...batch,
@@ -1173,7 +1254,12 @@ describe('ReviewMapStage', () => {
     const cache = createServerQueryClient()
     render(
       <RetainedPollIntervalContext.Provider value={false}>
-        <ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+        <ReviewMapStage
+          standing="current"
+          batch={batch}
+          retiredLotIds={new Set()}
+          onDirtyChange={vi.fn()}
+        />
       </RetainedPollIntervalContext.Provider>,
       {
         cache,
@@ -1224,11 +1310,19 @@ describe('ReviewMapStage', () => {
     vi.mocked(client.snapshot).mockReturnValueOnce(read.promise)
     const cache = createServerQueryClient()
     cache.setQueryData(serverQueryKey(fixtureScope, 'media', batch.id), snapshot)
-    render(<ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />, {
-      cache,
-      clients: { media: client },
-      commands: { edit: vi.fn(async () => true), reload: vi.fn(async () => undefined) },
-    })
+    render(
+      <ReviewMapStage
+        standing="current"
+        batch={batch}
+        retiredLotIds={new Set()}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        cache,
+        clients: { media: client },
+        commands: { edit: vi.fn(async () => true), reload: vi.fn(async () => undefined) },
+      },
+    )
 
     const stray = screen.getByRole('listitem', { name: /Stray photo/ })
     expect(picker('Link Stray photo to a lot', stray)).toBeDisabled()
@@ -1312,7 +1406,12 @@ describe('ReviewMapStage', () => {
       }
       render(
         <RetainedPollIntervalContext.Provider value={15_000}>
-          <ReviewMapStage batch={polledBatch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage
+            standing="current"
+            batch={polledBatch}
+            retiredLotIds={new Set()}
+            onDirtyChange={vi.fn()}
+          />
         </RetainedPollIntervalContext.Provider>,
         {
           clients: { media: client },
