@@ -310,7 +310,7 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     )
     // The receipt's status read lands before the read of the settings the save left.
     const settingsRead = deferred<AgentSettingsDto>()
-    api.settings.mockReturnValueOnce(settingsRead.promise)
+    api.settings.mockResolvedValue(withKeyMethod('8')).mockReturnValueOnce(settingsRead.promise)
     api.providerStatus.mockResolvedValue(
       providerStatus({ credentials: versionsInUse('saved', '8') }),
     )
