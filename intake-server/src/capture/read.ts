@@ -9,6 +9,7 @@ import {
 import type { ReadOperation } from '#/inventory/transport.ts'
 import { strictJson } from '@invimport/contracts/json'
 import { approvedTagsPresent } from '#/inventory/tags.ts'
+import type { ObservedPartIdentity } from '#/inventory/part-identity.ts'
 import { templateValues } from '#/inventory/parameter-values.ts'
 import type { CaptureRead, CaptureReadOperation } from './routes.ts'
 import { CaptureError, fail } from './model.ts'
@@ -111,6 +112,22 @@ function categoryPath(row: Record<string, unknown>) {
   return path
 }
 
+/** A Part's category, or null for one InvenTree keeps in none. */
+function partCategory(row: Record<string, unknown>) {
+  const category = exactPk(row.category)
+  if (category === null) {
+    return null
+  }
+  if (
+    typeof category !== 'string' ||
+    !new RegExp(PositivePk.pattern!).test(category) ||
+    BigInt(category) > 9223372036854775807n
+  ) {
+    fail('inventory_response_invalid', 503)
+  }
+  return category
+}
+
 function exactPk(value: unknown) {
   return typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value
 }
@@ -130,17 +147,9 @@ export function decodeInventoryObservation(operation: CaptureReadOperation, byte
     fail('inventory_response_invalid', 503)
   }
   const mapping = readMapping(operation.model, row)
-  let partIdentity: { category_id: string; tags?: string[] } | undefined
+  let partIdentity: ObservedPartIdentity | undefined
   if (operation.model === 'part' && Object.hasOwn(row, 'category')) {
-    const category = exactPk(row.category)
-    // TODO(#1358): refuses a Part InvenTree has no category for, as if the read had failed.
-    if (
-      typeof category !== 'string' ||
-      !new RegExp(PositivePk.pattern!).test(category) ||
-      BigInt(category) > 9223372036854775807n
-    ) {
-      fail('inventory_response_invalid', 503)
-    }
+    const category = partCategory(row)
     if (operation.includeTags) {
       if (!approvedTagsPresent([], row.tags)) {
         fail('inventory_response_invalid', 503)

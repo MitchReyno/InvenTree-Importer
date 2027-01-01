@@ -20,6 +20,14 @@ describe('part-identity', () => {
     )
   })
 
+  test('a Part that lost its category, or never had one, is not one with the expected category', () => {
+    for (const expected of [{ category_id: '7' }, { category_id: '7', tags: [] }]) {
+      const tags = expected.tags
+      assert.isTrue(partIdentitySatisfies({ category_id: '7', ...(tags && { tags }) }, expected))
+      assert.isFalse(partIdentitySatisfies({ category_id: null, ...(tags && { tags }) }, expected))
+    }
+  })
+
   test('anything but a plain identity is refused', () => {
     const expected = { category_id: '7' }
     for (const observed of [null, undefined, '7', [], [{ category_id: '7' }], {}]) {
