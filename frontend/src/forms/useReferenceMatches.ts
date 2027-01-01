@@ -41,11 +41,14 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     results: readonly CatalogueRecordDto[]
     exact: CatalogueRecordDto | null
     failed: boolean
-    /** The records loaded when it came, so those loaded since are known to be newer. */
-    over: readonly CatalogueRecordDto[]
+    /**
+     * The records loaded when it came, so others are known to be newer. Null when a load was
+     * running: that one was asked for earlier, and the text is searched again when it ends.
+     */
+    over: readonly CatalogueRecordDto[] | null
   } | null>(null)
-  const latestCandidates = useRef(candidates)
-  latestCandidates.current = candidates
+  const loaded = useRef<readonly CatalogueRecordDto[] | null>(null)
+  loaded.current = status === 'loading' ? null : candidates
   const [searching, setSearching] = useState(false)
   const generation = useRef(0)
 
@@ -71,7 +74,7 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
               query,
               ...result,
               failed: false,
-              over: latestCandidates.current,
+              over: loaded.current,
             })
             setSearching(false)
           }
@@ -84,7 +87,7 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
               results: [],
               exact: null,
               failed: true,
-              over: latestCandidates.current,
+              over: loaded.current,
             })
             setSearching(false)
           }
@@ -103,7 +106,7 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
   /** All InvenTree has answered for this text, matching or not, oldest first: a later one wins. */
   const answered = useMemo<CatalogueRecordDto[]>(() => {
     const found = [...(current?.results ?? []), ...(current?.exact ? [current.exact] : [])]
-    return current && current.over !== candidates
+    return current?.over && current.over !== candidates
       ? [...found, ...candidates]
       : [...candidates, ...found]
   }, [candidates, current])

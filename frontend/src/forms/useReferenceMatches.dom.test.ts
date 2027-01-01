@@ -97,6 +97,15 @@ test('records loaded again after an answer are the newer of the two', async () =
   expect(now().matches.find(({ record }) => record.pk === '1')!.record).toEqual(moved)
 })
 
+test('records still loading when an answer comes are the older of the two', async () => {
+  const renamed = category('1', 'Memory')
+  const { now, ask } = matching(async () => ({ results: [renamed], exact: null }))
+  ask({ input: 'memory', status: 'loading' })
+  await settle()
+  ask({ input: 'memory', candidates: [category('1', 'DRAM')] })
+  expect(now().matches.map(({ record }) => record)).toEqual([renamed])
+})
+
 test('nothing is asked while InvenTree is unavailable', async () => {
   const search = vi.fn<PickerSearch>()
   const { now, ask } = matching(search)
