@@ -204,8 +204,7 @@ function world({ lead = false, batch = {} as object } = {}) {
         },
       },
       { match: /^(update "capture_(lot|batch)"|insert into "capture_revision")/, reply: () => [] },
-      // `updateQuestionBinding` and `updateMatchAsked`
-      { match: 'UPDATE public.processing_match_question SET binding=$2', reply: () => [] },
+      // `updateMatchAsked`
       {
         match: 'UPDATE public.processing_match SET settled_generation=$2',
         reply: ([, settled_generation, outcome_revision, question_id, lotState, waits]) => {

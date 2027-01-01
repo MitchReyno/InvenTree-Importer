@@ -49,6 +49,8 @@ export const CI_COUNTS = {
   'intake/last-found-deleted': 200,
   'intake/released-rounds': 2,
   'intake/stale-amendments': 4,
+  'intake/answerable-questions': 6,
+  'intake/operator-lot-questions': 6,
   'intake/kept-reads': 3000,
   'intake/dropped-finished-work': 4,
   'intake/stale-lots': 4,

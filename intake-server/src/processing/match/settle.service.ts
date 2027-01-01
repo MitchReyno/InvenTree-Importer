@@ -30,12 +30,12 @@ import {
   type MatchStanding,
 } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
-import { questionAmendmentCurrent } from './modes.service.ts'
+import { staleOpening } from './amendment-currentness.service.ts'
+import { tellStaleAmendments } from './stale-amendments.service.ts'
 import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.service.ts'
 import {
   requestKeysDigest,
   outcomePinned,
-  currentBinding,
   currentOutcome,
   decodeIdentity,
   latestOutcome,
@@ -51,11 +51,13 @@ import { contextBatchIds } from '#/capture/batch.service.ts'
 import {
   insertMatchQuestion,
   selectOpenQuestion,
+  selectOpenQuestionRequest,
   updateQuestionClosed,
 } from './questions.repository.ts'
 import { selectIdentityRevision, updateMatch } from './match.repository.ts'
 import { insertOutcome } from './outcomes.repository.ts'
 import {
+  baseReplacedSince,
   selectDepartedRequests,
   selectPendingRequests,
   selectRequestBytes,
@@ -127,16 +129,25 @@ export async function standingOf(
             covered: questionCoveredOf(content),
             identity: await requestIdentity(client, row.lotId, question.generation),
             pinned: await questionPinned(client, row, question.generation, row.searchGeneration),
-            bindingCurrent:
-              question.binding === null ||
-              sameBinding(question.binding, await currentBinding(client, row.lotId)),
-            fromAmendment:
-              (await requestReason(client, row.lotId, question.generation)) ===
-                'amendment_question' && (await questionAmendmentCurrent(client, question.id)),
+            // Compared with the binding Match holds, as the sweep compares Capture with it: one kept
+            // under any other would take no answer, and no sweep would find it.
+            bindingHeld: question.binding === null || sameBinding(question.binding, row.binding),
+            ...((await askedByAmendment(client, row.lotId, question.generation))
+              ? {
+                  amendment: (await staleOpening(client, question.id)).length
+                    ? ('stale' as const)
+                    : ('current' as const),
+                }
+              : {}),
           },
         }
       : {}),
   }
+}
+
+/** Whether the lot's questions of this generation ask about an amendment, with no search made. */
+async function askedByAmendment(client: PoolClient, lotId: string, generation: bigint) {
+  return (await requestReason(client, lotId, generation)) === 'amendment_question'
 }
 
 /** The identity a request of the lot searched for. */
@@ -184,6 +195,24 @@ export async function requestReason(client: PoolClient, lotId: string, generatio
   return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).reason : undefined
 }
 
+/**
+ * Tells the sessions of the stale amendment behind the question being closed, unless the identity
+ * it was asked about was replaced: a merged one is told where the search leaves it out, but this
+ * one may be nowhere else, and can go stale while that search runs.
+ */
+async function tellStaleOpening(client: PoolClient, row: MatchRow, questionId: string) {
+  const stale = await staleOpening(client, questionId)
+  if (!stale.length) {
+    return
+  }
+  const [asked] = (await selectOpenQuestionRequest(client, questionId)).rows
+  if (!asked || (await baseReplacedSince(client, row.lotId, asked.generation))) {
+    return
+  }
+  const { batchId, lotId, identityRevision: at } = row
+  await tellStaleAmendments(client, { batchId, lotId, from: at, to: at }, stale)
+}
+
 /** Closes the lot's open question, if any: answered, or superseded by a newer one. */
 export async function closeQuestion(
   client: PoolClient,
@@ -193,10 +222,17 @@ export async function closeQuestion(
   if (!row.questionId) {
     return
   }
+  if (state === 'superseded') {
+    await tellStaleOpening(client, row, row.questionId)
+  }
   await updateQuestionClosed(client, row.questionId, state)
 }
 
-/** Opens a question on the lot, advancing its outcome revision. Returns the new revision. */
+/**
+ * Opens a question on the lot, advancing its outcome revision. Returns the new revision. An
+ * amendment's question, Decide again's included, keeps the Capture binding it is asked under, since
+ * no search of another binding can find it again.
+ */
 export async function openMatchQuestion(
   client: PoolClient,
   row: MatchRow,
@@ -217,6 +253,7 @@ export async function openMatchQuestion(
     questionBytes: bytes,
     questionDigest: sha256(bytes),
     state: 'open',
+    binding: (await askedByAmendment(client, row.lotId, generation)) ? row.binding : null,
   })
   // A lot group working on the lot is told on its own path: the lot is held, its peers go on.
   await holdInGroups(client, row.lotId, id)
