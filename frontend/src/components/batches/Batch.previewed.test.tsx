@@ -128,6 +128,19 @@ test('a lot whose reading was moved on its photo since a split was previewed is 
   )
 })
 
+test('a bulk edit discarded while it is previewed asks for no newer batch', async () => {
+  const { page, user, preview } = await typeBulk()
+  const answer = deferred<never>()
+  vi.mocked(page.operator.bulkEdit).mockReturnValueOnce(answer.promise)
+  await preview()
+  await user.click(screen.getByRole('button', { name: 'Discard bulk edits' }))
+  page.addLotUnread()
+  const reads = page.client.read.mock.calls.length
+  await act(async () => answer.reject(new IntakeRequestError(412, 'revision_conflict')))
+  expect(page.client.read).toHaveBeenCalledTimes(reads)
+  expect(screen.getByLabelText('Quantity')).toBeEnabled()
+})
+
 test('a bulk edit that wasn’t applied says so after the selection changes', async () => {
   const { page, user, preview, apply } = await typeBulk()
   await preview()

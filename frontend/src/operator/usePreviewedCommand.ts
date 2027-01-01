@@ -163,7 +163,9 @@ export function usePreviewedCommand<I, T extends FieldValues>({
             throw error
           }
         }
-        on = await read()
+        if (!left()) {
+          on = await read()
+        }
       }
     } catch (error) {
       if (!left()) {
