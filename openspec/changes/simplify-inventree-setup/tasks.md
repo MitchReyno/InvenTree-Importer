@@ -97,7 +97,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: an existing local stack must pick up the new proxy settings on its next start.
 
-- [ ] 3.1 RED: extend the sign-in check to start logged out, and record where it ends.
+- [ ] 3.1 RED: add a browser check that presses the button once, logs in, accepts and ends signed in. Change the existing sign-in check's four signed-out cases, which expect the home page and would now meet the rule.
 
 - [ ] 3.2 GREEN: add the rule and its page, and make `up` apply them to a stack that already runs.
 
@@ -109,7 +109,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: an operator sets up a real server by answering questions, and plain `pnpm dev` uses it.
 
-- Scope and approach: design S4 to S6. New modules in `tooling/dev/` for saved servers, the checks and the command, and the choice in `tooling/dev/environment.cjs`.
+- Scope and approach: design S4 to S6. New modules in `tooling/dev/` for saved servers, the checks and the command, and a step that applies the saved server in the commands S4 names.
 
 - Prerequisites: PR-A.
 
@@ -121,11 +121,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: IS-2. Other checkouts must keep using the mock.
 
-- [ ] 4.1 RED: add the order in S5, other checkouts, damaged servers, and the same settings from an env file.
+- [ ] 4.1 RED: add the order in S5, each row of the settings table in S4, read-only from the shell and the env file, unknown options, other checkouts, damaged servers, and the same settings from an env file.
 
-- [ ] 4.2 GREEN: read saved servers in `developmentEnvironment`, and name what is used and what is ignored.
+- [ ] 4.2 GREEN: apply the saved server, hold its lock, and name what is used and what is ignored.
 
-- [ ] 4.3 RED: add each connect check, a wrong answer asked again, stopping part-way, a changed address and no terminal.
+- [ ] 4.3 RED: add each connect check, a wrong answer asked again, stopping part-way, a changed address, another writer, leftover folders, a server in use and no terminal.
 
 - [ ] 4.4 GREEN: add `pnpm dev:connect` and its designation step.
 

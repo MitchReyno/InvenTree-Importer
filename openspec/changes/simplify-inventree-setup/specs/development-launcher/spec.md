@@ -80,7 +80,7 @@ When a sign-in reaches the local development InvenTree in a browser that isn't l
 
 #### Scenario: Server in use
 
-- **GIVEN** an app running with a saved server
+- **GIVEN** an app starting or running with a saved server
 - **WHEN** the command runs for its name
 - **THEN** it refuses, and the app is unaffected.
 
@@ -106,6 +106,12 @@ For a server that approvals may add records to, `pnpm dev:connect` SHALL also as
 - **WHEN** the operator retypes the address
 - **THEN** designation is refused, the server stays saved, and `pnpm dev` refuses to start it until it is designated.
 
+#### Scenario: Writer token replaced
+
+- **GIVEN** a designated server
+- **WHEN** the command runs again with a new token for the same writer
+- **THEN** the server is saved, stays designated and needs no further step.
+
 #### Scenario: Reader and writer are one user
 
 - **GIVEN** a writer token that belongs to the reader
@@ -114,7 +120,7 @@ For a server that approvals may add records to, `pnpm dev:connect` SHALL also as
 
 ### Requirement: The server to use is chosen in a fixed order
 
-The launcher SHALL use the server named with `--server` or `INTAKE_SERVER`; otherwise the inventory its settings choose; otherwise the server last connected in this checkout; otherwise the mock. It SHALL name the saved server it uses. It MUST NOT fall back to another inventory when a chosen server is missing or unreadable.
+The launcher SHALL use the server named with `--server` or `INTAKE_SERVER`; otherwise the inventory its settings choose; otherwise the server last connected in this checkout; otherwise the mock. It SHALL name the saved server it uses. A saved server MUST NOT override a setting that asks for read-only access. The launcher MUST NOT fall back to another inventory when a chosen server is missing or unreadable.
 
 #### Scenario: Another checkout
 
@@ -133,6 +139,18 @@ The launcher SHALL use the server named with `--server` or `INTAKE_SERVER`; othe
 - **GIVEN** the same checkout
 - **WHEN** `pnpm dev --server default` starts
 - **THEN** it uses the saved server, and names the settings it ignores.
+
+#### Scenario: Read-only asked for
+
+- **GIVEN** a default server that is designated for writing
+- **WHEN** `pnpm dev` starts with `INTAKE_INVENTREE_READ_ONLY=true`, in the env file or the shell
+- **THEN** it starts that server read-only, with no writer token and nothing that can write.
+
+#### Scenario: Mistyped option
+
+- **GIVEN** a checkout with a default server
+- **WHEN** `pnpm dev --sever other` runs
+- **THEN** it refuses the option and starts nothing.
 
 #### Scenario: Saved server damaged
 

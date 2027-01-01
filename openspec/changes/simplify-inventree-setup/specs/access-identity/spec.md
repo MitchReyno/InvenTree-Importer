@@ -44,8 +44,8 @@ A server with `INTAKE_OWNER_USER_ID` set SHALL refuse to start and name the sett
 
 #### Scenario: Setting left from an earlier version
 
-- **GIVEN** sign-in settings that still name an owner
-- **WHEN** the server starts
+- **GIVEN** settings that still name an owner, with or without a saved server
+- **WHEN** `pnpm dev` or the server on its own starts
 - **THEN** it refuses, and nobody can sign in.
 
 ## MODIFIED Requirements
