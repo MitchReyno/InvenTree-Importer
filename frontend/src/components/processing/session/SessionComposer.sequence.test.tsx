@@ -69,6 +69,8 @@ const step = fc.oneof(
   { weight: 3, arbitrary: fc.constant({ kind: 'readdress' as const }) },
   // The history's own read, which can lag behind Processing's.
   { weight: 2, arbitrary: fc.constant({ kind: 'history' as const }) },
+  // Another view of the lot, whose cached history shows the first session.
+  { weight: 2, arbitrary: fc.constant({ kind: 'cached-view' as const }) },
   { weight: 2, arbitrary: fc.constant({ kind: 'put-back' as const }) },
   { weight: 2, arbitrary: fc.constant({ kind: 'leave' as const }) },
   { weight: 1, arbitrary: fc.constant({ kind: 'discard' as const }) },
@@ -93,6 +95,8 @@ test('a chat message goes only to the session it was written for, and is never l
       let returned: string[] = []
       /** The session the history on screen shows. */
       let visible: string | null = null
+      /** The session not on screen that the operator last agreed to send to. */
+      let agreed: string | null = null
       /** The draft as the operator left it. */
       let draft = ''
 
@@ -113,7 +117,8 @@ test('a chat message goes only to the session it was written for, and is never l
           key,
           receiptOnly: query?.receipt_only === 'true',
         }
-        if (!wire.receiptOnly && wire.attempt !== shown()) {
+        const onScreen = wire.attempt === (visible ?? shown()) || wire.attempt === agreed
+        if (!wire.receiptOnly && (wire.attempt !== shown() || !onScreen)) {
           misdirected.push(wire)
         }
         return new Promise((resolve, reject) => {
@@ -184,6 +189,7 @@ test('a chat message goes only to the session it was written for, and is never l
               expect(sent.wire).toMatchObject({ text, attempt: addressed, receiptOnly: false })
               waiting = text
               draft = ''
+              agreed = null
             }
           } else if (kind === 'retry' && !out) {
             await act(async () => void press('Retry this message'))
@@ -234,6 +240,7 @@ test('a chat message goes only to the session it was written for, and is never l
             )
           ) {
             addressed = shown()
+            agreed = shown()
           } else if (kind === 'history') {
             visible = `attempt-${server.state.attempt}`
           } else if (kind === 'put-back' && press('Put it in the message box')) {
@@ -246,6 +253,12 @@ test('a chat message goes only to the session it was written for, and is never l
             addressed = visible ?? shown()
           } else if (kind === 'leave') {
             view.unmount()
+            agreed = null
+            view = render(page())
+          } else if (kind === 'cached-view') {
+            view.unmount()
+            visible = 'attempt-1'
+            agreed = null
             view = render(page())
           } else if (kind === 'discard' && !out && press('Discard')) {
             // The unconfirmed message is listed first.
@@ -260,10 +273,11 @@ test('a chat message goes only to the session it was written for, and is never l
           returned.forEach((text) => expect(words()).toContain(`“${oneLine(text)}”`))
           expect(box().value).toBe(draft)
           if (draft && pinned && !seen.ended && !seen.archived) {
-            // The page says so exactly while the draft is for another session than the one shown.
-            const note = screen.queryByText(/written for another session|isn’t for it/)
+            // The page asks exactly while the draft's destination isn't the one on screen.
+            const note = screen.queryByText(/written for another session|(isn’t|is) for it/)
+            const unseen = visible !== null && visible !== shown() && agreed !== shown()
             expect(note !== null, `addressed to ${addressed}, shown ${shown()}`).toBe(
-              addressed !== shown(),
+              addressed !== shown() || unseen,
             )
           }
           if (waiting && !out) {

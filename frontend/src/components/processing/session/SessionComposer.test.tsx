@@ -268,3 +268,30 @@ test('what became of a recovered message is told by the lot’s next box, until 
   await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
   expect(screen.queryByText('“Look again” was queued.')).toBeNull()
 })
+
+test('a draft for a newer session asks again on a view still showing the earlier one', async () => {
+  const stale = history([], { attempts: [attemptHeader()] })
+  show(next)
+  await userEvent.type(box(), 'For the second')
+  cleanup()
+
+  const composer = show({ ...next, history: stale })
+  expect(screen.getByText(/isn’t shown here yet. This draft is for it/)).toBeVisible()
+  expect(sendButton()).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Use it for the newer session' }))
+  composer.chat.mockRejectedValueOnce(new TypeError('connection reset'))
+  await userEvent.click(sendButton())
+  await userEvent.click(await screen.findByRole('button', { name: 'Retry this message' }))
+  expect(composer.chat.mock.calls[1]).toContainEqual({ receipt_only: 'true' })
+})
+
+test('a message sent through one lot of a group is told where its Retry was pressed', async () => {
+  const other = 'f5000000-0000-4000-8000-00000000000f'
+  const composer = show()
+  composer.chat.mockRejectedValueOnce(new TypeError('connection reset'))
+  await userEvent.type(box(), 'Look again{Enter}')
+  await screen.findByText(/was not confirmed/)
+  composer.show({ jobId: other, job: jobIn(H.attempt, { id: other }) })
+  await userEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
+  expect(await screen.findByText('“Look again” was queued.')).toBeVisible()
+})

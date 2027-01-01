@@ -563,3 +563,9 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - A recovered message's confirmation was kept in the box that retried it, so changing view lost it. It is now in `pending-messages.ts`, under `recoveredKey`, until dismissed, the next send or the drawer closing.
 
   - Rule behind rounds 1 and 2: what the operator acts on is the session on screen, and how a message ended is kept in a store, never in a box. Impact check before round 3: every place that sets `writtenFor` (typing, a refusal, put back, retarget) and every end of a send (queued, refused, unknown, discarded). Two gaps showed: the store dropped a send before its result was kept, which closed a drawer held for it, and the drawer heard of a returned draft one render late. The result is now kept first, and the drawer reads the draft from its store.
+
+  - Round 3 (`0c85371be`): one blocking and one minor, both fixed.
+    - A draft already written for the newer session could be sent from a view whose cached history still showed the earlier one, and Retry could insert there too. It was the third case of one class, so the rule is now checked in one place: nothing new goes to a session that isn't on screen until the operator agrees in that view, and that holds for one send. Retry of such a message asks only for the receipt.
+    - A message retried through another lot of a group told its result under the lot it was sent through. It is told where Retry was pressed.
+
+  - The sequence test now checks that rule on every request, and adds a view with a cached, older history. It failed with the send half removed (three of three at the CI count) and with the retry half removed (one of three, and always in `SessionComposer.test.tsx`).

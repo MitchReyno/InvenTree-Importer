@@ -132,7 +132,7 @@ Unconfirmed sends are held by session (`processing/pending-sends.ts`), so any lo
 The server remains authoritative for revision, scope and physical-slot checks.
 
 Both session views use one message box (`session/SessionComposer.tsx`), mounted whatever the history read does. A verified Processing read alone names the session a message goes to, and says by `chat_eligible` whether it would be taken; the history only places messages.
-A lot has one chat draft, bound to the session it was first typed for. If another session becomes current, the text stays but isn't sent until the operator gives it to that session.
+A lot has one chat draft, bound to the session it was first typed for. If another session becomes current, the text stays but isn't sent until the operator gives it to that session. Nor does anything new go to a session the page doesn't show yet, such as while its history lags, until the operator agrees there.
 
 Every message to an agent (both chat surfaces, Tell Examine, a sharper photo, Records Ask, Images redo) follows `processing/agent-requests.ts`. It names its session, and its request is kept whole (job, attempt, text, key, and an Ask's record and revision), so Retry repeats it whatever the page shows by then.
 An unconfirmed request keeps Retry and Discard even once its form has no session to send to. Where the page couldn't send a new message, Retry asks only for the receipt, so it queues nothing. A refusal that proves nothing was queued is never shown as unconfirmed. Its outcome is kept with it (`processing/pending-messages.ts`) until a form has told it, and discarding edits never drops a sent message.

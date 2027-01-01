@@ -98,7 +98,11 @@ async function deliver(
   item: Pick<PendingSend, 'text' | 'key' | 'jobId' | 'after'>,
   send: () => Promise<{ seq: string }>,
   refresh: Props['refresh'],
-  { sentBefore, gate }: { sentBefore: boolean; gate: WriteGate | undefined },
+  {
+    sentBefore,
+    gate,
+    recoveredAt,
+  }: { sentBefore: boolean; gate: WriteGate | undefined; recoveredAt: string },
 ): Promise<SendResult<{ seq: string }> | { outcome: 'gone' }> {
   const { text, key, jobId, after } = item
   startPendingSend(session, { text, key, jobId, after, status: 'sending' })
@@ -108,7 +112,8 @@ async function deliver(
   }
   if (result.outcome === 'saved') {
     if (sentBefore) {
-      noteQueued(recoveredKey(session.storeKey, jobId), text)
+      // Told where Retry was pressed, which can be another lot of the group.
+      noteQueued(recoveredAt, text)
     }
     // Kept until the history reads cover the saved row, so it neither vanishes nor shows twice.
     settlePendingSend(session.storeKey, {
@@ -211,6 +216,9 @@ export function SessionChatPanel({
   // What is on screen is what the operator answers, even if the lot has moved on since.
   const onScreen = shownAttemptId ?? target ?? null
   const newerUnseen = target !== undefined && onScreen !== target
+  // Nothing new goes to a session that isn't on screen until the operator says so here.
+  const [confirmedFor, setConfirmedFor] = useState<string | null>(null)
+  const unseen = newerUnseen && confirmedFor !== target
   // A past session's box shows only what was written for it.
   const draft = past && foreign ? '' : kept
   const keptProblem = usePendingProblem(draftKey)
@@ -222,7 +230,7 @@ export function SessionChatPanel({
   const refusal = ownRefusal || elsewhere
 
   // A draft keeps the session it was first typed for; only the operator gives it another.
-  const misaddressed = foreign && !past
+  const misaddressed = !past && (foreign || (unseen && kept.trim() !== ''))
 
   const setDraft = (text: string) => {
     const before = pendingMessage(draftKey)
@@ -294,12 +302,14 @@ export function SessionChatPanel({
       return false
     }
     setMessage('')
+    setConfirmedFor(null)
     confirmPending(recoveredAt)
     setRefused(null)
     const item = { text, key: keyFor({ jobId, attemptId, text }), jobId, after: newestInboxSeq }
     void deliver(session, item, () => send(text, item.key, jobId, false, attemptId), refresh, {
       sentBefore: false,
       gate,
+      recoveredAt,
     }).then((result) => settled(item, session, result))
     return true
   }
@@ -311,13 +321,17 @@ export function SessionChatPanel({
     setRefused(null)
     // Where a new message couldn't go, this only asks whether the first one did.
     const receiptOnly =
-      closed || sendUnavailable !== undefined || item.session.attemptId !== target || !readyNow()
+      closed ||
+      sendUnavailable !== undefined ||
+      item.session.attemptId !== target ||
+      newerUnseen ||
+      !readyNow()
     void deliver(
       item.session,
       item,
       () => send(item.text, item.key, item.jobId, receiptOnly, item.session.attemptId),
       refresh,
-      { sentBefore: true, gate },
+      { sentBefore: true, gate, recoveredAt },
     ).then((result) => settled(item, item.session, result, { retried: true }))
   }
 
@@ -417,9 +431,15 @@ export function SessionChatPanel({
       {misaddressed && !closed && !sendUnavailable && (
         <Paragraph>
           {newerUnseen
-            ? 'This lot has a newer session, which isn’t shown here yet. This draft isn’t for it.'
+            ? `This lot has a newer session, which isn’t shown here yet. This draft ${foreign ? 'isn’t' : 'is'} for it.`
             : 'This draft was written for another session of this lot.'}{' '}
-          <Button type="button" onClick={() => editPending(draftKey, draft, undefined, target)}>
+          <Button
+            type="button"
+            onClick={() => {
+              setConfirmedFor(target ?? null)
+              editPending(draftKey, draft, undefined, target)
+            }}
+          >
             {newerUnseen ? 'Use it for the newer session' : 'Use it for this session'}
           </Button>
         </Paragraph>
