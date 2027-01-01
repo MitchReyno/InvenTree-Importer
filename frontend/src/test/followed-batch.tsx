@@ -480,6 +480,7 @@ function jobs({ revision, cursor }: CaptureSnapshotDto, examine: boolean) {
         revision: '2',
         state: 'waiting_for_user',
         session_state: 'waiting_input',
+        chat_eligible: true,
         attempt_id: ATTEMPT,
         input_sha256: 'a'.repeat(64),
         attempt_number: '1',

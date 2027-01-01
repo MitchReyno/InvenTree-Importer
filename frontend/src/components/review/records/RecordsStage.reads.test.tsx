@@ -370,6 +370,7 @@ describe('CompanyDecision', () => {
             stage: 'research',
             subject_id: partA,
             session_state: 'running',
+            chat_eligible: true,
           },
         ],
       })),
@@ -548,6 +549,7 @@ describe('CompanyDecision', () => {
             stage: 'research',
             subject_id: partA,
             session_state: 'running',
+            chat_eligible: true,
           },
         ],
       })),
@@ -814,6 +816,7 @@ describe('CompanyDecision', () => {
           stage: 'research',
           subject_id: partA,
           session_state: 'running',
+          chat_eligible: true,
         },
       ],
     }))

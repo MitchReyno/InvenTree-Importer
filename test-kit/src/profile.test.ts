@@ -114,6 +114,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'frontend/existing-part-changes': 12,
     'frontend/region-choice': 2000,
     'frontend/agent-messages': 100,
+    'frontend/session-chat': 200,
   })
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'ci' }), 150)
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'quick' }), 15)

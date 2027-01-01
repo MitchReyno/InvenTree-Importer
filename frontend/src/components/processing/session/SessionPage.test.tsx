@@ -6,6 +6,7 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
+import { composerGate } from '#/test/composer'
 import { attemptHeader, H, history, input, proposal, status } from '#/test/session-history'
 import { SessionPage } from './SessionPage'
 
@@ -13,7 +14,12 @@ type Props = Parameters<typeof SessionPage>[0]
 
 const chat = input(1, 1, { kind: 'chat', text: 'Use the reel' })
 const reading = status(1, 2, 'Reading the bag')
-const job = { id: H.job, attempt_id: H.attempt, session_state: 'running' } as ProcessingJobDto
+const job = {
+  id: H.job,
+  attempt_id: H.attempt,
+  session_state: 'running',
+  chat_eligible: true,
+} as ProcessingJobDto
 
 function show(
   read: Props['client']['history'] | SessionHistoryDto = history([chat, reading]),
@@ -35,8 +41,8 @@ function show(
       isLot={(id) => id === H.lot}
       answerForm={() => null}
       isAnswerDirty={() => false}
-      startFresh={vi.fn()}
-      freshDisabled={false}
+      verified
+      composer={composerGate()}
       {...props}
     />,
     { cache },
@@ -97,13 +103,19 @@ test('only a live lot is linked in Review', async () => {
   )
 })
 
-test('until the history lands there is nothing to message', async () => {
+test('a message can be sent while the history loads, in the same box', async () => {
   const read = deferred<SessionHistoryDto>()
-  show(() => read.promise)
-  expect(screen.queryByRole('textbox')).toBeNull()
-  read.resolve(history([chat]))
+  const { send } = show(() => read.promise)
+  const box = screen.getByRole('textbox', { name: 'Message Research' })
+  await userEvent.type(box, 'Look again')
+  await act(async () => read.resolve(history([chat])))
   await loaded()
-  expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeEnabled()
+  // The box that was being typed in is the one still on screen.
+  expect(box).toBeVisible()
+  expect(box).toHaveFocus()
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(send).toHaveBeenCalledOnce())
+  expect(send.mock.calls[0][2]).toMatchObject({ text: 'Look again', attempt_id: H.attempt })
 })
 
 test.each([
@@ -175,10 +187,13 @@ test('a session its lot has moved on from can be read but not messaged', async (
   expect(screen.queryByText(/was cancelled/)).toBeNull()
 })
 
-test('a history behind the lot’s newest session waits before sending', async () => {
-  show(undefined, { job: { ...job, attempt_id: H.attempt2 } })
+test('a message goes to the session Processing names, though the history is behind it', async () => {
+  const { send } = show(undefined, { job: { ...job, attempt_id: H.attempt2 } })
   await loaded()
-  expect(screen.getByText(/Wait for its history to refresh before sending\./)).toBeInTheDocument()
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message Research' }), 'Look again')
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(send).toHaveBeenCalledOnce())
+  expect(send.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt2 })
 })
 
 test('the job’s own page shows every session it has had', async () => {

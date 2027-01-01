@@ -527,3 +527,26 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 13 (`9edeac0d6`): nothing blocking, two minor, both introduced here and fixed. A sent Ask couldn't be checked while the Records read failed; it now shows beside that state. The key kept for a missed message survived a database restore; adopting a restored history now drops them, and a lookup still out can't put one back. Searched `adoptHistory(`: `App.tsx` is its only caller.
 
   - Round 14 (`467b85463`): nothing blocking, two minor. Sending the same text again after a missed lookup can be called a refused first send if access has expired (added to #1799), and the drawer can close over a message still out when its session is replaced (pre-existing, added to #1359 for PR-B4b). CI then found one refusal's wording outside the list in `promises.policy.test.ts`; it now uses the listed sentence.
+
+- PR-B4a merged as #1791 (`ead1b0976`). Decisions in PR-B4b:
+  - One message box serves both session views. It sits outside the history-loading branch and keeps its place in the page as the history loads, so focus and text survive.
+
+  - A lot has one chat draft, where it had one for each session. It is kept with the session it was first typed for (`writtenFor`), and only "Use it for this session" changes that. A draft typed before a verified read names the session is bound to the one the history showed, or to none, which always asks (#461).
+
+  - An earlier session's page shows only text written for that session, and its box is closed even before its history loads.
+
+  - The box answers for the shown session's unsettled messages and the lot's own to its other sessions (#1359). Retry to another session asks only for the receipt. A drawer with a message out stays open when its session is replaced.
+
+  - `recipientOf` uses `chat_eligible` too, so Tell Examine, sharper photo, Ask and Images redo follow the same rule as the chat box.
+
+  - `archived` is required in the snapshot, since the server always sends it. `chat_eligible` stays optional: only a job with a session has it.
+
+  - The Processing read makes one more query, whatever the number of lots, so its budget in `read.query-counts.integration.test.ts` went from 153 to 155 (it is 154 now).
+
+    | Field        | Meaning                                 | Set by                                                    | Cleared by                    | Read by                 | Invariant                                    |
+    | ------------ | --------------------------------------- | --------------------------------------------------------- | ----------------------------- | ----------------------- | -------------------------------------------- |
+    | `writtenFor` | The session a lot's draft was typed for | First typing, a refusal (the message's own), "Use it for" | Sending or emptying the draft | The box's Send and note | A draft is sent only to the session it names |
+
+  - Tests: `SessionComposer.sequence.test.tsx` mixes typing, sends, lost answers, replacements, archives, reads and leaving the page. With each of four rules removed it failed: three every time at the CI count, and the fourth, a refused message's own session, in about one run of three, so `SessionComposer.test.tsx` pins that one.
+
+  - Impact check: searched `session_state` beside an attempt for other places that decide whether a message can go (`recipientOf` was the only one), `chatDraftKey` and `usePendingSends` for every reader of the two stores, and `sendUnavailable` for both views.

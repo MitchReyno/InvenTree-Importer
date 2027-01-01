@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { WriteGateContext } from '#/context'
 import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { clearPending, hasPendingMessages, pendingMessage } from '#/processing/pending-messages'
-import { clearPendingSends, hasAnyPendingSend } from '#/processing/pending-sends'
+import { chatDraftKey, clearPendingSends, hasAnyPendingSend } from '#/processing/pending-sends'
 import { createWriteGate, HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
@@ -36,7 +36,13 @@ test('the composer queues a message for a finished session', async () => {
   fireEvent.change(field, { target: { value: 'Is the date code readable?' } })
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   await screen.findByText(/Queued/)
-  expect(send).toHaveBeenCalledWith('Is the date code readable?', expect.any(String), 'job', false)
+  expect(send).toHaveBeenCalledWith(
+    'Is the date code readable?',
+    expect.any(String),
+    'job',
+    false,
+    'attempt',
+  )
   await waitFor(() => expect(field).toHaveValue(''))
 })
 
@@ -298,8 +304,8 @@ test('a retry while a new message can’t go asks only for the receipt of the or
   await screen.findByText(/Queued/)
   const [text, key, job] = send.mock.calls[0]
   expect(send.mock.calls).toEqual([
-    [text, key, job, false],
-    [text, key, job, true],
+    [text, key, job, false, 'attempt'],
+    [text, key, job, true, 'attempt'],
   ])
 })
 
@@ -332,7 +338,7 @@ test('a cancelled session still offers to retry its unconfirmed message', async 
   fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
   // It asks only for the receipt, learns there is none, and no longer holds the message.
   expect(await screen.findByText(/The server has no record of it/)).toBeVisible()
-  expect(send.mock.calls[1]).toEqual([...send.mock.calls[0].slice(0, 3), true])
+  expect(send.mock.calls[1]).toEqual([...send.mock.calls[0].slice(0, 3), true, 'attempt'])
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })
 
@@ -433,7 +439,9 @@ test('a typed chat draft survives switching to cancelled and remains in pending-
   expect(box).toHaveValue('Keep across cancellation')
   expect(hasPendingMessages()).toBe(true)
   expect(hasUnsavedDrafts()).toBe(true)
-  expect(pendingMessage('draft:batch:cancel-draft|job').text).toBe('Keep across cancellation')
+  expect(pendingMessage(chatDraftKey('batch:cancel-draft', 'job')).text).toBe(
+    'Keep across cancellation',
+  )
 
   fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
   expect(box).toHaveValue('')
@@ -531,7 +539,9 @@ test('restores the draft to pending-messages without marking unconfirmed on a pr
   await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
   expect(screen.queryByText(/was not confirmed/)).not.toBeInTheDocument()
   expect(box).toHaveValue('Draft kept on refusal')
-  expect(pendingMessage('draft:batch:pre-dispatch-race|job').text).toBe('Draft kept on refusal')
+  expect(pendingMessage(chatDraftKey('batch:pre-dispatch-race', 'job')).text).toBe(
+    'Draft kept on refusal',
+  )
 })
 
 test('a Retry hitting a pre-dispatch WritesBlocked race via the real client keeps the unconfirmed send and draft intact', async () => {
@@ -581,7 +591,8 @@ test('a Retry hitting a pre-dispatch WritesBlocked race via the real client keep
   expect(screen.getByRole('button', { name: 'Retry this message' })).toBeDisabled()
   expect(box).toHaveValue('Separate draft stays in box')
   expect(
-    pendingMessage('draft:batch:retry-blocked-race|30000000-0000-4000-8000-000000000003').text,
+    pendingMessage(chatDraftKey('batch:retry-blocked-race', '30000000-0000-4000-8000-000000000003'))
+      .text,
   ).toBe('Separate draft stays in box')
 })
 
@@ -611,7 +622,7 @@ test('keeps the draft when submit runs after the gate latches but before compose
 
   expect(send).not.toHaveBeenCalled()
   expect(box).toHaveValue('Kept if gate latches before re-render')
-  expect(pendingMessage('draft:batch:early-guard-race|job').text).toBe(
+  expect(pendingMessage(chatDraftKey('batch:early-guard-race', 'job')).text).toBe(
     'Kept if gate latches before re-render',
   )
 })
@@ -646,7 +657,7 @@ test('preserves a newer composer draft when a delayed send refusal lands', async
   expect(await screen.findByRole('alert')).toHaveTextContent('“Message A”')
   expect(screen.queryByText(/was not confirmed/)).toBeNull()
   expect(box).toHaveValue('Message A\n\nMessage B in progress')
-  expect(pendingMessage('draft:batch:delayed-refusal-preserves-next|job').text).toBe(
+  expect(pendingMessage(chatDraftKey('batch:delayed-refusal-preserves-next', 'job')).text).toBe(
     'Message A\n\nMessage B in progress',
   )
 })
@@ -710,7 +721,7 @@ test('does not resurrect a discarded send when delayed request preparation hits 
   expect(transport).not.toHaveBeenCalled()
   expect(refresh).not.toHaveBeenCalled()
   expect(box).toHaveValue('')
-  expect(pendingMessage('draft:batch:discard-before-refusal|job').text).toBe('')
+  expect(pendingMessage(chatDraftKey('batch:discard-before-refusal', 'job')).text).toBe('')
   expect(hasAnyPendingSend()).toBe(false)
 })
 

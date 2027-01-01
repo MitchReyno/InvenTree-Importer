@@ -23,7 +23,12 @@ import { S, sessionList, sessionRow } from '#/test/agent-sessions'
 import { H, attemptHeader, history } from '#/test/session-history'
 import { invalidateStartFreshReads } from './processing/start-fresh'
 import { deferred } from '#/test/deferred'
-import { nextProcessing, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import {
+  continuationFor,
+  nextProcessing,
+  EMPTY_CAPTURE,
+  OPERATOR_LOT,
+} from '@invimport/contracts/testing'
 
 const scope: ServerScope = {
   origin: 'http://127.0.0.1:4310',
@@ -82,6 +87,13 @@ function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): P
     // A failed attempt cannot be cancelled (`canCancelProcessingAttempt`, `processing/state.service.ts`).
     can_cancel: false,
     session_state: 'failed',
+    chat_eligible: true,
+    // The same facts give the history its continuation (`readContinuations`).
+    continuation: continuationFor({
+      session_state: 'failed',
+      attempt_state: 'failed',
+      current: true,
+    }),
     earlier_sessions: 2,
     start_fresh,
     proposals: [],
@@ -433,6 +445,7 @@ test('a refusal that lands behind another session’s drawer is still said once 
     subject_id: H.lot,
     state: 'failed',
     session_state: 'failed',
+    chat_eligible: true,
   } as const
   const rows = [
     sessionRow({ ...shared, attempt_id: H.attempt, job_id: H.job, failure: refused }),
@@ -635,6 +648,7 @@ test('a stale Cancel is not reported as a refused Start fresh', async () => {
     ...failedJob(),
     state: 'running',
     session_state: 'running',
+    chat_eligible: true,
     can_cancel: true,
   }
   const api = clients(running)
@@ -700,7 +714,12 @@ test('a failed row stays offering Start fresh, unavailable, while the Processing
     session_state: 'failed',
     failure: refused,
   })
-  const running: ProcessingJobDto = { ...failedJob(), state: 'running', session_state: 'running' }
+  const running: ProcessingJobDto = {
+    ...failedJob(),
+    state: 'running',
+    session_state: 'running',
+    chat_eligible: true,
+  }
   const api = clients(running, sessionList({ sessions: [row] }))
   mount(api, 'overview')
 
@@ -811,6 +830,7 @@ test('a retired lot’s reason holds while the Processing read shows a running a
     ...failedJob({ allowed: false, reason: 'session_not_replaceable' }),
     state: 'running',
     session_state: 'running',
+    chat_eligible: true,
   }
   const api = clients(running, sessionList({ sessions: [row] }))
   render(
@@ -853,6 +873,7 @@ function startedFresh(attemptId: string): ProcessingSnapshotDto {
       earlier_sessions: 3,
       state: 'running' as const,
       session_state: 'running' as const,
+      chat_eligible: true,
       can_cancel: true,
       start_fresh: { allowed: false, reason: 'session_not_replaceable' as const },
     })),
@@ -1021,6 +1042,7 @@ test('an open earlier-attempts fold whose refresh fails retries on its own with 
       earlier_sessions: 3,
       state: 'running',
       session_state: 'running',
+      chat_eligible: true,
     })
     const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
     const cache = createServerQueryClient()

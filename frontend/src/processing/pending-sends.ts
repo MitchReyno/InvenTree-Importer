@@ -41,8 +41,11 @@ const listeners = new Set<() => void>()
 const NONE: readonly PendingSend[] = []
 
 let heldSnapshot: readonly PendingSend[] = NONE
+/** What `unsettledSends` worked out for each view, until the sends change. */
+const unsettledByView = new Map<string, readonly UnsettledSend[]>()
 
 function refreshHeldSnapshot() {
+  unsettledByView.clear()
   const next: PendingSend[] = []
   for (const sends of pendingSends.values()) {
     for (const send of sends) {
@@ -100,9 +103,12 @@ export function pendingSendKey(scope: ServerScope, batchId: string, attemptId: s
   return [scopeKey(scope), batchId, attemptId].join('|')
 }
 
-/** The draft for one lot of a session: its text goes to that lot, so another lot never shows it. */
+/**
+ * A lot's one chat draft, whichever of its sessions is shown, so a newer session never hides it.
+ * The draft says which session it was written for (`useWrittenFor`).
+ */
 export function chatDraftKey(storeKey: string, jobId: string) {
-  return `draft:${storeKey}|${jobId}`
+  return `draft:${lotKey(storeKey, jobId)}`
 }
 
 /** Stands for the session before one is chosen; nothing can be sent under it. */
@@ -189,11 +195,6 @@ export function dropPendingSend(storeKey: string, key: string) {
   )
 }
 
-/** A send still holds the message box: one in flight or unconfirmed, not one already saved. */
-export function hasPendingSend(storeKey: string) {
-  return (pendingSends.get(storeKey) ?? NONE).some((send) => send.status !== 'saved')
-}
-
 /** Whether the send with this delivery key is still held (neither discarded nor cleared). */
 export function hasPendingSendKey(storeKey: string, key: string) {
   return (pendingSends.get(storeKey) ?? NONE).some((candidate) => candidate.key === key)
@@ -217,7 +218,7 @@ export function clearPendingSends() {
   sessions.clear()
   floors.clear()
   if (hadAny) {
-    heldSnapshot = NONE
+    refreshHeldSnapshot()
     listeners.forEach((listener) => listener())
   }
 }
@@ -225,6 +226,38 @@ export function clearPendingSends() {
 /** In-flight or unconfirmed chat sends across sessions, kept readable independent of transcript cache. */
 export function useHeldPendingSends(): readonly PendingSend[] {
   return useSyncExternalStore(subscribePendingSends, () => heldSnapshot)
+}
+
+/** A send that isn't settled, with the session it names. */
+export type UnsettledSend = PendingSend & { session: PendingSendSession }
+
+const NO_UNSETTLED: readonly UnsettledSend[] = []
+
+/**
+ * The sends in flight or unconfirmed that a lot's message box answers for: the shown session's,
+ * through any of its lots, and the lot's own to any of its sessions, so a newer session never hides
+ * one sent to an earlier.
+ */
+export function unsettledSends(storeKey: string, jobId: string): readonly UnsettledSend[] {
+  const view = `${storeKey}|${jobId}`
+  const held = unsettledByView.get(view)
+  if (held) {
+    return held
+  }
+  const lot = lotKey(storeKey, jobId)
+  const sends = [...pendingSends].flatMap(([key, kept]) =>
+    kept
+      .filter((send) => send.status !== 'saved')
+      .filter((send) => key === storeKey || lotKey(key, send.jobId) === lot)
+      .map((send) => ({ ...send, session: { storeKey: key, ...sessions.get(key)! } })),
+  )
+  const next = sends.length ? sends : NO_UNSETTLED
+  unsettledByView.set(view, next)
+  return next
+}
+
+export function useUnsettledSends(storeKey: string, jobId: string) {
+  return useSyncExternalStore(subscribePendingSends, () => unsettledSends(storeKey, jobId))
 }
 
 /** The session's sends, oldest first. */

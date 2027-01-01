@@ -459,15 +459,6 @@ export function earlierAttemptsOf(
     }))
 }
 
-/**
- * Why the history's lot can't message the session it shows, from the server's continuation: the
- * session doesn't read this lot's messages. Where to send instead is the continuation's advice.
- */
-export function sessionSendReason(session: SessionHistoryDto['session']) {
-  const shown = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
-  return shown?.continuation.lot ? SESSION_NOT_READING : undefined
-}
-
 export const SESSION_NOT_READING = 'This session isn’t reading this lot’s messages.'
 
 /** A drawer's session: its job's attempt as the history lists it, or the history's current one. */

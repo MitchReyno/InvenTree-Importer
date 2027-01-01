@@ -15,6 +15,8 @@ export type PendingMessage = {
   problem?: string
   /** The text of a message that arrived, until a form has said so. */
   queued?: string
+  /** The session a chat draft was written for; null when none was shown yet. */
+  writtenFor?: string | null
 }
 /** A kept message; `sent` once it went out as a request, so it may be queued. */
 export type HeldPendingMessage = { id: string; text: string; sent: boolean }
@@ -52,11 +54,21 @@ export function pendingMessage(storeKey: string): PendingMessage {
 
 /**
  * Editing the text starts a new message, so it drops any earlier request and its problem, unless
- * `problem` says what still stands in the way.
+ * `problem` says what still stands in the way. A chat draft names the session it is `writtenFor`.
  */
-export function editPending(storeKey: string, text: string, problem?: string) {
+export function editPending(
+  storeKey: string,
+  text: string,
+  problem?: string,
+  writtenFor?: string | null,
+) {
   if (text) {
-    pending.set(storeKey, { text, request: null, ...(problem ? { problem } : {}) })
+    pending.set(storeKey, {
+      text,
+      request: null,
+      ...(problem ? { problem } : {}),
+      ...(writtenFor === undefined ? {} : { writtenFor }),
+    })
   } else {
     pending.delete(storeKey)
   }
@@ -110,6 +122,11 @@ export function hasPendingMessages() {
 /** Reactive read of a kept draft by `storeKey`, surviving read-driven remounts. */
 export function usePendingMessage(storeKey: string): string {
   return useSyncExternalStore(subscribePendingMessages, () => pending.get(storeKey)?.text ?? '')
+}
+
+/** The session a kept chat draft was written for; undefined without a draft. */
+export function useWrittenFor(storeKey: string): string | null | undefined {
+  return useSyncExternalStore(subscribePendingMessages, () => pending.get(storeKey)?.writtenFor)
 }
 
 /** The kept message's request, in flight or unconfirmed. */
