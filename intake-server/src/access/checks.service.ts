@@ -144,6 +144,7 @@ export function accessChecks(context: AccessContext, needed: ReturnType<typeof n
     return status === 'access_denied' ? { status, missing: session.checkMissing! } : { status }
   }
 
+  // TODO(#1781): a caller that read its session before the last check was stored starts another.
   function sharedCheck(idHash: Buffer) {
     const key = idHash.toString('hex')
     const run =

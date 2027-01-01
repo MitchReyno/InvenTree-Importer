@@ -94,9 +94,12 @@ Templates are shared by name across checkouts, so every run must use the same ad
 `pnpm dev` does not use `isolatedDatabase`. `src/dev/retained-database.ts` makes its `intake_dev_*` databases and migrates each in full, because they outlive the run.
 
 `formedBatch` seals its lead in `intake_formed_<pid>_<id>` and clones that database for a later call in the same process with the same options.
-The clone gets its own roles, and a copy of the lead's `synthetic-lead.json`, because a later turn of that lead continues from the checkpoint rather than from the database.
+The effects fixtures (`fifthEffectsFixture`, `fourthEffectsFixture`) do the same with the batch `seedCapture` makes, before any run.
+Their clones get their own fake, gate, blob root and roles, and the deployment row takes the address of the clone's fake. So the IDs in two of them are equal, and a test that changed one still finds the other as it was seeded.
+
+A `formedBatch` clone gets its own roles, and a copy of the lead's `synthetic-lead.json`, because a later turn of that lead continues from the checkpoint rather than from the database.
 A call that passes a fixture, a blob store, real image bytes, or a hook during the lead forms a database of its own, because those change the lead or keep bytes outside it.
-Copies share the source's media store identity; that path does not write blobs. The worker drops its own sealed databases when the test runner stops it, and that drop does not take the sweep lock, so two workers stopping together each drop their own.
+Copies share the source's media store identity. `formedBatch` writes no blobs, and each effects clone writes to a blob root of its own. The worker drops its own sealed databases when the test runner stops it, and that drop does not take the sweep lock, so two workers stopping together each drop their own.
 Vitest stops a fork with SIGTERM after that stop hook, so `beforeExit` does not run there. The run's global teardown drops a sealed database whose process is already gone, and a later process drops one whose pid is gone.
 
 `tests/support/global-setup.ts` drops `intake_test_*` databases that interrupted runs left behind. It runs before `test:pg` and `test:functional:parallel`, as the global setup of the `integration` and `functional` projects, but not before the serial files, the `vm-mounted` files or `scripts/run-media-pg.cjs`.

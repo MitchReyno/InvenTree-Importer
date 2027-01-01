@@ -394,6 +394,7 @@ jobs:
           - { name: 'session groups', files: 'src/agents/session-continuation-groups.integration.test.ts' }
           - { name: 'stale lots', files: 'src/processing/stale-lots-sequence.integration.test.ts' }
           - { name: 'match start, facts', files: 'src/processing/match/start.service.integration.test.ts src/processing/facts-identity-sequence.integration.test.ts' }
+          - { name: 'effect answers', files: 'src/execution/apply.service.answers-sequence.integration.test.ts' }
           - { name: 'quick files', files: 'src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts src/agents/raw-output/storage.service.connection.integration.test.ts src/agents/raw-output/storage.service.integration.test.ts src/execution/apply.service.fourth-effects-sequence.integration.test.ts src/capture/capture-stock-details.integration.test.ts src/capture/capture-catalogue-drafts.integration.test.ts src/agents/session/session-runner.service.send-gate.integration.test.ts' }
     env: &intake-deep-env
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
