@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Clears batches from the development database `pnpm dev` is using.
 // Settings, agent configuration, batch defaults and the inventory designation stay.
+// The app's witness files are set aside, or the wipe refuses when they guard another InvenTree.
 // A run with no flags only prints the plan. Removal needs --write.
 // The write pauses a running `pnpm dev`, holds the development supervisor lock, and stops if the tables changed after the plan.
 
@@ -8,12 +9,14 @@ const { lstat, readdir, readFile, realpath, rmdir, unlink } = require('node:fs/p
 const { createRequire } = require('node:module')
 const { join, resolve, sep } = require('node:path')
 const { pathToFileURL } = require('node:url')
+const { isDeepStrictEqual } = require('node:util')
 const { savedServerEnvironment } = require('./saved-servers.cjs')
 const { settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
 const { appStateRoot } = require('./app-state.cjs')
 const { refusalLines } = require('./live-app.cjs')
 const { pauseApps, pauseSocket } = require('./pause.cjs')
 const { claimSupervisorLock, supervisorRunning } = require('./supervisor-lock.cjs')
+const { inspectWitnesses, setAsideRoot, setWitnessesAside } = require('./witness-files.cjs')
 
 const repository = resolve(__dirname, '../..')
 const intake = join(repository, 'intake-server')
@@ -70,6 +73,11 @@ const HISTORY_SQL = 'UPDATE public.history_identity SET id = gen_random_uuid() W
 const NOTHING_CHANGED =
   '\nNothing was changed. To remove these batches, run: pnpm dev:wipe-batches --write\n'
 
+const WITNESSES_LEFT = `
+The batches are gone, but the records of this app's InvenTree writes could not all be set aside.
+Until they are, the app can't write to InvenTree. Run pnpm dev:wipe-batches --write again.
+`
+
 const CANNOT_PAUSE =
   'cannot pause, because it is a live app, still starting or from an older version. Stop it before passing --write.'
 
@@ -77,6 +85,7 @@ const USAGE = `pnpm dev:wipe-batches
     Print the batches and linked rows the current development database would lose.
 pnpm dev:wipe-batches --write
     Remove them. A running pnpm dev pauses meanwhile. Settings and the InvenTree server stay.
+    Refused once the app has written to an InvenTree other than the local one.
 `
 
 function tableId(schema, name) {
@@ -212,6 +221,45 @@ function countSql(ids) {
     .join(' UNION ALL ')
 }
 
+function writeRecords(count) {
+  return count === 1 ? '1 record' : `${count} records`
+}
+
+const NO_WITNESSES = { count: 0, movable: true }
+
+/** What a wipe does with the app's witness files, for the plan it prints. */
+function witnessPlanLines({ root, witnesses }) {
+  if (witnesses.count === 0) {
+    return []
+  }
+  if (!witnesses.movable) {
+    return ['', 'With --write this refuses:', ...witnessRefusalLines({ root, witnesses })]
+  }
+  return [
+    '',
+    `Would set aside ${writeRecords(witnesses.count)} of InvenTree writes, which would otherwise stop this app writing again.`,
+    `They are moved, never deleted, to ${setAsideRoot(root)}`,
+  ]
+}
+
+function witnessRefusalLines({ root, witnesses }) {
+  return [
+    `This app has ${writeRecords(witnesses.count)} of writes to an InvenTree that is not known to be the local development one.`,
+    'They stop stock being added twice, and only the batches can show what they stand for. Without the batches the app could never write again.',
+    `To keep the app, leave its batches. To start again, stop it, move ${root} somewhere safe and set the app up again.`,
+    'The new app will not know what this one added, so check InvenTree before approving the same lots.',
+  ]
+}
+
+/** Refuses while witness files guard an InvenTree that outlives this app's data. */
+function requireWitnessesMovable({ root, witnesses }) {
+  if (!witnesses.movable) {
+    throw Object.assign(new Error('wipe_would_block_inventree_writes'), {
+      details: witnessRefusalLines({ root, witnesses }),
+    })
+  }
+}
+
 function bare(id) {
   return id.startsWith('public.') ? id.slice('public.'.length) : id
 }
@@ -224,6 +272,8 @@ function formatReport({
   blobFiles,
   appRunning,
   appPauses = false,
+  root,
+  witnesses = NO_WITNESSES,
 }) {
   const batches = counts.get('public.capture_batch') ?? 0
   const where = targetKind ? `${databaseName} (${targetKind})` : databaseName
@@ -259,6 +309,7 @@ function formatReport({
   if (blobFiles > 0) {
     lines.push('', `Would remove ${blobFiles} stored media files.`)
   }
+  lines.push(...witnessPlanLines({ root, witnesses }))
   if (appRunning) {
     lines.push(
       '',
@@ -294,9 +345,13 @@ function assertBlobRoot(blobRoot) {
   }
 }
 
+/** Follows no link at any level, so media removal reaches nothing outside the store. */
 async function collectBlobFiles(directory, files, directories) {
   let entries
   try {
+    if ((await lstat(directory)).isSymbolicLink()) {
+      throw new Error('blob_symlink_refused')
+    }
     entries = await readdir(directory)
   } catch (error) {
     if (error && error.code === 'ENOENT') {
@@ -369,6 +424,9 @@ async function runBatchWipe({
   write,
   appRunning,
   appPauses = false,
+  root,
+  readWitnesses,
+  setAside,
   holdApp,
   readCatalog,
   log,
@@ -382,6 +440,7 @@ async function runBatchWipe({
     )
     throw new Error('batch_wipe_would_remove_configuration')
   }
+  const witnesses = await readWitnesses()
   log(
     formatReport({
       databaseName,
@@ -391,12 +450,15 @@ async function runBatchWipe({
       blobFiles: storedFiles,
       appRunning,
       appPauses,
+      root,
+      witnesses,
     }),
   )
   if (!write) {
-    log(NOTHING_CHANGED)
+    log(witnesses.movable ? NOTHING_CHANGED : '\nNothing was changed.\n')
     return { wrote: false, plan }
   }
+  requireWitnessesMovable({ root, witnesses })
   if (appRunning && !appPauses) {
     throw new Error('development_app_running')
   }
@@ -417,6 +479,8 @@ async function runBatchWipe({
       )
       throw new Error('batch_wipe_plan_changed')
     }
+    // The app may have written since the plan, so read them again now that it is stopped.
+    requireWitnessesMovable({ root, witnesses: await readWitnesses() })
     await transact(async (query) => {
       await query(truncateSql(fresh.wipe))
       const updated = await query(HISTORY_SQL)
@@ -424,8 +488,16 @@ async function runBatchWipe({
         throw new Error('history_identity_missing')
       }
     })
-    // TODO(#1734): the app's witness files stay, so an app that has written can't write again.
     log('Removed the batches and their linked rows.\n')
+    // Only after the commit: until then the files still guard these rows. A stop from here on
+    // leaves files that block every write, never a missing one, and the next run moves the rest.
+    const aside = await setAside().catch((error) => {
+      log(WITNESSES_LEFT)
+      throw error
+    })
+    if (aside.count > 0) {
+      log(`Set aside ${writeRecords(aside.count)} of InvenTree writes in ${aside.folder}\n`)
+    }
     const removedFiles = blobRoot ? await removeBlobs(blobRoot) : 0
     log(`Removed ${removedFiles} stored media files.\n`)
     return { wrote: true, plan: fresh }
@@ -536,6 +608,33 @@ async function holdDevelopmentApp(root) {
 
 const APP_RECORD_MAX_BYTES = 32768
 
+/**
+ * Where this app writes, when that is an InvenTree kept only for development: the local one, or
+ * the built-in mock, which names no target. Each must be recorded just as setup writes it, as
+ * intake-server/src/dev/state.ts requires, so a damaged record counts as another InvenTree.
+ */
+async function developmentOrigin({ version, target, runnerConfig }) {
+  if (version === 3) {
+    const { LOCAL_INVENTREE } = await import(pathToFileURL(join(intake, 'src/dev/target.ts')).href)
+    return isDeepStrictEqual(target, { ...LOCAL_INVENTREE }) ? LOCAL_INVENTREE.origin : undefined
+  }
+  const profile = runnerConfig?.profile
+  const isMock =
+    version === 1 &&
+    target === undefined &&
+    profile?.kind === 'owned-disposable' &&
+    isLoopbackOrigin(profile.origin)
+  return isMock ? profile.origin : undefined
+}
+
+function isLoopbackOrigin(value) {
+  if (typeof value !== 'string' || !URL.canParse(value)) {
+    return false
+  }
+  const url = new URL(value)
+  return url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.origin === value
+}
+
 /** The database and media root recorded for this development app. */
 async function readAppRecord(root) {
   if ((await realpath(root)) !== root) {
@@ -572,7 +671,12 @@ async function readAppRecord(root) {
   }
   const targetKind =
     value.target && typeof value.target.kind === 'string' ? value.target.kind : undefined
-  return { databaseName: value.databaseName, blobRoot: value.blobRoot, targetKind }
+  return {
+    databaseName: value.databaseName,
+    blobRoot: value.blobRoot,
+    targetKind,
+    developmentOrigin: await developmentOrigin(value),
+  }
 }
 
 async function connectAdmin(settings, databaseName) {
@@ -596,6 +700,28 @@ function publicError(error) {
   return 'batch_wipe_failed'
 }
 
+/** Plans, and with `write` runs, the wipe of the app `state` describes, on an open connection. */
+async function wipeApp({ client, root, state, ...options }) {
+  const catalog = await loadCatalog(client)
+  const plan = batchWipePlan(catalog)
+  const counts = plan.conflicts.length > 0 ? new Map() : await countRows(client, plan.wipe)
+  return runBatchWipe({
+    databaseName: state.databaseName,
+    targetKind: state.targetKind,
+    blobRoot: state.blobRoot,
+    catalog,
+    counts,
+    blobFiles: await countBlobFiles(state.blobRoot),
+    readCatalog: () => loadCatalog(client),
+    transact: (work) => transact(client, work),
+    removeBlobs: removeBlobResidue,
+    root,
+    readWitnesses: () => inspectWitnesses(root, state.developmentOrigin),
+    setAside: () => setWitnessesAside(root),
+    ...options,
+  })
+}
+
 async function main() {
   const major = Number(process.versions.node.split('.')[0])
   if (major !== 24) {
@@ -612,25 +738,15 @@ async function main() {
   const running = await supervisorRunning(root)
   const client = await connectAdmin(settings, state.databaseName)
   try {
-    const catalog = await loadCatalog(client)
-    const plan = batchWipePlan(catalog)
-    const counts = plan.conflicts.length > 0 ? new Map() : await countRows(client, plan.wipe)
-    const storedFiles = await countBlobFiles(state.blobRoot)
-    await runBatchWipe({
-      databaseName: state.databaseName,
-      targetKind: state.targetKind,
-      blobRoot: state.blobRoot,
-      catalog,
-      counts,
-      blobFiles: storedFiles,
+    await wipeApp({
+      client,
+      root,
+      state,
       write: args.write,
       appRunning: running,
       appPauses: running && (await pauseSocket(root)) !== undefined,
       holdApp: () => pauseAndHold(root),
-      readCatalog: () => loadCatalog(client),
       log: (line) => process.stdout.write(line),
-      transact: (work) => transact(client, work),
-      removeBlobs: removeBlobResidue,
     })
   } finally {
     await client.end()
@@ -664,4 +780,5 @@ module.exports = {
   removeBlobResidue,
   runBatchWipe,
   truncateSql,
+  wipeApp,
 }
