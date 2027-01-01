@@ -113,7 +113,7 @@ function firstListed(name: string): Json {
 
 /**
  * Categories and links are kept in Match's tables, which its lists and category reads use. A
- * company created through the owned fake's `/3` route is in `fake_record`; the view joins both.
+ * company created through the owned fake's own route is in `fake_record`; the view joins both.
  */
 export async function initializeCatalogueFake(pool: Pool) {
   await pool.query(
@@ -600,7 +600,7 @@ async function createManufacturer({ client, body }: Turn): Promise<Answer> {
 /** 1.5.0's API schema: `Company.description`. */
 const MAX_COMPANY_DESCRIPTION = 500
 
-/** The supplier company the app sends for `/3` and `/4`, as JSON or as a form with its logo. */
+/** The supplier company the app sends for `/4`, as JSON or as a form with its logo. */
 async function createSupplier({ client, body, image, requestId }: Turn): Promise<Answer> {
   const { name, description } = body
   // A form sends each flag as text.
@@ -746,7 +746,7 @@ const MISSING = {
 
 /**
  * A detail read. A record below the generated range that no test seeded or deleted gets the owned
- * fake's placeholder, with its PKs as numbers. Only a company's 404 is recorded. Faults from `/3`: `mapping_unavailable`, and for a template `parameter_read_unavailable` and
+ * fake's placeholder, with its PKs as numbers. Only a company's 404 is recorded. Faults: `mapping_unavailable`, and for a template `parameter_read_unavailable` and
  * `mapping_incomplete`.
  */
 export function catalogueDetail(family: keyof typeof DETAILS) {

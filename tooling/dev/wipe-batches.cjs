@@ -8,11 +8,12 @@ const { lstat, readdir, readFile, realpath, rmdir, unlink } = require('node:fs/p
 const { createRequire } = require('node:module')
 const { join, resolve, sep } = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { developmentEnvironment } = require('./environment.cjs')
+const { savedServerEnvironment } = require('./saved-servers.cjs')
 const { settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
 const { appStateRoot } = require('./app-state.cjs')
+const { refusalLines } = require('./live-app.cjs')
 const { pauseApps, pauseSocket } = require('./pause.cjs')
-const { claimSupervisorLock, inspectProcess } = require('./supervisor-lock.cjs')
+const { claimSupervisorLock, supervisorRunning } = require('./supervisor-lock.cjs')
 
 const repository = resolve(__dirname, '../..')
 const intake = join(repository, 'intake-server')
@@ -497,38 +498,9 @@ async function transact(client, work) {
   }
 }
 
-function lockPid(text) {
-  try {
-    const parsed = JSON.parse(text)
-    if (parsed && Number.isInteger(parsed.pid) && parsed.pid > 0) {
-      return parsed.pid
-    }
-  } catch {
-    return undefined
-  }
-  return undefined
-}
-
-async function appIsRunning(root) {
-  let text
-  try {
-    text = await readFile(join(root, 'supervisor.lock'), 'utf8')
-  } catch (error) {
-    if (error && error.code === 'ENOENT') {
-      return false
-    }
-    throw error
-  }
-  const pid = lockPid(text)
-  if (pid === undefined) {
-    return true
-  }
-  return inspectProcess(pid) !== null
-}
-
 /** Pauses the app running at `root`, if one is, and returns what starts it again. */
 async function pauseRunningApp(root) {
-  const roots = (await appIsRunning(root)) ? [root] : []
+  const roots = (await supervisorRunning(root)) ? [root] : []
   return pauseApps(roots, { log: (text) => process.stdout.write(text) })
 }
 
@@ -634,10 +606,10 @@ async function main() {
     process.stdout.write(USAGE)
     return
   }
-  const settings = await developmentEnvironment(repository)
+  const settings = await savedServerEnvironment()
   const root = await appStateRoot(settings)
   const state = await readAppRecord(root)
-  const running = await appIsRunning(root)
+  const running = await supervisorRunning(root)
   const client = await connectAdmin(settings, state.databaseName)
   try {
     const catalog = await loadCatalog(client)
@@ -672,7 +644,7 @@ if (require.main === module) {
       process.exitCode = 1
       return
     }
-    process.stderr.write(`${publicError(error)}\n`)
+    process.stderr.write(`${refusalLines(error, publicError(error)).join('\n')}\n`)
     process.exitCode = 1
   })
 }

@@ -1497,12 +1497,12 @@ test('a confirmed Part image or fill on a deployment that can’t apply it says 
     [
       'part_image',
       'confirmed_unavailable',
-      'Confirmed; this deployment can’t apply it yet: it needs the third effects version.',
+      'Confirmed; this target has no deployment that can apply it.',
     ],
     [
       'parameter',
       'confirmed_unavailable',
-      'Confirmed; this deployment can’t apply it yet: it needs the third effects version.',
+      'Confirmed; this target has no deployment that can apply it.',
     ],
   ])
   assert.deepEqual(

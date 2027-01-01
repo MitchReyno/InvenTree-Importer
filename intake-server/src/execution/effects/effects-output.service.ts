@@ -1,35 +1,21 @@
-import { isEffectsPlan } from './effects-plan.ts'
 import type { Pool, PoolClient } from 'pg'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
-import type { StockOperation } from '#/execution/plan.ts'
-import type { EffectsStockOperation } from './effects-plan.ts'
+import type { EffectsPlan, EffectsStockOperation } from './effects-plan.ts'
 import { supportedStates } from './effects-state.service.ts'
 
-export function stockIndexBytes(
-  operation: StockOperation | EffectsStockOperation,
-  encode: (operation: StockOperation) => Buffer,
-  canonical: (value: unknown) => string,
-) {
-  if ('partOperationKey' in operation) {
-    return Buffer.from(canonical(operation))
-  }
-  return encode(operation)
+/** A stock line whose Part and location are both known. */
+export type ResolvedStock = Omit<EffectsStockOperation, 'part' | 'locationOperationKey'> & {
+  part: string
 }
 
 /** Part and new-location outputs resolve only from a usable confirmed single-PK create. */
 export async function resolvedStockOperation(
   client: Pool | PoolClient,
   runId: string,
-  plan: ExecutablePlan,
-  operation: StockOperation | EffectsStockOperation,
-): Promise<StockOperation> {
-  const locationKey = 'locationOperationKey' in operation ? operation.locationOperationKey : null
+  plan: EffectsPlan,
+  { locationOperationKey: locationKey, ...operation }: EffectsStockOperation,
+): Promise<ResolvedStock> {
   if (operation.part !== null && !locationKey) {
-    const { locationOperationKey: _key, ...fields } = operation as EffectsStockOperation
-    return { ...fields, part: operation.part } as StockOperation
-  }
-  if (!isEffectsPlan(plan)) {
-    throw new Error('part_output_unavailable')
+    return { ...operation, part: operation.part }
   }
   const states = await supportedStates(client, runId, plan)
 
@@ -43,9 +29,7 @@ export async function resolvedStockOperation(
       : null
   }
 
-  const part =
-    operation.part ??
-    ('partOperationKey' in operation ? output(operation.partOperationKey, false) : null)
+  const part = operation.part ?? output(operation.partOperationKey, false)
   if (!part) {
     throw new Error('part_output_unavailable')
   }
@@ -53,6 +37,5 @@ export async function resolvedStockOperation(
   if (locationKey && !location) {
     throw new Error('location_output_unavailable')
   }
-  const { locationOperationKey: _key, ...fields } = operation as EffectsStockOperation
-  return { ...fields, part, location } as StockOperation
+  return { ...operation, part, location }
 }

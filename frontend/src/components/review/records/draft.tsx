@@ -18,13 +18,15 @@ import { useRecordReload, useRecordSaving } from '#/context'
 /**
  * Sends a record edit; `fieldBasis` names the identity question it answers, when it does. It gives
  * the saved batch when the server returned one, whose revision a follow-up names as `after`.
- * `replan` plans the edit again when the batch moved on.
+ * `replan` plans the edit again when the batch moved on, and `given` is the whole answer it is
+ * part of.
  */
 export type Save = (
   change: CaptureEditDto['change'],
   fieldBasis?: NonNullable<CaptureEditDto['field_basis']>,
   after?: string,
   replan?: Replan,
+  given?: string,
 ) => Promise<CaptureSnapshotDto | boolean>
 
 /**
@@ -120,6 +122,7 @@ export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: (
     fieldBasis?: NonNullable<CaptureEditDto['field_basis']>,
     after?: string,
     replan?: Replan,
+    given?: string,
   ) {
     if (change.kind === 'record') {
       const refused = refusal(batch, change)
@@ -133,7 +136,7 @@ export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: (
     setBusy(true)
     setSaving(true)
     try {
-      const saved = await (replan ? save(change, fieldBasis, after, replan) : save(change))
+      const saved = await (replan ? save(change, fieldBasis, after, replan, given) : save(change))
       setUnsaved(!saved)
       if (saved) {
         onSaved?.()

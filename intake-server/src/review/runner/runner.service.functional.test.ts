@@ -148,7 +148,9 @@ describe('runner.service', () => {
         { state: 'finished', safe_code: 'dispatch_cancelled' },
         { state: 'finished', safe_code: null },
       ])
-      assert.strictEqual((await readRun(fixture, revoked.runId)).state, 'settled_complete')
+      // Its stock item is made; the item's barcode link is a recovery of its own.
+      assert.strictEqual((await readRun(fixture, revoked.runId)).state, 'settled_incomplete')
+      assert.strictEqual((await linkEffect(fixture, revoked.runId)).certainty, 'none')
       assert.strictEqual(await guardHolder(fixture, revoked.runId), 0)
       assert.strictEqual(hostClaimed(fixture), false)
       const sent = await sentSince(fixture, revoked)
@@ -398,7 +400,10 @@ describe('runner.service', () => {
                   assert.strictEqual(writes, writesOf(run.kind))
                   assert.strictEqual(
                     (await readRun(fixture, run.dispatch.runId)).state,
-                    run.kind === 'settle_without_link' ? 'settled_incomplete' : 'settled_complete',
+                    // A resumed stock line leaves its link for a recovery of its own.
+                    run.kind === 'start' || run.kind === 'resend_link'
+                      ? 'settled_complete'
+                      : 'settled_incomplete',
                   )
                 }
               }
@@ -655,7 +660,9 @@ async function writesSent(fixture: ManualFixture, run: SequenceRun) {
         [run.dispatch.runId, selectedRecoveries(run.dispatch)],
       )
     : await fixture.db.pool.query(
-        "SELECT count(*)::int AS n FROM executor_intent WHERE run_id=$1 AND kind='create_stock'",
+        `SELECT count(*)::int AS n FROM executor_supported_intent
+          WHERE run_id=$1 AND kind='create'
+            AND convert_from(request_bytes,'UTF8')::jsonb->>'kind'='create_stock'`,
         [run.dispatch.runId],
       )
   return rows.rows[0].n as number
@@ -664,11 +671,9 @@ async function writesSent(fixture: ManualFixture, run: SequenceRun) {
 /** Every link, or every stock create, that any run of the fixture journalled. */
 async function journalledWrites(fixture: ManualFixture, links: boolean) {
   const rows = await fixture.db.pool.query(
-    links
-      ? `SELECT count(*)::int AS n FROM executor_supported_intent
-          WHERE kind='create'
-            AND convert_from(request_bytes,'UTF8')::jsonb->>'kind'='link_stock_barcode'`
-      : "SELECT count(*)::int AS n FROM executor_intent WHERE kind='create_stock'",
+    `SELECT count(*)::int AS n FROM executor_supported_intent
+      WHERE kind='create' AND convert_from(request_bytes,'UTF8')::jsonb->>'kind'=$1`,
+    [links ? 'link_stock_barcode' : 'create_stock'],
   )
   return rows.rows[0].n as number
 }

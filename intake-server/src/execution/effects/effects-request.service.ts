@@ -131,7 +131,7 @@ export async function performSupportedRequest(
           body.bytes,
           spec.body,
           shape.successStatus,
-          replyRules(context.plan.version, shape.kind),
+          replyRules(shape.kind),
         )
         evidence = {
           pks: evidence.pks,

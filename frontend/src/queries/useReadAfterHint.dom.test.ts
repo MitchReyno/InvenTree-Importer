@@ -41,13 +41,13 @@ describe('following a tracked read', () => {
     await fetch(async () => 'two')
     expect(both()).toEqual([true, true])
 
-    // A refresh under way leaves what is shown, but not what a command may rely on.
+    // A refresh no hint asked for leaves both current.
     const read = deferred<string>()
     let running: Promise<unknown> | undefined
     await act(async () => {
       running = send(() => read.promise)
     })
-    expect(both()).toEqual([true, false])
+    expect(both()).toEqual([true, true])
     await act(async () => {
       read.resolve('three')
       await running

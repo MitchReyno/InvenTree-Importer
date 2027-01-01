@@ -1,7 +1,6 @@
 import { attributionJson, strictJson } from '@invimport/contracts/json'
 import { holdsValue } from '#/inventory/parameter-values.ts'
 import { approvedTagsPresent } from '#/inventory/tags.ts'
-import { isRealServerVersion } from './effects-version.ts'
 import { responsePk } from '#/execution/response.ts'
 
 /** All trustworthy identities survive malformed or multiple output responses. */
@@ -22,13 +21,12 @@ export function attributedPks(value: unknown): string[] {
 }
 
 /**
- * How a create's reply is read. `/1`–`/3` compare sent values exactly. Later ones follow InvenTree
- * 1.5.0 (design D5): a stock create answers a one-element list, a quantity comes back as a number
- * and is compared as a decimal, and a model sent as `part` reads back as `part.part`. It puts an
- * item sent with no location in its Part's default one (`StockList.create`, stock/api.py:1150).
+ * How a create's reply is read, as InvenTree 1.5.0 answers one (design D5): a stock create answers
+ * a one-element list, a quantity comes back as a number and is compared as a decimal, and a model
+ * sent as `part` reads back as `part.part`. It puts an item sent with no location in its Part's
+ * default one (`StockList.create`, stock/api.py:1150).
  */
 export interface ReplyRules {
-  real: boolean
   list: boolean
   /** Sent fields a read of the record isn't compared by. */
   ignored?: ReadonlySet<string>
@@ -39,20 +37,16 @@ const ORDER_DETAILS = ['description', 'order_currency']
 /** What someone may change of an order known to be ours, so only its supplier is compared. */
 const ORDER_EDITABLE = [...ORDER_DETAILS, 'tags', 'supplier_reference', 'creation_date']
 
-export const EXACT_REPLIES: ReplyRules = { real: false, list: false }
-
 /**
- * One decoder per plan version and kind, shared by a create's confirmation and its verification.
+ * One decoder per kind, shared by a create's confirmation and its verification.
  * `checked` is the state of the step a verification is of.
  */
 export function replyRules(
-  version: string,
   kind: string,
   checked?: { certainty: 'confirmed' | 'unknown' | 'none' },
 ): ReplyRules {
-  const real = isRealServerVersion(version)
   // A verification reads the record's detail, which is an object even for stock.
-  const rules = { real, list: real && kind === 'create_stock' && !checked }
+  const rules = { list: kind === 'create_stock' && !checked }
   if (!checked || kind !== 'create_order') {
     return rules
   }
@@ -105,7 +99,7 @@ function samePrice(observed: unknown, expected: string) {
 
 type SentFields = Record<string, string | string[] | null | boolean>
 
-export function fieldsMatch(value: unknown, body: SentFields, rules: ReplyRules = EXACT_REPLIES) {
+export function fieldsMatch(value: unknown, body: SentFields, rules: ReplyRules) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return false
   }
@@ -113,11 +107,7 @@ export function fieldsMatch(value: unknown, body: SentFields, rules: ReplyRules 
 }
 
 /** The sent fields a record holds another value for, or doesn't have. */
-export function differingFields(
-  row: Record<string, unknown>,
-  body: SentFields,
-  rules: ReplyRules = EXACT_REPLIES,
-) {
+export function differingFields(row: Record<string, unknown>, body: SentFields, rules: ReplyRules) {
   const matches = ([key, expected]: [string, SentFields[string]]) => {
     if (NOT_READ_BACK.has(key) || rules.ignored?.has(key)) {
       return true
@@ -128,20 +118,20 @@ export function differingFields(
     if (key === 'image' && expected === true) {
       return typeof row.image === 'string' && row.image.length > 0
     }
-    if (rules.real && key === 'quantity' && typeof expected === 'string') {
+    if (key === 'quantity' && typeof expected === 'string') {
       return sameDecimal(row.quantity, expected)
     }
-    if (rules.real && key === 'purchase_price' && typeof expected === 'string') {
+    if (key === 'purchase_price' && typeof expected === 'string') {
       return samePrice(row.purchase_price, expected)
     }
-    if (rules.real && key === 'model_type' && typeof expected === 'string') {
+    if (key === 'model_type' && typeof expected === 'string') {
       return row.model_type === (MODEL_LABELS[expected] ?? expected)
     }
-    if (rules.real && key === 'data' && typeof expected === 'string') {
+    if (key === 'data' && typeof expected === 'string') {
       return holdsValue(row, expected)
     }
     // Only a stock create sends `location`; a new location's own is `parent`.
-    if (rules.real && key === 'location' && expected === null) {
+    if (key === 'location' && expected === null) {
       return 'location' in row
     }
     const observed =
@@ -156,8 +146,8 @@ export function supportedResponseEvidence(
   status: number,
   bytes: Buffer,
   body: Record<string, string | string[] | null | boolean>,
-  successStatus = 201,
-  rules: ReplyRules = EXACT_REPLIES,
+  successStatus: number,
+  rules: ReplyRules,
 ) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   const pks = attributedPks(attributionJson(text))

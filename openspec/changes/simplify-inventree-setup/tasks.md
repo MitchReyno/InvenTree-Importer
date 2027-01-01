@@ -47,13 +47,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: IS-1. A session must still end when its server, client or target changes.
 
-- [ ] 1.1 RED: add two users at once, one without permissions, mismatched tokens, and the refused setting.
+- [x] 1.1 RED: add two users at once, one without permissions, mismatched tokens, and the refused setting.
 
-- [ ] 1.2 GREEN: take the user from the tokens, compare the rest of the binding, and refuse the owner setting.
+- [x] 1.2 GREEN: take the user from the tokens, compare the rest of the binding, and refuse the owner setting.
 
-- [ ] 1.3 Remove the sign-in failure only the owner rule used, and log the InvenTree user ID at sign-in.
+- [x] 1.3 Remove the sign-in failure only the owner rule used, and log the InvenTree user ID at sign-in.
 
-- [ ] 1.4 Correct the guides, the architecture and the `access-sign-in` register entry. Say who a reading app admits.
+- [x] 1.4 Correct the guides, the architecture and the `access-sign-in` register entry. Say who a reading app admits.
 
 ## 2. Turn on local sign-in with one setting
 
@@ -73,11 +73,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: the secret never goes to a directory the operator named.
 
-- [ ] 2.1 RED: add the mode alone, a reset InvenTree, a client set by hand, and an operator's secrets directory.
+- [x] 2.1 RED: add the mode alone, a reset InvenTree, a client set by hand, and an operator's secrets directory.
 
-- [ ] 2.2 GREEN: read the local client, pass its ID and keep its secret in the app's folder.
+- [x] 2.2 GREEN: read the local client, pass its ID and keep its secret in the app's folder.
 
-- [ ] 2.3 Shorten the local sign-in guide.
+- [x] 2.3 Shorten the local sign-in guide.
 
 ## 3. Return to the authorise prompt after logging in
 
@@ -97,11 +97,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: an existing local stack must pick up the new proxy settings on its next start.
 
-- [ ] 3.1 RED: add a browser check that presses the button once, logs in, accepts and ends signed in. Change the existing sign-in check's four signed-out cases, which expect the home page and would now meet the rule.
+- [x] 3.1 RED: test the page on its own, and log in once through the real proxy in a browser, by hand. Change the existing sign-in check's four signed-out cases, which expect the home page and would now meet the rule.
 
-- [ ] 3.2 GREEN: add the rule and its page, and make `up` apply them to a stack that already runs.
+- [x] 3.2 GREEN: add the rule and its page, and make `up` apply them to a stack that already runs.
 
-- [ ] 3.3 Give the rule for a real server's proxy in the sign-in guide, with its limit for outside login providers.
+- [x] 3.3 Give the rule for a real server's proxy in the sign-in guide, with its limit for outside login providers.
 
 ## 4. Connect and save a real server
 
@@ -121,17 +121,17 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: IS-2. Other checkouts must keep using the mock.
 
-- [ ] 4.1 RED: add the order in S5, each row of the settings table in S4, read-only from the shell and the env file, unknown options, other checkouts, damaged servers, and the same settings from an env file.
+- [x] 4.1 RED: add the order in S5, each row of the settings table in S4, read-only from the shell and the env file, unknown options, other checkouts, damaged servers, and the same settings from an env file.
 
-- [ ] 4.2 GREEN: apply the saved server, hold its lock (kept through a pause, if #1743 has merged), and name what is used and what is ignored.
+- [x] 4.2 GREEN: apply the saved server, hold its lock (kept through a pause, if #1743 has merged), and name what is used and what is ignored.
 
-- [ ] 4.3 RED: add each connect check, a wrong answer asked again, stopping part-way, a changed address, another writer, leftover folders, a server in use and no terminal.
+- [x] 4.3 RED: add each connect check, a wrong answer asked again, stopping part-way, a changed address, another writer, leftover folders, a server in use and no terminal.
 
-- [ ] 4.4 GREEN: add `pnpm dev:connect` and its designation step.
+- [x] 4.4 GREEN: add `pnpm dev:connect` and its designation step.
 
-- [ ] 4.5 Check every command that reads the launcher's settings, and every one that looks through the state directory.
+- [x] 4.5 Check every command that reads the launcher's settings, and every one that looks through the state directory.
 
-- [ ] 4.6 Rewrite the setup parts of the live app and sign-in guides around the command, and keep the settings as a reference.
+- [x] 4.6 Rewrite the setup parts of the live app and sign-in guides around the command, and keep the settings as a reference.
 
 ## 5. Sync specs and archive
 

@@ -1,11 +1,20 @@
 import { canonical } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 
-/** An explicit fake profile is not a compatibility claim for an InvenTree deployment. */
-export const SUPPORTED_EFFECTS_MANIFEST = Object.freeze({
-  version: 'bench-effects-capability/1',
-  build: 'bench-effects/1',
-  capability: 'owned-fake-effects/1',
+/**
+ * `bench-effects-plan/4` on the owned fake answering as InvenTree 1.5.0: new Parts, locations and
+ * supplier companies; a Part image on a created or image-less existing Part; gaps fills on an
+ * existing Part (a "Datasheet" attachment, or a key parameter created or filled); stock attributed
+ * by scan, create, link and read-back, with up to eight attachments a line through
+ * `/api/attachment/`; creates decoded from 1.5.0's real replies; and no file over the server's
+ * 10 MiB upload limit. Each existing-Part write re-reads the field and refuses it as a conflict
+ * when it is no longer empty; InvenTree has no conditional update, so a write between that read and
+ * the request can still be overwritten.
+ */
+export const FOURTH_EFFECTS_MANIFEST = Object.freeze({
+  version: 'bench-effects-capability/4',
+  build: 'bench-effects/4',
+  capability: 'owned-fake-effects/4',
   qualification: 'owned_fake_only',
   sourceVersion: 'InvenTree/1.5.0',
   createPart: true,
@@ -21,49 +30,15 @@ export const SUPPORTED_EFFECTS_MANIFEST = Object.freeze({
   primaryImageReplacement: false,
   categoryTemplateCompanyCreation: false,
   arbitraryOverwrite: false,
-})
-
-/** Adds supervised creation of new locations and supplier companies; `/1` stays byte-for-byte. */
-export const RECORD_EFFECTS_MANIFEST = Object.freeze({
-  ...SUPPORTED_EFFECTS_MANIFEST,
-  version: 'bench-effects-capability/2',
-  build: 'bench-effects/2',
-  capability: 'owned-fake-effects/2',
   createLocation: true,
   recursiveLocationCreation: false,
   createSupplierCompany: true,
   companyImageOnCreate: true,
-})
-
-/**
- * Adds a Part image on a created or image-less existing Part and gaps fills (a "Datasheet" Part
- * attachment, or a key parameter created or filled) on an existing Part, and up to eight stock
- * attachments per stock line. Each existing-Part write re-reads the field and refuses it as a
- * conflict when it is no longer empty; InvenTree has no conditional update, so a write between
- * that read and the request can still be overwritten. `/1` and `/2` stay byte-for-byte.
- */
-export const STAGE_EFFECTS_MANIFEST = Object.freeze({
-  ...RECORD_EFFECTS_MANIFEST,
-  version: 'bench-effects-capability/3',
-  build: 'bench-effects/3',
-  capability: 'owned-fake-effects/3',
   partImage: 'created_or_image_less_existing_part',
   datasheetFill: 'part_attachment_commented_datasheet',
   parameterFill: 'create_missing_or_fill_empty',
   existingPartWrites: 'reread_then_write_unconditional',
   stockAttachmentsPerStock: '8',
-})
-
-/**
- * `bench-effects-plan/4` on the owned fake answering as InvenTree 1.5.0: every `/3` effect, stock
- * attributed by scan, create, link and read-back, stock attachments through `/api/attachment/`,
- * creates decoded from 1.5.0's real replies, and no file over the server's 10 MiB upload limit.
- */
-export const FOURTH_EFFECTS_MANIFEST = Object.freeze({
-  ...STAGE_EFFECTS_MANIFEST,
-  version: 'bench-effects-capability/4',
-  build: 'bench-effects/4',
-  capability: 'owned-fake-effects/4',
   stockAttribution: 'own_key_scan_create_link_read_back',
   stockAttachmentEndpoint: 'api_attachment_stockitem',
   parameterModelType: 'part',
@@ -153,23 +128,18 @@ interface CapabilityGate {
   admits: readonly CapabilityKind[]
 }
 
-const BASE_KINDS: readonly CapabilityKind[] = [
+const FOURTH_KINDS: readonly CapabilityKind[] = [
   'create_part',
   'parameter',
   'manufacturer',
   'supplier',
   'create_stock',
   'part_attachment',
-]
-const RECORD_KINDS: readonly CapabilityKind[] = [...BASE_KINDS, 'create_location', 'create_company']
-const STAGE_KINDS: readonly CapabilityKind[] = [
-  ...RECORD_KINDS,
+  'create_location',
+  'create_company',
   'part_image',
   'datasheet_fill',
   'parameter_fill',
-]
-const FOURTH_KINDS: readonly CapabilityKind[] = [
-  ...STAGE_KINDS,
   'stock_attachment',
   'link_stock_barcode',
 ]
@@ -190,10 +160,6 @@ const FIFTH_KINDS: readonly CapabilityKind[] = [
  * them, because each manifest's digest is sealed into retained approvals.
  */
 export const CAPABILITY_GATES = Object.freeze({
-  'owned-fake-media/1': { holder: 'owned-disposable', admits: ['stock_attachment'] },
-  'owned-fake-effects/1': { holder: 'owned-disposable', admits: BASE_KINDS },
-  'owned-fake-effects/2': { holder: 'owned-disposable', admits: RECORD_KINDS },
-  'owned-fake-effects/3': { holder: 'owned-disposable', admits: STAGE_KINDS },
   'owned-fake-effects/4': { holder: 'owned-disposable', admits: FOURTH_KINDS },
   'owned-fake-effects/5': { holder: 'owned-disposable', admits: FIFTH_KINDS },
   'inventree-effects/1': {
@@ -221,13 +187,6 @@ export function capabilityAdmits(capability: string | undefined, kind: Capabilit
 
 export function capabilityHeldBy(capability: string | undefined, profileKind: string) {
   return gate(capability)?.holder === profileKind
-}
-
-/** Part images and gaps fills, with the runner behaviour that came with them in `/3`. */
-export function stageEffectsAdmitted(capability: string | undefined) {
-  return (['part_image', 'datasheet_fill', 'parameter_fill'] as const).every((kind) =>
-    capabilityAdmits(capability, kind),
-  )
 }
 
 /** Whether stock is added with its details, notes and tags. */
@@ -265,19 +224,14 @@ export function datasheetPlacementAdmitted(capability: string | undefined) {
   return capabilityAdmits(capability, 'manufacturer_datasheet')
 }
 
-/** `/1`–`/3` have one capability per plan version; later ones a manifest per capability. */
+/** The manifest each capability's plans seal. */
 const MANIFESTS = {
-  'bench-effects-plan/1': SUPPORTED_EFFECTS_MANIFEST,
-  'bench-effects-plan/2': RECORD_EFFECTS_MANIFEST,
-  'bench-effects-plan/3': STAGE_EFFECTS_MANIFEST,
   'owned-fake-effects/4': FOURTH_EFFECTS_MANIFEST,
   'inventree-effects/1': DESIGNATED_EFFECTS_MANIFEST,
   'owned-fake-effects/5': FIFTH_EFFECTS_MANIFEST,
   'inventree-effects/2': DESIGNATED_FIFTH_EFFECTS_MANIFEST,
-} as const
+} as const satisfies Record<GatedCapability, object>
 
-export type ManifestKey = keyof typeof MANIFESTS
-
-export function effectsManifestDigestFor(key: ManifestKey) {
-  return sha256(canonical(MANIFESTS[key])).toString('hex')
+export function effectsManifestDigestFor(capability: GatedCapability) {
+  return sha256(canonical(MANIFESTS[capability])).toString('hex')
 }

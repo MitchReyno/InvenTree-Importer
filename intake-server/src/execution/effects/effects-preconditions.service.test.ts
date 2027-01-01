@@ -1,7 +1,7 @@
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { effectsRun, LATER_RUN, recordsOf } from '#test/support/effects-run.ts'
-import { deletedReply, type Call, type Fields } from '#test/support/fake-inventory.ts'
+import { deletedReply, written, type Call, type Fields } from '#test/support/fake-inventory.ts'
 import { newRecordsPlan, type NewRecords } from '#test/support/new-records-plan.ts'
 
 useSystemClock()
@@ -218,7 +218,10 @@ describe('effects-preconditions.service', () => {
     test('checks that file first, against the run that sent it', async () => {
       const { made, reads, planned } = await later(false)
 
-      assert.lengthOf(made, 2)
+      assert.lengthOf(
+        made.filter((write) => written(write) === 'create_stock'),
+        2,
+      )
       const checks = reads.filter(({ kind }) => kind === 'get_part_attachment')
       assert.lengthOf(checks, 1)
       assert.deepInclude(checks[0], { pk: '13001', partPk: '8101' })

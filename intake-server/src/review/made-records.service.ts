@@ -11,7 +11,6 @@ import { claimsReader, type Claim, type ClaimsReader } from '#/execution/claims.
 import { storedText } from '#/inventory/stored-text.ts'
 import { catalogueSpecDigest } from '#/execution/effects/catalogue-plan.ts'
 import {
-  isEffectsPlan,
   logicalEffectKey,
   recordSpecDigest,
   type EffectsPlan,
@@ -77,9 +76,7 @@ function supplierNow({ draft_id: draftId, value }: SupplierDraftRecord): DraftNo
   return {
     name,
     same: ({ plan }) => {
-      const made = isEffectsPlan(plan)
-        ? plan.companies?.find((company) => company.draftId === draftId)?.spec
-        : undefined
+      const made = plan.companies.find((company) => company.draftId === draftId)?.spec
       return (
         made !== undefined &&
         made.name === name &&
@@ -112,9 +109,7 @@ function draftChange(claim: Claim<RecordClaimRow>, now: DraftNow) {
   if (now.same(claim)) {
     return {}
   }
-  const bindings = isEffectsPlan(plan)
-    ? [...(plan.catalogue ?? []), ...(plan.companies ?? []), ...(plan.locations ?? [])]
-    : []
+  const bindings = [...(plan.catalogue ?? []), ...plan.companies, ...plan.locations]
   const approved = bindings.find((binding) => binding.draftId === row.draftId)?.spec
   const name = approved && 'name' in approved ? approved.name : null
   return {
@@ -159,12 +154,10 @@ export async function batchMadeRecords(
   }
 
   const ofParts = [...parts].flatMap(([subjectId, { live: claim }]) =>
-    (claim && isEffectsPlan(claim.plan) ? stepsOfPart(claim.plan, subjectId) : []).flatMap(
-      ({ key, record }) => {
-        const round = madeBy(claim!, key)
-        return round ? [{ ...record, round }] : []
-      },
-    ),
+    (claim ? stepsOfPart(claim.plan, subjectId) : []).flatMap(({ key, record }) => {
+      const round = madeBy(claim!, key)
+      return round ? [{ ...record, round }] : []
+    }),
   )
   const ofDrafts = [...drafts].flatMap(([draftId, { live: claim }]): MadeRecord[] => {
     const round = claim && madeBy(claim, claim.operationKey)

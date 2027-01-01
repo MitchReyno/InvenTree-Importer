@@ -201,7 +201,13 @@ describe('effects-apply.service', () => {
       const { apply, inventory, writes } = await later()
 
       assert.strictEqual((await apply()).state, 'settled_complete')
-      assert.deepEqual(writes().map(written), ['create_stock', 'create_stock'])
+      assert.deepEqual(writes().map(written), [
+        'create_stock',
+        'sendStockLink',
+        'sendStockAttachment',
+        'create_stock',
+        'sendStockLink',
+      ])
       assert.deepInclude(inventory.records.get('create_stock:7103'), {
         part: '8101',
         location: '12001',

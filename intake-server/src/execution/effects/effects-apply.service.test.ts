@@ -25,26 +25,16 @@ describe('effects-apply.service', () => {
       'supplier',
       'sendPartAttachment',
       'create_stock',
+      'sendStockLink',
+      'sendStockAttachment',
       'create_stock',
+      'sendStockLink',
     ])
     // The first line goes on the new Part, in the new location, under its own key.
     const [part] = (await state(keys.createPart)).remotePks
     const [location] = (await state(keys.createLocation)).remotePks
     assert.deepInclude(inventory.records.get('create_stock:7101'), { part, location })
     assert.deepInclude(inventory.records.get('create_stock:7102'), { part: EXISTING_PART })
-  })
-
-  test('a `/4` run links and photographs each line before it starts the next', async () => {
-    const { apply, inventory } = await newRecordsRun({ version: 4 })
-
-    assert.strictEqual((await apply()).state, 'settled_complete')
-    assert.deepEqual(inventory.writes().map(written).slice(-5), [
-      'create_stock',
-      'sendStockLink',
-      'sendStockAttachment',
-      'create_stock',
-      'sendStockLink',
-    ])
   })
 
   test('every write is witnessed first, and a settled run gives up its source', async () => {
@@ -103,10 +93,10 @@ describe('effects-apply.service', () => {
 
       await apply()
 
-      assert.deepEqual(inventory.writes().map(written), ['create_stock'])
+      assert.deepEqual(inventory.writes().map(written), ['create_stock', 'sendStockLink'])
       assert.sameMembers(
         (await states()).map((state) => state.conflict),
-        ['datasheet_present', 'parameter_present', 'parameter_filled', null],
+        ['datasheet_present', 'parameter_present', 'parameter_filled', null, null],
       )
     })
 
@@ -133,7 +123,7 @@ describe('effects-apply.service', () => {
 
   test('only this run’s recoveries, under its own capability', async () => {
     const { apply, deps, inventory } = await newRecordsRun({ makes: 'stock' })
-    const profile = { ...deps.profile, effectsCapability: 'owned-fake-effects/1' as const }
+    const profile = { ...deps.profile, effectsCapability: 'owned-fake-effects/5' as const }
 
     await expect(apply([testId('8', 9)])).rejects.toThrow('recovery_scope_mismatch')
     await expect(apply([], { profile })).rejects.toThrow('effects_apply_capability_unavailable')

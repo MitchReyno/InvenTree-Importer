@@ -97,17 +97,9 @@
       "tables": [
         "deployment_designation",
         "executor_approval",
-        "executor_attachment",
-        "executor_attachment_effect",
-        "executor_attachment_intent",
-        "executor_attachment_recovery",
-        "executor_attachment_result",
-        "executor_attachment_verification",
         "executor_cancel",
         "executor_deployment",
-        "executor_effect",
         "executor_guard",
-        "executor_intent",
         "executor_operation",
         "executor_origin_target",
         "executor_part_identity",
@@ -118,8 +110,6 @@
         "executor_record_file_request",
         "executor_record_file_result",
         "executor_record_identity",
-        "executor_recovery",
-        "executor_result",
         "executor_run",
         "executor_source",
         "executor_supported_assessment",
@@ -129,8 +119,7 @@
         "executor_supported_operation",
         "executor_supported_recovery",
         "executor_supported_result",
-        "executor_target_claim",
-        "executor_verification"
+        "executor_target_claim"
       ],
       "decisions": {
         "deployment_designation": "Kept: operations' designate is a trusted command that calls execution's services.",
@@ -742,29 +731,6 @@
           "file": "src/execution/runs.repository.ts",
           "function": "selectRunAuthority",
           "fingerprint": "a348370f97e3755e",
-          "count": 1
-        }
-      ]
-    },
-    {
-      "producer": {
-        "owner": "execution",
-        "file": "src/execution/attachments/attachment-recoveries.repository.ts",
-        "name": "attachmentRecoveryColumns",
-        "fingerprint": "f4d3fa4e7f258055"
-      },
-      "constants": [],
-      "consumers": [
-        {
-          "file": "src/execution/attachments/attachment-recoveries.repository.ts",
-          "function": "selectSelectedAttachmentRecoveries",
-          "fingerprint": "626cd6dcc39c06d5",
-          "count": 1
-        },
-        {
-          "file": "src/execution/attachments/attachment-recoveries.repository.ts",
-          "function": "selectRunAttachmentRecoveries",
-          "fingerprint": "e632905a8cad4528",
           "count": 1
         }
       ]

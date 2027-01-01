@@ -1,8 +1,11 @@
+import type { ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
+import type { PoolClient } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
-import { cancelRun, selectRecovery } from '#/execution/authority.service.ts'
+import { cancelRun } from '#/execution/authority.service.ts'
+import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.service.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { dispatchRow, fakeManualRun } from '#test/support/fake-manual-run.ts'
@@ -13,6 +16,8 @@ import { manualRunSnapshot, retainedPreparation } from './runs.service.ts'
 useSystemClock()
 
 const [FIRST, SECOND] = [testId('c', 1), testId('c', 2)]
+const resume = (client: PoolClient) =>
+  selectSupportedRecovery(client, RUN.runId, SECOND, RUN.actorId, 'resume_effect')
 const CORRUPT = 'retained_preparation_corrupt'
 
 /** Rewrites a kept JSON document in place, with the digest beside it where it has one. */
@@ -88,7 +93,7 @@ describe('runs.service', () => {
         { selected_lot_ids: [FIRST] },
         { plan_sha256: '0'.repeat(64) },
         { review_fingerprint: '0'.repeat(64) },
-        { capability: 'owned-fake-media/1' },
+        { capability: 'owned-fake-effects/4' },
         { batch_id: testId('7', 9) },
       ]) {
         const run = fakeManualRun()
@@ -177,6 +182,11 @@ describe('runs.service', () => {
   })
 
   describe('a run', () => {
+    const offers = (run: ManualRunDto) =>
+      [FIRST, SECOND].map(
+        (key) =>
+          run.supported_effects!.find((effect) => effect.operation_key === key)!.recovery_action,
+      )
     const at = ({ client, config }: ReturnType<typeof fakeManualRun>) =>
       manualRunSnapshot(client, config, RUN.runId)
 
@@ -206,25 +216,24 @@ describe('runs.service', () => {
     })
 
     test('offers a line never sent only when nothing is running or uncertain', async () => {
-      const offered = async (run: ReturnType<typeof fakeManualRun>) =>
-        (await at(run)).operations.map((line) => line.recovery_allowed)
+      const offered = async (run: ReturnType<typeof fakeManualRun>) => offers(await at(run))
       const partial = (state: string, certainty: 'confirmed' | 'unknown' = 'confirmed') => {
         const run = fakeManualRun({ dispatches: [dispatchRow({ state })] })
         journalCreate(run.tables, FIRST, { id: testId('9', 1), certainty })
         return run
       }
 
-      assert.deepEqual(await offered(partial('interrupted')), [false, true])
-      assert.deepEqual(await offered(partial('running')), [false, false])
-      assert.deepEqual(await offered(partial('queued')), [false, false])
-      assert.deepEqual(await offered(partial('interrupted', 'unknown')), [false, false])
+      assert.deepEqual(await offered(partial('interrupted')), ['verify_effect', 'resume_effect'])
+      assert.deepEqual(await offered(partial('running')), [null, null])
+      assert.deepEqual(await offered(partial('queued')), [null, null])
+      assert.deepEqual(await offered(partial('interrupted', 'unknown')), [null, null])
       assert.strictEqual((await at(partial('interrupted'))).effect_certainty, 'mixed')
     })
 
     test('says why its dispatch is waiting, from the latest one', async () => {
       const run = fakeManualRun({ dispatches: [dispatchRow({ state: 'interrupted' })] })
       journalCreate(run.tables, FIRST, { id: testId('9', 1) })
-      const recoveryIds = [await selectRecovery(run.client, RUN.runId, SECOND, RUN.actorId)]
+      const recoveryIds = [await resume(run.client)]
       run
         .dispatches()
         .push(dispatchRow({ sequence: 2, safeCode: 'writer_identity_unreadable', recoveryIds }))
@@ -249,10 +258,7 @@ describe('runs.service', () => {
       const sending = await at(run)
       assert.deepInclude(sending, { state: 'running', effect_certainty: 'mixed' })
       // What is offered still follows the journal.
-      assert.deepEqual(
-        sending.operations.map((line) => line.recovery_allowed),
-        [false, false],
-      )
+      assert.deepEqual(offers(sending), [null, null])
 
       await cancelRun(run.client, RUN.runId, RUN.actorId)
       assert.deepInclude(await at(run), { state: 'stopping' })
@@ -264,7 +270,7 @@ describe('runs.service', () => {
     test('a request chosen after an old cancellation is running, not stopping', async () => {
       const run = fakeManualRun({ dispatches: [dispatchRow({ state: 'interrupted' })] })
       await cancelRun(run.client, RUN.runId, RUN.actorId)
-      const recoveryIds = [await selectRecovery(run.client, RUN.runId, SECOND, RUN.actorId)]
+      const recoveryIds = [await resume(run.client)]
       run.dispatches().push(dispatchRow({ sequence: 2, state: 'running', recoveryIds }))
 
       assert.deepInclude(await at(run), { state: 'running', cancellation_requested: true })

@@ -139,7 +139,10 @@ describe('a batch’s activity', () => {
 
   test('a batch no session has worked in reads no actions', async () => {
     Object.assign(batch, { sessions: new Set(), rows: [], entries: [] })
-    assert.deepEqual((await read()).activity, { entries: [] })
+    assert.deepEqual((await read()).activity, {
+      entries: [],
+      stream_cursor: captureSnapshot().cursor,
+    })
     assert.isEmpty(batch.asked)
   })
 

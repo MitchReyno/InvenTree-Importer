@@ -24,8 +24,7 @@ describe('stage-effects-apply', () => {
   /** One transport call, by method and arguments after the plan, and its answer. */
   type Exchange = { call: readonly unknown[]; reply: Reply }
 
-  // The plan is `/3`, so these replies are the owned fake's (tests/fixtures/README.md), except
-  // where a recording is named.
+  // These replies are the fake's (tests/fixtures/README.md), except where a recording is named.
 
   const PART_CALL = ['read', { kind: 'get_part', pk: EXISTING_PART }]
   /** `fullPart` (inventory-match-lists.ts), of a Part with no image. */
@@ -351,17 +350,16 @@ describe('stage-effects-apply', () => {
   })
 
   test('a new parameter is written once its Part shows none, and needs no check', async () => {
-    // Only a `/3` plan sends `part.part`, and only the owned fake takes it: InvenTree 1.5.0 is
-    // sent `part` (`parameter_create.json`). `effectsFakeRequest` answers with the row it stored.
+    // As InvenTree 1.5.0 was recorded to (`parameter_create.json`).
     const { template, value } = fills.newParameter
-    const body = { template, model_type: 'part.part', model_id: EXISTING_PART, data: value }
+    const body = { template, model_type: 'part', model_id: EXISTING_PART, data: value }
     const run = startRun(steps.newParameter)
     const next = await run.apply([
       partFound,
       listed('list_part_parameters', []),
       {
         call: ['sendParameterFill', { mode: 'create' }, canonical(body)],
-        reply: { status: 201, body: { pk: '9101', ...body } },
+        reply: { status: 201, body: { pk: '9101', ...body, model_type: 'part.part' } },
       },
     ])
     const { certainty, remotePks } = await run.state()

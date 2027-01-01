@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { freePort, until } from '@invimport/test-kit/io'
 import { settlesWithin, stoppable, type Own } from '@invimport/test-kit/owned'
 import { grantProcessing } from '#/processing/grants.ts'
+import { FAKE_READER_TOKEN } from '../fixtures/inventree-1.5.0-tokens.ts'
 import { manualFixture } from './manual.ts'
 
 const PARENT_WATCH = fileURLToPath(new URL('../fixtures/e2e-parent-watch.cjs', import.meta.url))
@@ -13,8 +14,6 @@ export async function manualProcess(
   port?: number,
   options: {
     media?: boolean
-    effects?: boolean
-    records?: boolean
     /**
      * Runs `src/main.ts` itself. The default entry has no Match step, because a lot otherwise
      * needs a settled Match outcome and confirmed photos before it can be prepared.
@@ -126,7 +125,7 @@ export async function manualProcess(
           INTAKE_TARGET_ID: fixture.identity.target,
           INTAKE_TARGET_CONTEXT_ID: fixture.identity.context,
           INTAKE_CREDENTIAL_REF: 'owned_manual_fixture',
-          INTAKE_DEV_API_KEY: 'owned-fake-token',
+          INTAKE_DEV_API_KEY: FAKE_READER_TOKEN,
           INTAKE_READ_ORIGIN: fixture.config.readOrigin,
           INTAKE_DEPLOYMENT_ID: fixture.runnerConfig.deploymentId,
           ...(fixture.runnerConfig.mediaBlobRoot

@@ -33,8 +33,13 @@ describe('transport.single-send', () => {
         origin: `http://127.0.0.1:${address.port}`,
         protectedOrigins: ['https://protected.invalid'],
         credential: 'fake-only',
+        effectsCapability: 'owned-fake-effects/4',
       })
-      const response = await transport.sendStock(binding, '{"part":"29","quantity":"1.000001"}')
+      const response = await transport.sendSupported(
+        binding,
+        'create_stock',
+        '{"part":"29","quantity":"1.000001"}',
+      )
       await response.text()
       assert.deepEqual(observed, [
         { method: 'POST', path: '/api/stock/', body: '{"part":"29","quantity":"1.000001"}' },

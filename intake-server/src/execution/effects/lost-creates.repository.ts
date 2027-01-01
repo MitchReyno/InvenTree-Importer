@@ -111,10 +111,7 @@ export function selectTakenRecords(
                         ON c.intent_id=s.intent_id AND c.reason='record_kept_as_found'
                       WHERE s.run_id=o.run_id AND s.operation_key=o.operation_key
                         AND s.remote_pk=taken.pk
-                        AND (s.outcome='matches' OR c.intent_id IS NOT NULL))))
-     OR ('create_stock'=ANY($4) AND EXISTS (
-       SELECT 1 FROM public.executor_effect e JOIN public.executor_run r ON r.id=e.run_id
-       WHERE r.target_id=$1 AND e.remote_pk=taken.pk))`,
+                        AND (s.outcome='matches' OR c.intent_id IS NOT NULL))))`,
     [scope.targetId, scope.runId, scope.operationKey, scope.kinds, pks],
   )
 }

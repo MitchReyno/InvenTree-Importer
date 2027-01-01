@@ -348,8 +348,9 @@ jobs:
     env: *intake-shard-env
     steps: *intake-shard-steps
 
-  # The tiers' seeded files at ten times their ci counts, one job each, since some run for many
-  # minutes. intake-server/tests/deep-files.json lists the same files, to take them out of the shards.
+  # The tiers' seeded files at their deep counts (ten times their ci counts, or their DEEP_COUNTS
+  # floor where lowered), one job each, since some run for many minutes.
+  # intake-server/tests/deep-files.json lists the same files, to take them out of the shards.
   # Each tier's rollup requires its deep jobs too, so a test that moved here still blocks a merge.
   integration-deep:
     name: Integration deep (${{ matrix.file }})
@@ -368,6 +369,10 @@ jobs:
           - src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts
           - src/agents/raw-output/storage.service.connection.integration.test.ts
           - src/agents/raw-output/storage.service.integration.test.ts
+          - src/execution/apply.service.fourth-effects-sequence.integration.test.ts
+          - src/capture/capture-stock-details.integration.test.ts
+          - src/capture/capture-catalogue-drafts.integration.test.ts
+          - src/agents/session/session-runner.service.send-gate.integration.test.ts
     env: &intake-deep-env
       INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
       INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox

@@ -1,27 +1,17 @@
+import type { EffectsPlan } from './effects/effects-plan.ts'
 import type { Pool, PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
 import { deploymentDesignations, executorDeployments } from './schema.ts'
-import type { ExecutablePlan } from './media-plan.ts'
 import type { Designation } from './model.ts'
 
 export function selectDeploymentBinding(
   client: Pick<PoolClient, 'query'>,
-  plan: Pick<ExecutablePlan, 'deploymentId'>,
+  plan: Pick<EffectsPlan, 'deploymentId'>,
 ) {
   return client.query(
     `SELECT d.*, t.current_context_id,t.profile FROM executor_deployment d JOIN target t ON t.id=d.target_id WHERE d.id=$1`,
-    [plan.deploymentId],
-  )
-}
-
-export function selectDeploymentCapability(
-  client: PoolClient,
-  plan: Pick<ExecutablePlan, 'deploymentId'>,
-) {
-  return client.query<{ capability: string }>(
-    'SELECT capability FROM executor_deployment WHERE id=$1',
     [plan.deploymentId],
   )
 }
@@ -59,7 +49,7 @@ export function selectDeploymentWithTarget(
 
 export function selectDeploymentOrigin(
   pool: Pool,
-  authority: { plan: Pick<ExecutablePlan, 'deploymentId'> },
+  authority: { plan: Pick<EffectsPlan, 'deploymentId'> },
 ) {
   return executeDatabaseQuery(
     queryDatabase(pool)

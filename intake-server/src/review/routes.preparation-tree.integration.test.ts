@@ -52,7 +52,7 @@ describe('preparation-tree', () => {
       const before = await stored(fixture, preview.id)
 
       const read = await tree(fixture, preview.id)
-      assert.strictEqual(read.plan_version, 'bench-stock-plan/1')
+      assert.strictEqual(read.plan_version, 'bench-effects-plan/5')
       assert.strictEqual(read.complete, true)
       assert.deepEqual(
         read.nodes?.map((node) => [node.kind, node.state, node.parent_key, node.location_key]),
@@ -84,7 +84,7 @@ describe('preparation-tree', () => {
   })
 
   test('a new Part reads under its observed category, with its parameter', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const captured = await fixture.seedCapture()
       let batch = captured.batch

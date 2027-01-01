@@ -17,8 +17,16 @@ describe('grants', () => {
     const approval = tables('approval', 'INSERT')
     const apply = tables('apply', 'INSERT')
 
-    assert.includeMembers(approval, ['executor_approval', 'executor_run', 'executor_recovery'])
-    assert.includeMembers(apply, ['executor_intent', 'executor_result', 'executor_effect'])
+    assert.includeMembers(approval, [
+      'executor_approval',
+      'executor_run',
+      'executor_supported_recovery',
+    ])
+    assert.includeMembers(apply, [
+      'executor_supported_intent',
+      'executor_supported_result',
+      'executor_supported_effect',
+    ])
     assert.isEmpty(approval.filter((table) => apply.includes(table)))
   })
 

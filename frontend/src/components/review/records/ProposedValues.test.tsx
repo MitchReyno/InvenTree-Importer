@@ -533,8 +533,7 @@ describe('ProposedValues', () => {
           kind: 'part_image',
           label: 'Part image',
           state: 'confirmed_unavailable',
-          detail:
-            'Confirmed; this deployment can’t apply it yet: it needs the third effects version.',
+          detail: 'Confirmed; this target has no deployment that can apply it.',
         },
       ],
     } as unknown as BatchRecordDto

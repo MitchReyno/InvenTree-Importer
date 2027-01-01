@@ -1,13 +1,13 @@
+import type { EffectsPlan } from './effects/effects-plan.ts'
 import type { Pool, PoolClient } from 'pg'
 import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands } from '#/db/schema.ts'
 import { executorApprovals, executorRuns } from './schema.ts'
 import { approvalColumns } from './approvals.repository.ts'
-import type { ExecutablePlan } from './media-plan.ts'
 import type { OriginalSource, Reservation } from './model.ts'
 
-type SourceKey = Pick<ExecutablePlan, 'targetId' | 'originalSourceKey'>
+type SourceKey = Pick<EffectsPlan, 'targetId' | 'originalSourceKey'>
 
 export function selectSourceRuns(client: PoolClient, plan: SourceKey) {
   return executeDatabaseQuery(
