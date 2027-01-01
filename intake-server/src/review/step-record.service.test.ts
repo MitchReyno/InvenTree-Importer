@@ -27,6 +27,7 @@ import {
   PLANNED_SUPPLIER_PART,
 } from '#test/support/order-plan.ts'
 import type { Again } from './round-outcomes.service.ts'
+import { roundLooks } from './last-look.service.ts'
 import { goesOn, stepRecords } from './step-record.service.ts'
 
 useSystemClock()
@@ -249,7 +250,8 @@ describe('step-record.service', () => {
     const read = async (fields: Partial<SupportedState>, way?: Again) => {
       const states = applied.map((state) => (state === link ? { ...state, ...fields } : state))
       const again = new Map(way ? [[link.operationKey, way]] : [])
-      const records = await stepRecords(client, run.plan, states, again)
+      const looks = await roundLooks(client, run.plan, states)
+      const records = stepRecords(run.plan, states, again, looks)
       return Object.fromEntries(records)
     }
     const on = (fields: Partial<StepRecordDto> = {}) => ({

@@ -6,7 +6,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { LATER_RUN, newRecordsRun } from '#test/support/effects-run.ts'
 import { journalRead } from '#test/support/fake-executor.ts'
 import { deletedReply } from '#test/support/fake-inventory.ts'
-import { lastLook, recordOutcome, withoutMoved } from './last-look.service.ts'
+import { lastLook, recordOutcome, asLastFound, roundLooks } from './last-look.service.ts'
 
 useSystemClock()
 
@@ -33,7 +33,7 @@ describe('last-look.service', () => {
     assert.deepEqual(await marks(stale), { recordDeleted: false, parentDeleted: false })
   })
 
-  test('an item moved off its Part before that was deleted isn’t shown as gone', async () => {
+  test('a round shows an item as gone with the Part it was last seen on', async () => {
     const run = await newRecordsRun({ version: 5, makes: 'stock' })
     await run.apply()
     const line = run.plan.operations[0]!
@@ -41,8 +41,8 @@ describe('last-look.service', () => {
     const made = (await run.states()).find(({ kind }) => kind === 'create_stock')!
     const marked = { ...made, parentDeleted: true }
     const shown = async (state: SupportedState) => {
-      const [step] = await withoutMoved(client, run.plan, [state])
-      return step!.parentDeleted
+      const looks = await roundLooks(client, run.plan, [state])
+      return asLastFound(run.plan, [state], looks)[0]!.parentDeleted
     }
     const part = { kind: 'get_part', pk: line.part! }
     journalRead(run.tables, LATER_RUN.runId, part, deletedReply('create_part'))
@@ -58,6 +58,11 @@ describe('last-look.service', () => {
     const { last } = chains.get(line.contributionKey)!
     const look = await lastLook(client, [last])
     assert.isFalse(look(last, last.state!).parentDeleted)
+
+    const next = { kind: 'get_part', pk: '9001' }
+    journalRead(run.tables, LATER_RUN.runId, next, deletedReply('create_part'))
+    assert.isTrue(await shown(made), 'a later round found the Part it went to deleted')
+    assert.isFalse(await shown({ ...made, certainty: 'unknown' }), 'only what was made')
   })
 
   const MADE = {

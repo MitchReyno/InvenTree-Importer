@@ -1,14 +1,12 @@
-import type { Pool, PoolClient } from 'pg'
 import type { StepRecordDto, SupportedEffectResultDto } from '@invimport/contracts'
 import { namedCatalogueRecords } from '#/execution/effects/catalogue-records.ts'
 import type { LastLooks, TargetRecord } from '#/execution/effects/deleted-records.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { lastFoundDeleted, type SupportedState } from '#/execution/effects/effects-state.service.ts'
+import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import {
   createdRecord,
   datasheetStep,
   neverSent,
-  ownedRecords,
   ownerOfTarget,
   writtenTo,
 } from '#/execution/effects/state-rules.ts'
@@ -116,24 +114,19 @@ const isOver = (state: SupportedState) =>
  * The record each step goes on that no round can send: this one is done with it, and none took it up
  * or can (`preparedAgain`). Any round of the source may be the one that found a record deleted.
  */
-export async function stepRecords(
-  client: Pool | PoolClient,
+export function stepRecords(
   plan: EffectsPlan,
   states: readonly SupportedState[],
   again: ReadonlyMap<string, Again>,
-): Promise<Map<string, { goes_on: StepRecordDto }>> {
+  looks: LastLooks,
+): Map<string, { goes_on: StepRecordDto }> {
   const stuck = states.filter((state) => {
     const way = again.get(state.operationKey)
     return (way || isOver(state)) && !way?.may_prepare_again && !way?.prepared_again
   })
-  if (!stuck.length) {
-    return new Map()
-  }
-  const source = { targetId: plan.targetId, originalKey: plan.originalSourceKey }
-  const deleted = await lastFoundDeleted(client, source, ownedRecords(plan, states))
   return new Map(
     stuck.flatMap((state) => {
-      const record = goesOn(plan, states, state, deleted)
+      const record = goesOn(plan, states, state, looks)
       return record ? [[state.operationKey, { goes_on: record }] as const] : []
     }),
   )

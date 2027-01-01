@@ -32,23 +32,28 @@ export async function lastLook(
     withDeletions(claim.plan, claim.states, state, deleted.get(sourceOf(claim))!)
 }
 
-/**
- * A round's steps as its own page shows them: what a step is on isn't deleted once it was moved
- * first, or is there again. What the round still sends goes by its own marks.
- */
-export async function withoutMoved(
+/** What the source of a round last found of each record its steps made or go on. */
+export function roundLooks(
   client: Pool | PoolClient,
   plan: EffectsPlan,
   states: readonly SupportedState[],
-): Promise<readonly SupportedState[]> {
-  if (!states.some((state) => state.parentDeleted)) {
-    return states
-  }
+): Promise<LastLooks> {
   const source = { targetId: plan.targetId, originalKey: plan.originalSourceKey }
-  const deleted = await lastFoundDeleted(client, source, ownedRecords(plan, states))
+  return lastFoundDeleted(client, source, ownedRecords(plan, states))
+}
+
+/**
+ * A round's steps as its own page shows them: whether what each was made on is gone is what its
+ * source last found, as Records says it. What the round still sends goes by its own marks.
+ */
+export function asLastFound(
+  plan: EffectsPlan,
+  states: readonly SupportedState[],
+  looks: LastLooks,
+): SupportedState[] {
   return states.map((state) => {
-    const { parentDeleted } = withDeletions(plan, states, state, deleted)
-    return state.parentDeleted ? { ...state, parentDeleted } : state
+    const { parentDeleted } = withDeletions(plan, states, state, looks)
+    return state.certainty === 'confirmed' ? { ...state, parentDeleted } : state
   })
 }
 
