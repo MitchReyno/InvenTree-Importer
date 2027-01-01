@@ -1,5 +1,11 @@
 import { assert, chai, describe, test, type TestContext } from 'vitest'
-import type { ManualPreparationResultDto, ManualPreviewDto } from '@invimport/contracts'
+import {
+  roundNeed,
+  type CaptureEditDto,
+  type ManualPreparationResultDto,
+  type ManualPreviewDto,
+  type ManualRunDto,
+} from '@invimport/contracts'
 import { runs } from '@invimport/test-kit'
 import { loadRun, snapshot } from '#/execution/authority.service.ts'
 import { settleRun } from '#/execution/apply.service.ts'
@@ -47,6 +53,9 @@ describe('released-sequence', () => {
     /** Confirms the change of the existing Part again, or null when the batch has none. */
     confirmChange: (() => Promise<void>) | null
     undoChange: (() => Promise<void>) | null
+    edit: (change: CaptureEditDto['change']) => Promise<void>
+    /** Lots the operator has left out. */
+    excluded: Set<string>
     /** Gives the new category another name, or its first name back; null when it has none. */
     rename: ((away: boolean) => Promise<void>) | null
     renamed: boolean
@@ -96,6 +105,7 @@ describe('released-sequence', () => {
         await batch.setValue(PART_144.tolerance, '5%')
       },
       rename: null,
+      edit: accepted,
     }
   }
 
@@ -106,6 +116,8 @@ describe('released-sequence', () => {
       lots: [batch.capture.a.id, batch.capture.b.id],
       confirmChange: null,
       undoChange: null,
+      // The fixture sends the revision it last saved, so every edit has to go through it.
+      edit: (change: CaptureEditDto['change']) => batch.edit(change),
       rename: async (away: boolean) => {
         await (away
           ? batch.renameDraft('Memory', 'Memories')
@@ -256,6 +268,7 @@ describe('released-sequence', () => {
       }
     }
 
+    await assertAsks(world)
     const standing = new Set((await world.batch.fake.items()).map(({ pk }) => pk))
     for (const [lot, items] of world.items) {
       const own = [...items.keys()].filter((pk) => standing.has(pk) && !world.excused.has(pk))
@@ -279,6 +292,53 @@ describe('released-sequence', () => {
         world.reached.add('second_file')
       }
       await assertChangedOnce(world)
+    }
+  }
+
+  /**
+   * A round asks for somebody while a result isn't known, while a lot it let go can be added again,
+   * and for what only a person can put on what it made. It asks for nothing once every lot is left out.
+   */
+  async function assertAsks(world: World) {
+    const chains = await lotClaims(world)
+    for (const { runId } of world.rounds) {
+      const { status, value } = await world.batch.fixture.http(`/runs/${runId}`)
+      assert.strictEqual(status, 200, JSON.stringify(value))
+      const run = value as ManualRunDto
+      const need = roundNeed(run)
+      const effects = run.supported_effects!
+      const unmade = effects.filter(
+        ({ certainty, conflict, prepared_again: later }) =>
+          certainty === 'none' && conflict !== 'record_kept_as_found' && !later,
+      )
+      const lots = run.operations.map(({ operation_key: key }) => ({
+        key,
+        chain: chains.find(({ last }) => last.operationKey === key)!,
+      }))
+      const has = ({ chain }: (typeof lots)[number]) => chain.live?.runId === runId
+      const says = `round ${run.round_number} asks: ${need}`
+
+      if (effects.some(({ certainty }) => certainty === 'unknown')) {
+        assert.isNotNull(need, `${says}, with an unknown result`)
+      }
+      const free = lots.filter(
+        ({ key, chain }) => chain.last.runId === runId && !chain.live && !world.excluded.has(key),
+      )
+      if (free.length) {
+        assert.isNotNull(need, `${says}, with a lot to add again`)
+      }
+      if (lots.every(has) && unmade.some(({ conflict }) => conflict === 'create_not_made')) {
+        assert.isNotNull(need, `${says}, with a step to do by hand`)
+      }
+      const madeAny = effects.some(
+        ({ kind, certainty }) =>
+          (kind === 'create_part' || kind === 'create_stock') && certainty === 'confirmed',
+      )
+      const allExcluded = lots.every(({ key, chain }) => !chain.live && world.excluded.has(key))
+      if (run.state === 'settled_incomplete' && allExcluded && !madeAny && need !== 'recover') {
+        assert.isNull(need, `${says}, with nothing left to do`)
+        world.reached.add('needs_nobody')
+      }
     }
   }
 
@@ -333,7 +393,7 @@ describe('released-sequence', () => {
       if (world.opening || random.chance(0.95)) {
         return
       }
-      const event = random.pick(['land', 'rival', 'undo', 'crash'] as const)!
+      const event = random.pick(['land', 'rival', 'undo', 'crash', 'exclude'] as const)!
       world.log.push(`    ${phase}/${request}: ${event}`)
       if (event === 'land') {
         await land(world)
@@ -343,11 +403,38 @@ describe('released-sequence', () => {
         world.reached.add('rival_refused_while_held')
       } else if (event === 'undo') {
         await world.undoChange?.()
+      } else if (event === 'exclude') {
+        await toggleExcluded(world, random)
       } else if (event === 'crash' && crashes) {
         throw new Crash('crash')
       }
     }
   }
+
+  /** Leaves a lot out, or takes one back in. One that a round has can't be left out. */
+  async function toggleExcluded(world: World, random: Random) {
+    const lot = random.pick(world.lots)!
+    const back = world.excluded.has(lot)
+    const event = `${back ? 'includes' : 'excludes'} ${nameOf(world, lot)}`
+    try {
+      await exclude(world, lot, back ? null : 'Counted twice')
+    } catch (error) {
+      if (back || !String(error).includes('lot_already_approved')) {
+        throw error
+      }
+      world.log.push(`    ${event}: refused`)
+      return
+    }
+    world.log.push(`    ${event}`)
+    if (back) {
+      world.excluded.delete(lot)
+    } else {
+      world.excluded.add(lot)
+    }
+  }
+
+  const exclude = (world: World, lot: string, reason: string | null) =>
+    world.edit({ kind: 'lot_exclusion', lot_id: lot, reason })
 
   /** Notes the item a stock create made; one whose reply is lost may not be stored yet. */
   async function received(world: World, random: Random, runId: string, lot: string) {
@@ -597,10 +684,12 @@ describe('released-sequence', () => {
 
   async function idle(world: World, random: Random) {
     const isLate = world.pending.size > 0 && random.chance(0.4)
-    const event = isLate ? 'land' : random.pick(['change', 'change', 'none'] as const)!
+    const event = isLate ? 'land' : random.pick(['change', 'change', 'exclude', 'none'] as const)!
     world.log.push(`  idle: ${event}`)
     if (event === 'land') {
       await land(world)
+    } else if (event === 'exclude') {
+      await toggleExcluded(world, random)
     } else if (event === 'change' && world.rename) {
       await world.rename(!world.renamed)
       world.renamed = !world.renamed
@@ -614,7 +703,7 @@ describe('released-sequence', () => {
   async function freeLots(world: World) {
     const chains = await lotClaims(world)
     const taken = new Set(chains.flatMap(({ live }) => live?.operationKey ?? []))
-    return world.lots.filter((lot) => !taken.has(lot))
+    return world.lots.filter((lot) => !taken.has(lot) && !world.excluded.has(lot))
   }
 
   interface RoundPlan {
@@ -761,6 +850,22 @@ describe('released-sequence', () => {
       },
     },
     {
+      name: 'a refused round needs nobody while its lot is left out',
+      parts: 'existing',
+      reaches: ['needs_nobody', 'added_after_release'],
+      run: async (world, random) => {
+        const lot = world.lots[0]!
+        await round(world, random, { ...calm(lot), taken: false })
+        await exclude(world, lot, 'Counted twice')
+        world.excluded.add(lot)
+        await invariants(world)
+        await exclude(world, lot, null)
+        world.excluded.delete(lot)
+        await invariants(world)
+        await round(world, random, calm(lot))
+      },
+    },
+    {
       name: 'two windows approve at once, and a category that was made keeps its name',
       parts: 'new',
       reaches: ['one_of_two', 'prior_record_spec_changed'],
@@ -866,6 +971,11 @@ describe('released-sequence', () => {
     world.rival = null
     for (let count = 0; count < DRAIN_ROUNDS; count += 1) {
       world.log.push(`drain ${count}`)
+      // A round being drained can have a lot left out while it is sent.
+      for (const lot of world.excluded) {
+        await exclude(world, lot, null)
+      }
+      world.excluded.clear()
       const held = await unstarted(world)
       const [open] = await openSteps(world)
       const lot = await releasedLot(world)
@@ -906,6 +1016,7 @@ describe('released-sequence', () => {
     const world: World = {
       ...start,
       renamed: false,
+      excluded: new Set(),
       confirmations: 0,
       rounds: [],
       items: new Map(),

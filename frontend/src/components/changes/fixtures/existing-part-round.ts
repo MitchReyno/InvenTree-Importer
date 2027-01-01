@@ -5,6 +5,7 @@ import type {
   ManualPreviewDto,
   ManualRunDto,
   PreparationNodeDto,
+  StepRecordDto,
   SupportedEffectPreviewDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
@@ -323,6 +324,35 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
     !unknown && !supported.some(({ recovery_action: action }) => action === 'resume_effect')
   const stock = added ? 'confirmed' : 'none'
   const stockPks = added ? ['7101'] : []
+
+  // Its lot is its own, so `nothingLeft` (`intake-server/src/review/nothing-left.service.ts`) ends these.
+  const over = ({ not_sent_because: why }: SupportedEffectResultDto) =>
+    why === 'kept_as_found'
+
+  /** The record a change goes on (`goesOn`, `intake-server/src/review/step-record.service.ts`). */
+  const recordOf = ({ kind, inputs }: SupportedEffectResultDto): StepRecordDto | undefined => {
+    if (kind !== 'manufacturer_datasheet') {
+      return inputs.part ? { model: 'part', pk: inputs.part } : undefined
+    }
+    const maker = supported.find(
+      ({ operation_key: key }) => key === inputs.manufacturer_part_operation_key,
+    )
+    return maker?.certainty === 'confirmed'
+      ? { model: 'manufacturerpart', pk: maker.remote_pks[0]! }
+      : undefined
+  }
+
+  const effects = supported.map((effect) => {
+    const unmade = effect.rejected || effect.conflict || effect.not_sent_because
+    const on = effect.certainty === 'none' && unmade ? recordOf(effect) : undefined
+    return {
+      ...effect,
+      ...(over(effect) ? { needs_nobody: true as const } : {}),
+      ...(on ? { goes_on: on } : {}),
+      // A test's own record, such as one found deleted since.
+      ...(effect.goes_on ? { goes_on: effect.goes_on } : {}),
+    }
+  })
   return {
     run_id: id(60),
     batch_id: BATCH_ID,
@@ -352,7 +382,7 @@ export function partRun(results: Results, extras: Extras = {}): ManualRunDto {
     ],
     part_attachments: [],
     part_outputs: [],
-    supported_effects: supported,
+    supported_effects: effects,
     cursor: { stream_id: id(5), sequence: '9' },
   }
 }

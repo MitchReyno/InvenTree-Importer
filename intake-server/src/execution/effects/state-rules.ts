@@ -211,7 +211,7 @@ function orderRecords(
  * The Part a datasheet's manufacturer part is on. InvenTree deletes a manufacturer part with its
  * Part, and says so only of the Part (`company/models.py:525`).
  */
-function ownerOfTarget(
+export function ownerOfTarget(
   plan: EffectsPlan,
   state: SupportedState,
   states: readonly SupportedState[],
@@ -425,6 +425,7 @@ function onDeletedRecord(
   deleted: DeletedRecords,
 ) {
   // TODO(#1458): a stock photo or tags row doesn't follow its item to the item's Part.
+  // TODO(#1803): a manufacturer part moved off a Part before it was deleted still counts as gone.
   // TODO(#1459): a datasheet's row doesn't follow its manufacturer part to the manufacturer.
   return (
     deleted.has(writtenTo(plan, state, states)) || deleted.has(ownerOfTarget(plan, state, states))

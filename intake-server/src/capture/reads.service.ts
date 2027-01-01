@@ -43,6 +43,7 @@ import {
   lockLotRow,
   lockObservationSetVersion,
   selectBatchLot,
+  selectExcludedLotIds,
   selectLotParts,
   selectMovedLot,
   selectObservationSetVersion,
@@ -192,6 +193,10 @@ export function anyLotRetired(client: PoolClient, lotIds: string[]) {
 
 export function retiredLots(client: PoolClient, batchId: string) {
   return selectRetiredLotIds(client, batchId)
+}
+
+export function excludedLots(client: PoolClient, batchId: string) {
+  return selectExcludedLotIds(client, batchId)
 }
 
 export function lotRetirement(client: PoolClient, lotId: string) {

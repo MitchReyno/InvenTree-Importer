@@ -1073,7 +1073,9 @@ export function Batch({
             </Banner>
           </div>
         )}
-        <BatchCommandsProvider value={{ edit, answerField, observe, reload: reloadForStage }}>
+        <BatchCommandsProvider
+          value={{ edit, answerField, observe, problem: error, reload: reloadForStage }}
+        >
           {content}
         </BatchCommandsProvider>
       </PageContent>

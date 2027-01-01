@@ -48,9 +48,16 @@ describe('dev-connection-limit', () => {
       await ensureServerLogin(db.pool, name, url.password, 1)
       await ensureServerLogin(db.pool, name, 'another', 2)
       const login = database(url.toString(), 2)
-      const both = await Promise.all([login.pool.connect(), login.pool.connect()])
-      both.forEach((client) => client.release())
-      await login.close()
+      try {
+        const both = await Promise.allSettled([login.pool.connect(), login.pool.connect()])
+        both.forEach((checkout) => checkout.status === 'fulfilled' && checkout.value.release())
+        assert.deepEqual(
+          both.map(({ status }) => status),
+          ['fulfilled', 'fulfilled'],
+        )
+      } finally {
+        await login.close()
+      }
     } finally {
       await db.pool.query(`DROP ROLE IF EXISTS ${name}`)
       await db.dispose()

@@ -235,7 +235,7 @@ export function DecisionPanel({
   settle = null,
   onSettleShown,
 }: Props) {
-  const { edit, reload } = useBatchCommands()
+  const { edit, problem, reload } = useBatchCommands()
   const { operator } = useApiClients()
   const drafts = useDirtySources(onDirtyChange)
   const [comparing, setComparing] = useState(false)
@@ -521,8 +521,9 @@ export function DecisionPanel({
           batch={batch}
           part={part}
           affectedLotIds={[lot.id, ...sharing.map((other) => other.id)]}
-          disabled={disabled || drafts.hasOtherSources('compare')}
+          disabled={typedDisabled || drafts.hasOtherSources('compare')}
           edit={edit}
+          problem={problem}
           onClose={() => setComparing(false)}
           onDirtyChange={drafts.forSource('compare')}
           onEditPart={editPart && (() => editPart(part.id))}
@@ -531,7 +532,7 @@ export function DecisionPanel({
       {excluding && !lot.excluded && (
         <ExcludeForm
           lot={lot}
-          disabled={disabled || drafts.hasOtherSources('exclude')}
+          disabled={typedDisabled || drafts.hasOtherSources('exclude')}
           edit={edit}
           onDone={() => setExcluding(false)}
           onDirtyChange={drafts.forSource('exclude')}

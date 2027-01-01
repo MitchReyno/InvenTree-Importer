@@ -60,4 +60,8 @@ A page must reach the same conclusion as preparation and approval for every step
 
 `review/round-outcomes.service.ts` gives each step of a run `may_prepare_again` or `prepared_again`, each lot its last round, and each change of an existing Part what the last round to plan it did. A round has only its number when the reader may not open its run.
 
-The seeded test `review/prepare-selection.service.released-sequence.integration.test.ts` checks these rules with a second window approving while a round settles. Extend its events when a new kind of claim or guard is added.
+A step nobody has anything left to do about also gets `needs_nobody` (`review/nothing-left.service.ts`). A claim alone can't say that. A step on something its own round made asks although a later round has its lot, because no round can send it. `roundNeed` in the contracts turns the steps into what the round needs of the operator, and every page reads that.
+
+A step no round can send also gets `goes_on`, the record in InvenTree it goes on and whether any round of the source last found that deleted (`review/step-record.service.ts`). Added takes what it says to do by hand, and each link in the step's row, from that alone. It is left out while the record's number isn't known.
+
+The seeded test `review/prepare-selection.service.released-sequence.integration.test.ts` checks these rules with a second window approving, and lots excluded, while a round settles. Extend its events when a new kind of claim or guard is added.

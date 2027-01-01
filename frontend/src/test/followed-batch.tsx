@@ -15,6 +15,8 @@ import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
 import { RetainedPollIntervalContext, WriteGateContext } from '#/context'
 import type { WriteGate } from '#/lifecycle/write-gate'
+import type { MediaClient } from '#/media/types'
+import { mediaId, photoEvidence, photoVersion } from '#/test/media-evidence'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
 import type { QueryFamily } from '#/queries/live-relevance'
@@ -82,6 +84,17 @@ export const observedBatch: CaptureSnapshotDto = {
   ],
 }
 
+/** The photo the reading is on. */
+export const observedPhoto = photoEvidence(1, 'Packet photo', {
+  versions: [
+    // As large as its region says, or the server refuses the region (`requireEvidenceRegion`).
+    photoVersion(0x101, 1, {
+      id: observedBatch.evidence_observations[0].evidence_version_id,
+      pages: [{ page: 1, width: 100, height: 100, preview_id: mediaId(0x1101) }],
+    }),
+  ],
+})
+
 /**
  * A batch server that an agent or the operator changes, and the reads a live hint asks for. A
  * change raises the batch's revision and its event sequence, and the operator review names the
@@ -92,6 +105,7 @@ export function mountFollowed(
   start: CaptureSnapshotDto = splitBatch,
   firstReview?: Promise<OperatorReviewDto>,
   gate?: WriteGate,
+  media?: MediaClient,
 ) {
   history.replaceState(null, '', `#${batchId}/${tab}`)
   const cache = createServerQueryClient()
@@ -130,6 +144,23 @@ export function mountFollowed(
   function addLotUnread() {
     const lot = newLot()
     change((read) => ({ ...read, lots: [...read.lots, lot] }))
+  }
+
+  /**
+   * Another client reads a Part again. The batch keeps both readings, with an event and no new
+   * revision (`saveObservations` in `intake-server/src/capture/capture.service.ts`).
+   */
+  function readsPartAgain(id: string, label: string) {
+    const again = {
+      ...current.observations.find((item) => item.id === id)!,
+      id: uuid('d', 0x100),
+      label,
+    }
+    current = nextCapture(current, { events: 1 }, (read) => ({
+      ...read,
+      observations: [...read.observations, again],
+    }))
+    review = { ...review, cursor: current.cursor }
   }
 
   /**
@@ -258,7 +289,7 @@ export function mountFollowed(
 
   const view = render(page(tab), {
     cache,
-    clients: { operator, processing: processing as unknown as ProcessingClient },
+    clients: { operator, processing: processing as unknown as ProcessingClient, media },
   })
 
   const readAgain = (resource: QueryFamily) =>
@@ -280,6 +311,7 @@ export function mountFollowed(
     resumes: () => change((read) => ({ ...read, archived: false })),
     addLotUnread,
     splits,
+    readsPartAgain,
     instructs,
     async agentAddsLot({ waitForCapture = true } = {}) {
       addLotUnread()
@@ -322,6 +354,21 @@ export function applied(
             }
           : lot,
       ),
+    }
+  }
+  if (change.kind === 'part' && change.choice) {
+    const { id, choice } = change
+    return {
+      ...read,
+      parts: read.parts.map((part) => (part.id === id ? { ...part, choice } : part)),
+    }
+  }
+  if (change.kind === 'lot_exclusion') {
+    const { reason } = change
+    const excluded = reason === null ? undefined : { reason, at: read.updated_at }
+    return {
+      ...read,
+      lots: read.lots.map((lot) => (lot.id === change.lot_id ? { ...lot, excluded } : lot)),
     }
   }
   if (change.kind === 'observation') {

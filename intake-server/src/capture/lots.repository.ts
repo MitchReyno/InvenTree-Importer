@@ -27,6 +27,16 @@ export function selectLots(client: PoolClient, batchId: string) {
   )
 }
 
+/** The batch's lots the operator left out. */
+export function selectExcludedLotIds(client: PoolClient, batchId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ lot_id: captureLots.id })
+      .from(captureLots)
+      .where(and(eq(captureLots.batchId, batchId), isNotNull(captureLots.excludedAt))),
+  )
+}
+
 /** Locks these lots of the batch, in ID order, with what lot forming checks. */
 export function lockLots(client: PoolClient, batchId: string, ids: readonly string[]) {
   return executeDatabaseQuery(

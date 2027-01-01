@@ -30,6 +30,7 @@ const {
   DOCKER_NOT_RUNNING_MESSAGE,
   DOCKER_NOT_RUNNING_STATUS,
 } = require('#/dev/docker-cli.ts')
+const { besideFiles, requireLocalDocker, runBeside } = require('./beside-test-pg.cjs')
 const { ensureServerLogin, WEB_CONNECTION_LIMIT } = require('#/dev/connection-limit.ts')
 const { ensureTestPg, TEST_PG } = require('./test-pg.cjs')
 
@@ -40,6 +41,8 @@ const TEST_ACTIONS = { test: 'test:pg', 'test:functional': 'test:functional' }
 const TEST_FILES = 'test:files'
 const TEST_FILE = /\.(integration|functional|functional\.serial)\.test\.ts$/
 const TEST_FILES_LAUNCHER = 'scripts/run-test-files.cjs'
+/** Runs the files in a container beside the test server, which answers them sooner. */
+const BESIDE_PG = '--beside-pg'
 
 /** A command given in a way it doesn't take, whose message is safe to show as it is. */
 class UsageError extends Error {}
@@ -110,9 +113,24 @@ function testFiles(argv) {
   return files
 }
 
-async function runTestFiles(files, env, docker, run) {
+/** Whether the files run beside the server, and the arguments left. */
+function besideOption(argv) {
+  const named = argv[0] === '--' ? argv.slice(1) : argv
+  return named[0] === BESIDE_PG
+    ? { beside: true, rest: named.slice(1) }
+    : { beside: false, rest: argv }
+}
+
+async function runTestFiles(files, beside, env, docker, run) {
+  if (beside) {
+    requireLocalDocker(docker, env)
+  }
   const adminUrl = await ensureTestPg(env, docker, run)
   process.stdout.write('Test PostgreSQL ready: bench-intake-test-pg; secrets retained privately.\n')
+  if (beside) {
+    process.exitCode = await runBeside(docker, files, testPgEnvironment(env, adminUrl))
+    return
+  }
   // The launcher runs each file under the runner that owns it, after the sweep of databases a
   // stopped run left: two files at a time, then any serial files one at a time.
   const result = spawnSync(
@@ -166,7 +184,11 @@ async function main() {
   if (TEST_ACTIONS[action]) {
     refuseTierArguments(action, process.argv.slice(3))
   }
-  const files = action === TEST_FILES ? testFiles(process.argv.slice(3)) : []
+  const { beside, rest: named } = besideOption(process.argv.slice(3))
+  const files = action === TEST_FILES ? testFiles(named) : []
+  if (action === TEST_FILES && beside && !besideFiles(files)) {
+    throw new UsageError(`${BESIDE_PG} runs integration files only; run the others without it.`)
+  }
   // Tests never read root `.env`; the test server keeps no checkout state to find through it.
   const settings =
     TEST_ACTIONS[action] || action === TEST_FILES || action === 'e2e'
@@ -197,7 +219,7 @@ async function main() {
     return
   }
   if (action === TEST_FILES) {
-    await runTestFiles(files, env, docker, run)
+    await runTestFiles(files, beside, env, docker, run)
     return
   }
   if (action === 'e2e') {

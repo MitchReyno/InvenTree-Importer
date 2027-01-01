@@ -334,7 +334,7 @@ export function attentionOf(read: CaptureSnapshotDto): BatchAttentionDto {
       to_decide: decisions.length,
       records: records.length,
     },
-    changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+    changes: { ready: 0, failed: 0, uncertain: 0, to_queue: 0, runs: 0 },
     items: decisions.map((record) => ({
       key: `decision:${record.key}`,
       group: 'decision',
