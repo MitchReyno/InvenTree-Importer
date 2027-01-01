@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg'
 import { testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
-import { staleAmendments } from './amendment-currentness.service.ts'
+import { staleAmendments, staleBehind, staleOpening } from './amendment-currentness.service.ts'
 
 const [STALE, MOVED, CURRENT] = [1, 2, 3].map((n) => testId('7', n)) as [string, string, string]
 
@@ -15,5 +15,31 @@ describe('amendment-currentness.service', () => {
     const client = pool as unknown as PoolClient
     assert.deepEqual(await staleAmendments(client, [CURRENT, MOVED, STALE]), [MOVED, STALE])
     assert.deepEqual(await staleAmendments(fakePool([]).pool as unknown as PoolClient), [])
+  })
+
+  test('a lot stands on the amendments merged into its identity and the one that opened its question', async () => {
+    const question = testId('8', 1)
+    const { pool } = fakePool([
+      {
+        match: 'WITH RECURSIVE scoped',
+        reply: ([, ids]) =>
+          (ids as string[]).filter((id) => id === STALE).map((id) => ({ root: id, id })),
+      },
+      { match: 'AS moved', reply: ([ids]) => [{ moved: (ids as string[]).includes(MOVED) }] },
+      {
+        match: 's ON s.question_id=asked.id',
+        reply: ([id]) => (id === question ? [{ proposal_id: MOVED }] : []),
+      },
+    ])
+    const client = pool as unknown as PoolClient
+    const behind = (amendments: string[], questionId: string | null) =>
+      staleBehind(client, {
+        identity: { kind: 'operator', revision: '1', amendments },
+        questionId,
+      })
+    assert.deepEqual(await behind([CURRENT, STALE], question), [STALE, MOVED])
+    assert.deepEqual(await behind([CURRENT, MOVED], question), [MOVED])
+    assert.deepEqual(await behind([CURRENT], null), [])
+    assert.deepEqual(await staleOpening(client, testId('8', 2)), [])
   })
 })

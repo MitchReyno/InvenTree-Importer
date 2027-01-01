@@ -32,6 +32,8 @@ export type CaptureEditorValues = {
   supplierId: string
   sku: string
   tags: string
+  /** Not shown; a description set in Records stays while the Part is still a new one. */
+  partDescription: string
   partId: string
   text: string
 }
@@ -57,6 +59,7 @@ export function captureEditorDefaults(batch: Snapshot, selected: string): Captur
     supplierId: spec?.supplier ? referenceChoice(spec.supplier.company) : '',
     sku: spec?.supplier?.sku ?? '',
     tags: spec?.tags.join(', ') ?? '',
+    partDescription: spec?.description ?? '',
     label: lot?.label ?? part?.label ?? '',
     quantity: lot?.quantity ?? empty,
     location: lot?.location ?? empty,
@@ -67,46 +70,94 @@ export function captureEditorDefaults(batch: Snapshot, selected: string): Captur
   }
 }
 
+/** What the editor would save of `selected`, by the name a change gives each field. */
+export function captureEditorFields(
+  batch: Snapshot,
+  selected: string,
+  values: CaptureEditorValues,
+) {
+  const { label } = values
+  if (batch.lots.some((lot) => lot.id === selected)) {
+    return {
+      label,
+      part_subject_id: values.partId || null,
+      quantity: values.quantity,
+      location: values.location,
+      context: normalizeContextTags(values.captureContext),
+    }
+  }
+  if (batch.parts.some((part) => part.id === selected)) {
+    return { label, location: values.partLocation, choice: partChoice(values) }
+  }
+  return { label, note: values.text, part_subject_id: values.partId || null }
+}
+
+/** A Part's choice as entered: a number counts only with its company, as only then is it saved. */
+function partChoice(values: CaptureEditorValues) {
+  if (values.partMode !== 'create') {
+    return values.choice.mode === 'inherit' ? empty : values.choice
+  }
+  return {
+    mode: 'create',
+    name: values.partName,
+    description: values.partDescription,
+    category: values.categoryId,
+    parameters: values.parameters.map(({ templateId, mappingId, value }) => [
+      templateId,
+      mappingId,
+      value,
+    ]),
+    manufacturer: values.manufacturerId && [values.manufacturerId, values.mpn],
+    supplier: values.supplierId && [values.supplierId, values.sku],
+    tags: tagList(values.tags),
+  }
+}
+
+const tagList = (tags: string) =>
+  tags
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter(Boolean)
+
+/** The change `values` make to the fields `names`; a new lot or Part is given whole. */
 export function captureEditorChange(
   batch: Snapshot,
   selected: string,
   values: CaptureEditorValues,
+  names: readonly string[],
 ): CaptureEditDto['change'] {
   const lot = batch.lots.find((candidate) => candidate.id === selected)
   const part = batch.parts.find((candidate) => candidate.id === selected)
   const { label, quantity, location, choice, partId, text } = values
 
   if (lot) {
-    const context = normalizeContextTags(values.captureContext)
     return {
       kind: 'lot',
       id: lot.id,
-      label,
-      part_subject_id: partId || null,
-      quantity,
-      location,
-      ...(JSON.stringify(context) !== JSON.stringify(captureContext(batch, lot.id))
-        ? { context }
+      ...(names.includes('label') ? { label } : {}),
+      ...(names.includes('part_subject_id') ? { part_subject_id: partId || null } : {}),
+      ...(names.includes('quantity') ? { quantity } : {}),
+      ...(names.includes('location') ? { location } : {}),
+      ...(names.includes('context')
+        ? { context: normalizeContextTags(values.captureContext) }
         : {}),
     }
   }
   if (part) {
-    // Only a changed assignment is retained, so ordinary Part edits add no location history.
-    const location =
-      JSON.stringify(values.partLocation) !== JSON.stringify(part.location ?? empty)
-        ? { location: values.partLocation }
-        : {}
+    const savedChoice = () => {
+      if (values.partMode === 'create') {
+        const spec = keepDescription(partSpecFromValues(batch, values), part)
+        return { mode: 'create' as const, spec }
+      }
+      return choice.mode === 'inherit' ? empty : choice
+    }
+
     return {
       kind: 'part',
       id: part.id,
-      label,
-      ...location,
-      choice:
-        values.partMode === 'create'
-          ? { mode: 'create', spec: keepDescription(partSpecFromValues(batch, values), part) }
-          : choice.mode === 'inherit'
-            ? empty
-            : choice,
+      ...(names.includes('label') ? { label } : {}),
+      ...(names.includes('location') ? { location: values.partLocation } : {}),
+      ...(names.includes('choice') ? { choice: savedChoice() } : {}),
     }
   }
   if (selected === 'add_part') {
@@ -196,10 +247,7 @@ export function partSpecFromValues(
           sku: values.sku,
         }
       : null,
-    tags: values.tags
-      .split(',')
-      .map((tag) => tag.trim())
-      .filter(Boolean),
+    tags: tagList(values.tags),
   }
 }
 

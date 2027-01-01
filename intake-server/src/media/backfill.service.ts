@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { sha256 } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { prepareMediaTransaction } from './transaction.ts'
 import { BACKOFF_MS, CLAIM_EXPIRY_MS, MAX_ATTEMPTS } from './rendition-backfill-policy.ts'
@@ -281,7 +281,7 @@ async function run(
   const renditions = rendered.renditions
   const outcome = await transaction(pool, async (client): Promise<BackfillOutcome> => {
     await prepareMediaTransaction(client)
-    await captureInTransaction(client, binding, held.batch_id)
+    await scopedBatchInTransaction(client, binding, held.batch_id)
     await lockMediaRevision(client, held.batch_id)
     await lockRenditionBackfillPreview(client, held.id)
     if ((await lockOwnedBackfillClaim(client, held.attemptId, ownerId)).rowCount !== 1) {

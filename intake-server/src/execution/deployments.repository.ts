@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
 import { deploymentDesignations, executorDeployments } from './schema.ts'
-import type { Designation } from './model.ts'
+import type { Deployment, Designation } from './model.ts'
 
 export function selectDeploymentBinding(
   client: Pick<PoolClient, 'query'>,
@@ -105,24 +105,20 @@ export function selectTargetDeployment(
   )
 }
 
-export function insertDesignatedDeployment(
-  client: PoolClient,
-  designation: Designation,
-  row: { epoch: string; continuity: string; build: string },
-) {
+export function insertDeployment(client: PoolClient, deployment: Deployment) {
   return client.query(
     `INSERT INTO executor_deployment(
          id, epoch, target_id, context_id, origin, continuity, build, capability
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [
-      designation.deploymentId,
-      row.epoch,
-      designation.targetId,
-      designation.contextId,
-      designation.origin,
-      row.continuity,
-      row.build,
-      designation.capability,
+      deployment.deploymentId,
+      deployment.epoch,
+      deployment.targetId,
+      deployment.contextId,
+      deployment.origin,
+      deployment.continuity,
+      deployment.build,
+      deployment.capability,
     ],
   )
 }

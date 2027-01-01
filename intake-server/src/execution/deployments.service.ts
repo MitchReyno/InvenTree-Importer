@@ -21,11 +21,20 @@ export function selectTargetDeployment(
 
 /** A designated deployment gets a fresh epoch and the designated continuity and build. */
 export function insertDesignatedDeployment(client: PoolClient, designation: Designation) {
-  return repository.insertDesignatedDeployment(client, designation, {
+  return repository.insertDeployment(client, {
+    deploymentId: designation.deploymentId,
     epoch: randomUUID(),
+    targetId: designation.targetId,
+    contextId: designation.contextId,
+    origin: designation.origin,
     continuity: DESIGNATED_CONTINUITY,
     build: FIFTH_EFFECTS_BUILD,
+    capability: designation.capability,
   })
+}
+
+export function insertDeployment(...args: Parameters<typeof repository.insertDeployment>) {
+  return repository.insertDeployment(...args)
 }
 
 export function insertDeploymentDesignation(

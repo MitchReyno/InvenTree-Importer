@@ -354,6 +354,7 @@ describe('merging what identify mode found', () => {
       return transaction(fixture.db.pool, (client) =>
         readMatchWork(
           client,
+          fixture.config,
           batchId,
           {
             lots: read.lots,

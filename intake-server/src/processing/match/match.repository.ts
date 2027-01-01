@@ -9,20 +9,29 @@ type MatchRow = typeof processingMatches.$inferSelect
 
 type Scope = { actorId: string; targetId: string; targetContextId: string }
 
-/** The amendments in the identity of Match row `m`. */
-const AMENDMENTS = `ARRAY(SELECT jsonb_array_elements_text(
-  convert_from(m.identity_bytes,'UTF8')::jsonb->'amendments')::uuid)`
+/**
+ * The amendments behind Match row `m`: those in its identity, and the one that opened its question.
+ * A question whose last search couldn't read InvenTree has been searched for already, so it waits
+ * for Check again.
+ */
+const AMENDMENTS_BEHIND = `(ARRAY(SELECT jsonb_array_elements_text(
+    convert_from(m.identity_bytes,'UTF8')::jsonb->'amendments')::uuid)
+  || ARRAY(SELECT w.proposal_id FROM public.processing_identity_work w
+    JOIN public.processing_identity_work_settlement s ON s.proposal_id=w.proposal_id
+    JOIN public.processing_match_question asked ON asked.id=s.question_id
+    JOIN public.processing_match_question q
+      ON q.lot_id=asked.lot_id AND q.generation=asked.generation
+    WHERE m.state='question' AND w.lot_id=m.lot_id AND q.id=m.question_id))`
 
-/** The amendments of Match row `m`'s identity that no longer hold: `staleAmendments` in SQL. */
-const STALE_AMENDMENT = `(convert_from(m.identity_bytes,'UTF8')::jsonb ? 'amendments'
-  AND ${readsStaleSql(AMENDMENTS)})`
+/** Whether an amendment behind Match row `m` no longer holds: `staleBehind` in SQL. */
+const STALE_AMENDMENT = `(cardinality(${AMENDMENTS_BEHIND}) > 0
+  AND ${readsStaleSql(AMENDMENTS_BEHIND)})`
 
-// TODO(#1584): an open question whose own amendment went stale isn't searched again.
 /**
  * One page of the scope's lots whose Capture binding has moved on from Match's, or whose identity
- * has an amendment that went stale, oldest look or write first. `looks` is a jsonb array of
- * `{ lot_id, skip, looked_at }`: a skipped lot is left out, and a look orders its lot by the later
- * of that look and the lot's last Match write.
+ * or open question rests on an amendment that went stale, oldest look or write first. `looks` is a
+ * jsonb array of `{ lot_id, skip, looked_at }`: a skipped lot is left out, and a look orders its lot
+ * by the later of that look and the lot's last Match write.
  */
 export async function driftedLots(
   db: Pool | PoolClient,
@@ -42,7 +51,7 @@ export async function driftedLots(
        AND m.search_generation=m.settled_generation
        AND NOT EXISTS (SELECT 1 FROM public.capture_lot_retirement r WHERE r.lot_id=m.lot_id)
        AND (public.processing_match_binding(m.lot_id) IS DISTINCT FROM m.binding
-            OR EXISTS (SELECT 1 FROM public.processing_match_question q
+            OR m.state='question' AND EXISTS (SELECT 1 FROM public.processing_match_question q
                        WHERE q.id=m.question_id AND q.state='open' AND q.kind='contribution')
             OR ${STALE_AMENDMENT})
        AND l.skip IS NOT TRUE
