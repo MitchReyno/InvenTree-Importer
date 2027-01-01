@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { clearPending, holdRequest } from '#/processing/pending-messages'
 import { useNavigationGuard } from './useNavigationGuard'
 
 type Guard = ReturnType<typeof useNavigationGuard>
@@ -86,6 +87,16 @@ test('Back saves first too, then goes where it was asked', async () => {
   })
   expect(location.hash).toBe('#batches')
   expect(screen.getByRole('status')).toHaveTextContent('batches')
+})
+
+test('reload and close ask first while a message’s answer hasn’t been seen', () => {
+  render(<Page />)
+  const message = { jobId: 'job', attemptId: 'attempt', text: 'Count them', key: 'key' }
+  act(() => holdRequest('batch:ask', message, 'unconfirmed'))
+  const event = new Event('beforeunload', { cancelable: true })
+  dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(true)
+  act(() => clearPending(''))
 })
 
 test('reload and close keep the leave prompt while anything is unsaved', () => {

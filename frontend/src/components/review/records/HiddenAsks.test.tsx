@@ -68,8 +68,9 @@ test('says so when the message had arrived', async () => {
   holdRequest(KEY, request, 'unconfirmed')
   show(async () => 'receipt')
   await userEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
-  expect(await screen.findByRole('status')).toHaveTextContent('That message was queued.')
-  expect(pendingMessage(KEY).request).toBeNull()
+  expect(await screen.findByRole('status')).toHaveTextContent('“Please check.” was queued.')
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByRole('status')).toBeNull()
 })
 
 test('a refusal that lands after its control has gone is still shown', async () => {
@@ -82,6 +83,22 @@ test('a refusal that lands after its control has gone is still shown', async () 
   showControl(false)
   await act(async () => reply.reject(new IntakeRequestError(409, 'ask_source_changed')))
   expect(screen.getByRole('alert')).toHaveTextContent('“Is it X7R?”: It wasn’t sent')
+})
+
+test('a send that arrives after its control has gone says so, here or in the control', async () => {
+  const user = userEvent.setup()
+  const reply = deferred<unknown>()
+  const showControl = show(() => reply.promise, true)
+  await user.click(screen.getByRole('button', { name: 'Ask Research' }))
+  await user.type(screen.getByLabelText('Message to Research'), 'Is it X7R?')
+  await user.click(screen.getByRole('button', { name: 'Send to Research' }))
+  showControl(false)
+  await act(async () => reply.resolve('receipt'))
+  expect(screen.getByRole('status')).toHaveTextContent('“Is it X7R?” was queued.')
+  showControl(true)
+  expect(screen.getByRole('status')).toHaveTextContent('Asked Research')
+  showControl(false)
+  expect(screen.queryByRole('status')).toBeNull()
 })
 
 test('a new draft retires the old refusal', async () => {

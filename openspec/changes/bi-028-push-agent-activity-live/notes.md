@@ -467,3 +467,15 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Dismissing an old refusal could delete a newer draft. Editing the text now retires the refusal.
     - A lookup for a removed photo's request now says it was queued.
   - Impact check before round 3: `problem` is read by Tell Examine, Ask and the hidden Asks only. Siblings with their own state: the chat box puts refused text back in its stored draft even after it unmounts, sharper-photo requests have their own store, and Images redo is held by the navigation guard.
+  - Round 3 (`318431a97`): two blocking, one PR-B4b's. Three rounds found the same class, so the rule is now written down and tested as a whole: a sent message stays in sight until its outcome has been told, and only its own Discard drops it.
+
+    - Discarding edits also dropped sent Asks and their keys, so asking again could queue twice. `clearDrafts` drops unsent text only. An unresolved Ask no longer counts as an edit, which would have blocked opening another record for good; closing the tab asks first instead.
+    - A receipt found after the session ended, or after the form had gone, was never told. Arrival is now kept in the store until a form or `HiddenAsks.tsx` says so.
+    - `HiddenAsks.sequence.test.tsx` runs sends, lost answers, hidden and reopened forms, edits, discards and ended sessions in random order. It failed when each of three rules was removed, and found one more bug: a form closed and reopened during a send never said the message arrived. 1,000 sequences pass at the deep count.
+
+    | Kept message field | Meaning                         | Set by          | Cleared by                                    | Read by                             | Invariant                                    |
+    | ------------------ | ------------------------------- | --------------- | --------------------------------------------- | ----------------------------------- | -------------------------------------------- |
+    | `text`             | What the form holds             | Typing, a send  | Arrival, its own Discard, a discard of drafts | The forms, the update banner        | Equals the request's text while there is one |
+    | `request`          | Sent, and its answer not known  | A send or retry | Arrival, a definite refusal, its own Discard  | Retry, the banner, the tab's prompt | Never changes between a send and its retries |
+    | `problem`          | Why the last attempt failed     | Its answer      | An edit, a new attempt, its own Discard       | The forms, `HiddenAsks.tsx`         | Only beside the text it is about             |
+    | `queued`           | It arrived, and nobody has said | Its receipt     | The form or `HiddenAsks.tsx` that says so     | The forms, `HiddenAsks.tsx`         | Alone: no text or request beside it          |

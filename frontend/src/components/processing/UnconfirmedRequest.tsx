@@ -38,6 +38,20 @@ export function UnconfirmedRequest({
   )
 }
 
+/** A message found to have arrived, where no form is left to say so. */
+export function QueuedRequest({ text, onDismiss }: { text: string; onDismiss: () => void }) {
+  return (
+    <Notice role="status">
+      <Small>“{text}” was queued.</Small>
+      <Row>
+        <Button size="sm" variant="ghost" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </Row>
+    </Notice>
+  )
+}
+
 /** A message that queued nothing and has no form of its own to go back to. */
 export function RefusedRequest({
   text,

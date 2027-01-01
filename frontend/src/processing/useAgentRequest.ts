@@ -7,6 +7,7 @@ import {
 } from './agent-requests'
 import {
   confirmPending,
+  confirmQueued,
   holdRequest,
   pendingMessage,
   releaseRequest,
@@ -35,7 +36,7 @@ export function useAgentRequest(
       return false
     }
     if (result.outcome === 'saved') {
-      confirmPending(storeKey)
+      confirmQueued(storeKey)
       return true
     }
     if (result.outcome === 'refused') {

@@ -132,4 +132,4 @@ Unconfirmed sends are held by session (`processing/pending-sends.ts`), so any lo
 The server remains authoritative for revision, scope and physical-slot checks.
 
 Every message to an agent (both chat surfaces, Tell Examine, a sharper photo, Records Ask, Images redo) follows `processing/agent-requests.ts`. It names its session, and its request is kept whole (job, attempt, text, key, and an Ask's record and revision), so Retry repeats it whatever the page shows by then.
-An unconfirmed request keeps Retry and Discard even once its form has no session to send to. Where the page couldn't send a new message, Retry asks only for the receipt, so it queues nothing. A refusal that proves nothing was queued is never shown as unconfirmed.
+An unconfirmed request keeps Retry and Discard even once its form has no session to send to. Where the page couldn't send a new message, Retry asks only for the receipt, so it queues nothing. A refusal that proves nothing was queued is never shown as unconfirmed. Its outcome is kept with it (`processing/pending-messages.ts`) until a form has told it, and discarding edits never drops a sent message.

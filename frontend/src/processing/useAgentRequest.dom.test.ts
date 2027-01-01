@@ -12,10 +12,10 @@ const recipient = { jobId: 'job', attemptId: 'attempt' }
 
 afterEach(() => act(() => clearPending('')))
 
-it('forgets a message once it is queued', async () => {
+it('keeps that a message was queued for the next form to say', async () => {
   const { result } = renderHook(() => useAgentRequest('a', async () => 'receipt'))
   await act(async () => expect(await result.current.submit(recipient, 'Count them')).toBe(true))
-  expect(pendingMessage('a')).toEqual({ text: '', request: null })
+  expect(pendingMessage('a')).toEqual({ text: '', request: null, queued: 'Count them' })
 })
 
 it('repeats an unconfirmed request exactly, even from a page opened later', async () => {

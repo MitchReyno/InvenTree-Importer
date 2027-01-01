@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react'
 import styled from 'styled-components'
 import { examineLead } from '#/processing/source'
 import { recipientOf, sameRecipient, sendRequest } from '#/processing/agent-requests'
-import { editPending, usePendingMessage } from '#/processing/pending-messages'
+import {
+  confirmPending,
+  editPending,
+  usePendingMessage,
+  usePendingQueued,
+  useShowsRequest,
+} from '#/processing/pending-messages'
 import { useAgentRequest } from '#/processing/useAgentRequest'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
@@ -36,6 +42,17 @@ export function TellExamine({
   const pollInterval = useRetainedPollInterval()
   const text = usePendingMessage(storeKey)
   const [outcome, setOutcome] = useState<string | null>(null)
+  // Told from the store, whichever form sent it, then forgotten there.
+  const queued = usePendingQueued(storeKey)
+  if (queued && outcome === null) {
+    setOutcome(CHAT_CONFIRMATION)
+  }
+  useEffect(() => {
+    if (queued) {
+      confirmPending(storeKey)
+    }
+  }, [queued, storeKey])
+  useShowsRequest(storeKey)
   // Shares Processing's read. The send names the lead session from it and carries no revision, so
   // it waits for a read started after the last live hint.
   const snapshot = useFreshRead({
@@ -63,13 +80,13 @@ export function TellExamine({
   }, [dirty, onDirtyChange])
   useReportDirty(dirty, onDirtyChange)
   if (!visible) {
-    return null
+    // The session may take no more, but the answer about the last message still stands.
+    return outcome && <Small role="status">Your message to Examine: {outcome}</Small>
   }
 
   function settle(queued: boolean) {
     if (queued) {
       onDirtyChange?.(false)
-      setOutcome(CHAT_CONFIRMATION)
     }
   }
 

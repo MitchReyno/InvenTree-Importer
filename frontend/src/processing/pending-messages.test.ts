@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  clearDrafts,
   clearPending,
   confirmPending,
+  confirmQueued,
   editPending,
   hasPendingMessages,
+  hasSentMessages,
   holdRequest,
   pendingMessage,
   releaseRequest,
@@ -54,6 +57,25 @@ describe('pending-messages', () => {
 
     expect(pendingMessage('one/a').text).toBe('')
     expect(pendingMessage('two/a').text).toBe('Second')
+  })
+
+  it('keeps what was sent when drafts are discarded', () => {
+    editPending('one/a', 'Draft')
+    holdRequest('one/b', request, 'sending')
+    holdRequest('one/c', request, 'unconfirmed')
+    clearDrafts('one/')
+    expect(pendingMessage('one/a').text).toBe('')
+    expect(pendingMessage('one/b').request).not.toBeNull()
+    expect(pendingMessage('one/c').request).not.toBeNull()
+    expect(hasSentMessages()).toBe(true)
+  })
+
+  it('keeps that a message arrived, which is no longer unsaved work', () => {
+    holdRequest('one/a', request, 'sending')
+    confirmQueued('one/a')
+    expect(pendingMessage('one/a')).toEqual({ text: '', request: null, queued: 'Try the label' })
+    expect(hasPendingMessages()).toBe(false)
+    expect(hasSentMessages()).toBe(false)
   })
 
   it('tells its listeners of each change, and of nothing else', () => {

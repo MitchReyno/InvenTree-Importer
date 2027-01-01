@@ -7,7 +7,7 @@ import {
   type AgentRecipient,
   type AgentRequest,
 } from '#/processing/agent-requests'
-import { RefusedRequest, UnconfirmedRequest } from './UnconfirmedRequest'
+import { QueuedRequest, RefusedRequest, UnconfirmedRequest } from './UnconfirmedRequest'
 import type {
   BatchRecordDto,
   CaptureSnapshotDto,
@@ -273,9 +273,7 @@ export function ExamineView({
     sharper &&
     orphans.map(([version, { request, state, problem }]) =>
       state === 'sent' ? (
-        <Small key={version} role="status">
-          “{request.text}” was queued.
-        </Small>
+        <QueuedRequest key={version} text={request.text} onDismiss={() => store.clear(version)} />
       ) : state === 'refused' ? (
         <RefusedRequest
           key={version}

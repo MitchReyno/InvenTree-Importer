@@ -53,6 +53,7 @@ test('a confirmed send shows Asked and releases the guard until the value change
     false,
   )
   expect(await screen.findByRole('status')).toHaveTextContent('Asked Research')
+  expect(screen.getByRole('status')).toHaveFocus()
   expect(report).toHaveBeenLastCalledWith(false)
   rerender(<AskControl {...props} value="Resistor" />)
   expect(screen.getByRole('status')).toHaveTextContent('Asked Research')
@@ -62,7 +63,7 @@ test('a confirmed send shows Asked and releases the guard until the value change
   expect(screen.queryByRole('status')).toBeNull()
 })
 
-test('a send that is not confirmed keeps the message and the guard', async () => {
+test('a send that is not confirmed keeps the message, without holding the record', async () => {
   const user = userEvent.setup()
   const { report } = renderAsk(vi.fn(async () => Promise.reject(new Error('lost'))))
   await user.click(screen.getByRole('button', { name: 'Ask Research' }))
@@ -71,7 +72,8 @@ test('a send that is not confirmed keeps the message and the guard', async () =>
   // It may be queued as written, so it can't be edited into another message.
   expect(screen.getByLabelText('Message to Research')).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Retry this message' })).toBeEnabled()
-  expect(report).toHaveBeenLastCalledWith(true)
+  // It is no edit to discard: the page lists it until it is resolved.
+  expect(report).toHaveBeenLastCalledWith(false)
 })
 
 test('an unconfirmed ask keeps its session and record, whatever the page shows at the retry', async () => {

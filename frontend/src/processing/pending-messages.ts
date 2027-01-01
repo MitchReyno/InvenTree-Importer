@@ -13,6 +13,8 @@ export type PendingMessage = {
   request: HeldRequest | null
   /** Why its last attempt failed. Kept here, since its form can go before the answer comes. */
   problem?: string
+  /** The text of a message that arrived, until a form has said so. */
+  queued?: string
 }
 /** A kept message; `sent` once it went out as a request, so it may be queued. */
 export type HeldPendingMessage = { id: string; text: string; sent: boolean }
@@ -22,8 +24,11 @@ const pending = new Map<string, PendingMessage>()
 const listeners = new Set<() => void>()
 const NONE: readonly HeldPendingMessage[] = []
 let heldSnapshot: readonly HeldPendingMessage[] = NONE
+/** Counts every change, for a reader of more than the held messages. */
+let version = 0
 
 function refreshHeldSnapshot() {
+  version += 1
   const next: HeldPendingMessage[] = []
   for (const [id, entry] of pending.entries()) {
     if (entry.text.trim() !== '') {
@@ -82,10 +87,24 @@ export function releaseRequest(storeKey: string, problem?: string) {
   }
 }
 
+/** Keeps only that a message arrived, until whichever form is on screen has said so. */
+export function confirmQueued(storeKey: string) {
+  const current = pending.get(storeKey)
+  if (current) {
+    pending.set(storeKey, { text: '', request: null, queued: current.text })
+    refreshHeldSnapshot()
+  }
+}
+
 export function confirmPending(storeKey: string) {
   if (pending.delete(storeKey)) {
     refreshHeldSnapshot()
   }
+}
+
+/** Whether any message may be queued without its answer having been seen. */
+export function hasSentMessages() {
+  return heldSnapshot.some(({ sent }) => sent)
 }
 
 /** Whether any non-blank message draft is still unsent. */
@@ -104,6 +123,11 @@ export function usePendingRequest(storeKey: string): HeldRequest | null {
     subscribePendingMessages,
     () => pending.get(storeKey)?.request ?? null,
   )
+}
+
+/** The text of a message that arrived and hasn't been told yet, or empty. */
+export function usePendingQueued(storeKey: string): string {
+  return useSyncExternalStore(subscribePendingMessages, () => pending.get(storeKey)?.queued ?? '')
 }
 
 /** Why the kept message's last attempt failed, or empty. */
@@ -132,17 +156,19 @@ export function useShowsRequest(storeKey: string) {
   }, [storeKey])
 }
 
-/** The messages under `prefix` sent or refused, and shown by no mounted control, by store key. */
+/** The messages under `prefix` whose outcome no mounted control shows, by store key. */
 export function useHiddenRequests(prefix: string): string[] {
-  const held = useHeldPendingMessages()
+  useSyncExternalStore(subscribePendingMessages, () => version)
 
-  return held
-    .filter(({ id }) => {
-      const entry = pending.get(id)
+  return [...pending.keys()].filter((id) => {
+    const entry = pending.get(id)
 
-      return id.startsWith(prefix) && !shown.has(id) && Boolean(entry?.request || entry?.problem)
-    })
-    .map(({ id }) => id)
+    return (
+      id.startsWith(prefix) &&
+      !shown.has(id) &&
+      Boolean(entry?.request || entry?.problem || entry?.queued)
+    )
+  })
 }
 
 /** Scope-owned unsent drafts kept readable even when their originating composer is unmounted. */
@@ -150,7 +176,16 @@ export function useHeldPendingMessages(): readonly HeldPendingMessage[] {
   return useSyncExternalStore(subscribePendingMessages, () => heldSnapshot)
 }
 
-/** Drops every unsent message whose key starts with `prefix`, when its drafts are discarded. */
+/** Drops the unsent drafts under `prefix`. What was sent may be queued, so it is kept. */
+export function clearDrafts(prefix: string) {
+  for (const [key, { request, queued }] of [...pending]) {
+    if (key.startsWith(prefix) && !request && !queued) {
+      confirmPending(key)
+    }
+  }
+}
+
+/** Drops every message, sent ones too, whose key starts with `prefix`, when its drafts are discarded. */
 export function clearPending(prefix: string) {
   let removed = false
   for (const key of [...pending.keys()]) {

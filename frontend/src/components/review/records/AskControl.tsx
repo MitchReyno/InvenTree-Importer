@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import styled from 'styled-components'
 import { UnconfirmedRequest } from '#/components/processing/UnconfirmedRequest'
 import { sameRecipient, sameSource, type RecordAsk } from '#/processing/agent-requests'
-import { editPending, usePendingMessage, useShowsRequest } from '#/processing/pending-messages'
+import {
+  confirmPending,
+  editPending,
+  usePendingMessage,
+  usePendingQueued,
+  useShowsRequest,
+} from '#/processing/pending-messages'
 import { useAgentRequest } from '#/processing/useAgentRequest'
 import { space } from '#/theme/generated/tokens'
 import { Button, Small } from '#/components/ui'
@@ -49,15 +55,35 @@ export function AskControl({
   const visible = Boolean(ask.recipient || request.held || problem)
   // The field value the ask was about; a different value means the answer may have arrived.
   const [askedValue, setAskedValue] = useState(value)
-  const focus = useRef<'asked' | 'ask' | 'message' | null>(null)
+  const focus = useRef<'ask' | 'message' | null>(null)
+  // Focus follows an answer only to this form's own press.
+  const pressed = useRef(false)
   const messageRef = useRef<HTMLTextAreaElement>(null)
   const askedRef = useRef<HTMLElement>(null)
   const askRef = useRef<HTMLSpanElement>(null)
 
+  // Told from the store, whichever form sent it, then forgotten there.
+  const queued = usePendingQueued(storeKey)
+  if (queued && !asked) {
+    setAsked(true)
+    setAskedValue(value)
+    setOpened(false)
+  }
+  useEffect(() => {
+    if (queued) {
+      confirmPending(storeKey)
+      if (pressed.current) {
+        pressed.current = false
+        askedRef.current?.focus()
+      }
+    }
+  }, [queued, storeKey])
+
   if (asked && value !== askedValue) {
     setAsked(false)
   }
-  const dirty = open && visible
+  // A sent message isn't an unsaved edit: the page lists it wherever its control goes.
+  const dirty = open && visible && !request.held
   // A read can also hide the message, with no event to report from.
   useEffect(() => {
     report?.(dirty)
@@ -70,20 +96,12 @@ export function AskControl({
     report?.(next)
   }
 
-  function settle(queued: boolean) {
-    if (queued) {
-      setAskedValue(value)
-      focus.current = 'asked'
-      setAsked(true)
-      changeOpen(false)
-    }
-  }
-
   async function handleSend() {
     if (unavailableReason || !ask.recipient || !ask.readyNow()) {
       return
     }
-    settle(await request.submit(ask.recipient, text.trim(), ask.source))
+    pressed.current = true
+    await request.submit(ask.recipient, text.trim(), ask.source)
   }
 
   async function handleRetry() {
@@ -92,7 +110,8 @@ export function AskControl({
       ask.readyNow() &&
       sameRecipient(request.held!, ask.recipient) &&
       sameSource(request.held!, ask.source)
-    settle(await request.retry(!current))
+    pressed.current = true
+    await request.retry(!current)
   }
 
   function close() {
@@ -102,9 +121,7 @@ export function AskControl({
   }
 
   useEffect(() => {
-    if (focus.current === 'asked') {
-      askedRef.current?.focus()
-    } else if (focus.current === 'message') {
+    if (focus.current === 'message') {
       messageRef.current?.focus()
     } else if (focus.current === 'ask') {
       askRef.current?.querySelector('button')?.focus()

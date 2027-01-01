@@ -13,7 +13,7 @@ import { serverQueryKey } from '#/queries/scope'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
 import { recipientOf, sendRequest, type RecordAsk } from '#/processing/agent-requests'
 import { ENDED_SESSIONS } from '#/processing/source'
-import { clearPending } from '#/processing/pending-messages'
+import { clearDrafts } from '#/processing/pending-messages'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import { useDirtySources } from '#/operator/useDirtySources'
@@ -125,7 +125,7 @@ export function RecordsStage({
     setSeenDiscard(discarded)
     setBlocked(false)
     // Unsent Ask messages are record drafts too; the remount must not restore them.
-    clearPending(`${batch.id}:ask:`)
+    clearDrafts(`${batch.id}:ask:`)
   }
   // A failed read after a save keeps the last good records, so the open drafts stay mounted.
   const lastGood = useRef(query.data)
@@ -330,13 +330,13 @@ export function RecordsStage({
 
   function discardChanges() {
     if (selected) {
-      clearPending(`${batch.id}:ask:${selected.key}:`)
+      clearDrafts(`${batch.id}:ask:${selected.key}:`)
       selected.lot_ids.forEach((lot) => forgetSent(sentKey(batch.id, lot)))
     }
     // The matrix's conflict questions are drafts of this page too.
     for (const record of records?.records ?? []) {
       if (record.type === 'parameter') {
-        clearPending(`${batch.id}:ask:${record.key}:conflict`)
+        clearDrafts(`${batch.id}:ask:${record.key}:conflict`)
       }
     }
     // The detail mounts again before the focus moves to it.
@@ -354,8 +354,6 @@ export function RecordsStage({
         <SavingContext.Provider value={{ saving, setSaving }}>
           {processing?.chat && (
             <HiddenAsks
-              // A discard of the page's drafts also ends what is shown of them.
-              key={`${discarded}:${discards}`}
               prefix={`${batch.id}:ask:`}
               send={(request, receiptOnly) =>
                 sendRequest(processing.chat!, batch.id, request, receiptOnly)

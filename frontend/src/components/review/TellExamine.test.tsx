@@ -316,6 +316,7 @@ it('keeps an unconfirmed message recoverable once the batch is archived, and rea
   await waitFor(() => expect(processing.chat).toHaveBeenCalledTimes(2))
   expect(processing.chat.mock.calls[1][4]).toEqual({ receipt_only: 'true' })
   await waitFor(() => expect(screen.queryByLabelText('Instruction for Examine')).toBeNull())
+  expect(screen.getByRole('status')).toHaveTextContent('Queued.')
   expect(processing.read).toHaveBeenCalledTimes(reads)
 })
 
