@@ -205,6 +205,8 @@ describe('read.service', () => {
         { id: older, session: 1, kept: { from: first, patch: 'damaged' } },
         { id: first, session: 2 },
       ])
+      setup.tables.processing_match!.find((row) => row.lot_id === FIRST.lot)!.identity_revision =
+        '2'
 
       const { proposals } = await jobOf(setup, FIRST)
 
