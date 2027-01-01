@@ -1,10 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { bootstrapReply, healthReply } from '@invimport/contracts/testing'
+import { bootstrapReply, healthReply, signInBootstrapReply } from '@invimport/contracts/testing'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { deferred } from '#/test/deferred'
-import { fakeIntake, raw } from '#/test/fake-intake'
+import { fail, fakeIntake, raw } from '#/test/fake-intake'
 import { fixtureHistory } from '#/test/render'
 import { useBootstrapLifecycle } from './useBootstrapLifecycle'
 import { clearUnsavedDrafts, markUnsavedDraft } from './unsaved-drafts'
@@ -182,4 +182,43 @@ test('once an update is needed nothing is offered, adopted or read again', async
   await act(async () => undefined)
   expect(now().bootstrap?.history_id).toBe(fixtureHistory)
   expect(bootstraps()).toBe(before)
+})
+
+test('a health reply naming no history asks bootstrap which build answered', async () => {
+  const { intake, now, bootstraps } = await openPage()
+  const before = bootstraps()
+  intake.on('GET /api/v1/health', () =>
+    raw(
+      new Response(JSON.stringify(healthReply()), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  )
+  await act(() => now().readHealth())
+  await waitFor(() => expect(bootstraps()).toBe(before + 1))
+  expect(now().writesBlocked).toBeNull()
+})
+
+test('in sign-in mode, a refused read and a check for access each ask bootstrap what access there is', async () => {
+  const { intake, now, bootstraps } = await openPage()
+
+  const signedIn = () => signInBootstrapReply({ history_id: fixtureHistory })
+
+  intake.on('GET /api/v1/bootstrap', signedIn)
+  act(() => now().refreshBootstrap())
+  await waitFor(() => expect(now().accessControl).not.toBeNull())
+
+  intake.on('GET /api/v1/batches', () =>
+    fail(403, 'access_denied', 'none', 'InvenTree refused access.'),
+  )
+  const before = bootstraps()
+  const refused = await act(() => now().writeGate.fetch('/api/v1/batches'))
+  expect(refused.status).toBe(403)
+  expect(bootstraps()).toBe(before + 1)
+
+  intake.on('POST /api/v1/session/check', () => ({ status: 'checked' }))
+  act(() => now().accessControl!.checkAgain())
+  await waitFor(() => expect(bootstraps()).toBe(before + 2))
+  await waitFor(() => expect(now().accessControl?.checking).toBe(false))
 })
