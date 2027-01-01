@@ -85,3 +85,4 @@ Implementation started on 2027-01-01.
   - Fixed: what a contiguous run is (the App span has derived values between its hooks); the App suite count; the screenshot exclusion; a second lasting refusal in the `lastingRefusal` test.
   - Rejected: that `client.replaceSession`, `batch.archived` and the question list are now read earlier. Each is a plain value fixed for the render, so no caller can see a different one.
 - **2027-01-01T19:40+11:00, PR-A round 2, Codex gpt-6.2-sol, on `82f3fb0a`:** 0 blocking, 1 non-blocking, fixed: the failure message had no case for a retry refused after the lookup. It also agreed that the earlier reads declined in round 1 change nothing.
+- **2027-01-01T20:10+11:00, PR-A round 3, Codex gpt-6.2-sol, on `da38441c`:** 0 blocking, 3 non-blocking, all plan wording and all fixed: a partial list of the bootstrap hook's outputs, a check list that read as if CI's part had run, and a missing suite in the proposal.
