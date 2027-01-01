@@ -8,14 +8,7 @@ import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { applied, mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
 import { mediaClient } from '#/test/media-evidence'
-import {
-  a,
-  approvedLot,
-  b,
-  batchId,
-  installOperatorReviewTest,
-  operatorReview,
-} from '#/test/operator-review'
+import { a, b, batchId, installOperatorReviewTest } from '#/test/operator-review'
 
 installOperatorReviewTest()
 
@@ -172,36 +165,44 @@ test('a bulk edit discarded while a newer batch is read leaves the next one to i
   await waitFor(() => expect(quantities()).toEqual(['9', '9']))
 })
 
-test('a lot approved while a bulk edit is typed is passed over by select all, which still clears', async () => {
-  const { page, user } = await typeBulk()
+type Page = Awaited<ReturnType<typeof typeBulk>>['page']
+
+/** An approval shows as an issue of its lot (`manualWorkspace` in `review/manual.service.ts`). */
+function approves(page: Page, id: string) {
   const read = vi.mocked(page.manual.workspace).getMockImplementation()!
+  const code = 'original_contribution_already_approved'
+  const issues = [{ code, message: 'Already approved.', lot_id: id, run_id: null }]
   vi.mocked(page.manual.workspace).mockImplementation(async (...asked) => {
     const workspace = await read(...asked)
-    return {
-      ...workspace,
-      lots: workspace.lots.map((lot) =>
-        lot.lot_id === b
-          ? {
-              ...lot,
-              reviewed: false,
-              issues: approvedLot(operatorReview.lots.find(({ lot_id }) => lot_id === b)!).issues,
-            }
-          : lot,
-      ),
-    }
+    const lots = workspace.lots.map((lot) => (lot.lot_id === id ? { ...lot, issues } : lot))
+    return { ...workspace, lots }
   })
   page.addLotUnread()
+}
+
+test.each([
+  ['approved', approves],
+  ['split', (page: Page, id: string) => page.splits(id)],
+])('a lot %s while a bulk edit is typed takes no part in it', async (_, settle) => {
+  const { page, user, preview, quantities } = await typeBulk()
+  const [, before] = quantities()
+
+  const box = (name: string) => screen.getByRole('checkbox', { name })
+
+  settle(page, b)
   await page.readAgain('manual')
-  await waitFor(() =>
-    expect(screen.getByRole('checkbox', { name: 'Select Packet B' })).toBeDisabled(),
-  )
+  await waitFor(() => expect(box('Select Packet B')).toBeDisabled())
 
   const all = screen.getByRole('checkbox', { name: /all/i })
   await user.click(all)
   expect(all).toBeChecked()
   await user.click(all)
   expect(all).not.toBeChecked()
-  expect(screen.getByRole('checkbox', { name: 'Select Packet A' })).not.toBeChecked()
+
+  await user.click(box('Select Packet A'))
+  await preview()
+  await user.click(await screen.findByRole('button', { name: /^Apply to 1 lot/ }))
+  await waitFor(() => expect(quantities()).toEqual(['12', before]))
 })
 
 test('a bulk edit that wasn’t applied says so after the selection changes', async () => {

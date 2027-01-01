@@ -229,7 +229,7 @@ export function ManualWorkspace({
     })
   }
 
-  // A retained approval or a removed lot leaves the selection; history keeps it.
+  // A lot approved, split or merged leaves the selection; history keeps it.
   const selectable = (id: string) => !workspace || canSelect(workspace, id)
 
   const validSelected = selected.filter(selectable)
