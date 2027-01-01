@@ -49,19 +49,11 @@ test('human explicitly chooses one shared new Part with an observed category and
   const onDirty = vi.fn()
   render(
     <BatchCommandsProvider value={batchCommands({ observe: vi.fn() })}>
-      <CaptureEditor
-        batch={batch}
-        selected={partId}
-        frozen={false}
-        dirty={true}
-        onDirty={onDirty}
-        edit={edit}
-      />
+      <CaptureEditor batch={batch} selected={partId} frozen={false} onDirty={onDirty} edit={edit} />
     </BatchCommandsProvider>,
   )
-  onDirty.mockClear()
   await user.click(screen.getByRole('button', { name: 'Reuse a Part' }))
-  expect(onDirty).not.toHaveBeenCalled()
+  expect(onDirty).not.toHaveBeenCalledWith(true)
   await user.click(screen.getByRole('button', { name: 'Create a Part' }))
   await user.type(screen.getByLabelText('New Part name'), 'Resistor Ω')
   await user.click(screen.getByRole('button', { name: 'Save human changes' }))
@@ -71,34 +63,35 @@ test('human explicitly chooses one shared new Part with an observed category and
   expect(category).toHaveAttribute('aria-invalid', 'true')
   expect(category).toHaveAccessibleDescription(/Choose a category\./)
   expect(edit).not.toHaveBeenCalled()
-  onDirty.mockClear()
   await user.type(category, 'resis')
-  expect(onDirty).not.toHaveBeenCalled()
   await user.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Resistors' }))
-  expect(onDirty).toHaveBeenCalledExactlyOnceWith(true)
   await user.click(screen.getByRole('button', { name: 'Save human changes' }))
   await waitFor(() => expect(edit).toHaveBeenCalledOnce())
-  expect(edit).toHaveBeenCalledWith({
-    kind: 'part',
-    id: partId,
-    label: 'Shared resistor',
-    choice: {
-      mode: 'create',
-      spec: {
-        name: 'Resistor Ω',
-        category: {
-          observation_id: categoryId,
-          target_context_id: context,
-          model: 'category',
-          pk: '81',
+  expect(edit).toHaveBeenCalledWith(
+    {
+      kind: 'part',
+      id: partId,
+      choice: {
+        mode: 'create',
+        spec: {
+          name: 'Resistor Ω',
+          category: {
+            observation_id: categoryId,
+            target_context_id: context,
+            model: 'category',
+            pk: '81',
+          },
+          parameters: [],
+          manufacturer: null,
+          supplier: null,
+          tags: [],
         },
-        parameters: [],
-        manufacturer: null,
-        supplier: null,
-        tags: [],
       },
     },
-  })
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
   expect(onDirty).toHaveBeenCalledWith(true)
 })
 

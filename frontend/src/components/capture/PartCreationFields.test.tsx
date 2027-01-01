@@ -28,11 +28,11 @@ const withDraft: CaptureSnapshotDto = {
 }
 
 function show(shown: CaptureSnapshotDto = batch, disabled = false) {
-  const onDirty = vi.fn()
   const submit = vi.fn()
+  const onParameters = vi.fn()
 
   function Form() {
-    const { control, register, handleSubmit } = useForm<CaptureEditorValues>({
+    const { control, register, handleSubmit, getValues } = useForm<CaptureEditorValues>({
       defaultValues: { ...captureEditorDefaults(shown as Snapshot, 'none'), partMode: 'create' },
     })
     return (
@@ -43,7 +43,8 @@ function show(shown: CaptureSnapshotDto = batch, disabled = false) {
           register={register}
           disabled={disabled}
           observe={vi.fn()}
-          onDirty={onDirty}
+          onReading={vi.fn()}
+          onParameters={() => onParameters(getValues('parameters').length)}
         />
         <button type="submit">Save</button>
       </form>
@@ -52,7 +53,7 @@ function show(shown: CaptureSnapshotDto = batch, disabled = false) {
 
   render(<Form />)
 
-  return { onDirty, submit }
+  return { submit, onParameters }
 }
 
 const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
@@ -74,10 +75,9 @@ test('only records of the right kind are offered, drafts among them', async () =
 })
 
 test('a drafted category is chosen by its draft', async () => {
-  const { submit, onDirty } = show(withDraft)
+  const { submit } = show(withDraft)
   await userEvent.type(screen.getByRole('textbox', { name: 'New Part name' }), 'NTC 10k')
   await pick('Existing category', /^Thermistors/)
-  expect(onDirty).toHaveBeenCalledOnce()
   await press('Save')
   expect(submit.mock.lastCall![0]).toMatchObject({
     partName: 'NTC 10k',
@@ -120,11 +120,10 @@ test('a Part needs a category, and says so', async () => {
 })
 
 test('a parameter is added with its template and mapping, or taken away', async () => {
-  const { submit, onDirty } = show()
+  const { submit } = show()
   await userEvent.type(screen.getByRole('textbox', { name: 'New Part name' }), 'R')
   await pick('Existing category', /^Resistors/)
   await press('Add mapped parameter')
-  expect(onDirty).toHaveBeenCalledTimes(2)
   await press('Save')
   expect(submit).not.toHaveBeenCalled()
   expect(screen.getByText('Choose an observed template.')).toBeVisible()
@@ -138,9 +137,7 @@ test('a parameter is added with its template and mapping, or taken away', async 
     { templateId: id(903), mappingId: id(905), value: 'Carbon' },
   ])
 
-  onDirty.mockClear()
   await press('Remove parameter')
-  expect(onDirty).toHaveBeenCalledOnce()
   await press('Save')
   expect(submit.mock.lastCall![0]).toMatchObject({ parameters: [] })
 })
@@ -169,4 +166,12 @@ test('the pickers close with the form', () => {
   for (const name of ['Existing category', 'Existing manufacturer', 'Existing supplier']) {
     expect(picker(name)).toBeDisabled()
   }
+})
+
+test('a parameter added or removed is told at once, with the list as it now is', async () => {
+  const { onParameters } = show()
+  await press('Add mapped parameter')
+  expect(onParameters.mock.calls).toEqual([[1]])
+  await press('Remove parameter')
+  expect(onParameters.mock.calls).toEqual([[1], [0]])
 })

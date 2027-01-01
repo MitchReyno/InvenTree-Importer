@@ -217,10 +217,13 @@ export interface MatchStanding {
     kind: MatchQuestionKindDto
     covered: string
     identity?: MatchIdentityDto
-    /** Opened by an amendment with no search: an unresolved or replacing one. */
-    fromAmendment?: boolean
-    /** Whether Capture still binds the lot as it did when the question was asked. */
-    bindingCurrent?: boolean
+    /**
+     * Set when an unresolved or replacing amendment opened it with no search: whether that
+     * amendment still holds.
+     */
+    amendment?: 'current' | 'stale'
+    /** Whether the search settling was for the Capture binding the question was asked under. */
+    bindingHeld?: boolean
     /** Whether it was asked for the lot's current identity revision and key set. */
     pinned?: boolean
   }
@@ -314,11 +317,15 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   const shown = questionCoveredOf(result)
 
   const asking = (questionKind: MatchQuestionKindDto): MatchStep => {
-    // Kept only for the identity and key set it was asked for; under another it is asked anew.
+    // Kept only for the identity, key set and Capture binding it was asked for, as an answer is
+    // taken only for those; under others it is asked anew. One whose amendment went stale takes
+    // no answer and would be searched for ever.
     if (
+      standing.openQuestion?.amendment !== 'stale' &&
       standing.openQuestion?.kind === questionKind &&
       standing.openQuestion.covered === shown &&
-      standing.openQuestion.pinned !== false
+      standing.openQuestion.pinned !== false &&
+      standing.openQuestion.bindingHeld !== false
     ) {
       return { kind: 'keep_question' }
     }
@@ -329,8 +336,8 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   // identity it asked about is still the lot's: a new identity from Examine or the operator is
   // searched afresh.
   if (
-    standing.openQuestion?.fromAmendment === true &&
-    standing.openQuestion.bindingCurrent !== false &&
+    standing.openQuestion?.amendment === 'current' &&
+    standing.openQuestion.bindingHeld !== false &&
     standing.openQuestion.pinned !== false &&
     canonicalRecord(standing.openQuestion.identity ?? null) === canonicalRecord(standing.identity)
   ) {

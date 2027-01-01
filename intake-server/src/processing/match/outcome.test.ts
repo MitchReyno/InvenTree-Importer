@@ -195,7 +195,7 @@ describe('outcome', () => {
           kind: 'conflict',
           covered: questionCoveredOf(matchResult()),
           identity: base,
-          fromAmendment: true,
+          amendment: 'current',
         },
       }),
       { kind: 'keep_question' },
@@ -208,7 +208,7 @@ describe('outcome', () => {
           kind: 'conflict',
           covered: questionCoveredOf(matchResult()),
           identity: base,
-          fromAmendment: true,
+          amendment: 'current',
         },
       }),
       { kind: 'clear' },
@@ -382,22 +382,54 @@ describe('outcome', () => {
     )
   })
 
-  test("an amendment's question lapses when Capture binds the lot elsewhere", () => {
+  test('a question whose amendment went stale is never kept, whatever the search finds', () => {
+    const identity = { kind: 'operator' as const, revision: '1' }
+    const found = matchResult({ searched: 'local_only', keys: [] })
+    const asked = (amendment: 'current' | 'stale' | undefined) =>
+      nextStep(found, {
+        identity,
+        openQuestion: {
+          kind: 'unresolved',
+          covered: questionCoveredOf(found),
+          identity,
+          ...(amendment ? { amendment } : {}),
+        },
+      })
+
+    assert.deepEqual(asked(undefined), { kind: 'keep_question' })
+    assert.deepEqual(asked('current'), { kind: 'keep_question' })
+    assert.deepEqual(asked('stale'), { kind: 'question', questionKind: 'unresolved' })
+  })
+
+  test("an amendment's question lapses once the lot is searched under another Capture binding", () => {
     const identity = { kind: 'examine' as const, proposal_id: PROPOSAL }
-    const asked = (bindingCurrent: boolean) =>
+    const asked = (bindingHeld: boolean) =>
       nextStep(matchResult(), {
         identity,
         openQuestion: {
           kind: 'conflict',
           covered: questionCoveredOf(matchResult()),
           identity,
-          fromAmendment: true,
-          bindingCurrent,
+          amendment: 'current',
+          bindingHeld,
         },
       })
 
     assert.deepEqual(asked(true), { kind: 'keep_question' })
     assert.deepEqual(asked(false), { kind: 'clear' })
+  })
+
+  test('a question asked for the same identity is asked again once the lot is searched under another Capture binding', () => {
+    const identity = { kind: 'examine' as const, proposal_id: PROPOSAL, amendments: [LOT] }
+    const found = matchResult({ searched: 'local_only', keys: [] })
+    const asked = (bindingHeld: boolean) =>
+      nextStep(found, {
+        identity,
+        openQuestion: { kind: 'unresolved', covered: questionCoveredOf(found), bindingHeld },
+      })
+
+    assert.deepEqual(asked(true), { kind: 'keep_question' })
+    assert.deepEqual(asked(false), { kind: 'question', questionKind: 'unresolved' })
   })
 
   test('an outcome whose modes do not fit its basis is refused', () => {

@@ -364,6 +364,9 @@ const MATRIX_ENTRY = /script: '([^']+)'(?:, shard: '([^']*)')?/g
 // A case deadline changes how long a case may run, not which files run. pnpm hands an argument
 // to a script's last command, so it is read only where the script is one Vitest run.
 const CASE_DEADLINE = /^\s+--testTimeout=\d+(?=\s|$)/
+// One shard of the run's files, from the job's matrix. The coverage table's test checks that the
+// matrix holds every shard.
+const MATRIX_SHARD = /^\s+--shard=\$SHARD(?=["\s]|$)/
 const ONE_VITEST_RUN = /^vitest run\b(?!.*(?:&&|\|\||;))/
 
 /** Whether the text after a call closes a quote that the text before it, on its line, left open. */
@@ -397,7 +400,7 @@ function workflowProblems(context, { name, text }) {
         problems.push(`${name} calls ${packageName} ${script}, which the package does not have`)
       }
       const read = ONE_VITEST_RUN.test(pkg.scripts[script] ?? '')
-        ? rest.replace(CASE_DEADLINE, '')
+        ? rest.replace(CASE_DEADLINE, '').replace(MATRIX_SHARD, '')
         : rest
       // The line may go on with the shell's own words, or close the quoted command the call is in.
       if (!/^\s*(?:$|\d?>|[|;&])/.test(read) && !closesQuote(read, before)) {

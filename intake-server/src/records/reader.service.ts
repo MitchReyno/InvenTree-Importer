@@ -104,6 +104,7 @@ export function recordsReader(
       match && processing
         ? await readMatchWork(
             client,
+            binding,
             batchId,
             {
               lots: match.lots,

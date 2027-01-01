@@ -13,7 +13,7 @@ import {
 import { strictJson } from '@invimport/contracts/json'
 import { appendEvent, sha256, verifyBytes } from '#/db/authority.ts'
 import { transaction } from '#/db/database.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { sealed } from '#/processing/model.ts'
 import { BlobStore, MIN_GC_AGE_MS } from '#/media/blobs/blob-store.service.ts'
@@ -296,8 +296,8 @@ function retainedMarks(bytes: Buffer | null, digest: Buffer | null): MediaViewMa
 }
 
 async function batchStream(client: PoolClient, binding: CaptureBinding, batchId: string) {
-  const capture = await captureInTransaction(client, binding, batchId)
-  return capture.streamId
+  const batch = await scopedBatchInTransaction(client, binding, batchId)
+  return batch.streamId
 }
 
 async function settleFailed(

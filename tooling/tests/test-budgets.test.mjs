@@ -243,9 +243,11 @@ test('one report covers every job, and one job over budget hides no other', (t) 
   })
   const artifacts = {
     'test-speed-frontend': { files: [slow('frontend', 'a')], elapsed: { 'frontend unit': 40 } },
-    'test-speed-frontend-component': { files: [{ ...slow('frontend', 'b'), kind: 'component' }] },
+    'test-speed-frontend-component-1': { files: [{ ...slow('frontend', 'b'), kind: 'component' }] },
+    'test-speed-frontend-component-2': { files: [{ ...slow('frontend', 'h'), kind: 'component' }] },
     'test-speed-intake-packages': { files: [slow('contracts', 'c')] },
-    'test-speed-intake-unit': { files: [slow('intake-server', 'd')] },
+    'test-speed-intake-unit-1': { files: [slow('intake-server', 'd')] },
+    'test-speed-intake-unit-2': { files: [] },
     'test-speed-intake-policy': { files: [{ ...slow('intake-server', 'e'), kind: 'policy' }] },
     'test-speed-intake-pg': { files: [{ ...slow('intake-server', 'f'), kind: 'integration' }] },
     'test-speed-intake-functional': {
@@ -271,13 +273,16 @@ test('one report covers every job, and one job over budget hides no other', (t) 
     },
   })
   assert.deepEqual(over.violations, [
-    'frontend/src/a.test.ts: 3.00 s over the unit budget of 1 s',
-    'frontend unit: 40.00 s elapsed over its gate of 26 s',
-    'intake-server/src/d.test.ts: 3.00 s over the unit budget of 1 s',
+    'Frontend other: frontend/src/a.test.ts: 3.00 s over the unit budget of 1 s',
+    'Frontend other: frontend unit: 40.00 s elapsed over its gate of 26 s',
+    'Intake unit (1/2): intake-server/src/d.test.ts: 3.00 s over the unit budget of 1 s',
   ])
   assert.match(over.text, /^\*\*3 over an enforced budget\.\*\*$/m)
-  assert.match(over.text, /Over budget \(not failing\):\n\n- contracts\/src\/c\.test\.ts/)
-  assert.equal([...over.text.matchAll(/^### /gm)].length, 7)
+  assert.match(
+    over.text,
+    /Over budget \(not failing\):\n\n- Packages and tooling: contracts\/src\/c\.test\.ts/,
+  )
+  assert.equal([...over.text.matchAll(/^### /gm)].length, 9)
 })
 
 test('timings a selected job did not leave are named and fail, and the rest is still reported', (t) => {
@@ -285,10 +290,11 @@ test('timings a selected job did not leave are named and fail, and the rest is s
   const result = reportOn(t, { 'test-speed-frontend': { ...unit, missing: ['reports/a.json'] } })
   assert.deepEqual(result.absent, [
     'Frontend other: no report for `reports/a.json`',
-    'Frontend component: no timings could be read; see that job for why',
+    'Frontend component (1/2): no timings could be read; see that job for why',
+    'Frontend component (2/2): no timings could be read; see that job for why',
   ])
   assert.deepEqual(result.violations, [])
-  assert.match(result.text, /^\*\*2 with no timings\.\*\*$/m)
+  assert.match(result.text, /^\*\*3 with no timings\.\*\*$/m)
   assert.match(result.text, /^### Frontend other$/m)
   assert.match(result.text, /App\.feature\.test\.tsx/)
 })
@@ -297,17 +303,18 @@ test('timings cut short, or none at all, leave the other jobs reported', (t) => 
   const files = readVitest(VITEST, 'frontend', VITEST_PROJECTS)
   const cut = reportOn(t, {
     'test-speed-frontend': { files },
-    'test-speed-frontend-component': '{"artifact": "test-speed-fr',
+    'test-speed-frontend-component-1': { files: [] },
+    'test-speed-frontend-component-2': '{"artifact": "test-speed-fr',
   })
   assert.deepEqual(cut.absent, [
-    'Frontend component: no timings could be read; see that job for why',
+    'Frontend component (2/2): no timings could be read; see that job for why',
   ])
   assert.match(cut.text, /^### Frontend other$/m)
   const nothing = run([join(tmpdir(), `no-download-${process.pid}`), '--suite', 'frontend'])
-  assert.equal(nothing.absent.length, 2)
+  assert.equal(nothing.absent.length, 3)
 })
 
-test('each job is scaled by its own runner’s speed', (t) => {
+test('each job, and each shard of one, is scaled by its own runner’s speed', (t) => {
   const names = Array.from({ length: 25 }, (_, index) => `frontend/src/f${index}.test.tsx`)
   const at = (seconds) => ({
     files: names.map((file) => ({
@@ -320,15 +327,22 @@ test('each job is scaled by its own runner’s speed', (t) => {
   })
   const { violations, text } = reportOn(
     t,
-    { 'test-speed-frontend': at(1), 'test-speed-frontend-component': at(3) },
+    {
+      'test-speed-frontend': at(1),
+      'test-speed-frontend-component-1': at(3),
+      'test-speed-frontend-component-2': at(1.5),
+    },
     {
       budgets: SCALED_BUDGETS,
       reference: { 'frontend component': Object.fromEntries(names.map((n) => [n, 1])) },
     },
   )
   assert.deepEqual(violations, [])
-  assert.match(text, /### Frontend other[^]*\| frontend \| 1\.00 \|[^]*### Frontend component/)
-  assert.match(text, /### Frontend component[^]*\| frontend \| 3\.00 \|/)
+  assert.match(text, /### Frontend other[^]*\| frontend \| 1\.00 \|[^]*### Frontend component \(1/)
+  assert.match(
+    text,
+    /\(1\/2\)\n[^]*\| frontend \| 3\.00 \|[^]*\(2\/2\)\n[^]*\| frontend \| 1\.50 \|/,
+  )
 })
 
 test('the report needs a suite it knows', () => {
@@ -338,12 +352,13 @@ test('the report needs a suite it knows', () => {
 })
 
 test('the report expects the artifacts the workflows upload, no more and no fewer', () => {
+  // A job split into shards uploads one artifact for each.
   const uploads = (file) =>
     [
       ...readFileSync(join(ROOT, '.github/workflows', file), 'utf8').matchAll(
-        /name: (test-speed-[\w-]+)$/gm,
+        /name: (test-speed-[\w-]+?)(-\$\{\{ matrix\.shard \}\})?$/gm,
       ),
-    ].map(([, name]) => name)
+    ].flatMap(([, name, sharded]) => (sharded ? [`${name}-1`, `${name}-2`] : [name]))
   assert.deepEqual(
     [...uploads('test.yml'), ...uploads('intake-tests.yml')].sort(),
     Object.values(SUITES).flatMap(Object.keys).sort(),
@@ -431,6 +446,18 @@ test('a run names each of its projects', () => {
     '--project',
     'feature',
   ])
+})
+
+test('a shard is passed to Vitest, and one that does not exist is refused', () => {
+  assert.equal(projectArguments(['component'], 'r.json', '2/2').at(-1), '--shard=2/2')
+  assert.ok(!projectArguments(['component'], 'r.json').join(' ').includes('--shard'))
+  const shardOf = (...given) =>
+    parseCli(['out', 'list.json', '--only', 'component', ...given]).shard
+  assert.equal(shardOf('--shard', '1/2'), '1/2')
+  assert.equal(shardOf(), null)
+  for (const given of [[], ['2'], ['0/2'], ['3/2'], ['1/2x'], ['--only']]) {
+    assert.throws(() => shardOf('--shard', ...given), /--shard needs <index>\/<count>/)
+  }
 })
 
 test('every Vitest project is in exactly one CI run', () => {
@@ -1097,8 +1124,9 @@ test('no enforced frontend gate fails for the runner’s speed alone', () => {
     )
   }
   for (const [speed, seconds] of [
-    [0.98, 436],
-    [1.82, 803],
+    // Half of a whole run's 436 s and 803 s, with a tenth for an uneven split.
+    [0.98, 240],
+    [1.82, 442],
   ]) {
     const files = filesOf('frontend component', speed)
     assert.deepEqual(failedGates(files, { 'frontend component': seconds }), [])
@@ -1142,15 +1170,15 @@ test('one frontend file that is really slower fails, and slow feature files do n
 
 test('a job with one group reads a slowdown of all of it as a slow runner, until its gate’s ceiling', () => {
   const at = (times) =>
-    failedGates(filesOf('frontend component', times), { 'frontend component': 450 * times })
+    failedGates(filesOf('frontend component', times), { 'frontend component': 240 * times })
   assert.deepEqual(at(2), [])
-  // Below the ceiling, 700 s is too long on a runner of normal speed and not on a slow one.
-  const seconds = { 'frontend component': 700 }
+  // Below the ceiling, 400 s is too long on a runner of normal speed and not on a slow one.
+  const seconds = { 'frontend component': 400 }
   assert.deepEqual(failedGates(filesOf('frontend component', 1), seconds), [
-    "frontend component: 700.00 s elapsed over its gate of 580 s × 1.00 for this run's speed",
+    "frontend component: 400.00 s elapsed over its gate of 320 s × 1.00 for this run's speed",
   ])
   assert.deepEqual(failedGates(filesOf('frontend component', 1.5), seconds), [])
-  assert.deepEqual(at(2.3), ['frontend component: 1035.00 s elapsed over its ceiling of 1000 s'])
+  assert.deepEqual(at(2.3), ['frontend component: 552.00 s elapsed over its ceiling of 550 s'])
 })
 
 test('a scaled gate falls back to its ceiling, and says so, when the run’s speed is unknown', () => {
@@ -1179,12 +1207,12 @@ test('the intake unit run’s gate scales with its own files’ speed, whatever 
   const quick = timedFiles('intake-server', 400, 0.1).map((file) => ({ ...file, kind: 'unit' }))
   const at = (speed, seconds) =>
     failedGates([...filesOf('intake-server unit', speed), ...quick], { [INTAKE_GATE]: seconds })
-  // The slowest CI run measured, and the same time on a runner of normal speed.
-  assert.deepEqual(at(1.76, 662), [])
-  assert.deepEqual(at(1, 662), [
-    `${INTAKE_GATE}: 662.00 s elapsed over its gate of 500 s × 1.00 for this run's speed`,
+  // The second shard is the longer: up to 302 s at the reference speed, here on a slow runner.
+  assert.deepEqual(at(1.76, 531), [])
+  assert.deepEqual(at(1, 531), [
+    `${INTAKE_GATE}: 531.00 s elapsed over its gate of 340 s × 1.00 for this run's speed`,
   ])
-  assert.deepEqual(at(3, 801), [`${INTAKE_GATE}: 801.00 s elapsed over its ceiling of 800 s`])
+  assert.deepEqual(at(3, 561), [`${INTAKE_GATE}: 561.00 s elapsed over its ceiling of 560 s`])
 })
 
 const CONTRACTS_GATE = 'contracts test:unit'

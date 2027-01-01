@@ -1139,7 +1139,11 @@ test('every script the uncollected-test rule counts as CI is one a workflow runs
   for (const script of INTAKE_CI_SCRIPTS) {
     assert.ok(
       workflows.includes('pnpm --filter @invimport/intake-server ' + script + '\n') ||
-        workflows.includes('=pnpm --filter @invimport/intake-server ' + script + '" 2>&1 | tee ') ||
+        ['', ' --shard=$SHARD'].some((shard) =>
+          workflows.includes(
+            '=pnpm --filter @invimport/intake-server ' + script + shard + '" 2>&1 | tee ',
+          ),
+        ) ||
         workflows.includes("script: '" + script + "'"),
       script,
     )
@@ -1347,14 +1351,27 @@ test('intake source rules exclude colocated tests and reserve the fixture alias'
     lintAt(root, config, join(intake, file), source)
   assert.deepEqual(await lint('src/a/x.integration.test.ts'), [])
   assert.ok((await lint('src/main.ts')).includes('no-restricted-imports'))
-  assert.deepEqual(await lint('src/dev/fake-main.ts'), [])
+  assert.deepEqual(await lint('src/dev/fake-inventory.ts'), [])
+  for (const source of [
+    "import '../../tests/support/manual.ts'",
+    "import '../dev/../../tests/fixtures/x.ts'",
+    "export * from '../tests/fixtures/x.ts'",
+  ]) {
+    assert.ok((await lint('src/dev/setup.ts', source)).includes('no-restricted-imports'), source)
+    assert.deepEqual(await lint('src/dev/fake-inventory.ts', source), [])
+  }
+  for (const source of ["import './latests/x.ts'", "import '#/dev/state.ts'"]) {
+    assert.deepEqual(await lint('src/dev/setup.ts', source), [], source)
+  }
   for (const source of [
     "void import('#test/support/paths.ts')",
     'void import(`#test/fixtures/${name}`)',
+    "void import('../../tests/support/paths.ts')",
+    'void import(`../tests/fixtures/${name}`)',
   ]) {
     assert.ok((await lint('src/main.ts', source)).includes('no-restricted-syntax'))
     assert.deepEqual(await lint('src/a/x.integration.test.ts', source), [])
-    assert.deepEqual(await lint('src/dev/fake-main.ts', source), [])
+    assert.deepEqual(await lint('src/dev/fake-inventory.ts', source), [])
   }
   assert.deepEqual(await lint('src/main.ts', "void import('#/config.ts')"), [])
 })
