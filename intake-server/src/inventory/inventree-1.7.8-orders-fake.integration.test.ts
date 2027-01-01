@@ -459,9 +459,9 @@ describe('inventree-1.7.8-orders-fake', () => {
 
     const list = `/api/attachment/?model_type=purchaseorder&model_id=${order.pk}&ordering=-upload_date`
     const listed = (await send('GET', `${list}&limit=100&offset=0`)).body as { results: Json[] }
-    assert.sameMembers(
+    assert.deepEqual(
       listed.results.map((row) => row.pk),
-      [first.pk, second.pk],
+      [second.pk, first.pk],
     )
     const headers = { authorization: `Token ${FAKE_WRITER_TOKEN}` }
     const file = await fetch(`${fake.origin}${attachment}`, { headers })

@@ -130,9 +130,11 @@ async function attachmentTargetHeld(client: Client, modelType: string, pk: strin
  */
 async function companyPartDeleted(client: Client, pk: string) {
   const issued = await client.query(
-    `SELECT 1 FROM fake_supported_pk_seq
+    `SELECT 1 FROM fake_supported_pk
      WHERE is_called AND $1::bigint BETWEEN ${FIRST_PKS.supported} AND last_value
-       AND NOT EXISTS (SELECT 1 FROM fake_supported WHERE pk = $1::bigint)`,
+       AND NOT EXISTS (SELECT 1 FROM fake_manufacturer_part WHERE pk = $1::bigint)
+       AND NOT EXISTS (SELECT 1 FROM fake_supplier_part WHERE pk = $1::bigint)
+       AND NOT EXISTS (SELECT 1 FROM fake_parameter WHERE pk = $1::bigint)`,
     [pk],
   )
   return Boolean(issued.rowCount)
@@ -141,8 +143,8 @@ async function companyPartDeleted(client: Client, pk: string) {
 /** Whether an attachment of this record, seeded or uploaded, has the file name already. */
 async function fileNameTaken(client: Client, { modelType, modelId: pk, filename }: Upload) {
   const taken = await client.query(
-    `SELECT 1 FROM fake_listed_attachment
-     WHERE model_type = $1 AND model_id = $2 AND regexp_replace(attachment, '^.*/', '') = $3`,
+    `SELECT 1 FROM fake_attachment
+     WHERE model_type = $1 AND model_id = $2 AND filename = $3`,
     [modelType, pk, filename],
   )
   return Boolean(taken.rowCount)

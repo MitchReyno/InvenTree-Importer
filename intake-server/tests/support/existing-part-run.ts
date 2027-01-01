@@ -84,7 +84,7 @@ export async function partHolds(f: Effects) {
       )
     ).rows as { number: string; company: string }[]
   const parameters = await pool.query(
-    "SELECT pk, data FROM fake_match_parameter WHERE model_type = 'part' AND model_id = $1",
+    "SELECT pk, data FROM fake_parameter WHERE model_type = 'part' AND model_id = $1",
     [EXISTING_PART],
   )
   return {

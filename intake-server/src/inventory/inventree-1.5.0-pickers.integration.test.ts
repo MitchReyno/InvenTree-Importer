@@ -188,8 +188,8 @@ describe('inventree-1.5.0-pickers', () => {
         status: recorded.status,
         body: row(recorded.body as Json, locations),
       })
-      assert.deepEqual(await send('GET', '/api/stock/location/12999/'), NOT_FOUND.location)
-      assert.deepEqual(await send('GET', '/api/company/12999/'), NOT_FOUND.supplier)
+      assert.deepEqual(await send('GET', '/api/stock/location/14999/'), NOT_FOUND.location)
+      assert.deepEqual(await send('GET', '/api/company/14999/'), NOT_FOUND.supplier)
       const company = caseNamed('company_read').response.body as Json
       assert.deepEqual(await send('GET', `/api/company/${companies.get(3)}/`), {
         status: 200,

@@ -153,12 +153,12 @@ async function existing(t: TestContext): Promise<KindsBatch> {
     if (now) {
       await fixture.fake.seedMatch({ attachments: [DATASHEET], parameters: [POWER] })
     } else {
-      await pool.query('DELETE FROM fake_match_attachment WHERE pk = $1', [DATASHEET.pk])
-      await pool.query('DELETE FROM fake_match_parameter WHERE pk = $1', [POWER.pk])
+      await pool.query('DELETE FROM fake_attachment WHERE pk = $1', [DATASHEET.pk])
+      await pool.query('DELETE FROM fake_parameter WHERE pk = $1', [POWER.pk])
     }
     const image = now ? '/media/part_images/r.png' : null
-    await pool.query('UPDATE fake_match_part SET image = $1 WHERE pk = 144', [image])
-    await pool.query('UPDATE fake_match_parameter SET data = $2 WHERE pk = $1', [
+    await pool.query('UPDATE fake_part SET image = $1 WHERE pk = 144', [image])
+    await pool.query('UPDATE fake_parameter SET data = $2 WHERE pk = $1', [
       tolerance.pk,
       now ? '7%' : tolerance.data,
     ])

@@ -553,10 +553,10 @@ describe('catalogue-creates-sequence', () => {
   }
 
   const TABLES: Partial<Record<RecordName, string>> = {
-    memory: 'fake_match_category',
-    eprom: 'fake_match_category',
+    memory: 'fake_category',
+    eprom: 'fake_category',
     resistance: 'fake_template',
-    resistanceLink: 'fake_match_category_parameter',
+    resistanceLink: 'fake_category_parameter',
     acme: 'fake_company',
   }
 

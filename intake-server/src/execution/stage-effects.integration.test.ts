@@ -32,7 +32,7 @@ describe('stage-effects', () => {
         { pk: 202, name: 'Tolerance' },
       ],
     })
-    await stage.fixture.db.pool.query('UPDATE fake_match_part SET image=$1,link=$2 WHERE pk=144', [
+    await stage.fixture.db.pool.query('UPDATE fake_part SET image=$1,link=$2 WHERE pk=144', [
       fields.image ?? null,
       fields.link ?? null,
     ])
@@ -97,9 +97,7 @@ describe('stage-effects', () => {
         assert.strictEqual(effect.certainty, 'confirmed')
         assert.deepEqual(effect.remotePks, ['144'])
         assert.strictEqual(effect.conflict, null)
-        const stored = await stage.fixture.db.pool.query(
-          'SELECT image FROM fake_match_part WHERE pk=144',
-        )
+        const stored = await stage.fixture.db.pool.query('SELECT image FROM fake_part WHERE pk=144')
         assert.match(stored.rows[0].image, /^\/media\/part_images\//)
       } finally {
         await stage.dispose()
@@ -182,7 +180,7 @@ describe('stage-effects', () => {
         })
         // Someone sets RES-0144's image between approval and apply.
         await stage.fixture.db.pool.query(
-          "UPDATE fake_match_part SET image='/media/part_images/someone-else.png' WHERE pk=144",
+          "UPDATE fake_part SET image='/media/part_images/someone-else.png' WHERE pk=144",
         )
         const result = await stage.apply(runId)
         assert.strictEqual(result.state, 'settled_incomplete', JSON.stringify(result))
@@ -193,9 +191,7 @@ describe('stage-effects', () => {
         )!
         assert.strictEqual(effect.certainty, 'none')
         assert.strictEqual(effect.conflict, 'image_present')
-        const stored = await stage.fixture.db.pool.query(
-          'SELECT image FROM fake_match_part WHERE pk=144',
-        )
+        const stored = await stage.fixture.db.pool.query('SELECT image FROM fake_part WHERE pk=144')
         assert.strictEqual(stored.rows[0].image, '/media/part_images/someone-else.png')
         await expect(
           stage.recover(runId, effect.operationKey, 'resume_effect'),
@@ -278,7 +274,7 @@ describe('stage-effects', () => {
         })
         assert.deepEqual(JSON.parse(writes[2].body.toString('utf8')), { data: '1%' })
         const part = await stage.fixture.db.pool.query(
-          'SELECT link,image FROM fake_match_part WHERE pk=144',
+          'SELECT link,image FROM fake_part WHERE pk=144',
         )
         assert.deepEqual(part.rows[0], {
           link: 'https://maker.invalid/res-0144',
@@ -349,7 +345,7 @@ describe('stage-effects', () => {
             { pk: 5502, model_type: 'part', model_id: 144, template: 201, data: '10 kΩ' },
           ],
         })
-        await stage.fixture.db.pool.query("UPDATE fake_match_parameter SET data='5%' WHERE pk=5501")
+        await stage.fixture.db.pool.query("UPDATE fake_parameter SET data='5%' WHERE pk=5501")
         // The first scoped response proves each conflict even when the reported total is larger.
         await stage.fixture.fake.fault('list_count_ahead')
         const result = await stage.apply(runId)
@@ -366,7 +362,7 @@ describe('stage-effects', () => {
         assert.strictEqual(byKey(gapsFillKey(plan.gapsFills![1])).conflict, 'parameter_present')
         assert.strictEqual(byKey(gapsFillKey(plan.gapsFills![2])).conflict, 'parameter_filled')
         const values = await stage.fixture.db.pool.query(
-          'SELECT pk,data FROM fake_match_parameter WHERE model_id=144 ORDER BY pk',
+          'SELECT pk,data FROM fake_parameter WHERE model_id=144 ORDER BY pk',
         )
         assert.deepEqual(values.rows, [
           { pk: '5501', data: '5%' },

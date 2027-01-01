@@ -122,7 +122,7 @@ describe('deleted-created-records-sequence', () => {
       return !world.deletedAt.has('create_part')
     }
     if (kind === 'create_stock') {
-      return (await fake.stocks()).some((item: { pk: string }) => String(item.pk) === pk)
+      return (await fake.items()).some((item: { pk: string }) => String(item.pk) === pk)
     }
     const model =
       kind === 'create_location' ? 'location' : kind === 'create_company' ? 'company' : kind

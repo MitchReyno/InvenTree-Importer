@@ -430,9 +430,7 @@ describe('existing-part-changes-sequence', () => {
       case 'value_edited':
         return fake.changeOwnRecord('parameter', value)
       case 'value_matched':
-        return db.pool.query("UPDATE fake_match_parameter SET data = '4.7 kΩ' WHERE pk = $1", [
-          value,
-        ])
+        return db.pool.query("UPDATE fake_parameter SET data = '4.7 kΩ' WHERE pk = $1", [value])
       case 'value_deleted':
         return fake.deleteOwnRecord('parameter', value)
       case 'template_deleted':
@@ -781,26 +779,27 @@ describe('existing-part-changes-sequence', () => {
 
   /** The records of the run's own that InvenTree holds and no effect names, newest first. */
   async function unnamedRecords(f: Effects, states: SupportedState[], step: Step) {
-    const families: Partial<Record<Step, string>> = {
-      note: 'parameter',
-      makerPart: 'manufacturer',
-      supplierPart: 'supplier',
+    const creates: Partial<Record<Step, [string, number | string]>> = {
+      acme: ['fake_company WHERE pk >= $1', FIRST_PKS.catalogue],
+      note: ['fake_parameter WHERE pk >= $1', FIRST_PKS.supported],
+      makerPart: ['fake_manufacturer_part WHERE pk >= $1', FIRST_PKS.supported],
+      supplierPart: ['fake_supplier_part WHERE pk >= $1', FIRST_PKS.supported],
+      stock: ['fake_stock WHERE pk >= $1', FIRST_PKS.stock],
     }
-    const [from, value] =
-      step === 'acme'
-        ? ['fake_company WHERE pk >= $1', FIRST_PKS.catalogue]
-        : isFile(step)
-          ? [
-              "fake_part_attachment WHERE model_type = 'manufacturerpart' AND comment = $1",
-              WRITES[step].comment,
-            ]
-          : ['fake_supported WHERE family = $1', families[step] ?? null]
+    const made = isFile(step)
+      ? ([
+          "fake_attachment WHERE model_type = 'manufacturerpart' AND comment = $1",
+          WRITES[step].comment,
+        ] as const)
+      : creates[step]
+    if (!made) {
+      return []
+    }
     const { rows } = await f.fixture.db.pool.query<{ pk: string }>(
-      `SELECT pk::text FROM ${from} ORDER BY pk DESC`,
-      [value],
+      `SELECT pk::text FROM ${made[0]} ORDER BY pk DESC`,
+      [made[1]],
     )
-    const held = step === 'stock' ? await f.fixture.fake.items() : rows
-    return held
+    return rows
       .map(({ pk }) => pk)
       .filter((pk) => !states.some((state) => state.remotePks.includes(pk)))
   }
@@ -954,8 +953,8 @@ describe('existing-part-changes-sequence', () => {
       return
     }
     const made = {
-      supplierPart: "SELECT body->>'manufacturer_part' AS part FROM fake_supported WHERE pk = $1",
-      datasheet: 'SELECT part::text FROM fake_part_attachment WHERE pk = $1',
+      supplierPart: 'SELECT manufacturer_part AS part FROM fake_supplier_part WHERE pk = $1',
+      datasheet: 'SELECT model_id AS part FROM fake_attachment WHERE pk = $1',
     }
     for (const step of ['supplierPart', 'datasheet'] as const) {
       const state = world.steps.includes(step) ? stateOf(states, world, step) : null

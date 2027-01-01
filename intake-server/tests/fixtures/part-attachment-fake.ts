@@ -1,16 +1,3 @@
-import type { Pool } from 'pg'
-import { FIRST_PKS } from './inventree-1.5.0-shared.ts'
-
-export async function initializePartAttachmentFake(pool: Pool) {
-  await pool.query(
-    `CREATE TABLE IF NOT EXISTS fake_part_attachment(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_PKS.attachment}) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),part text NOT NULL,filename text NOT NULL,comment text NOT NULL,media_type text NOT NULL,bytes bytea NOT NULL)`,
-  )
-  // `part` holds the PK of whatever record the file is on.
-  await pool.query(
-    `ALTER TABLE fake_part_attachment ADD COLUMN IF NOT EXISTS model_type text NOT NULL DEFAULT 'part'`,
-  )
-}
-
 const HEADER =
   /^Content-Disposition: form-data; name="([a-z_]+)"(?:; filename="([^"\r\n]+)")?(?:\r\nContent-Type: ([a-z]+\/[a-z]+))?$/
 

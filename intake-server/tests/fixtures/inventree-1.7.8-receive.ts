@@ -20,7 +20,7 @@ import {
   type Json,
   type Turn,
 } from './inventree-1.5.0-shared.ts'
-import { statusNamed, stockDetails, storeStockDetails } from './inventree-1.5.0-stock-details.ts'
+import { statusNamed, stockDetails } from './inventree-1.5.0-stock-details.ts'
 import { supplierPartRow, type SupplierPartRow } from './inventree-1.7.8-order-links.ts'
 import {
   COMPLETE,
@@ -225,9 +225,7 @@ async function receivedItem(
     [item.quantity, part.pack],
   )
   const { quantity } = pieces.rows[0]!
-  const row = await insertStock(client, requestId, part.part, item.location, quantity)
-  await client.query('UPDATE fake_stock SET barcode_hash = $2 WHERE pk = $1', [row.pk, hash])
-  const fields = {
+  const details = {
     // A packaging the receipt leaves out is the supplier part's own.
     packaging: part.packaging,
     ...('stored' in item.details ? item.details.stored : {}),
@@ -237,6 +235,13 @@ async function receivedItem(
     purchase_order: Number(order),
     supplier_part: Number(part.pk),
   }
-  await storeStockDetails(client, row.pk, fields, false)
-  return stockRead(await detailed(client, { ...row, barcode_hash: hash }), null)
+  const row = await insertStock(client, {
+    request_id: requestId,
+    part: part.part,
+    location: item.location,
+    quantity,
+    barcode_hash: hash,
+    details,
+  })
+  return stockRead(await detailed(client, row), null)
 }
