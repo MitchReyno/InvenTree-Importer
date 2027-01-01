@@ -64,6 +64,10 @@ const RESIDUE_TABLES = [
 
 const HISTORY_SQL = 'UPDATE public.history_identity SET id = gen_random_uuid() WHERE singleton'
 
+/** The last thing a run without --write prints. */
+const NOTHING_CHANGED =
+  '\nNothing was changed. To remove these batches, run: pnpm dev:wipe-batches --write\n'
+
 const USAGE = `pnpm dev:wipe-batches
     Print the batches and linked rows the current development database would lose.
 pnpm dev:wipe-batches --write
@@ -370,6 +374,7 @@ async function runBatchWipe({
     }),
   )
   if (!write) {
+    log(NOTHING_CHANGED)
     return { wrote: false, plan }
   }
   if (appRunning) {

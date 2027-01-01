@@ -203,7 +203,12 @@ test('a dry run prints the plan and writes nothing', async () => {
   })
   assert.equal(result.wrote, false)
   assert.equal(transacted, false)
-  assert.match(lines.join(''), /Would remove 1 batch/)
+  const output = lines.join('')
+  assert.match(output, /Would remove 1 batch/)
+  assert.match(
+    output,
+    /\nNothing was changed\. To remove these batches, run: pnpm dev:wipe-batches --write\n$/,
+  )
 })
 
 function openWrite(catalog) {
@@ -284,6 +289,7 @@ test('a write truncates linked tables, rotates history, then removes media files
   assert.equal(statements[1], HISTORY_SQL)
   assert.equal(blobsRemoved, true)
   assert.match(lines.join(''), /Removed the batches/)
+  assert.doesNotMatch(lines.join(''), /Nothing was changed/)
 })
 
 test('a failed history update removes no media files and releases the lock', async () => {
