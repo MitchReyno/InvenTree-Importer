@@ -55,7 +55,7 @@ export function CompanyDecision({
           <Small>{create.detail}</Small>
         </Option>
       )}
-      <Small>Or pick another observed {role} below.</Small>
+      <Small>Or pick another {role} below.</Small>
       <Small>{note}</Small>
       <Small>{scope}</Small>
     </Card>

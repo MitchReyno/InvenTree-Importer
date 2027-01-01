@@ -116,7 +116,7 @@ describe('runner.service', () => {
       const sent = await sentSince(fixture, dispatch)
       assert.strictEqual(sent.filter((value) => value === 'POST /api/stock/').length, 1)
       assert.strictEqual(
-        (await fixture.fake.stocks()).length,
+        (await fixture.fake.items()).length,
         1,
         'exactly one stock item at the end',
       )
@@ -444,7 +444,7 @@ describe('runner.service', () => {
         safe_code: null,
       })
       assert.strictEqual(await guardHolder(fixture, dispatch.runId), 0)
-      assert.strictEqual((await fixture.fake.stocks()).length, 1)
+      assert.strictEqual((await fixture.fake.items()).length, 1)
     } finally {
       await fixture.dispose()
     }

@@ -116,6 +116,71 @@ test('the operator’s own save whose answer was lost is not someone else’s ch
   expect(send).toHaveBeenCalledExactlyOnceWith('Metal film 1%', 'Metal film')
 })
 
+test('while a pick is read the field keeps what it showed, and is then asked about', () => {
+  const { result, rerender, report } = renderField('Resistor')
+  act(() => result.current.setReading(true))
+  expect(report).toHaveBeenLastCalledWith(true)
+  rerender({ value: 'Carbon resistor' })
+  expect(result.current.value).toBe('Resistor')
+  act(() => {
+    result.current.setValue('Metal film')
+    result.current.setReading(false)
+  })
+  expect(result.current.changed).toBe(true)
+})
+
+test('a pick that can’t be read, or is given up, leaves what was shown, and a newer value is asked about', () => {
+  const { result, rerender, report } = renderField('Resistor')
+  act(() => result.current.setReading(true))
+  rerender({ value: 'Carbon resistor' })
+  act(() => result.current.setReading(false))
+  expect(result.current.value).toBe('Resistor')
+  expect(result.current.changed).toBe(true)
+  expect(report).toHaveBeenLastCalledWith(true)
+  act(() => result.current.reset())
+  expect(result.current.value).toBe('Carbon resistor')
+})
+
+test('a pick that can’t be read leaves the field clean when nothing was saved meanwhile', () => {
+  const { result, report } = renderField('Resistor')
+  act(() => result.current.setReading(true))
+  act(() => result.current.setReading(false))
+  expect(result.current.dirty).toBe(false)
+  expect(report).toHaveBeenLastCalledWith(false)
+})
+
+test('a value saved over the operator’s own while a pick is read is asked about', async () => {
+  const { result, rerender } = renderField('Resistor')
+  act(() => result.current.setValue('Metal film'))
+  await act(() => result.current.save(async () => true))
+  act(() => result.current.setReading(true))
+  rerender({ value: 'Theirs' })
+  expect(result.current.value).toBe('Metal film')
+  act(() => {
+    result.current.setValue('Thin film')
+    result.current.setReading(false)
+  })
+  expect(result.current.changed).toBe(true)
+})
+
+test('typing what was saved meanwhile stays typed while a pick is read', () => {
+  const { result, rerender } = renderField('Resistor')
+  act(() => result.current.setReading(true))
+  rerender({ value: 'Carbon resistor' })
+  act(() => result.current.setValue('Carbon resistor'))
+  expect(result.current.value).toBe('Carbon resistor')
+})
+
+test('a choice that landed while another is read is dropped', () => {
+  let landed = false
+  const { result, rerender } = renderHook(() => useDraft('', vi.fn(), () => landed))
+  act(() => result.current[1]('Resistance'))
+  act(() => result.current[4].setReading(true))
+  landed = true
+  rerender()
+  expect(result.current[0]).toBe('')
+})
+
 test('an editor that has closed no longer reports, since its source may be another’s', () => {
   const report = vi.fn()
   const { result, unmount } = renderHook(() => useFieldDraft('A', report))

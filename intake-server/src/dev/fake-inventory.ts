@@ -15,8 +15,22 @@ export async function prepareFakeInventory(pool: Pool): Promise<string> {
   return fake.origin
 }
 
+/**
+ * Refuses tables that kept seeded and created records apart, which no read here can use. The
+ * app's batches name records only they hold, so they are left as they are.
+ */
+async function requireRecordTables(pool: Pool) {
+  const { rows } = await pool.query<{ outdated: boolean }>(
+    "SELECT to_regclass('fake_match_part') IS NOT NULL AS outdated",
+  )
+  if (rows[0]?.outdated) {
+    throw new Error('mock_inventory_outdated')
+  }
+}
+
 /** Answers on `origin` from the tables `prepareFakeInventory` made. */
 export async function startFakeInventory(pool: Pool, origin: string) {
+  await requireRecordTables(pool)
   await seedMockCatalogue(pool)
   return serve(pool, Number(new URL(origin).port), false)
 }

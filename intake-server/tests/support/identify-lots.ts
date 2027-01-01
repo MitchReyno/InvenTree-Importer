@@ -2,7 +2,7 @@ import { tools } from './stage-outputs.ts'
 import { claimLotGroups, lotClaimRuns } from '#/processing/lot-claim.service.ts'
 import { UNPACED } from './claim-pacing.ts'
 import { assert, type TestContext } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
+import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
@@ -19,7 +19,7 @@ import { snapshotOf, matchOf } from './batch-routes.ts'
 export const UNKNOWN = 'Reel TK-0000'
 
 /** An InvenTree read over the owned fake, holding the records given. */
-export async function fakeReader(t: TestContext, fixture: Fixture, records: MatchFakeRecords = {}) {
+export async function fakeReader(t: TestHooks, fixture: Fixture, records: MatchFakeRecords = {}) {
   const fake = await inventoryFake(fixture.db.pool)
   testCleanup(t).after(() => fake.close())
   await fake.seedMatch(records)

@@ -63,11 +63,10 @@ async function fileBatch(t: TestContext) {
     codes: () => blockedCodes(fixture, batchId, [lotId]),
     planned: async () => (await plan(fixture, await next())).effects.map(({ kind }) => kind),
     setImage: (image: string | null) =>
-      pool.query('UPDATE fake_match_part SET image = $1 WHERE pk = 144', [image]),
+      pool.query('UPDATE fake_part SET image = $1 WHERE pk = 144', [image]),
     seedDatasheet: (model_type: string, model_id: number) =>
       fixture.fake.seedMatch({ attachments: [{ ...DATASHEET, model_type, model_id }] }),
-    removeDatasheet: () =>
-      pool.query('DELETE FROM fake_match_attachment WHERE pk = $1', [DATASHEET.pk]),
+    removeDatasheet: () => pool.query('DELETE FROM fake_attachment WHERE pk = $1', [DATASHEET.pk]),
     /** The operator chooses the Part InvenTree has beside a deleted one, which has no files. */
     otherPart: async () => {
       await fixture.fake.seedMatch(besidePart(null))
@@ -165,7 +164,7 @@ const CASES: Record<FilePromise, (t: TestContext) => Promise<void>> = {
     const lost = (await batch.states(runId)).find(({ kind }) => kind === 'datasheet_fill')!
     assert.strictEqual(lost.certainty, 'unknown')
     const { rows } = await pool.query(
-      "SELECT pk::text FROM fake_part_attachment WHERE model_type = 'part'",
+      "SELECT pk::text FROM fake_attachment WHERE model_type = 'part' AND bytes IS NOT NULL",
     )
     const remotePk = rows[0].pk as string
     await batch.fake.changeOwnRecord('attachment', remotePk)

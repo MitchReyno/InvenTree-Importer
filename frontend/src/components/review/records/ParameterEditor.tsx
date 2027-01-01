@@ -11,6 +11,7 @@ import { Button } from '#/components/ui'
 import { ChoicePicker, Input, Label } from '#/forms'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
 import { FieldChanged } from '#/components/capture/FieldChanged'
+import { RecordPicker } from '#/components/capture/RecordPicker'
 import { SaveRow, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
 import { useRecordSaving } from '#/context'
 
@@ -117,7 +118,7 @@ type NewDraft = {
 }
 
 /**
- * Adds a parameter from a template the Part can use, observed or drafted, linked in the Part's
+ * Adds a parameter from a template the Part can use, InvenTree's or drafted, linked in the Part's
  * category by an observed mapping or a link draft.
  */
 export function NewParameter({
@@ -141,7 +142,7 @@ export function NewParameter({
     }
   }
 
-  const [draft, setDraft, , reset] = useDraft<NewDraft>(
+  const [draft, setDraft, , reset, { reading, setReading }] = useDraft<NewDraft>(
     { template: '', mapping: '', value: '' },
     report,
     (value) => {
@@ -183,14 +184,19 @@ export function NewParameter({
 
   return (
     <>
-      <ChoicePicker
+      <RecordPicker
+        batch={batch}
+        kind="parameter_template"
         label="Add a parameter"
         clearable
-        noun="templates"
         placeholder="Choose a template…"
-        choices={templates.map(({ value, label }) => ({ value, label }))}
+        choices={templates}
+        exclude={spec.parameters.flatMap(({ template: taken }) =>
+          'pk' in taken ? [taken.pk] : [],
+        )}
         value={draft.template}
         disabled={disabled || busy}
+        onReading={setReading}
         onChange={(value) => setDraft({ template: value, mapping: '', value: draft.value })}
       />
       {template && (
@@ -202,7 +208,7 @@ export function NewParameter({
             placeholder="Choose a mapping…"
             choices={mappings.map(({ value, label }) => ({ value, label }))}
             value={draft.mapping}
-            disabled={disabled || busy}
+            disabled={disabled || busy || reading}
             onChange={(value) => setDraft({ ...draft, mapping: value })}
           />
           <Label>
@@ -220,14 +226,14 @@ export function NewParameter({
         <FieldChanged
           label={template.label}
           now={added.value}
-          disabled={disabled || busy}
+          disabled={disabled || busy || reading}
           onKeep={() => setDraft({ ...draft, over: added, sent: undefined })}
           onTake={reset}
         />
       )}
       <SaveRow
         label="Add parameter"
-        disabled={disabled || !template || !mapping || !draft.value.trim() || changed}
+        disabled={disabled || reading || !template || !mapping || !draft.value.trim() || changed}
         busy={busy}
         problem={problem}
         retry={retry}

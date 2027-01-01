@@ -272,7 +272,7 @@ describe('catalogue drafts through review, preparation and apply', () => {
     assert.deepInclude(read, { path: read.label, structural: false })
     await fake.seedMatch({ categories: [{ pk: 5001, name: 'Stores' }] })
     const { pool } = fixture.db
-    await pool.query('UPDATE fake_match_category SET parent = 5001 WHERE pk = $1', [COMPONENTS])
+    await pool.query('UPDATE fake_category SET parent = 5001 WHERE pk = $1', [COMPONENTS])
     const again = await fixture.http(`/batches/${capture.batch.id}/observations`, {
       model: 'category',
       pk: String(COMPONENTS),

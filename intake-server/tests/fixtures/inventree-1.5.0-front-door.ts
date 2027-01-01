@@ -64,10 +64,7 @@ export function filtered(must: Checks, filters: Checks): QueryRule {
 }
 
 /** Whether a query is one the rule describes. */
-function queryTaken(
-  { must = {}, may = {}, some, keyed }: QueryRule,
-  query: URLSearchParams,
-) {
+function queryTaken({ must = {}, may = {}, some, keyed }: QueryRule, query: URLSearchParams) {
   const every = [...query.keys()]
   const isKeyed = (name: string) => keyed?.name.test(name) === true && keyed.value(query.get(name)!)
   const names = every.filter((name) => !isKeyed(name))

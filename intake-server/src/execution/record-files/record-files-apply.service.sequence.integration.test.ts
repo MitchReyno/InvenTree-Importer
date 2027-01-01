@@ -357,8 +357,8 @@ describe('record-files-sequence', () => {
     }
     // A second copy has another name, since the first one's is taken.
     const { rows } = await f.fixture.db.pool.query(
-      `SELECT min(filename) FROM fake_part_attachment WHERE filename LIKE 'provenance-%'
-       GROUP BY model_type, part, bytes HAVING count(*) > 1`,
+      `SELECT min(filename) FROM fake_attachment WHERE filename LIKE 'provenance-%'
+       GROUP BY model_type, model_id, bytes HAVING count(*) > 1`,
     )
     assert.deepEqual(rows, [], 'InvenTree holds a file once at most')
     if (world.sending) {

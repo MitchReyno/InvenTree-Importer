@@ -125,7 +125,7 @@ async function orderRows(
               AS line_items,
             (SELECT count(*)::int FROM fake_order_line
              WHERE purchase_order = held.pk AND received >= quantity) AS completed_lines
-     FROM fake_order held LEFT JOIN fake_known_company company ON company.pk = held.supplier
+     FROM fake_order held LEFT JOIN fake_company company ON company.pk = held.supplier
      WHERE ($1::bigint IS NULL OR held.pk = $1)
        AND ($2::text IS NULL OR EXISTS (
          SELECT 1 FROM unnest(held.tags) AS name WHERE upper(name) = upper($2)))
@@ -560,7 +560,7 @@ export async function changeOrder(pool: Pool, pk: string, action: OrderAction) {
 export async function deleteOrder(pool: Pool, pk: string) {
   await transaction(pool, async (client) => {
     await client.query(
-      "DELETE FROM fake_part_attachment WHERE model_type = 'purchaseorder' AND part = $1",
+      "DELETE FROM fake_attachment WHERE model_type = 'purchaseorder' AND model_id = $1",
       [pk],
     )
     await client.query("DELETE FROM fake_note WHERE model = 'purchaseorder' AND item = $1", [pk])

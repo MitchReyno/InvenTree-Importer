@@ -38,6 +38,7 @@ import type {
   CaptureObservationDto,
   MediaSnapshotDto,
 } from '@invimport/contracts'
+import { withKeptReads } from '#/capture/kept-reads'
 import type { Client } from '#/capture/client'
 import type { EditBasis, Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
@@ -286,12 +287,19 @@ export function Batch({
 
   function acceptSavedBatch(value: CaptureSnapshotDto) {
     publishSaved(value)
-    setAccepted({ batch: value, shownAt: Date.now(), loaded: value.revision })
+    const shownAt = Date.now()
+    setAccepted((current) => ({
+      batch: withKeptReads(value, current?.batch),
+      shownAt,
+      loaded: value.revision,
+    }))
   }
 
   /** Takes a newer batch without remounting Processing, so what is open there stays open. */
   function followBatch(value: CaptureSnapshotDto, shownAt: number) {
-    setAccepted((current) => current && { ...current, batch: value, shownAt })
+    setAccepted(
+      (current) => current && { ...current, batch: withKeptReads(value, current.batch), shownAt },
+    )
   }
 
   // A reply that landed on Processing, which takes it once nothing is unsaved there. The cache
@@ -307,7 +315,9 @@ export function Batch({
       return
     }
     setAccepted((current) =>
-      isNewer(current?.batch, value) ? current : { batch: value, shownAt, loaded: value.revision },
+      isNewer(current?.batch, value)
+        ? current
+        : { batch: withKeptReads(value, current?.batch), shownAt, loaded: value.revision },
     )
   }
 
@@ -584,13 +594,20 @@ export function Batch({
 
   /** Takes the records the batch has read since, so a kept answer can choose from them. */
   function takeObservations({ observations }: CaptureSnapshotDto) {
-    setAccepted((current) => current && { ...current, batch: { ...current.batch, observations } })
+    setAccepted(
+      (current) =>
+        current && {
+          ...current,
+          batch: withKeptReads({ ...current.batch, observations }, current.batch),
+        },
+    )
   }
 
   async function observe(
     model: import('@invimport/contracts').InventoryModelDto,
     pk: string,
     targetContextId?: string,
+    isCurrent: () => boolean = () => true,
   ): Promise<CaptureObservationDto | null> {
     setBusy(true)
     setError('')
@@ -615,6 +632,9 @@ export function Batch({
       )
       return observed
     } catch (error) {
+      if (!isCurrent()) {
+        return null
+      }
       setError(
         refusedForAccess(error)
           ? failureMessage(classifyFailure(error))

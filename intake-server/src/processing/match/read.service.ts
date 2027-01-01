@@ -13,13 +13,15 @@ import { transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
-import { identityProposals, mergeIdentity } from './identity.service.ts'
 import { searchable } from './keys.ts'
 import type { DecidedPart } from '#/processing/value-notices.ts'
+import { identifiedLabel } from './identity.service.ts'
+import { mergedIdentityOf, shownIdentity } from './operator-identity.service.ts'
 import {
   currentBinding,
   currentOutcome,
   decodeIdentity,
+  operatorKeysOf,
   decodeRequest,
   outcomePinned,
   readMatch,
@@ -47,10 +49,9 @@ async function searchRow(client: PoolClient, lotId: string, generation: bigint) 
   return rows[0]
 }
 
-/** One lot as Match has it: its latest request's keys and its latest settled search's findings. */
 /**
  * The label the latest merged amendment identified for an edited lot that kept its own, while
- * that amendment is part of the lot's identity now.
+ * that amendment is part of the lot's identity now and the identity still gives that label.
  */
 async function labelSuggestion(client: PoolClient, row: MatchRow, identity: MatchIdentityDto) {
   const applied = identity.amendments ?? []
@@ -59,9 +60,17 @@ async function labelSuggestion(client: PoolClient, row: MatchRow, identity: Matc
   }
   const found = await selectLabelSuggestion(client, row.lotId, applied)
   const latest = found.rows[0]
-  return latest ? { label: latest.label_suggestion, proposal_id: latest.proposal_id } : undefined
+  if (!latest) {
+    return undefined
+  }
+  const own = await operatorKeysOf(client, row.lotId, identity)
+  const now = identifiedLabel(await mergedIdentityOf(client, row.lotId, identity, own))
+  return latest.label_suggestion === now
+    ? { label: latest.label_suggestion, proposal_id: latest.proposal_id }
+    : undefined
 }
 
+/** One lot as Match has it: its latest request's keys and its latest settled search's findings. */
 async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
   const requested = await searchRow(client, row.lotId, row.searchGeneration)
   const keys = requested ? decodeRequest(requested.requestBytes).keys : []
@@ -104,14 +113,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
       : undefined
   const identity = decodeIdentity(row)
   const suggestion = identityCurrent ? await labelSuggestion(client, row, identity) : undefined
-  const merged = mergeIdentity(
-    await identityProposals(client, identity),
-    identity.kind === 'examine' ? identity.proposal_id : undefined,
-    // The operator's own identifiers name the company they confirmed; amendments' don't.
-    identity.kind === 'operator'
-      ? keys.filter((key) => key.kind === 'mpn' && key.manufacturer_pk !== undefined)
-      : [],
-  )
+  const merged = await shownIdentity(client, row)
   return {
     lot_id: row.lotId,
     identity,

@@ -9,6 +9,7 @@ import {
 } from '@invimport/contracts'
 import { sha256 } from '#/db/authority.ts'
 import { identityContent, identityProposals, searchKeysOf } from './identity.service.ts'
+import { distinctKeys } from './keys.ts'
 import type { processingMatches } from './schema.ts'
 import {
   insertSearch,
@@ -68,6 +69,8 @@ export interface MatchRequest {
   keys: MatchKeyDto[]
   /** The identity's own keys, beside an identity with match notes, whose keys `keys` adds. */
   core_keys?: MatchKeyDto[]
+  /** The operator's own identifiers, when their revision was made with Research's amendments in it. */
+  operator_keys?: MatchKeyDto[]
   reason: MatchRequestReason
   chosen_part_pk?: string
 }
@@ -153,6 +156,8 @@ export async function requestSearch(
      * to. The same as `keys` for an identity with no notes.
      */
     coreKeys?: readonly MatchKeyDto[]
+    /** The operator's own, for a new revision of theirs that keeps Research's amendments. */
+    operatorKeys?: readonly MatchKeyDto[]
     reason: MatchRequestReason
     chosenPartPk?: string
     /** The job whose own identity work this applies: its session is told by that work's settlement. */
@@ -221,6 +226,7 @@ export async function requestSearch(
     identity: input.identity,
     keys: [...input.keys],
     ...(input.identity.notes?.length ? { core_keys: [...coreKeys] } : {}),
+    ...(input.operatorKeys ? { operator_keys: [...input.operatorKeys] } : {}),
     reason: input.reason,
     ...(chosenPartPk ? { chosen_part_pk: chosenPartPk } : {}),
   }
@@ -270,7 +276,21 @@ export async function operatorKeysOf(
     return []
   }
   const request = decodeRequest(rows.rows[0].request_bytes)
-  return request.core_keys ?? request.keys
+  return request.operator_keys ?? request.core_keys ?? request.keys
+}
+
+/**
+ * Whether this revision of the operator's identity was made from these identifiers of theirs,
+ * whatever Research has merged into it since. One they took back may be an amendment's key too.
+ */
+export async function madeFromOperatorKeys(
+  client: PoolClient,
+  lotId: string,
+  identity: MatchIdentityDto,
+  keys: readonly MatchKeyDto[],
+) {
+  const held = await operatorKeysOf(client, lotId, identity)
+  return keysDigest(distinctKeys(held)).equals(keysDigest(distinctKeys(keys)))
 }
 
 /** A key set as an outcome is pinned to it: whatever the order the keys were derived in. */
@@ -341,13 +361,14 @@ export function decodeRequest(bytes: Buffer): MatchRequest {
     typeof value.generation !== 'string' ||
     !Array.isArray(value.keys) ||
     !(value.core_keys === undefined || Array.isArray(value.core_keys)) ||
+    !(value.operator_keys === undefined || Array.isArray(value.operator_keys)) ||
     typeof value.reason !== 'string' ||
     !REQUEST_REASONS.includes(value.reason)
   ) {
     throw new DecodeError('match_request_corrupt')
   }
   validate('MatchIdentity', value.identity)
-  for (const key of [...value.keys, ...(value.core_keys ?? [])]) {
+  for (const key of [...value.keys, ...(value.core_keys ?? []), ...(value.operator_keys ?? [])]) {
     validate('MatchKey', key)
   }
   return value as MatchRequest

@@ -1,19 +1,20 @@
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 import { unseededCatalogue, UNSEEDED_NAMES } from './unseeded-catalogue.ts'
-import { pagedRows } from './inventory-match-lists.ts'
+import { insertRecord, recordHeld } from './effects-fake.ts'
 import { byName, found } from './inventree-1.5.0-search.ts'
 import {
-  FIRST_PKS,
   generated,
   hasFields,
   missingPk,
   notFoundAnswer,
+  pagedRows,
   pageLinks,
   optionalText,
   plainName,
   plainText,
   recorded,
+  recordDeleted,
   relatedPk,
   textLength,
   unmodelledAnswer,
@@ -110,94 +111,28 @@ function firstListed(name: string): Json {
   return (recorded(name).results as Json[])[0]!
 }
 
-/**
- * Categories and links are kept in Match's tables, which its lists and category reads use. A
- * company created through the owned fake's own route is in `fake_record`; the view joins both.
- */
-export async function initializeCatalogueFake(pool: Pool) {
-  await pool.query(
-    `CREATE SEQUENCE IF NOT EXISTS fake_catalogue_pk START WITH ${FIRST_PKS.catalogue};
-     CREATE TABLE IF NOT EXISTS fake_template (
-       pk bigint PRIMARY KEY,
-       name text NOT NULL,
-       units text NOT NULL DEFAULT '',
-       choices text NOT NULL DEFAULT '',
-       checkbox boolean NOT NULL DEFAULT false,
-       unique_rule integer NOT NULL DEFAULT 0,
-       selectionlist bigint
-     );
-     CREATE TABLE IF NOT EXISTS fake_selection_entry (
-       pk bigint PRIMARY KEY,
-       list bigint NOT NULL,
-       value text NOT NULL,
-       active boolean NOT NULL,
-       UNIQUE (list, value)
-     );
-     CREATE TABLE IF NOT EXISTS fake_company (
-       pk bigint PRIMARY KEY,
-       name text NOT NULL,
-       email text NOT NULL DEFAULT '',
-       is_manufacturer boolean NOT NULL,
-       is_supplier boolean NOT NULL
-     );
-     CREATE TABLE IF NOT EXISTS fake_deleted_catalogue (
-       model text NOT NULL,
-       pk bigint NOT NULL,
-       PRIMARY KEY (model, pk)
-     );
-     CREATE OR REPLACE VIEW fake_known_company AS
-       SELECT pk, name, '' AS description, email, NULL::text AS image,
-              is_manufacturer, is_supplier
-       FROM fake_company
-       UNION ALL
-       SELECT pk, body->>'name', COALESCE(body->>'description', ''), '', body->>'image',
-              COALESCE((body->>'is_manufacturer')::boolean, false),
-              COALESCE((body->>'is_supplier')::boolean, false)
-       FROM fake_record WHERE family = 'company';`,
-  )
-}
-
 export async function seedCatalogue(client: Client, records: CatalogueRecords) {
-  for (const row of records.templates ?? []) {
-    await client.query(
-      `INSERT INTO fake_template (pk, name, units, choices, checkbox, unique_rule, selectionlist)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [
-        row.pk,
-        row.name,
-        row.units ?? '',
-        row.choices ?? '',
-        row.checkbox ?? false,
-        row.unique ?? 0,
-        row.selectionlist ?? null,
-      ],
-    )
+  for (const { unique, ...row } of records.templates ?? []) {
+    await insertRecord(client, 'fake_template', { ...row, unique_rule: unique })
   }
-  for (const { pk, list, value, active = true } of records.selectionEntries ?? []) {
-    await client.query(
-      'INSERT INTO fake_selection_entry (pk, list, value, active) VALUES ($1, $2, $3, $4)',
-      [pk, list, value, active],
-    )
+  for (const row of records.selectionEntries ?? []) {
+    await insertRecord(client, 'fake_selection_entry', row)
   }
   for (const row of records.companies ?? []) {
-    await client.query(
-      `INSERT INTO fake_company (pk, name, email, is_manufacturer, is_supplier)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [row.pk, row.name, row.email ?? '', row.is_manufacturer, row.is_supplier],
-    )
+    await insertRecord(client, 'fake_company', row)
   }
 }
 
 export type CatalogueModel = 'category' | 'template' | 'link' | 'company'
 
 const NAMED_TABLES = {
-  category: 'fake_match_category',
+  category: 'fake_category',
   template: 'fake_template',
   company: 'fake_company',
 } as const
 
 /**
- * Someone changes what a seeded company is (`is_manufacturer`, `is_supplier`, company/models.py).
+ * Someone changes what a company is (`is_manufacturer`, `is_supplier`, company/models.py).
  */
 export async function setCompanyRoles(
   pool: Pool,
@@ -232,15 +167,7 @@ async function catalogueMissing(
   pk: string,
   held: boolean,
 ) {
-  return !held && (generated(pk, 'catalogue') || (await catalogueDeleted(client, model, pk)))
-}
-
-export async function catalogueDeleted(client: Client, model: CatalogueModel, pk: string) {
-  const found = await client.query(
-    'SELECT 1 FROM fake_deleted_catalogue WHERE model = $1 AND pk = $2',
-    [model, pk],
-  )
-  return found.rowCount === 1
+  return !held && (generated(pk, 'catalogue') || (await recordDeleted(client, model, pk)))
 }
 
 async function categoryMissing(client: Client, pk: string) {
@@ -251,11 +178,6 @@ export async function templateMissing(client: Client, pk: string) {
   return catalogueMissing(client, 'template', pk, Boolean(await templateRow(client, pk)))
 }
 
-async function nextPk(client: Client) {
-  const result = await client.query("SELECT nextval('fake_catalogue_pk') AS pk")
-  return result.rows[0].pk as string
-}
-
 /** The recorded 400 of a create InvenTree refuses. */
 function refused(body: Json): Answer {
   return { status: 400, body }
@@ -264,10 +186,10 @@ function refused(body: Json): Answer {
 export async function categoryPath(client: Client, pk: string): Promise<CategoryRow[]> {
   const result = await client.query(
     `WITH RECURSIVE lineage AS (
-       SELECT pk, name, parent, 0 AS depth FROM fake_match_category WHERE pk = $1
+       SELECT pk, name, parent, 0 AS depth FROM fake_category WHERE pk = $1
        UNION ALL
        SELECT above.pk, above.name, above.parent, lineage.depth + 1
-       FROM fake_match_category above JOIN lineage ON above.pk = lineage.parent
+       FROM fake_category above JOIN lineage ON above.pk = lineage.parent
      )
      SELECT pk, name, parent FROM lineage ORDER BY depth DESC`,
     [pk],
@@ -302,9 +224,9 @@ async function categoryRead(client: Client, pk: string): Promise<Json | null> {
   const path = await categoryPath(client, pk)
   const below = await client.query(
     `WITH RECURSIVE below AS (
-       SELECT pk FROM fake_match_category WHERE parent = $1
+       SELECT pk FROM fake_category WHERE parent = $1
        UNION
-       SELECT child.pk FROM fake_match_category child JOIN below ON child.parent = below.pk
+       SELECT child.pk FROM fake_category child JOIN below ON child.parent = below.pk
      )
      SELECT count(*)::int AS subcategories FROM below`,
     [pk],
@@ -334,7 +256,7 @@ export async function createCategory({ client, body }: Turn): Promise<Answer> {
     return unmodelledAnswer('category_parent_unseeded')
   }
   const twin = await client.query(
-    'SELECT 1 FROM fake_match_category WHERE name = $1 AND parent IS NOT DISTINCT FROM $2::bigint',
+    'SELECT 1 FROM fake_category WHERE name = $1 AND parent IS NOT DISTINCT FROM $2::bigint',
     [name, parent],
   )
   if (twin.rowCount) {
@@ -343,12 +265,7 @@ export async function createCategory({ client, body }: Turn): Promise<Answer> {
   if (UNSEEDED_NAMES.category.includes(name)) {
     return unmodelledAnswer('category_name_unseeded')
   }
-  const pk = await nextPk(client)
-  await client.query('INSERT INTO fake_match_category (pk, name, parent) VALUES ($1, $2, $3)', [
-    pk,
-    name,
-    parent,
-  ])
+  const pk = await insertRecord(client, 'fake_category', { name, parent })
   const path = [...above, { pk, name, parent }]
   return { status: 201, body: categoryCreated(path), stored: 'category_create' }
 }
@@ -461,19 +378,13 @@ export async function createTemplate({ client, body }: Turn): Promise<Answer> {
   if (unseeded.includes((name as string).toUpperCase())) {
     return unmodelledAnswer('template_name_unseeded')
   }
-  const row: TemplateRow = {
-    pk: await nextPk(client),
-    name: name as string,
-    units: (units ?? '') as string,
-    choices: (choices ?? '') as string,
+  const pk = await insertRecord(client, 'fake_template', {
+    name,
+    units,
+    choices,
     checkbox,
-    unique_rule: 0,
-    selectionlist: null,
-  }
-  await client.query(
-    'INSERT INTO fake_template (pk, name, units, choices, checkbox) VALUES ($1, $2, $3, $4, $5)',
-    [row.pk, row.name, row.units, row.choices, row.checkbox],
-  )
+  })
+  const row = (await templateRow(client, pk))!
   return { status: 201, body: templateFields(row), stored: 'template_create' }
 }
 
@@ -528,24 +439,21 @@ export async function createLink({ client, body }: Turn): Promise<Answer> {
     return refused(missing)
   }
   const twin = await client.query(
-    'SELECT 1 FROM fake_match_category_parameter WHERE category = $1 AND template = $2',
+    'SELECT 1 FROM fake_category_parameter WHERE category = $1 AND template = $2',
     [category, template],
   )
   if (twin.rowCount) {
     return refused(LINK_DUPLICATE)
   }
-  const link = { pk: await nextPk(client), category, template, default_value: '' }
-  const created = await linkFields(client, link)
-  if (!created) {
+  if (!(await categoryPath(client, category)).length || !(await templateRow(client, template))) {
     return unmodelledAnswer('category_link_unseeded')
   }
-  await client.query(
-    `INSERT INTO fake_match_category_parameter (pk, category, template, default_value)
-     VALUES ($1, $2, $3, $4)`,
-    [link.pk, category, template, link.default_value],
-  )
-  return { status: 201, body: created, stored: 'category_link' }
+  const pk = await insertRecord(client, 'fake_category_parameter', { category, template })
+  return { status: 201, body: await linkReply(client, pk), stored: 'category_link' }
 }
+
+/** `CompanyRow`'s columns, which a reply repeats. */
+const COMPANY_COLUMNS = 'pk, name, description, email, image, is_manufacturer, is_supplier'
 
 export function companyFields(row: CompanyRow): Json {
   return { ...row, pk: Number(row.pk) }
@@ -553,7 +461,9 @@ export function companyFields(row: CompanyRow): Json {
 
 /** A company in a create's recorded shape or a read's, whatever its roles, or null. */
 async function companyReply(client: Client, pk: string, shape: Json): Promise<Json | null> {
-  const result = await client.query('SELECT * FROM fake_known_company WHERE pk = $1', [pk])
+  const result = await client.query(`SELECT ${COMPANY_COLUMNS} FROM fake_company WHERE pk = $1`, [
+    pk,
+  ])
   const row = result.rows[0] as CompanyRow | undefined
   return row ? { ...shape, ...companyFields(row) } : null
 }
@@ -564,10 +474,9 @@ async function companyReply(client: Client, pk: string, shape: Json): Promise<Js
  * email, so only a company without one clashes.
  */
 async function companyNameRefusal(client: Client, name: string): Promise<Answer | null> {
-  const twin = await client.query(
-    "SELECT 1 FROM fake_known_company WHERE name = $1 AND email = ''",
-    [name],
-  )
+  const twin = await client.query("SELECT 1 FROM fake_company WHERE name = $1 AND email = ''", [
+    name,
+  ])
   if (twin.rowCount) {
     return refused(COMPANY_DUPLICATE)
   }
@@ -584,11 +493,11 @@ async function createManufacturer({ client, body }: Turn): Promise<Answer> {
   if (refusal) {
     return refusal
   }
-  const pk = await nextPk(client)
-  await client.query(
-    'INSERT INTO fake_company (pk, name, is_manufacturer, is_supplier) VALUES ($1, $2, true, false)',
-    [pk, name],
-  )
+  const pk = await insertRecord(client, 'fake_company', {
+    name,
+    is_manufacturer: true,
+    is_supplier: false,
+  })
   return {
     status: 201,
     body: await companyReply(client, pk, COMPANY_CREATED),
@@ -600,7 +509,7 @@ async function createManufacturer({ client, body }: Turn): Promise<Answer> {
 const MAX_COMPANY_DESCRIPTION = 500
 
 /** The supplier company the app sends, as JSON or as a form with its logo. */
-async function createSupplier({ client, body, image, requestId }: Turn): Promise<Answer> {
+async function createSupplier({ client, body, image }: Turn): Promise<Answer> {
   const { name, description } = body
   // A form sends each flag as text.
   const [yes, no] = image ? ['true', 'false'] : [true, false]
@@ -620,13 +529,15 @@ async function createSupplier({ client, body, image, requestId }: Turn): Promise
   }
   const digest = image && createHash('sha256').update(image.bytes).digest('hex')
   const logo = image && `/media/company_images/bench-${digest!.slice(0, 16)}.${image.extension}`
-  const stored = { name, description, is_supplier: true, is_manufacturer: maker, image: logo }
-  const made = await client.query(
-    `INSERT INTO fake_record (family, request_id, body, image_sha256)
-     VALUES ('company', $1, $2, $3) RETURNING pk`,
-    [requestId, stored, digest],
-  )
-  const reply = await companyReply(client, made.rows[0].pk as string, COMPANY_CREATED)
+  const pk = await insertRecord(client, 'fake_company', {
+    name,
+    description,
+    image: logo,
+    image_sha256: digest,
+    is_manufacturer: maker,
+    is_supplier: true,
+  })
+  const reply = await companyReply(client, pk, COMPANY_CREATED)
   return { status: 201, body: reply, stored: 'record_create' }
 }
 
@@ -657,7 +568,7 @@ export async function categoryList(turn: Turn): Promise<Answer> {
     return unmodelledAnswer('category_parent_unseeded')
   }
   const result = await client.query(
-    `SELECT pk FROM fake_match_category
+    `SELECT pk FROM fake_category
      WHERE ($3 OR parent IS NOT DISTINCT FROM $1::bigint) AND ($2::text IS NULL OR name = $2)
      ORDER BY lower(name), name COLLATE "C" DESC, pk`,
     [parent, query.get('name'), parent === null && !query.has('top_level')],
@@ -686,7 +597,7 @@ export async function templateList(turn: Turn): Promise<Answer> {
 
 /** Every company seeded or created. */
 export async function companiesKnown(client: Client) {
-  return (await client.query('SELECT * FROM fake_known_company')).rows as CompanyRow[]
+  return (await client.query(`SELECT ${COMPANY_COLUMNS} FROM fake_company`)).rows as CompanyRow[]
 }
 
 /** What a company list's `search` looks in (`CompanyList.search_fields`, company/api.py). */
@@ -698,7 +609,7 @@ export const COMPANY_SEARCHED = ['name', 'description', 'website', 'tax_id']
  */
 export async function companyList(turn: Turn): Promise<Answer> {
   const result = await turn.client.query(
-    `SELECT * FROM fake_known_company
+    `SELECT ${COMPANY_COLUMNS} FROM fake_company
      WHERE ($1::text IS NULL OR name = $1) AND ($2::boolean IS NOT TRUE OR is_manufacturer)`,
     [turn.query.get('name'), turn.query.has('is_manufacturer')],
   )
@@ -710,7 +621,7 @@ export async function companyList(turn: Turn): Promise<Answer> {
 }
 
 async function linkReply(client: Client, pk: string): Promise<Json | null> {
-  const sql = 'SELECT * FROM fake_match_category_parameter WHERE pk = $1'
+  const sql = 'SELECT * FROM fake_category_parameter WHERE pk = $1'
   const row = (await client.query(sql, [pk])).rows[0] as LinkRow | undefined
   if (!row) {
     return null
@@ -731,16 +642,15 @@ const DETAILS = {
   company: (client: Client, pk: string) => companyReply(client, pk, COMPANY_LISTED),
 }
 
-/** How each family's records are missed: the 404's model, and where generated PKs start. */
+/** How each family's records are missed: the 404's model, and its name in `fake_deleted`. */
 const MISSING = {
-  'part/category': { model: 'category', missing: 'PartCategory', range: 'catalogue' },
-  'parameter/template': { model: 'template', missing: 'ParameterTemplate', range: 'catalogue' },
+  'part/category': { model: 'category', missing: 'PartCategory' },
+  'parameter/template': { model: 'template', missing: 'ParameterTemplate' },
   'part/category/parameters': {
     model: 'link',
     missing: 'PartCategoryParameterTemplate',
-    range: 'catalogue',
   },
-  company: { model: 'company', missing: 'Company', range: 'record' },
+  company: { model: 'company', missing: 'Company' },
 } as const
 
 /**
@@ -757,9 +667,9 @@ export function catalogueDetail(family: keyof typeof DETAILS) {
     if (template && fault === 'mapping_incomplete') {
       return { status: 200, body: { pk: Number(pk), name: 'Resistance' } }
     }
-    const { model, missing, range } = MISSING[family]
+    const { model, missing } = MISSING[family]
     const held = await DETAILS[family](client, pk)
-    if (!held && (generated(pk, range) || (await catalogueDeleted(client, model, pk)))) {
+    if (!held && (generated(pk, 'catalogue') || (await recordDeleted(client, model, pk)))) {
       return notFoundAnswer(missing)
     }
     const body = held ?? unseededCatalogue(family, pk)
@@ -771,9 +681,8 @@ export function catalogueDetail(family: keyof typeof DETAILS) {
   }
 }
 
-export async function companyHeld(client: Client, pk: string) {
-  const held = await client.query('SELECT 1 FROM fake_known_company WHERE pk = $1', [pk])
-  return Boolean(held.rowCount)
+export function companyHeld(client: Client, pk: string) {
+  return recordHeld(client, 'fake_company', pk)
 }
 
 export async function companyWithRole(
@@ -781,15 +690,13 @@ export async function companyWithRole(
   pk: string,
   role: 'manufacturer' | 'supplier',
 ) {
-  const held = await client.query(`SELECT 1 FROM fake_known_company WHERE pk = $1 AND is_${role}`, [
-    pk,
-  ])
+  const held = await client.query(`SELECT 1 FROM fake_company WHERE pk = $1 AND is_${role}`, [pk])
   return Boolean(held.rowCount)
 }
 
 async function companyMissing(client: Client, pk: string) {
   const held = await companyHeld(client, pk)
-  return !held && (generated(pk, 'record') || (await catalogueDeleted(client, 'company', pk)))
+  return !held && (generated(pk, 'catalogue') || (await recordDeleted(client, 'company', pk)))
 }
 
 /** Whether InvenTree has a company of this role: a held one, or an unseeded one's placeholder. */

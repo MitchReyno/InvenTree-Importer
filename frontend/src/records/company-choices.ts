@@ -3,10 +3,11 @@ import {
   isDraftReference,
   supplierDraft,
   supplierDrafts,
+  type CaptureObservationDto,
   type CapturePartSpecDto,
   type CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { companiesFor, referenceTo } from './model'
+import { companiesFor, referenceTo, type Observed } from './model'
 
 export type CompanyReference = NonNullable<
   CapturePartSpecDto['manufacturer'] | CapturePartSpecDto['supplier']
@@ -19,6 +20,17 @@ export function companyChoiceValue(company: CompanyReference | null) {
     return ''
   }
   return isDraftReference(company) ? `draft:${company.draft_id}` : company.observation_id
+}
+
+/** The company a picker's value stands for: one just `read`, which `choices` may not hold yet. */
+export function companyChosen(
+  choices: readonly CompanyChoice[],
+  value: string,
+  read?: CaptureObservationDto,
+): CompanyReference | null {
+  return read
+    ? referenceTo(read as Observed<'company'>)
+    : (choices.find((item) => item.value === value)?.company ?? null)
 }
 
 /** A read company as a picker lists it: two can share a name. */

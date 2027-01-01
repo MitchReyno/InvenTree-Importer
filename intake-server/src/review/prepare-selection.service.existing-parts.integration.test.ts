@@ -68,7 +68,7 @@ describe('changes to an existing Part through review, preparation and apply', ()
     const { result } = await apply(preview)
     assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
     const { rows: values } = await fixture.db.pool.query(
-      'SELECT data FROM fake_match_parameter ORDER BY pk',
+      'SELECT data FROM fake_parameter ORDER BY pk',
     )
     assert.deepEqual(
       values.map(({ data }) => data),
@@ -207,7 +207,7 @@ describe('changes to an existing Part through review, preparation and apply', ()
     const files = async () =>
       (
         await fixture.db.pool.query(
-          "SELECT comment FROM fake_part_attachment WHERE model_type = 'manufacturerpart' ORDER BY pk",
+          "SELECT comment FROM fake_attachment WHERE model_type = 'manufacturerpart' AND bytes IS NOT NULL ORDER BY pk",
         )
       ).rows.map(({ comment }) => comment)
     assert.deepEqual(await files(), ['Datasheet', 'Datasheet (full document)'])
@@ -218,7 +218,7 @@ describe('changes to an existing Part through review, preparation and apply', ()
     const later = await plan(await prepared([b]))
     assert.deepEqual(later.manufacturerDatasheets, [])
     await fixture.db.pool.query(
-      "UPDATE fake_part_attachment SET comment = 'Drawing' WHERE model_type = 'manufacturerpart'",
+      "UPDATE fake_attachment SET comment = 'Drawing' WHERE model_type = 'manufacturerpart'",
     )
     assert.lengthOf((await plan(await prepared([b]))).manufacturerDatasheets!, 2)
     refuseFiles = true

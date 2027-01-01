@@ -1,3 +1,4 @@
+import { FIRST_PKS } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { observe as observeIn } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
@@ -216,10 +217,7 @@ describe('supported-effects', () => {
         current.part_outputs?.map((output) => ({ pks: output.remote_pks, usable: output.usable })),
         [{ pks: ['8101'], usable: true }],
       )
-      assert.strictEqual(
-        (await fixture.db.pool.query('SELECT count(*) FROM fake_part')).rows[0].count,
-        '1',
-      )
+      assert.strictEqual(await madeParts(fixture), 1)
       const partRequest = (await fixture.fake.records()).find(
         (record) => record.method === 'POST' && record.path === '/api/part/?tags=true',
       )!
@@ -249,11 +247,8 @@ describe('supported-effects', () => {
       )
       await dispatch(fixture, b)
       assert.strictEqual((await run(fixture, b)).state, 'settled_complete')
-      assert.strictEqual(
-        (await fixture.db.pool.query('SELECT count(*) FROM fake_part')).rows[0].count,
-        '1',
-      )
-      const stocks = await fixture.fake.stocks()
+      assert.strictEqual(await madeParts(fixture), 1)
+      const stocks = await fixture.fake.items()
       assert.deepEqual(
         stocks.map((stock) => ({ part: stock.part, quantity: stock.quantity })),
         [
@@ -433,7 +428,7 @@ describe('supported-effects', () => {
           ).length,
           1,
         )
-        assert.strictEqual((await fixture.fake.stocks()).length, 0)
+        assert.strictEqual((await fixture.fake.items()).length, 0)
       } finally {
         await fixture.dispose()
       }
@@ -522,10 +517,7 @@ describe('supported-effects', () => {
         (await fixture.db.pool.query('SELECT count(*) FROM executor_approval')).rows[0].count,
         '2',
       )
-      assert.strictEqual(
-        (await fixture.db.pool.query('SELECT count(*) FROM fake_part')).rows[0].count,
-        '1',
-      )
+      assert.strictEqual(await madeParts(fixture), 1)
     } finally {
       await fixture.dispose()
     }
@@ -606,6 +598,15 @@ describe('supported-effects', () => {
       },
     })
     assert.strictEqual((changed as { revision: string }).revision !== snapshot.revision, true)
+  }
+
+  /** How many Parts the runs made. */
+  async function madeParts(fixture: Fixture): Promise<number> {
+    const { rows } = await fixture.db.pool.query(
+      'SELECT count(*)::int AS made FROM fake_part WHERE pk >= $1',
+      [FIRST_PKS.part],
+    )
+    return rows[0].made
   }
 
   async function posts(fixture: Fixture, path: string) {
@@ -748,7 +749,7 @@ describe('supported-effects', () => {
       assert.strictEqual(await posts(fixture, '/api/part/?tags=true'), 1)
       assert.strictEqual(await posts(fixture, '/api/stock/'), 2)
       const stored = await fixture.db.pool.query<{ part: string; bytes: Buffer }>(
-        'SELECT part,bytes FROM fake_part_attachment',
+        'SELECT model_id AS part, bytes FROM fake_attachment WHERE bytes IS NOT NULL',
       )
       assert.strictEqual(stored.rows.length, 1)
       assert.strictEqual(stored.rows[0].part, '8101')
@@ -781,7 +782,7 @@ describe('supported-effects', () => {
       await startRun(fixture, a)
       await dispatch(fixture, a)
       assert.strictEqual((await run(fixture, a)).state, 'settled_complete')
-      await fixture.db.pool.query('DELETE FROM fake_part_attachment')
+      await fixture.db.pool.query('DELETE FROM fake_attachment')
       const scope = {
         expected_batch_revision: capture.batch.revision,
         selected_lot_ids: [capture.b.id],
