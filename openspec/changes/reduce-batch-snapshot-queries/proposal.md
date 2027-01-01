@@ -9,7 +9,7 @@ The outcome is the same answers from far fewer round trips to PostgreSQL. The pr
 ## Change identity and linked items
 
 - Canonical change name: `reduce-batch-snapshot-queries`.
-- Related changes: [`speed-up-intake-test-tiers`](../speed-up-intake-test-tiers/proposal.md) moves and shrinks test cases. It leaves production queries alone, so the two do not overlap. [`run-deep-tests-in-ci`](../run-deep-tests-in-ci/) changes which CI jobs run the tests.
+- Related changes: [`speed-up-intake-test-tiers`](../speed-up-intake-test-tiers/proposal.md) moves and shrinks test cases. It leaves production queries alone, so the two do not overlap. [`run-deep-tests-in-ci`](../archive/2027-01-01-run-deep-tests-in-ci/) changes which CI jobs run the tests.
 
 ## Current behavior and evidence
 

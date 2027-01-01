@@ -4,10 +4,10 @@ import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { afterEach, expect, test } from 'vitest'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { applied, mountFollowed, observedBatch } from '#/test/followed-batch'
-import { installOperatorReviewTest } from '#/test/operator-review'
+import { a, installOperatorReviewTest } from '#/test/operator-review'
 
 /*
- * One typed reading, over random orders of others' changes to the same value, to another value of the
+ * One typed edit, over random orders of others' changes to the same value, to another value of the
  * same item and to other lots, live reads landing apart, changes between a save's own calls, and
  * saves confirmed or lost before or after they were taken:
  *
@@ -22,7 +22,7 @@ const STEPS = 30
 /** What one seed may take on a slow runner. */
 const RUN_MS = 2000
 /** Drawn more often, as their faults need several of them in a row. */
-const OFTEN = ['type', 'save', 'capture', 'theirs', 'discard']
+const OFTEN = ['type', 'save', 'capture', 'workspace', 'theirs', 'discard']
 
 installOperatorReviewTest()
 afterEach(() => sessionStorage.clear())
@@ -41,7 +41,11 @@ const lost = () => new TypeError('Failed to fetch')
 
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
 
-const button = (name: RegExp) => screen.queryByRole<HTMLButtonElement>('button', { name })
+/** Found by its words: a role query works out every name on the page, which takes most of a run. */
+const button = (name: RegExp) =>
+  [...document.querySelectorAll('button')].find((item) =>
+    name.test(item.getAttribute('aria-label') ?? item.textContent),
+  ) ?? null
 
 const usable = (control: HTMLElement | null) =>
   control !== null &&
@@ -78,15 +82,97 @@ const revised = (batch: CaptureSnapshotDto, next: Partial<Readings>): CaptureSna
   })),
 })
 
-const markingField = () => screen.queryByLabelText<HTMLInputElement>(/^Marking 1 for/)
+const lotOf = (batch: CaptureSnapshotDto) => batch.lots.find((lot) => lot.id === a)!
+
+const withLot = (
+  batch: CaptureSnapshotDto,
+  next: Partial<CaptureSnapshotDto['lots'][number]>,
+): CaptureSnapshotDto => ({
+  ...batch,
+  lots: batch.lots.map((lot) => (lot.id === a ? { ...lot, ...next } : lot)),
+})
+
+const quantityOf = (batch: CaptureSnapshotDto) => {
+  const { quantity } = lotOf(batch)
+  return quantity.mode === 'set' ? quantity.value : quantity.mode
+}
+
+interface Editor {
+  tab: string
+  open: RegExp
+  field: () => HTMLInputElement | null
+  save: RegExp
+  /** None for the lot editor, whose discard reloads the window. */
+  discard?: RegExp
+  typed: (n: number) => string
+  value: (batch: CaptureSnapshotDto) => string
+  theirs: (batch: CaptureSnapshotDto, n: number) => CaptureSnapshotDto
+  /** Another value of the same item, which the save must leave alone. */
+  beside: (batch: CaptureSnapshotDto, n: number) => CaptureSnapshotDto
+  besideValue: (batch: CaptureSnapshotDto) => string | undefined
+  /** The lot whose own revision their changes raise. */
+  lot?: string
+  /** The one field a save may name, on a lot. */
+  names?: string
+}
+
+const EDITORS: Record<string, Editor> = {
+  quantity: {
+    tab: `review/lots/${a}`,
+    open: /^Edit lot values$/,
+    field: () => screen.queryByLabelText('Exact pieces'),
+    save: /^Save lot values$/,
+    discard: /^Discard lot edits$/,
+    typed: (n) => String(1000 + n),
+    value: quantityOf,
+    theirs: (batch, n) => withLot(batch, { quantity: { mode: 'set', value: String(500 + n) } }),
+    beside: (batch, n) => withLot(batch, { label: `Packet ${n}` }),
+    besideValue: (batch) => lotOf(batch).label,
+    lot: a,
+    names: 'quantity',
+  },
+  label: {
+    tab: `review/lots/${a}`,
+    open: /^Edit lot details$/,
+    field: () => screen.queryByLabelText('Lot label'),
+    save: /^Save human changes$/,
+    typed: (n) => `Mine ${n}`,
+    value: (batch) => lotOf(batch).label,
+    theirs: (batch, n) => withLot(batch, { label: `Packet ${500 + n}` }),
+    beside: (batch, n) => withLot(batch, { quantity: { mode: 'set', value: String(n) } }),
+    besideValue: quantityOf,
+    lot: a,
+    names: 'label',
+  },
+  reading: {
+    tab: 'processing/examine',
+    open: /^Edit readings$/,
+    field: () => screen.queryByLabelText(/^Marking 1 for/),
+    save: /^Save readings for/,
+    discard: /^Discard$/,
+    typed: (n) => `Mine ${n}`,
+    value: marking,
+    theirs: (batch, n) => corrected(batch, [`LM${500 + n}`]),
+    // An agent revises only a reading no operator has corrected; it suggests the rest
+    // (`intake-server/src/capture/evidence-observations.service.ts`).
+    beside: (batch, n) =>
+      batch.evidence_observations[0].operator_edited
+        ? batch
+        : revised(batch, { source_kind: n % 2 ? 'handwriting' : 'label' }),
+    besideValue: sourceKind,
+  },
+}
 
 async function sequence(seed: number, seen: Record<string, number>) {
   const random = generator(seed)
 
   const pick = <T,>(values: readonly T[]) => values[Math.floor(random() * values.length)]
 
+  const kinds = Object.keys(EDITORS)
+  const kind = kinds[seed % kinds.length]
+  const editor = EDITORS[kind]
   const gate = createWriteGate()
-  const page = mountFollowed('processing/examine', observedBatch, undefined, gate)
+  const page = mountFollowed(editor.tab, observedBatch, undefined, gate)
   let count = 0
   let typed: string | null = null
   /** The values the operator has seen under this edit. */
@@ -96,24 +182,13 @@ async function sequence(seed: number, seen: Record<string, number>) {
   let saving = false
   let lastRead = ''
   let landed = 0
-  const trace: string[] = []
+  const trace: string[] = [kind]
   const faults: string[] = []
 
   const others: Record<string, () => void> = {
     'another lot': () => void page.addLotUnread(),
-    theirs() {
-      count += 1
-      page.change((batch) => corrected(batch, [`LM${500 + count}`]))
-    },
-    beside() {
-      count += 1
-      // An agent revises only a reading no operator has corrected; it suggests the rest
-      // (`intake-server/src/capture/evidence-observations.service.ts`).
-      if (page.saved().evidence_observations[0].operator_edited) {
-        return
-      }
-      page.change((batch) => revised(batch, { source_kind: count % 2 ? 'handwriting' : 'label' }))
-    },
+    theirs: () => void page.change((batch) => editor.theirs(batch, (count += 1)), editor.lot),
+    beside: () => void page.change((batch) => editor.beside(batch, (count += 1)), editor.lot),
   }
 
   /** Someone else's change landing between two of the save's own calls. */
@@ -127,7 +202,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   page.client.read.mockImplementation(async () => {
     const read = page.saved()
-    lastRead = marking(read)
+    lastRead = editor.value(read)
     // Access lost and back while the save waits for this read.
     if (saving && !quiet && random() < 0.2) {
       trace.push('(access)')
@@ -145,19 +220,22 @@ async function sequence(seed: number, seen: Record<string, number>) {
     if (how === 'never sent') {
       throw lost()
     }
+    if (editor.names && Object.keys(input.change).join() !== `kind,id,${editor.names}`) {
+      faults.push(`named ${Object.keys(input.change).join()}`)
+    }
     const before = page.saved()
     try {
       const reply = await page.edits(id, input, key)
       const after = page.saved()
       if (after !== before) {
         landed += 1
-        if (!known.includes(marking(before))) {
-          faults.push(`replaced "${marking(before)}" unseen, knowing [${known.join(', ')}]`)
+        if (!known.includes(editor.value(before))) {
+          faults.push(`replaced "${editor.value(before)}" unseen, knowing [${known.join(', ')}]`)
         }
-        if (marking(after) !== typed) {
-          faults.push(`saved "${marking(after)}" for "${typed}"`)
+        if (editor.value(after) !== typed) {
+          faults.push(`saved "${editor.value(after)}" for "${typed}"`)
         }
-        if (sourceKind(after) !== sourceKind(before)) {
+        if (editor.besideValue(after) !== editor.besideValue(before)) {
           faults.push('changed another value')
         }
       }
@@ -174,38 +252,39 @@ async function sequence(seed: number, seen: Record<string, number>) {
     ...others,
     capture: () => page.readAgain('capture'),
     review: () => page.readAgain('operator-review'),
+    workspace: () => page.readAgain('manual'),
     async type() {
-      if (!markingField() && usable(button(/^Edit readings$/))) {
-        fireEvent.click(button(/^Edit readings$/)!)
+      if (!editor.field() && usable(button(editor.open))) {
+        fireEvent.click(button(editor.open)!)
         await settle()
       }
-      const field = markingField()
+      const field = editor.field()
       // An unconfirmed save is retried as it was before anything else is typed.
       if (field instanceof HTMLElement && usable(field) && !unconfirmed) {
         if (typed === null) {
           known = [(field as HTMLInputElement).value]
         }
         count += 1
-        typed = `Mine ${count}`
+        typed = editor.typed(count)
         fireEvent.change(field, { target: { value: typed } })
       }
     },
     'put back'() {
-      const field = markingField()
+      const field = editor.field()
       if (typed !== null && !unconfirmed && field && usable(field)) {
         fireEvent.change(field, { target: { value: known[0] } })
         typed = null
       }
     },
     discard() {
-      const discard = button(/^Discard$/)
+      const discard = editor.discard ? button(editor.discard) : null
       if (typed !== null && !unconfirmed && discard && usable(discard)) {
         fireEvent.click(discard)
         typed = null
       }
     },
     async save() {
-      const save = button(/^Save readings for/)
+      const save = button(editor.save)
       if (typed === null && usable(save)) {
         faults.push('offered to save nothing')
       }
@@ -242,7 +321,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
       await events[name]()
       await settle()
       if (typed !== null) {
-        expect((markingField() as HTMLInputElement | null)?.value).toBe(typed)
+        expect(editor.field()?.value).toBe(typed)
       }
       expect(faults).toEqual([])
       seen[name] = (seen[name] ?? 0) + 1
@@ -260,7 +339,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
   }
 
   quiet = true
-  for (const read of ['capture', 'review']) {
+  for (const read of ['capture', 'review', 'workspace']) {
     await run(read, 'the end')
   }
   await run('type', 'the end')
@@ -275,11 +354,12 @@ async function sequence(seed: number, seen: Record<string, number>) {
   } catch (error) {
     throw new Error(`Seed ${seed} never saved after [${trace.join(', ')}]`, { cause: error })
   }
+  seen[kind] = (seen[kind] ?? 0) + 1
   cleanup()
 }
 
 test(
-  'a typed reading is kept and saved in any order',
+  'a typed edit is kept and saved in any order',
   { timeout: runs(HARNESS) * RUN_MS + 60_000 },
   async () => {
     const executed = executedTuples(HARNESS, 'default')
@@ -293,8 +373,8 @@ test(
       executed.report()
     }
     if (fullCorpus()) {
-      // Nine events, access lost mid-save, and an operator told of someone's change.
-      expect(Object.keys(seen)).toHaveLength(11)
+      // Ten events, three editors, access lost mid-save, and an operator told of someone's change.
+      expect(Object.keys(seen)).toHaveLength(15)
     }
   },
 )

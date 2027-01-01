@@ -108,6 +108,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'frontend/refused-actions': 40,
     'frontend/processing-follows-batch': 20,
     'frontend/typed-edits-survive-changes': 12,
+    'frontend/lot-edit-fields': 15,
     'frontend/record-edits': 60,
     'frontend/page-access': 300,
     'frontend/existing-part-changes': 12,

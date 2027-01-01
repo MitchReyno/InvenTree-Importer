@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { deferred } from '#/test/deferred'
-import { searchAndPick } from '#/test/picker'
+import { pickOption, searchAndPick } from '#/test/picker'
 import { expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { render } from '#/test/render'
@@ -17,18 +17,18 @@ const lot = {
 } as Lot
 const batch = { id: 'batch-1', observations: [], lots: [lot] } as unknown as CaptureSnapshotDto
 
-function renderEdit(edit = vi.fn(async () => true)) {
+function renderEdit(edit = vi.fn(async () => true), shown = lot) {
   const onDirtyChange = vi.fn()
   const view = render(
     <QuickLotEdit
-      batch={batch}
-      lot={lot}
+      batch={{ ...batch, lots: [shown] }}
+      lot={shown}
       disabled={false}
       edit={edit}
       onDirtyChange={onDirtyChange}
     />,
   )
-  return { ...view, edit, onDirtyChange, quantity: screen.getByLabelText('Exact pieces') }
+  return { ...view, edit, onDirtyChange, quantity: screen.queryByLabelText('Exact pieces')! }
 }
 
 test('editing the quantity reports unsaved work, and typing it back releases it', async () => {
@@ -43,17 +43,55 @@ test('editing the quantity reports unsaved work, and typing it back releases it'
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
 
+test('an agent’s estimate is accepted by entering it as it is', async () => {
+  const user = userEvent.setup()
+  const unset = { ...lot, quantity: { mode: 'unset' }, estimated_quantity: '50' } as Lot
+  const { edit } = renderEdit(undefined, unset)
+  await user.selectOptions(screen.getByLabelText('Quantity'), 'set')
+  await user.type(screen.getByLabelText('Exact pieces'), '50')
+  await user.click(screen.getByRole('button', { name: 'Save lot values' }))
+  expect(edit).toHaveBeenCalledWith(
+    { kind: 'lot', id: 'lot-1', quantity: { mode: 'set', value: '50' } },
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
+})
+
+test('a quantity mode put back leaves only the location to save', async () => {
+  const user = userEvent.setup()
+  const unset = { ...lot, quantity: { mode: 'unset' } } as Lot
+  const { edit } = renderEdit(undefined, unset)
+  await user.selectOptions(screen.getByLabelText('Quantity'), 'set')
+  await user.type(screen.getByLabelText('Exact pieces'), '12')
+  await user.selectOptions(screen.getByLabelText('Quantity'), 'unset')
+  expect(screen.getByRole('button', { name: 'Save lot values' })).toBeDisabled()
+  await pickOption(user, 'Location', 'No location (explicit)')
+  await user.click(screen.getByRole('button', { name: 'Save lot values' }))
+  expect(edit).toHaveBeenCalledWith(
+    { kind: 'lot', id: 'lot-1', location: { mode: 'clear' } },
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
+})
+
 test('a save sends only the fields that changed', async () => {
   const user = userEvent.setup()
   const { quantity, edit, onDirtyChange } = renderEdit()
   await user.clear(quantity)
   await user.type(quantity, '12')
   await user.click(screen.getByRole('button', { name: /save/i }))
-  expect(edit).toHaveBeenCalledWith({
-    kind: 'lot',
-    id: 'lot-1',
-    quantity: { mode: 'set', value: '12' },
-  })
+  expect(edit).toHaveBeenCalledWith(
+    {
+      kind: 'lot',
+      id: 'lot-1',
+      quantity: { mode: 'set', value: '12' },
+    },
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
 
@@ -125,14 +163,19 @@ test('a location is searched among the observed ones and saved alone', async () 
     { label: 'Packet A · location', discard: expect.any(Function) },
   ])
   await user.click(screen.getByRole('button', { name: /save/i }))
-  expect(edit).toHaveBeenCalledWith({
-    kind: 'lot',
-    id: 'lot-1',
-    location: {
-      mode: 'set',
-      value: { observation_id: 'obs-1', target_context_id: 'ctx', model: 'location', pk: '43' },
+  expect(edit).toHaveBeenCalledWith(
+    {
+      kind: 'lot',
+      id: 'lot-1',
+      location: {
+        mode: 'set',
+        value: { observation_id: 'obs-1', target_context_id: 'ctx', model: 'location', pk: '43' },
+      },
     },
-  })
+    undefined,
+    undefined,
+    expect.any(Function),
+  )
 })
 
 test('the Location field says how to offer another location', () => {
