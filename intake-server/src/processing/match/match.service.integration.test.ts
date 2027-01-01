@@ -41,6 +41,26 @@ describe('checking lots again', () => {
       (several.value as { lots: { lot_id: string }[] }).lots.map((lot) => lot.lot_id),
       [a.id],
     )
+    // The server finds the batch's lots itself: one added since the last check is searched too.
+    const { value: now } = await fixture.http(`/batches/${capture.batch.id}`)
+    const shared = (now.lots as { id: string; part_subject_id: string | null }[]).find(
+      (lot) => lot.id === a.id,
+    )!.part_subject_id
+    const added = await fixture.http(`/batches/${capture.batch.id}/edits`, {
+      expected_revision: now.revision,
+      change: { kind: 'add_lot', label: 'Second reel', note: '', part_subject_id: shared },
+    })
+    assert.strictEqual(added.status, 200, JSON.stringify(added.value))
+    const live = (added.value.lots as { id: string }[]).map((lot) => lot.id)
+    assert.lengthOf(live, now.lots.length + 1)
+    const whole = await fixture.http(`/batches/${capture.batch.id}/match/checks`, {
+      scope: 'batch',
+    })
+    assert.strictEqual(whole.status, 202, JSON.stringify(whole.value))
+    assert.deepEqual(
+      (whole.value as { lots: { lot_id: string }[] }).lots.map((lot) => lot.lot_id),
+      live.sort(),
+    )
     const alone = await fixture.http(`/batches/${capture.batch.id}/match/checks`, {
       lot_ids: [randomUUID()],
     })

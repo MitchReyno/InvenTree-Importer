@@ -383,6 +383,7 @@ describe('ReviewMapStage', () => {
         kind: 'observation_move',
         observation_id: 'o1',
         lot_id: 'b',
+        shown: { lot_id: 'a', group: ['o1'] },
       },
       undefined,
     )
@@ -445,6 +446,8 @@ describe('ReviewMapStage', () => {
       kind: 'observation_same_item',
       observation_id: 'o2',
       same_as: 'o1',
+      shown: { lot_id: 'a', group: ['o2'] },
+      same_as_shown: { lot_id: 'a', group: ['o1'] },
     })
 
     const marked = {
@@ -466,6 +469,8 @@ describe('ReviewMapStage', () => {
       kind: 'observation_same_item',
       observation_id: 'o2',
       same_as: null,
+      shown: { lot_id: 'a', group: ['o1', 'o2'] },
+      same_as_shown: null,
     })
   })
 
@@ -589,6 +594,213 @@ describe('ReviewMapStage', () => {
     expect(screen.queryByText(/changed after you chose/)).toBeNull()
   })
 
+  const [bag, again] = [
+    { id: 'o1', name: 'Bag', lot: 'a' },
+    { id: 'o2', name: 'Again', lot: 'a' },
+  ]
+  const grouped = [bag, { ...again, sameAs: 'o1' }]
+
+  it.each([
+    {
+      does: 'move',
+      before: [bag],
+      press: async (user: ReturnType<typeof userEvent.setup>) => {
+        await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
+        await user.click(screen.getByRole('button', { name: 'Move Bag' }))
+      },
+      after: [{ ...bag, lot: 'b' }],
+      says: 'could not be moved',
+    },
+    {
+      does: 'same-item mark',
+      before: [bag, again],
+      press: async (user: ReturnType<typeof userEvent.setup>) => {
+        await searchAndPick(user, 'Again is the same item as', 'bag', /Bag/)
+        await user.click(screen.getByRole('button', { name: 'Mark Again as the same item' }))
+      },
+      after: grouped,
+      says: 'could not be marked',
+    },
+    {
+      does: 'removed mark',
+      before: grouped,
+      press: (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'Again is not the same item' })),
+      after: [bag, again],
+      says: 'could not be marked',
+    },
+  ])(
+    'stops saying a $does failed once the batch shows it',
+    async ({ before, press, after, says }) => {
+      const user = userEvent.setup()
+      const show = showMap(
+        read('8', before),
+        vi.fn(async () => false),
+      )
+      await screen.findByRole('combobox', { name: 'Move Bag to' })
+      await press(user)
+      expect(await screen.findByRole('alert')).toHaveTextContent(says)
+
+      // A read that doesn't show it leaves the alert.
+      show(read('9', before))
+      expect(screen.getByRole('alert')).toHaveTextContent(says)
+      show(read('10', after))
+      expect(screen.queryByRole('alert')).toBeNull()
+      // Undone by someone later, which is no failure of the operator's command.
+      show(read('11', before))
+      expect(screen.queryByRole('alert')).toBeNull()
+    },
+  )
+
+  it('says nothing of a move that fails after the batch showed it, wherever the region is by then', async () => {
+    const user = userEvent.setup()
+    const reply = deferred<boolean>()
+    const show = showMap(
+      read('8', [bag]),
+      vi.fn(() => reply.promise),
+    )
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    await searchAndPick(user, 'Move Bag to', 'packet b', 'Packet B')
+    await user.click(screen.getByRole('button', { name: 'Move Bag' }))
+    show(read('9', [{ ...bag, lot: 'b', changedAt: '9' }]))
+    show(read('10', [{ ...bag, lot: 'c', changedAt: '10' }]))
+
+    await act(async () => reply.resolve(false))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps saying a mark was not removed when only the photo it names is deleted', async () => {
+    const user = userEvent.setup()
+    const third = { id: 'o3', name: 'Third', lot: 'a' }
+    const show = showMap(
+      read('8', [...grouped, { ...third, sameAs: 'o1' }]),
+      vi.fn(async () => false),
+    )
+    await user.click(await screen.findByRole('button', { name: 'Again is not the same item' }))
+    await screen.findByRole('alert')
+
+    // The group is now shown under this region, and then it alone is left to show.
+    show(read('8', [again, { ...third, sameAs: 'o2' }]))
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be marked')
+    show(read('8', [again]))
+    expect(screen.getByRole('alert')).toHaveTextContent('could not be marked')
+    show(read('9', [again, third]))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says on both regions of a pair, and to each control that moves one, what it is the same item as', async () => {
+    showMap(
+      read('8', [...grouped, { id: 'o3', name: 'Third', lot: 'a' }]),
+      vi.fn(async () => true),
+    )
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    for (const [name, other] of [
+      ['Bag', 'Again'],
+      ['Again', 'Bag'],
+    ]) {
+      for (const control of [
+        picker(`Move ${name} to`),
+        screen.getByRole('button', { name: `New lot from region: ${name}` }),
+      ]) {
+        expect(control).toHaveAccessibleDescription(
+          expect.stringContaining(`same item as ${other}`),
+        )
+      }
+    }
+    expect(picker('Move Third to')).not.toHaveAccessibleDescription(
+      expect.stringContaining('same item as'),
+    )
+  })
+
+  it('tells apart two pairs that read the same', async () => {
+    const user = userEvent.setup()
+    const edit = vi.fn(async () => true)
+    showMap(
+      read('8', [
+        { id: 'o1', name: 'Bag', lot: 'a' },
+        { id: 'o2', name: 'Bag', lot: 'a', sameAs: 'o1' },
+        { id: 'o3', name: 'Bag', lot: 'a' },
+        { id: 'o4', name: 'Bag', lot: 'a', sameAs: 'o3' },
+      ]),
+      edit,
+    )
+    await screen.findByRole('combobox', { name: 'Move Bag (1) to' })
+    for (const [name, other] of [
+      ['Bag (1)', 'Bag (2)'],
+      ['Bag (4)', 'Bag (3)'],
+    ]) {
+      expect(picker(`Move ${name} to`)).toHaveAccessibleDescription(
+        expect.stringContaining(`same item as ${other}`),
+      )
+    }
+    await searchAndPick(user, 'Move Bag (4) to', 'packet b', 'Packet B')
+    await user.click(screen.getByRole('button', { name: 'Move Bag (4)' }))
+    expect(edit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        observation_id: 'o4',
+        shown: { lot_id: 'a', group: ['o3', 'o4'] },
+      }),
+      undefined,
+    )
+    // The number only tells regions apart, so a lot made from one doesn't take it.
+    await user.click(screen.getByRole('button', { name: 'New lot from region: Bag (1)' }))
+    expect(edit).toHaveBeenCalledWith(expect.objectContaining({ kind: 'add_lot', label: 'Bag' }))
+  })
+
+  it('says which mark finishing a new lot’s move ends, and waits until all of it is drawn', async () => {
+    const user = userEvent.setup()
+    const pair = [
+      { id: 'o1', name: 'Bag', lot: 'a' },
+      { id: 'o2', name: 'Again', lot: 'a', sameAs: 'o1' },
+    ]
+    const before = read('8', pair)
+
+    const withLot = (next: CaptureSnapshotDto) => ({
+      ...next,
+      lots: [...next.lots, lot('n', 'Bag')],
+    })
+
+    const edit = vi.fn(async (change: { kind: string }) =>
+      change.kind === 'observation_move' ? false : withLot(before),
+    )
+    const show = showMap(before, edit)
+    await user.click(await screen.findByRole('button', { name: 'New lot from region: Bag' }))
+    const finish = await screen.findByRole('button', { name: 'Move Bag into lot Bag' })
+    expect(finish).toHaveAccessibleDescription('Same item as Again. Moving it ends that.')
+    expect(finish).toBeEnabled()
+
+    // The other one is on a photo the media read doesn't have yet.
+    const apart = withLot(before)
+    show({
+      ...apart,
+      evidence_observations: apart.evidence_observations.map((item) =>
+        item.id === 'o2' ? { ...item, evidence_version_id: 'v-restored' } : item,
+      ),
+    } as CaptureSnapshotDto)
+    expect(screen.getByRole('button', { name: 'Move Bag into lot Bag' })).toBeDisabled()
+  })
+
+  it('offers no change to a region while one it is the same item as is not drawn', async () => {
+    const edit = vi.fn(async () => true)
+    const show = showMap(read('8', [bag, again]), edit)
+    await screen.findByRole('combobox', { name: 'Move Bag to' })
+    // Another client restored a photo, and the media read that gives it has not landed.
+    const restored = read('8', [bag, again, { id: 'o3', name: 'Third', lot: 'a', sameAs: 'o1' }])
+    show({
+      ...restored,
+      evidence_observations: restored.evidence_observations.map((item) =>
+        item.id === 'o3' ? { ...item, evidence_version_id: 'restored' } : item,
+      ),
+    })
+
+    expect(picker('Move Bag to')).toBeDisabled()
+    expect(picker('Bag is the same item as')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'New lot from region: Bag' })).toBeDisabled()
+    expect(picker('Move Again to')).toBeEnabled()
+    // Bag was the only region it could be marked with.
+    expect(screen.queryByRole('combobox', { name: 'Again is the same item as' })).toBeNull()
+  })
+
   it('lets a new lot’s unfinished move be dismissed once that lot is retired', async () => {
     const user = userEvent.setup()
     const start = read('8', [{ id: 'o1', name: 'Bag', lot: 'a' }])
@@ -699,6 +911,7 @@ describe('ReviewMapStage', () => {
           kind: 'observation_move',
           observation_id: 'o1',
           lot_id: 'n',
+          shown: { lot_id: 'a', group: ['o1'] },
         },
         // The move follows the new lot's save, so it names that save's revision.
         '5',
@@ -729,6 +942,7 @@ describe('ReviewMapStage', () => {
         kind: 'observation_move',
         observation_id: 'o1',
         lot_id: 'n',
+        shown: { lot_id: 'a', group: ['o1'] },
       },
       undefined,
     )

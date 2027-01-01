@@ -1,10 +1,12 @@
+import type { CaptureEditDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { BATCH } from '#test/support/fake-manual-run.ts'
-import { PHOTO, region } from '#test/support/fake-photo-batch.ts'
-import { moveObservationsByOperator } from './evidence-observations.service.ts'
+import { OTHER_PHOTO, PHOTO, region } from '#test/support/fake-photo-batch.ts'
+import { moveObservationsByOperator, requireEachPlaced } from './evidence-observations.service.ts'
 import { FIRST, SECOND, readings, fakeLead } from '#test/support/fake-lead.ts'
+import { chosenOn } from '#test/support/shown-regions.ts'
 
 useSystemClock()
 
@@ -189,6 +191,190 @@ describe('evidence-observations.service', () => {
       ] as const) {
         await expect(edit(mark(here, same_as)), code).rejects.toMatchObject({ code })
       }
+    })
+  })
+
+  describe('one item on a photo since deleted', () => {
+    const mark = (observation_id: string, same_as: string | null) =>
+      ({ kind: 'observation_same_item', observation_id, same_as }) as const
+    const moveTo = (observation_id: string, lot_id: string | null) =>
+      ({ kind: 'observation_move', observation_id, lot_id }) as const
+    const shows = { evidence_version_id: OTHER_PHOTO }
+
+    /** Regions marked as one item, the first of `hidden` or `shown` being the group's first. */
+    async function group(first: 'hidden' | 'shown') {
+      const lead = fakeLead()
+      const [one, two, three] = [
+        lead.observe(1, FIRST, first === 'shown' ? shows : {}),
+        lead.observe(2, FIRST, first === 'shown' ? {} : shows),
+        lead.observe(3, FIRST, shows),
+      ]
+      await lead.edit(mark(two, one))
+      await lead.edit(mark(three, one))
+      lead.removed.photo = true
+      const placed = () =>
+        [one, two, three].map((id) => [lead.lotOf(id) ?? null, lead.find(id)!.same_item_as])
+      return { ...lead, one, two, three, placed }
+    }
+
+    test('goes with the region it is marked the same as, and keeps its mark', async () => {
+      const { edit, one, placed } = await group('shown')
+
+      await edit(moveTo(one, SECOND))
+      assert.deepEqual(placed(), [
+        [SECOND, null],
+        [SECOND, one],
+        [FIRST, null],
+      ])
+
+      await edit(moveTo(one, null))
+      assert.deepEqual(placed(), [
+        [null, null],
+        [null, one],
+        [FIRST, null],
+      ])
+    })
+
+    test('stays when another region of the item moves', async () => {
+      const { edit, one, placed, three } = await group('shown')
+
+      await edit(moveTo(three, SECOND))
+      assert.deepEqual(placed(), [
+        [FIRST, null],
+        [FIRST, one],
+        [SECOND, null],
+      ])
+    })
+
+    test('that was marked first goes with the oldest region that shows', async () => {
+      const { edit, one, placed, two } = await group('hidden')
+
+      await edit(moveTo(two, SECOND))
+      assert.deepEqual(placed(), [
+        [SECOND, null],
+        [SECOND, one],
+        [FIRST, null],
+      ])
+    })
+
+    test('joins the item its group is marked the same as', async () => {
+      const { edit, observe, placed, two } = await group('hidden')
+      const other = observe(4, FIRST, shows)
+
+      await edit(mark(two, other))
+      assert.deepEqual(placed(), [
+        [FIRST, other],
+        [FIRST, other],
+        [FIRST, other],
+      ])
+    })
+
+    test('goes to another lot of a split with the region it is marked the same as', async () => {
+      const { client, one, placed } = await group('shown')
+
+      await moveObservationsByOperator(client, BATCH, [one], FIRST, SECOND, '9')
+      assert.deepEqual(placed(), [
+        [SECOND, null],
+        [SECOND, one],
+        [FIRST, null],
+      ])
+    })
+
+    test('counts towards how many regions a lot may hold', async () => {
+      const { edit, observe, one } = await group('shown')
+      for (let n = 10; n < 109; n += 1) {
+        observe(n, SECOND, shows)
+      }
+
+      await expect(edit(moveTo(one, SECOND))).rejects.toMatchObject({ code: 'capture_capacity' })
+    })
+  })
+
+  describe('a photo restored after the operator chose', () => {
+    const shows = { evidence_version_id: OTHER_PHOTO }
+
+    /** Two regions marked as one item and a third, chosen from while the second was hidden. */
+    async function chosen(change: (ids: string[]) => Record<string, unknown>) {
+      const lead = fakeLead()
+      const ids = [
+        lead.observe(1, FIRST, shows),
+        lead.observe(2, FIRST),
+        lead.observe(3, FIRST, shows),
+      ]
+      await lead.edit({ kind: 'observation_same_item', observation_id: ids[1], same_as: ids[0] })
+      lead.removed.photo = true
+      const sent = chosenOn(await lead.shown(), change(ids)) as CaptureEditDto['change']
+      return { ...lead, ids, save: () => lead.send(sent) }
+    }
+
+    const CHOICES: [string, (ids: string[]) => Record<string, unknown>][] = [
+      ['a move', ([one]) => ({ kind: 'observation_move', observation_id: one, lot_id: SECOND })],
+      [
+        'a mark on the region',
+        ([one, , three]) => ({
+          kind: 'observation_same_item',
+          observation_id: one,
+          same_as: three,
+        }),
+      ],
+      [
+        'a mark on the other region',
+        ([one, , three]) => ({
+          kind: 'observation_same_item',
+          observation_id: three,
+          same_as: one,
+        }),
+      ],
+    ]
+
+    for (const [what, change] of CHOICES) {
+      test(`refuses ${what}, and changes nothing`, async () => {
+        const { find, ids, lotOf, removed, save } = await chosen(change)
+        removed.photo = false
+
+        await expect(save()).rejects.toMatchObject({ code: 'region_changed', statusCode: 409 })
+        assert.deepEqual(
+          ids.map((id) => [lotOf(id), find(id)!.same_item_as]),
+          [
+            [FIRST, null],
+            [FIRST, ids[0]],
+            [FIRST, null],
+          ],
+        )
+      })
+    }
+
+    test('takes a move of a region whose own item is as it was', async () => {
+      const { ids, lotOf, removed, save } = await chosen(([, , three]) => ({
+        kind: 'observation_move',
+        observation_id: three,
+        lot_id: SECOND,
+      }))
+      removed.photo = false
+
+      await save()
+      assert.strictEqual(lotOf(ids[2]!), SECOND)
+    })
+
+    test('refuses a split that gives the restored region no lot', async () => {
+      const { client, ids, removed } = await chosen(([one]) => ({
+        kind: 'observation_move',
+        observation_id: one,
+        lot_id: SECOND,
+      }))
+      const named = [ids[0]!, ids[2]!]
+      await requireEachPlaced(client, BATCH, FIRST, named)
+      // Named, and deleted since.
+      await expect(requireEachPlaced(client, BATCH, FIRST, ids)).rejects.toMatchObject({
+        code: 'region_changed',
+      })
+      removed.photo = false
+
+      await expect(requireEachPlaced(client, BATCH, FIRST, named)).rejects.toMatchObject({
+        code: 'region_changed',
+      })
+      await requireEachPlaced(client, BATCH, FIRST, ids)
+      await requireEachPlaced(client, BATCH, FIRST, [])
     })
   })
 

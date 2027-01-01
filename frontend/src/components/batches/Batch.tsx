@@ -44,6 +44,7 @@ import type { CaptureObserve, Replan, SettingsPorts } from '#/capture/types'
 import { useApplicationAvailable } from '#/capture/useApplicationAvailable'
 import { askedFor } from '#/capture/asked-for'
 import { captureCommandRefusal } from '#/capture/command-refusal'
+import { isLaterRead } from '#/capture/later-read'
 import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import styled from 'styled-components'
 import { typeVar } from '#/theme/generated/tokens'
@@ -282,7 +283,7 @@ export function Batch({
    */
   function publishSaved(value: CaptureSnapshotDto) {
     const held = queryClient.getQueryData<CaptureSnapshotDto>(queryKey)
-    if (held !== value && !isNewer(held, value)) {
+    if (held !== value && !(held && isLaterRead(held, value))) {
       queryClient.setQueryData(queryKey, value)
     }
   }
@@ -392,7 +393,7 @@ export function Batch({
     const clean = processingSelected
       ? !draftDirty && !unanswered
       : (stage === 'capture' && !captureDirty.current) || (reviewing && !draftDirty)
-    if (clean && batch && latest && isNewer(latest, batch)) {
+    if (clean && batch && latest && isLaterRead(latest, batch)) {
       followBatch(latest, captureQuery.dataUpdatedAt)
     }
   }, [
@@ -556,6 +557,11 @@ export function Batch({
         editIntent.current = null
         setError('The question changed since it was shown. Read it again before answering.')
         reread = true
+      } else if (refusal.kind === 'region_changed') {
+        // Nothing was applied. The page takes the regions as they are now, to choose again from.
+        editIntent.current = null
+        setError(refusal.message)
+        void queryClient.invalidateQueries({ queryKey })
       } else if (refusal.kind === 'company_ambiguous') {
         // Nothing was applied: the answer stays, and its form offers the companies this reads.
         editIntent.current = null

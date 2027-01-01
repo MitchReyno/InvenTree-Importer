@@ -49,6 +49,7 @@ it('lets the operator resolve suggestions for observations in no lot', async () 
     observation_id: 'o1',
     lot_id: 'l1',
     decision: 'accept',
+    shown: { lot_id: null, group: ['o1'] },
   })
   await userEvent.click(
     screen.getByRole('button', { name: 'Dismiss the suggested revision: Reel back, lot 7' }),

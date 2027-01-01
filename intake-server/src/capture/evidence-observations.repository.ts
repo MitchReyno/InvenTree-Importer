@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, or, sql } from 'drizzle-orm'
 import type { EvidenceReadingsDto, EvidenceRegionDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { versionRemovedSql } from '#/media/removal/removals.repository.ts'
@@ -124,31 +124,39 @@ export function deleteEvidenceObservation(client: PoolClient, id: string) {
   )
 }
 
-/** The batch's observations marked the same item as this one. */
-export function selectSameItemFollowers(client: PoolClient, batchId: string, rootId: string) {
+/** The group of a same-item mark: the observation its marks name, and those marked with it. */
+export function selectSameItemGroup(client: PoolClient, batchId: string, rootId: string) {
   return executeDatabaseQuery(
     queryDatabase(client)
-      .select({ id: captureEvidenceObservations.id })
+      .select({
+        id: captureEvidenceObservations.id,
+        sameItemAs: captureEvidenceObservations.sameItemAs,
+      })
       .from(captureEvidenceObservations)
       .where(
         and(
           eq(captureEvidenceObservations.batchId, batchId),
-          eq(captureEvidenceObservations.sameItemAs, rootId),
+          or(
+            eq(captureEvidenceObservations.id, rootId),
+            eq(captureEvidenceObservations.sameItemAs, rootId),
+          ),
         ),
-      ),
+      )
+      .orderBy(asc(captureEvidenceObservations.id)),
   )
 }
 
-/** Clears every same-item mark whose two observations are no longer active in one lot. */
+/** Clears every same-item mark whose two observations are not active in one lot, or both in none. */
 export function clearBrokenSameItems(client: PoolClient, batchId: string) {
   return executeDatabaseQuery(
     queryDatabase(client).execute(sql`
       UPDATE capture_evidence_observation o SET same_item_as = NULL
-      WHERE o.batch_id = ${batchId} AND o.same_item_as IS NOT NULL AND NOT EXISTS (
-        SELECT 1 FROM capture_lot_evidence_observation a
-        JOIN capture_lot_evidence_observation b ON b.batch_id = a.batch_id AND b.lot_id = a.lot_id
-        WHERE a.batch_id = o.batch_id AND a.evidence_observation_id = o.id AND a.status = 'active'
-          AND b.evidence_observation_id = o.same_item_as AND b.status = 'active')`),
+      WHERE o.batch_id = ${batchId} AND o.same_item_as IS NOT NULL
+        AND (SELECT a.lot_id FROM capture_lot_evidence_observation a
+              WHERE a.evidence_observation_id = o.id AND a.status = 'active')
+          IS DISTINCT FROM
+            (SELECT b.lot_id FROM capture_lot_evidence_observation b
+              WHERE b.evidence_observation_id = o.same_item_as AND b.status = 'active')`),
   )
 }
 
