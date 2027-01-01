@@ -73,3 +73,14 @@ One blocking, four not. No class repeated.
 - A reload that began before a record was read could land after it, and the batch then lost the record, so the choice looked undone. Nothing wrong was saved. `withKeptReads` keeps every record the page has read, since the server never removes one. All four places that replace the shown batch use it: a saved or reloaded batch, a background refresh, an autosave reply and the records taken for a kept answer. The first load has nothing to keep.
 - `DraftOffers` was described as replacing nothing. It replaces the Part's category, over the one shown when the button is pressed, and holds no draft to go stale. Left as it is.
 - Two fixtures were corrected, and `renderGaining` refuses a repeated observation ID. It models the page's own copy of the batch, which doesn't move the cursor when a record is read, so that part was left.
+
+## Round 6 (Codex, on 3c7cff618)
+
+Two blocking, three not. Both blocking ones were the class of rounds 3 and 4, a batch that changes during a read, so the loop was stopped and the coordinator chose a design change.
+
+- The page is held during a read (design D2). That replaces `useShownAtPick`, which is gone. The two faults: Records still took a background refresh, because `manualStage` calls it Capture; and a form that remembered an old value dropped a later choice equal to it.
+- `Batch.picks.sequence.test.tsx` runs the real page over random orders of picks, answers, other operators' changes, hints, reloads and saves, against a server that applies edits with `applyRecordChange`. With the hold switched off it fails for both forms; the shortest sequence seen is pick, change, hint, land, answer, save.
+- The sequence found two faults in the first version of the hold: an overtaken read kept the newest pick's record off the page, and the background effect took the same batch for ever.
+- The fixtures named were corrected: the page tests now start from a whole batch (`readBatch`), and the server's search tests answer with rows the search finds, in name order.
+
+Checked each part by switching it off: the hold, for the bulk form and the category; the save's wait. Each failed a test.

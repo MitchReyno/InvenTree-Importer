@@ -75,6 +75,8 @@ type Props = {
   onDirtyChange: (dirty: boolean) => void
   /** Loads the current batch; record drafts stay, so a refused save can be retried. */
   reload?: () => Promise<boolean>
+  /** A picked record is being read; the batch shown stays as it is until that ends. */
+  reading?: boolean
   /** Bumped when the batch discards local edits; record drafts are dropped too. */
   discarded?: number
   /** From the route: the type and record to open first. */
@@ -92,6 +94,7 @@ export function RecordsStage({
   client,
   onDirtyChange,
   reload,
+  reading = false,
   discarded = 0,
   initialType,
   initialRecord,
@@ -108,6 +111,7 @@ export function RecordsStage({
   const routeType = RECORD_TYPES.find((value) => value === initialType) ?? null
   const recordsFresh = useBatchRecords(client, batch.id, batch.revision)
   const query = recordsFresh.query
+  const [loading, setLoading] = useState(false)
   const drafts = useDirtySources(onDirtyChange)
   const { isDirty } = drafts
   const [chosenType, setChosenType] = useState<RecordTypeDto | null>(routeType)
@@ -453,18 +457,22 @@ export function RecordsStage({
                     <Button
                       size="sm"
                       variant="ghost"
+                      disabled={loading}
                       onClick={() => {
+                        setLoading(true)
                         void (async () => {
                           await reload?.()
                           await query.refetch()
+                          setLoading(false)
                         })()
                       }}
                     >
-                      Load current values
+                      {loading ? 'Loading current values…' : 'Load current values'}
                     </Button>
                   }
                 >
                   Records may be out of date, so editing waits for current values.
+                  {loading && reading && ' They load once the record you picked has been read.'}
                   {!dropped && ' Unsaved record changes stay.'}
                 </Banner>
               )}

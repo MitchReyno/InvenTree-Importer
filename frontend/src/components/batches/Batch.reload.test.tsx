@@ -28,11 +28,12 @@ import { createServerQueryClient } from '#/queries/client'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { RetainedPollIntervalContext, UpdateHealthContext } from '#/context'
+import { category } from '#/components/capture/fixtures/category-catalogue'
 import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
 import { deferred } from '#/test/deferred'
 import { observationOf, supplier } from '#/test/inventree-picks'
 import { pickOption, pickerText } from '#/test/picker'
-import { batch as recordsBatch, open, records } from '#/test/records-stage'
+import { afterEvent, open, readBatch, records } from '#/test/records-stage'
 import { fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
 
@@ -850,10 +851,7 @@ test('a read that fails after another choice was made says nothing', async () =>
 test('a reload that began before a record was read keeps the choice of it', async () => {
   const user = userEvent.setup()
   const mouser = supplier('700', 'Mouser')
-  const before: CaptureSnapshotDto = {
-    ...recordsBatch,
-    target_context_id: fixtureScope.targetContextId,
-  }
+  const before = readBatch
   const reload = deferred<CaptureSnapshotDto>()
   const reads = [async () => before, () => reload.promise]
   const slow = deferred<CaptureObservationDto>()
@@ -887,12 +885,70 @@ test('a reload that began before a record was read keeps the choice of it', asyn
     void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'records', before.id) })
   })
   await user.click(await screen.findByRole('button', { name: 'Load current values' }))
+  expect(screen.getByRole('button', { name: 'Loading current values…' })).toBeDisabled()
+  expect(screen.getByText(/They load once the record you picked has been read/)).toBeVisible()
   await act(async () => slow.resolve(observationOf(mouser, before)))
   expect(pickerText('Use another supplier')).toBe('Mouser (#700)')
-  await act(async () => reload.resolve({ ...before, revision: '8' }))
+  await act(async () => reload.resolve(afterEvent(before, {})))
   await waitFor(() =>
     expect(screen.queryByRole('button', { name: 'Load current values' })).toBeNull(),
   )
   expect(pickerText('Use another supplier')).toBe('Mouser (#700)')
   expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+})
+
+/** The Part with another name. */
+function rename(part: CaptureSnapshotDto['parts'][number], name: string) {
+  return part.choice.mode === 'create'
+    ? { ...part, choice: { ...part.choice, spec: { ...part.choice.spec, name } } }
+    : part
+}
+
+test('a save made while a record is read stays saving until it is, and is never seen to go missing', async () => {
+  const user = userEvent.setup()
+  const before = readBatch
+  const renamed = afterEvent(before, {
+    parts: before.parts.map((part, n) => (n ? part : rename(part, 'Film'))),
+  })
+  const slow = deferred<CaptureObservationDto>()
+  render(
+    <Batch
+      id={before.id}
+      client={
+        {
+          read: vi.fn(async () => renamed).mockResolvedValueOnce(before),
+          observe: () => slow.promise,
+          edit: async () => renamed,
+        } as unknown as Client
+      }
+      manual={{} as ManualClient}
+      route={`${before.id}/review/records`}
+      onDirtyChange={vi.fn()}
+    />,
+    {
+      cache,
+      clients: {
+        processing: processingClient(),
+        records: { read: async () => records } as unknown as RecordsClient,
+        catalogue: recordCatalogue([category('77', 'Fuses')], fixtureScope.targetContextId),
+      },
+    },
+  )
+  await open(user, /^Parts/, 'Carbon film resistor')
+  await pickOption(user, 'Move to category', /^Fuses/)
+  const name = screen.getByRole('textbox', { name: 'Name' })
+  await user.clear(name)
+  await user.type(name, 'Film')
+  await user.click(screen.getByRole('button', { name: 'Save name' }))
+  await act(async () => {})
+  expect(screen.getByRole('button', { name: 'Save name' })).toHaveAttribute('aria-busy', 'true')
+  expect(name).toHaveValue('Film')
+  await act(async () => slow.reject(new IntakeRequestError(503, 'inventory_unavailable')))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Save name' })).not.toHaveAttribute(
+      'aria-busy',
+      'true',
+    ),
+  )
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Film')
 })

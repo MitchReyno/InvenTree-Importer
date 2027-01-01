@@ -4,7 +4,7 @@ import { observedCompanyLabel } from '#/records/company-choices'
 import { companiesFor, partName, referenceTo } from '#/records/model'
 import { RecordPicker } from '#/components/capture/RecordPicker'
 import { PartsJoined } from './PartsJoined'
-import { SaveRow, useDraft, useRecordSave, type Save, useShownAtPick } from './draft'
+import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -26,8 +26,7 @@ export function CompanyEditor({ batch, role, pk, save, disabled, report }: Props
   const chosen = options.find((item) => item.id === draft.choice)
   const target = { kind: 'company' as const, role, pk }
   const { partIds } = recordScope(batch, target)
-  const shown = useShownAtPick(partIds, reading)
-  const seen = draft.parts ?? shown
+  const seen = draft.parts ?? partIds
   const joined = busy ? [] : partIds.filter((id) => !seen.includes(id))
 
   return (

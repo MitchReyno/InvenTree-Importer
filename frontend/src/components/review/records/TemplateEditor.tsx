@@ -17,7 +17,7 @@ import { RecordPicker } from '#/components/capture/RecordPicker'
 import { Small } from '#/components/ui'
 import { CheckboxLabel, ChoicePicker, Fieldset } from '#/forms'
 import { PartsJoined } from './PartsJoined'
-import { SaveRow, useDraft, useRecordSave, type Save, useShownAtPick } from './draft'
+import { SaveRow, useDraft, useRecordSave, type Save } from './draft'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -60,8 +60,7 @@ export function TemplateEditor({ batch, pk, save, disabled, report }: Props) {
   })
   const leftOut = [...inDraftCategory, ...onDraftLink]
   const reached = partIds.filter((id) => !leftOut.includes(id))
-  const shown = useShownAtPick(reached, reading)
-  const seen = draft.parts ?? shown
+  const seen = draft.parts ?? reached
 
   // An emptied choice is no draft; any other keeps the Parts it was shown as reaching.
   const edit = (next: Draft) =>

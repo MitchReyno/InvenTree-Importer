@@ -47,7 +47,29 @@ The one already chosen stays shown. Picking the batch's own stale copy reads not
 
 Rejected: giving every answer a time and letting the newest win, which would compare the server's clock with the browser's.
 
-A pick is an edit from when it is made, not from when its read ends. It is saved over what the form showed then, however the batch is refreshed meanwhile, so a value or a Part saved elsewhere during the read is asked about before Save (`useShownAtPick`). A read also counts as unsaved, so a background refresh waits for it. A read the operator has moved past reports nothing, not even a failure.
+A pick is made over what its form showed, so on Records the batch shown stays as it is while a record is being read. `Batch` sends every read, so it holds the page there, once for all forms (`useRecordReads`, `useHeldBatch`). Only records read since are added to what is shown.
+
+| While a record is being read               | What happens                                                                                                                                   |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| A newer batch arrives in the background    | It waits. Only the newest is kept, and it is shown when the read ends                                                                          |
+| The operator presses "Load current values" | It loads, then waits. The button says it is loading and the notice says it waits for the record                                                |
+| The operator saves something else          | The save is sent at once and its button stays busy. Its result is shown when the read ends, so the operator never sees their change go missing |
+| Reads overlap                              | The page is held until the last one ends. The newest pick is shown as soon as its own read ends                                                |
+| The operator picks what the form shows     | That is no change, and the pending pick is dropped                                                                                             |
+
+The hold ends when the read succeeds or fails, when it has run for 30 seconds (it then counts as failed), and when the operator leaves Records or the batch. Nothing about it is stored.
+
+| State                    | Meaning                            | Set by                  | Cleared by                                   | Read by                           | Invariant                                            |
+| ------------------------ | ---------------------------------- | ----------------------- | -------------------------------------------- | --------------------------------- | ---------------------------------------------------- |
+| `running`, `reading`     | How many reads are out, and if any | Each read starting      | Each read ending, after its picker has acted | The hold, the reload notice       | Above zero only while a read within its limit is out |
+| `waiting`                | Saves and reloads to finish        | `ended()` during a hold | The last read ending, or leaving Records     | `release`                         | Empty whenever the page isn't held                   |
+| `kept` in `useHeldBatch` | The batch as the hold began        | The hold beginning      | The hold ending                              | `batch`, what every form is given | Changes only by gaining records read since           |
+
+Capture needs no hold: a pick there fills a new Part or its own setting, and its settings save themselves.
+
+Rejected: each form remembering what it showed at the pick. Every form had to do it, and a form that compared with the remembered value could drop a later choice.
+
+A read also counts as unsaved, so leaving the record asks first. A read the operator has moved past reports nothing, not even a failure.
 
 The form's own message and the search's are both shown, never one in place of the other.
 

@@ -204,28 +204,3 @@ test('a company that can’t be read leaves nothing unsaved', async () => {
   expect(await screen.findByText(/could not be read/)).toBeVisible()
   await waitFor(() => expect(report).toHaveBeenLastCalledWith(false))
 })
-
-test('a Part that began using it during the read is changed only once kept', async () => {
-  const slow = deferred<CaptureObservationDto | null>()
-  const mouser = supplier('700', 'Mouser')
-  const { user, change } = renderGaining(
-    (shown) => (
-      <CompanyEditor
-        batch={shown}
-        role="supplier"
-        pk="12"
-        save={vi.fn()}
-        disabled={false}
-        report={vi.fn()}
-      />
-    ),
-    { batch: onlyA, inventree: [mouser], read: () => slow.promise },
-  )
-  await pickOption(user, 'Use another supplier', 'Mouser (#700)')
-  change((now) => ({ ...now, parts: batch.parts }))
-  await act(async () => slow.resolve(observationOf(mouser, batch)))
-  expect(saveButton()).toBeDisabled()
-  expect(screen.getByRole('group', { name: /^Parts using this supplier/ })).toHaveTextContent(
-    'now also used by Ceramic capacitor',
-  )
-})

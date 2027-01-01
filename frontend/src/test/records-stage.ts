@@ -1,6 +1,6 @@
 // Fixtures shared by the RecordsStage component tests.
 
-import { OPERATOR_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
+import { captureSnapshot, OPERATOR_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type {
@@ -9,6 +9,8 @@ import type {
   CaptureSnapshotDto,
   InventoryPartSpecDto,
 } from '@invimport/contracts'
+
+import { fixtureScope } from './render'
 
 export const context = '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
 
@@ -151,6 +153,25 @@ export const batch = {
   observations,
   notes: [],
 } as unknown as CaptureSnapshotDto
+
+const { notes: _notes, ...whole } = JSON.parse(
+  JSON.stringify(batch).replaceAll(context, fixtureScope.targetContextId),
+) as CaptureSnapshotDto
+
+/** The same batch as the server reads it out whole, in the target the page is connected to. */
+export const readBatch = captureSnapshot({ ...whole, defaults: { location: { mode: 'unset' } } })
+
+/** What the server reads out after one more edit, or a record read when `edited` is false. */
+export const afterEvent = (
+  before: CaptureSnapshotDto,
+  change: Partial<CaptureSnapshotDto>,
+  { edited = true } = {},
+): CaptureSnapshotDto => ({
+  ...before,
+  ...change,
+  revision: edited ? String(Number(before.revision) + 1) : before.revision,
+  cursor: { ...before.cursor, sequence: String(Number(before.cursor.sequence) + 1) },
+})
 
 export const operatorOrigin = { kind: 'operator' as const }
 export const research = { kind: 'step' as const, step: 'research' as const, proposal_id: id(710) }

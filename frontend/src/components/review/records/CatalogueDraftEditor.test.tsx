@@ -1,18 +1,10 @@
 import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
-import { act, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type {
-  BatchRecordDto,
-  CaptureObservationDto,
-  CaptureSnapshotDto,
-} from '@invimport/contracts'
-import { category, categoryCatalogue } from '#/components/capture/fixtures/category-catalogue'
-import { deferred } from '#/test/deferred'
-import { renderGaining } from '#/test/inventree-picks'
-import { fixtureScope, render } from '#/test/render'
-import { listedOptions, picker, pickOption } from '#/test/picker'
-import { CatalogueDraftEditor } from './CatalogueDraftEditor'
+import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { render } from '#/test/render'
+import { listedOptions, picker } from '#/test/picker'
 import { RecordDetail } from './RecordDetail'
 
 const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
@@ -254,65 +246,6 @@ describe('CatalogueDraftEditor', () => {
         base: { parent: null },
       },
     })
-  })
-
-  it('asks about a parent saved elsewhere while another was being read', async () => {
-    const slow = deferred<CaptureObservationDto | null>()
-
-    const thin = (parent: object | null, version: string) => ({
-      draft_id: id(52),
-      kind: 'category',
-      value: { name: 'Thin', parent },
-      version,
-      actor_id: id(2),
-      created_at: '2026-12-11T00:00:00.000Z',
-    })
-
-    const observed = (pk: string, label: string) => ({
-      id: id(900 + Number(pk)),
-      label,
-      model: 'category',
-      pk,
-      target_context_id: id(3),
-      observed_at: '2026-12-11T00:00:00.000Z',
-      mapping: { kind: 'category' },
-    })
-
-    const resistors = observed('81', 'Resistors')
-    const batch = {
-      ...batchWith({}, '4'),
-      observations: [resistors],
-      catalogue_drafts: [thin(null, '4')],
-    } as unknown as CaptureSnapshotDto
-    const { user, change } = renderGaining(
-      (shown) => (
-        <CatalogueDraftEditor
-          batch={shown}
-          draftId={id(52)}
-          unapplied={false}
-          save={vi.fn()}
-          disabled={false}
-          report={vi.fn()}
-        />
-      ),
-      {
-        batch,
-        catalogue: categoryCatalogue([category('77', 'Fuses')], fixtureScope.targetContextId),
-        read: () => slow.promise,
-      },
-    )
-    await pickOption(user, 'Parent category', /Fuses/)
-    const parent = {
-      observation_id: resistors.id,
-      target_context_id: id(3),
-      model: 'category',
-      pk: '81',
-    }
-    change((now) => ({ ...now, catalogue_drafts: [thin(parent, '5')] }) as CaptureSnapshotDto)
-    await act(async () => slow.resolve(observed('77', 'Fuses') as CaptureObservationDto))
-    expect(
-      screen.getByRole('group', { name: /^Parent.* changed since you started editing/ }),
-    ).toHaveTextContent('Resistors')
   })
 
   it('retires the draft at the version shown', async () => {

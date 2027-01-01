@@ -30,18 +30,6 @@ export type Save = (
 ) => Promise<CaptureSnapshotDto | boolean>
 
 /**
- * `now`, or while a pick is being read, what it was when the operator made the pick. A pick is an
- * edit from then, so it is saved over what they saw, however the batch is refreshed meanwhile.
- */
-export function useShownAtPick<T>(now: T, reading: boolean): T {
-  const [picked, setPicked] = useState<{ over: T } | null>(null)
-  if (reading !== (picked !== null)) {
-    setPicked(reading ? { over: now } : null)
-  }
-  return picked ? picked.over : now
-}
-
-/**
  * A local draft that reports itself dirty until it matches the saved value again. While clean it
  * follows the saved value, so a save elsewhere neither discards it nor leaves it stale. A field
  * whose draft is saved over its value uses `useFieldDraft`. `landed` says a draft that never
@@ -63,8 +51,8 @@ export function useDraft<T>(
  * another, `changed` holds until they keep theirs (`keep`) or take the new one (`reset`). `save`
  * sends the normalised draft with the saved value it replaces, which the server checks again.
  *
- * `reading` is set while a pick is read into the batch. It counts as unsaved, so the batch doesn't
- * move on under the pick and the operator still sees what changed since.
+ * `reading` is set while a pick is read into the batch. It counts as unsaved, so leaving
+ * the record asks first.
  */
 export function useFieldDraft<T>(
   saved: T,
@@ -81,7 +69,6 @@ export function useFieldDraft<T>(
   const dirty = draft !== null && !draft.acceptedOver
   const [reading, setReading] = useState(false)
   const unsaved = dirty || reading
-  const shown = useShownAtPick(saved, reading)
   // A saved value that catches up with the draft makes it clean with no event here.
   useEffect(() => {
     report(unsaved)
@@ -96,7 +83,7 @@ export function useFieldDraft<T>(
   }, [])
 
   function setValue(next: T) {
-    const edited = editFieldDraft(draft, next, shown)
+    const edited = editFieldDraft(draft, next, saved)
     setDraft(edited)
     report(edited !== null || reading)
   }

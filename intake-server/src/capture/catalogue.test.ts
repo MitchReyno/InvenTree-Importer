@@ -192,11 +192,11 @@ describe('catalogue', () => {
   test('a manufacturer search keeps each company’s other role, and a typed ID is read exactly', async () => {
     const lists: ListOperation[] = []
     const reads: ReadOperation[] = []
-    const both = { ...company(12, 'Nexperia', false), is_supplier: true }
+    const both = { ...company(12, 'Nexperia 12', false), is_supplier: true }
     const catalogue = reader(
       async (operation) => {
         lists.push(operation)
-        return page([both, company(13, 'Nexperia Labs', false)])
+        return page([both, company(13, 'Nexperia 1200', false)])
       },
       async (operation) => {
         reads.push(operation)
@@ -212,13 +212,13 @@ describe('catalogue', () => {
     const nexperia = {
       kind: 'manufacturer' as const,
       pk: '12',
-      name: 'Nexperia',
+      name: 'Nexperia 12',
       description: '',
       supplier: true,
     }
     assert.deepEqual(found.results, [
       nexperia,
-      { ...nexperia, pk: '13', name: 'Nexperia Labs', supplier: false },
+      { ...nexperia, pk: '13', name: 'Nexperia 1200', supplier: false },
     ])
     assert.deepEqual(found.exact_id, { status: 'found', record: nexperia })
     validate('CatalogueCandidates', await catalogue.candidates('manufacturer'))
@@ -231,7 +231,7 @@ describe('catalogue', () => {
       async (operation) => {
         lists.push(operation)
         // Names and descriptions are searched, not IDs (`ParameterTemplateList.search_fields`).
-        const rows = [template(165, 'Resistance'), template(166, 'Fitted', { units: '' })]
+        const rows = [template(166, 'Fitted', { units: '' }), template(165, 'Resistance')]
         return page(operation.search === '165' ? [] : rows)
       },
       async (operation) => {
@@ -256,8 +256,8 @@ describe('catalogue', () => {
       units: 'ohm',
     }
     assert.deepEqual(named.results, [
-      resistance,
       { ...resistance, pk: '166', name: 'Fitted', units: '' },
+      resistance,
     ])
     assert.deepEqual(found.exact_id, { status: 'found', record: resistance })
     validate('CatalogueCandidates', await catalogue.candidates('parameter_template'))
