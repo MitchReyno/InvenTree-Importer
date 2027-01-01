@@ -86,9 +86,10 @@ This table is for lots the operator added. Each cell gives whose the identifiers
 
 Giving the draft only a name behaves as taking the identifier back does, and changing the name of a draft that gives one behaves as confirming it does. The test has both, but a name Research never read is a new search key, so the decision goes and the findings stay.
 
-Two parts of this class belong elsewhere:
+Three parts of this class belong elsewhere:
 
 - **#1325 (task 4):** lots ever searched under Examine's identity. They keep nothing on a new Part, as today.
+- **#1861 (task 3):** a manufacturer the operator confirmed on the draft of a lot Examine identified. The identity is Examine's, so the merge doesn't know what the draft confirms.
 - **Task 3:** an operator's correction of a lot Examine identified. It compares every key searched, so one the operator takes back can stay theirs (#1829).
 
 **Rejected:** checking before each step whether a finding would override the operator's value, instead of in the merge. Four review rounds in a row each found a step that had missed it.

@@ -1,20 +1,31 @@
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, MatchBindingDto, MatchKeyDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { EMPTY_CAPTURE, OPERATOR_LOT, testId } from '@invimport/contracts/testing'
+import { captureLot, captureSnapshot, testId } from '@invimport/contracts/testing'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { LOT, matchRow, UNBOUND } from '#test/support/match-results.ts'
 import { keptIdentifiers } from './kept-identifiers.service.ts'
 
+type Choice = CaptureSnapshotDto['parts'][number]['choice']
+
 const STRONG: MatchKeyDto = { kind: 'mpn', mpn: 'LM358', manufacturer: 'Texas Instruments' }
 const NAME: MatchKeyDto = { kind: 'mpn', mpn: 'Op-amp' }
 const NEW = testId('d', 1)
+const observed = <M extends 'category' | 'part'>(at: number, model: M, pk: string) => ({
+  ...{ observation_id: testId('8', at), target_context_id: testId('7', 1) },
+  ...{ model, pk },
+})
+const seen = <T extends ReturnType<typeof observed>>({ observation_id: id, ...record }: T) => ({
+  ...{ id, observed_at: '2026-11-02T00:00:00.000Z', label: 'Observed' },
+  ...record,
+})
+const [CATEGORY, PART] = [observed(1, 'category', '81'), observed(2, 'part', '144')]
 const identity = { kind: 'operator', revision: '2' } as const
 
 /** What the lot keeps on a Part with this choice, when Match holds `held` under `binding`. */
 function kept(
-  choice: object,
+  choice: Choice,
   {
     held = STRONG,
     given = [],
@@ -27,11 +38,12 @@ function kept(
     examined?: boolean
   } = {},
 ) {
-  const snapshot = {
-    ...EMPTY_CAPTURE,
-    lots: [{ ...OPERATOR_LOT, id: LOT, part_subject_id: NEW }],
-    parts: [{ id: NEW, choice }],
-  } as unknown as CaptureSnapshotDto
+  const snapshot = captureSnapshot({
+    revision: '2',
+    lots: [captureLot({ id: LOT, part_subject_id: NEW })],
+    parts: [{ id: NEW, label: 'A part', revision: '1', choice }],
+    observations: [{ ...seen(CATEGORY), mapping: { kind: 'category' } }, { ...seen(PART) }],
+  })
   const request = {
     schema_version: 'bench-intake-match-request/1',
     batch_id: testId('c', 2),
@@ -58,7 +70,13 @@ function kept(
   const row = matchRow(identity, { binding: { ...UNBOUND, operator: true, ...binding } })
   return keptIdentifiers(pool as unknown as PoolClient, snapshot, snapshot.lots[0]!, row)
 }
-const named = { mode: 'create', spec: { name: 'Another' } }
+const named: Choice = {
+  mode: 'create',
+  spec: {
+    ...{ name: 'Another', category: CATEGORY, parameters: [], tags: [] },
+    ...{ manufacturer: null, supplier: null },
+  },
+}
 const name = { name: 'Another' }
 
 describe('kept-identifiers.service', () => {
@@ -102,6 +120,6 @@ describe('kept-identifiers.service', () => {
     assert.isUndefined(
       await kept({ mode: 'unset' }, { binding: { part_subject_id: NEW, part_pk: '144' } }),
     )
-    assert.isUndefined(await kept({ mode: 'set', value: { pk: '144' } }))
+    assert.isUndefined(await kept({ mode: 'set', value: PART }))
   })
 })

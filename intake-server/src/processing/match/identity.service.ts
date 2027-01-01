@@ -415,6 +415,7 @@ function overridesOperator(
   }
   const manufacturer = keyText(amendment.manufacturer)
   // A shorter form of the operator's name isn't worth a question, and the merge keeps theirs.
+  // TODO(#1861): but not on a lot Examine identified, where theirs is only on the draft.
   const makers = confirmed('manufacturer')
   return Boolean(
     manufacturer && makers.length && !makers.some((maker) => companiesAgree(manufacturer, maker)),
