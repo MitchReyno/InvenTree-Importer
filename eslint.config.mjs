@@ -31,13 +31,15 @@ const packageSources = [
 
 // Tests beside the source keep the test rules, not the source rules.
 const packageTests = ['{intake-server,media-decoder,contracts,test-kit}/src/**/*.test.ts']
-// The app image excludes test support and fixtures, so only the dev fake may import them.
-export const testSupportAllowed = ['intake-server/src/dev/fake-main.ts']
-export const testSupportImports = { patterns: [{ regex: '^#test/' }] }
+// The app image excludes test support and fixtures, so only the door to the mock InvenTree may
+// import them. A relative path into `tests/` counts like the alias.
+const TEST_SUPPORT_PATH = '^(?:#test|\\.{1,2}/(?:.*/)?tests)/'
+const testSupportPathInSelector = TEST_SUPPORT_PATH.replaceAll('/', '\\u002f')
+export const testSupportAllowed = ['intake-server/src/dev/fake-inventory.ts']
+export const testSupportImports = { patterns: [{ regex: TEST_SUPPORT_PATH }] }
 export const testSupportSyntax = [
   {
-    selector:
-      'ImportExpression[source.value=/^#test\\u002f/], ImportExpression[source.quasis.0.value.cooked=/^#test\\u002f/]',
+    selector: `ImportExpression[source.value=/${testSupportPathInSelector}/], ImportExpression[source.quasis.0.value.cooked=/${testSupportPathInSelector}/]`,
     message: 'The app image excludes test support and fixtures.',
   },
 ]
