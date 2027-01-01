@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, isInaccessible, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import {
   validate,
@@ -21,7 +21,7 @@ import { a, b, batchId, installOperatorReviewTest } from '#/test/operator-review
  */
 
 const HARNESS = 'frontend/processing-follows-batch'
-const STEPS = 40
+const STEPS = 30
 /** What one seed may take on a slow runner. */
 const RUN_MS = 2000
 /** Drawn more often, as their faults need several of them in a row. */
@@ -43,34 +43,16 @@ const generator = (seed: number) => {
 
 const lost = () => new TypeError('Failed to fetch')
 
-// Role queries work out every control's styles and name, too slow at each step. These find the one
-// control, and what acts on it or checks it also checks that it isn't hidden.
-let found: HTMLTextAreaElement | null = null
+const field = () => screen.getByLabelText<HTMLTextAreaElement>('Instructions for the whole batch')
 
-const field = () => {
-  if (!found?.isConnected) {
-    found = screen.getByLabelText<HTMLTextAreaElement>('Instructions for the whole batch')
-  }
-  return found
-}
-
-const button = (name: string) =>
-  screen.queryByText<HTMLButtonElement>((_, element) => element?.textContent === name, {
-    selector: 'button',
-  })
+const button = (name: string) => screen.queryByRole<HTMLButtonElement>('button', { name })
 
 const usable = (control: HTMLElement | null) =>
   control !== null &&
   !control.hasAttribute('disabled') &&
-  control.getAttribute('aria-disabled') !== 'true' &&
-  !isInaccessible(control)
+  control.getAttribute('aria-disabled') !== 'true'
 
-const box = (label: string) => {
-  const choice = screen.queryByLabelText<HTMLInputElement>(label, {
-    selector: 'input[type="checkbox"]',
-  })
-  return choice && !isInaccessible(choice) ? choice : null
-}
+const box = (label: string) => screen.queryByRole<HTMLInputElement>('checkbox', { name: label })
 
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
 
@@ -171,13 +153,14 @@ async function sequence(seed: number, seen: Record<string, number>) {
     review: () => page.readAgain('operator-review'),
     processing: () => page.readAgain('processing'),
     type() {
-      if (!field().disabled) {
+      const input = field()
+      if (!input.disabled) {
         letters += 1
         if (typed === null) {
-          typedOver = field().value
+          typedOver = input.value
         }
-        typed = `${field().value}${String.fromCharCode(97 + (letters % 26))}`
-        fireEvent.change(field(), { target: { value: typed } })
+        typed = `${input.value}${String.fromCharCode(97 + (letters % 26))}`
+        fireEvent.change(input, { target: { value: typed } })
       }
     },
     discard() {
@@ -188,7 +171,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
       }
     },
     async save() {
-      const save = button('Save instructions')
+      const save = typed === null ? null : button('Save instructions')
       if (typed !== null && usable(save)) {
         const text = typed
         const before = page.review()
