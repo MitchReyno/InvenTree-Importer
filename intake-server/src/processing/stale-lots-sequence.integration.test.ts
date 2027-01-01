@@ -25,7 +25,7 @@ import {
   type MemberWork,
 } from '#/agents/session/group/group-turn.service.ts'
 import { queryDatabase, transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import { edit, matchOf, snapshotOf } from '#test/support/batch-routes.ts'
@@ -557,7 +557,7 @@ function underTest(batch: Batch, reader: MatchReader, trace: string[]) {
       [batchId],
     )
     const { revision, evidence_id: evidenceId } = rows.rows[0]!
-    return editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    return confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: revision,
       change: { kind: step.change, evidence_ids: [evidenceId] },
     }).then(

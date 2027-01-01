@@ -125,6 +125,7 @@ export function versionsInUse(
   key: 'saved' | 'refused' | 'unknown',
   settingsRevision = initial.revision,
   versionId = KEY_VERSION,
+  checkedAt = CHECKED_AT,
 ): NonNullable<ProviderStatusDto['credentials']> {
   const none = { state: 'unknown', version_id: null, saved_at: null, checked_at: null } as const
   return {
@@ -134,8 +135,8 @@ export function versionsInUse(
       api_key: {
         state: key,
         version_id: versionId,
-        saved_at: CHECKED_AT,
-        checked_at: CHECKED_AT,
+        saved_at: checkedAt,
+        checked_at: checkedAt,
       },
     },
     codex: { api_key: none },

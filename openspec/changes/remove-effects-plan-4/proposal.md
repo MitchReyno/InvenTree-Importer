@@ -59,7 +59,7 @@ None.
 
 ## Impact and dependencies
 
-- `contracts`: a run's and a preparation's `capability` lose two values, so the client level rises to 24.
+- `contracts`: a run's and a preparation's `capability` lose two values, so the client level rises to 25.
 - Database: migration `0133_drop_fourth_effects_plan.sql`.
 - Open PRs that touch the same files: #1721 (purchase orders) and #1827 (effect lines). Whichever merges second resolves the conflicts.
 

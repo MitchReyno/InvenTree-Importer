@@ -142,8 +142,16 @@ describe('media-removal', () => {
       const preparedB = await prepare(fixture, batch, capture.b.id)
 
       const key = randomUUID()
+      const confirmed_impact = {
+        lot_ids: [capture.b.id, lotC.id].sort(),
+        sole_evidence_lot_ids: [],
+        cleared_image_lot_ids: [],
+        selected_attachment_of: [
+          { subject_id: capture.b.id, destination: 'lot_attachment' as const },
+        ],
+      }
       const removed = await media.edit(
-        { kind: 'remove', evidence_ids: [label.evidence] },
+        { kind: 'remove', evidence_ids: [label.evidence], confirmed_impact },
         { key, revision: before.revision },
       )
       assert.ok(!('refused' in removed))
@@ -185,10 +193,21 @@ describe('media-removal', () => {
 
       // A replay is answered with the batch as it is, without a second removal.
       const replay = await media.edit(
-        { kind: 'remove', evidence_ids: [label.evidence] },
+        { kind: 'remove', evidence_ids: [label.evidence], confirmed_impact },
         { key, revision: before.revision },
       )
       assert.deepEqual(replay, removed)
+      // The impact is part of the command, so the same key can't carry another.
+      await expect(
+        media.edit(
+          {
+            kind: 'remove',
+            evidence_ids: [label.evidence],
+            confirmed_impact: { ...confirmed_impact, sole_evidence_lot_ids: [lotC.id] },
+          },
+          { key, revision: before.revision },
+        ),
+      ).rejects.toMatchObject({ code: 'payload_conflict', statusCode: 409 })
       const rows = await fixture.db.pool.query<{ removed: boolean; revision: string }>(
         'SELECT removed,revision::text FROM media_evidence_removal WHERE evidence_id=$1',
         [label.evidence],
@@ -446,6 +465,7 @@ describe('media-removal', () => {
         evidence_ids: [back.evidence, front.evidence].sort(),
         lot_ids: [lotC.id],
         sole_evidence_lot_ids: [lotC.id],
+        cleared_image_lot_ids: [],
         selected_attachment_of: [{ subject_id: capture.b.id, destination: 'lot_attachment' }],
       })
       const unknown = await fixture.http(
@@ -478,6 +498,56 @@ describe('media-removal', () => {
       // A removed item is refused before an unknown one is looked for.
       const mixed = await impact(`${randomUUID()},${other.evidence}`)
       assert.deepEqual([mixed.status, mixed.value.code], [409, 'media_evidence_removed'])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
+  test('a Capture edit that changes what a delete would do refuses the one confirmed before it', async () => {
+    const fixture = await manualFixture({ media: true })
+    try {
+      assert.ok(fixture.store)
+      const { batch } = await fixture.seedCapture()
+      const lotC = await packetC(fixture, batch)
+      const photo = await seedStoredPhoto(fixture.db.pool, fixture.store, {
+        batchId: batch.id,
+        actorId: fixture.identity.actor,
+        label: 'Front',
+        seed: 30,
+      })
+      const media = mediaEditor(fixture.api.pool, fixture.config, batch.id)
+      const { revision } = await media.applied({
+        kind: 'link',
+        evidence_id: photo.evidence,
+        subject_id: lotC.id,
+        linked: true,
+      })
+      const remove = async (sole: string[]) =>
+        media.edit(
+          {
+            kind: 'remove',
+            evidence_ids: [photo.evidence],
+            confirmed_impact: {
+              lot_ids: [lotC.id],
+              sole_evidence_lot_ids: sole,
+              cleared_image_lot_ids: [],
+              selected_attachment_of: [],
+            },
+          },
+          { revision },
+        )
+      const read = await fixture.http(`/batches/${batch.id}`)
+      const noted = await fixture.http(`/batches/${batch.id}/edits`, {
+        expected_revision: read.value.revision,
+        change: { kind: 'note', subject_id: lotC.id, text: 'Ten on a strip' },
+      })
+      assert.strictEqual(noted.status, 200, JSON.stringify(noted.value))
+
+      assert.deepEqual(refusal(await remove([lotC.id])), [409, 'impact_changed'])
+      const shown = await media.snapshot()
+      assert.deepEqual([shown.revision, shown.removed], [revision, undefined])
+
+      assert.deepEqual(refusal(await remove([])), [200, 'applied'])
     } finally {
       await fixture.dispose()
     }

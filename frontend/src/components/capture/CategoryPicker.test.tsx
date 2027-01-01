@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
 import type { CatalogueClient } from '#/catalogue/types'
 import type { CaptureObserve } from '#/capture/types'
@@ -131,6 +131,40 @@ describe('CategoryPicker', () => {
     await screen.findByRole('option', { name: /#78/ })
     await user.keyboard('{Enter}')
     expect(observe).toHaveBeenCalledExactlyOnceWith('category', '78')
+  })
+
+  it('Enter takes the category the keys reached when InvenTree answers just before it', async () => {
+    const answer = deferred<void>()
+    const catalogue = categoryCatalogue(
+      [...tree, category('9', 'Memory')],
+      fixtureScope.targetContextId,
+    )
+    const search = vi.fn<typeof catalogue.search>(async (...asked) => {
+      await answer.promise
+      return catalogue.search(...asked)
+    })
+    const { user, observe } = show({
+      catalogue: {
+        ...catalogue,
+        // #9 was made after the list was read, so only the search finds it: the server reads
+        // InvenTree for each (`candidates` and `search`, intake-server/src/capture/catalogue.ts).
+        candidates: categoryCatalogue(tree, fixtureScope.targetContextId).candidates,
+        search,
+      },
+    })
+    await user.click(picker('Category'))
+    await screen.findByRole('option', { name: /#34/ })
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    fireEvent.change(picker('Category'), { target: { value: 'memory' } })
+    fireEvent.keyDown(picker('Category'), { key: 'ArrowDown' })
+    await act(() => vi.advanceTimersByTimeAsync(250))
+    expect(search).toHaveBeenCalled()
+    answer.resolve()
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(listedOptions()[0]).toBe('Memory · #9')
+    fireEvent.keyDown(picker('Category'), { key: 'Enter' })
+    expect(observe).toHaveBeenCalledExactlyOnceWith('category', '34')
   })
 
   it('keeps the earlier choice when the category read holds only subcategories by now', async () => {

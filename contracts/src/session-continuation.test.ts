@@ -30,3 +30,22 @@ test('its words say the session continues once the notices settle', () => {
     "The queued session continues once the notices of the operator's recent changes settle.",
   )
 })
+
+test('advice a page can’t stand by replaces only its Start fresh refusal', () => {
+  const stopped: SessionContinuationDto = {
+    action: 'fresh',
+    needs: [],
+    stopped: 'cancelled',
+    fresh_refusal: 'agent_settings_required',
+  }
+  const freshUnsettled = 'Checking whether a fresh session can start.'
+
+  assert.strictEqual(
+    continuationAdvice(stopped, { freshUnsettled }),
+    `This session was cancelled, so it won't continue. ${freshUnsettled}`,
+  )
+  assert.match(continuationAdvice(stopped)!, /A fresh session can’t start yet\./)
+  // Without a refusal there is nothing to replace.
+  const { fresh_refusal: _, ...allowed } = stopped
+  assert.notInclude(continuationAdvice(allowed, { freshUnsettled })!, freshUnsettled)
+})

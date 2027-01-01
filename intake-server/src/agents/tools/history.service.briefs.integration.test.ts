@@ -8,7 +8,7 @@ import {
   type SessionHistoryDto,
 } from '@invimport/contracts'
 import { formedBatch, settleMatch, type Fixture } from '#test/support/lot-pipeline.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { sessionTools } from '#/agents/tools/handlers.service.ts'
@@ -305,7 +305,7 @@ describe('session-history-brief', () => {
       'SELECT revision::text FROM media_batch WHERE batch_id=$1',
       [batchId],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: revision.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [photo.evidence_id] },
     })
