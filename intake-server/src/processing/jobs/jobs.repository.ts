@@ -185,6 +185,24 @@ export function selectUnclaimedJobs(client: PoolClient, batchId: string) {
   )
 }
 
+/** Lot jobs with no attempt whose wait has ended, among those a session has held. */
+export function selectEndedJobs(client: PoolClient, batchId: string) {
+  return client.query<{
+    id: string
+    subject_id: string
+    stage: 'research' | 'images'
+    revision: string
+    state: 'superseded' | 'cancelled' | 'failed'
+  }>(
+    `SELECT j.id, j.subject_id, j.stage, j.revision::text AS revision, j.state
+       FROM public.processing_job j
+      WHERE j.batch_id=$1 AND j.current_attempt_id IS NULL AND j.state<>'unclaimed'
+        AND EXISTS (SELECT 1 FROM public.processing_attempt_lot m WHERE m.job_id=j.id)
+      ORDER BY j.subject_id, j.stage`,
+    [batchId],
+  )
+}
+
 export function lockLotStageJob(
   client: PoolClient,
   batchId: string,

@@ -84,6 +84,7 @@ export function orderPlan(
     operationKey: id(100 + n),
     contributionKey: id(200 + n),
     location: '61',
+    locationOperationKey: null,
     quantity: '2.5',
     barcode: contributionBarcode(SOURCE, id(200 + n)),
     ...lines,

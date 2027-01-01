@@ -78,7 +78,7 @@ test('a session proposal is listed as a candidate, with no control that takes it
 
   const candidates = screen.getByRole('region', { name: 'Processing candidates' })
   expect(candidates).toHaveTextContent('Session estimate')
-  expect(candidates).toHaveTextContent('research · attempt 1')
+  expect(candidates).toHaveTextContent('research')
   expect(screen.queryByRole('button', { name: /Use estimated quantity/ })).not.toBeInTheDocument()
 })
 

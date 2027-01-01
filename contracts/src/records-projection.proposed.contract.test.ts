@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE } from './testing/index.ts'
+import { EMPTY_CAPTURE, examineIdentity, processingJob } from './testing/index.ts'
 import { DEFAULT_DECISION_SETTINGS } from './agents.ts'
 import { assert, describe, test } from 'vitest'
 import {
@@ -135,7 +135,7 @@ const capture = captureWith(
   ],
 )
 
-const note = { kind: 'note', note_id: id(800), text_sha256: 'a'.repeat(64) }
+const note = { kind: 'note' as const, note_id: id(800), text_sha256: 'a'.repeat(64) }
 const relies = { fields: ['research'], sources: [note] }
 
 const research = (subject: string, values: object) => ({
@@ -182,7 +182,8 @@ const proposal = (n: number, value: object, state: Currentness = 'current') => (
 })
 const job = (n: number, subject: string, stage: string, proposals: object[]) => ({
   id: id(n),
-  subject_id: subject,
+  // Examine's one job is of the batch, not of a lot.
+  subject_id: stage === 'examine' ? null : subject,
   stage,
   state: 'ready',
   proposals,
@@ -310,6 +311,68 @@ test('Research’s current values fill an agent-made Part as proposed values, ea
   })
   assert.strictEqual(frequency.confirm, null)
   assert.match(frequency.blocked ?? '', /Confirm all/)
+})
+
+test('each value a new Part has is credited to the current output that gave it, else to a stale one', () => {
+  const held = (name: string, description: string) =>
+    captureWith(
+      [
+        {
+          ...crystal,
+          choice: {
+            mode: 'create',
+            spec: {
+              name,
+              description,
+              category: ref(901, 'category'),
+              parameters: [],
+              manufacturer: null,
+              supplier: null,
+              tags: [],
+            },
+          },
+        },
+      ],
+      [agentLot(crystalLot, crystalPart, 'Crystal tray')],
+    )
+  const said = (text: string) => ({ text, confidence: 'medium', sources: [note] })
+  const given = (name: string, description: string) =>
+    research(crystalLot, { name: said(name), description: said(description) })
+  const from = (capture: CaptureSnapshotDto, proposals: object[]) => {
+    const { fields } = byKey(
+      project({ capture, processing: processing([job(700, crystalLot, 'research', proposals)]) }),
+      `part:${crystalPart}`,
+    )!
+    return ['name', 'description'].map((name) => {
+      const { origin } = fields.find((field) => field.name === name)!
+      return origin.kind === 'step' ? origin.proposal_id : origin.kind
+    })
+  }
+  const stale = proposal(711, given('Old name', 'Old words.'), 'stale')
+  const current = proposal(712, given('New name', 'New words.'))
+
+  assert.deepEqual(from(held('Old name', 'Old words.'), [stale]), [id(711), id(711)])
+  assert.deepEqual(from(held('Old name', 'New words.'), [current, stale]), [id(711), id(712)])
+  assert.deepEqual(from(held('My name', 'My words.'), [current, stale]), ['operator', 'operator'])
+})
+
+test('a value two lots of a Part gave is credited to the one whose output is current', () => {
+  const [first, second] = diodeLots as [string, string]
+  const said = { text: 'Fast diode', confidence: 'medium', sources: [note] }
+  const spec = { ...diodeSpec, name: said.text }
+  const result = project({
+    capture: captureWith(
+      [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
+      [agentLot(first, diodePart, 'Diode reel A'), agentLot(second, diodePart, 'Diode reel B')],
+    ),
+    processing: processing([
+      job(700, first, 'research', [proposal(711, research(first, { name: said }), 'stale')]),
+      job(701, second, 'research', [proposal(712, research(second, { name: said }))]),
+    ]),
+  })
+  const { origin } = byKey(result, `part:${diodePart}`).fields.find(({ name }) => name === 'name')!
+
+  assert.strictEqual(origin.kind === 'step' && origin.proposal_id, id(712))
 })
 
 test('confirming makes a proposed value the Part’s own, still credited to the step that proposed it', () => {
@@ -493,6 +556,188 @@ test('the merged identity proposes an MPN with the observed company its maker na
   })
 })
 
+describe('an accepted MPN and manufacturer', () => {
+  const lot = diodeLots[0]!
+  const held = '1N4148W-7-F'
+  const maker = 'Diodes Incorporated'
+  const observations = { kind: 'observation_set' as const, lot_id: lot, version: '1' }
+  const reference = { kind: 'note' as const, note_id: note.note_id }
+  const identity = (mpn: string, manufacturer: string, second?: string) =>
+    examineIdentity({
+      subject_id: lot,
+      sources: [note],
+      relies_on: { fields: ['identity'], sources: [note, observations] },
+      markings: [{ observation_id: id(511), text: [mpn] }],
+      candidates: [
+        { mpn, manufacturer, confidence: 'high', sources: [reference] },
+        ...(second
+          ? [{ mpn: second, manufacturer, confidence: 'low' as const, sources: [reference] }]
+          : []),
+      ],
+    })
+  const said = { confidence: 'medium' as const, sources: [note] }
+  const researched = (mpn: string) =>
+    research(lot, {
+      manufacturer: {
+        company: { choice: 'existing', reference: ref(909, 'company'), ...said },
+        mpn,
+        ...said,
+      },
+    })
+
+  const amendment = (manufacturer: string) => ({
+    schema_version: 'research-identity/1' as const,
+    subject_id: lot,
+    summary: 'Research read the maker’s datasheet.',
+    sources: [note],
+    relies_on: {
+      fields: ['identity' as const],
+      sources: [{ kind: 'proposal' as const, proposal_id: id(711) }],
+    },
+    resolution: 'resolved' as const,
+    manufacturer,
+    manufacturer_evidence: said,
+  })
+  type Output = ProcessingSnapshotDto['jobs'][number]['proposals'][number]
+  const published = (n: number, value: object, stale?: true) =>
+    proposal(n, value, stale ? 'stale' : 'current') as Output
+
+  interface World {
+    /** Examine's identities, newest first: all but one in force are stale. */
+    identities: { mpn: string; maker: string; second?: string; stale?: true }[]
+    /** The MPN Research gives, from a session before the lot was started fresh. */
+    research?: string
+    /** The maker Research's amendment gives. */
+    refined?: { maker: string; stale?: true }
+  }
+
+  /** Who the two are credited to, and the MPNs offered. */
+  function read({ identities, refined, research: given }: World) {
+    const outputs = identities.map((item, index) => ({ ...item, id: id(711 + index) }))
+    // Match merges the identity in force, and gives none when that is stale.
+    const inForce = outputs.find(({ stale }) => !stale)
+    const merged = inForce && [
+      { field: 'mpn', value: inForce.mpn, stage: 'examine', proposal_id: inForce.id },
+      { field: 'manufacturer', value: inForce.maker, stage: 'examine', proposal_id: inForce.id },
+    ]
+    const spec = { ...diodeSpec, manufacturer: { company: ref(909, 'company'), mpn: held } }
+    const result = project({
+      capture: captureWith(
+        [{ id: diodePart, label: 'Diode', revision: '2', choice: { mode: 'create', spec } }],
+        [agentLot(lot, diodePart, 'Diode reel A')],
+      ),
+      match: match([
+        matchLot(lot, {
+          identity: { kind: 'examine', proposal_id: (inForce ?? outputs[0]!).id },
+          ...(merged ? { merged } : {}),
+        }),
+      ]),
+      processing: processing([
+        processingJob({
+          id: id(700),
+          attempt_id: id(1700),
+          subject_id: null,
+          stage: 'examine',
+          state: 'ready',
+          can_cancel: false,
+          proposals: outputs.map(({ mpn, maker: named, second, stale }, index) =>
+            published(711 + index, identity(mpn, named, second), stale),
+          ),
+        }),
+        processingJob({
+          id: id(701),
+          attempt_id: id(1701),
+          subject_id: lot,
+          state: 'ready',
+          can_cancel: false,
+          proposals: [
+            ...(given ? [published(720, researched(given))] : []),
+            ...(refined ? [published(724, amendment(refined.maker), refined.stale)] : []),
+          ],
+        }),
+      ]),
+    })
+    const origins = ['mpn', 'company'].map((name) => {
+      const { origin } = byKey(result, `manufacturer_part:${diodePart}`).fields.find(
+        (field) => field.name === name,
+      )!
+      return origin.kind === 'step' ? [origin.proposal_id, origin.confidence] : origin.kind
+    })
+    const values = byKey(result, `part:${diodePart}`).proposed_values ?? []
+    return { origins, offered: values.map(({ value, proposal_id: from }) => [value, from]) }
+  }
+
+  test('stay credited once the identity that gave them is stale', () => {
+    const { offered, origins } = read({ identities: [{ mpn: held, maker, stale: true }] })
+
+    assert.deepEqual(origins, [
+      [id(711), 'high'],
+      [id(711), 'high'],
+    ])
+    assert.isEmpty(offered)
+  })
+
+  test('stay credited beside a later identity, which offers what it changes', () => {
+    const { offered, origins } = read({
+      identities: [
+        { mpn: 'BAV99', maker },
+        { mpn: held, maker, stale: true },
+      ],
+    })
+
+    assert.deepEqual(origins, [
+      [id(712), 'high'],
+      [id(711), 'high'],
+    ])
+    assert.deepEqual(offered, [['BAV99', id(711)]])
+  })
+
+  test('stay credited to Examine when Research gives another MPN', () => {
+    const { offered, origins } = read({
+      identities: [{ mpn: held, maker }],
+      research: 'BAV99',
+    })
+
+    assert.deepEqual(origins, [
+      [id(711), 'high'],
+      [id(720), 'medium'],
+    ])
+    assert.deepEqual(offered, [['BAV99', id(720)]])
+  })
+
+  test('stay credited when Research refined the maker and both then went stale', () => {
+    const { origins } = read({
+      identities: [{ mpn: held, maker: 'Diodes', stale: true }],
+      refined: { maker, stale: true },
+    })
+
+    assert.deepEqual(origins, [
+      [id(711), 'high'],
+      [id(724), 'medium'],
+    ])
+  })
+
+  test('are credited to Examine when the operator chose its second candidate', () => {
+    const { origins } = read({ identities: [{ mpn: 'BAV99', maker, second: held }] })
+
+    assert.deepEqual(origins, [
+      [id(711), 'low'],
+      [id(711), 'high'],
+    ])
+  })
+
+  test('are the operator’s where the lot was never given that maker', () => {
+    const vishay = { mpn: held, maker: 'Vishay', stale: true as const }
+
+    assert.deepEqual(read({ identities: [vishay] }).origins, ['operator', 'operator'])
+    // The operator corrected the MPN and kept the maker.
+    assert.deepEqual(read({ identities: [{ mpn: 'BAV99', maker, stale: true }] }).origins, [
+      'operator',
+      [id(711), 'high'],
+    ])
+  })
+})
+
 describe('the maker Match names, among the companies the batch has read', () => {
   const agreed = 'National Semiconductor'
   const said = { sources: [note], confidence: 'medium' }
@@ -506,7 +751,7 @@ describe('the maker Match names, among the companies the batch has read', () => 
 
   /**
    * The company a Part's proposed MPN goes under, or undefined when the operator must choose.
-   * `outputs` holds the makers in what Research published for each of the Part's lots, in order.
+   * `outputs` holds the makers in what Research published for each of the Part's lots, newest first.
    */
   function filled(
     makers: Record<number, string>,
@@ -545,7 +790,7 @@ describe('the maker Match names, among the companies the batch has read', () => 
         const manufacturer = { company: maker, mpn: 'NMC27C16Q', ...said }
         const value = research(lot, maker ? { manufacturer } : {}) as typeof crystalResearch
         validate('ResearchV1', value)
-        return proposal(710 + index * 10 + order, value)
+        return proposal(710 + index * 10 + order, value, order ? 'stale' : 'current')
       })
       return job(700 + index, lot, 'research', proposals)
     })
@@ -605,13 +850,14 @@ describe('the maker Match names, among the companies the batch has read', () => 
     assert.isUndefined(filled({ 72: agreed }, [], [null, agreed]))
   })
 
-  test('none is, once any Research output for the Part gives a maker', () => {
+  test('none is, while the newest Research output of any lot of the Part gives a maker', () => {
     for (const own of ['proposed_new', 'supplier_only'] as const) {
       assert.isUndefined(filled({ 72: agreed }, [[own]]), own)
       assert.isUndefined(filled({ 72: agreed }, [[own], ['none']]), own)
       assert.isUndefined(filled({ 72: agreed }, [['none'], [own]]), own)
       assert.isUndefined(filled({ 72: agreed }, [[own, 'none']]), own)
-      assert.isUndefined(filled({ 72: agreed }, [['none', own]]), own)
+      // What Research published since gives none, and only its newest output counts.
+      assert.strictEqual(filled({ 72: agreed }, [['none', own]]), '72', own)
     }
   })
 })
@@ -1251,12 +1497,12 @@ test('a confirmed Part image or fill on a deployment that can’t apply it says 
     [
       'part_image',
       'confirmed_unavailable',
-      'Confirmed; this deployment can’t apply it yet: it needs the third effects version.',
+      'Confirmed; this target has no deployment that can apply it.',
     ],
     [
       'parameter',
       'confirmed_unavailable',
-      'Confirmed; this deployment can’t apply it yet: it needs the third effects version.',
+      'Confirmed; this target has no deployment that can apply it.',
     ],
   ])
   assert.deepEqual(

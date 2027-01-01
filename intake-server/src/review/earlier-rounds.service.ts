@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg'
 import { existingPartChangeKey, supplierRef } from '#/execution/effects/existing-part-changes.ts'
 import { manufacturerDatasheetKey } from '#/execution/effects/manufacturer-datasheets.ts'
-import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { SupportedState } from '#/execution/effects/effects-state.service.ts'
 import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import { sentTimes } from '#/execution/effects/effects-journal.service.ts'
@@ -171,7 +171,7 @@ export async function madeByEarlierRounds(
   for (const effect of effects) {
     const rounds = chains.get(effect.contribution_key)?.claims ?? []
     const steps = rounds.flatMap(({ plan, states, runId }) =>
-      isEffectsPlan(plan) ? madeSteps(plan, states).map((step) => ({ ...step, runId })) : [],
+      madeSteps(plan, states).map((step) => ({ ...step, runId })),
     )
     if (steps.length) {
       made.set(effect.lot_id, steps)

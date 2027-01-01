@@ -43,6 +43,7 @@ export function suppliedPlan(
     operationKey: id(100 + n),
     contributionKey: id(200 + n),
     location: null,
+    locationOperationKey: null,
     quantity: '2.5',
     barcode: contributionBarcode(SOURCE, id(200 + n)),
   })

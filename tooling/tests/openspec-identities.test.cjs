@@ -267,48 +267,81 @@ test('pinned OpenSpec lifecycle retains extension and comments', (t) => {
     bytes,
   )
 })
-const { checkTarget, confirmTarget, entry } = require('../openspec/verify.cjs')
+const {
+  Superseded,
+  checkTarget,
+  confirmTarget,
+  entry,
+  invocations,
+} = require('../openspec/verify.cjs')
 test('only an intact main invocation may verify a fresh merge', () => {
   const pr = {
     state: 'open',
     base: { repo: { full_name: repo }, ref: 'main', sha: 'base' },
     head: { sha: 'head' },
   }
-  const target = { base: 'base', head: 'head', merge: 'merge', parents: 'base head' }
-  const refs = []
-  let live = 'merge'
+  const target = { base: 'base', head: 'head', parents: 'base head' }
   const get = (path) => {
-    refs.push(path)
-    if (path === 'pulls/1124') return pr
-    assert.equal(path, 'git/ref/pull/1124/merge')
-    return { object: { type: 'commit', sha: live } }
+    assert.equal(path, 'pulls/1124')
+    return pr
   }
   confirmTarget('1124', target, 'head', get)
   confirmTarget('1124', target, undefined, get)
-  assert.equal(refs.length, 4)
-  assert.throws(() => confirmTarget('1124', target, 'wrong', get), /Stale/)
-  live = 'updated'
-  assert.throws(() => confirmTarget('1124', target, 'head', get), /Stale/)
+  // GitHub leaves the base it reports behind main, and the merge's own parent counts.
+  pr.base.sha = 'older'
+  confirmTarget('1124', target, 'head', get)
+  // A CI run of an older commit is left to the newer one's run.
+  assert.throws(() => confirmTarget('1124', target, 'old', get), Superseded)
   assert.throws(
-    () => confirmTarget('1124', target, 'head', (path) => (path === 'pulls/1124' ? pr : {})),
-    /Stale/,
+    () => confirmTarget('1124', target, 'head', () => ({ ...pr, state: 'closed' })),
+    Superseded,
   )
-  for (const values of [
-    ['old', 'head', 'merge', 'old head'],
-    ['base', 'head', 'other', 'base head'],
-    ['base', 'head', 'merge', 'head base'],
+  assert.throws(
+    () => confirmTarget('1124', target, undefined, () => ({ ...pr, state: 'closed' })),
+    /Stale or unrelated/,
+  )
+  // With the pull request at that commit, it is the merge that is out of date, or the run is unknown.
+  const behind = { base: 'base', head: 'old', parents: 'base old' }
+  assert.throws(() => confirmTarget('1124', behind, 'head', get), /Stale CI head/)
+  assert.throws(() => confirmTarget('1124', target, '', get), /Stale CI head/)
+  // A manual run has no CI head, and still refuses a merge of another commit.
+  assert.throws(() => confirmTarget('1124', behind, undefined, get), /Stale or unrelated/)
+  for (const other of [
+    { state: 'closed' },
+    { base: { ...pr.base, ref: 'feature' } },
+    { base: { ...pr.base, repo: { full_name: 'other/repo' } } },
   ]) {
-    assert.throws(() => checkTarget(pr, ...values, 'merge'))
+    assert.throws(() => checkTarget({ ...pr, ...other }, target))
+  }
+  for (const parents of ['old head', 'base old', 'head base', 'base head extra']) {
+    assert.throws(() => checkTarget(pr, { ...target, parents }))
   }
   const yaml = require('yaml').parse(fs.readFileSync(entry, 'utf8'))
   assert.equal(yaml.on.pull_request_target, undefined)
   assert.deepEqual(yaml.on.workflow_run, { workflows: ['CI'], types: ['completed'] })
   assert.match(yaml.jobs.verify.if, /workflow_run.event == 'pull_request'/)
+  assert.match(yaml.jobs.verify.if, /workflow_run.conclusion != 'cancelled'/)
+  assert.match(
+    yaml.jobs.verify.if,
+    /\(!github\.event\.workflow_run\.pull_requests\[0\] \|\| \S+\.pull_requests\[0\]\.base\.ref == 'main'\)/,
+  )
   assert.match(yaml.jobs.verify.steps.at(-1).env.CI_HEAD, /workflow_run.head_sha/)
   assert.match(yaml.jobs.verify.steps[0].with.ref, /refs\/heads\/main/)
   assert.ok(yaml.on.workflow_dispatch.inputs.pr.required)
   assert.equal(yaml.jobs.verify.steps.at(-1).if, undefined)
-  assert.match(yaml.jobs.verify.steps.at(-1).run, /node tooling\/openspec\/verify.cjs/)
+  // Only a listed version of the workflow counts as proof. The next one is listed before it lands.
+  const oid = execFileSync('git', ['hash-object', entry], { encoding: 'utf8' }).trim()
+  assert.ok(invocations.includes(oid), oid)
+  const { run } = yaml.jobs.verify.steps.at(-1)
+  // A push has no way to succeed without the verifier.
+  const [, pushSteps] = run.match(/== push \]\]; then\n([^]*?)\n *else\n/)
+  assert.equal(pushSteps.trim(), 'git fetch --no-tags origin "$GITHUB_SHA"')
+  assert.match(run, /node tooling\/openspec\/verify.cjs/)
+  // One fetch, so main is never older than the merge's base. The merge is first, as FETCH_HEAD.
+  assert.match(
+    run,
+    /origin "refs\/pull\/\$PR_NUMBER\/merge" \+refs\/heads\/main:refs\/remotes\/origin\/main; then\n/,
+  )
   assert.deepEqual(Object.values(yaml.permissions), ['read', 'read', 'read'])
 })
 test('failed staging releases its claim and a known run can be resumed', async (t) => {

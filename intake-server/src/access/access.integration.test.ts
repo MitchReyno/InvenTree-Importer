@@ -209,7 +209,7 @@ describe('the app in sign-in mode', () => {
     stopInvenTree()
     later(t, 5 * MINUTE_MS)
     const recovery = await command('recover', randomUUID(), {
-      operation_keys: [randomUUID()],
+      effect_keys: [randomUUID()],
     })
     assert.deepStrictEqual(refusal(recovery), [403, 'access_unverified'])
     assert.strictEqual((await command('cancel')).status, 200)

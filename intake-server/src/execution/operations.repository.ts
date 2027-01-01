@@ -1,11 +1,10 @@
+import type { EffectsPlan, EffectsStockOperation } from './effects/effects-plan.ts'
 import type { Pool, PoolClient } from 'pg'
 import { eq } from 'drizzle-orm'
 import { sha256 } from '#/digest.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { executorOperations } from './schema.ts'
-import type { ExecutablePlan } from './media-plan.ts'
 import type { Reservation } from './model.ts'
-import type { StockOperation } from './plan.ts'
 
 export const operationColumns = {
   operation_key: executorOperations.operationKey,
@@ -19,8 +18,8 @@ export const operationColumns = {
 export function insertOperation(
   client: PoolClient,
   input: Pick<Reservation, 'runId'>,
-  operation: Pick<StockOperation, 'operationKey' | 'contributionKey'>,
-  plan: Pick<ExecutablePlan, 'targetId' | 'originalSourceKey'>,
+  operation: Pick<EffectsStockOperation, 'operationKey' | 'contributionKey'>,
+  plan: Pick<EffectsPlan, 'targetId' | 'originalSourceKey'>,
   bytes: Buffer,
   replacesRunId: string | null,
 ) {

@@ -1,7 +1,8 @@
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { DecodeError } from '@invimport/contracts/json'
 import { prepareMediaTransaction } from './transaction.ts'
 import type { PoolClient } from 'pg'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { lockBlob } from './blobs/blob-locks.service.ts'
@@ -11,7 +12,7 @@ import {
   type RetainedVersion,
 } from './pins.repository.ts'
 import { selectUsableVersions } from './evidence.repository.ts'
-import type { MediaPlan, MediaPlanEvidence } from '#/execution/media-plan.ts'
+import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import { removedVersionIds } from './removal/removal.service.ts'
 import { sourceBatch } from '#/capture/reads.service.ts'
 
@@ -33,7 +34,7 @@ function versionMatches(expected: MediaPlanEvidence, retained: RetainedVersion) 
 export async function lockApprovedMedia(
   client: PoolClient,
   actorId: string,
-  plan: Pick<MediaPlan, 'sourceId' | 'targetId' | 'contextId' | 'originalSourceKey' | 'evidence'>,
+  plan: Pick<EffectsPlan, 'sourceId' | 'targetId' | 'contextId' | 'originalSourceKey' | 'evidence'>,
 ) {
   await prepareMediaTransaction(client)
   const batch = await sourceBatch(client, actorId, plan)
@@ -41,7 +42,7 @@ export async function lockApprovedMedia(
   if (!batchId) {
     throw new Error('media_source_authority_missing')
   }
-  await captureInTransaction(
+  await scopedBatchInTransaction(
     client,
     { actorId, targetId: plan.targetId, targetContextId: plan.contextId },
     batchId,
@@ -81,7 +82,7 @@ export async function retainApprovedMediaPins(
   client: PoolClient,
   approvalId: string,
   batchId: string,
-  plan: Pick<MediaPlan, 'sourceId' | 'targetId' | 'contextId' | 'originalSourceKey' | 'evidence'>,
+  plan: Pick<EffectsPlan, 'sourceId' | 'targetId' | 'contextId' | 'originalSourceKey' | 'evidence'>,
 ) {
   for (const version of plan.evidence) {
     await insertApprovalPin(client, {
@@ -100,7 +101,7 @@ export async function retainApprovedMediaPins(
 export async function requireApprovedMediaPins(
   client: Pick<PoolClient, 'query'>,
   approvalId: string,
-  plan: Pick<MediaPlan, 'sourceId' | 'targetId' | 'contextId' | 'originalSourceKey' | 'evidence'>,
+  plan: Pick<EffectsPlan, 'sourceId' | 'targetId' | 'contextId' | 'originalSourceKey' | 'evidence'>,
 ) {
   const result = await selectApprovalPinVersions(client, approvalId)
   if (result.rows.length !== plan.evidence.length) {

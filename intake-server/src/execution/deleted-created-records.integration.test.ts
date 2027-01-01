@@ -25,7 +25,7 @@ import { stateOf } from '#test/support/fourth-effects-runs.ts'
 useSystemClock()
 
 describe('deleted-created-records', () => {
-  const VERSIONS: readonly PartEffectsVersion[] = [3, 4, 5]
+  const VERSIONS: readonly PartEffectsVersion[] = [4, 5]
   const ON_NEW_PART = ['parameter', 'manufacturer', 'supplier'] as const
   type Planned = Awaited<ReturnType<typeof createdPartPlan>>
 

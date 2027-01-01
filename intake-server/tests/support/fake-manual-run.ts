@@ -3,8 +3,7 @@ import { canonical } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import type { Route } from '@invimport/test-kit/fake-pool'
 import { sha256 } from '#/digest.ts'
-import { encodeExecutablePlan, type ExecutablePlan } from '#/execution/media-plan.ts'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { encodeEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ManualConfig } from '#/review/authority.service.ts'
 import { evidencePreview } from '#/review/media/media-preview.ts'
 import { recordFileCountsPreview, supportedEffectsPreview } from '#/review/effects-preview.ts'
@@ -22,13 +21,13 @@ const AT = '2026-01-01T00:00:00.000Z'
 const review = (n: number) => testId('7', 10 + n)
 
 /** What the operator was shown of `plan`, as `prepareSelection` retains it. */
-export function previewOf(plan: ExecutablePlan, reviewBytes: Buffer): ManualPreviewDto {
+export function previewOf(plan: EffectsPlan, reviewBytes: Buffer): ManualPreviewDto {
   return {
     id: RUN.preparationId,
     batch_id: BATCH,
     selected_lot_ids: plan.operations.map((line) => line.operationKey),
     remaining_lot_ids: [],
-    plan_sha256: encodeExecutablePlan(plan).digest.toString('hex'),
+    plan_sha256: encodeEffectsPlan(plan).digest.toString('hex'),
     review_fingerprint: sha256(reviewBytes).toString('hex'),
     target_revision: '1',
     capability: plan.capability,
@@ -43,22 +42,18 @@ export function previewOf(plan: ExecutablePlan, reviewBytes: Buffer): ManualPrev
       location_label: 'Shelf',
       barcode: line.barcode,
     })),
-    ...(isEffectsPlan(plan)
-      ? {
-          supported_effects: supportedEffectsPreview(plan),
-          part_attachments: [],
-          attachments: [],
-          evidence: plan.evidence.map(evidencePreview),
-          media_inputs_sha256: plan.mediaInputsDigest,
-          ...(plan.recordFiles ? { record_file_counts: recordFileCountsPreview(plan) } : {}),
-        }
-      : {}),
+    supported_effects: supportedEffectsPreview(plan),
+    part_attachments: [],
+    attachments: [],
+    evidence: plan.evidence.map(evidencePreview),
+    media_inputs_sha256: plan.mediaInputsDigest,
+    ...(plan.recordFiles ? { record_file_counts: recordFileCountsPreview(plan) } : {}),
   } as ManualPreviewDto
 }
 
-/** The manual rows a stock plan's preparation, review and approval leave. */
-function manualRows(plan: ExecutablePlan): Tables {
-  const { bytes: planBytes, digest: planDigest } = encodeExecutablePlan(plan)
+/** The manual rows a plan's preparation, review and approval leave. */
+function manualRows(plan: EffectsPlan): Tables {
+  const { bytes: planBytes, digest: planDigest } = encodeEffectsPlan(plan)
   // Each lot and their shared Part is reviewed, and the preparation is of all of them.
   const subjects = [...plan.operations.map((line) => line.operationKey), PART]
   const reviews = subjects.map((subjectId, index) => {
@@ -249,7 +244,7 @@ const OBSERVATION: Row = {
 }
 
 /** The batch's lots, one for each line of `plan`, and the Part they share. */
-function subjectRows(plan: ExecutablePlan): Tables {
+function subjectRows(plan: EffectsPlan): Tables {
   const subject = (id: string, kind: string, label: string): Row => ({
     batch_id: BATCH,
     id,
@@ -317,21 +312,12 @@ function absent(prefixes: string, given: Tables) {
 }
 
 /**
- * The tables whose rows raise their run's revision, by the triggers of migrations 0004, 0005, 0010,
+ * The tables whose rows raise their run's revision, by the triggers of migrations 0004, 0010,
  * 0053 and the record files'; a result names its run through its intent, in the table given.
  */
 const PROJECTED: Record<string, string | null> = {
-  executor_intent: null,
-  executor_result: 'executor_intent',
-  executor_effect: null,
   executor_cancel: null,
-  executor_recovery: null,
   manual_dispatch: null,
-  executor_attachment_intent: null,
-  executor_attachment_result: 'executor_attachment_intent',
-  executor_attachment_effect: null,
-  executor_attachment_recovery: null,
-  executor_attachment_verification: null,
   executor_supported_intent: null,
   executor_supported_result: 'executor_supported_intent',
   executor_supported_effect: null,
@@ -342,7 +328,7 @@ const PROJECTED: Record<string, string | null> = {
 }
 
 /**
- * One approved manual run of a stock plan: its batch, preparation, reviews, target reads and the
+ * One approved manual run: its batch, preparation, reviews, target reads and the
  * executor's own rows. What its lots chose is `fakeManualBatch`'s.
  * Rows given here, or added to `tables` by a test, leave its revision as it is; what the code
  * writes raises it.
@@ -406,6 +392,7 @@ export function fakeManualRun({
       ],
       manual_dispatch: dispatches,
       manual_preparation_media: [],
+      manual_preparation_record_basis: [],
       manual_transfer_read_intent: [],
       manual_transfer_read_result: [],
       ui_stream: [{ id: STREAM, head: '0' }],
@@ -425,6 +412,7 @@ export function fakeManualRun({
       manual_prepare_outcome: ['command_id'],
       manual_read_result: ['intent_id'],
       manual_preparation_media: ['batch_id', 'preparation_id', 'subject_id'],
+      manual_preparation_record_basis: ['preparation_id'],
       manual_preparation_review: ['preparation_id', 'subject_id'],
       manual_preparation_lot: ['preparation_id', 'lot_id'],
     },

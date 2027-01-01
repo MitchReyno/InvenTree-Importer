@@ -39,6 +39,11 @@ const RETIRED_SETTINGS = [
   { name: 'INTAKE_VM_AGENT_TOOLS', hint: 'unused; remove it' },
   // No start drains a profile.
   { name: 'INTAKE_VM_AGENT_DRAIN', hint: 'unused; remove it' },
+  // It kept everyone else out, so it is refused rather than ignored.
+  {
+    name: 'INTAKE_OWNER_USER_ID',
+    hint: 'remove it; anyone with the needed InvenTree permissions can sign in',
+  },
 ]
 
 /** The credential-reference length limit `developmentTarget` and the API enforce. */
@@ -407,11 +412,23 @@ function resolveAccess(settings, targetKind) {
       { name: 'INTAKE_PUBLIC_ORIGINS', hint: 'pnpm dev passes its own addresses; unset this' },
     ])
   }
+  // The launcher fills in the local client, but never puts a secret in the operator's own directory.
+  const localClient =
+    targetKind === 'local-inventree' && !present(settings, 'INTAKE_SIGN_IN_CLIENT_ID')
+  if (localClient && present(settings, 'INTAKE_SECRETS_DIR')) {
+    throw new DevelopmentSettingsError('sign_in_client_required', [
+      {
+        name: 'INTAKE_SIGN_IN_CLIENT_ID',
+        hint: 'set it, and put its secret in the secrets directory; or unset INTAKE_SECRETS_DIR',
+      },
+      { name: 'INTAKE_SECRETS_DIR' },
+    ])
+  }
   return {
     mode,
+    localClient,
     issuer: settings.INTAKE_SIGN_IN_ISSUER || undefined,
     clientId: settings.INTAKE_SIGN_IN_CLIENT_ID || undefined,
-    ownerUserId: settings.INTAKE_OWNER_USER_ID || undefined,
   }
 }
 
@@ -650,4 +667,6 @@ module.exports = {
   agentWorkerSettings,
   startupSummary,
   DevelopmentSettingsError,
+  refuseRetiredSettings,
+  switchValue,
 }

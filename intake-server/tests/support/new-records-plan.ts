@@ -1,15 +1,8 @@
-import { canonical } from '@invimport/contracts/json'
-import { sha256 } from '#/digest.ts'
 import {
-  RECORD_EFFECTS_BUILD,
-  RECORD_EFFECTS_CAPABILITY,
   companyCreateKey,
-  decodeEffectsPlan,
-  effectsPlanManifestDigest,
   locationCreateKey,
   logicalEffectKey,
   recordSpecDigest,
-  type EffectsPlan,
   type PartBinding,
   type RecordPrior,
 } from '#/execution/effects/effects-plan.ts'
@@ -22,7 +15,6 @@ import {
 } from '#/execution/effects/stock-steps.ts'
 import {
   buildRealServerPlan,
-  buildStageEffectsPlan,
   type StageEffectsPlanInput,
 } from '#/execution/effects/stage-effects-plan.ts'
 import {
@@ -43,10 +35,10 @@ export interface EarlierRecords {
 
 export interface NewRecords {
   /**
-   * `/3` sends one line's key with its create; `/4` links it after, and attaches its photo; `/5`
-   * also gives each line the `details` and `stockTags` it names.
+   * Both link a line's barcode after its create and attach its photo; `/5` also gives each line the
+   * `details` and `stockTags` it names.
    */
-  version?: 3 | 4 | 5
+  version?: 4 | 5
   details?: StockLineDetails
   stockTags?: string[]
   /**
@@ -76,7 +68,7 @@ export interface NewRecords {
  * a Part already in InvenTree. With `earlier`, it uses an earlier run's records instead.
  */
 export function newRecordsPlan({
-  version = 3,
+  version = 4,
   makes = 'all',
   logo = false,
   tags = [],
@@ -157,15 +149,11 @@ export function newRecordsPlan({
       ...(oneLine ? [] : [line(2, false)]),
     ],
     evidence: [image],
-    attachments:
-      version >= 4 && photographed ? [{ ...photo, destination: 'stock_attachment' }] : [],
+    attachments: photographed ? [{ ...photo, destination: 'stock_attachment' }] : [],
     partImages: [],
     gapsFills: [],
   }
-  const { plan }: { plan: EffectsPlan } =
-    version === 3
-      ? buildStageEffectsPlan(input)
-      : buildRealServerPlan(input, `owned-fake-effects/${version}`)
+  const { plan } = buildRealServerPlan(input, `owned-fake-effects/${version}`)
   return {
     plan,
     transfer,
@@ -188,24 +176,4 @@ export function newRecordsPlan({
       photo: stockAttachmentKey(id(304 + lines)),
     },
   }
-}
-
-/** The `/3` plan as the build before it wrote it, which a target may still hold runs of. */
-export function earlierEffectsPlan(): EffectsPlan {
-  const {
-    partImages: _images,
-    gapsFills: _fills,
-    ...fields
-  } = newRecordsPlan({ makes: 'part' }).plan
-  const version = 'bench-effects-plan/2'
-  const bytes = Buffer.from(
-    canonical({
-      ...fields,
-      version,
-      manifestDigest: effectsPlanManifestDigest(version, RECORD_EFFECTS_CAPABILITY),
-      build: RECORD_EFFECTS_BUILD,
-      capability: RECORD_EFFECTS_CAPABILITY,
-    }),
-  )
-  return decodeEffectsPlan(bytes, sha256(bytes))
 }

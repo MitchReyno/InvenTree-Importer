@@ -1,4 +1,5 @@
 import { useSystemClock } from '#test/support/clocks.ts'
+import { executedTuples, runs } from '@invimport/test-kit'
 import { assert, chai, expect, test, describe } from 'vitest'
 import { transaction } from '#/db/database.ts'
 import { cancelRun } from '#/execution/authority.service.ts'
@@ -45,7 +46,7 @@ describe('fourth-effects-sequence', () => {
     | { kind: 'delete_part' }
     | { kind: 'crash' }
 
-  const SEEDS = Number(process.env.FOURTH_SEQUENCE_SEEDS ?? 12)
+  const SEEDS = Number(process.env.FOURTH_SEQUENCE_SEEDS ?? runs('intake/fourth-effects-sequence'))
   // A wide search runs as several processes, each from its own first seed.
   const FIRST_SEED = Number(process.env.FOURTH_SEQUENCE_FIRST_SEED ?? 1)
   const ATTEMPTS = 10
@@ -536,8 +537,14 @@ ${log.join('\n')}`)
     'seeded /4 attribution sequences keep one create and one key on one item, and always settle',
     { timeout: 900000 },
     async () => {
-      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
-        await sequence(seed)
+      const executed = executedTuples('intake/fourth-effects-sequence', PROFILE)
+      try {
+        for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
+          executed.add(seed, ATTEMPTS)
+          await sequence(seed)
+        }
+      } finally {
+        executed.report()
       }
     },
   )

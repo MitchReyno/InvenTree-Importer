@@ -102,26 +102,21 @@ describe('fifth-effects-plan', () => {
     assert.strictEqual(effectsVersionFor('owned-fake-effects/5'), 'bench-effects-plan/5')
     assert.strictEqual(effectsVersionFor('inventree-effects/2'), 'bench-effects-plan/5')
     assert.strictEqual(maxCatalogueEffects('bench-effects-plan/5'), 300)
-    for (const version of [1, 2, 3, 4] as const) {
-      assert.strictEqual(maxCatalogueEffects(`bench-effects-plan/${version}`), 100)
-    }
+    assert.strictEqual(maxCatalogueEffects('bench-effects-plan/4'), 100)
   })
 
   // Taken from the build before `/5` existed, so a change to an earlier plan's bytes fails here.
   const EARLIER_DIGESTS = {
-    third: '7044a47d67f0b3148683abd92a3f923b29022098bc213ea60e213f24db87fcc6',
     fourth: '0e10424c631c274d829cdfb05371d6934972b7826c77b7819ecadf859242c410',
     'owned-fake-effects/4': '6ea1f2905c2271fdbbfcaabbfe593efde4684530dea76faeecbd56b373e11a46',
     'inventree-effects/1': 'f405c2a6f95d7bc33e38861ceb439416029781560ddca4c60496c4830f0634fb',
   }
 
-  test('/3 and /4 plan bytes and /4 manifests are unchanged by /5', () => {
-    const digest = (version: 3 | 4) =>
-      sha256(canonical(newRecordsPlan({ version }).plan)).toString('hex')
+  test('/4 plan bytes and manifests are unchanged by /5', () => {
+    const { plan } = newRecordsPlan({ version: 4 })
     assert.deepEqual(
       {
-        third: digest(3),
-        fourth: digest(4),
+        fourth: sha256(canonical(plan)).toString('hex'),
         'owned-fake-effects/4': effectsManifestDigestFor('owned-fake-effects/4'),
         'inventree-effects/1': effectsManifestDigestFor('inventree-effects/1'),
       },

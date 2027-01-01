@@ -218,7 +218,7 @@ export const workspace: ManualWorkspaceDto = {
   batch_id: batchId,
   revision: '12',
   supported: true,
-  capability: 'owned-fake-stock/1',
+  capability: 'owned-fake-effects/5',
   lots: [a, b, c, d].map((id) => ({ lot_id: id, reviewed: false, issues: [] })),
   runs: [],
   preparations: [],

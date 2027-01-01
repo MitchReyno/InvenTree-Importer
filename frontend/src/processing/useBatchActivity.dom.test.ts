@@ -16,11 +16,11 @@ it('useBatchActivity reads under the batch’s Processing key, so its hints refr
     .mockRejectedValue(new Error('offline'))
   const wrapper = serverState(cache)
   const { result } = renderHook(() => useBatchActivity(read, 'b'), { wrapper })
-  await waitFor(() => expect(result.current.isError).toBe(true))
+  await waitFor(() => expect(result.current.query.isError).toBe(true))
 
   expect(read.mock.calls).toEqual([['b']])
   await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'processing', 'b') })
   expect(read).toHaveBeenCalledTimes(2)
   const off = renderHook(() => useBatchActivity(undefined, 'c'), { wrapper })
-  expect(off.result.current.fetchStatus).toBe('idle')
+  expect(off.result.current.query.fetchStatus).toBe('idle')
 })

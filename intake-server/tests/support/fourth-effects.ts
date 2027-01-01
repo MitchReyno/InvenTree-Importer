@@ -15,7 +15,7 @@ import {
 } from '#/execution/effects/stage-effects-plan.ts'
 import { applyInProcess, type InProcessApply } from './in-process-apply.ts'
 import { manualFixture } from './manual.ts'
-import { seedReadyVersion } from './stage-effects.ts'
+import { seedReadyVersion } from './ready-version.ts'
 
 /** InvenTree stores a barcode as the MD5 of its data (`barcode_scan_miss.json`). */
 export function keyHash(data: string) {
@@ -28,7 +28,7 @@ export function keyHash(data: string) {
  * fresh target, since the `0065` indexes bind one owned listener to one target.
  */
 async function realServerFixture(version: 4 | 5) {
-  const fixture = await manualFixture({ media: true, fourth: version === 4, fifth: version === 5 })
+  const fixture = await manualFixture({ media: true, fourth: version === 4 })
   try {
     const capture = await fixture.seedCapture()
     const batch = capture.batch

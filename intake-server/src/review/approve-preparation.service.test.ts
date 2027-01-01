@@ -1,6 +1,5 @@
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
-import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { journalCreate, RUN } from '#test/support/fake-executor.ts'
 import { fakeManualBatch, LOTS } from '#test/support/fake-manual-batch.ts'
@@ -117,18 +116,21 @@ describe('approve-preparation.service', () => {
     }
   })
 
-  test('a stage effects deployment takes the same lots as an effects plan', async () => {
+  test('a deployment of the earlier plan version takes the same lots', async () => {
     const batch = fakeManualBatch()
     Object.assign(batch.tables.executor_deployment![0]!, {
-      build: STAGE_EFFECTS_BUILD,
-      capability: STAGE_EFFECTS_CAPABILITY,
+      build: 'bench-effects/4',
+      capability: 'owned-fake-effects/4',
     })
     const { approve, preparation } = await batch.prepared()
 
     const { run_id } = (await approve()) as Accepted
 
-    assert.strictEqual(preparation.capability, STAGE_EFFECTS_CAPABILITY)
-    assert.deepEqual(preparation.supported_effects, [])
+    assert.strictEqual(preparation.capability, 'owned-fake-effects/4')
+    assert.deepEqual(
+      preparation.supported_effects!.map(({ kind }) => kind),
+      ['link_stock_barcode', 'link_stock_barcode'],
+    )
     const run = await manualRunSnapshot(batch.client, batch.config, run_id)
     assert.deepEqual(
       run.operations.map((line) => [line.lot_label, line.certainty]),
@@ -145,8 +147,10 @@ describe('approve-preparation.service', () => {
     const first = await batch.prepared({ ...scope, selected_lot_ids: [LOTS[0]!] })
     const { run_id } = (await first.approve()) as Accepted
     journalCreate(tables, LOTS[0]!, { id: testId('9', 1) })
-    for (const name of ['executor_intent', 'executor_effect']) {
-      tables[name]![0]!.run_id = run_id
+    for (const name of ['executor_supported_intent', 'executor_supported_effect']) {
+      for (const row of tables[name]!) {
+        row.run_id = run_id
+      }
     }
     // The apply process lets the source go once its run is settled (`releaseSettledSource`).
     tables.executor_guard![0]!.active_run = null

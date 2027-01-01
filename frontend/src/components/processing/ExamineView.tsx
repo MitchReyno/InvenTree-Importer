@@ -168,8 +168,8 @@ export function ExamineView({
 
   const lockedFor = (editor: string) => locked || drafts.hasOtherSources(editor)
 
-  const saveAnswer: Save = async (change, fieldBasis, after, replan) =>
-    (await edit?.(change, after, fieldBasis, replan)) ?? true
+  const saveAnswer: Save = async (change, fieldBasis, after, replan, given) =>
+    (await edit?.(change, after, fieldBasis, replan, given)) ?? true
 
   // Requests are kept per evidence version with their key and wording until confirmed, so a retry
   // resends exactly the same request, even after the photo's name arrives or Processing reloads.

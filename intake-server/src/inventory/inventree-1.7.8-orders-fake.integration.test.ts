@@ -2,7 +2,7 @@ import { attachmentMultipart } from '#/execution/attachments/part-attachment-wir
 import { useSystemClock } from '#test/support/clocks.ts'
 import { afterAll, assert, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
-import { FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 import { without } from '#test/fixtures/inventree-1.5.0-shared.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { recordingsOf, type RecordedStep } from '#test/support/inventree-recordings.ts'
@@ -43,7 +43,7 @@ describe('inventree-1.7.8-orders-fake', () => {
 
   beforeAll(async () => {
     db = await isolatedDatabase({ migrate: false })
-    fake = await inventoryFake(db.pool, 0, false, false, true, true, 'inventree-1.5.0-fifth')
+    fake = await inventoryFake(db.pool, 0, false, true, true, 'inventree-1.5.0-fifth')
     await fake.seedMatch({
       parts: [
         { pk: PART, name: 'Order recording part 1' },

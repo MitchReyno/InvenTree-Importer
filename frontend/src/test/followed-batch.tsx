@@ -17,12 +17,13 @@ import { captureLot, nextCapture } from '@invimport/contracts/testing'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import type { Client } from '#/capture/client'
 import { Batch } from '#/components/batches/Batch'
-import { WriteGateContext } from '#/context'
+import { RetainedPollIntervalContext, WriteGateContext } from '#/context'
 import type { WriteGate } from '#/lifecycle/write-gate'
 import type { MediaClient } from '#/media/types'
 import { mediaId, photoEvidence, photoVersion } from '#/test/media-evidence'
 import type { ProcessingClient } from '#/processing/types'
 import { createServerQueryClient } from '#/queries/client'
+import type { QueryFamily } from '#/queries/live-relevance'
 import { serverQueryKey } from '#/queries/scope'
 import {
   a,
@@ -405,15 +406,18 @@ export function mountFollowed(
   }))
 
   const page = (route: string) => (
-    <WriteGateContext.Provider value={gate}>
-      <Batch
-        id={batchId}
-        route={`${batchId}/${route}`}
-        client={client as unknown as Client}
-        manual={manual}
-        onDirtyChange={vi.fn()}
-      />
-    </WriteGateContext.Provider>
+    // A connected live channel: reads follow hints, so a slow run adds none.
+    <RetainedPollIntervalContext.Provider value={false}>
+      <WriteGateContext.Provider value={gate}>
+        <Batch
+          id={batchId}
+          route={`${batchId}/${route}`}
+          client={client as unknown as Client}
+          manual={manual}
+          onDirtyChange={vi.fn()}
+        />
+      </WriteGateContext.Provider>
+    </RetainedPollIntervalContext.Provider>
   )
 
   const view = render(page(tab), {
@@ -421,7 +425,7 @@ export function mountFollowed(
     clients: { operator, processing: processing as unknown as ProcessingClient, media },
   })
 
-  const readAgain = (resource: string) =>
+  const readAgain = (resource: QueryFamily) =>
     act(async () => {
       await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, resource) })
     })

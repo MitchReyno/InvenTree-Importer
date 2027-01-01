@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import type { StaleReason } from '#/processing/model.ts'
+import { readsStaleSql } from './inputs.repository.ts'
 import { lotOutputsSql } from './kept-outputs.repository.ts'
 
 /** A lot a group session holds, with the job and input of its part in the group. */
@@ -33,15 +34,16 @@ export function selectHeldLots(client: PoolClient, where: { batchId: string } | 
 
 /**
  * The lot job's outputs its session must decide on: for each kind, the newest it published for the
- * lot, when none of that kind holds under the lot's outcome and identity revision now. One nothing
- * marked stale was published under an identity or outcome replaced since.
+ * lot, when it reads as stale. One with no stale row was published under an identity, outcome or Part
+ * replaced since, or cites a note rewritten since.
  */
 export function selectOutputsToDecide(client: PoolClient, jobId: string, lotId: string) {
   return client.query<{ id: string; kind: string; reason: StaleReason }>(
     `WITH outputs AS (${lotOutputsSql('$1', '$2')})
-     SELECT DISTINCT ON (o.kind) o.id, o.kind, o.reason FROM outputs o
-     WHERE NOT EXISTS (SELECT 1 FROM outputs held WHERE held.kind=o.kind AND held.holds)
-     ORDER BY o.kind, o.published DESC`,
+     SELECT newest.id, newest.kind, newest.reason
+     FROM (SELECT DISTINCT ON (o.kind) o.* FROM outputs o ORDER BY o.kind, o.age) newest
+     WHERE ${readsStaleSql('ARRAY[newest.id]')}
+     ORDER BY newest.kind`,
     [jobId, lotId],
   )
 }

@@ -263,11 +263,11 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: #956's slow-runner interruption is in `media-backfill`. Note whether the move changes it, and update the issue.
 
-- [ ] 6.1 Add the media-decoder export, the in-process dispatcher mode and its unit test.
+- [x] 6.1 Add the media-decoder export, the in-process dispatcher mode and its unit test.
 
-- [ ] 6.2 Add the `SessionImageOperations` fake and its unit test.
+- [x] 6.2 Add the `SessionImageOperations` fake and its unit test.
 
-- [ ] 6.3 Move the lot-groups, image-tools, media-backfill and media-renditions cases, confirming each; update the register.
+- [x] 6.3 Move the lot-groups, image-tools, media-backfill and media-renditions cases, confirming each; update the register.
 
 - [ ] 6.4 Run the shared verification and record the speed comparison.
 
@@ -315,7 +315,7 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Outcome: Seeded harnesses take their CI count from the run profile, Deep runs at least today's corpus, and CI runs the lower counts in design D7.
 
-- Scope and approach: `test-kit/src/profile.ts`, `TESTING.md`'s run-profile section and `test-kit/README.md` (for the per-harness `deep` overrides), the four env-counted harnesses, the continuation and fresh-batch-start counts, `.github/workflows/deep.yml` (new matrix entries, and the `report` job in design D7), and `session-runner.service.send-gate`'s pair combinations (singles in CI, pairs in Deep, with send-gate added to the Deep matrix).
+- Scope and approach: `test-kit/src/profile.ts`, `TESTING.md`'s run-profile section and `test-kit/README.md` (for the per-harness `deep` overrides), the four env-counted harnesses, the continuation and fresh-batch-start counts, CI's Deep jobs (new entries in `intake-server/tests/deep-files.json` and its tier's deep matrix in `.github/workflows/intake-tests.yml`, and the `report` job in design D7, in `.github/workflows/ci.yml`), and `session-runner.service.send-gate`'s pair combinations (singles in CI, pairs in Deep, with send-gate added to the Deep matrix).
 
 - Prerequisites: None.
 
@@ -330,17 +330,17 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - TDD approach: `test-kit/src/profile.test.ts` covers the counts and any `deep` override; each harness runs locally at `quick`, `ci` and `deep`.
 
-- Verification: shared rules; `pnpm --filter @invimport/test-kit test`; each changed harness at `TEST_PROFILE=deep` locally before ready; the PR's own Deep run (it changes `deep.yml`) at the new counts. The first nightly Deep run after merge is checked in task 9.4.
+- Verification: shared rules; `pnpm --filter @invimport/test-kit test`; each changed harness at `TEST_PROFILE=deep` locally before ready; the PR's own deep run (it changes `deep-files.json`) at the new counts. The first nightly Deep run after merge is checked in task 9.4.
 
 - Risks and decisions: accepted on 2026-12-19. A rare ordering bug may surface nightly rather than on the pull request.
 
-- [ ] 8.1 Add the harnesses to `CI_COUNTS`, with `deep` overrides where needed, and their profile tests.
+- [x] 8.1 Add the harnesses to `CI_COUNTS`, with `deep` overrides where needed, and their profile tests.
 
-- [ ] 8.2 Switch the four env-counted harnesses to `runs()`, and add them and send-gate to `deep.yml`'s matrix.
+- [x] 8.2 Switch the four env-counted harnesses to `runs()`, and add them and send-gate to the Deep jobs (`deep-files.json` and the matrix in `intake-tests.yml`).
 
-- [ ] 8.3 Lower the CI counts and split send-gate's pairs into Deep.
+- [x] 8.3 Lower the CI counts and split send-gate's pairs into Deep.
 
-- [ ] 8.4 Add the Deep `report` job, and check it on a manual dispatch with one deliberately failing matrix entry.
+- [ ] 8.4 Add the Deep `report` job, and check it on a manual dispatch with one deliberately failing matrix entry. *(Skipped for now per maintainer decision on 2027-01-01.)*
 
 - [ ] 8.5 Run each harness at `deep` locally, then the shared verification.
 
@@ -372,13 +372,13 @@ PR-A to PR-H are independent of each other and may merge in any order; PR-I come
 
 - Risks and decisions: cross-process template sharing (the sweep's tooling idea) is out of scope here. If PR-A shows formation is still a large share, it becomes its own follow-up.
 
-- [ ] 9.1 Shrink the listed arranges, confirming each with a temporary mutation.
+- [x] 9.1 Shrink the listed arranges, confirming each with a temporary mutation.
 
-- [ ] 9.2 Move `boundedImage` and, if clean, the figure refusal order to unit tests.
+- [x] 9.2 Move `boundedImage` and, if clean, the figure refusal order to unit tests.
 
-- [ ] 9.3 Re-record shard durations from the latest `main` speed report.
+- [x] 9.3 Re-record shard durations from the latest `main` speed report.
 
-- [ ] 9.4 Check the first nightly Deep run after PR-H merged, at the new counts and with the `report` job, and link it in `notes.md`.
+- [ ] 9.4 Check the first nightly Deep run after PR-H merged, at the new counts and with the `report` job, and link it in `notes.md`. *(PR-H merged 2027-01-01T06:45Z; all 12 Integration deep + Functional deep jobs passed on PR-H's own run `53098062342`; first nightly run has not fired yet and Task 8.4 `report` job was skipped per maintainer.)*
 
 - [ ] 9.5 Run the shared verification and record the speed comparison.
 

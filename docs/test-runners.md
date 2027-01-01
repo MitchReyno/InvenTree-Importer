@@ -17,7 +17,7 @@ The frontend, the test kit, the media decoder, contracts and the intake server r
 - `node tooling/test-placement/node-collection.cjs` follows every `test` script of each package and every root script that calls one, checks that `test`, `test:all` and `test:intake` reach every package, and reads the workflows for a call to a missing script, an argument after a script's name and an incomplete shard list.
   It fails when a file is run twice, by no script or by the runner that does not own it, when a workflow leaves out a shard, and when Vitest collects a different set from the list.
   A script argument it does not know could narrow a run, so it fails on that too: add the argument to the check's list once it is shown to leave the file selection alone.
-  The one argument it reads in a workflow is a case deadline (`--testTimeout`) after a script that is a single Vitest run.
+  The only arguments it reads in a workflow are a case deadline (`--testTimeout`) and the matrix's shard (`--shard=$SHARD`), after a script that is a single Vitest run.
   The check proves the scripts, not the workflows. That CI ran every file is shown by the runs: the packages job hands the check's list to its timings step, which fails a file missing from its runner's report.
 - In a Vitest file, import `describe`, `test`, `expect` and `vi` from `vitest`, and register cleanup with `onTestFinished`. Vitest runs those hooks last-registered first. A test whose cleanup must run in the order it was registered uses `testCleanup(t).after(...)` instead.
 - A helper that takes the test context registers cleanup through `testCleanup(t).after(...)` from [`@invimport/test-kit`](../test-kit/README.md). It accepts either runner's context and runs the hooks in the order they were registered, as the built-in runner's `t.after` does.
@@ -45,7 +45,7 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
 - Outside the intake server, a real exception is written in the file's leading comments as `// test-placement-allow: <process|network|fs-write> <reason>`, with the reason on the same line.
   The directive anywhere else grants nothing, and a malformed one fails the file. The static check lists every exception, so review sees each one.
 
-**A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
+**A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule, and a [check for copied intake-server helpers](../intake-server/TESTING.md#shared-test-helpers):
 
 - A test's suffix names a kind its package has, and the file sits under `src` beside source, or directly in an area of `tests`. In the intake server only functional tests may sit under `tests` (`belongs-in-src`).
   The kind gives the tier: every kind is `local` in contracts, the media decoder and the test kit, and the intake server's integration and functional kinds need PostgreSQL and real processes.
@@ -72,8 +72,8 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
 
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end, from Vitest's JSON report.
   Neither includes imports or setup before the first case; a Vitest file's includes its `beforeEach` and `afterEach` hooks. Vitest reports no start time for a case that skips itself while it runs, so that case cannot start or end its file's span.
-- Import and setup cost shows in the **elapsed gates**: CI times each frontend project whole, in a run of its own.
-  CI also times each Node package's `test:unit` run whole. By default these runs measure [coverage](#coverage), and their gates were measured with it on.
+- Import and setup cost shows in the **elapsed gates**: CI times each frontend project in a run of its own, and each Node package's `test:unit` run.
+  Each is timed whole, except that the component project and the intake server's `test:unit` are timed by shard. By default these runs measure [coverage](#coverage), and their gates were measured with it on.
   They all fail Test speed over their gates, except the scripts project, which reports only.
 - A gate in `budgets.json` is one of two kinds:
   - **A number** is the limit on any runner, about twice the run's time when it was measured, and at least 10 s where it is enforced. The media decoder, the test kit and the frontend's scripts use one.
@@ -91,9 +91,9 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
   - **A whole run**, `frontend scripts` or `test-kit test:unit`, against its elapsed time in the reference. Both run a few quick tests, so they are mostly start-up.
 - Only finished work counts, because a run or file that stops early has a short time. A file that failed or skipped every case is left out, and so is a whole run whose command failed.
 - Taking the lowest limits what a change that slows some groups can loosen: the factor rises no further than the lowest group it left alone. A slow runner slows them all. Contracts is judged beside the media decoder and the test kit, which share its runner, so slower validators do not pass as a slow one.
-  **The intake server's unit job and the component job run one group each.** There, a change that slows most files' cases raises the factor as a slow runner does, and can pass until the gate's ceiling (#689). Slower imports or file-level setup do not, because no file's time includes them.
+  **The intake server's unit shards and the component shards run one group each.** Each shard has a runner and a speed of its own, so its files and its elapsed time are judged by themselves, and the gate is for one shard. There, a change that slows most files' cases raises the factor as a slow runner does, and can pass until the gate's ceiling (#689). Slower imports or file-level setup do not, because no file's time includes them.
 - Refresh the reference when a tooling test says too few files are left, or when a change makes one of several groups quicker, which can lower the factor for its job. The summary shows each group's speed.
-  Download several CI runs' `test-speed-*` artifacts, from jobs whose tests passed, slow and fast, of every job that runs the package's groups, and run `node tooling/test-budgets/update-reference.cjs <package> <speed.json>...`. It keeps the reference at about the same scale: one changed group takes its new times, and the others move only by the usual variation between groups.
+  Download several CI runs' `test-speed-*` artifacts, from jobs whose tests passed, slow and fast, but never from a [deep run](#deep-runs-in-ci), of every job that runs the package's groups, and run `node tooling/test-budgets/update-reference.cjs <package> <speed.json>...`. It keeps the reference at about the same scale: one changed group takes its new times, and the others move only by the usual variation between groups.
   After renaming test files, rename them in `reference.json` as well. A refresh needs five matching files in each group.
   In a job that runs one group, making all of it quicker also shortens its gate. A refresh cannot tell that from a quicker runner, so it changes nothing.
 - A known slow file goes in `tooling/test-budgets/allow.json` with the issue that tracks it, so it stays visible.
@@ -111,7 +111,7 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 - A case that needs longer than two minutes, such as a long seeded sequence, sets its own `timeout`. Do not set a shorter one to keep a test fast: that is a budget's work, and a slow runner would fail a required check. Some intake tests still set a shorter one from before this rule.
 - Contracts' deep project has 18 minutes a case, since one large contract's case can run for minutes in the `deep` profile. The step's limit covers every case together, so it can stop the run first.
 - `pytest` has no limit for one case, and the end-to-end fixture's own tests have five minutes. `pnpm test:tooling` stops a file after five minutes.
-- `deep.yml` does ten times the work of each seeded harness, and the whole contract comparison, and sets its own limits.
+- In a [deep run](#deep-runs-in-ci) a case in a Node package or the frontend has 5 minutes. The intake unit and frontend component steps have 30 minutes, and the jobs that do only deep work have longer limits: 40 minutes for the Contracts deep step and 50 for an integration or functional deep job's, where a case has none.
 
 ## Run profiles and the test kit
 
@@ -120,19 +120,35 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects.
 Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
 
-| Profile | When                                                                                                                                                                                                                                       | Counts                                               |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
-| `quick` | Local default                                                                                                                                                                                                                              | A tenth of `ci`, at least 5 and never more than `ci` |
-| `ci`    | `test.yml`'s Frontend and Packages and tooling jobs, and `intake-tests.yml`; `deep.yml` uses `deep`                                                                                                                                        | The pinned table in `test-kit/src/profile.ts`        |
-| `deep`  | `deep.yml`: nightly, on demand, and on a ready pull request that changes the kit, the workflow, or the contracts' schema rewriter, validation corpus, deep test or `package.json`. A draft skips it until the pull request is marked ready | Ten times `ci`                                       |
+| Profile | When                                 | Counts                                                                               |
+| ------- | ------------------------------------ | ------------------------------------------------------------------------------------ |
+| `quick` | Local default                        | A tenth of `ci`, at least 5 and never more than `ci`                                 |
+| `ci`    | CI's test jobs, except in a deep run | The pinned table in `test-kit/src/profile.ts`                                        |
+| `deep`  | CI's [deep runs](#deep-runs-in-ci)   | Ten times `ci`, or the harness's `DEEP_COUNTS` entry when its `ci` count was lowered |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
-- A seeded case does ten times its `ci` work in a `deep` run, so `deep.yml` gives the frontend and the intake unit run a longer case deadline than their projects set.
+- A seeded case runs at ten times its `ci` count (or its `DEEP_COUNTS` floor) in a `deep` run, so `node-projects.cjs` gives the Node packages' cases a longer deadline in that profile.
 - Checks that a run reached every case (the `saw…` flags, a required-reach set) run only outside `quick`, which has too few seeds to reach them all.
 - Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, naming exactly the tuples whose run started.
-  CI logs carry these lines, and each `deep.yml` job tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
+  CI logs carry these lines, and each job of a deep run tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
 - A harness's own environment knobs still override the profile, for a wider search. `SEQUENCE_SEED` replays one seed of the synthetic lead's sequence in every variant.
 - A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks in the run ignore it. Shrinking stops starting new attempts after 20 s, waits for the one in flight, and reports the smallest case found.
+
+### Deep runs in CI
+
+`ci.yml` decides with two flags from `.github/scripts/ci_paths.py`. No test runs twice in one run: a flag either moves a test to the `deep` profile in its usual job, or moves it out of that job.
+
+| Flag             | Set by a ready pull request that changes                                                             | Effect                                                                                                                                                                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deep`           | `test-kit/`, `intake-server/tests/deep-files.json`, `ci.yml`, `test.yml`, `intake-tests.yml`         | The frontend jobs, **Intake Tests / Unit** and the unit step of **Packages and tooling** use the `deep` profile. Each file in `deep-files.json` leaves its shard for an **Integration deep** or **Functional deep** job |
+| `deep-contracts` | The contracts' schema rewriter, its corpus or comparison, their `package.json`, `ci.yml`, `test.yml` | **Test / Contracts deep** compares the whole corpus, and **Packages and tooling** leaves out its sample                                                                                                                 |
+
+- A nightly run, and a manual one (`gh workflow run ci.yml --ref <branch>`), set both flags and run every suite. They skip Lint and Coverage, which that commit's push already ran. A failed nightly run opens nothing; read its summary.
+- A push to `main` never runs deep, and neither does a draft.
+- The required checks still cover every test that moved. **Integration** and **Functional** fail unless their deep jobs passed, and **Packages and tooling** fails unless **Contracts deep** did.
+- A deep run does not measure coverage for the integration and functional tiers, since its deep jobs take some of their files. **Test speed** is skipped when `deep` is set, because ten times the work would read as slow tests.
+- To add a tier file, list it in `deep-files.json` and in a group of its tier's deep job in `intake-tests.yml`. A test holds the two equal, and refuses a group that mixes kinds.
+  A group shares one job, which runs two of its files at a time. Put a quick file in an existing group, and give one that runs for more than about five minutes its own.
 
 ## Coverage
 
@@ -153,9 +169,10 @@ A run is one level's tests, so that its report belongs to that level. `tooling/t
 | `contracts`, `test-kit`, `media-decoder` | `test:unit`                                         | `test:other`                                       |
 | `intake-server`                          | `test:unit`                                         | `test:policy`                                      |
 
-The intake server has two more levels, which only CI runs: `integration`, one run for each of the four `test:pg` shards, and `functional`, one for each of the four `test:functional:parallel` shards and one for `test:functional:serial`.
+The `component` project and the intake server's `test:unit` are one run for each of their two shards.
+The intake server has two more levels, which only CI runs: `integration`, one run for each of the five `test:pg` shards, and `functional`, one for each of the three `test:functional:parallel` shards and one for `test:functional:serial`.
 
-Each run writes to its own part, `coverage/<suite>/<level>/<part>/lcov.info`, where the part is `tests` for a script, the project's name for a frontend run, and `shard-1` to `shard-4` or `serial` for a tier's shard.
+Each run writes to its own part, `coverage/<suite>/<level>/<part>/lcov.info`, where the part is `tests` for a script, the project's name for a frontend run, and `shard-1` onwards or `serial` for a shard. The `component` project's two shards are `component-1` and `component-2`.
 A level's parts are then merged into `coverage/<suite>/<level>/lcov.info`, which editor coverage extensions read. A level missing a part gets no merged report, and a part that is empty or ends inside a record counts as missing.
 
 **Locally**, `pnpm coverage` makes those runs and prints one table of lines, functions and branches: a row for each level, and a row for each suite over both, where a line counts once and is covered when either level ran it.
@@ -164,7 +181,7 @@ Every run happens even when an earlier one fails. The command fails when a test 
 
 **In CI, the test jobs measure coverage as they run.** No job runs the tests a second time.
 
-- `Test / Frontend component`, `Test / Frontend other`, `Test / Packages and tooling`, `Intake Tests / Unit` and `Intake Tests / Policy` set `TEST_COVERAGE_DIR` on the runs in the table and keep what they wrote as a `coverage-part-…` artifact.
+- `Test / Frontend other`, `Test / Packages and tooling`, `Intake Tests / Policy`, and each shard of `Test / Frontend component` and `Intake Tests / Unit` set `TEST_COVERAGE_DIR` on the runs in the table and keep what they wrote as a `coverage-part-…` artifact.
   Each `Intake Tests / Integration` and `Intake Tests / Functional` shard does the same for its own part of its tier's level.
   A run sets the variable only when [its kind is switched on](#switching-a-kind-on-or-off). That upload is best effort: when it fails, the test job keeps its own result and the Coverage job reports the level as missing.
 - One job, **Coverage** in `ci.yml`, runs after them. It runs no tests. It downloads the parts, merges each level (`tooling/test-coverage/collect.cjs`), puts the table on its summary and keeps the merged reports as the `coverage-report` artifact for 14 days.

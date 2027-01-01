@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ConnectionStatusDto, InventoryCredentialDto } from '@invimport/contracts'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
+import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { useNow } from '#/browser/useNow'
 import { useOnForeground } from '#/browser/useOnForeground'
 import { assertHeaderScope, HEADER_POLL_MS, OCCUPANCY_VERIFY_MS, unobserved } from './observations'
@@ -152,6 +153,9 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
     }
   }, [confirm, connection.errorUpdatedAt, connection.isError])
   const workKey = serverQueryKey(scope, 'header-work', batchId ?? 'all')
+  // Live hints cover this work; the timed read keeps it, and slot occupancy, current without one.
+  const workInterval = poll === false ? OCCUPANCY_VERIFY_MS : poll
+  const workRefetchInterval = useRecoveryInterval(workKey, true, workInterval)
   const work = useQuery({
     queryKey: workKey,
     // Numbered, so Resume can tell a read that started after the last live hint.
@@ -160,9 +164,13 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
       assertHeaderScope(result, scope)
       return result
     }),
-    // Live hints cover this work; the timed read keeps it, and slot occupancy, current without one.
-    refetchInterval: poll === false ? OCCUPANCY_VERIFY_MS : poll,
+    refetchInterval: workRefetchInterval,
   })
+  // Resume waits on this read, so one that outlasts its deadline is unavailable, not updating.
+  const workUnavailable =
+    work.isError ||
+    work.fetchStatus === 'paused' ||
+    freshReads(queryClient).unavailableSinceRead(workKey)
   const [confirmed, setConfirmed] = useState<{ value: InventoryCredentialDto; at: number }>()
   // One shared check, so the server menu and Settings can't both send one; its result replaces
   // the connection read everywhere.
@@ -251,6 +259,7 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
     target,
     connection,
     work,
+    workUnavailable,
     check,
     credential,
     replaceToken,

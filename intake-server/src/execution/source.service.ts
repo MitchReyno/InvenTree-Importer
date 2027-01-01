@@ -1,7 +1,6 @@
 import type { PoolClient } from 'pg'
-import { id, CAPABILITY, EXECUTOR_BUILD } from './plan.ts'
+import { id } from './plan.ts'
 import { snapshot, type StockSnapshot } from './authority.service.ts'
-import { selectDeploymentWithTarget } from './deployments.repository.ts'
 import { insertSourceGuard, lockSourceGuard, selectSourceGuard } from './guards.repository.ts'
 import { claimsReader, type ClaimsReader } from './claims.service.ts'
 import { selectSourceRunHistory } from './runs.repository.ts'
@@ -49,45 +48,5 @@ export async function stockSourceHistory(
     /** Every claim on each of the lots, by contribution key; a lot never approved has none. */
     lots,
     activeRunId: guardResult[0]?.activeRun ?? null,
-  }
-}
-
-export interface StockDeployment {
-  deploymentId: string
-  epoch: string
-  targetId: string
-  contextId: string
-  continuity: string
-  build: typeof EXECUTOR_BUILD
-  capability: typeof CAPABILITY
-  targetRevision: string
-}
-
-/** Executor-owned capability lookup; a successful lookup grants no apply authority. */
-export async function stockDeployment(
-  client: PoolClient,
-  input: { deploymentId: string; targetId: string; contextId: string; origin: string },
-): Promise<StockDeployment | null> {
-  const result = await selectDeploymentWithTarget(client, input)
-  const row = result[0]
-  if (
-    !row ||
-    row.origin !== input.origin ||
-    row.current_context_id !== input.contextId ||
-    row.profile !== 'owned-disposable' ||
-    row.build !== EXECUTOR_BUILD ||
-    row.capability !== CAPABILITY
-  ) {
-    return null
-  }
-  return {
-    deploymentId: row.id,
-    epoch: row.epoch,
-    targetId: row.target_id,
-    contextId: row.context_id,
-    continuity: row.continuity,
-    build: EXECUTOR_BUILD,
-    capability: CAPABILITY,
-    targetRevision: row.revision.toString(),
   }
 }

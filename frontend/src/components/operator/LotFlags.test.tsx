@@ -156,7 +156,7 @@ describe('LotFlags', () => {
     const invalidate = vi.spyOn(cache, 'invalidateQueries')
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }))
     await waitFor(() => expect(screen.queryByText(suggestion.text)).toBeNull())
-    for (const read of ['processing', 'operator-review', 'manual', 'attention']) {
+    for (const read of ['processing', 'operator-review', 'manual', 'attention'] as const) {
       expect(invalidate).toHaveBeenCalledWith({
         queryKey: serverQueryKey(fixtureScope, read, batch.id),
       })

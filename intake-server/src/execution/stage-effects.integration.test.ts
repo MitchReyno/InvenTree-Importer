@@ -1,31 +1,41 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { transaction } from '#/db/database.ts'
-import { reserveApprovedStock } from '#/execution/authority.service.ts'
 import { logicalEffectKey, partSpecDigest } from '#/execution/effects/effects-plan.ts'
-import {
-  buildStageEffectsPlan,
-  gapsFillKey,
-  partImageKey,
-} from '#/execution/effects/stage-effects-plan.ts'
+import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-plan.ts'
 import { supportedEffectResultState } from '#/review/supported-effect-result.ts'
-import { manualFixture } from '#test/support/manual.ts'
-import { stageEffectsFixture } from '#test/support/stage-effects.ts'
+import { fifthEffectsFixture } from '#test/support/fourth-effects.ts'
+import { pngOf } from '#test/support/part-effects.ts'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 
 useSystemClock()
 
 describe('stage-effects', () => {
   const pdf = (label: string) => Buffer.from(`%PDF-1.7\n% ${label}\n%%EOF\n`)
-  const image = (label: string) => Buffer.from(`synthetic image ${label}`)
+  const image = (label: string) => pngOf(`synthetic image ${label}`)
 
-  type Stage = Awaited<ReturnType<typeof stageEffectsFixture>>
+  /** What one stock line sends: its key's scan, the create, its link and the link's read-back. */
+  const LINE = [
+    'POST /api/barcode/',
+    'POST /api/stock/',
+    'POST /api/barcode/link/',
+    'POST /api/barcode/',
+  ]
 
-  async function existingPart(stage: Stage, fields: { image?: string | null; link?: string } = {}) {
-    await stage.fixture.fake.seedMatch({
-      parts: [{ pk: 144, name: 'RES-0144', image: fields.image ?? null, link: fields.link }],
+  type Stage = Awaited<ReturnType<typeof fifthEffectsFixture>>
+
+  /** The templates the fills name, and what the fixture's existing Part already has. */
+  async function existingPart(stage: Stage, fields: { image?: string; link?: string } = {}) {
+    await stage.fixture.fake.seedCatalogue({
+      templates: [
+        { pk: 201, name: 'Frequency' },
+        { pk: 202, name: 'Tolerance' },
+      ],
     })
+    await stage.fixture.db.pool.query('UPDATE fake_match_part SET image=$1,link=$2 WHERE pk=144', [
+      fields.image ?? null,
+      fields.link ?? null,
+    ])
   }
 
   function partImage(stage: Stage, version: Awaited<ReturnType<Stage['seedVersion']>>) {
@@ -39,103 +49,10 @@ describe('stage-effects', () => {
   }
 
   test(
-    'a /3 plan is refused before transport by an earlier deployment or an earlier runner',
+    'an existing Part without an image gets one, then its stock and stock image',
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
-      try {
-        await existingPart(stage)
-        const version = await stage.seedVersion('image/png', image('part'))
-        const { runId } = await stage.reserve({
-          evidence: [version],
-          partImages: [partImage(stage, version)],
-        })
-        const before = (await stage.requests()).length
-        for (const runnerCapability of ['owned-fake-effects/1', 'owned-fake-effects/2'] as const) {
-          await expect(stage.apply(runId, { runnerCapability })).rejects.toThrow(
-            /effects_apply_capability_unavailable/,
-          )
-        }
-        assert.strictEqual((await stage.requests()).length, before, 'no request reaches the fake')
-      } finally {
-        await stage.dispose()
-      }
-      for (const option of [{ effects: true }, { records: true }] as const) {
-        const earlier = await manualFixture({ media: true, ...option })
-        try {
-          const capture = await earlier.seedCapture()
-          const deployment = (
-            await earlier.db.pool.query('SELECT * FROM executor_deployment WHERE id=$1', [
-              earlier.runnerConfig.deploymentId,
-            ])
-          ).rows[0]
-          const source = (
-            await earlier.db.pool.query(
-              `SELECT s.source_id,s.original_key FROM executor_source s
-             JOIN capture_batch b ON b.source_id=s.source_id WHERE b.id=$1`,
-              [capture.batch.id],
-            )
-          ).rows[0]
-          const built = buildStageEffectsPlan({
-            deploymentId: deployment.id,
-            targetId: deployment.target_id,
-            contextId: deployment.context_id,
-            epoch: deployment.epoch,
-            continuity: deployment.continuity,
-            sourceId: source.source_id,
-            originalSourceKey: source.original_key,
-            mediaConfigured: true,
-            mediaInputsDigest: 'e'.repeat(64),
-            parts: [],
-            partAttachments: [],
-            locations: [],
-            companies: [],
-            operations: [
-              {
-                operationKey: capture.a.id,
-                contributionKey: capture.a.contribution_key,
-                part: '29',
-                partOperationKey: null,
-                location: '43',
-                locationOperationKey: null,
-                quantity: '17',
-                barcode: `bi1:${source.original_key}:${capture.a.contribution_key}`,
-              },
-            ],
-            evidence: [],
-            attachments: [],
-            partImages: [],
-            gapsFills: [],
-          })
-          await expect(
-            transaction(earlier.db.pool, (client) =>
-              reserveApprovedStock(client, {
-                approvalId: randomUUID(),
-                preparationId: randomUUID(),
-                runId: randomUUID(),
-                commandId: randomUUID(),
-                actorId: earlier.identity.actor,
-                bytes: built.bytes,
-                digest: built.digest,
-              }),
-            ),
-          ).rejects.toThrow(/deployment_binding_mismatch/)
-          assert.strictEqual(
-            (await earlier.fake.records()).filter((r) => r.method !== 'GET').length,
-            0,
-          )
-        } finally {
-          await earlier.dispose()
-        }
-      }
-    },
-  )
-
-  test(
-    'an existing Part without an image gets one, then its stock and stock image, under the /3 runner',
-    { timeout: 120000 },
-    async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         await existingPart(stage)
         const partVersion = await stage.seedVersion('image/png', image('part'))
@@ -159,7 +76,7 @@ describe('stage-effects', () => {
         const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
         assert.deepEqual(
           writes.map((record) => `${record.method} ${record.path}`),
-          ['PATCH /api/part/144/', 'POST /api/stock/', 'POST /api/stock/attachment/'],
+          ['PATCH /api/part/144/', ...LINE, 'POST /api/attachment/'],
         )
         assert.ok(writes[0].body.includes(image('part')), 'the approved bytes are uploaded')
         assert.ok(
@@ -194,9 +111,9 @@ describe('stage-effects', () => {
     'a Part created in the run gets its image after the create',
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
-        const version = await stage.seedVersion('image/jpeg', image('created'))
+        const version = await stage.seedVersion('image/png', image('created'))
         const observed = await stage.fixture.http(
           `/batches/${stage.capture.batch.id}/observations`,
           {
@@ -239,7 +156,7 @@ describe('stage-effects', () => {
         const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
         assert.deepEqual(
           writes.map((record) => `${record.method} ${record.path}`),
-          ['POST /api/part/?tags=true', 'PATCH /api/part/8101/', 'POST /api/stock/'],
+          ['POST /api/part/?tags=true', 'PATCH /api/part/8101/', ...LINE],
         )
         const effect = (await stage.states(runId)).find(
           (state) => state.operationKey === partImageKey(plan.partImages![0]),
@@ -255,7 +172,7 @@ describe('stage-effects', () => {
     'an image added to the existing Part after approval refuses the image effect as a conflict; stock still runs',
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         await existingPart(stage)
         const version = await stage.seedVersion('image/png', image('part'))
@@ -308,7 +225,7 @@ describe('stage-effects', () => {
     'gaps fills on an existing Part add the datasheet, create a missing row and fill an empty one, leaving the link',
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         await existingPart(stage, {
           image: '/media/part_images/res-0144.png',
@@ -350,18 +267,13 @@ describe('stage-effects', () => {
         const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
         assert.deepEqual(
           writes.map((record) => `${record.method} ${record.path}`),
-          [
-            'POST /api/attachment/',
-            'POST /api/parameter/',
-            'PATCH /api/parameter/5501/',
-            'POST /api/stock/',
-          ],
+          ['POST /api/attachment/', 'POST /api/parameter/', 'PATCH /api/parameter/5501/', ...LINE],
         )
         assert.match(writes[0].body.toString('latin1'), /name="comment"\r\n\r\nDatasheet\r\n/)
         assert.deepEqual(JSON.parse(writes[1].body.toString('utf8')), {
           template: '201',
           data: '4.7 kΩ',
-          model_type: 'part.part',
+          model_type: 'part',
           model_id: '144',
         })
         assert.deepEqual(JSON.parse(writes[2].body.toString('utf8')), { data: '1%' })
@@ -388,7 +300,7 @@ describe('stage-effects', () => {
     'gaps fills are refused as conflicts when the field was filled meanwhile; the read-to-write race is documented, not prevented',
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         await existingPart(stage)
         await stage.fixture.fake.seedMatch({
@@ -445,7 +357,7 @@ describe('stage-effects', () => {
         const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
         assert.deepEqual(
           writes.map((record) => `${record.method} ${record.path}`),
-          ['POST /api/stock/'],
+          LINE,
           'no fill is written',
         )
         const states = await stage.states(runId)
@@ -471,7 +383,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const kind of ['datasheet', 'parameter'] as const) {
-        const stage = await stageEffectsFixture()
+        const stage = await fifthEffectsFixture()
         try {
           await existingPart(stage)
           // The Part already has the field; a malformed page repeats an unrelated row over it.
@@ -557,7 +469,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const kind of ['datasheet', 'parameter'] as const) {
-        const stage = await stageEffectsFixture()
+        const stage = await fifthEffectsFixture()
         try {
           await existingPart(stage)
           // One unrelated row each: the page holds it but counts one more.
@@ -628,7 +540,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const kind of ['datasheet', 'parameter'] as const) {
-        const stage = await stageEffectsFixture()
+        const stage = await fifthEffectsFixture()
         try {
           await existingPart(stage)
           // 101 unrelated rows: no datasheet and no row for template 201, over more than one page.
@@ -695,7 +607,7 @@ describe('stage-effects', () => {
     { timeout: 180000 },
     async () => {
       for (const other of ['10 kΩ', ''] as const) {
-        const stage = await stageEffectsFixture()
+        const stage = await fifthEffectsFixture()
         try {
           await existingPart(stage)
           await stage.fixture.fake.seedMatch({
@@ -740,7 +652,7 @@ describe('stage-effects', () => {
     'a parameter update is confirmed and verified only on its own Part, template and row',
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         await existingPart(stage)
         await stage.fixture.fake.seedMatch({
@@ -784,7 +696,7 @@ describe('stage-effects', () => {
     "a re-read row of another model never counts as the Part's empty field; no PATCH is sent",
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         await existingPart(stage)
         await stage.fixture.fake.seedMatch({
@@ -822,7 +734,7 @@ describe('stage-effects', () => {
     'a datasheet upload interrupted after its PK is retained settles through attachment verification',
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         await existingPart(stage)
         const datasheet = await stage.seedVersion('application/pdf', pdf('MCU-0012'))
@@ -872,7 +784,7 @@ describe('stage-effects', () => {
     'a datasheet whose response is lost before its PK is retained stays unknown with manual inspection, never uploaded again',
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         await existingPart(stage)
         const datasheet = await stage.seedVersion('application/pdf', pdf('MCU-0012'))
@@ -885,7 +797,7 @@ describe('stage-effects', () => {
           expected: { datasheet: null },
         }
         const { runId } = await stage.reserve({ evidence: [datasheet], gapsFills: [fill] })
-        await stage.fixture.fake.fault('part_attachment_drop')
+        await stage.fixture.fake.fault('attachment_drop')
         await stage.apply(runId)
         await stage.fixture.fake.fault('none')
         const key = gapsFillKey(fill)
@@ -927,7 +839,7 @@ describe('stage-effects', () => {
     'uncertain Part image and parameter fills are never replayed; an attributed one is verified',
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         await existingPart(stage)
         const version = await stage.seedVersion('image/png', image('part'))
@@ -955,7 +867,7 @@ describe('stage-effects', () => {
       } finally {
         await stage.dispose()
       }
-      const second = await stageEffectsFixture()
+      const second = await fifthEffectsFixture()
       try {
         await existingPart(second)
         const fill = {
@@ -991,7 +903,7 @@ describe('stage-effects', () => {
     'stock images become stock attachments: two on one stock, and twelve across two stocks',
     { timeout: 180000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         const images: MediaPlanEvidence[] = []
         for (let index = 0; index < 2; index += 1) {
@@ -1012,12 +924,11 @@ describe('stage-effects', () => {
         })
         const first = await stage.apply(two.runId)
         assert.strictEqual(first.state, 'settled_complete', JSON.stringify(first))
-        assert.strictEqual(first.attachments.length, 2)
-        assert.strictEqual((await stage.requests('POST', '/api/stock/attachment/')).length, 2)
+        assert.strictEqual((await stage.requests('POST', '/api/attachment/')).length, 2)
       } finally {
         await stage.dispose()
       }
-      const wide = await stageEffectsFixture()
+      const wide = await fifthEffectsFixture()
       try {
         const images: MediaPlanEvidence[] = []
         for (let index = 0; index < 6; index += 1) {
@@ -1038,9 +949,10 @@ describe('stage-effects', () => {
         })
         const result = await wide.apply(runId)
         assert.strictEqual(result.state, 'settled_complete', JSON.stringify(result))
-        assert.strictEqual(result.attachments.length, 12)
-        assert.ok(result.attachments.every((attachment) => attachment.certainty === 'confirmed'))
-        assert.strictEqual((await wide.requests('POST', '/api/stock/attachment/')).length, 12)
+        const uploads = (await wide.states(runId)).filter(({ kind }) => kind === 'stock_attachment')
+        assert.strictEqual(uploads.length, 12)
+        assert.ok(uploads.every((upload) => upload.certainty === 'confirmed'))
+        assert.strictEqual((await wide.requests('POST', '/api/attachment/')).length, 12)
       } finally {
         await wide.dispose()
       }
@@ -1051,7 +963,7 @@ describe('stage-effects', () => {
     'a Part image is confirmed only by its downloaded bytes; wrong bytes stay unknown and are never resent',
     { timeout: 120000 },
     async () => {
-      const stage = await stageEffectsFixture()
+      const stage = await fifthEffectsFixture()
       try {
         await existingPart(stage)
         const version = await stage.seedVersion('image/png', image('approved'))

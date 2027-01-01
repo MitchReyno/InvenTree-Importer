@@ -199,7 +199,7 @@ async function world({ started = true, corrected = false } = {}) {
       },
       // `selectProposalKinds`, `selectProposalAttemptId` and `selectAttemptStage`
       {
-        match: /'schema_version' AS kind.*id = ?ANY/is,
+        match: /'schema_version' AS kind\s+FROM public\.processing_proposal p WHERE p\.id = ANY/,
         reply: ([ids]) =>
           (ids as string[]).map((id) => ({
             id,

@@ -24,7 +24,7 @@ import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
 import { acceptsNamedRecord } from './answer-apply.service.ts'
 import { checksRecord, recordToCheck } from './create-answers.ts'
 import { settleDeletedParent, type OwnRecordRead } from './deleted-parent.service.ts'
-import { confirmedPartPk, parameterModelType } from './effects-body.service.ts'
+import { confirmedPartPk, PARAMETER_MODEL_TYPE } from './effects-body.service.ts'
 import {
   closeInterruptedWrites,
   recordSupportedAssessment,
@@ -390,8 +390,8 @@ function parameterConflict(
 }
 
 /** Where a parameter row belongs: InvenTree names a Part's parameter model `part.part`. */
-function parameterDestination(plan: EffectsPlan, template: string, part: string) {
-  return { template, model_type: parameterModelType(plan), model_id: part }
+function parameterDestination(template: string, part: string) {
+  return { template, model_type: PARAMETER_MODEL_TYPE, model_id: part }
 }
 
 /** Sends the write once, then checks a file; returns the read of its own record, if it made one. */
@@ -410,7 +410,7 @@ async function sendStageWrite(
     send: (retainedRequestBytes: string) => Promise<Response>,
   ) => {
     const sent = { data: value }
-    const body = { pk: row, ...parameterDestination(context.plan, template, part), data: value }
+    const body = { pk: row, ...parameterDestination(template, part), data: value }
     const specification = { kind: step.kind, updatedPk: row, sent, body }
     return performSupportedRequest(
       deps,
@@ -426,7 +426,7 @@ async function sendStageWrite(
   if (effect.kind === 'parameter_fill') {
     const fill = effect.fill
     if (fill.expected.row === null) {
-      const body = { ...parameterDestination(context.plan, fill.template, part), data: fill.value }
+      const body = { ...parameterDestination(fill.template, part), data: fill.value }
       await performSupportedRequest(
         deps,
         context,

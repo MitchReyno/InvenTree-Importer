@@ -1,6 +1,6 @@
+import type { EffectsPlan } from './effects/effects-plan.ts'
 import { realpath } from 'node:fs/promises'
 import type { Pool } from 'pg'
-import type { ExecutablePlan } from './media-plan.ts'
 import * as repository from './target-claims.repository.ts'
 
 /** The gate directory that holds the target's host writer claim, or null before its first writer. */
@@ -16,7 +16,7 @@ export async function boundClaimRoot(client: Pick<Pool, 'query'>, targetId: stri
  */
 export async function requireWriterClaimLocation(
   pool: Pick<Pool, 'query'>,
-  plan: Pick<ExecutablePlan, 'targetId'>,
+  plan: Pick<EffectsPlan, 'targetId'>,
   gateRoot: string,
 ) {
   const claimRoot = await realpath(gateRoot)

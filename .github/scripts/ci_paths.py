@@ -27,6 +27,28 @@ CHECKS = (
     "intake_static",
     "e2e",
 )
+# Which tests run at the `deep` profile. Kept apart from CHECKS, since "run every check" does not
+# mean "run it ten times over".
+DEEP_CHECKS = ("deep", "deep_contracts")
+DEEP_INPUTS = {
+    # These hold the deep jobs and say when they run.
+    ".github/workflows/ci.yml",
+    ".github/workflows/intake-tests.yml",
+    ".github/workflows/test.yml",
+    "intake-server/tests/deep-files.json",
+}
+# What the contracts' whole validation comparison can break on. `src/index.ts` is left out: most of
+# its changes register a schema, which the sampled comparison covers.
+DEEP_CONTRACT_INPUTS = {
+    ".github/workflows/ci.yml",
+    ".github/workflows/test.yml",
+    "contracts/package.json",
+    "contracts/src/validation-schemas.ts",
+    "contracts/src/validation-equivalence.deep.test.ts",
+    "contracts/tests/support/schema-corpus.ts",
+}
+# Events that test again a commit a push already tested, for its deep runs.
+RECHECK_EVENTS = ("schedule", "workflow_dispatch")
 # A comment-only .ts, .tsx, .js, .mjs or .cjs change keeps lint, typecheck and formatting, and skips tests.
 STATIC_INSTEAD_OF_TESTS = {
     "frontend": "frontend_static",
@@ -101,6 +123,30 @@ def select_checks(
         for name in checks:
             selected[name] = True
     return selected
+
+
+def select_deep(
+    event_name: str, paths: list[str] | None, comment_only: frozenset[str] = frozenset()
+) -> dict[str, bool]:
+    """A pull request runs deep what its paths can break; a push to main leaves it to the nightly run."""
+    if event_name in RECHECK_EVENTS:
+        return dict.fromkeys(DEEP_CHECKS, True)
+    if event_name != "pull_request":
+        return dict.fromkeys(DEEP_CHECKS, False)
+    if paths is None:
+        return dict.fromkeys(DEEP_CHECKS, True)
+    code = [
+        path
+        for path in paths
+        if not (path in comment_only and may_be_comment_only(path))
+        and PurePosixPath(path).suffix.lower() not in MARKDOWN_SUFFIXES
+    ]
+    return {
+        "deep": any(
+            path in DEEP_INPUTS or path.startswith("test-kit/") for path in code
+        ),
+        "deep_contracts": any(path in DEEP_CONTRACT_INPUTS for path in code),
+    }
 
 
 def static_checks(checks: set[str]) -> set[str]:
@@ -232,7 +278,7 @@ def path_checks(path: str) -> set[str]:
         or configures_prettier(path)
         or path in WORKSPACE_INPUTS
         or path == ".pre-commit-config.yaml"
-        # The hook tests install Ruff and pre-commit from the backend project.
+        # The hook tests run Ruff from the backend project.
         or path
         in ("backend/pyproject.toml", "backend/uv.lock", "backend/.python-version")
     ):
@@ -381,17 +427,24 @@ def read_blobs(names: list[str], cwd: Path) -> dict[str, bytes] | None:
 
 
 def main() -> None:
+    event_name = os.environ["GITHUB_EVENT_NAME"]
+    recheck = event_name in RECHECK_EVENTS
     event = json.loads(
         Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")
     )
-    changes = changed_files(os.environ["GITHUB_EVENT_NAME"], event, Path.cwd())
+    changes = None if recheck else changed_files(event_name, event, Path.cwd())
+    # A nightly or manual run has no change to read. It runs every suite: a skipped check counts as
+    # passed, so on a pull request's commit it would hide that check's failure.
     if changes is None:
-        selected = select_checks(None)
+        selected = select_checks(None) | select_deep(event_name, None)
     else:
         comment_only = comment_only_paths(changes, Path.cwd())
         for path in sorted(comment_only):
             print(f"Comment-only change, static checks only: {path}")
-        selected = select_checks([change.path for change in changes], comment_only)
+        paths = [change.path for change in changes]
+        selected = select_checks(paths, comment_only) | select_deep(
+            event_name, paths, comment_only
+        )
     output = "".join(
         f"{name}={str(value).lower()}\n" for name, value in selected.items()
     )
