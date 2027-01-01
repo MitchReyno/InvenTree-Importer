@@ -147,6 +147,23 @@ export function mountFollowed(
   }
 
   /**
+   * Another client reads a Part again. The batch keeps both readings, with an event and no new
+   * revision (`saveObservations` in `intake-server/src/capture/capture.service.ts`).
+   */
+  function readsPartAgain(id: string, label: string) {
+    const again = {
+      ...current.observations.find((item) => item.id === id)!,
+      id: uuid('d', 0x100),
+      label,
+    }
+    current = nextCapture(current, { events: 1 }, (read) => ({
+      ...read,
+      observations: [...read.observations, again],
+    }))
+    review = { ...review, cursor: current.cursor }
+  }
+
+  /**
    * A split makes its lots and retires the first for good, in one revision that both reads show
    * (`intake-server/src/operator-review/operator-review.service.ts`). They keep its Part and location,
    * and each has its own quantity (`splitLot` in `capture/operator-commands.service.ts`).
@@ -294,6 +311,7 @@ export function mountFollowed(
     resumes: () => change((read) => ({ ...read, archived: false })),
     addLotUnread,
     splits,
+    readsPartAgain,
     instructs,
     async agentAddsLot({ waitForCapture = true } = {}) {
       addLotUnread()
@@ -336,6 +354,13 @@ export function applied(
             }
           : lot,
       ),
+    }
+  }
+  if (change.kind === 'part' && change.choice) {
+    const { id, choice } = change
+    return {
+      ...read,
+      parts: read.parts.map((part) => (part.id === id ? { ...part, choice } : part)),
     }
   }
   if (change.kind === 'lot_exclusion') {
