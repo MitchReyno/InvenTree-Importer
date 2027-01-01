@@ -187,7 +187,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 
 ### `/5` on InvenTree 1.7
 
-**Qualified.** On 2027-01-01, `pnpm dev:qualify` ran on the local development InvenTree 1.7.8 (API 570), designated as `inventree-effects/2` and served through its media proxy, at commit `f6e884a2d`. All 173 checks passed ([output](https://github.com/MitchReyno/InvenTree-Importer/pull/1721#issuecomment-8276994696)). It covered:
+**Qualified.** On 2027-01-01, `pnpm dev:qualify` ran on the local development InvenTree 1.7.8 (API 570), designated `inventree-effects/2`, served through its media proxy, at `f6e884a2d`. All 173 checks passed ([output](https://github.com/MitchReyno/InvenTree-Importer/pull/1721#issuecomment-8276994696)). It covered:
 
 - a new Part and what it needs, each read back: a category and its parameter, a manufacturer, the Part's tag and image, a parameter value, a manufacturer part, a supplier part, and a datasheet on the Part and its manufacturer part;
 - its stock, with a batch code, packaging, tag, zero price, currency, note, photo and barcode;
