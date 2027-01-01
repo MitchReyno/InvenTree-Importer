@@ -45,7 +45,7 @@ export type OneWant =
   | { by: 'photo'; digest: string }
   /**
    * The one file chosen for a Part of the batch, or for the lot itself when that is null.
-   * `brought` is for the document sent beside the chosen pages.
+   * `brought` is for a whole document, sent beside what was cut from it.
    */
   | {
       by: 'file'
@@ -73,8 +73,15 @@ interface Write {
 /** What a step writes, the records it writes it on or names, and which lots want it. */
 export interface PlannedWrite extends Write {
   want: Want
-  /** What a later round writes for the same field once it uses a new Part as one InvenTree has. */
-  onceMade?: Write[]
+  /** The same step of a new Part for a lot that uses it as an existing one, once it is made. */
+  onceMade?: OnceMade
+}
+
+interface OnceMade {
+  /** What a round writes then, where that is another kind of step. */
+  writes: Write[]
+  /** What the lot has to have chosen for a round to send all of it. */
+  want: Want
 }
 
 type States = readonly Pick<SupportedState, 'operationKey' | 'certainty' | 'remotePks'>[]
@@ -109,7 +116,7 @@ const sameWrite = (left: Write, right: Write) =>
  * is normalised. A value is sent only as it was approved, so `1%` and `1 %` are two changes.
  */
 export function sameChange(earlier: PlannedWrite, later: PlannedWrite) {
-  return [earlier, ...(earlier.onceMade ?? [])].some((write) => sameWrite(write, later))
+  return [earlier, ...(earlier.onceMade?.writes ?? [])].some((write) => sameWrite(write, later))
 }
 
 function madePk(states: States, operationKey: string) {
@@ -233,7 +240,7 @@ function companyWant(planned: Planned, change: CompanyPartAddition): OneWant {
   }
 }
 
-const LOTS: Want = { by: 'lots' }
+const LOTS = { by: 'lots' as const }
 
 /** Steps whose key names all they write: a draft's record or a lot's own. */
 const byKey = (operationKey: string): PlannedWrite => ({
@@ -259,8 +266,8 @@ const fileOn = (part: RecordRef, digest: string): Write => ({
   value: '',
 })
 
-/** A new Part's field, by the Part alone, and what each lot asks of it once the Part is made. */
-function newPartField(field: string, on: RecordRef[], there: OneWant, onceMade: Write[]) {
+/** A new Part's field, by the Part alone, and what a lot that uses the made Part chose for it. */
+function newPartField(field: string, on: RecordRef[], there: OneWant, onceMade: OnceMade) {
   const want = { by: 'field' as const, part: on[0]!.pk, there }
   return { place: `new_part:${field}`, on, value: '', want, onceMade }
 }
@@ -272,7 +279,24 @@ function companyThere(
   company: RecordRef,
   number: string,
 ): OneWant {
-  return part.pk === null ? { by: 'lots' } : { by: 'company', part: part.pk, role, company, number }
+  // The app makes up a placeholder for an order's lots, so no lot confirms one.
+  return part.pk === null || isPlaceholderSku(number)
+    ? { by: 'lots' }
+    : { by: 'company', part: part.pk, role, company, number }
+}
+
+/** The lots that, using a Part once it is made, chose the manufacturer part it was to have. */
+function newMakerThere(planned: Planned, subjectId: string): OneWant | null {
+  const maker = planned.plan.parts.find((item) => item.subjectId === subjectId)?.spec.manufacturer
+  const company = maker && plannedReference(maker.company)
+  return company
+    ? companyThere(
+        partRef(planned, null, subjectId),
+        'manufacturer',
+        catalogueRef(planned, company),
+        maker.mpn,
+      )
+    : null
 }
 
 /** A manufacturer or supplier part a new Part is to have. */
@@ -291,20 +315,20 @@ function newCompanyPart(
   }
   const part = partRef(planned, null, binding.subjectId)
   const company = catalogueRef(planned, reference)
-  if ('mpn' in spec) {
-    const write = { place: 'manufacturer_part', on: [part, company], value: spec.mpn }
-    return newPartField(role, [part], companyThere(part, role, company, spec.mpn), [write])
+  const number = 'mpn' in spec ? spec.mpn : spec.sku
+  const there = companyThere(part, role, company, number)
+  const write = { place: `${role}_part`, on: [part, company], value: number }
+  const ofMaker = role === 'supplier' ? newMakerThere(planned, binding.subjectId) : null
+  if (!ofMaker) {
+    return newPartField(role, [part], there, { writes: [write], want: there })
   }
-  const write = { place: 'supplier_part', on: [part, company], value: spec.sku }
-  // It names no manufacturer part when it is made with the Part, and may when it is added later.
-  const maker =
-    binding.spec.manufacturer &&
-    makerRef(planned, { operationKey: logicalEffectKey(binding.subjectId, 'manufacturer') })
-  const withMaker = maker ? [{ ...write, on: [...write.on, maker] }] : []
-  const there: OneWant = isPlaceholderSku(spec.sku)
-    ? { by: 'lots' }
-    : companyThere(part, role, company, spec.sku)
-  return newPartField(role, [part], there, [write, ...withMaker])
+  // It is made as the supplier part of the manufacturer part the Part is to have.
+  const makerKey = logicalEffectKey(binding.subjectId, 'manufacturer')
+  const on = [part, company, makerRef(planned, { operationKey: makerKey })]
+  return newPartField(role, [part], there, {
+    writes: [{ ...write, on }],
+    want: { by: 'all', wants: [there, ofMaker] },
+  })
 }
 
 /**
@@ -363,11 +387,12 @@ export function plannedWrite(
             const part = partRef(planned, null, subjectId)
             const held = catalogueRef(planned, reference)
             if (part.pk === null || held.pk === null) {
-              return newPartField(kind, [part, held], { by: 'lots' }, [])
+              return newPartField(kind, [part, held], LOTS, { writes: [], want: LOTS })
             }
             const field = { part: part.pk, template: held.pk, value }
             const write = parameterWrite(part, field)
-            return newPartField(kind, [part, held], { by: 'value', ...field }, [write])
+            const there = { by: 'value' as const, ...field }
+            return newPartField(kind, [part, held], there, { writes: [write], want: there })
           }
         }
       }
@@ -406,7 +431,9 @@ export function plannedWrite(
       }
       const part = partRef(planned, image.part, image.partSubjectId)
       const { versionId } = image.version
-      return { place: 'image', on: [part], value: versionId, want: { by: 'image', versionId } }
+      const want = { by: 'image' as const, versionId }
+      const onceMade = image.part === null ? { onceMade: { writes: [], want } } : {}
+      return { place: 'image', on: [part], value: versionId, want, ...onceMade }
     }
     case 'part_attachment': {
       const file = plan.partAttachments.find((item) => partTransferKey(item) === operationKey)
@@ -419,7 +446,11 @@ export function plannedWrite(
       // Only a new Part's PDF has a comment, and only that one takes its whole document along.
       const sentAs = file.comment ? 'either' : 'chosen'
       const want = { by: 'file', partSubjectId, part: part.pk, digest, sentAs } as const
-      return { ...fileOn(part, digest), want }
+      // A Part InvenTree has gets only the file itself.
+      const there = { ...want, sentAs: 'chosen' as const }
+      const isOfNewPart = file.part === null || file.comment
+      const onceMade = isOfNewPart ? { onceMade: { writes: [], want: there } } : {}
+      return { ...fileOn(part, digest), want, ...onceMade }
     }
     case 'manufacturer_datasheet': {
       const sheet = datasheetStep(plan, { kind, operationKey })
@@ -443,16 +474,17 @@ export function plannedWrite(
         wants.push(companyWant(planned, maker as CompanyPartAddition))
       } else if (sheet.part !== null) {
         wants.push({ by: 'maker', part: sheet.part })
-      } else {
-        const ofPart = newCompanyPart(
-          planned,
-          'manufacturer',
-          logicalEffectKey(partSubjectId, 'manufacturer'),
-        )
-        wants.push(...(ofPart ? [ofPart.want as OneWant] : []))
       }
-      const want = { by: 'all' as const, wants }
-      return { place: sheet.document, on, value: sheet.version.blobDigest, want }
+      const place = { place: sheet.document, on, value: digest }
+      const there = sheet.part === null ? newMakerThere(planned, partSubjectId) : null
+      if (!there) {
+        return { ...place, want: { by: 'all', wants } }
+      }
+      return {
+        ...place,
+        want: { by: 'all', wants: [...wants, { by: 'field', part: part.pk, there }] },
+        onceMade: { writes: [], want: { by: 'all', wants: [...wants, there] } },
+      }
     }
     case 'stock_attachment': {
       const file = plan.attachments.find(

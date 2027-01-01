@@ -1,5 +1,6 @@
 import { assert, describe, test, type TestContext } from 'vitest'
 import type { CompanyPartChoiceDto, ManualRunDto } from '@invimport/contracts'
+import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { stockAttachmentKey } from '#/execution/effects/stock-steps.ts'
 import { runs } from '@invimport/test-kit'
@@ -122,9 +123,10 @@ async function filesBatch(t: TestContext) {
 }
 
 describe('wanted-by.service', () => {
-  // The rule for files: a lot wants what preparing it now would send.
+  // The rule for files: a lot wants what preparing it now would send. It may also want the whole
+  // document of anything cut from one (#1859), and never less.
   for (let seed = 1; seed <= runs('intake/wanted-files'); seed += 1) {
-    test(`a lot wants a file just when preparing it would send that one, seed ${seed}`, async (t) => {
+    test(`a lot wants a file when preparing it would send that one, seed ${seed}`, async (t) => {
       const batch = await filesBatch(t)
       const { fixture, a, b, change, choosePdf, plan, prepared } = batch
       const random = generator(seed)
@@ -152,7 +154,10 @@ describe('wanted-by.service', () => {
           for (const [key, name] of steps) {
             const result = results.find(({ operation_key }) => operation_key === key)!
             const said = `seed ${seed}: ${history.join('; ')}: ${name} for ${lot === a ? 'A' : 'B'}`
-            assert.strictEqual(Boolean(result.wanted_by?.includes(lot)), sent.has(name), said)
+            const isWanted = Boolean(result.wanted_by?.includes(lot))
+            if (!name.includes(FULL_DATASHEET_COMMENT) || sent.has(name)) {
+              assert.strictEqual(isWanted, sent.has(name), said)
+            }
           }
         }
       }

@@ -58,11 +58,29 @@ it('is the list of records for a draft its round doesn’t name', () => {
 it('is the record of the lot’s own Part only for what goes on a Part InvenTree has', () => {
   const own = { part_subject_id: testId('c', 2) }
 
-  const subject = (kind: StepKind, lot?: { part_subject_id: string | null }) =>
-    subjectFor({ kind, part_subject_id: PART }, lot)
+  const create = { kind: 'create_part', part_subject_id: PART, certainty: 'none' } as const
+
+  const subject = (
+    kind: StepKind,
+    lot?: { part_subject_id: string | null },
+    made = {},
+    step = {},
+  ) => subjectFor({ kind, part_subject_id: PART, ...step }, lot, [{ ...create, ...made }])
 
   expect(subject('add_supplier_part', own)).toBe(own.part_subject_id)
   expect(subject('add_supplier_part', { part_subject_id: null })).toBe(PART)
   expect(subject('add_supplier_part')).toBe(PART)
   expect(subject('create_part', own)).toBe(PART)
+
+  // What a new Part was to have is chosen on the made Part, by this round or a later one.
+  const later = { prepared_again: { round_number: '2', run_id: null } }
+  for (const kind of ['parameter', 'manufacturer', 'supplier'] as const) {
+    const again = { may_prepare_again: true }
+    expect(subject(kind, own, {}, again)).toBe(PART)
+    expect(subject(kind, own, { certainty: 'confirmed' }, again)).toBe(own.part_subject_id)
+    expect(subject(kind, own, later, again)).toBe(own.part_subject_id)
+    // A lot that can't send it may be on another Part by now.
+    expect(subject(kind, own, later)).toBe(PART)
+  }
+  expect(subject('create_part', own, later)).toBe(PART)
 })

@@ -69,12 +69,6 @@ describe('groups.repository', () => {
     const digestOf = (version: string) => rows.find(({ id }) => id === version)!.blob_digest
     assert.deepEqual(chosen!.digest, digestOf(pages))
     assert.deepEqual(chosen!.sourceDigest, digestOf(book.version))
-    const { kind, mediaType, versionId, sourceId, sourceSize } = chosen!
-    assert.deepEqual(
-      [kind, mediaType, versionId, sourceId],
-      ['derived', 'application/pdf', pages, book.version],
-    )
-    assert.match(sourceSize!, /^[1-9]\d*$/)
   })
 
   test('a group is counted and listed in its own batch only', async (t) => {

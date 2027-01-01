@@ -114,8 +114,18 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - **Pass over the fixes:** searched `git grep -nE "onceMade|fileOn\(|choseOnPart|ofNewMaker|OF_NEW_PART"` and read each kind in `OF_NEW_PART`. **Found and fixed:** with the first fix alone, a lot's image was said to go again although the other lot's round had given the Part one. **Tried:** a value with another spelling, another supplier number or manufacturer part, a lot that chose nothing, cleared it, or has another or a new Part, and the Part's own step. Putting back each of five defects failed its test.
   - **Merge of main:** #1854 left one plan version. Its key matching in `round-outcomes.service.ts` was dropped again, since `sameChange` replaces it.
 
+- **2027-01-02T05:55+11:00, round 13 (`c6727ea06`, same reviewer), four blocking, all Introduced, all fixed:**
+  - A new Part's supplier part matched one added without a manufacturer part. It is made as one of the Part's own.
+  - Splitting a lot brought back a field it had cleared on the made Part.
+  - Added offered a new Part's whole document again, which no round sends to a Part InvenTree has.
+  - A new Part's parameter, manufacturer part and supplier part linked to the Part record first planned, not the lot's own.
+  - **Shared rule:** the first, third and fourth each read a new Part's step one way in one place and another elsewhere. So `onceMade` now says once what a round writes then, and what the lot must have chosen for it.
+  - **Departure, agreed beforehand with the coordinator:** the third is the class of rounds 6, 8 and 9. So the special handling of whole documents is gone, and one counts as wanted while any file cut from it is chosen. Filed as #1859.
+  - **Pass over the fixes:** searched `git grep -nE "onceMade|sendsToMade|subjectFor\(|cutFrom|ChosenFile|newMakerThere"` and read every match. **Found and fixed:** the new link could open an unrelated Part's record for a lot moved there, so it now needs the server to say the step can go again. **Tried:** a half that chose nothing, chose again or cleared; a supplier part without its manufacturer part; whole documents on a Part, on its manufacturer part and once replaced. Putting back five defects failed their tests. The seeded test now lets a whole document be wanted when it wouldn't be sent, and nothing else.
+
 ## Remaining limits
 
+- Pre-existing: #1859, a whole document still wanted once a picture cropped from it is chosen instead.
 - Introduced in part: #1842, a file chosen after its lot was added.
 - Pre-existing: #1702, no way to say a step was done by hand.
 

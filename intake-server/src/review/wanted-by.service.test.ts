@@ -3,13 +3,14 @@ import { FULL_DATASHEET_COMMENT } from '@invimport/contracts/media'
 import { assert, describe, test } from 'vitest'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
+import type { ChosenFile } from '#/media/reads.service.ts'
 import { DRAFTS, cataloguePlan } from '#test/support/catalogue-plan.ts'
 import { EXISTING_PART, id } from '#test/support/effects-run-plan.ts'
 import {
   manufacturerPartAddition,
   supplierPartAddition,
 } from '#test/support/existing-part-changes.ts'
-import { BOOK, LARGE_BOOK, PAGES } from '#test/support/manufacturer-datasheets.ts'
+import { BOOK, PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { orderLot, orderOf, orderPlan, PLANNED_SUPPLIER_PART } from '#test/support/order-plan.ts'
 import {
@@ -26,15 +27,7 @@ import {
   twoLotPlan,
 } from '#test/support/two-lot-plans.ts'
 import { plannedWrite, type Planned, type StepKind } from './same-change.ts'
-import {
-  choseOnPart,
-  everyLotOf,
-  saidSince,
-  sentFile,
-  wantedBy,
-  type Choices,
-  type SentFile,
-} from './wanted-by.service.ts'
+import { everyLotOf, saidSince, sendsToMade, wantedBy, type Choices } from './wanted-by.service.ts'
 
 const AT = new Date('2026-01-02T10:00:00.000Z')
 const LATER = new Date(AT.getTime() + 60_000)
@@ -82,19 +75,19 @@ function choices(fields: Partial<Choices> = {}): Choices {
   }
 }
 
-const chosenFile = (digest: string, brings: string | null = null): SentFile => ({
+const chosenFile = (digest: string, cutFrom: string | null = null): ChosenFile => ({
   digest,
-  brings,
+  cutFrom,
 })
 
 /** The files `newRecords` sends to its new Part and to the lot. */
-function newFiles(): [string, SentFile][] {
+function newFiles(): [string, ChosenFile][] {
   const { partAttachments, attachments } = newRecords.plan
   const ofParts = partAttachments.map(
-    (file) => [file.partSubjectId, chosenFile(file.version.blobDigest)] as [string, SentFile],
+    (file) => [file.partSubjectId, chosenFile(file.version.blobDigest)] as [string, ChosenFile],
   )
   const ofLots = attachments.map(
-    (file) => [file.stockOperationKey, chosenFile(file.blobDigest)] as [string, SentFile],
+    (file) => [file.stockOperationKey, chosenFile(file.blobDigest)] as [string, ChosenFile],
   )
   return [...ofParts, ...ofLots]
 }
@@ -333,6 +326,10 @@ describe('wanted-by.service', () => {
       supplier: {
         companies: new Map([
           chose(lot, 'supplier', { company: company(supplier!.company), number: supplier!.sku }),
+          chose(lot, 'manufacturer', {
+            company: company(manufacturer!.company),
+            number: manufacturer!.mpn,
+          }),
         ]),
       },
     }
@@ -345,22 +342,47 @@ describe('wanted-by.service', () => {
       }
       const read = (fields: Partial<Choices>, part: string | null = EXISTING_PART) => {
         const given = choices({ ...none, ...fields, parts: new Map([[lot, part]]) })
-        return [wanting(planned, kind, given)!.length, choseOnPart(write, lot, given, made)]
+        return [wanting(planned, kind, given)!.length, sendsToMade(write, lot, given, made)]
       }
       assert.deepEqual(read(chosen[kind]), [1, true], kind)
       // Having said nothing there, it still has the one the new Part was to get.
       assert.deepEqual(read({}), [1, false], kind)
       assert.deepEqual(read(cleared), [0, false], kind)
       for (const part of [null, '999']) {
-        assert.deepEqual(read(cleared, part), [1, false], kind)
+        assert.deepEqual(read(cleared, part), [1, null], kind)
       }
+      // A half says what it chose for itself, or what the lot it came from did.
+      const half = id(111)
+      const split = (fields: Partial<Choices>) =>
+        wanting(
+          planned,
+          kind,
+          choices({
+            ...none,
+            ...fields,
+            parts: new Map([lot, half].map((one) => [one, EXISTING_PART])),
+          }),
+          new Map([[lot, [half]]]),
+        )
+      assert.deepEqual(split(cleared), [], kind)
+      assert.deepEqual(split({}), [half], kind)
+      assert.deepEqual(split(chosen[kind]), [half], kind)
     }
+    // Without the manufacturer part it was of, a round would add another supplier part.
+    const supplierStep = { kind: 'supplier', operationKey: keyOf(planned, 'supplier') } as const
+    const alone = choices({
+      companies: new Map([
+        chose(lot, 'supplier', { company: company(supplier!.company), number: supplier!.sku }),
+      ]),
+      parts: new Map([[lot, EXISTING_PART]]),
+    })
+    assert.isFalse(sendsToMade(plannedWrite(planned, supplierStep)!, lot, alone, made))
     const create = plannedWrite(planned, {
       kind: 'create_part',
       operationKey: keyOf(planned, 'create_part'),
     })!
     const using = choices({ parts: new Map([[lot, EXISTING_PART]]) })
-    assert.isFalse(choseOnPart(create, lot, using, made))
+    assert.isNull(sendsToMade(create, lot, using, made))
   })
 
   test('a file for an added manufacturer part is wanted only with that part', () => {
@@ -404,14 +426,14 @@ describe('wanted-by.service', () => {
   test('a lot moved to another Part leaves the file with the one it was for', () => {
     const second = id(406)
     const sheet = chosenFile(SHEET.blobDigest)
-    const moved = (to: string | null | undefined, own: SentFile | null, planned = sheet) =>
+    const moved = (to: string | null | undefined, own: ChosenFile | null, planned = sheet) =>
       wanting(
         partSteps,
         'datasheet_fill',
         choices({
           subjects: new Map([[LOT_A, second]]),
           parts: new Map<string, string | null>(to === undefined ? [] : [[LOT_A, to]]),
-          files: new Map<string, SentFile | null>([
+          files: new Map<string, ChosenFile | null>([
             [PART_SUBJECT, planned],
             [second, own],
           ]),
@@ -426,15 +448,6 @@ describe('wanted-by.service', () => {
     }
     // With no Part for now it may come back to either.
     assert.include(moved(undefined, sheet, chosenFile(OTHER_SHEET.blobDigest)) ?? [], LOT_A)
-  })
-
-  test('only a PDF’s pages bring the whole document, and only one InvenTree takes', () => {
-    const sent = (file: typeof PAGES, source: typeof BOOK | null = BOOK) =>
-      sentFile({ ...file, source }).brings
-    assert.strictEqual(sent(PAGES), BOOK.blobDigest)
-    assert.isNull(sent({ ...PAGES, mediaType: 'image/png' }))
-    assert.isNull(sent(PAGES, LARGE_BOOK))
-    assert.isNull(sent(BOOK, null))
   })
 
   test('a file chosen for a lot and as its photo is wanted while either has it', () => {
@@ -458,7 +471,7 @@ describe('wanted-by.service', () => {
 
   test('a new Part’s whole document is wanted with its pages and when chosen itself', () => {
     const [file] = newRecords.plan.partAttachments
-    const wants = (version: typeof BOOK, comment: string | null, chosen: SentFile) => {
+    const wants = (version: typeof BOOK, comment: string | null, chosen: ChosenFile) => {
       const partAttachments = [{ ...file!, version, comment }]
       const planned = { ...newRecords, plan: { ...newRecords.plan, partAttachments } }
       const operationKey = partTransferKey(partAttachments[0]!)
@@ -480,6 +493,24 @@ describe('wanted-by.service', () => {
     assert.isFalse(wants(PAGES, DATASHEET_COMMENT, book))
     // A file of no such kind goes alone, so its source isn't sent.
     assert.isFalse(wants(BOOK, null, pages))
+
+    // A Part InvenTree has gets the pages alone, so no round sends the document once it is made.
+    const sends = (version: typeof BOOK, comment: string) => {
+      const partAttachments = [{ ...file!, version, comment }]
+      const planned = { ...newRecords, plan: { ...newRecords.plan, partAttachments } } as Planned
+      const made = new Map([[NEW_PART, EXISTING_PART]])
+      const write = plannedWrite(
+        { ...planned, made },
+        { kind: 'part_attachment', operationKey: partTransferKey(partAttachments[0]!) },
+      )!
+      const given = choices({
+        parts: new Map([[NEW_PART_LOT, EXISTING_PART]]),
+        files: new Map([[NEW_PART, pages]]),
+      })
+      return sendsToMade(write, NEW_PART_LOT, given, made)
+    }
+    assert.isTrue(sends(PAGES, DATASHEET_COMMENT))
+    assert.isFalse(sends(BOOK, FULL_DATASHEET_COMMENT))
   })
 
   test('a drafted company and the record it became are one company', () => {
@@ -570,7 +601,7 @@ describe('wanted-by.service', () => {
       [LOT_A, PART_SUBJECT],
       [LOT_B, second],
     ])
-    const after = (...files: [string, SentFile | null][]) =>
+    const after = (...files: [string, ChosenFile | null][]) =>
       wanting(partSteps, 'datasheet_fill', choices({ subjects, files: new Map(files) }))
     const sheet = chosenFile(SHEET.blobDigest)
     assert.deepEqual(after([PART_SUBJECT, null], [second, sheet]), [LOT_B])

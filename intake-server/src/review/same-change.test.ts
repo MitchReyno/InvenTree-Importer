@@ -228,7 +228,7 @@ describe('same-change', () => {
     assert.isTrue(sameChange(first('manufacturer'), maker(manufacturer!.mpn)))
     assert.isFalse(sameChange(first('manufacturer'), maker('MPN-X')))
 
-    // With no manufacturer part named, with the one the Part was to have, and with another.
+    // Of the manufacturer part the Part was to have, of none, and of another.
     const supplierPk = pkOf(supplier!.company)
     const supplied = (fields: object, before: ReturnType<typeof add>[] = []) =>
       write(
@@ -240,12 +240,10 @@ describe('same-change', () => {
       )
     const own = add(manufacturer!.mpn)
     const toOwn = { manufacturerPart: { operationKey: existingPartChangeKey(own) } }
-    assert.isTrue(sameChange(first('supplier'), supplied({ manufacturerPart: null })))
+    assert.isFalse(sameChange(first('supplier'), supplied({ manufacturerPart: null })))
     assert.isTrue(sameChange(first('supplier'), supplied(toOwn, [own])))
     assert.isFalse(sameChange(first('supplier'), supplied({ manufacturerPart: { pk: '999' } })))
-    assert.isFalse(
-      sameChange(first('supplier'), supplied({ manufacturerPart: null, sku: 'SKU-X' })),
-    )
+    assert.isFalse(sameChange(first('supplier'), supplied({ ...toOwn, sku: 'SKU-X' }, [own])))
 
     // The same file fills the datasheet.
     const sent = newRecordsPlan().plan

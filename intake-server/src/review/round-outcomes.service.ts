@@ -43,10 +43,10 @@ import {
   type PlannedWrite,
 } from './same-change.ts'
 import {
-  choseOnPart,
   everyLotOf,
   readChoices,
   saidSince,
+  sendsToMade,
   wantedBy,
   type Choices,
   type Wanting,
@@ -572,9 +572,9 @@ export async function preparedAgain(
       wanting,
       later: write ? laterRuns(runId, write, own ? [own, ...ofLots] : ofLots, writesOf) : [],
       // Once a round has what this makes, only a lot that uses it from InvenTree can add to it.
-      sendable: own?.live
-        ? lotsLeft.filter((lotId) => write && choseOnPart(write, lotId, lots.choices, made))
-        : lotsLeft,
+      sendable: lotsLeft.filter(
+        (lotId) => (write && sendsToMade(write, lotId, lots.choices, made)) ?? !own?.live,
+      ),
     })
   }
 

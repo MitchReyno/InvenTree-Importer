@@ -5,7 +5,6 @@ import { confirmationTimes, latestFillConfirmations, lotParts } from '#/capture/
 import { allAnswered } from '#/db/database.ts'
 import { isBatchSupplier, linesNeeding } from '#/execution/effects/needing-lines.ts'
 import { everyStep } from '#/execution/effects/state-rules.ts'
-import { wholeDocument } from '#/execution/effects/manufacturer-datasheets.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
 import { chosenFiles, type ChosenFile } from '#/media/reads.service.ts'
 import {
@@ -24,12 +23,6 @@ import {
  * else or cleared it.
  */
 export type Standing = 'wants' | 'unsaid' | 'declines'
-
-/** A chosen file's bytes, and those of the document preparation sends beside it, if any. */
-export interface SentFile {
-  digest: string
-  brings: string | null
-}
 
 /** The images a lot chose: its Part's by version, and its stock photos' bytes, null until made. */
 export interface ChosenImages {
@@ -52,14 +45,7 @@ export interface Choices {
   /** The batch's Part each lot is of. Several can be of one Part in InvenTree. */
   subjects: ReadonlyMap<string, string | null>
   /** The file each of those and each lot has, null for none. One never asked isn't there. */
-  files: ReadonlyMap<string, SentFile | null>
-}
-
-/** What choosing a file sends, as `wholeDocument` decides it for preparation. */
-export function sentFile(file: ChosenFile): SentFile {
-  const { source } = file
-  const isBeside = source !== null && wholeDocument(file, [source]) === 'beside'
-  return { digest: file.blobDigest, brings: isBeside ? source.blobDigest : null }
+  files: ReadonlyMap<string, ChosenFile | null>
 }
 
 export async function readChoices(
@@ -97,7 +83,7 @@ export async function readChoices(
       ]),
     ),
     subjects: new Map(subjects.rows.map((row) => [row.id, row.part_subject_id])),
-    files: new Map([...files].map(([id, file]) => [id, file && sentFile(file)])),
+    files,
   }
 }
 
@@ -137,40 +123,38 @@ function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDr
       )
     }
     case 'file': {
+      // TODO(#1859): a picture cropped from a document doesn't bring it, and still counts here.
       const answers = filesFor(want, lotId, choices).filter((file) => file !== undefined)
 
-      const sends = (file: SentFile | null) =>
+      const sends = (file: ChosenFile | null) =>
         (want.sentAs !== 'brought' && file?.digest === want.digest) ||
-        (want.sentAs !== 'chosen' && file?.brings === want.digest)
+        (want.sentAs !== 'chosen' && file?.cutFrom === want.digest)
 
       return chosenStanding(answers.length ? answers.some(sends) : undefined)
     }
     case 'field': {
-      const isOnPart = want.part !== null && choices.parts.get(lotId) === want.part
-      const said = isOnPart ? standingOf(want.there, lotId, choices, made) : 'unsaid'
-      return said === 'declines' ? said : 'wants'
+      // On a Part of its own the lot has the field planned there. With none for now it may come back.
+      const isElsewhere =
+        want.part === null || (choices.parts.has(lotId) && choices.parts.get(lotId) !== want.part)
+      return isElsewhere ? 'wants' : standingOf(want.there, lotId, choices, made)
     }
   }
 }
 
 /**
- * Whether a lot uses the Part a step was for, once InvenTree has it, and chose there all the step
- * would write. Only such a lot can send a new Part's step after the Part is made.
+ * For a lot that uses a new Part as an existing one, since a round made it: whether the next round
+ * of that lot would send all of the new Part's step. Null for any other lot, or any other step.
  */
-export function choseOnPart(
-  { on: [part], want }: PlannedWrite,
+export function sendsToMade(
+  { on: [part], onceMade }: PlannedWrite,
   lotId: string,
   choices: Choices,
   made: MadeDrafts,
 ) {
-  return (
-    Boolean(part?.pk) &&
-    choices.parts.get(lotId) === part!.pk &&
-    eachOf(want).every((one) => {
-      const there = one.by === 'field' ? one.there : one
-      return standingOf(there, lotId, choices, made) === 'wants'
-    })
-  )
+  if (!onceMade || !part?.pk || choices.parts.get(lotId) !== part.pk) {
+    return null
+  }
+  return eachOf(onceMade.want).every((one) => standingOf(one, lotId, choices, made) === 'wants')
 }
 
 // TODO(#1842): a file chosen once its lot is added is never sent, and nothing asks for it.
@@ -182,6 +166,14 @@ function chosenStanding(isChosen: boolean | undefined): Standing {
 }
 
 const eachOf = (want: Want): OneWant[] => ('wants' in want ? want.wants : [want])
+
+/** What a lot a step was planned for says by that alone: the new Part it was of was to have it. */
+const fromPlan = (want: Want): Standing[] =>
+  eachOf(want).map(({ by }) => (by === 'field' ? 'wants' : 'unsaid'))
+
+/** What a lot says of each thing, or what it takes over where it says nothing. */
+const orInherited = (own: readonly Standing[], inherited: readonly Standing[]) =>
+  own.map((said, index) => (said === 'unsaid' ? inherited[index]! : said))
 
 /** What a lot says of a step, from what it says of each thing the step was for. */
 function together(want: Want, standings: readonly Standing[]): Standing {
@@ -223,7 +215,7 @@ function filesFor(
   { partSubjectId, part }: Extract<OneWant, { by: 'file' }>,
   lotId: string,
   { files, parts, subjects }: Choices,
-): (SentFile | null | undefined)[] {
+): (ChosenFile | null | undefined)[] {
   if (partSubjectId === null) {
     return [files.get(lotId)]
   }
@@ -302,7 +294,7 @@ function wantingNow(
     }
     seen.add(path)
     const own = standingsFor(id)
-    const standings = own.map((said, index) => (said === 'unsaid' ? inherited[index]! : said))
+    const standings = orInherited(own, inherited)
     const next = successors.get(id)
     if (next) {
       next.forEach((lot) => follow(lot, standings))
@@ -312,10 +304,7 @@ function wantingNow(
     }
   }
 
-  follow(
-    lotId,
-    eachOf(want).map(() => 'unsaid'),
-  )
+  follow(lotId, fromPlan(want))
   return found
 }
 
@@ -334,7 +323,7 @@ export function wantedBy(
       eachOf(want).map((one) => standingOf(one, lot, choices, planned.made))
 
     return {
-      isKnown: together(want, standingsFor(lotId)) !== 'unsaid',
+      isKnown: together(want, orInherited(standingsFor(lotId), fromPlan(want))) !== 'unsaid',
       wanting: wantingNow(lotId, want, standingsFor, successors),
     }
   })

@@ -25,7 +25,7 @@ import { chooseEffect, readRun, startRun } from '#test/support/manual-dispatch.t
 import { applyDispatched, sendFiles } from '#test/support/record-files-pass.ts'
 import type { manualFixture } from '#test/support/manual.ts'
 import { approveOf, importRounds, REFUSED_PRICE, TAKEN_PRICE } from '#test/support/rounds.ts'
-import { confirmImages, crops, seedOriginal } from '#test/support/stage-images.ts'
+import { confirmImages, crops, seedOriginal, seedPages } from '#test/support/stage-images.ts'
 import {
   answer,
   draftLots,
@@ -560,7 +560,8 @@ describe('when a round stops asking for somebody', () => {
       prepared: (selected = [a]) => prepared(fixture, batchId, selected),
       approve: approveOf(fixture),
     })
-    const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+    const book = await seedOriginal(fixture, batchId, 'application/pdf')
+    const pdf = await seedPages(fixture, batchId, book)
     await selectDatasheet(fixture, batchId, a, pdf)
     await settle(fixture)
     const first = await rounds.approved(await prepared(fixture, batchId, [a]))
@@ -588,21 +589,33 @@ describe('when a round stops asking for somebody', () => {
       choice: { company, number: MPN },
       base: null,
     })
-    for (const kind of ['manufacturer_datasheet', 'part_attachment']) {
-      const { wanted_by: lots, may_prepare_again: again, goes_on: on } = await step(kind)
-      assert.deepEqual([kind, lots, again, on], [kind, [a], true, undefined])
-      assert.notProperty(await step(kind), 'prepared_again')
-    }
+    const files = async (kind: string, fact: 'may_prepare_again' | 'prepared_again') =>
+      (await page.effects(first))
+        .filter((item) => item.kind === kind)
+        .map((item) => [item.wanted_by, Boolean(item[fact])])
+    // A Part InvenTree has gets the pages alone, and its manufacturer part the whole document too.
+    const both = [
+      [[a], true],
+      [[a], true],
+    ]
+    const pagesOnly = [
+      [[a], true],
+      [[a], false],
+    ]
+    assert.deepEqual(await files('manufacturer_datasheet', 'may_prepare_again'), both)
+    assert.sameDeepMembers(await files('part_attachment', 'may_prepare_again'), pagesOnly)
     assert.notProperty(await step('part_image'), 'may_prepare_again')
     const { states: last } = await rounds.round([a])
     const kinds = last.map(({ kind }) => kind)
     assert.includeMembers(kinds, ['manufacturer_datasheet', 'datasheet_fill'])
     assert.notInclude(kinds, 'add_manufacturer_part')
     assert.notInclude(kinds, 'part_attachment')
-    assert.strictEqual((await sheet()).prepared_again?.round_number, '3')
-    assert.strictEqual((await step('part_attachment')).prepared_again?.round_number, '3')
+    assert.deepEqual(await files('manufacturer_datasheet', 'prepared_again'), both)
+    assert.sameDeepMembers(await files('part_attachment', 'prepared_again'), pagesOnly)
 
-    // The other lot's round gave the Part its image, so this lot's asks until it is cleared.
+    // The other lot's round gave the Part its image, so this lot's asks until it is cleared. So
+    // does the whole document the Part itself didn't get.
+    await selectDatasheet(fixture, batchId, a, 'declined')
     assert.strictEqual(roundNeed(await page.run(first)), 'not_made')
     await confirmImages(fixture, batchId, a, null, [photos.get(a)!])
     assert.isNull(roundNeed(await page.run(first)))
