@@ -1,6 +1,11 @@
 // Fixtures shared by the RecordsStage component tests.
 
-import { captureSnapshot, OPERATOR_LOT, EMPTY_CAPTURE } from '@invimport/contracts/testing'
+import {
+  captureSnapshot,
+  EMPTY_CAPTURE,
+  OPERATOR_LOT,
+  TEST_IDS,
+} from '@invimport/contracts/testing'
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type {
@@ -158,18 +163,11 @@ export const batch = {
 const { notes: _notes, ...whole } = batch
 
 /** The same batch as the server reads it out whole. */
-export const readBatch = captureSnapshot({ ...whole, defaults: { location: { mode: 'unset' } } })
-
-/** What the server reads out after one more edit, or a record read when `edited` is false. */
-export const afterEvent = (
-  before: CaptureSnapshotDto,
-  change: Partial<CaptureSnapshotDto>,
-  { edited = true } = {},
-): CaptureSnapshotDto => ({
-  ...before,
-  ...change,
-  revision: edited ? String(Number(before.revision) + 1) : before.revision,
-  cursor: { ...before.cursor, sequence: String(Number(before.cursor.sequence) + 1) },
+export const readBatch = captureSnapshot({
+  ...whole,
+  defaults: { location: { mode: 'unset' } },
+  // One event for its creation, one for each revision since, and one for each record read.
+  cursor: { stream_id: TEST_IDS.stream, sequence: String(7 + batch.observations.length) },
 })
 
 export const operatorOrigin = { kind: 'operator' as const }

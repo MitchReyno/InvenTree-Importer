@@ -110,3 +110,13 @@ One blocking, two not. All fixed.
 - Going back to the company shown, while another was being read, let a value saved meanwhile take its place. Nothing was saved wrongly, but the operator's choice was lost. A failed read did the same, after saying the earlier choice was kept. The rule is now in one place: however a read ends, a value saved meanwhile is asked about. Listed every way a read ends (chosen, refused, failed, overtaken by another pick, a choice of the batch's own, cleared, back to the one shown, picker gone); all end through `setReading`.
 - The picker fixture now lists a company in each role it has.
 - The Records fixtures and the page they render in now share one target.
+
+Merging main (#1860, #1864) conflicted only in the fakes' README. Main removed the fake's `inventree-1.5.0` behaviour, so the pickers test no longer branches on it.
+
+## Round 9 (Codex, on 9f221cc81)
+
+Two blocking, one not. All fixed, and no class repeated: the round found nothing further in how a read's end is handled.
+
+- An existing Part's company picker went with its message when a read failed and InvenTree's list of the Part's companies was unknown. The form now stays from a pick until it is saved, cleared or discarded. Only `CompanyPartEditor` hides its picker.
+- A list that failed to load made the picker say InvenTree couldn't be searched, beside results it had just found. A search InvenTree answered is now taken as an answer. The category picker, and the supplier and location pickers in settings, did the same before this change and now follow it.
+- The reload test's batch has the stream position the server would give, and moves on through `nextCapture`.

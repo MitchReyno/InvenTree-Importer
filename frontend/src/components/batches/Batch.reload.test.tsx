@@ -32,7 +32,7 @@ import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
 import { deferred } from '#/test/deferred'
 import { observationOf, supplier } from '#/test/inventree-picks'
 import { pickOption, pickerText } from '#/test/picker'
-import { afterEvent, open, readBatch, records } from '#/test/records-stage'
+import { open, readBatch, records } from '#/test/records-stage'
 import { fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
 
@@ -886,7 +886,7 @@ test('a reload that began before a record was read keeps the choice of it', asyn
   await user.click(await screen.findByRole('button', { name: 'Load current values' }))
   await act(async () => slow.resolve(observationOf(mouser, before)))
   expect(pickerText('Supplier')).toBe('Mouser (#700)')
-  await act(async () => reload.resolve(afterEvent(before, {})))
+  await act(async () => reload.resolve(nextCapture(before, { events: 1, batch: 1 })))
   await waitFor(() =>
     expect(screen.queryByRole('button', { name: 'Load current values' })).toBeNull(),
   )

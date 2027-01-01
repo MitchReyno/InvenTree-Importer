@@ -101,7 +101,7 @@ export function CataloguePicker({
     // Also ends it when the picker goes before the read does.
     return () => latestReading.current?.(false)
   }, [isReading])
-  const { matches, searching, searchFailed, absent } = useReferenceMatches({
+  const { matches, searching, searchFailed, searched, absent } = useReferenceMatches({
     input,
     candidates: catalogue.candidates,
     status: catalogue.status,
@@ -156,7 +156,8 @@ export function CataloguePicker({
     }
   }
 
-  const unavailable = catalogue.status === 'unavailable'
+  // A search InvenTree answered stands, even where the list loaded beside it failed.
+  const unavailable = catalogue.status === 'unavailable' && !searched
   // A refresh that fails leaves the records loaded before it.
   const unlisted = unavailable && !catalogue.candidates.length
   let searchStatus = coverageText(catalogue.coverage, noun)

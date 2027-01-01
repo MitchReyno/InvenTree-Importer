@@ -226,6 +226,36 @@ describe('CompanyPartEditor', () => {
     expect(pickerText('Manufacturer')).toBe('Nexperia (#701)')
   })
 
+  it.each(['before', 'after'])(
+    'still says why a company couldn’t be read when InvenTree’s list becomes unknown %s it',
+    async (when) => {
+      const slow = deferred<CaptureObservationDto | null>()
+      let rows: View['rows'] = makers
+      const { user, change: refresh } = renderGaining((batch) => editor({ batch, rows }), {
+        batch: partBatch,
+        inventree: [maker('701', 'Nexperia')],
+        read: () => slow.promise,
+      })
+
+      const lose = () => {
+        rows = null
+        refresh((now) => ({ ...now }))
+      }
+
+      await pickOption(user, 'Manufacturer', 'Nexperia (#701)')
+      if (when === 'before') {
+        lose()
+      }
+      await act(async () => slow.resolve(null))
+      if (when === 'after') {
+        lose()
+      }
+      expect(screen.getByRole('alert')).toHaveTextContent(/“Nexperia” could not be read/)
+      await user.click(screen.getByRole('button', { name: 'Discard manufacturer part' }))
+      expect(screen.queryByRole('alert')).toBeNull()
+    },
+  )
+
   it('takes a manufacturer the batch drafted, and never offers one as a supplier', async () => {
     const save = vi.fn(async () => true)
     const { unmount } = render(editor({ save }))

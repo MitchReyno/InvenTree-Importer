@@ -221,6 +221,22 @@ describe('RecordPicker', () => {
     clock.mockRestore()
   })
 
+  it('says nothing of a failed list while a search InvenTree answered is shown', async () => {
+    const list = deferred<never>()
+    const catalogue = {
+      ...recordCatalogue(inventree, fixtureScope.targetContextId),
+      candidates: () => list.promise,
+    }
+    const { user } = show({ catalogue })
+    await user.type(picker('Record'), 'labs')
+    await screen.findByRole('option', { name: 'Nexperia Labs (#12346)' })
+    await act(async () => list.reject(new Error('catalogue_unavailable')))
+    expect(listedOptions()).toEqual(['Nexperia Labs (#12346)'])
+    expect(screen.queryByText(/can’t be searched/)).toBeNull()
+    await user.type(picker('Record'), 'x')
+    expect(await screen.findByText(/InvenTree can’t be searched/)).toBeVisible()
+  })
+
   it('says a search failed, with those already loaded still to choose', async () => {
     const catalogue = {
       ...recordCatalogue(inventree, fixtureScope.targetContextId),

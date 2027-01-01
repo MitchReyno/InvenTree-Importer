@@ -111,6 +111,8 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
     matches,
     searching,
     searchFailed: current?.failed ?? false,
+    /** InvenTree has answered for the text typed now. */
+    searched: current !== null && !current.failed,
     /** The exact ID typed, once InvenTree says it has no such record to offer. */
     absent: current?.absent,
   }
