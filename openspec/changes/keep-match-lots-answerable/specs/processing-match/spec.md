@@ -60,6 +60,13 @@ On a lot the operator added, Match SHALL keep the identifiers they confirmed apa
 - **WHEN** the operator moves it to another Part that gives no identifier
 - **THEN** the lot has no identifiers, and Match asks what it is.
 
+#### Scenario: An identifier taken back that Research read too
+
+- **GIVEN** a lot the operator added, whose draft gives an MPN that Research has read as well
+- **WHEN** the operator clears that draft
+- **THEN** the MPN is no longer the operator's, and Match asks what the lot is
+- **AND** once that is answered, Research can read the same MPN as its own finding.
+
 #### Scenario: A made-up number on the new Part
 
 - **GIVEN** that lot on its new Part

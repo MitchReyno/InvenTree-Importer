@@ -457,6 +457,13 @@ describe('identity-work.service', () => {
             const choice = { mode: 'unset' }
             await edit(fixture, batchId, { kind: 'part', id: await partOf(), choice })
           },
+          /** The operator moves it to another empty draft. */
+          moveAway: async (label: string) => {
+            await edit(fixture, batchId, { kind: 'add_part', label })
+            const { parts } = await snapshotOf(fixture, batchId)
+            const { id } = parts.find((item) => item.label === label)!
+            await edit(fixture, batchId, { kind: 'lot', id: a.id, part_subject_id: id })
+          },
           /** Whether its Part is one InvenTree has. */
           targeted: async () => {
             const id = await partOf()
@@ -519,17 +526,58 @@ describe('identity-work.service', () => {
         assert.deepEqual([...new Set(await lot.mpns())], [MPN])
       })
 
-      test('Research may refine an MPN it read itself, once the operator has taken theirs back', async (t) => {
-        const lot = await movedLot(t)
-        await lot.draft('A resistor', 'NM-10K', { by: 'New Maker' })
-        await lot.sweep()
-        await lot.amend('NM-10K', 'New Maker')
-        assert.deepEqual(await lot.apply(), ['merged'])
-        await lot.settle()
-        await lot.empty()
-        await lot.sweep()
-        await lot.amend('NM-10K-T5', 'New Maker')
-        assert.deepEqual(await lot.apply(), ['merged'])
+      describe('an MPN the operator takes back, which Research read too', () => {
+        /** A lot whose draft gave that MPN by a drafted maker, and has been cleared since. */
+        async function takenBack(t: TestHooks) {
+          const lot = await movedLot(t)
+          await lot.draft('A resistor', 'NM-10K', { by: 'New Maker' })
+          await lot.sweep()
+          const read = await lot.amend('NM-10K', 'New Maker')
+          assert.deepEqual(await lot.apply(), ['merged'])
+          await lot.settle()
+          await lot.empty()
+          await lot.sweep()
+          assert.deepEqual(await lot.given(), [])
+          return { ...lot, read }
+        }
+
+        test('can be read again once Match’s question is answered, and refined, as Research’s own', async (t) => {
+          const lot = await takenBack(t)
+          assert.strictEqual((await lot.open())?.kind, 'unresolved')
+          await lot.decide('new_part')
+          for (const mpn of ['NM-10K', 'NM-10K-T5']) {
+            await lot.amend(mpn, 'New Maker')
+            assert.deepEqual(await lot.apply(), ['merged'], mpn)
+            await lot.settle()
+            assert.include(await lot.mpns(), mpn)
+            assert.deepEqual(await lot.given(), [])
+            if (await lot.open()) {
+              await lot.decide('new_part')
+            }
+          }
+        })
+
+        test('stays taken back once the lot is moved, when Research reads a closer one', async (t) => {
+          const lot = await takenBack(t)
+          await lot.moveAway('Another')
+          await lot.sweep()
+          await lot.decide('new_part')
+          await lot.amend('NM-10K-T5', 'New Maker')
+          assert.deepEqual(await lot.apply(), ['merged'])
+        })
+
+        test('stays taken back once the lot is moved, when Research’s reading goes stale', async (t) => {
+          const lot = await takenBack(t)
+          await lot.moveAway('Another')
+          await lot.sweep()
+          await lot.fixture.db.pool.query(
+            "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'answer_received')",
+            [lot.read],
+          )
+          await lot.sweep()
+          assert.deepEqual(await lot.mpns(), [])
+          assert.deepEqual(await lot.given(), [])
+        })
       })
 
       test('a part number Research notes never becomes the operator’s, and the decision stays', async (t) => {
@@ -620,12 +668,7 @@ describe('identity-work.service', () => {
 
       test('has none of them once the operator moves it to another empty draft', async (t) => {
         const lot = await movedLot(t)
-        const { fixture, batchId, a } = lot
-        await edit(fixture, batchId, { kind: 'add_part', label: 'Another' })
-        const other = (await snapshotOf(fixture, batchId)).parts.find(
-          ({ label }) => label === 'Another',
-        )!
-        await edit(fixture, batchId, { kind: 'lot', id: a.id, part_subject_id: other.id })
+        await lot.moveAway('Another')
         await lot.sweep()
         assert.deepEqual(await lot.mpns(), [])
         assert.strictEqual((await lot.open())?.kind, 'unresolved')
@@ -660,7 +703,7 @@ describe('identity-work.service', () => {
           const run = (order: readonly (readonly [Event, boolean])[]) =>
             cleanupScope(async (step) => {
               const lot = await movedLot(step)
-              const { fixture, batchId, a } = lot
+              const { fixture, batchId } = lot
               /** What the operator last gave the lot, and whether its draft was ever given one. */
               let own: string | null = MPN
               let sku: string | null = null
@@ -747,11 +790,7 @@ describe('identity-work.service', () => {
                   }
                 },
                 move: async () => {
-                  const label = `Another ${count}`
-                  await edit(fixture, batchId, { kind: 'add_part', label })
-                  const { parts } = await snapshotOf(fixture, batchId)
-                  const { id } = parts.find((part) => part.label === label)!
-                  await edit(fixture, batchId, { kind: 'lot', id: a.id, part_subject_id: id })
+                  await lot.moveAway(`Another ${count}`)
                   ;[own, sku, given] = [null, null, false]
                 },
                 note: async () => {
@@ -759,9 +798,8 @@ describe('identity-work.service', () => {
                     await lot.offerNote({ kind: 'mpn', value: `NOTE-${count}` })
                   }
                 },
-                // TODO(#1829): one repeated under a drafted maker stays the operator's once taken back.
                 repeat: async () => {
-                  if (own !== null && maker === 'Yageo' && (await lot.gate('research')).allowed) {
+                  if (own !== null && (await lot.gate('research')).allowed) {
                     await lot.amend(own, maker)
                     assert.deepEqual(await lot.apply(), ['merged'])
                   }
@@ -809,6 +847,8 @@ describe('identity-work.service', () => {
             [['supply', 'addStock', 'newPart', 'clear', 'madeUp', 'supply', 'empty'], true],
             [['giveBoth', 'addStock', 'newPart', 'empty', 'edit', 'giveBoth', 'clear'], true],
             [['supply', 'empty', 'newPart', 'note'], true],
+            [['giveDrafted', 'repeat', 'empty', 'move', 'edit', 'newPart', 'closer'], true],
+            [['giveDrafted', 'repeat', 'empty', 'newPart', 'giveDrafted', 'closer'], true],
           ] as [Event[], boolean][]) {
             await testStep(t, order.join(', '), () => run(order.map((name) => [name, settles])))
           }

@@ -65,7 +65,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - PR delivery: PR-B.
 
-- Outcome: the identifiers of a lot the operator added survive a New Part decision.
+- Outcome: the identifiers of a lot the operator added survive a New Part decision, and go when the operator takes them back.
 
 - Scope and approach: `keptIdentifiers`, `draftGives` and `operatorKeysNow` in `intake-server/src/processing/match/`, as DA-5 says.
 
@@ -107,7 +107,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [ ] 3.1 Write the seeded sequence, and check that it finds the three faults of #1828.
 
-- [ ] 3.2 Use one rule for a correction with nothing left, and ask only whether the operator's own identifiers changed.
+- [ ] 3.2 Use one rule for a correction with nothing left, and ask only whether the operator's own identifiers changed, as task 2 does for a lot they added (#1829).
 
 - [ ] 3.3 Keep a correction on the empty draft a New Part decision makes.
 

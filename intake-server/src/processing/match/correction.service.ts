@@ -167,6 +167,7 @@ export async function correctedIdentity(
 ) {
   const confirmed = await correctionKeys(client, snapshot, lot, row)
   const known = decodeIdentity(row)
+  // TODO(#1829): one the operator took back is missed when an amendment gives the same.
   const before = known.kind === 'operator' ? await keysOfIdentity(client, known, confirmed) : []
   const previous = await requestedKeys(client, row)
   const same = JSON.stringify(sortedKeys(before)) === JSON.stringify(sortedKeys(previous))
