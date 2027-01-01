@@ -492,6 +492,19 @@ test('a symlink in the media store is left untouched', async () => {
   assert.equal((await lstat(join(root, 'objects', 'link'))).isSymbolicLink(), true)
 })
 
+// As `developmentTarget` (intake-server/src/dev/target.ts) records the local InvenTree.
+const LOCAL_TARGET = {
+  kind: 'local-inventree',
+  origin: 'http://127.0.0.1:4320',
+  credentialRef: 'local_inventree_dev',
+}
+
+/** What tells a mock app's record apart (intake-server/src/dev/fake-setup.ts). */
+function mock(profile) {
+  const owned = { kind: 'owned-disposable', origin: 'http://127.0.0.1:4351' }
+  return { version: 1, runnerConfig: { profile: { ...owned, ...profile } } }
+}
+
 test('the app record accepts only this app database and its media root', async () => {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'wipe-batches-app-'))
   const databaseName = `intake_dev_${'a'.repeat(32)}`
@@ -499,7 +512,7 @@ test('the app record accepts only this app database and its media root', async (
     version: 3,
     databaseName,
     blobRoot: join(root, 'retained', 'blobs'),
-    target: { kind: 'local-inventree' },
+    target: LOCAL_TARGET,
     apiUrl: 'postgresql://intake:secret@127.0.0.1/db',
   }
   await writeFile(join(root, 'app.json'), JSON.stringify(record), { mode: 0o600 })
@@ -535,11 +548,16 @@ test('only the local InvenTree and the mock count as the development one', async
   const root = await mkdtemp(join(await realpath(tmpdir()), 'wipe-batches-app-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const apps = [
-    [{ version: 1 }, true],
-    [{ version: 3, target: { kind: 'local-inventree' } }, true],
+    [mock(), true],
+    [{ version: 3, target: LOCAL_TARGET }, true],
+    [{ version: 3, target: { ...LOCAL_TARGET, origin: 'https://stock.example.invalid' } }, false],
+    [{ version: 3, target: { ...LOCAL_TARGET, credentialRef: 'other' } }, false],
+    [mock({ kind: 'designated-inventree' }), false],
+    [mock({ origin: 'https://stock.example.invalid' }), false],
+    [{ ...mock(), target: { kind: 'read-only' } }, false],
+    [{ version: 1 }, false],
     [{ version: 2, target: { kind: 'read-only', live: true } }, false],
-    [{ version: 2, target: { kind: 'local-inventree' } }, false],
-    [{ version: 1, target: { kind: 'read-only' } }, false],
+    [{ version: 2, target: LOCAL_TARGET }, false],
     [{ version: 3 }, false],
   ]
   for (const [fields, expected] of apps) {
@@ -741,4 +759,15 @@ test('a witness folder that holds anything else, or is a link, stops it before t
   await symlink(join(app.root, 'elsewhere'), app.witnesses)
   await assert.rejects(app.wipe(), /unexpected_gate_contents/)
   assert.deepEqual(app.steps, [])
+})
+
+test('a linked folder to set files aside in stops it before the commit', async (t) => {
+  const app = await writtenApp(t)
+  const objects = join(app.root, 'retained/blobs/objects')
+  await symlink(objects, app.aside)
+  await assert.rejects(app.wipe(), /unexpected_gate_contents/)
+  await mkdir(objects, { recursive: true })
+  await assert.rejects(app.wipe(), /unexpected_gate_contents/)
+  assert.deepEqual(app.steps, [])
+  assert.equal((await app.left()).length, 3)
 })

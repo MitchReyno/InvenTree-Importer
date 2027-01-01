@@ -9,6 +9,7 @@ const { lstat, readdir, readFile, realpath, rmdir, unlink } = require('node:fs/p
 const { createRequire } = require('node:module')
 const { join, resolve, sep } = require('node:path')
 const { pathToFileURL } = require('node:url')
+const { isDeepStrictEqual } = require('node:util')
 const { savedServerEnvironment } = require('./saved-servers.cjs')
 const { settingsRefusalLines, DevelopmentSettingsError } = require('./settings.cjs')
 const { appStateRoot } = require('./app-state.cjs')
@@ -241,7 +242,7 @@ function witnessPlanLines({ root, witnesses, ownsInventree }) {
 
 function witnessRefusalLines({ root, witnesses }) {
   return [
-    `This app has ${writeRecords(witnesses)} of writes to an InvenTree that is not the local development one.`,
+    `This app has ${writeRecords(witnesses)} of writes to an InvenTree that is not known to be the local development one.`,
     'They stop stock being added twice, and only the batches can show what they stand for. Without the batches the app could never write again.',
     `To keep the app, leave its batches. To start again, stop it, move ${root} somewhere safe and set the app up again.`,
     'The new app will not know what this one added, so check InvenTree before approving the same lots.',
@@ -606,11 +607,20 @@ const APP_RECORD_MAX_BYTES = 32768
 
 /**
  * Whether this app writes to an InvenTree kept only for development: the local one, or the
- * built-in mock, whose version 1 record names no target. Anything else counts as not.
+ * built-in mock, which names no target. Each must be recorded just as setup writes it, as
+ * intake-server/src/dev/state.ts requires, so a damaged record counts as another InvenTree.
  */
-function writesToDevelopmentInventree({ version, target }) {
+async function writesToDevelopmentInventree({ version, target, runnerConfig }) {
+  if (version === 3) {
+    const module = await import(pathToFileURL(join(intake, 'src/dev/target.ts')).href)
+    return isDeepStrictEqual(target, { ...module.LOCAL_INVENTREE })
+  }
+  const profile = runnerConfig?.profile
   return (
-    (version === 1 && target === undefined) || (version === 3 && target?.kind === 'local-inventree')
+    version === 1 &&
+    target === undefined &&
+    profile?.kind === 'owned-disposable' &&
+    /^http:\/\/127\.0\.0\.1:\d+$/.test(profile.origin)
   )
 }
 
@@ -654,7 +664,7 @@ async function readAppRecord(root) {
     databaseName: value.databaseName,
     blobRoot: value.blobRoot,
     targetKind,
-    ownsInventree: writesToDevelopmentInventree(value),
+    ownsInventree: await writesToDevelopmentInventree(value),
   }
 }
 

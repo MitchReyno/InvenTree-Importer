@@ -1,7 +1,7 @@
 // The record the app keeps beside its database of each InvenTree write, for the command that
 // empties that database. The app itself never moves or removes one.
 
-const { mkdir, mkdtemp, readdir, realpath, rename } = require('node:fs/promises')
+const { lstat, mkdir, mkdtemp, readdir, realpath, rename } = require('node:fs/promises')
 const { join } = require('node:path')
 
 const WITNESS = /^[a-f0-9-]{36}\.json$/
@@ -11,7 +11,20 @@ function setAsideRoot(root) {
   return join(root, 'retained/set-aside-witnesses')
 }
 
-/** The app's witness files. Refuses a folder that holds anything else. */
+/** Whether `path`, when it exists, is reached through a link. */
+async function isLinked(path) {
+  try {
+    return (await realpath(path)) !== path
+  } catch (error) {
+    if (error.code === 'ENOENT') return (await lstat(path).catch(() => null)) !== null
+    throw error
+  }
+}
+
+/**
+ * The app's witness files. Refuses a folder that holds anything else, and a linked folder for
+ * either end of the move: media removal could delete files moved through one.
+ */
 async function witnessFiles(root) {
   const directory = join(await realpath(root), 'retained/gate/witnesses')
   const names = await readdir(directory).catch((error) => {
@@ -21,7 +34,13 @@ async function witnessFiles(root) {
   if (names.length === 0) {
     return { directory, names }
   }
-  if ((await realpath(directory)) !== directory || !names.every((name) => WITNESS.test(name))) {
+  const aside = setAsideRoot(await realpath(root))
+  if (await isLinked(aside)) {
+    throw Object.assign(new Error('unexpected_gate_contents'), {
+      details: [`${aside} must be a folder, not a link`],
+    })
+  }
+  if ((await isLinked(directory)) || !names.every((name) => WITNESS.test(name))) {
     throw Object.assign(new Error('unexpected_gate_contents'), {
       details: [`Only the app's own files belong in ${directory}`],
     })

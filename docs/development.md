@@ -261,7 +261,7 @@ Use it when batches make a migration refuse.
 The app keeps a file for each write, so a restored older database can't add the same stock twice:
 
 - **Local InvenTree or mock:** the wipe moves these files to `retained/set-aside-witnesses/` in the app's state directory. If writes then fail with `restore_history_missing`, run it again. Before restoring an older database, move them back to `retained/gate/witnesses/`.
-- **Any other InvenTree:** the wipe refuses, as the app could never write again, and says what to do.
+- **Any other InvenTree:** if it has written there, the wipe refuses and says what to do.
 
 `pnpm dev:clean --write` does this and then resets the local InvenTree, keeping the app and its settings. Afterwards, check a saved default location or supplier, whose number may now be another record's, and set up InvenTree sign-in again. Don't use it if an app at an explicit `INTAKE_APP_STATE` reads the same InvenTree.
 
