@@ -30,3 +30,4 @@
   - Fetch PDF can still contact the source when the batch is archived during its first check. That is two commands overlapping, as before this change, and the file is not kept.
   - The deployed app's own slow paths have not been profiled.
 - 2027-01-01T21:05+11:00 (PR-Z) — Review round 1 on `a9d9f8050` found two blocking gaps in the record: no delivery evidence beside `Done`, and no issue for the link fault. Both are added here. The stop handler is now always removed, and the cleanup test's waits use the installed clock.
+- 2027-01-01T21:10+11:00 (PR-Z) — Impact check. Nothing outside the folder links to the change, and its relative links were corrected for the new depth. The stop handler has one caller, and removing it on failure changes no other path. The two waits are the only ones in that test file. Review round 2 on `d15a3ba59` found one blocking error, the claim that each PR can be reverted alone. It is corrected, with the baseline now labelled.
