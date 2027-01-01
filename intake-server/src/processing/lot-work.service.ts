@@ -226,8 +226,8 @@ export async function finishLotWork(client: PoolClient, jobId: string) {
  * After a group's session failed (Mitch's decision, 2026-11-30): a lot it finished (a current
  * output of its stage published by this attempt, under the lot's Match outcome and identity
  * now) keeps it and is Done; each other lot is requeued once, unless its previous group failed
- * before finishing it too, when it stays Failed until the operator starts it. Bounded, so a
- * session that keeps failing never starts new billable sessions without end.
+ * before finishing it too, with no Start fresh since: then it stays Failed until the operator
+ * starts it. Bounded, so a session that keeps failing never starts new billable sessions without end.
  */
 export async function settleFailedGroup(
   client: PoolClient,
@@ -256,9 +256,9 @@ export async function settleFailedGroup(
  * Starts a lot again that its failed group had finished, because its output is no longer in force
  * and an unread notice has no session to go to: the lot's next one reads it first. The lot is
  * Failed on this attempt instead, until the operator starts it, when its inputs don't fit (`fits`)
- * or its group before this one failed too, finished or not. So notices to a lot whose sessions
- * keep failing never start sessions without end. A new Match outcome starts it whatever failed
- * before (`unlimited`), as Match itself would.
+ * or its group before this one failed too, finished or not, with no Start fresh since. So notices
+ * to a lot whose sessions keep failing never start sessions without end. A new Match outcome starts
+ * it whatever failed before (`unlimited`), as Match itself would.
  */
 export async function restartFinishedLot(
   client: PoolClient,

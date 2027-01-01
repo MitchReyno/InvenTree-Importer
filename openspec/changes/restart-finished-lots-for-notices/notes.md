@@ -202,3 +202,5 @@
 **Round 19 (Codex), on `5cd833bde`:** nothing blocking. Two low points, both Introduced and fixed: a unit test used a session state that doesn't exist, and comments said only Start fresh restarts a lot left Failed, though Start does too.
 
 **Round 20 (Codex), on `9156147d1`:** one blocking point in the text and one low, both Introduced and fixed. The guide and a comment said an unfinished lot stays Failed when its previous group failed, but only a failure before finishing it counts, so a lot started again for a notice gets its one retry. A fake named a query by its old name. Searched the package, the main specs and this change for every other statement of the limit: the rest agree with the code.
+
+**Round 21 (Codex), on `5b8c6a70d`:** one blocking point in the text and one low, both Introduced and fixed. The guide no longer said that Start fresh resets the limit. The design said the sequence changes photos and notes between a session's calls, but it did so only within passes. It now does both, and 8 random cases pass.

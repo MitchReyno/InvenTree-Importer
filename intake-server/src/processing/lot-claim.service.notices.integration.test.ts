@@ -912,11 +912,6 @@ describe('a notice to a lot whose group finished it and then failed', () => {
     { weight: 2, arbitrary: fc.constant<Notice>('told') },
     { weight: 5, arbitrary: fc.constantFrom<Notice>('value', 'count') },
   )
-  // A live session keeps the lot through a new identity, wherever in its turn that comes.
-  const moment = fc.oneof(
-    { weight: 8, arbitrary: notice },
-    { weight: 1, arbitrary: fc.constant<'identify'>('identify') },
-  )
   const mostly = fc.integer({ min: 0, max: 3 }).map((chance) => chance > 0)
 
   /** A notice that leaves the output in force, where there was one. */
@@ -924,6 +919,12 @@ describe('a notice to a lot whose group finished it and then failed', () => {
   const isNotice = (name: Gap) => name === 'told' || name === 'value' || name === 'count'
   const change = fc.constantFrom<Change>('attach', 'detach', 'add', 'decode', 'grow', 'shrink')
   const gap = fc.oneof({ weight: 7, arbitrary: notice }, { weight: 1, arbitrary: change })
+  // A live session keeps the lot through a new identity, wherever in its turn that comes.
+  const moment = fc.oneof(
+    { weight: 16, arbitrary: notice },
+    { weight: 2, arbitrary: fc.constant<'identify'>('identify') },
+    { weight: 1, arbitrary: change },
+  )
 
   /** Before a round's last event: often its input can't be sealed then, or has grown too large. */
   const troubles = fc.constantFrom<Change[]>(
