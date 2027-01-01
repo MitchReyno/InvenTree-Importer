@@ -189,8 +189,8 @@ function mount(
   sessionId?: string,
   sessionPageJobId?: string,
   shown: typeof batch = batch,
+  cache = createServerQueryClient(),
 ) {
-  const cache = createServerQueryClient()
   render(
     <ServerStateProvider scope={scope} client={cache}>
       <ApiClientsProvider value={{ agents }}>
@@ -1224,4 +1224,55 @@ test('a press that a live hint beats is not sent', async () => {
     fireEvent.click(button)
   })
   expect(api.processing.replaceSession).not.toHaveBeenCalled()
+})
+
+test('settings another page was already reading let Start fresh run once they land', async () => {
+  const api = clients(failedJob({ allowed: true, settings_revision: '1' }))
+  const cache = createServerQueryClient()
+  const settings = deferred<ReturnType<typeof agentSettings>>()
+  // This page's own read never answers; only the one below does.
+  api.agents.settings.mockReturnValue(deferred<never>().promise)
+  // As the Agents page leaves it: a request still out when this page opens.
+  const key = serverQueryKey(scope, 'agent-settings')
+  void cache.fetchQuery({
+    queryKey: key,
+    queryFn: freshReads(cache).track(key, () => settings.promise),
+  })
+  mount(api, 'research', H.job, undefined, batch, cache)
+  const drawer = await screen.findByRole('dialog')
+  const button = await within(drawer).findByRole('button', { name: 'Start a fresh session' })
+  expect(button).toHaveAccessibleDescription('Updating…')
+  await act(async () => settings.resolve(agentSettings('1', null)))
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
+  fireEvent.click(button)
+  await waitFor(() => expect(api.processing.replaceSession).toHaveBeenCalledOnce())
+})
+
+test('a row doesn’t give a refusal made with settings that have since changed', async () => {
+  const refusal = {
+    allowed: false,
+    reason: 'agent_settings_required',
+    settings_revision: '1',
+  } as const
+  // The row still shows an earlier attempt than Processing does.
+  const row = sessionRow({
+    attempt_id: S.attempt(9),
+    batch_id: H.batch,
+    job_id: H.job,
+    subject_id: H.lot,
+    state: 'failed',
+    session_state: 'failed',
+  })
+  const api = clients(failedJob(refusal), sessionList({ sessions: [row] }))
+  api.agents.settings.mockResolvedValue(agentSettings('2', null))
+  api.processing.read
+    .mockResolvedValueOnce(snapshotWith(failedJob(refusal)))
+    .mockReturnValue(deferred<never>().promise)
+  mount(api, 'overview')
+  const card = await screen.findByRole('region', { name: 'Agent sessions' })
+  const recovery = await within(card).findByRole('group', { name: /^Recover/ })
+  const button = within(recovery).getByRole('button', { name: 'Start fresh' })
+  // Processing is read again for the newer settings; until then no reason stands.
+  await waitFor(() => expect(api.processing.read).toHaveBeenCalledTimes(2))
+  expect(button).toHaveAccessibleDescription('Updating…')
 })

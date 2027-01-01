@@ -1,3 +1,4 @@
+import type { AgentSettingsDto } from '@invimport/contracts'
 import {
   classifyFailure,
   failureMessage,
@@ -11,6 +12,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
+import { readAfterHint } from '#/queries/useReadAfterHint'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { ReadAbandoned } from '#/queries/replaced-reads'
@@ -465,10 +467,14 @@ export function ProcessingWorkspace({
    * is archived.
    */
   function freshReadAvailable(job: ProcessingJobDto) {
+    const used = job.start_fresh?.settings_revision
     const settingsReady =
       !agents ||
-      typeof job.start_fresh?.settings_revision !== 'string' ||
-      (settingsFresh.settledAfterHintNow() && settingsAreRecent(agentSettings.dataUpdatedAt))
+      typeof used !== 'string' ||
+      // Any read made since the last hint will do, such as one the Agents page started.
+      (readAfterHint(queryClient, settingsKey, 'settled') &&
+        settingsAreRecent(queryClient.getQueryState(settingsKey)?.dataUpdatedAt ?? 0) &&
+        queryClient.getQueryData<AgentSettingsDto>(settingsKey)?.revision === used)
     return (
       !busy &&
       !displayOnly &&
@@ -862,9 +868,10 @@ export function ProcessingWorkspace({
       return startFreshReason({ allowed: false, reason: 'subject_retired' })
     }
     const eligibility = job?.start_fresh
+    // Through the same test as any decision, so an overtaken one isn't given as the reason.
     const ofJob =
       eligibility && !eligibility.allowed && eligibility.reason !== 'session_not_replaceable'
-        ? startFreshReason(eligibility)
+        ? freshUnavailable(job)
         : undefined
     return ofJob ?? freshUnavailable(undefined)
   }

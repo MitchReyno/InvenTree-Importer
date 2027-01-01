@@ -629,3 +629,6 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Settings › Agents didn't check the settings on a timer while its slot meter shows. It now does, every 45 s.
     - Settings read over 60 s ago still counted. They no longer do, at display or at the press.
     - The new test for that timer also showed the settings being read at the 2 s pace pages use without a live connection. They are now read every 45 s everywhere, as the spec says; a mismatch is still caught up at once.
+  - Round 2 (`68d229def`): one blocking, introduced, and one minor, pre-existing. Both fixed.
+    - Start fresh could look ready and ignore presses for up to 45 s. The press needed a settings read this page had started, while the display took any current one. The press now takes any read started after the last hint too, and compares its revision again.
+    - A session row behind Processing could explain itself with a refusal made from older settings. That refusal now goes through `freshEligibility` like any other.
