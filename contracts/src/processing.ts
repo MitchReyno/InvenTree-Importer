@@ -1013,11 +1013,11 @@ export const ProposalStaleReason = Type.Union(
 /** Every refusal Start fresh makes before its first write, in the order it checks them. */
 /**
  * Whether Start fresh would be accepted now, from a read-only run of the command's checks. The
- * command stays authoritative and checks again; agent settings are not on a batch's event stream.
+ * command stays authoritative and checks again. Agent settings aren't on a batch's event stream, so
+ * a decision names the revision it used.
  */
 /**
  * The agent-settings revision a decision used, or null when it was made without reading settings.
- * The server doesn't send it yet.
  */
 const settingsRevision = {
   settings_revision: Type.Optional(Type.Union([CursorSequence, Type.Null()])),

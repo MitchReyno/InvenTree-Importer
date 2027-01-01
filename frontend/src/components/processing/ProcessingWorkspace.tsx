@@ -103,7 +103,9 @@ import type { OpenSession, RowRecovery } from './session/SessionRowItem'
 import { useSessionList } from '#/agents/useSessionList'
 import type { SessionListRead } from '#/agents/session-list'
 import { processingCommandRefusal } from '#/processing/command-refusal'
+import { freshEligibility } from '#/processing/fresh-eligibility'
 import { startFreshReason } from '#/processing/start-fresh'
+import { settingsInterval, useSettingsCatchUp } from '#/processing/useSettingsCatchUp'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
@@ -307,14 +309,20 @@ export function ProcessingWorkspace({
     ? { modelCatalog: agents.modelCatalog, refreshModelCatalog: agents.refreshModelCatalog }
     : undefined
   const catalog = useModelCatalog(catalogSource, { enabled: agentStep !== undefined })
-  const agentSettings = useFreshRead({
-    queryKey: serverQueryKey(scope, 'agent-settings'),
+  const decisions = (snapshot?.jobs ?? []).map((job) => job.start_fresh)
+  const settingsKey = serverQueryKey(scope, 'agent-settings')
+  const settingsFresh = useFreshRead({
+    queryKey: settingsKey,
     queryFn: () => agents!.settings(),
     enabled:
       agents !== undefined &&
-      (view === 'overview' || (agentStep !== undefined && catalogSource !== undefined)),
-    refetchInterval: pollInterval,
-  }).query
+      (view === 'overview' ||
+        (agentStep !== undefined && catalogSource !== undefined) ||
+        decisions.some((decision) => typeof decision?.settings_revision === 'string')),
+    refetchInterval: settingsInterval(pollInterval),
+  })
+  const agentSettings = settingsFresh.query
+  useSettingsCatchUp(decisions, queryKey, agentSettings.data?.revision, settingsKey)
 
   // A read that failed or paused keeps old data; it is withheld rather than shown as current.
   const liveRead = (read: { isSuccess: boolean; isError: boolean; fetchStatus: string }) =>
@@ -445,6 +453,25 @@ export function ProcessingWorkspace({
     return !batch.archived && !busy && !displayOnly && fresh.commandsReadyNow()
   }
 
+  /**
+   * Start fresh waits for a read started after the last live hint though it sends revisions: what
+   * allows it, such as a slot being released, can change without one. Processing says if the batch
+   * is archived.
+   */
+  function freshReadAvailable(job: ProcessingJobDto) {
+    const settingsReady =
+      !agents ||
+      typeof job.start_fresh?.settings_revision !== 'string' ||
+      settingsFresh.settledAfterHintNow()
+    return (
+      !busy &&
+      !displayOnly &&
+      fresh.settledAfterHintNow() &&
+      settingsReady &&
+      freshUnavailable(job) === undefined
+    )
+  }
+
   /** Reads Processing after a command, waiting through a live update's cancel for its replacement. */
   async function refresh() {
     await readReplacingCancels({
@@ -480,9 +507,15 @@ export function ProcessingWorkspace({
    */
   async function perform(
     work: () => Promise<unknown>,
-    { startFresh = false, fromDrawer = false, answering = false, unanswered = false } = {},
+    {
+      startFresh = false,
+      fromDrawer = false,
+      answering = false,
+      unanswered = false,
+      ready = commandReadAvailable,
+    } = {},
   ) {
-    if (!commandReadAvailable()) {
+    if (!ready()) {
       throw new Error('processing_fresh_read_required')
     }
     const sentFrom =
@@ -661,7 +694,7 @@ export function ProcessingWorkspace({
           },
           crypto.randomUUID(),
         ),
-      { startFresh: true, fromDrawer },
+      { startFresh: true, fromDrawer, ready: () => freshReadAvailable(job) },
     )
       .catch(() => {})
       .finally(() => {
@@ -675,17 +708,24 @@ export function ProcessingWorkspace({
     if (!client.replaceSession) {
       return 'Start fresh is not available for this setup.'
     }
-    if (batch.archived) {
+    if (archived) {
       return startFreshReason({ allowed: false, reason: 'batch_archived' })
-    }
-    const refusal = startFreshReason(job?.start_fresh)
-    if (refusal) {
-      return refusal
     }
     if (offline) {
       return 'Processing status is unavailable.'
     }
-    return runnerDisabled ? (waitReason ?? 'Updating…') : undefined
+    if (freshBlocked) {
+      return 'Updating…'
+    }
+    return freshEligibility(
+      job?.start_fresh,
+      { current: fresh.nonStatusCurrent, failed: false },
+      agents && {
+        revision: agentSettings.data?.revision,
+        current: settingsFresh.nonStatusCurrent,
+        failed: settingsFresh.phase === 'failed',
+      },
+    )
   }
 
   const jobs = snapshot?.jobs.filter((job) => onStep(job.stage, view)) ?? []
@@ -698,6 +738,7 @@ export function ProcessingWorkspace({
   const waitReason =
     waitingForRead && !displayOnly && !batch.archived && !busy && !offline ? 'Updating…' : undefined
   const runnerDisabled = disabled || unconfigured
+  const freshBlocked = busy || offline || waitingForRead || unconfigured
   const subjects = new Map(
     [...batch.lots, ...batch.parts].map((subject) => [subject.id, subject.label] as const),
   )
@@ -807,7 +848,7 @@ export function ProcessingWorkspace({
    */
   function lastingRefusal(job: ProcessingSnapshotDto['jobs'][number] | undefined) {
     // The setup and the archive come first, as the command checks them first.
-    if (!client.replaceSession || batch.archived) {
+    if (!client.replaceSession || archived) {
       return freshUnavailable(undefined)
     }
     // The batch read knows a retired lot whatever the job's eligibility says.
@@ -1128,7 +1169,7 @@ export function ProcessingWorkspace({
   const composerGate = (job: ProcessingJobDto | undefined) => ({
     sendUnavailable: messageUnavailable,
     readyNow: messagesReadyNow,
-    freshDisabled: runnerDisabled || !client.replaceSession || job === undefined,
+    freshDisabled: freshBlocked || archived || !client.replaceSession || job === undefined,
     freshReason: freshUnavailable(job),
     grouped:
       job?.attempt_id !== undefined &&

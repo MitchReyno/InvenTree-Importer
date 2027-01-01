@@ -205,7 +205,7 @@ describe('a stable identity and its successors', () => {
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         return startFreshEligibility(client, fixture.config, [prior.job_id])
       })
-      assert.deepEqual(eligible.get(prior.job_id), { allowed: true })
+      assert.deepEqual(eligible.get(prior.job_id), { allowed: true, settings_revision: null })
       const rows = await fixture.db.pool.query<{ revision: string }>(
         'SELECT revision::text FROM processing_job WHERE id=$1',
         [prior.job_id],

@@ -167,6 +167,8 @@ export function AgentsSection({
       if (newestRevision(confirmed, latest) === confirmed) {
         queryClient.setQueryData(settingsKey, confirmed)
       }
+      // A published value proves nothing about what the server holds now; this read does.
+      void queryClient.invalidateQueries({ queryKey: settingsKey })
     })
   }
 

@@ -78,6 +78,7 @@ export function useSessionList(read: SessionListRead, options: Options) {
     })),
   })
   const laterCurrent = useReadsAfterHint(laterKeys, 'shown')
+  const laterNonStatus = useReadsAfterHint(laterKeys, 'nonStatus')
   const current = !fresh.query.isPlaceholderData
   const pages = current ? [fresh.query.data, ...later.map((page) => page.data)] : []
   const last = later.at(-1)
@@ -100,6 +101,8 @@ export function useSessionList(read: SessionListRead, options: Options) {
     rows: mergedRows(pages),
     /** Rows a page read before the last status hint supplied: their status lines may be old. */
     statusStale: rowsFromStalePages(pages, [fresh.displayCurrent, ...laterCurrent]),
+    /** Rows from a page a session change has made old: what they say beyond status may be too. */
+    rowStale: rowsFromStalePages(pages, [fresh.nonStatusCurrent, ...laterNonStatus]),
     canLoadMore: next !== null,
     loadingMore: last?.isPending === true && !last.isError,
     // A failed re-read of any added page counts: its rows stay but may be out of date.

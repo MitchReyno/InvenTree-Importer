@@ -607,3 +607,20 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - The transcript went on marking a cancelled session as working until the history was read again. A verified Processing read now decides that for the session it names.
 
   - Round 12 (`26e5c1fc0`): nothing blocking. Its one minor is fixed: a page still loading could move or discard another session's draft, though it might prove to be an earlier session's. It now only lists such drafts until a verified read names its session as current.
+
+- PR-B4b merged as #1823 (`e1049bd06`) after 13 review rounds and a full CI run.
+
+## PR-B5: command and renderer qualification
+
+- Survey on 2027-01-02 (three read-only passes over every item in section 7): almost nothing was already done, and the whole is too large for three PRs, so it is six (tasks, section 7). Premises that had changed:
+  - Saving the agent settings sends an `agent_settings` frame, so the timed settings checks are a fallback.
+  - "Use estimated quantity" and "Add suggested tags" went with #1055. Records' proposed values replace them, and read from Records, not Processing.
+  - The contract already had the optional `settings_revision`, `paused`, `bottom_cursor` and `page_full`; the server sent none of them.
+- PR-B5a decisions:
+  - Every Start fresh asks `freshEligibility` (`frontend/src/processing/fresh-eligibility.ts`). A decision counts only while the read that gave it is current and, if it used the settings, while the page holds the same revision. An overtaken refusal isn't shown as the reason, since it may have cleared.
+  - Pressing it also needs reads started after the last live hint, for Processing and, where used, for the settings. Other commands keep their own gate.
+  - Processing alone says if the batch is archived. The session page no longer falls back to the history's decision, and its divider offers Start fresh on the session Processing names.
+  - While the page's history lags behind a newer session, the message box's Start fresh still waits, as its other controls do, until the operator turns the box to that session. It would otherwise replace a session the page doesn't show.
+  - `useSettingsCatchUp` reads the older side again at once, then every 15 s until they agree. The design's "newest successful read under 60 s old" isn't tested for separately: a check that fails, pauses or runs out of time already counts as failed, and one runs every 45 s.
+  - A batch past the session list's summary cap has no `paused`, so its Pause is disabled and says where to do it.
+  - Impact check: searched `start_fresh`, `startFreshReason` and `freshReason` for every surface that offers Start fresh; `batch.archived` in `ProcessingWorkspace.tsx`, whose other uses gate Capture edits and stay; and every caller of `saveSettings`. The settings fixture in `frontend/src/test/agents-section.tsx` answered reads after a save with the old settings, which a server can't do, and now remembers the save.

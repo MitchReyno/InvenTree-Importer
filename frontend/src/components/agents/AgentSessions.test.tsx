@@ -172,6 +172,7 @@ const batchSummary = (
 ) => ({
   batch_id,
   archived: archivedBatch,
+  paused: false,
   sessions,
   matching,
   first_started_at: null,
@@ -860,6 +861,10 @@ test('Pause all agents pauses every batch, each batch pauses on its own, and pau
     sessions: lists.needs_attention!.sessions.map((session) =>
       session.batch_id === heyyy ? { ...session, paused: true as const } : session,
     ),
+    batches: lists.needs_attention!.batches.map((entry) => ({
+      ...entry,
+      paused: entry.batch_id === heyyy,
+    })),
     paused_batch_ids: [heyyy],
   }
   api.sessions.mockResolvedValue(pausedList)

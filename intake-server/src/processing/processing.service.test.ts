@@ -40,7 +40,7 @@ describe('processing.service', () => {
       await service.read(BATCH, { sessions: false }),
     ]
 
-    assert.deepEqual(whole.jobs[0]!.start_fresh, { allowed: true })
+    assert.deepEqual(whole.jobs[0]!.start_fresh, { allowed: true, settings_revision: '1' })
     assert.notProperty(without.jobs[0], 'start_fresh')
   })
 

@@ -14,6 +14,7 @@ import {
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import type { QueryClient } from '@tanstack/react-query'
+import { freshReads } from '#/queries/fresh-reads'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey, type ServerScope } from './queries/scope'
 import type { ProcessingClient, ProcessingView } from './processing/types'
@@ -780,6 +781,8 @@ test('an archived batch’s failed row gives the archive as the reason while the
     failure: refused,
   })
   const api = clients(failedJob(), sessionList({ sessions: [row] }))
+  const read = snapshotWith({ ...failedJob(), chat_eligible: false })
+  api.processing.read.mockResolvedValue({ ...read, archived: true })
   const cache = createServerQueryClient()
   render(
     <ServerStateProvider scope={scope} client={cache}>
@@ -1163,4 +1166,62 @@ test('a closed earlier-attempts fold counts a new attempt from Processing, not c
   } finally {
     vi.useRealTimers()
   }
+})
+
+test('Start fresh waits while what allowed it may have changed, at display and at the press', async () => {
+  const api = clients(failedJob())
+  const cache = mount(api, 'research', H.job)
+  const drawer = await screen.findByRole('dialog')
+
+  const button = () => within(drawer).getByRole('button', { name: 'Start a fresh session' })
+
+  await waitFor(() => expect(button()).not.toHaveAttribute('aria-disabled'))
+
+  const held = deferred<never>()
+  api.processing.read.mockReturnValue(held.promise)
+  act(() => freshReads(cache).noteHint())
+  expect(button()).toHaveAccessibleDescription('Updating…')
+  fireEvent.click(button())
+  expect(api.processing.replaceSession).not.toHaveBeenCalled()
+})
+
+test('a decision made with other settings waits for the page to read them', async () => {
+  const api = clients(failedJob({ allowed: true, settings_revision: '2' }))
+  const settings = deferred<ReturnType<typeof agentSettings>>()
+  api.agents.settings
+    .mockResolvedValueOnce(agentSettings('1', null))
+    .mockReturnValue(settings.promise)
+  mount(api, 'research', H.job)
+  const drawer = await screen.findByRole('dialog')
+  const button = await within(drawer).findByRole('button', { name: 'Start a fresh session' })
+  // The page's settings are the older side, so they are read again.
+  await waitFor(() => expect(api.agents.settings).toHaveBeenCalledTimes(2))
+  expect(button).toHaveAccessibleDescription('Updating…')
+  await act(async () => settings.resolve(agentSettings('2', null)))
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
+})
+
+test('Start fresh is offered from Processing while the history can’t be read', async () => {
+  const api = clients(failedJob())
+  api.processing.history.mockReturnValue(deferred<never>().promise)
+  mount(api, 'research', undefined, H.job)
+  const button = await screen.findByRole('button', { name: 'Start a fresh session' })
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
+  fireEvent.click(button)
+  await waitFor(() => expect(api.processing.replaceSession).toHaveBeenCalledOnce())
+})
+
+test('a press that a live hint beats is not sent', async () => {
+  const api = clients(failedJob())
+  const cache = mount(api, 'research', H.job)
+  const drawer = await screen.findByRole('dialog')
+  const button = await within(drawer).findByRole('button', { name: 'Start a fresh session' })
+  await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
+  api.processing.read.mockReturnValue(deferred<never>().promise)
+  // Both in one batch, so the press runs before the page shows the hint.
+  act(() => {
+    freshReads(cache).noteHint()
+    fireEvent.click(button)
+  })
+  expect(api.processing.replaceSession).not.toHaveBeenCalled()
 })

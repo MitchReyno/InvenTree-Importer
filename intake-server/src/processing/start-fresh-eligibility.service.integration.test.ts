@@ -55,12 +55,17 @@ describe('whether Start fresh is offered', () => {
         ).rows[0]
       const before = await counts()
       const results = await eligibility(f, [allowed.job, running.job, reaping.job])
-      assert.deepEqual(results.get(allowed.job), { allowed: true })
+      assert.deepEqual(results.get(allowed.job), { allowed: true, settings_revision: null })
       assert.deepEqual(results.get(running.job), {
         allowed: false,
         reason: 'session_not_replaceable',
+        settings_revision: null,
       })
-      assert.deepEqual(results.get(reaping.job), { allowed: false, reason: 'session_reap_pending' })
+      assert.deepEqual(results.get(reaping.job), {
+        allowed: false,
+        reason: 'session_reap_pending',
+        settings_revision: null,
+      })
       // The preflight runs in a read-only transaction and writes nothing.
       assert.deepEqual(await counts(), before)
 
@@ -68,6 +73,7 @@ describe('whether Start fresh is offered', () => {
       assert.deepEqual(unconfigured.get(allowed.job), {
         allowed: false,
         reason: 'processing_channel_unconfigured',
+        settings_revision: null,
       })
 
       // The Processing step card's job carries it, with no history open, beyond the Agents page.
@@ -86,17 +92,20 @@ describe('whether Start fresh is offered', () => {
       assert.deepEqual(card.start_fresh, {
         allowed: false,
         reason: 'processing_channel_unconfigured',
+        settings_revision: null,
       })
       const configured = await processingService(f.api.pool, f.config, noAnswers).read(
         capture.batch.id,
       )
       assert.deepEqual(configured.jobs.find((job) => job.id === allowed.job)!.start_fresh, {
         allowed: true,
+        settings_revision: null,
       })
       const history = await readSessionHistory(f.api.pool, f.config, capture.batch.id, reaping.job)
       assert.deepEqual(history.session.start_fresh, {
         allowed: false,
         reason: 'session_reap_pending',
+        settings_revision: null,
       })
 
       // A retired lot and an archived batch can't start again.
@@ -105,16 +114,25 @@ describe('whether Start fresh is offered', () => {
         [capture.batch.id, capture.packetB.id, capture.batch.revision, f.identity.actor],
       )
       const retired = await eligibility(f, [reaping.job])
-      assert.deepEqual(retired.get(reaping.job), { allowed: false, reason: 'subject_retired' })
+      assert.deepEqual(retired.get(reaping.job), {
+        allowed: false,
+        reason: 'subject_retired',
+        settings_revision: null,
+      })
       await f.db.pool.query('UPDATE capture_batch SET archived=true WHERE id=$1', [
         capture.batch.id,
       ])
       const archived = await eligibility(f, [allowed.job])
-      assert.deepEqual(archived.get(allowed.job), { allowed: false, reason: 'batch_archived' })
+      assert.deepEqual(archived.get(allowed.job), {
+        allowed: false,
+        reason: 'batch_archived',
+        settings_revision: null,
+      })
       const listed = await list(f, { batch_id: capture.batch.id })
       assert.deepEqual(listed.sessions.find((row) => row.job_id === allowed.job)!.start_fresh, {
         allowed: false,
         reason: 'batch_archived',
+        settings_revision: null,
       })
     } finally {
       await f.dispose()
@@ -130,7 +148,11 @@ describe('whether Start fresh is offered', () => {
       try {
         await media.upload(capture.packetA.id, 'Still decoding')
         const results = await eligibility(f, [session.job])
-        assert.deepEqual(results.get(session.job), { allowed: false, reason: 'media_not_ready' })
+        assert.deepEqual(results.get(session.job), {
+          allowed: false,
+          reason: 'media_not_ready',
+          settings_revision: null,
+        })
       } finally {
         await media.dispose()
       }
@@ -160,6 +182,8 @@ describe('whether Start fresh is offered', () => {
       )
       assert.deepEqual((await eligibility(f, [session.job], native)).get(session.job), {
         allowed: true,
+        // The saved settings it used, which a page compares with its own.
+        settings_revision: '1',
       })
       // A save refuses a page with every provider off, so the rows are set directly.
       await f.db.pool.query('UPDATE agent_provider_settings SET enabled=false')
@@ -167,6 +191,7 @@ describe('whether Start fresh is offered', () => {
       assert.deepEqual((await eligibility(f, [session.job], native)).get(session.job), {
         allowed: false,
         reason: 'agent_settings_required',
+        settings_revision: '1',
       })
       // Superseding is the command's first write; this trigger makes any supersession fail loudly.
       await f.db.pool.query(`
@@ -227,7 +252,7 @@ describe('whether Start fresh is offered', () => {
       const capture = await f.seedCapture()
       const session = await sessionChain(f, capture, null, [failedStep])
       let result = (await eligibility(f, [session.job])).get(session.job)
-      assert.deepEqual(result, { allowed: true })
+      assert.deepEqual(result, { allowed: true, settings_revision: null })
       // Photo notes are sealed into the lot's media manifest, which the input embeds, so the input
       // passes its limit while the media manifest and the capture stay within theirs.
       for (let index = 0; index < 40 && result?.allowed; index++) {
@@ -249,7 +274,11 @@ describe('whether Start fresh is offered', () => {
         )
         result = (await eligibility(f, [session.job])).get(session.job)
       }
-      assert.deepEqual(result, { allowed: false, reason: 'processing_input_capacity' })
+      assert.deepEqual(result, {
+        allowed: false,
+        reason: 'processing_input_capacity',
+        settings_revision: null,
+      })
     } finally {
       await f.dispose()
     }
@@ -280,7 +309,7 @@ describe('whether Start fresh is offered', () => {
       [prior.attempt_id],
     )
     assert.ok(pinned.rows[0].manifest_bytes.toString().includes(identity.id))
-    assert.deepEqual((await check()).get(prior.job_id), { allowed: true })
+    assert.deepEqual((await check()).get(prior.job_id), { allowed: true, settings_revision: null })
     await fixture.db.pool.query(
       "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES($1,'lot_regrouped')",
       [identity.id],
@@ -288,6 +317,7 @@ describe('whether Start fresh is offered', () => {
     assert.deepEqual((await check()).get(prior.job_id), {
       allowed: false,
       reason: 'identity_waiting',
+      settings_revision: null,
     })
   })
 })
