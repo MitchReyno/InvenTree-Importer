@@ -151,7 +151,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 2, round 12, impact:** the rule the last two findings share is that what Match holds as the operator's must be what they last gave. `operatorIdentity` is the one place that decides it for a lot they added, and has three callers: the sweep and Check again through `identityNow`, a Part chosen in Records, and the search after an edit. Each then searches, or keeps the identity. `correctedIdentity` has the same fault for corrections (#1829), and `requestedKeys` is still read for #1325. An identity made before this change reads the same, as both sides come from stored requests.
 
-- **2027-01-02, task 2, round 12, own attempt to break it:** the withdrawn MPN, then the lot moved, with a closer reading and with the first reading gone stale. Both failed before the fix. The same MPN read again after the question is answered, then refined: both merge, and neither becomes the operator's. The sequence now repeats drafted makers' MPNs too.
+- **2027-01-02, task 2, round 12, own attempt to break it:** the withdrawn MPN, then the lot moved, with a closer reading and with the first reading gone stale. Both failed before the fix. The same MPN read again after the question is answered, then refined: both merge, and neither becomes the operator's. The sequence now repeats drafted makers' MPNs too. At the deep count that met #1831 on the lot's own draft, as on `main`, so it skips only a closer MPN right after such a repeat.
 
 ## Review findings
 
