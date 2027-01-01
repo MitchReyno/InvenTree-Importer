@@ -1,9 +1,12 @@
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
-import type { BatchRecordsDto } from '@invimport/contracts'
+import type { BatchRecordsDto, CaptureObservationDto } from '@invimport/contracts'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { render } from '#/test/render'
+import { deferred } from '#/test/deferred'
+import { supplier } from '#/test/inventree-picks'
+import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
+import { fixtureScope, render } from '#/test/render'
 import { parseBatchRoute } from '#/navigation/batch-route'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
@@ -644,6 +647,31 @@ describe('RecordsStage', () => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
     await user.click(screen.getByRole('button', { name: /^Parts/ }))
     expect(screen.queryByRole('region', { name: 'Yageo' })).not.toBeInTheDocument()
+  })
+
+  it('stops asking for a save or discard once a failed read leaves nothing unsaved', async () => {
+    const user = userEvent.setup()
+    const slow = deferred<CaptureObservationDto | null>()
+    const inventree = recordCatalogue([supplier('700', 'Mouser')], fixtureScope.targetContextId)
+    render(
+      <BatchCommandsProvider value={batchCommands({ observe: () => slow.promise })}>
+        <RecordsStage
+          batch={batch}
+          client={{ read: vi.fn(async () => records) }}
+          onDirtyChange={vi.fn()}
+        />
+      </BatchCommandsProvider>,
+      { clients: { catalogue: inventree } },
+    )
+    await open(user, /^Parts/, 'Carbon film resistor')
+    await pickOption(user, 'Supplier', 'Mouser (#700)')
+    await user.click(screen.getByRole('button', { name: /^Companies/ }))
+    expect(screen.getByText(/Save or discard this record’s changes/)).toBeVisible()
+    await act(async () => slow.resolve(null))
+    expect(screen.getByText(/could not be read into this batch/)).toBeVisible()
+    await waitFor(() =>
+      expect(screen.queryByText(/Save or discard this record’s changes/)).toBeNull(),
+    )
   })
 
   it('discards a refused identity answer with its record, and leaves another lot’s', async () => {

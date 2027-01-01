@@ -25,7 +25,7 @@ import type { TemplateValues } from '#/inventory/parameter-values.ts'
 import type { ObservedPartIdentity } from '#/inventory/part-identity.ts'
 import { captureService, type CaptureHooks } from './capture.service.ts'
 import { CaptureFailed, fail } from './model.ts'
-import type { CatalogueReader } from './catalogue.ts'
+import { isCatalogueModel, type CatalogueReader } from './catalogue.ts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
 import { answerRefusals } from '#/api/errors.ts'
 
@@ -42,8 +42,8 @@ export type CaptureRead = (operation: CaptureReadOperation) => Promise<{
 }>
 
 const catalogueModel = (request: FastifyRequest): CatalogueModelDto => {
-  const model = (request.params as { model: string }).model
-  if (model !== 'location' && model !== 'supplier' && model !== 'category') {
+  const { model } = request.params as { model: string }
+  if (!isCatalogueModel(model)) {
     fail('invalid_catalogue_model', 400)
   }
   return model

@@ -52,6 +52,8 @@ export type CaptureObserve = (
   pk: string,
   /** The target context a proposal named the record in; another current context refuses it. */
   targetContextId?: string,
+  /** Whether the caller still wants the answer, so one it has moved past reports no failure. */
+  isCurrent?: () => boolean,
 ) => Promise<CaptureObservationDto | null>
 export type CaptureWorkspaceProps = {
   batch: Snapshot

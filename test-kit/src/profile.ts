@@ -76,6 +76,7 @@ export const CI_COUNTS = {
   'frontend/identity-answer': 10,
   'frontend/refused-actions': 40,
   'frontend/processing-follows-batch': 20,
+  'frontend/picks-during-changes': 30,
   'frontend/typed-edits-survive-changes': 12,
   'frontend/lot-edit-fields': 15,
   'frontend/record-edits': 60,

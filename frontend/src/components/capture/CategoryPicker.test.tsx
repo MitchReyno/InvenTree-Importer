@@ -92,7 +92,12 @@ describe('CategoryPicker', () => {
   it('reads InvenTree’s category into a batch with none, then chooses it', async () => {
     const { user, onChange, observe } = show()
     await pickOption(user, 'Category', 'Memory · Modules/Memory · #34')
-    expect(observe).toHaveBeenCalledExactlyOnceWith('category', '34')
+    expect(observe).toHaveBeenCalledExactlyOnceWith(
+      'category',
+      '34',
+      undefined,
+      expect.any(Function),
+    )
     expect(onChange).toHaveBeenCalledExactlyOnceWith(identityId(2034))
     expect(pickerText('Category')).toBe('Memory · Modules/Memory')
   })
@@ -130,7 +135,12 @@ describe('CategoryPicker', () => {
     await user.type(picker('Category'), 'Transistors')
     await screen.findByRole('option', { name: /#78/ })
     await user.keyboard('{Enter}')
-    expect(observe).toHaveBeenCalledExactlyOnceWith('category', '78')
+    expect(observe).toHaveBeenCalledExactlyOnceWith(
+      'category',
+      '78',
+      undefined,
+      expect.any(Function),
+    )
   })
 
   it('Enter takes the category the keys reached when InvenTree answers just before it', async () => {
@@ -164,7 +174,12 @@ describe('CategoryPicker', () => {
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(listedOptions()[0]).toBe('Memory · #9')
     fireEvent.keyDown(picker('Category'), { key: 'Enter' })
-    expect(observe).toHaveBeenCalledExactlyOnceWith('category', '34')
+    expect(observe).toHaveBeenCalledExactlyOnceWith(
+      'category',
+      '34',
+      undefined,
+      expect.any(Function),
+    )
   })
 
   it('keeps the earlier choice when the category read holds only subcategories by now', async () => {
