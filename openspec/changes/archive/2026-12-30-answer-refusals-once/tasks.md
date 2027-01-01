@@ -47,19 +47,19 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Risks and decisions: code that compares `error.message` with one of the five codes. Search for each before typing it.
 
-- [ ] 1.1 List the handlers, the classes and every reader of the five codes again on current `main`.
+- [x] 1.1 List the handlers, the classes and every reader of the five codes again on current `main`.
 
-- [ ] 1.2 Add the characterization tests, and run them on the old code.
+- [x] 1.2 Add the characterization tests, and run them on the old code.
 
-- [ ] 1.3 RED: add the case of a refusal on another module's route.
+- [x] 1.3 RED: add the case of a refusal on another module's route.
 
-- [ ] 1.4 GREEN: add `Refusal` and `answerRefusals`, and move the classes and handlers.
+- [x] 1.4 GREEN: add `Refusal` and `answerRefusals`, and move the classes and handlers.
 
-- [ ] 1.5 Type the five `execution/` refusals, and reduce `safeCodes` to the damaged-data codes.
+- [x] 1.5 Type the five `execution/` refusals, and reduce `safeCodes` to the damaged-data codes.
 
-- [ ] 1.6 Add the policy test for `setErrorHandler`, and describe the rule in `intake-server/CODE_GUIDELINES.md` and `ARCHITECTURE.md`.
+- [x] 1.6 Add the policy test for `setErrorHandler`, and describe the rule in `intake-server/CODE_GUIDELINES.md` and `ARCHITECTURE.md`.
 
-- [ ] 1.7 Run the owning checks.
+- [x] 1.7 Run the owning checks.
 
 ## 2. Log damaged data, and refuse this attempt
 
@@ -67,7 +67,7 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Outcome: every fault in stored data reaches the log, and "this attempt saved nothing" is said only where it is certain.
 
-- Scope and approach: `errors/stored-data-fault.ts`, `idempotent`, the root handler in `api/server.ts`, the three places that absorb damage, the throw sites in `execution/`, `review/`, `processing/` and `capture/`, `answerRefusals`, `unreadable-batches.ts`, and the message in the three frontend files that [proposal.md](proposal.md#impact-and-dependencies) names.
+- Scope and approach: `errors/stored-data-fault.ts`, `idempotent`, the root handler in `api/server.ts`, Records' `optional`, the throw sites in `execution/`, `review/`, `processing/` and `capture/`, `answerRefusals`, `unreadable-batches.ts`, and the message in the three frontend files that [proposal.md](proposal.md#impact-and-dependencies) names.
 
 - Prerequisites: PR-A merged.
 
@@ -75,23 +75,23 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - TDD approach: RED with the resend whose receipt is damaged, which answers 409 today, and the first approval of a damaged plan, which isn't logged today.
 
-- Verification: as task 1, with `manual.integration.test.ts`, `server.web-logging.integration.test.ts` and the frontend's checks.
+- Verification: as task 1, with `manual.integration.test.ts`, `server.refusals.integration.test.ts` and the frontend's checks.
 
 - Risks and decisions: a caller that has already saved or done something ([design.md](design.md#risks-and-open-decisions)).
 
-- [ ] 2.1 List every caller of `idempotent` in `notes.md`, including those that reach it through `captureService` and `idempotentMedia`, with what it commits or does before the call. Pass `afterEffect` for each that does, and for `releaseCredential`.
+- [x] 2.1 List every caller of `idempotent` in `notes.md`, including those that reach it through `captureService` and `idempotentMedia`, with what it commits or does before the call. Pass `afterEffect` for each that does.
 
-- [ ] 2.2 RED: add a unit or integration case for each row of the table in [design.md](design.md#a-refusal-speaks-for-this-attempt-only).
+- [x] 2.2 RED: add a unit or integration case for each row of the table in [design.md](design.md#a-refusal-speaks-for-this-attempt-only).
 
-- [ ] 2.3 GREEN: add the mark, the predicate, the rule in `idempotent`, the root handler's check and the log record.
+- [x] 2.3 GREEN: add the mark, the predicate, the rule in `idempotent`, the root handler's check and the log record.
 
-- [ ] 2.4 Check every `instanceof ProcessingError`, `CaptureError` and `DecodeError` in `src` against the mark, then mark the throw sites. Remove `safeCodes`, add the policy test for `error.message`, use the predicate in `unreadable-batches.ts`, and log what the three absorbing places in the design let pass.
+- [x] 2.4 Check every `instanceof ProcessingError`, `CaptureError` and `DecodeError` in `src` against the mark, then mark the throw sites. Remove `safeCodes`, add the policy test for `error.message`, use the predicate in `unreadable-batches.ts`, and log what Records' `optional` absorbs.
 
-- [ ] 2.5 Add the browser's message on all three paths, and check how each page shows a read that answers 500.
+- [x] 2.5 Add the browser's message on all three paths, and check how each page shows a read that answers 500.
 
-- [ ] 2.6 Update the guidelines and architecture where they describe failures.
+- [x] 2.6 Update the guidelines and architecture where they describe failures.
 
-- [ ] 2.7 Run the owning checks.
+- [x] 2.7 Run the owning checks.
 
 ## 3. Sync specs and archive
 
@@ -103,11 +103,11 @@ Branch names follow the repository convention, or the branch a hosted session is
 
 - Verification: `pnpm openspec:overlap --change answer-refusals-once`, strict validation, `node tooling/openspec/backlog.cjs --validate-only`, no unchecked box in the PR head's `tasks.md`, then post-merge checkout cleanup.
 
-- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 3.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 3.2 Run `pnpm openspec:overlap --change answer-refusals-once`, then sync the delta specs. Add `command-refusals` to the `apply-cancel-recover` flow in `tooling/test-obligations/register.json`.
+- [x] 3.2 Run `pnpm openspec:overlap --change answer-refusals-once`, then sync the delta specs. Add `command-refusals` to the `apply-cancel-recover` flow in `tooling/test-obligations/register.json`.
 
-- [ ] 3.3 Record final open items and the delivery in `notes.md` and `.openspec.yaml`, archive the change and repair active links to its new path.
+- [x] 3.3 Record final open items and the delivery in `notes.md` and `.openspec.yaml`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, read and follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`. The change is fully archived only once every belonging checkout is removed or the user says to leave it.
 

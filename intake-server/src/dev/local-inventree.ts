@@ -3,7 +3,7 @@ import { readPrivateFile, stateDirectory } from './pg-identity.ts'
 
 // Erasable TypeScript only: the dev supervisor loads this module through Node's type stripping.
 
-/** The file `pnpm inventree:dev up` keeps for the local InvenTree instance. */
+/** The file `pnpm dev:inventree up` keeps for the local InvenTree instance. */
 export const LOCAL_STATE_FILE = 'inventree-dev.json'
 const TOKEN = /^inv-2-([a-f0-9]{20})\.([a-f0-9]{40})-\d{8}$/
 

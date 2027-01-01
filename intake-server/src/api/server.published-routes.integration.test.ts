@@ -2,24 +2,11 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { readFile } from 'node:fs/promises'
 import type { FastifyInstance, RouteOptions } from 'fastify'
 import { schemas } from '@invimport/contracts'
-import { fakePool } from '@invimport/test-kit/fake-pool'
 import { assert, describe, test } from 'vitest'
 import { registerAccess } from '#/access/routes.ts'
 import { CALLBACK_PATH } from '#/access/sign-in.service.ts'
-import { registerAgents } from '#/agents/routes.ts'
-import { registerAttention } from '#/attention/routes.ts'
-import { lockCaptureForEdit } from '#/capture/capture.service.ts'
-import { registerCapture } from '#/capture/routes.ts'
-import { devConfig, processingConfig } from '#/config.ts'
-import { registerHeader } from '#/header/routes.ts'
-import { registerInventoryCredential } from '#/inventory/credential-routes.ts'
-import { registerLive } from '#/live/routes.ts'
-import type { BlobStore } from '#/media/blobs/blob-store.service.ts'
-import { registerMediaRoutes } from '#/media/routes.ts'
-import { registerReadiness } from '#/operations/readiness.ts'
-import { registerProcessing } from '#/processing/routes.ts'
-import { registerRecords } from '#/records/routes.ts'
-import { registerManual } from '#/review/routes.ts'
+import { devConfig } from '#/config.ts'
+import { registrations } from '#test/support/all-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { createServer, LIVE_ROUTE } from './server.ts'
 
@@ -74,43 +61,6 @@ const WITHOUT_API_ROUTES = [
   'registerFrontendAssets',
   'registerMatchSweep',
 ]
-
-const unused = () => {
-  throw new Error('route_registration_only')
-}
-
-/** Each registration `main.ts` makes, with stand-ins for what only a request would use. */
-function registrations(app: FastifyInstance): Record<string, () => void> {
-  const { pool } = fakePool([])
-  const config = devConfig({})
-  const processing = processingConfig(config, {})
-  return {
-    registerReadiness: () => registerReadiness(app, pool, config, true, undefined),
-    registerLive: () => registerLive(app, pool, config, undefined),
-    registerCapture: () => registerCapture(app, pool, config),
-    registerProcessing: () => registerProcessing(app, pool, processing, lockCaptureForEdit),
-    registerAgents: () => registerAgents(app, pool, processing, unused, {} as never),
-    registerHeader: () =>
-      registerHeader(
-        app,
-        config,
-        Object.assign(() => unused(), { check: unused }),
-        unused,
-      ),
-    registerInventoryCredential: () =>
-      registerInventoryCredential(app, {
-        secretsDir: undefined,
-        target: undefined,
-        fence: unused,
-        changed: unused,
-      }),
-    registerMediaRoutes: () => registerMediaRoutes(app, pool, config, {} as BlobStore),
-    registerAttention: () => registerAttention(app, config, unused),
-    registerRecords: () => registerRecords(app, config, unused),
-    registerManual: () =>
-      registerManual(app, pool, config, undefined, undefined, processing, {}, undefined),
-  }
-}
 
 const template = (url: string) => url.replace(/:([A-Za-z_]+)/g, '{$1}')
 

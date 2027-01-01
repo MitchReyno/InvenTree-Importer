@@ -37,7 +37,7 @@ Every log record an intake-server process writes SHALL be one JSON line on stder
 #### Scenario: A credential that spells the role
 
 - **GIVEN** a process whose role is `web`, holding a registered database password that is also the string `web`
-- **WHEN** it writes a record whose message contains ` web `
+- **WHEN** it writes a record whose message contains `web` between other words
 - **THEN** the line keeps `role: "web"` unchanged, and the message has the password replaced by a marker
 
 #### Scenario: A credential in the event field
@@ -166,7 +166,7 @@ The web API SHALL give each request a random UUID as its ID, ignoring any ID the
 
 ### Requirement: Unexpected request errors are recorded under the client's ID
 
-When a route fails unexpectedly and the server attempts an `internal_error` answer, it SHALL write one `request_failed` record at `error` with the request ID that response would carry as `correlation_id`, the route pattern and the error record, even if the client has gone. A refusal the route answers deliberately, such as a 4xx with a domain code, SHALL NOT produce `request_failed`.
+When a route fails unexpectedly and the server attempts an `internal_error` answer, it SHALL write one `request_failed` record at `error` with the request ID that response would carry as `correlation_id`, the route pattern and the error record, even if the client has gone. A command refused because stored data is damaged SHALL write the same record, although its answer is a 4xx or, for a credential command, a 503. Any other refusal the route answers deliberately, such as a 4xx with a domain code, SHALL NOT produce `request_failed`.
 
 #### Scenario: An unexpected failure
 
@@ -179,6 +179,12 @@ When a route fails unexpectedly and the server attempts an `internal_error` answ
 - **GIVEN** a write to an archived batch
 - **WHEN** the route answers 409 with its refusal code
 - **THEN** the request's only record is `request_completed` with status 409
+
+#### Scenario: A refusal caused by damaged data
+
+- **GIVEN** an approval whose stored plan no longer matches its digest
+- **WHEN** the route answers 409 `stored_data_damaged`
+- **THEN** exactly one `request_failed` record has the response's `correlation_id` and the route pattern, and its error's cause names the check that failed
 
 ### Requirement: Session tool server requests are recorded
 

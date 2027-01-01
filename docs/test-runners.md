@@ -109,9 +109,9 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 | A job that runs tests  | 30 minutes | The workflow. GitHub cancels the job, so no report is kept                                                                     |
 
 - A case that needs longer than two minutes, such as a long seeded sequence, sets its own `timeout`. Do not set a shorter one to keep a test fast: that is a budget's work, and a slow runner would fail a required check. Some intake tests still set a shorter one from before this rule.
-- Contracts' deep comparison is one case of about 13 minutes on CI and has 18, so that Vitest names it before its step is stopped.
+- Contracts' deep project has 18 minutes a case, since one large contract's case can run for minutes in the `deep` profile. The step's limit covers every case together, so it can stop the run first.
 - `pytest` has no limit for one case, and the end-to-end fixture's own tests have five minutes. `pnpm test:tooling` stops a file after five minutes.
-- `deep.yml` does ten times the work and sets its own limits.
+- `deep.yml` does ten times the work of each seeded harness, and the whole contract comparison, and sets its own limits.
 
 ## Run profiles and the test kit
 
@@ -120,11 +120,11 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects.
 Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
 
-| Profile | When                                                                                                                                                      | Counts                                               |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `quick` | Local default                                                                                                                                             | A tenth of `ci`, at least 5 and never more than `ci` |
-| `ci`    | `test.yml`'s Frontend and Packages and tooling jobs, and `intake-tests.yml`; `deep.yml` uses `deep`                                                       | The pinned table in `test-kit/src/profile.ts`        |
-| `deep`  | `deep.yml`: nightly, on demand, and on a ready pull request that changes the kit or the workflow. A draft skips it until the pull request is marked ready | Ten times `ci`                                       |
+| Profile | When                                                                                                                                                                                                                                       | Counts                                               |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `quick` | Local default                                                                                                                                                                                                                              | A tenth of `ci`, at least 5 and never more than `ci` |
+| `ci`    | `test.yml`'s Frontend and Packages and tooling jobs, and `intake-tests.yml`; `deep.yml` uses `deep`                                                                                                                                        | The pinned table in `test-kit/src/profile.ts`        |
+| `deep`  | `deep.yml`: nightly, on demand, and on a ready pull request that changes the kit, the workflow, or the contracts' schema rewriter, validation corpus, deep test or `package.json`. A draft skips it until the pull request is marked ready | Ten times `ci`                                       |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
 - A seeded case does ten times its `ci` work in a `deep` run, so `deep.yml` gives the frontend and the intake unit run a longer case deadline than their projects set.

@@ -19,7 +19,7 @@ When a command or read is refused, the API SHALL answer with the refusal's own s
 #### Scenario: A key reused for another command
 
 - **GIVEN** a command key already used with a different payload
-- **WHEN** a command is sent with it on any route that takes a key
+- **WHEN** a command that keeps a receipt under its key is sent with it, on any route
 - **THEN** the answer is 409 `payload_conflict`
 
 ### Requirement: A command that meets damaged stored data says what became of this attempt
@@ -62,6 +62,6 @@ A read that finds stored data it can't trust SHALL answer 500 `internal_error`, 
 
 #### Scenario: Records without its Processing part
 
-- **GIVEN** a batch with one damaged Processing record
+- **GIVEN** a batch with one Processing record that contradicts another
 - **WHEN** the operator opens Records
 - **THEN** Records opens without what Processing would add, and the log names the fault

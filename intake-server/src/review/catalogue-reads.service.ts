@@ -15,7 +15,7 @@ import {
   type CatalogueRef,
 } from '#/execution/effects/catalogue-plan.ts'
 import type { CompanyBinding, PartBinding } from '#/execution/effects/effects-plan.ts'
-import { fail } from '#/capture/model.ts'
+import { fail, failDamaged } from '#/capture/model.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchListOperation } from '#/inventory/transport.ts'
 import { clock } from '#/time/clock.ts'
@@ -288,7 +288,7 @@ export function madeReceipt(catalogue: Catalogue, binding: MadeBinding, bytes: B
     return { label: receipt.label, mapping: receipt.mapping }
   })
   if (!madeRecordUsable(catalogue, binding, mapping)) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   const { pk } = binding.prior!
   return { model: madeModel(binding), pk, outcome: 'found', label, mapping }
@@ -321,11 +321,11 @@ export async function requireCatalogueReads(
       read.sequence !== page + 1 ||
       canonicalRecord(listIntent(pageOf(operation, page))) !== read.intentBytes.toString('utf8')
     ) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     pages.set(read.subjectId, page + 1)
   }
   if (admitted.some(({ binding }) => !binding.prior && !pages.has(binding.draftId))) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
 }

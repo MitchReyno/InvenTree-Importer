@@ -3,12 +3,20 @@ import { validate } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { DatabaseError } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
-import { CaptureError, fail as refuseCapture } from '#/capture/model.ts'
+import {
+  CaptureError,
+  fail as refuseCapture,
+  failDamaged as captureDamaged,
+} from '#/capture/model.ts'
 import { verifyBytes } from '#/digest.ts'
 import { MediaInputUnavailableError } from '#/media/input-errors.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
-import { fail as refuseProcessing, ProcessingError } from './model.ts'
+import {
+  fail as refuseProcessing,
+  failDamaged as processingDamaged,
+  ProcessingError,
+} from './model.ts'
 import { unreadableBatches } from './unreadable-batches.ts'
 
 useSystemClock()
@@ -21,7 +29,11 @@ describe('unreadableBatches', () => {
     captureLogs(t)
     const failures: Record<string, () => never | void> = {
       'over a limit': () => refuseProcessing('processing_capacity'),
-      'a capture refusal': () => refuseCapture('native_source_binding_invalid', 409),
+      'over a capture limit': () => refuseCapture('capture_capacity', 409),
+      'a capture record that contradicts another': () =>
+        captureDamaged('native_source_binding_invalid'),
+      'a Processing record that contradicts another': () =>
+        processingDamaged('retained_message_binding_invalid'),
       'an older shape': () => validate('MatchKey', {}),
       'changed bytes': () => verifyBytes(Buffer.from('a'), Buffer.alloc(32)),
       'broken JSON': () => void strictJson('{'),

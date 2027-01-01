@@ -25,10 +25,8 @@ const {
   setupWriterEnvironment,
   applyRunnerConfigPath,
   startsApplyRunner,
-  developmentNeedsDocker,
   startSupervision,
   supervisedEnv,
-  recoverOnlyEnv,
 } = require('./dev/stack.cjs')
 const { readTailnetIdentity, tailscaleOption } = require('./dev/tailnet.cjs')
 const {
@@ -40,6 +38,7 @@ const {
 } = require('./dev/vm-setup.cjs')
 const { claimSupervisorLock, processStartedAt } = require('./dev/supervisor-lock.cjs')
 const { bindSessionEnd, finishOwnedRun } = require('./dev/session.cjs')
+const { listenForPause, pausedSession, superviseWithPauses } = require('./dev/pause.cjs')
 const { checkPairing, finishVm, guardVmStop, VM_CHILD_NAMES } = require('./dev/vm.cjs')
 const { openSavedLogs } = require('./dev/saved-logs.cjs')
 const { designationRequest, openLiveApp, refusalLines } = require('./dev/live-app.cjs')
@@ -154,7 +153,7 @@ function applicationArgs(entry) {
   return ['--import', pathToFileURL(intakeRequire.resolve('tsx')).href, entry]
 }
 
-async function publishRunning(root, origin, children) {
+async function publishRunning(root, origin, children, pause) {
   const described = []
   for (const item of children) {
     const startedAt = processStartedAt(item.child.pid)
@@ -172,6 +171,7 @@ async function publishRunning(root, origin, children) {
       supervisor: process.pid,
       origin,
       children: described,
+      ...(pause ? { pause } : {}),
     }),
     { mode: 0o600, flag: 'wx' },
   )
@@ -201,10 +201,14 @@ for (const stream of [process.stdout, process.stderr]) {
   stream.on('error', () => {})
 }
 
-async function main() {
+/**
+ * One run of the app. `carried` is what a paused run before it left, and a pause that ends this
+ * one is recorded on `turn` (`superviseWithPauses`).
+ */
+async function main(carried, turn) {
   if (process.argv.includes('--help')) {
     process.stdout.write(
-      'pnpm dev — retained local app on http://127.0.0.1:4330; Ctrl-C or closing the terminal stops app processes and keeps data/PostgreSQL. --tailscale also serves it over HTTPS on your tailnet. --reap-agents (pnpm agents:reap) only checks agent slots a stopped run left held, releasing those confirmed gone. --designate (pnpm dev:designate) lets a live app write to the external InvenTree its settings name. See docs/development.md.\n',
+      'pnpm dev — retained local app on http://127.0.0.1:4330; Ctrl-C or closing the terminal stops app processes and keeps data/PostgreSQL. --tailscale also serves it over HTTPS on your tailnet. --designate (pnpm dev:designate) lets a live app write to the external InvenTree its settings name. See docs/development.md.\n',
     )
     return
   }
@@ -212,7 +216,6 @@ async function main() {
   if (major !== 24) {
     throw new Error('pinned_node_24_required')
   }
-  const reapAgents = process.argv.includes('--reap-agents')
   const settings = await developmentEnvironment(repository)
   registerEnvironmentSecrets(settings)
   // The same state directory rule as the database identity; it holds the default VM pairing.
@@ -251,15 +254,8 @@ async function main() {
   process.stdout.write(startupSummary(target.kind, resolved, { commit: live?.commit }))
   // The same PATH and HOME the service child gets. A shell DOCKER_HOST that the child never
   // receives must not make this check pass while startup then fails.
-  if (
-    developmentNeedsDocker(settings, target, {
-      reapAgents,
-      managedVm: Boolean(managedVm),
-    })
-  ) {
-    const docker = await dockerPath(baseEnv)
-    requireDockerDaemon(docker, baseEnv)
-  }
+  const docker = await dockerPath(baseEnv)
+  requireDockerDaemon(docker, baseEnv)
   if (managedVm) {
     // A missing pairing is refused before any service starts or the VM boots.
     await checkPairing(resolved.vm.pair)
@@ -301,7 +297,12 @@ async function main() {
   })
   let release = async () => {}
   let reportStop = false
-  let vmBooted = false
+  // The settings are read again after a pause, and may name another VM.
+  const sameVm = carried?.vmName === managedVm?.name
+  let vmBooted = sameVm && Boolean(carried?.vmBooted)
+  // Set while a command may pause the app.
+  let pauses
+  let stoppedCleanly = false
   const shutdown = () => {
     if (closing) return
     closing = true
@@ -312,6 +313,12 @@ async function main() {
       item.terminate()
     }
     resolveStop()
+  }
+
+  async function stopOwnVm() {
+    if (managedVm && !(await finishVm(managedVm, vmBooted, { env: vmEnv }))) {
+      process.exitCode = 1
+    }
   }
 
   /** Children the app cannot run without: when one exits outside shutdown, the app stops. */
@@ -341,7 +348,13 @@ async function main() {
 
   // SIGHUP is what a closed terminal delivers. The parent watch covers a launcher that exits first.
   const session = bindSessionEnd(shutdown)
+  if (carried?.take()) {
+    shutdown()
+  }
   try {
+    if (carried && !sameVm) {
+      await carried.finishVm()
+    }
     const started = await startSupervision(targetValues, target, {
       baseEnv,
       stateDirectory,
@@ -419,7 +432,7 @@ async function main() {
       // Recorded now, so a run killed during the long setup below still has them reclaimed.
       await publishRunning(root, publicOrigin, children)
     }
-    // The local read key exists only once `inventree:dev up` has run.
+    // The local read key exists only once `dev:inventree up` has run.
     const readKey = target.kind === 'local-inventree' ? prepared.key : targetKey
     const env = { ...serviceEnv, INTAKE_APP_STATE: root }
     const setupEnv = {
@@ -437,7 +450,6 @@ async function main() {
         publicOrigin,
         readKey,
         designation,
-        reapAgents,
       }),
       ...(settings.INTAKE_DEV_ADMIN_URL
         ? { INTAKE_DEV_ADMIN_URL: settings.INTAKE_DEV_ADMIN_URL }
@@ -467,8 +479,7 @@ async function main() {
     const decoderRoots = [join(repository, 'media-decoder/src'), join(repository, 'contracts/src')]
     let decoderDigest = (await Promise.all(decoderRoots.map(snapshot))).join(':')
     let image = settings.INTAKE_MEDIA_DECODER_IMAGE
-    // The reap check starts no media child, so it needs no decoder image.
-    if (!image && !reapAgents) {
+    if (!image) {
       const file = join(root, `decoder-${randomUUID()}.txt`)
       await run(
         process.execPath,
@@ -479,7 +490,7 @@ async function main() {
       )
       image = (await readFile(file, 'utf8')).trim()
     }
-    if (!reapAgents && !/^sha256:[a-f0-9]{64}$/.test(image)) {
+    if (!/^sha256:[a-f0-9]{64}$/.test(image)) {
       throw new Error('immutable_decoder_required')
     }
     const apiPort = await freePort()
@@ -500,41 +511,6 @@ async function main() {
     if (!writerUrl) {
       throw new Error('agent_writer_required')
     }
-    if (reapAgents) {
-      const agentEnv = agentChildEnvironment({
-        resolved,
-        settings,
-        profile,
-        root,
-        state,
-        writerUrl,
-        publicOrigin,
-        tailnet,
-        targetEnv: apiTargetEnv(target, state, readKey, { readOnly: resolved.readOnly }),
-      })
-      const checker = launchSaved(
-        'agents',
-        process.execPath,
-        applicationArgs(SESSION_WORKER.entry),
-        {
-          cwd: intake,
-          env: recoverOnlyEnv(env, scope, agentEnv),
-        },
-        () => false,
-      )
-      children.push(checker)
-      const { code } = await checker.exited
-      if (code !== 0) {
-        process.exitCode = 1
-      }
-      process.stdout.write(
-        code === 0
-          ? 'Agent slots checked: nothing is left held.\n'
-          : 'Agent slots checked: some stay held; see the lines above.\n',
-      )
-      return
-    }
-
     let starting = false
     async function start() {
       if (closing) {
@@ -616,7 +592,7 @@ async function main() {
       ).ready(AGENTS_READY_MS)
       group.confirm()
       starting = false
-      await publishRunning(root, publicOrigin, children)
+      await publishRunning(root, publicOrigin, children, pauses?.path)
     }
     await start()
     startup.signal.throwIfAborted()
@@ -680,7 +656,25 @@ async function main() {
       await serve.ready(30000, startup.signal)
       stopAppWhenExited([gateway, serve])
     }
-    await publishRunning(root, publicOrigin, children)
+    // A live app is never paused: what pauses one is about to delete its data.
+    if (!live) {
+      pauses = await listenForPause({
+        stateDirectory: developmentState,
+        onPause: (lease) => {
+          if (closing) {
+            lease.close()
+            return
+          }
+          process.stdout.write('Pausing for a command that changes the development data.\n')
+          turn.paused = { lease, session: pausedSession() }
+          shutdown()
+        },
+      }).catch(() => {
+        process.stderr.write('Commands that wipe development data need pnpm dev stopped first.\n')
+        return undefined
+      })
+    }
+    await publishRunning(root, publicOrigin, children, pauses?.path)
     // A live app's own watcher has been running since before setup, and never restarts anything.
     // TODO(#1542): it ends with a force-killed launcher, whose children keep running.
     closeWatch = live
@@ -754,6 +748,7 @@ async function main() {
     await stopped
   } finally {
     session.close()
+    pauses?.close()
     // A second Ctrl-C would otherwise skip the stop of a VM this run booted, or a live app's cleanup.
     const releaseVmGuard = guardVmStop(managedVm, vmBooted, { liveApp: Boolean(live) })
     closing = true
@@ -763,11 +758,14 @@ async function main() {
       await restart
       intentional = true
       await finishOwnedRun(children, stopOwned)
+      stoppedCleanly = true
     } finally {
       try {
-        const vmStopped = managedVm ? await finishVm(managedVm, vmBooted, { env: vmEnv }) : true
-        if (!vmStopped) {
-          process.exitCode = 1
+        // A paused run keeps its VM for the next one.
+        if (turn.paused && stoppedCleanly) {
+          Object.assign(turn.paused, { vmName: managedVm?.name, vmBooted, finishVm: stopOwnVm })
+        } else {
+          await stopOwnVm()
         }
       } finally {
         try {
@@ -780,7 +778,7 @@ async function main() {
           releaseVmGuard()
         }
         await savedLogs.finish()
-        if (reportStop && !designation) {
+        if (reportStop && !designation && !turn.paused) {
           process.stdout.write('Development app stopped; retained data and PostgreSQL preserved.\n')
         }
       }
@@ -805,7 +803,7 @@ async function warnIfRunnerStale(settings, stateDirectory) {
   }
 }
 
-main().catch((error) => {
+superviseWithPauses(main).catch((error) => {
   if (error instanceof DevelopmentSettingsError) {
     process.stderr.write(`${settingsRefusalLines(error).join('\n')}\n`)
     process.exitCode = 1

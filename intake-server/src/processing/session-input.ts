@@ -11,7 +11,7 @@ import type { BriefScope } from './brief/brief.service.ts'
 import { automationIntentNotes } from '#/capture/context-input.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
 import {
-  fail,
+  failDamaged,
   requireMediaRoom,
   requireNoteCapacity,
   sessionCaptureFields,
@@ -188,7 +188,7 @@ export function sessionLeadInputManifest(
     Buffer.from(media.sha256, 'hex'),
   )
   if (decoded.batchId !== snapshot.id || decoded.subjectIds.length > 0) {
-    fail('processing_media_binding_invalid')
+    failDamaged('processing_media_binding_invalid')
   }
   requireMediaRoom(media)
   const mediaNotes = [
