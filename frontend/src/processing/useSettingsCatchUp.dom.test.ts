@@ -1,9 +1,9 @@
 import { createElement, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { FAILED_READ_RECOVERY_MS } from '#/queries/useFreshRead'
-import { settingsInterval, useSettingsCatchUp } from './useSettingsCatchUp'
+import { settingsInterval, useRecentSettings, useSettingsCatchUp } from './useSettingsCatchUp'
 
 beforeEach(() => void vi.useFakeTimers())
 
@@ -47,4 +47,16 @@ test('settings are checked every 45 s, or sooner where the page already polls fa
   expect([false, 60_000, 5_000].map((poll) => settingsInterval(poll as number | false))).toEqual([
     45_000, 45_000, 5_000,
   ])
+})
+
+test('settings stop counting a minute after they were read, until they are read again', () => {
+  const { result, rerender } = renderHook((readAt: number) => useRecentSettings(readAt), {
+    initialProps: Date.now(),
+  })
+  act(() => void vi.advanceTimersByTime(59_000))
+  expect(result.current).toBe(true)
+  act(() => void vi.advanceTimersByTime(1_000))
+  expect(result.current).toBe(false)
+  rerender(Date.now())
+  expect(result.current).toBe(true)
 })

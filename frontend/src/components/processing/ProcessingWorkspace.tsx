@@ -105,7 +105,12 @@ import type { SessionListRead } from '#/agents/session-list'
 import { processingCommandRefusal } from '#/processing/command-refusal'
 import { freshEligibility } from '#/processing/fresh-eligibility'
 import { startFreshReason } from '#/processing/start-fresh'
-import { settingsInterval, useSettingsCatchUp } from '#/processing/useSettingsCatchUp'
+import {
+  settingsAreRecent,
+  settingsInterval,
+  useRecentSettings,
+  useSettingsCatchUp,
+} from '#/processing/useSettingsCatchUp'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
@@ -322,6 +327,7 @@ export function ProcessingWorkspace({
     refetchInterval: settingsInterval(pollInterval),
   })
   const agentSettings = settingsFresh.query
+  const settingsRecent = useRecentSettings(agentSettings.dataUpdatedAt)
   useSettingsCatchUp(decisions, queryKey, agentSettings.data?.revision, settingsKey)
 
   // A read that failed or paused keeps old data; it is withheld rather than shown as current.
@@ -462,7 +468,7 @@ export function ProcessingWorkspace({
     const settingsReady =
       !agents ||
       typeof job.start_fresh?.settings_revision !== 'string' ||
-      settingsFresh.settledAfterHintNow()
+      (settingsFresh.settledAfterHintNow() && settingsAreRecent(agentSettings.dataUpdatedAt))
     return (
       !busy &&
       !displayOnly &&
@@ -722,7 +728,7 @@ export function ProcessingWorkspace({
       { current: fresh.nonStatusCurrent, failed: false },
       agents && {
         revision: agentSettings.data?.revision,
-        current: settingsFresh.nonStatusCurrent,
+        current: settingsFresh.nonStatusCurrent && settingsRecent,
         failed: settingsFresh.phase === 'failed',
       },
     )

@@ -621,6 +621,10 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Pressing it also needs reads started after the last live hint, for Processing and, where used, for the settings. Other commands keep their own gate.
   - Processing alone says if the batch is archived. The session page no longer falls back to the history's decision, and its divider offers Start fresh on the session Processing names.
   - While the page's history lags behind a newer session, the message box's Start fresh still waits, as its other controls do, until the operator turns the box to that session. It would otherwise replace a session the page doesn't show.
-  - `useSettingsCatchUp` reads the older side again at once, then every 15 s until they agree. The design's "newest successful read under 60 s old" isn't tested for separately: a check that fails, pauses or runs out of time already counts as failed, and one runs every 45 s.
+  - `useSettingsCatchUp` reads the older side again at once, then every 15 s until they agree. Settings also stop counting 60 s after they were read (`useRecentSettings`), as the spec asks.
   - A batch past the session list's summary cap has no `paused`, so its Pause is disabled and says where to do it.
   - Impact check: searched `start_fresh`, `startFreshReason` and `freshReason` for every surface that offers Start fresh; `batch.archived` in `ProcessingWorkspace.tsx`, whose other uses gate Capture edits and stay; and every caller of `saveSettings`. The settings fixture in `frontend/src/test/agents-section.tsx` answered reads after a save with the old settings, which a server can't do, and now remembers the save.
+  - Round 1 (`85e218e75`): one blocking, introduced, and two minor, pre-existing. All fixed.
+    - A failed refresh of the Agents page's first page held back Start fresh on later pages that had read well. Each row now goes by its own page's read.
+    - Settings › Agents didn't check the settings on a timer while its slot meter shows. It now does, every 45 s.
+    - Settings read over 60 s ago still counted. They no longer do, at display or at the press.

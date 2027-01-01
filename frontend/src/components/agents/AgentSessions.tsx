@@ -29,7 +29,11 @@ import {
 import { FILTER_LABELS, NOTHING_MATCHES, plural, type SessionListRead } from '#/agents/session-list'
 import { useSessionList } from '#/agents/useSessionList'
 import { freshEligibility } from '#/processing/fresh-eligibility'
-import { settingsInterval, useSettingsCatchUp } from '#/processing/useSettingsCatchUp'
+import {
+  settingsInterval,
+  useRecentSettings,
+  useSettingsCatchUp,
+} from '#/processing/useSettingsCatchUp'
 import { PauseButton } from './PauseButton'
 import { PauseAllAgents } from './PauseAllAgents'
 import { AgentsSkeleton } from './AgentsSkeleton'
@@ -166,7 +170,7 @@ export function AgentSessions({ client }: Props) {
     includeDisplay: true,
     refetchInterval: poll === false ? 10000 : poll,
   })
-  const { fresh, rows, statusStale, rowStale } = sessionList
+  const { fresh, rows, statusStale, rowStale, rowFailed } = sessionList
   // Until the chosen filter's first read lands, the last one keeps the summary and chips in place.
   const selected = sessionList.list
   const list = selected ?? sessionList.previous
@@ -178,6 +182,7 @@ export function AgentSessions({ client }: Props) {
     refetchInterval: settingsInterval(poll),
   })
   const settings = settingsFresh.query
+  const settingsRecent = useRecentSettings(settings.dataUpdatedAt)
   useSettingsCatchUp(
     rows.map((row) => row.start_fresh),
     serverQueryKey(scope, 'agent-sessions'),
@@ -188,10 +193,10 @@ export function AgentSessions({ client }: Props) {
   const freshReason = (session: AgentSessionDto) =>
     freshEligibility(
       session.start_fresh,
-      { current: !rowStale.has(session.job_id), failed: fresh.phase === 'failed' },
+      { current: !rowStale.has(session.job_id), failed: rowFailed.has(session.job_id) },
       {
         revision: settings.data?.revision,
-        current: settingsFresh.nonStatusCurrent,
+        current: settingsFresh.nonStatusCurrent && settingsRecent,
         failed: settingsFresh.phase === 'failed',
       },
     )

@@ -1,10 +1,32 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import type { StartFreshEligibilityDto } from '@invimport/contracts'
 import { FAILED_READ_RECOVERY_MS } from '#/queries/useFreshRead'
 
 /** How often the agent settings are read again while a display or decision depends on them. */
 export const SETTINGS_VERIFY_MS = 45_000
+
+/** How old the settings a decision is compared with may be, however quiet the connection. */
+const SETTINGS_MAX_AGE_MS = 60_000
+
+export function settingsAreRecent(readAt: number) {
+  return Date.now() - readAt < SETTINGS_MAX_AGE_MS
+}
+
+/** `settingsAreRecent`, turning false on its own once the read is too old. */
+export function useRecentSettings(readAt: number) {
+  const [expired, setExpired] = useState<number | null>(null)
+  // A timer, since nothing else renders when a read only gets older.
+  useEffect(() => {
+    const timer = setTimeout(
+      () => setExpired(readAt),
+      Math.max(0, readAt + SETTINGS_MAX_AGE_MS - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [readAt])
+
+  return expired !== readAt && settingsAreRecent(readAt)
+}
 
 /** A caller's own poll interval, or the settings check's when that is sooner. */
 export function settingsInterval(poll: number | false) {
