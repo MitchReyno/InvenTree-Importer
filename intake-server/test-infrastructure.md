@@ -83,9 +83,10 @@ Each runs its whole tier and refuses arguments. To run named files, use `pnpm db
 
 - Use it for several database-heavy files. Starting it costs a few seconds, so one small file is no faster. It gains nothing where Docker runs natively, and CI doesn't use it.
 - It refuses functional files, which start processes and read the host.
-- It copies the checkout's tracked and new files as they are now, without ignored ones such as `.env`. Results print as usual, but a file a test writes stays in the copy.
-- Each checkout runs once at a time. Docker refuses a second run because its container name is in use.
+- It copies tracked files as they are now, and new files in a package's `src`, `tests`, `scripts` or `migrations`. Ignored files and new dotfiles stay out, and Docker must be local. A file a test writes stays in the copy.
+- One run at a time, whatever the checkout. A second is refused; run it without the option.
 - The `bench-intake-test-beside` volume holds the copies and their Linux packages. A copy unused for a week is dropped. Remove the volume at any time with `docker volume rm bench-intake-test-beside`.
+- It runs the same cases as the host would, `TEST_PROFILE` included.
 - Its databases carry a marker in their names (`INTAKE_TEST_PROCESS_SPACE`). Cleanup drops a sealed batch database when its process is gone, and the container and the host cannot see each other's processes.
 
 The PostgreSQL tier runs four test files at a time and the functional tier two. Each file uses its own random databases, roles, ports and temporary directories.

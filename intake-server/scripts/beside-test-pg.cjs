@@ -6,8 +6,19 @@ const { lstatSync, readFileSync } = require('node:fs')
 const { resolve } = require('node:path')
 const { TEST_PG } = require('./test-pg.cjs')
 
-/** Holds each checkout's copy with its Linux packages, and the package store they share. */
-const CACHE_VOLUME = 'bench-intake-test-beside'
+/**
+ * The container, and the volume with each checkout's copy, its Linux packages and the package store.
+ * One run at a time, whatever its checkout: runs would share the server's ports, and the next run
+ * can then tell that a database left in this process space has no owner.
+ */
+const BESIDE = 'bench-intake-test-beside'
+const PROCESS_SPACE = 'b000000000001'
+/** The host's settings that choose how much a test does, so a file runs the same cases here. */
+const TEST_SETTINGS = ['CI', 'TEST_PROFILE', 'INTAKE_TEST_FAST_CLOCK_SPEED']
+/** Where a new file is copied from. One elsewhere, or a dotfile, may hold a credential. */
+const NEW_SOURCE = /^(?!.*(^|\/)\.)[a-z-]+\/(migrations|scripts|src|tests)\//
+/** `docker run` could not start the container, as when its name is in use. */
+const NOT_STARTED = 125
 /** A checkout's copy is dropped once no run has used it for this long. */
 const UNUSED_DAYS = 7
 
@@ -25,7 +36,7 @@ cd "$copy"
 find . -name node_modules -prune -o ! -type d -exec rm -f {} +
 tar -xf -
 corepack enable
-if ! pnpm install --frozen-lockfile --prefer-offline --store-dir /cache/store >/tmp/install.log 2>&1; then
+if ! CI=1 pnpm install --frozen-lockfile --prefer-offline --store-dir /cache/store >/tmp/install.log 2>&1; then
   cat /tmp/install.log >&2
   exit 1
 fi
@@ -50,21 +61,19 @@ function besideArguments(checkout, files, nodeVersion) {
     '--rm',
     '--interactive',
     '--init',
-    // One run at a time for each checkout: a second would replace the files under the first.
     '--name',
-    `${CACHE_VOLUME}-${copy}`,
+    BESIDE,
     '--label',
     `${TEST_PG.ownerLabel}=${TEST_PG.owner}`,
     '--network',
     `container:${TEST_PG.container}`,
     '--volume',
-    `${CACHE_VOLUME}:/cache`,
-    '--env',
-    'CI=1',
+    `${BESIDE}:/cache`,
     '--env',
     'COREPACK_HOME=/cache/corepack',
     '--env',
-    `INTAKE_TEST_PROCESS_SPACE=b${copy}`,
+    `INTAKE_TEST_PROCESS_SPACE=${PROCESS_SPACE}`,
+    ...TEST_SETTINGS.flatMap((name) => ['--env', name]),
     '--env',
     'INTAKE_TEST_ADMIN_URL',
     '--env',
@@ -88,21 +97,24 @@ function insideUrl(adminUrl) {
 }
 
 /**
- * The checkout's files as they are now, committed or not, NUL-separated. Ignored files, such as a
- * root `.env`, are left out.
+ * The checkout's tracked files as they are now, and its new source files, NUL-separated. Ignored
+ * files, such as a root `.env`, are left out.
  */
 function checkoutFiles(checkout) {
-  const listed = spawnSync(
-    'git',
-    ['-C', checkout, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-  )
-  if (listed.status !== 0) {
-    throw new Error('checkout_files_unreadable')
+  const listed = (...options) => {
+    const result = spawnSync('git', ['-C', checkout, 'ls-files', '-z', ...options], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    })
+    if (result.status !== 0) {
+      throw new Error('checkout_files_unreadable')
+    }
+    return result.stdout.split('\0')
   }
+  const added = listed('--others', '--exclude-standard').filter((file) => NEW_SOURCE.test(file))
   const present = (file) =>
     file && lstatSync(resolve(checkout, file), { throwIfNoEntry: false })?.isDirectory() === false
-  return [...new Set(listed.stdout.split('\0'))].filter(present).join('\0')
+  return [...new Set([...listed('--cached'), ...added])].filter(present).join('\0')
 }
 
 const exited = (child) =>
@@ -111,8 +123,22 @@ const exited = (child) =>
     child.once('exit', (code) => done(code ?? 1))
   })
 
+/** The copy must stay on this machine, so Docker has to be reached through a local socket. */
+function requireLocalDocker(docker, env) {
+  const context = spawnSync(
+    docker,
+    ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
+    { encoding: 'utf8', env },
+  )
+  const host = env.DOCKER_HOST || (context.status === 0 ? context.stdout.trim() : '')
+  if (!/^(unix|npipe):\/\//.test(host)) {
+    throw new Error('beside_pg_needs_local_docker')
+  }
+}
+
 /** Runs the files and returns the launcher's exit status. */
 async function runBeside(docker, files, env, checkout = resolve(__dirname, '../..')) {
+  requireLocalDocker(docker, env)
   const nodeVersion = readFileSync(resolve(checkout, '.node-version'), 'utf8').trim()
   const list = checkoutFiles(checkout)
   // Without this, macOS tar adds a `._` file beside each one that has extended attributes.
@@ -130,7 +156,19 @@ async function runBeside(docker, files, env, checkout = resolve(__dirname, '../.
   tar.stdin.on('error', () => undefined)
   tar.stdin.end(list)
   const [packed, ran] = await Promise.all([exited(tar), exited(container)])
+  if (ran === NOT_STARTED) {
+    process.stderr.write(
+      'The container did not start. If another run is using it, wait for that or leave out --beside-pg.\n',
+    )
+  }
   return ran || packed
 }
 
-module.exports = { besideArguments, besideFiles, checkoutFiles, insideUrl, runBeside }
+module.exports = {
+  besideArguments,
+  besideFiles,
+  checkoutFiles,
+  insideUrl,
+  requireLocalDocker,
+  runBeside,
+}

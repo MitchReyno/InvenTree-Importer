@@ -29,7 +29,7 @@ Leave full `pnpm test:intake:integration` and `pnpm test:intake:functional` runs
 Integration uses `test:pg`. Functional uses `test:functional`, which runs `test:functional:parallel` then, on success, `test:functional:serial`.
 The serial script runs the serial files one at a time and then `test:functional:mounted`, the built-in runner on the `vm-mounted` files.
 Run only individual affected files locally, with `pnpm db:intake test:files <file>...`. It starts the test server if needed and runs the named integration and functional files against it, two at a time, then any serial files one at a time.
-Paths are relative to `intake-server`, for example `pnpm db:intake test:files src/header/routes.integration.test.ts`. A route test is an integration test, so run it this way: it is not in `pnpm test`.
+Paths are relative to `intake-server`, for example `pnpm db:intake test:files src/header/routes.integration.test.ts`. Run route tests this way too: they are integration tests, not in `pnpm test`.
 For several database-heavy integration files, [`--beside-pg`](test-infrastructure.md#running-beside-the-server) is faster.
 
 Use the [named-file launcher](test-infrastructure.md#named-files) for filtered runs.
