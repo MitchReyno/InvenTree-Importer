@@ -25,7 +25,7 @@ import {
   operatorClient,
   operatorReview,
 } from '#/test/operator-review'
-import { mountFollowed, splitBatch } from '#/test/followed-batch'
+import { mountFollowed, observedBatch, observedPhoto, splitBatch } from '#/test/followed-batch'
 import { photoEvidence } from '#/test/media-evidence'
 import { fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
@@ -343,6 +343,37 @@ test('a split made elsewhere under a draft leaves the unused files counted, unle
   await page.readAgain('operator-review')
   expect(await header.findByText('Status unavailable', {}, { timeout: 5000 })).toBeVisible()
   expect(header.queryByRole('link', badge)).toBeNull()
+})
+
+test('the Map takes a newer batch while a region is being edited, even once its save has no answer', async () => {
+  const user = userEvent.setup()
+  const files: MediaSnapshotDto = {
+    batch_id: batchId,
+    revision: observedBatch.revision,
+    groups: [],
+    evidence: [observedPhoto],
+    attachments: [],
+    derivations: [],
+  }
+  validate('MediaSnapshot', files)
+  const media = { snapshot: vi.fn(async () => files) } as unknown as MediaClient
+  const page = mountFollowed('review/map', observedBatch, undefined, undefined, media)
+  await user.click(await screen.findByRole('button', { name: /^Show links for/ }))
+  await user.click(await screen.findByRole('button', { name: /^Adjust (?!regions)/ }))
+  const left = await screen.findByLabelText('Left')
+  await user.clear(left)
+  await user.type(left, '2')
+  const lots = within(await screen.findByRole('region', { name: 'Lots' }))
+  await page.agentAddsLot()
+  expect((await lots.findAllByText('LED reel 1')).length).toBeGreaterThan(0)
+  expect(left).toHaveValue(2)
+
+  page.client.edit.mockRejectedValueOnce(new Error('offline'))
+  await user.click(screen.getByRole('button', { name: 'Save region' }))
+  expect(await screen.findByText(/Save not confirmed/)).toBeVisible()
+  await page.agentAddsLot()
+  expect((await lots.findAllByText('LED reel 2')).length).toBeGreaterThan(0)
+  expect(left).toHaveValue(2)
 })
 
 test('a read that recovers after a move to Processing leaves its drawer open', async () => {
