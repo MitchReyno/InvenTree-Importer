@@ -8,7 +8,7 @@ const { chmod, lstat, mkdir, readFile, rm } = require('node:fs/promises')
 const { connect, createServer } = require('node:net')
 const { join } = require('node:path')
 const { bindSessionEnd } = require('./session.cjs')
-const { inspectProcess } = require('./supervisor-lock.cjs')
+const { supervisorRunning } = require('./supervisor-lock.cjs')
 
 const ASK = 'pause\n'
 const PAUSED = 'paused\n'
@@ -75,7 +75,9 @@ async function pauseSocket(root) {
   )
   // A killed run leaves its record behind, so it must be the lock holder's, and alive.
   const current =
-    Number.isInteger(lock?.pid) && running?.supervisor === lock.pid && inspectProcess(lock.pid)
+    Number.isInteger(lock?.pid) &&
+    running?.supervisor === lock.pid &&
+    (await supervisorRunning(root))
   if (!current || typeof running.pause !== 'string') {
     return undefined
   }

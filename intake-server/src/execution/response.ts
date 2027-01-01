@@ -1,7 +1,7 @@
 import { strictJson } from '@invimport/contracts/json'
 import { clock } from '#/time/clock.ts'
 import { transferTimeoutMs } from '#/inventory/transport.ts'
-import { pk, type StockOperation } from './plan.ts'
+import { pk } from './plan.ts'
 
 const MAX_BODY_BYTES = 20 * 1024 * 1024 + 8192
 
@@ -128,13 +128,4 @@ export function responsePk(value: unknown): string {
   const result = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value
   pk(result)
   return result
-}
-
-export function stockMatches(value: Record<string, unknown>, operation: StockOperation): boolean {
-  return (
-    responsePk(value.part) === operation.part &&
-    (value.location === null ? null : responsePk(value.location)) === operation.location &&
-    value.quantity === operation.quantity &&
-    value.barcode === operation.barcode
-  )
 }

@@ -3,9 +3,9 @@ import { canonical, DecodeError } from '@invimport/contracts/json'
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
-import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { MEDIA_PLAN, STOCK_PLAN } from '#test/support/fake-executor.ts'
+import { STOCK_PLAN } from '#test/support/fake-executor.ts'
 import {
   fakeManualBatch,
   LOTS,
@@ -30,7 +30,12 @@ describe('prepare-selection.service', () => {
       assert.deepEqual(result.preparation.selected_lot_ids, LOTS)
       assert.deepEqual(result.preparation.remaining_lot_ids, [])
       const [row] = tables.manual_preparation!
-      assert.deepEqual(JSON.parse(String(row!.plan_bytes)), STOCK_PLAN)
+      const [basis] = tables.manual_preparation_record_basis!
+      assert.deepEqual(JSON.parse(String(row!.plan_bytes)), {
+        ...STOCK_PLAN,
+        // Its files are named for what this batch's basis holds.
+        recordFiles: { basisDigest: sha256(basis!.basis_bytes as Buffer).toString('hex') },
+      })
       assert.strictEqual(
         result.preparation.plan_sha256,
         sha256(row!.plan_bytes as Buffer).toString('hex'),
@@ -139,19 +144,19 @@ describe('prepare-selection.service', () => {
   })
 
   test('a plan too large to approve is an issue naming what to choose fewer of', () => {
-    const { plan } = newRecordsPlan({ version: 3, lines: 1 })
+    const { plan } = newRecordsPlan({ lines: 1 })
     const many = <T>(item: T, length: number) => Array.from({ length }, () => item)
     const code = (changed: object) =>
-      planCapacityIssue({ ...plan, ...changed } as ExecutablePlan)?.code
+      planCapacityIssue({ ...plan, ...changed } as EffectsPlan)?.code
     const evidence = (length: number, byteSize = '5') =>
       Array.from({ length }, (_, index) => ({
-        ...MEDIA_PLAN.evidence[0]!,
+        ...plan.evidence[0]!,
         versionId: testId('d', index + 1),
         byteSize,
       }))
 
     assert.isNull(planCapacityIssue(STOCK_PLAN))
-    assert.isNull(planCapacityIssue(plan as ExecutablePlan))
+    assert.isNull(planCapacityIssue(plan as EffectsPlan))
     assert.strictEqual(code({ parts: many(plan.parts[0], 11) }), 'effects_capacity')
     assert.strictEqual(code({ operations: many(plan.operations[0], 11) }), 'effects_capacity')
     assert.strictEqual(code({ gapsFills: many({}, 33) }), 'gaps_fill_capacity')
@@ -170,7 +175,7 @@ describe('prepare-selection.service', () => {
       return planCapacityIssue({
         ...plan,
         effects: Array.from({ length: effects }, () => effect),
-      } as ExecutablePlan)
+      } as EffectsPlan)
     }
 
     assert.isNull(over(4, 100))

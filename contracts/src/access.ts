@@ -77,4 +77,4 @@ export type BootstrapDto = Static<typeof Bootstrap>
 export type SignInStartDto = Static<typeof SignInStart>
 
 /** Why a sign-in ended without a session, as `sign_in` in the address it returns to. */
-export type SignInFailure = 'failed' | 'unavailable' | 'access_denied'
+export type SignInFailure = 'failed' | 'unavailable'

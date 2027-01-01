@@ -1,9 +1,7 @@
 import { claimsReader, type ClaimsReader } from '#/execution/claims.service.ts'
-import { effectsCapable } from '#/execution/effects/effects-plan.ts'
 import {
   catalogueCreationAdmitted,
   existingPartChangesAdmitted,
-  stageEffectsAdmitted,
   stockDetailsAdmitted,
 } from '#/execution/effects/effects-capability.ts'
 import { selectSubjectReviews } from './reviews.repository.ts'
@@ -16,14 +14,7 @@ import type { ManualIssueDto } from '@invimport/contracts'
 import type { DevConfig } from '#/config.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
-import {
-  lockStockSource,
-  stockSourceHistory,
-  stockDeployment,
-  type StockDeployment,
-} from '#/execution/source.service.ts'
-import { mediaDeployment, type MediaDeployment } from '#/execution/media-source.service.ts'
-import type { StockPlan } from '#/execution/plan.ts'
+import { lockStockSource, stockSourceHistory } from '#/execution/source.service.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import { redactRuns } from './run-access.service.ts'
@@ -33,38 +24,25 @@ export interface ManualConfig extends DevConfig {
   readOrigin?: string
   mediaEnabled?: boolean
 }
-export type DeploymentBinding = StockDeployment | MediaDeployment | EffectsDeployment
-
-export function isEffectsBinding(
-  binding: DeploymentBinding | null | undefined,
-): binding is EffectsDeployment {
-  return effectsCapable(binding?.capability)
-}
 
 export async function deploymentBinding(
   client: PoolClient,
   config: ManualConfig,
-): Promise<DeploymentBinding | null> {
+): Promise<EffectsDeployment | null> {
   if (!config.deploymentId || !config.readOrigin) {
     return null
   }
-  const input = {
+  return effectsDeployment(client, {
     deploymentId: config.deploymentId,
     targetId: config.targetId,
     contextId: config.targetContextId,
     origin: config.readOrigin,
-  }
-  const stock = await stockDeployment(client, input)
-  if (stock) {
-    return stock
-  }
-  return (await mediaDeployment(client, input)) ?? (await effectsDeployment(client, input))
+  })
 }
 
-/** Whether this deployment can apply `/3`'s Part images and gaps fills, as preparation decides. */
+/** Whether there is a deployment to apply Part images and gaps fills; every one can. */
 export function stageEffectsDeployed(config: ManualConfig) {
-  return async (client: PoolClient) =>
-    stageEffectsAdmitted((await deploymentBinding(client, config))?.capability)
+  return async (client: PoolClient) => (await deploymentBinding(client, config)) !== null
 }
 
 /** Whether this deployment adds stock with its details and tags, as preparation decides. */
@@ -182,33 +160,5 @@ export async function currentReviews(
 export function requireReviews(material: ManualMaterial, reviews: ReviewBinding[]) {
   if (reviews.length !== material.subjects.length) {
     fail('current_review_required', 409)
-  }
-}
-
-export function stockPlan(
-  binding: StockDeployment,
-  sourceId: string,
-  originalSourceKey: string,
-  material: ManualMaterial,
-): StockPlan {
-  return {
-    version: 'bench-stock-plan/1',
-    deploymentId: binding.deploymentId,
-    epoch: binding.epoch,
-    targetId: binding.targetId,
-    contextId: binding.contextId,
-    continuity: binding.continuity,
-    build: binding.build,
-    capability: binding.capability,
-    sourceId,
-    originalSourceKey,
-    operations: material.effects.map((value) => ({
-      operationKey: value.lot_id,
-      contributionKey: value.contribution_key,
-      part: value.part_id ?? fail('unsupported_part_creation', 409),
-      location: value.location_id,
-      quantity: value.quantity,
-      barcode: value.barcode,
-    })),
   }
 }

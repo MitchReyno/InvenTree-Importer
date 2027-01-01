@@ -27,7 +27,7 @@ const object = <T extends TProperties>(properties: T) =>
 
 const text = Type.String({ maxLength: 256 })
 const ArchiveBytes = Type.String({ pattern: '^[1-9][0-9]{0,8}$' })
-/** Ten stock lines with up to eight stock attachments each, under `bench-effects-plan/3`. */
+/** Ten stock lines with up to eight stock attachments each. */
 const MAX_STOCK_ATTACHMENTS = 80
 const MAX_SELECTED_LOTS = 10
 const selected = Type.Array(Id, { minItems: 1, maxItems: MAX_SELECTED_LOTS, uniqueItems: true })
@@ -133,11 +133,6 @@ export const ManualPartAttachment = Type.Union([
   object({ ...partAttachmentFields, part_id: Type.Null(), part_operation_key: Id }),
 ])
 const capability = Type.Union([
-  Type.Literal('owned-fake-stock/1'),
-  Type.Literal('owned-fake-media/1'),
-  Type.Literal('owned-fake-effects/1'),
-  Type.Literal('owned-fake-effects/2'),
-  Type.Literal('owned-fake-effects/3'),
   Type.Literal('owned-fake-effects/4'),
   Type.Literal('owned-fake-effects/5'),
   Type.Literal('inventree-effects/1'),
@@ -320,8 +315,6 @@ export const EffectAnswer = Type.Union([
   object({ kind: Type.Literal('keep_as_found'), remote_pk: PositivePk }),
 ])
 export const ManualRecoveryCommand = Type.Union([
-  object({ expected_run_revision: Revision, operation_keys: selected }),
-  object({ expected_run_revision: Revision, attachment_keys: selected }),
   object({ expected_run_revision: Revision, effect_keys: selected }),
   object({ expected_run_revision: Revision, assessment_keys: selected }),
   object({ expected_run_revision: Revision, effect_key: Id, answer: EffectAnswer }),
@@ -369,37 +362,6 @@ export const ManualRun = object({
   ),
   /** Why a queued dispatch has not started yet, while the runner refuses to start it. */
   dispatch_waiting: Type.Optional(writerWait),
-  attachments: Type.Optional(
-    Type.Array(
-      object({
-        artifact_key: Id,
-        lot_id: Id,
-        lot_label: text,
-        version_id: Id,
-        blob_sha256: Digest,
-        byte_size: Type.String({ pattern: '^[1-9][0-9]{0,7}$' }),
-        kind: Type.Union([Type.Literal('original'), Type.Literal('derived')]),
-        certainty: Type.Union([
-          Type.Literal('none'),
-          Type.Literal('unknown'),
-          Type.Literal('confirmed'),
-        ]),
-        remote_pk: Type.Union([PositivePk, Type.Null()]),
-        verification: Type.Union([
-          Type.Literal('matches'),
-          Type.Literal('missing_or_changed'),
-          Type.Literal('unavailable'),
-          Type.Null(),
-        ]),
-        recovery_action: Type.Union([
-          Type.Literal('repair_attachment'),
-          Type.Literal('verify_attachment'),
-          Type.Null(),
-        ]),
-      }),
-      { maxItems: MAX_STOCK_ATTACHMENTS },
-    ),
-  ),
   operations: Type.Array(
     object({
       operation_key: Id,
@@ -410,7 +372,6 @@ export const ManualRun = object({
         (['none', 'confirmed', 'unknown'] as const).map((value) => Type.Literal(value)),
       ),
       remote_pk: Type.Union([PositivePk, Type.Null()]),
-      recovery_allowed: Type.Boolean(),
       /** Where the approved line puts its stock, so a lost create can say where to look. */
       part_label: Type.Optional(text),
       location_label: Type.Optional(text),

@@ -2,13 +2,11 @@ import type { PoolClient } from 'pg'
 import { assert, describe, expect, test } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
 import { sha256 } from '#/digest.ts'
-import type { StockDeployment } from '#/execution/source.service.ts'
 import {
   currentReviews,
   deploymentBinding,
   requireReviews,
   stockDetailsDeployed,
-  stockPlan,
   type ManualConfig,
 } from './authority.service.ts'
 import { fakeManualBatch } from '#test/support/fake-manual-batch.ts'
@@ -66,42 +64,6 @@ describe('authority.service', () => {
     )
   })
 
-  test('a stock plan carries each lot and refuses one with no existing Part', () => {
-    const binding = {
-      deploymentId: 'deployment',
-      epoch: 'epoch',
-      targetId: 'target',
-      contextId: 'context',
-      continuity: 'kept',
-      build: 'bench-stock/1',
-      capability: 'owned-fake-stock/1',
-    } as unknown as StockDeployment
-    const effect = {
-      lot_id: 'lot',
-      contribution_key: 'contribution',
-      part_id: '9',
-      location_id: null,
-      quantity: '10',
-      barcode: 'code',
-    }
-    const plan = stockPlan(binding, 'source', 'key', material({ effects: [effect] }))
-
-    assert.include(plan, { version: 'bench-stock-plan/1', sourceId: 'source', epoch: 'epoch' })
-    assert.deepEqual(plan.operations, [
-      {
-        operationKey: 'lot',
-        contributionKey: 'contribution',
-        part: '9',
-        location: null,
-        quantity: '10',
-        barcode: 'code',
-      },
-    ])
-    expect(() =>
-      stockPlan(binding, 'source', 'key', material({ effects: [{ ...effect, part_id: null }] })),
-    ).toThrow('unsupported_part_creation')
-  })
-
   test('without a deployment and a read origin nothing is looked up', async () => {
     const { pool, queries } = fakePool([])
     const client = pool as unknown as PoolClient
@@ -116,12 +78,12 @@ describe('authority.service', () => {
     const batch = fakeManualBatch()
     const deployed = () => stockDetailsDeployed(batch.config)(batch.client)
 
-    assert.isFalse(await deployed())
-    Object.assign(batch.tables.executor_deployment![0]!, {
-      capability: 'owned-fake-effects/5',
-      build: 'bench-effects/5',
-    })
     assert.isTrue(await deployed())
+    Object.assign(batch.tables.executor_deployment![0]!, {
+      capability: 'owned-fake-effects/4',
+      build: 'bench-effects/4',
+    })
+    assert.isFalse(await deployed())
     batch.config.deploymentId = undefined
     assert.isFalse(await deployed())
   })

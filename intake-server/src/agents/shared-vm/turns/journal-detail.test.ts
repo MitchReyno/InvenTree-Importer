@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { assert, describe, test } from 'vitest'
 import { commandDigest } from '#/agents/shared-vm/journal.ts'
-import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { manualClock, useClock } from '#test/support/clocks.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import {
   DETAIL_WAIT_MS,
@@ -14,16 +14,17 @@ import {
 } from './journal-detail.ts'
 import type { TurnEnd } from './turn-end.ts'
 
-useSystemClock()
-
 describe('journal-detail', () => {
   const command = { attemptId: 'attempt', turn: '1' }
   const rateLimit = { kind: 'rate_limit', result: 'success', http_status: 429 } as const
 
+  /** An attempt's journal path, with the wait for a write ending only when the test moves `time`. */
   async function journal(t: TestHooks) {
+    const time = manualClock()
+    useClock(t, time.clock)
     const root = await mkdtemp(join(tmpdir(), 'journal-detail-'))
     testCleanup(t).after(() => rm(root, { recursive: true, force: true }))
-    return { root, path: join(root, 'attempt-1') }
+    return { root, path: join(root, 'attempt-1'), time }
   }
 
   test('a failed turn keeps its cause and provider error', async (t) => {
@@ -154,9 +155,7 @@ describe('journal-detail', () => {
 
   test('a slow write is left to finish once the wait is over', async (t) => {
     const log = captureLogs(t)
-    const time = manualClock()
-    useClock(t, time.clock)
-    const { root, path } = await journal(t)
+    const { root, path, time } = await journal(t)
     const end: TurnEnd = { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' }
     const recording = recordDetail(path, command, end)
     // No file operation can complete before this turn of the event loop ends.

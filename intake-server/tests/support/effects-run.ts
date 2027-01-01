@@ -71,7 +71,7 @@ export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: Fa
   if (!tables.executor_supported_operation!.length) {
     await retainSupportedIndex(client, RUN.runId, plan)
   }
-  const inventory = fakeInventory(plan, instead)
+  const inventory = fakeInventory(instead)
   const witnessed: { intentId: string; sent: number }[] = []
   const deps: ApplyDependencies = {
     pool,
@@ -84,10 +84,7 @@ export async function effectsRun(plan: EffectsPlan, instead?: Instead, state: Fa
       },
     },
     claimToken: randomUUID(),
-    profile: {
-      ...ownedProfile('http://127.0.0.1:4310', plan),
-      effectsCapability: plan.capability as never,
-    },
+    profile: ownedProfile('http://127.0.0.1:4310', plan),
     stopped: () => false,
     mediaStore: { read: approvedFile } as unknown as ApplyDependencies['mediaStore'],
   }

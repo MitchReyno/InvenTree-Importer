@@ -181,7 +181,14 @@ export function AgentsSection({
 
   const sessionsSubsection = (limit: number) => (
     <SessionsForm
-      slots={<SlotMeter list={sessions.data} failed={sessions.isError} limit={limit} />}
+      slots={
+        <SlotMeter
+          list={sessions.data}
+          failed={sessions.isError}
+          limit={limit}
+          current={sessionsFresh.nonStatusCurrent}
+        />
+      }
       pause={
         <SettingRow
           label="Pause all agents"

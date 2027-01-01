@@ -111,7 +111,7 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 - A case that needs longer than two minutes, such as a long seeded sequence, sets its own `timeout`. Do not set a shorter one to keep a test fast: that is a budget's work, and a slow runner would fail a required check. Some intake tests still set a shorter one from before this rule.
 - Contracts' deep project has 18 minutes a case, since one large contract's case can run for minutes in the `deep` profile. The step's limit covers every case together, so it can stop the run first.
 - `pytest` has no limit for one case, and the end-to-end fixture's own tests have five minutes. `pnpm test:tooling` stops a file after five minutes.
-- In a [deep run](#deep-runs-in-ci) a Node package's case has 5 minutes. The intake unit step has 30 minutes, and the jobs that do only deep work have longer limits: 40 minutes for the Contracts deep step and 50 for an integration or functional deep job's, where a case has none.
+- In a [deep run](#deep-runs-in-ci) a case in a Node package or the frontend has 5 minutes. The intake unit and frontend component steps have 30 minutes, and the jobs that do only deep work have longer limits: 40 minutes for the Contracts deep step and 50 for an integration or functional deep job's, where a case has none.
 
 ## Run profiles and the test kit
 
@@ -120,14 +120,14 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects.
 Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
 
-| Profile | When                                 | Counts                                               |
-| ------- | ------------------------------------ | ---------------------------------------------------- |
-| `quick` | Local default                        | A tenth of `ci`, at least 5 and never more than `ci` |
-| `ci`    | CI's test jobs, except in a deep run | The pinned table in `test-kit/src/profile.ts`        |
-| `deep`  | CI's [deep runs](#deep-runs-in-ci)   | Ten times `ci`                                       |
+| Profile | When                                 | Counts                                                                               |
+| ------- | ------------------------------------ | ------------------------------------------------------------------------------------ |
+| `quick` | Local default                        | A tenth of `ci`, at least 5 and never more than `ci`                                 |
+| `ci`    | CI's test jobs, except in a deep run | The pinned table in `test-kit/src/profile.ts`                                        |
+| `deep`  | CI's [deep runs](#deep-runs-in-ci)   | Ten times `ci`, or the harness's `DEEP_COUNTS` entry when its `ci` count was lowered |
 
 - Only the count a harness scales (seeds, steps or cases) changes; step bounds, variants and pinned seeds stay fixed, and a `deep` run extends a pinned seed list with derived seeds.
-- A seeded case does ten times its `ci` work in a `deep` run, so `node-projects.cjs` gives the Node packages' cases a longer deadline in that profile.
+- A seeded case runs at ten times its `ci` count (or its `DEEP_COUNTS` floor) in a `deep` run, so `node-projects.cjs` gives the Node packages' cases a longer deadline in that profile.
 - Checks that a run reached every case (the `saw…` flags, a required-reach set) run only outside `quick`, which has too few seeds to reach them all.
 - Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, naming exactly the tuples whose run started.
   CI logs carry these lines, and each job of a deep run tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.

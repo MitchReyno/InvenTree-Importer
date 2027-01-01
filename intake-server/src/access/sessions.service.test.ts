@@ -4,7 +4,7 @@ import type { Pool, PoolClient } from 'pg'
 import { captureLogs } from '#test/support/logs.ts'
 import { manualClock, useClock } from '#test/support/clocks.ts'
 import { stored, type AccessContext } from './context.ts'
-import type { IdentityBinding } from './identities.repository.ts'
+import type { IdentityBinding, ServerBinding } from './identities.repository.ts'
 import { sessionKeys } from './keys.ts'
 import { ProviderError, type IdentityProvider, type RefreshOutcome } from './provider.ts'
 import type { SessionRow } from './schema.ts'
@@ -24,7 +24,7 @@ import {
 // One session, kept as `sessions.repository.ts` keeps it; its integration tests prove the SQL.
 const table = vi.hoisted(() => ({
   session: undefined as SessionRow | undefined,
-  owner: undefined as IdentityBinding | undefined,
+  identity: undefined as IdentityBinding | undefined,
   refuseStore: false,
 }))
 vi.mock('./sessions.repository.ts', () => {
@@ -43,7 +43,7 @@ vi.mock('./sessions.repository.ts', () => {
       table.session = row
     },
     findSession: async (_pool: unknown, idHash: Buffer) =>
-      same(idHash) ? [{ session: table.session, identity: table.owner }] : [],
+      same(idHash) ? [{ session: table.session, identity: table.identity }] : [],
     deleteSession: async (_pool: unknown, idHash: Buffer) => {
       const ended = same(idHash) ? [table.session] : []
       if (ended.length > 0) {
@@ -79,7 +79,7 @@ vi.mock('./sessions.repository.ts', () => {
     clearRefreshStarted: async (_pool: unknown, idHash: Buffer, startedAt: Date) => {
       updated(same(idHash) && refreshedAt(startedAt), { refreshStartedAt: null })
     },
-    // Its other conditions, an age limit and another owner or key, are left to those tests.
+    // Its other conditions, an age limit and another server or key, are left to those tests.
     deleteUnusableSessions: async (_pool: unknown, { usedAfter }: SessionCutoffs) => {
       if (table.session && table.session.lastUsedAt <= usedAfter) {
         table.session = undefined
@@ -93,20 +93,20 @@ const HOUR_MS = 60 * 60 * 1000
 describe('sessions', () => {
   const time = manualClock()
   const keys = sessionKeys(randomBytes(32))
-  const owner: IdentityBinding = {
+  const binding: ServerBinding = {
     operatorId: 'operator',
     issuer: 'https://inventree.example/o',
     clientId: 'c',
-    subject: '7',
     targetId: 'target',
     targetContextId: 'context',
   }
+  const identity: IdentityBinding = { ...binding, subject: '7' }
   const context = (provider: Partial<IdentityProvider> = {}): AccessContext => ({
     pool: {} as Pool,
     provider: provider as IdentityProvider,
     keys,
     publicOrigins: [],
-    owner,
+    binding,
   })
   const pair = (name: string) => ({
     accessToken: `access-${name}`,
@@ -118,7 +118,7 @@ describe('sessions', () => {
   beforeEach((t) => {
     useClock(t, time.clock)
     table.session = undefined
-    table.owner = owner
+    table.identity = identity
     table.refuseStore = false
   })
 
@@ -160,14 +160,14 @@ describe('sessions', () => {
     assert.isUndefined(await authenticate(context(), next))
   })
 
-  test('a session made with any other owner, server or key is deleted', async () => {
-    for (const field of Object.keys(owner)) {
+  test('a session made with any other operator, server or key is deleted', async () => {
+    for (const field of Object.keys(binding)) {
       const id = await signIn()
-      table.owner = { ...owner, [field]: 'other' }
+      table.identity = { ...identity, [field]: 'other' }
       assert.isUndefined(await authenticate(context(), id), field)
       assert.isUndefined(table.session, field)
     }
-    table.owner = owner
+    table.identity = identity
     const id = await signIn()
     const otherKey = { ...context(), keys: sessionKeys(randomBytes(32)) }
     assert.isUndefined(await authenticate(otherKey, id))

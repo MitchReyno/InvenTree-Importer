@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg'
 import { validate, type MediaSnapshotDto } from '@invimport/contracts'
 import { assert, describe, test } from 'vitest'
 import { fakePool } from '@invimport/test-kit/fake-pool'
+import { sha256 } from '#/digest.ts'
 import {
   confirmedFills,
   datasheetVersions,
@@ -109,11 +110,26 @@ interface Store {
   proposal?: unknown
   /** Its stale reason; undefined for a proposal that relies on nothing, which has no facts. */
   stale?: string | null
+  /** The lot's newest Research output; the proposal itself unless a newer one replaced it. */
+  newest?: { value: unknown; stale: boolean }
   rows?: Row[]
 }
 
-function store({ proposal, stale, rows = [] }: Store) {
+function store({ proposal, stale, newest, rows = [] }: Store) {
+  const latest = newest ?? { value: proposal, stale: false }
+  const value_bytes = Buffer.from(JSON.stringify(latest.value ?? {}))
   const fake = fakePool([
+    {
+      match: 'ORDER BY member.joined_at DESC',
+      reply: () => [
+        {
+          id: newest ? 'proposal-2' : 'proposal-1',
+          value_bytes,
+          value_digest: sha256(value_bytes),
+          stale: latest.stale,
+        },
+      ],
+    },
     {
       match: 'JOIN public.processing_proposal_match pm',
       reply: () => (proposal === undefined ? [] : [{ value: proposal }]),
@@ -203,6 +219,17 @@ describe('fills.service', () => {
     assert.isTrue(await backs(null))
     assert.isTrue(await backs(undefined))
     assert.isFalse(await backs('source_superseded'))
+  })
+
+  test('a replaced proposal backs a fill only while the newer one is current and agrees', async () => {
+    const backs = (value: unknown, stale = false) => {
+      const { client } = store({ proposal: research, stale: null, newest: { value, stale } })
+      return proposalBacksFill(client, 'batch-1', fill)
+    }
+
+    assert.isTrue(await backs(research))
+    assert.isFalse(await backs(research, true))
+    assert.isFalse(await backs({ ...research, parameters: [] }))
   })
 
   test("an operator's confirmation stands, and a cleared one is left out", async () => {

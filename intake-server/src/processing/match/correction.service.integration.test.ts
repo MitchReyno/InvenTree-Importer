@@ -265,7 +265,7 @@ describe('the operator correcting an identity in Records', () => {
           mpn: '1N4148WS-7-F',
         },
       ],
-      stock: [{ pk: 7201, part: 3104, quantity: '20', location: 44 }],
+      stock: [{ pk: 7001, part: 3104, quantity: '20', location: 44 }],
     })
     const batch = await formedBatch(t, {
       identify: true,

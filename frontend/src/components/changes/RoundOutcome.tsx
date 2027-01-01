@@ -32,7 +32,6 @@ import { batchHref } from '#/navigation/batch-route'
 import type { RunAction, RunRecoverySelection } from '#/manual/types'
 import { color, space } from '#/theme/generated/tokens'
 import { CommandButton } from './CommandButton'
-import { AttachmentOutcome } from './AttachmentOutcome'
 import { EffectOutcome } from './EffectOutcome'
 import { RoundOrder } from './RoundOrder'
 import { FixLink } from './FixLink'
@@ -59,15 +58,6 @@ interface Props {
 
 type StockLine = ManualRunDto['operations'][number]
 
-/** Plans before `/4` find a stock create whose reply was lost by its import reference. */
-const IMPORT_REFERENCE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set([
-  'owned-fake-stock/1',
-  'owned-fake-media/1',
-  'owned-fake-effects/1',
-  'owned-fake-effects/2',
-  'owned-fake-effects/3',
-] as const)
-
 /**
  * Plans since `/5` follow a deleted category, template or company to what names it
  * (`namedCatalogueRecords`), whether or not the round creates any.
@@ -77,13 +67,8 @@ const CATALOGUE_PLANS: ReadonlySet<ManualRunDto['capability']> = new Set([
   'inventree-effects/2',
 ] as const)
 
-/** Plans since `/4` have no import reference to search by, and a run that doesn't name its plan claims none. */
-function checksByImportReference(run: ManualRunDto) {
-  return IMPORT_REFERENCE_PLANS.has(run.capability)
-}
-
 /**
- * A stock create since `/4` whose reply was lost: nothing can find the item (the intake barcode is
+ * A stock create whose reply was lost: nothing can find the item (the intake barcode is
  * linked only after the create), so the operator is told what to look for, unless the runner may
  * still be sending it.
  */
@@ -100,9 +85,6 @@ function uncertainStock(run: ManualRunDto, operation: StockLine, writesTo?: Appr
   const effect = effectOf(run, operation.operation_key)
   if (run.dispatch_state !== 'running' && effect && receiptUnknown(effect)) {
     return `It isn’t known yet whether InvenTree received ${operation.lot_label}.`
-  }
-  if (checksByImportReference(run)) {
-    return `${operation.lot_label}’s result isn’t known yet; it is checked by its import reference. This round never creates it again.`
   }
   if (operation.remote_pk) {
     return `${operation.lot_label}’s result isn’t known yet. This round never creates it again.`
@@ -250,8 +232,7 @@ function unknownResults(run: ManualRunDto) {
     run.operations.filter((value) => value.certainty === 'unknown').length +
     (run.supported_effects ?? []).filter(
       (value) => value.kind !== 'create_stock' && value.certainty === 'unknown',
-    ).length +
-    (run.attachments ?? []).filter((value) => value.certainty === 'unknown').length
+    ).length
   )
 }
 
@@ -549,28 +530,7 @@ export function RoundOutcome({
               Matched stock item {operation.remote_pk}; its full result is not confirmed yet.
             </Small>
           )}
-          {operation.recovery_allowed && (
-            <CommandButton
-              disabled={busy}
-              onClick={() =>
-                command(run, 'recover', { kind: 'stock', keys: [operation.operation_key] })
-              }
-            >
-              Resume original operation: {operation.lot_label}
-            </CommandButton>
-          )}
         </Row>
-      ))}
-      {run.attachments?.map((attachment) => (
-        <AttachmentOutcome
-          key={attachment.artifact_key}
-          attachment={attachment}
-          file={files.get(attachment.version_id)}
-          busy={busy}
-          recover={() =>
-            command(run, 'recover', { kind: 'attachment', keys: [attachment.artifact_key] })
-          }
-        />
       ))}
       {run.record_files && (
         <ProvenanceFiles

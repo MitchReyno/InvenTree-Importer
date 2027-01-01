@@ -7,7 +7,8 @@ const { once } = require('node:events')
 const { readdir, realpath, unlink } = require('node:fs/promises')
 const { join, resolve } = require('node:path')
 const { appStateRoot, developmentTargetFor } = require('./app-state.cjs')
-const { developmentEnvironment } = require('./environment.cjs')
+const { refusalLines } = require('./live-app.cjs')
+const { savedServerEnvironment } = require('./saved-servers.cjs')
 const { DevelopmentSettingsError, settingsRefusalLines } = require('./settings.cjs')
 const { holdDevelopmentApp, parseWipeArgs, pauseRunningApp } = require('./wipe-batches.cjs')
 
@@ -122,7 +123,7 @@ async function main() {
     process.stdout.write(USAGE)
     return
   }
-  const settings = await developmentEnvironment(repository)
+  const settings = await savedServerEnvironment()
   const { target } = await developmentTargetFor(settings)
   process.exitCode = await clean({
     target,
@@ -140,7 +141,10 @@ if (require.main === module) {
     const lines =
       error instanceof DevelopmentSettingsError
         ? settingsRefusalLines(error)
-        : [/^[a-z0-9_]+$/.test(error?.message ?? '') ? error.message : 'dev_clean_failed']
+        : refusalLines(
+            error,
+            /^[a-z0-9_]+$/.test(error?.message ?? '') ? error.message : 'dev_clean_failed',
+          )
     process.stderr.write(`${lines.join('\n')}\n`)
     process.exitCode = 1
   })

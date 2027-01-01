@@ -7,7 +7,7 @@ import { logicalEffectKey, planRecord } from './effects-keys.ts'
 import type { EffectOperation } from './effects-plan.ts'
 
 /**
- * `bench-effects-plan/3`'s new effects: a Part image, and gaps fills (a datasheet attachment or
+ * The effects a lot's stages add: a Part image, and gaps fills (a datasheet attachment or
  * a key parameter) on an existing Part. Each carries the value it expects to be missing; the
  * executor re-reads it just before the write and records a conflict when it is no longer empty.
  */
@@ -19,7 +19,7 @@ export const STAGE_EFFECT_KINDS: readonly StageEffectKind[] = [
   'parameter_fill',
 ]
 
-/** `/3` attaches up to this many stock images to one stock line; earlier versions one. */
+/** One stock line gets up to this many stock images. */
 export const MAX_STOCK_ATTACHMENTS_PER_STOCK = 8
 /** One Part image per target Part, and a target Part per stock line at most. */
 export const MAX_PART_IMAGES = 10
@@ -264,7 +264,7 @@ function decodeGapsFill(item: unknown, context: StageScopeContext, fields: Set<s
   return fill
 }
 
-/** Validates `/3`'s Part images and gaps fills against the plan's evidence, Parts and stock. */
+/** Validates the Part images and gaps fills against the plan's evidence, Parts and stock. */
 export function decodeStageScope(
   value: { partImages: unknown; gapsFills: unknown },
   context: StageScopeContext,

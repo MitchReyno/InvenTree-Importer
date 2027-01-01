@@ -1,11 +1,9 @@
 import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { canonical, DecodeError } from '@invimport/contracts/json'
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { Pool, PoolClient } from 'pg'
-import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { type EffectsPlan, decodeEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { gapsFillKey } from '#/execution/effects/stage-effects-scope.ts'
 import { partTransferKey, type PartTransfer } from './part-attachment-plan.ts'
-import { decodeExecutablePlan } from '#/execution/media-plan.ts'
 import { selectRunPlan } from '#/execution/runs.repository.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import {
@@ -55,11 +53,7 @@ async function transferRunPlan(client: Pool | PoolClient, row: { runId: string }
   if (!approved) {
     throw new DecodeError('part_transfer_history_missing')
   }
-  const original = decodeExecutablePlan(approved.bytes, approved.digest)
-  if (!isEffectsPlan(original)) {
-    throw new DecodeError('part_transfer_history_invalid')
-  }
-  return original
+  return decodeEffectsPlan(approved.bytes, approved.digest)
 }
 
 /** Both upload roles retain the same file identity under their original journal operation. */
@@ -140,7 +134,6 @@ function confirmedTransfer(
   { row, plan: original, states, state: output, outcome }: Claim<UploadClaimRow>,
 ): PartTransfer['prior'] {
   if (
-    !isEffectsPlan(original) ||
     original.targetId !== plan.targetId ||
     original.originalSourceKey !== plan.originalSourceKey
   ) {

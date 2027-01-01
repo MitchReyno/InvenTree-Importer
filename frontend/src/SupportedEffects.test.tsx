@@ -171,7 +171,7 @@ test('Review presents an explicit new shared Part without asking for an existing
           batch_id: batchId,
           revision: batch.revision,
           supported: true,
-          capability: 'owned-fake-stock/1',
+          capability: 'owned-fake-effects/5',
           lots: [{ lot_id: lot.id, reviewed: false, issues: [] }],
           runs: [],
           preparations: [],

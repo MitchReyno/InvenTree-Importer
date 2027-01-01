@@ -73,7 +73,7 @@ export async function researchDatasheet(
     })
     await client.query(
       `INSERT INTO processing_proposal_match(proposal_id,lot_id,outcome_revision,identity_revision,binding)
-     VALUES($1,$2,$3,$4,'{}')`,
+     VALUES($1,$2,$3,$4,public.processing_match_binding($2))`,
       [ids.proposal, lotId, lot.outcome!.revision, lot.identity_revision],
     )
     await client.query('COMMIT')

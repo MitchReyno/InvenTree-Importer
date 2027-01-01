@@ -1,6 +1,4 @@
 import { keyHash } from '#/execution/effects/stock-scan.ts'
-import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
-import { isRealServerVersion } from '#/execution/effects/effects-version.ts'
 import {
   LIST_MAX_PAGE_SIZE,
   NEWEST_STOCK_PAGE,
@@ -118,18 +116,16 @@ const JSON_FILES = {
 type StockListed = { part: string; createdAfter: string; offset: number }
 
 /**
- * The inventory behind one run's transport, keeping what it is sent. A `/3` plan is answered as the
- * owned fake does (`tests/fixtures/effects-fake.ts`) and later plans as InvenTree 1.5.0 was
- * recorded to (`tests/fixtures/inventree-1.5.0`). It holds only the methods the effects of
+ * The inventory behind one run's transport, keeping what it is sent. It answers as InvenTree 1.5.0
+ * was recorded to (`tests/fixtures/inventree-1.5.0`), and holds only the methods the effects of
  * `newRecordsPlan` use; any other is undefined, so calling it fails.
  */
-export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefined) {
+export function fakeInventory(instead: Instead = () => undefined) {
   const calls: Call[] = []
   const records = new Map<string, Fields>()
   const files = new Map<string, Buffer>()
   const deletedParts = new Set<string>()
   const defaultLocations = new Map<string, string>()
-  const real = isRealServerVersion(plan.version)
 
   const store = (family: keyof typeof FIRST, fields: Fields) => {
     const count = [...records.keys()].filter((key) => key.startsWith(`${family}:`)).length
@@ -215,9 +211,6 @@ export function fakeInventory(plan: EffectsPlan, instead: Instead = () => undefi
     },
     sendSupported: (kind: string, sent: string) => {
       const body = JSON.parse(sent) as Fields
-      if (!real) {
-        return { status: 201, body: store(family(kind), body) }
-      }
       if (kind === 'create_stock') {
         const part = String(body.part)
         if (!partRow(part)) {

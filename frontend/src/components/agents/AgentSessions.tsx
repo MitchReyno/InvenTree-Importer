@@ -164,7 +164,7 @@ export function AgentSessions({ client }: Props) {
     includeDisplay: true,
     refetchInterval: poll === false ? 10000 : poll,
   })
-  const { fresh, rows } = sessionList
+  const { fresh, rows, statusStale } = sessionList
   // Until the chosen filter's first read lands, the last one keeps the summary and chips in place.
   const selected = sessionList.list
   const list = selected ?? sessionList.previous
@@ -237,11 +237,13 @@ export function AgentSessions({ client }: Props) {
                     ))}
                   </Slots>
                 )}
-                <Muted>
+                <Muted aria-busy={!fresh.nonStatusCurrent}>
                   {limit === undefined
                     ? `${inUse} slots in use`
                     : `${inUse} of ${limit} slots in use`}
                   {queued > 0 && ` · ${queued} queued`}
+                  {/* A session change may have moved the totals; status traffic doesn't. */}
+                  {!fresh.nonStatusCurrent && ' · Updating…'}
                 </Muted>
               </Block>
               <Block>
@@ -339,6 +341,7 @@ export function AgentSessions({ client }: Props) {
                       rows={batchRows}
                       names={batchNames}
                       loadFailure={client.failure}
+                      statusStale={statusStale}
                       rawOutput={rawOutputReader(client)}
                     />
                   )}

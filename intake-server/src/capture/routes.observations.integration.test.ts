@@ -8,7 +8,7 @@ useSystemClock()
 
 describe('observing a target record', () => {
   test('a proposed location absent from Capture is retained through a scoped read, and refused after a context change', async () => {
-    const fixture = await manualFixture({ effects: true })
+    const fixture = await manualFixture()
     try {
       const seeded = await fixture.seedCapture()
       const batchId = seeded.batch.id

@@ -1,5 +1,9 @@
 import { useSystemClock } from '#test/support/clocks.ts'
-import { SUPPORTED_EFFECTS_MANIFEST } from '#/execution/effects/effects-capability.ts'
+import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
+import {
+  partDestinationKey,
+  partTransferEffects,
+} from '#/execution/attachments/part-attachment-plan.ts'
 import { assert, expect, test, describe } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { canonical, DecodeError } from '@invimport/contracts/json'
@@ -8,25 +12,43 @@ import {
   type CaptureObservationDto,
   type InventoryPartSpecDto,
 } from '@invimport/contracts'
+import { testId } from '@invimport/contracts/testing'
 import { sha256 } from '#/db/authority.ts'
 import {
   decodeEffectsPlan,
   logicalEffectKey,
   partEffects,
   partSpecDigest,
-  EFFECTS_BUILD,
-  EFFECTS_CAPABILITY,
+  FOURTH_EFFECTS_BUILD,
+  OWNED_FOURTH_EFFECTS_CAPABILITY,
   type EffectsPlan,
 } from '#/execution/effects/effects-plan.ts'
 import {
   attributedPks,
+  replyRules,
   supportedResponseEvidence,
-} from '#/execution/effects/effects-apply.service.ts'
+} from '#/execution/effects/effects-evidence.ts'
+import { stockSteps } from '#/execution/effects/stock-steps.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { validatePartSpec } from '#/capture/part-spec.ts'
 import { planCapacityIssue } from '#/review/prepare-selection.service.ts'
 
 useSystemClock()
+
+/** `plan` with the steps its records derive. */
+function indexed(plan: EffectsPlan): EffectsPlan {
+  const effects = [
+    ...plan.parts.flatMap((part) => partEffects(part)),
+    ...partTransferEffects(plan.partAttachments),
+    ...stockSteps(plan.operations, plan.attachments),
+  ]
+  return { ...plan, effects }
+}
+
+/** What a reply to a Part create proves. */
+function created(reply: Buffer, body: Parameters<typeof supportedResponseEvidence>[2]) {
+  return supportedResponseEvidence(201, reply, body, 201, replyRules('create_part'))
+}
 
 describe('effects-plan', () => {
   function fixture() {
@@ -49,10 +71,10 @@ describe('effects-plan', () => {
     }
     const part = { subjectId: subject, spec, specDigest: partSpecDigest(spec), prior: null }
     const contribution = randomUUID()
-    const plan: EffectsPlan = {
-      version: 'bench-effects-plan/1',
-      build: EFFECTS_BUILD,
-      capability: EFFECTS_CAPABILITY,
+    const plan = indexed({
+      version: 'bench-effects-plan/4',
+      build: FOURTH_EFFECTS_BUILD,
+      capability: OWNED_FOURTH_EFFECTS_CAPABILITY,
       deploymentId: randomUUID(),
       targetId: randomUUID(),
       contextId: context,
@@ -61,10 +83,14 @@ describe('effects-plan', () => {
       sourceId: source,
       originalSourceKey: source,
       mediaConfigured: false,
-      manifestDigest: sha256(canonical(SUPPORTED_EFFECTS_MANIFEST)).toString('hex'),
+      manifestDigest: effectsManifestDigestFor(OWNED_FOURTH_EFFECTS_CAPABILITY),
       parts: [part],
       partAttachments: [],
-      effects: partEffects(part),
+      locations: [],
+      companies: [],
+      partImages: [],
+      gapsFills: [],
+      effects: [],
       operations: [
         {
           operationKey: randomUUID(),
@@ -72,6 +98,7 @@ describe('effects-plan', () => {
           part: null,
           partOperationKey: logicalEffectKey(subject, 'create_part'),
           location: null,
+          locationOperationKey: null,
           quantity: '9007199254740.123456',
           barcode: contributionBarcode(source, contribution),
         },
@@ -79,7 +106,7 @@ describe('effects-plan', () => {
       evidence: [],
       attachments: [],
       mediaInputsDigest: 'a'.repeat(64),
-    }
+    })
     return { plan, spec, context, category }
   }
 
@@ -105,6 +132,77 @@ describe('effects-plan', () => {
     for (const changed of invalid) {
       assert.throws(() => decode(changed), DecodeError)
     }
+  })
+
+  test('a plan of an earlier version is refused', () => {
+    const { plan } = fixture()
+    for (const version of [
+      'bench-stock-plan/1',
+      'bench-media-plan/1',
+      'bench-effects-plan/1',
+      'bench-effects-plan/2',
+      'bench-effects-plan/3',
+    ]) {
+      assert.throws(() => decode({ ...plan, version }), /unsupported_effects_plan/)
+    }
+  })
+
+  test('a plan keeps an exact quantity, and refuses one that is rounded or signed', () => {
+    const { plan } = fixture()
+    const holding = (quantity: unknown) => ({
+      ...plan,
+      operations: [{ ...plan.operations[0], quantity }],
+    })
+    for (const quantity of ['0.000001', '9999999999999.999999', '1', '3.125']) {
+      assert.strictEqual(decode(holding(quantity)).operations[0]!.quantity, quantity)
+    }
+    for (const quantity of ['0', '-1', '1.0', '1e3', '1.0000001', '10000000000000', ' 2']) {
+      assert.throws(() => decode(holding(quantity)), /invalid_stock_quantity/)
+    }
+  })
+
+  test('a plan’s files are bounded, each once, and a crop has its own original beside it', () => {
+    const { plan } = fixture()
+    const original = (n: number, byteSize = '1') => {
+      const versionId = testId('c', n)
+      const digest = sha256(String(n)).toString('hex')
+      return {
+        versionId,
+        evidenceId: testId('d', n),
+        blobDigest: digest,
+        byteSize,
+        mediaType: 'image/png' as const,
+        kind: 'original' as 'original' | 'derived',
+        originalVersionId: versionId,
+        originalDigest: digest,
+        recipeDigest: null as string | null,
+      }
+    }
+    const first = original(1)
+    const crop = {
+      ...first,
+      versionId: testId('c', 2),
+      kind: 'derived' as const,
+      recipeDigest: 'c'.repeat(64),
+    }
+    const holding = (...evidence: (typeof first)[]) =>
+      decode({ ...plan, mediaConfigured: true, evidence })
+    const many = (count: number, byteSize?: string) =>
+      Array.from({ length: count }, (_, index) => original(index + 1, byteSize))
+
+    assert.lengthOf(holding(first, crop).evidence, 2)
+    for (const other of [
+      [],
+      [{ ...first, evidenceId: testId('d', 9) }],
+      [{ ...first, blobDigest: 'e'.repeat(64), originalDigest: 'e'.repeat(64) }],
+    ]) {
+      assert.throws(() => holding(...other, crop), /media_original_authority_missing/)
+    }
+    assert.throws(() => holding(first, first), /invalid_media_scope/)
+    assert.throws(() => holding(...many(65)), /invalid_effects_media/)
+    // Thirteen files of 20 MiB are 260 MiB, past the 256 MiB total.
+    assert.throws(() => holding(...many(13, '20971520')), /invalid_media_scope/)
+    assert.lengthOf(holding(...many(12, '20971520')).evidence, 12)
   })
 
   test('public stock preview rejects impossible null/producer unions', () => {
@@ -173,34 +271,29 @@ describe('effects-plan', () => {
     )
   })
 
-  test('exact response bytes retain more than32 attributable IDs and unsafe siblings never confirm', async () => {
-    const { supportedResponseEvidence } =
-      await import('#/execution/effects/effects-apply.service.ts')
+  test('exact response bytes retain more than32 attributable IDs and unsafe siblings never confirm', () => {
     const pks = Array.from({ length: 100 }, (_, index) => String(index + 1))
     const bytes = Buffer.from(
       `[${pks.map((pk) => `{"pk":"${pk}"}`).join(',')},{"pk":9007199254740993},{"pk":0}]`,
     )
-    assert.deepEqual(supportedResponseEvidence(201, bytes, { name: 'Resistor' }), {
+    assert.deepEqual(created(bytes, { name: 'Resistor' }), {
       pks,
       confirmed: false,
     })
     assert.deepEqual(
-      supportedResponseEvidence(
-        201,
+      created(
         Buffer.from('{"pk":"9007199254740993","name":"Resistor","unsafe":9007199254740993}'),
         { name: 'Resistor' },
       ),
       { pks: ['9007199254740993'], confirmed: false },
     )
     assert.deepEqual(
-      supportedResponseEvidence(201, Buffer.from('{"pk":"9007199254740993","name":"Resistor"}'), {
+      created(Buffer.from('{"pk":"9007199254740993","name":"Resistor"}'), {
         name: 'Resistor',
       }),
       { pks: ['9007199254740993'], confirmed: true },
     )
-    assert.throws(() =>
-      supportedResponseEvidence(201, Buffer.from('{"pk":"17","p\\u006b":"18"}'), {}),
-    )
+    assert.throws(() => created(Buffer.from('{"pk":"17","p\\u006b":"18"}'), {}))
   })
 
   test('every parameter citing a category mapping must use that mapping template', () => {
@@ -259,9 +352,7 @@ describe('effects-plan', () => {
     ).toThrow(expect.objectContaining({ code: 'parameter_category_incompatible' }))
   })
 
-  test('selected Part attachment freezes exact media and destination without pulling another subject or primary image', async () => {
-    const { partDestinationKey, partTransferEffects } =
-      await import('#/execution/attachments/part-attachment-plan.ts')
+  test('selected Part attachment freezes exact media and destination without pulling another subject or primary image', () => {
     const { plan } = fixture()
     const part = plan.parts[0]
     const versionId = randomUUID()
@@ -285,13 +376,12 @@ describe('effects-plan', () => {
       version,
       prior: null,
     }
-    const selected = {
+    const selected = indexed({
       ...plan,
       mediaConfigured: true,
       evidence: [version],
       partAttachments: [transfer],
-      effects: [...plan.effects, ...partTransferEffects([transfer])],
-    }
+    })
     assert.deepEqual(decode(selected), selected)
     assert.throws(() =>
       decode({ ...selected, partAttachments: [{ ...transfer, partSubjectId: randomUUID() }] }),
@@ -325,7 +415,7 @@ describe('effects-plan', () => {
     const planned = (tags: string[]) => {
       const next = { ...spec, tags }
       const part = { ...plan.parts[0], spec: next, specDigest: partSpecDigest(next) }
-      return { ...plan, parts: [part], effects: partEffects(part) }
+      return indexed({ ...plan, parts: [part] })
     }
     for (const tags of [[], ['SMD']] as const) {
       validatePartSpec({ ...spec, tags: [...tags] }, context, observations)
@@ -369,7 +459,7 @@ describe('effects-plan', () => {
     ])
     const duplicate = { ...spec, tags: ['SMD', 'smd'] }
     const part = { ...plan.parts[0], spec: duplicate, specDigest: partSpecDigest(duplicate) }
-    assert.throws(() => decode({ ...plan, parts: [part], effects: partEffects(part) }))
+    assert.throws(() => decode(indexed({ ...plan, parts: [part] })))
   })
 
   test('create confirmation keeps extra observed tags and every trustworthy identity', () => {
@@ -388,7 +478,7 @@ describe('effects-plan', () => {
         copy_category_parameters: false,
       }),
     )
-    assert.deepEqual(supportedResponseEvidence(201, confirmed, body), {
+    assert.deepEqual(created(confirmed, body), {
       pks: ['8101'],
       confirmed: true,
     })
@@ -400,7 +490,7 @@ describe('effects-plan', () => {
         copy_category_parameters: false,
       }),
     )
-    assert.deepEqual(supportedResponseEvidence(201, missing, body), {
+    assert.deepEqual(created(missing, body), {
       pks: ['8101'],
       confirmed: false,
     })
@@ -462,14 +552,13 @@ describe('effects-plan', () => {
     assert.strictEqual(create.input.description, 'Through-hole, 1/4 W')
     assert.notStrictEqual(partSpecDigest(described), partSpecDigest(frozen))
     const { plan } = fixture()
-    const withDescription = {
+    const withDescription = indexed({
       ...plan,
       parts: [binding(described)],
-      effects: partEffects(binding(described)),
       operations: [
         { ...plan.operations[0], partOperationKey: logicalEffectKey(subjectId, 'create_part') },
       ],
-    }
+    })
     assert.deepEqual(decode(withDescription), withDescription)
   })
 })

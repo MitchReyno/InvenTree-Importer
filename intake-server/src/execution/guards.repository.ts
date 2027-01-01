@@ -2,12 +2,11 @@ import type { Pool, PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { executorGuards } from './schema.ts'
-import type { ExecutablePlan } from './media-plan.ts'
 import type { OriginalSource, Reservation, RunAuthority } from './model.ts'
 import type { EffectsPlan } from './effects/effects-plan.ts'
 import type { SupportedJournalContext } from './effects/model.ts'
 
-type GuardKey = Pick<ExecutablePlan, 'targetId' | 'originalSourceKey'>
+type GuardKey = Pick<EffectsPlan, 'targetId' | 'originalSourceKey'>
 
 export function insertPlanGuard(client: PoolClient, plan: GuardKey) {
   return executeDatabaseQuery(
@@ -136,20 +135,6 @@ export function selectSourceGuardOwner(
   )
 }
 
-export function selectRunGuard(client: PoolClient, authority: { plan: GuardKey }) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ activeRun: executorGuards.activeRun })
-      .from(executorGuards)
-      .where(
-        and(
-          eq(executorGuards.targetId, authority.plan.targetId),
-          eq(executorGuards.originalKey, authority.plan.originalSourceKey),
-        ),
-      ),
-  )
-}
-
 export function releaseRunGuard(
   client: PoolClient,
   authority: Pick<RunAuthority, 'runId'> & { plan: GuardKey },
@@ -163,20 +148,6 @@ export function releaseRunGuard(
           eq(executorGuards.targetId, authority.plan.targetId),
           eq(executorGuards.originalKey, authority.plan.originalSourceKey),
           eq(executorGuards.activeRun, authority.runId),
-        ),
-      ),
-  )
-}
-
-export function selectRunGuardOwner(client: PoolClient, authority: { plan: GuardKey }) {
-  return executeDatabaseQuery(
-    queryDatabase(client)
-      .select({ active_run: executorGuards.activeRun })
-      .from(executorGuards)
-      .where(
-        and(
-          eq(executorGuards.targetId, authority.plan.targetId),
-          eq(executorGuards.originalKey, authority.plan.originalSourceKey),
         ),
       ),
   )

@@ -1,7 +1,7 @@
 # The local stack's front door at 127.0.0.1:4320, following InvenTree 1.7.8's own deployment
 # (contrib/container/Caddyfile at tag 1.7.8). Media is served only after InvenTree's `/auth/`
 # view accepts the request's session or `Authorization: Token`; everything else goes to gunicorn.
-# Differences from upstream: plain HTTP on loopback, access logs on stderr, no health port, and no CORS
+# Differences from upstream: the way back to the app after a login, plain HTTP on loopback, access logs on stderr, no health port, and no CORS
 # headers, since only this stack's own origin reads the files.
 :80 {
 	encode gzip
@@ -25,6 +25,24 @@
 		forward_auth inventree-server:8000 {
 			uri /auth/
 		}
+	}
+
+	# InvenTree drops `next` when it asks for a login, so a sign-in to the app would end on its home
+	# page. A real server can use the same rule: see docs/sign-in.md.
+	@sign_in_return {
+		path /accounts/login/
+		expression {query.next}.startsWith("/o/authorize/?")
+	}
+	handle @sign_in_return {
+		root * /srv/sign-in
+		rewrite * /return.html
+		header {
+			Cache-Control no-store
+			Cross-Origin-Opener-Policy same-origin
+			Referrer-Policy same-origin
+			X-Frame-Options DENY
+		}
+		file_server
 	}
 
 	reverse_proxy inventree-server:8000

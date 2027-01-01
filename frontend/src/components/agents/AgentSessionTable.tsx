@@ -41,12 +41,15 @@ export function AgentSessionTable({
   rows,
   names,
   loadFailure,
+  statusStale,
   rawOutput,
 }: {
   caption: string
   rows: readonly AgentSessionDto[]
   names: BatchNames | undefined
   loadFailure?: FailureLoader
+  /** Jobs whose status line was read before the last status hint, from `useSessionList`. */
+  statusStale?: ReadonlySet<string>
   rawOutput?: RawOutputReader
 }) {
   return (
@@ -77,6 +80,7 @@ export function AgentSessionTable({
                     lots={shownLots(lots)}
                     names={names}
                     loadFailure={loadFailure}
+                    statusCurrent={!statusStale?.has(session.job_id)}
                     rawOutput={rawOutput}
                   />
                 ),

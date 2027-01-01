@@ -5,10 +5,11 @@ import { sha256 } from '#/db/authority.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { effectsManifestDigestFor } from '#/execution/effects/effects-capability.ts'
 import {
-  EFFECTS_BUILD,
-  EFFECTS_CAPABILITY,
-  RECORD_EFFECTS_BUILD,
-  RECORD_EFFECTS_CAPABILITY,
+  DESIGNATED_FOURTH_EFFECTS_CAPABILITY,
+  FIFTH_EFFECTS_BUILD,
+  FOURTH_EFFECTS_BUILD,
+  OWNED_FIFTH_EFFECTS_CAPABILITY,
+  OWNED_FOURTH_EFFECTS_CAPABILITY,
   companyCreateKey,
   decodeEffectsPlan,
   locationCreateKey,
@@ -18,6 +19,7 @@ import {
   type EffectsPlan,
   type LocationBinding,
 } from '#/execution/effects/effects-plan.ts'
+import { linkEffectKey, stockSteps } from '#/execution/effects/stock-steps.ts'
 
 describe('record-effects-plan', () => {
   function fixture() {
@@ -44,10 +46,20 @@ describe('record-effects-plan', () => {
       prior: null,
     }
     const contribution = randomUUID()
+    const operation = {
+      operationKey: randomUUID(),
+      contributionKey: contribution,
+      part: '29',
+      partOperationKey: null,
+      location: null,
+      locationOperationKey: locationCreateKey(locationDraft),
+      quantity: '4',
+      barcode: contributionBarcode(source, contribution),
+    }
     const plan: EffectsPlan = {
-      version: 'bench-effects-plan/2',
-      build: RECORD_EFFECTS_BUILD,
-      capability: RECORD_EFFECTS_CAPABILITY,
+      version: 'bench-effects-plan/4',
+      build: FOURTH_EFFECTS_BUILD,
+      capability: OWNED_FOURTH_EFFECTS_CAPABILITY,
       deploymentId: randomUUID(),
       targetId: randomUUID(),
       contextId: randomUUID(),
@@ -56,24 +68,15 @@ describe('record-effects-plan', () => {
       sourceId: source,
       originalSourceKey: source,
       mediaConfigured: false,
-      manifestDigest: effectsManifestDigestFor('bench-effects-plan/2'),
+      manifestDigest: effectsManifestDigestFor(OWNED_FOURTH_EFFECTS_CAPABILITY),
       parts: [],
       partAttachments: [],
       locations: [location],
       companies: [company],
-      effects: recordEffects([location], [company]),
-      operations: [
-        {
-          operationKey: randomUUID(),
-          contributionKey: contribution,
-          part: '29',
-          partOperationKey: null,
-          location: null,
-          locationOperationKey: locationCreateKey(locationDraft),
-          quantity: '4',
-          barcode: contributionBarcode(source, contribution),
-        },
-      ],
+      partImages: [],
+      gapsFills: [],
+      effects: [...recordEffects([location], [company]), ...stockSteps([operation], [])],
+      operations: [operation],
       evidence: [],
       attachments: [],
       mediaInputsDigest: 'a'.repeat(64),
@@ -86,14 +89,16 @@ describe('record-effects-plan', () => {
     return decodeEffectsPlan(bytes, sha256(bytes))
   }
 
-  test('a /2 plan derives location and supplier creates from typed drafts before any stock', () => {
+  test('a plan derives location and supplier creates from typed drafts before any stock', () => {
     const { plan, location, company } = fixture()
+    const stock = plan.operations[0]!.operationKey
     assert.deepEqual(decode(plan), plan)
     assert.deepEqual(
       plan.effects.map((effect) => [effect.kind, effect.operationKey, effect.dependencies]),
       [
         ['create_location', locationCreateKey(location.draftId), []],
         ['create_company', companyCreateKey(company.draftId), []],
+        ['link_stock_barcode', linkEffectKey(stock), [stock]],
       ],
     )
     assert.deepEqual(plan.effects[1].input, {
@@ -105,14 +110,14 @@ describe('record-effects-plan', () => {
     })
   })
 
-  test('a /2 plan refuses ambiguous, missing, unconsumed or rewritten record bindings', () => {
+  test('a plan refuses ambiguous, missing, unconsumed or rewritten record bindings', () => {
     const { plan, location, company } = fixture()
     const operation = plan.operations[0]
     const cases: [unknown, RegExp][] = [
-      [{ ...plan, build: EFFECTS_BUILD }, /unsupported_effects_plan/],
-      [{ ...plan, capability: EFFECTS_CAPABILITY }, /unsupported_effects_plan/],
+      [{ ...plan, build: FIFTH_EFFECTS_BUILD }, /unsupported_effects_plan/],
+      [{ ...plan, capability: OWNED_FIFTH_EFFECTS_CAPABILITY }, /unsupported_effects_plan/],
       [
-        { ...plan, manifestDigest: effectsManifestDigestFor('bench-effects-plan/1') },
+        { ...plan, manifestDigest: effectsManifestDigestFor(DESIGNATED_FOURTH_EFFECTS_CAPABILITY) },
         /capability_manifest_mismatch/,
       ],
       [{ ...plan, operations: [{ ...operation, location: '12' }] }, /ambiguous_location_identity/],
@@ -148,7 +153,7 @@ describe('record-effects-plan', () => {
           ...plan,
           effects: [
             { ...plan.effects[0], input: { ...plan.effects[0].input, parent: '99' } },
-            plan.effects[1],
+            ...plan.effects.slice(1),
           ],
         },
         /effect_index_mismatch/,
@@ -159,22 +164,8 @@ describe('record-effects-plan', () => {
     }
   })
 
-  test('/1 plans cannot carry record fields, and a company logo needs approved media', () => {
+  test('a company logo needs approved media', () => {
     const { plan, company } = fixture()
-    const { locations: _locations, companies: _companies, ...v1Fields } = plan
-    assert.throws(
-      () =>
-        decode({
-          ...v1Fields,
-          locations: [],
-          companies: [],
-          version: 'bench-effects-plan/1',
-          build: EFFECTS_BUILD,
-          capability: EFFECTS_CAPABILITY,
-          manifestDigest: effectsManifestDigestFor('bench-effects-plan/1'),
-        }),
-      /invalid_effects_plan/,
-    )
     const logo = {
       versionId: randomUUID(),
       evidenceId: randomUUID(),
@@ -189,7 +180,10 @@ describe('record-effects-plan', () => {
     logo.originalVersionId = logo.versionId
     const withLogo = { ...company.spec, logo }
     const logoCompany = { ...company, spec: withLogo, specDigest: recordSpecDigest(withLogo) }
-    const effects = recordEffects(plan.locations!, [logoCompany])
+    const effects = [
+      ...recordEffects(plan.locations, [logoCompany]),
+      ...stockSteps(plan.operations, []),
+    ]
     assert.strictEqual(effects[1].input.image, logo.versionId)
     assert.throws(
       () => decode({ ...plan, companies: [logoCompany], effects }),
@@ -206,7 +200,7 @@ describe('record-effects-plan', () => {
         companies: [logoCompany],
         effects,
         evidence: [logo],
-      }).companies?.[0].spec.logo,
+      }).companies[0]!.spec.logo,
       logo,
     )
   })

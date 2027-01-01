@@ -17,7 +17,7 @@ describe('refused updates', () => {
     { kind: 'part_image', fault: 'reject_part_image', refused: ['image'], pk: '144' },
   ] as const
 
-  for (const { version, kind, fault, refused, pk } of ([3, 4, 5] as const).flatMap((version) =>
+  for (const { version, kind, fault, refused, pk } of ([4, 5] as const).flatMap((version) =>
     PATCHED.map((each) => ({ version, ...each })),
   )) {
     test(
@@ -26,7 +26,7 @@ describe('refused updates', () => {
       async () => {
         const f = await partEffectsFixture(version)
         try {
-          const effect = await partEffect(f, version, kind)
+          const effect = await partEffect(f, kind)
           const { runId } = await f.reserve(effect.plan)
           await f.fixture.fake.fault(fault)
 

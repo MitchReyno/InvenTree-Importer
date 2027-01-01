@@ -26,7 +26,7 @@ Closing a question whose amendment is stale (`closeQuestion`) tells Research and
 
 ### DA-4. What a question rests on follows its search
 
-A question is asked from one search, and everything it rests on is found through that search's generation: the identity, the keys, why it was asked and the amendment that opened it. The amendment was the exception. Its settlement names the question's id, and Decide again asks the same question from the same search under a new id, so nothing found the amendment any more. `selectQuestionProposals` and `AMENDMENTS_BEHIND` now go through the generation.
+A question is asked from one search, and everything it rests on is found through that search's generation: the identity, the keys, why it was asked and the amendment that opened it. The amendment was the exception. Its settlement names the question's id, and Decide again asks the same question from the same search under a new id, so nothing found the amendment any more. `selectQuestionProposals`, `AMENDMENTS_BEHIND` and `selectHeldAmendments` now go through the generation.
 
 A question also stops taking answers when Capture binds its lot elsewhere, until Match has searched for the new binding. What happens then depends on where the question came from:
 

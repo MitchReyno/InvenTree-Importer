@@ -3,7 +3,7 @@ import type { Pool } from 'pg'
 import type { DevConfig } from '#/config.ts'
 import { log } from '#/events/log.ts'
 import { accessChecks } from './checks.service.ts'
-import { ownerBinding, type AccessContext } from './context.ts'
+import { serverBinding, type AccessContext } from './context.ts'
 import { signInGate, type SignInGate } from './gate.ts'
 import { sessionKeys } from './keys.ts'
 import { neededRoles } from './manifest.ts'
@@ -55,7 +55,7 @@ export async function signInMode(
     provider: identityProvider({ ...signIn, clientSecret }),
     keys: sessionKeys(await loadSessionKey(secretsDir)),
     publicOrigins: signIn.publicOrigins,
-    owner: ownerBinding(signIn, config),
+    binding: serverBinding(signIn, config),
   }
   // The deployment may be designated while this runs, so having one is enough to need more.
   const checks = accessChecks(context, neededRoles(Boolean(resources.deploymentId)))

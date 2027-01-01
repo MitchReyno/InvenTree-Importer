@@ -17,6 +17,7 @@ const CASE_MS = 120_000
 // Jobs that do deep work past the common limits, as step and job minutes.
 const DEEP_JOBS = {
   unit: ['${{ inputs.deep && 30 || 20 }}', '${{ inputs.deep && 40 || 30 }}'],
+  'frontend-component': ['${{ inputs.deep && 30 || 20 }}', '${{ inputs.deep && 40 || 30 }}'],
   'contracts-deep': [40, 50],
   'integration-deep': [50, 60],
   'functional-deep': [50, 60],
@@ -69,7 +70,10 @@ test('one case has the same hang limit in every kind of test, and the deep one e
       assert.deepEqual([project.testTimeout, project.hookTimeout], [CASE_MS, CASE_MS], project.name)
     }
   }
-  assert.match(read('frontend/vite.config.ts'), /testTimeout: 120_000,\n {4}hookTimeout: 120_000,/)
+  assert.match(
+    read('frontend/vite.config.ts'),
+    /testTimeout: process\.env\.TEST_PROFILE === 'deep' \? 300_000 : 120_000,\n {4}hookTimeout: 120_000,/,
+  )
   assert.match(read('e2e/playwright.config.ts'), /^ {2}timeout: 120_000,$/m)
   for (const [
     ,

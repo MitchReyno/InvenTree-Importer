@@ -1,3 +1,4 @@
+import type { LeadState } from '#/processing/session-status'
 import styled from 'styled-components'
 import { batchHref } from '#/navigation/batch-route'
 import { GLANCE_THUMB, type ProposedLot, type ProposedLotState } from '#/processing/proposed-lots'
@@ -52,6 +53,8 @@ export function ProposedLotsGlance({
   lots,
   leadStatus,
   leadRunning = false,
+  leadState = 'current',
+  statusCurrent = true,
   limit,
 }: {
   batchId: string
@@ -59,6 +62,10 @@ export function ProposedLotsGlance({
   leadStatus?: string
   /** The lead session is still forming lots. */
   leadRunning?: boolean
+  /** Whether the lead's running state is known: Sorting and Finding… show only when current. */
+  leadState?: LeadState
+  /** The lead's and lots' status lines come from a read after the latest hint about them. */
+  statusCurrent?: boolean
   /** Shows only the first lots, with a link to all of them in Review. */
   limit?: number
 }) {
@@ -73,16 +80,24 @@ export function ProposedLotsGlance({
               <Pill status="running">Sorting</Pill>
             </SortingPill>
           )}
+          {leadState !== 'current' && (
+            <SortingPill>
+              <Pill tone="neutral">
+                {leadState === 'updating' ? 'Updating…' : 'Status unavailable'}
+              </Pill>
+            </SortingPill>
+          )}
         </Title>
         {leadStatus && (
-          <Lead role="status">
+          <Lead role="status" aria-busy={!statusCurrent}>
             {/* A stopped session's last line stays as text; only running work spins. */}
             {leadRunning && <Spinner />}
             Examine · {leadStatus}
+            {!statusCurrent && ' · Updating…'}
           </Lead>
         )}
       </Head>
-      {lots.length === 0 && !leadRunning ? (
+      {lots.length === 0 && !leadRunning && leadState === 'current' ? (
         <Empty>No lots yet. Processing proposes them from the evidence.</Empty>
       ) : (
         <List>
@@ -105,7 +120,12 @@ export function ProposedLotsGlance({
                 <Body>
                   <LotLink href={lot.href}>{lot.label}</LotLink>
                   {detail && <Small>{detail}</Small>}
-                  {lot.status && <Small>{lot.status}</Small>}
+                  {lot.status && (
+                    <Small aria-busy={!statusCurrent}>
+                      {lot.status}
+                      {!statusCurrent && ' · Updating…'}
+                    </Small>
+                  )}
                 </Body>
                 <Pills>
                   {lot.origin === 'agent' &&

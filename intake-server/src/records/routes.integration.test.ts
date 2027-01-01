@@ -82,7 +82,7 @@ describe('records routes', () => {
 
   describe('reading records and existing values', () => {
     test('the records read lists the batch’s records, follows edits and writes nothing', async () => {
-      const fixture = await manualFixture({ effects: true })
+      const fixture = await manualFixture()
       try {
         const { batchId, partA, partB, refs, batch } = await recordBatch(fixture)
         const before = await selections(fixture, batchId)
@@ -118,7 +118,7 @@ describe('records routes', () => {
     })
 
     test('the existing values read reads each mapped record from the target and stores nothing', async () => {
-      const fixture = await manualFixture({ effects: true })
+      const fixture = await manualFixture()
       try {
         const { batchId } = await recordBatch(fixture)
         const before = await selections(fixture, batchId)
@@ -147,7 +147,7 @@ describe('records routes', () => {
     })
 
     test('the existing values read refuses once the target context has rotated', async () => {
-      const fixture = await manualFixture({ effects: true })
+      const fixture = await manualFixture()
       try {
         const { batchId } = await recordBatch(fixture)
         const next = randomUUID()
@@ -169,7 +169,7 @@ describe('records routes', () => {
     })
 
     test('targeted existing lookup reads only requested mapped keys at matching revision and refuses stale revision', async () => {
-      const fixture = await manualFixture({ effects: true })
+      const fixture = await manualFixture()
       try {
         const { batchId } = await recordBatch(fixture)
         const records = (await fixture.http(`/batches/${batchId}/records`)).value as BatchRecordsDto
