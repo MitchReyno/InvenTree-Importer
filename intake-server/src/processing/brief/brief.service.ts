@@ -38,7 +38,7 @@ import {
   decodeStoredAnswer,
 } from '#/processing/questions/answer-summary.ts'
 import { isSessionMessage, retainedSessionQuestion } from '#/processing/retained.service.ts'
-import { fail, sealed, unseal } from '#/processing/model.ts'
+import { fail, failDamaged, sealed, unseal } from '#/processing/model.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { effectiveJobStates, staleOpenQuestion } from '#/processing/jobs/job-state.service.ts'
 import { catalogueVocabulary } from '#/processing/vocabulary.ts'
@@ -188,7 +188,7 @@ export async function readQuestions(
       (job !== undefined && staleOpenQuestion({ state: row.state, attemptId: row.attempt_id }, job))
     const state = row.replaced || stale ? 'superseded' : row.state
     if (!isSessionMessage(seal)) {
-      return fail('retained_question_binding_invalid')
+      return failDamaged('retained_question_binding_invalid')
     }
     const ask = retainedSessionQuestion(seal, row.job_subject_id, subjects)
     return {

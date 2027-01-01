@@ -4,6 +4,7 @@ import { supportedStates, type SupportedState } from './effects/effects-state.se
 import { decodeExecutablePlan, type ExecutablePlan } from './media-plan.ts'
 import { selectRunAuthority } from './runs.repository.ts'
 import { selectStockCreateEffects } from './stock-journal.repository.ts'
+import { StoredDataDamaged } from '#/errors/stored-data-fault.ts'
 
 /** What became of one approved stock line, and the item it made or was kept as. */
 export interface StockOutcome {
@@ -53,7 +54,7 @@ export async function journalledStock(
 export async function approvedStock(client: PoolClient, runId: string) {
   const [row] = await selectRunAuthority(client, runId)
   if (!row) {
-    throw new Error('run_authority_missing')
+    throw new StoredDataDamaged('run_authority_missing')
   }
   const plan = decodeExecutablePlan(row.plan_bytes, row.plan_digest)
   return isEffectsPlan(plan)

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { schemas, type BatchAttentionDto } from '@invimport/contracts'
-import { readModelError } from '#/api/errors.ts'
+import { answerRefusals } from '#/api/errors.ts'
 import { pathId } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { fail } from '#/capture/model.ts'
@@ -21,14 +21,14 @@ export function registerAttention(
   const configured = bootstrap(config).status === 'configured'
   app.register(async (scope) => {
     scope.setErrorHandler(
-      readModelError(
-        'Batch attention is unavailable.',
-        (cause, request) =>
+      answerRefusals({
+        message: () => 'Batch attention is unavailable.',
+        wrap: (cause, request) =>
           new AttentionReadFailed('attention_read_failed', {
             cause,
             context: routeIdContext(request),
           }),
-      ),
+      }),
     )
     scope.get(
       '/api/v1/batches/:id/attention',

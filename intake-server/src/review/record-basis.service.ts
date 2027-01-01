@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { proposalsBySubject, type CaptureSnapshotDto } from '@invimport/contracts'
-import { fail } from '#/capture/model.ts'
+import { failDamaged } from '#/capture/model.ts'
 import { isEffectsPlan, type EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { decodeRecordBasis, type RecordBasis } from '#/execution/record-files/basis.ts'
@@ -82,7 +82,7 @@ export async function preparationBasis(
   }
   const [kept] = await selectPreparationBasis(client, preparationId)
   if (!kept) {
-    fail('retained_preparation_corrupt', 409)
+    failDamaged('retained_preparation_corrupt')
   }
   return decodeRecordBasis(kept.basis_bytes, named.basisDigest)
 }

@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
 import type { CatalogueBinding } from '#/execution/effects/catalogue-plan.ts'
 import type { PartBinding } from '#/execution/effects/effects-plan.ts'
-import { fail } from '#/capture/model.ts'
+import { failDamaged } from '#/capture/model.ts'
 import {
   PART_PARAMETER_MODEL,
   type MatchParameter,
@@ -281,7 +281,7 @@ export async function requireParameterValueReads(
   for (const read of reads) {
     const sequence = (sequences.get(read.subjectId) ?? 0) + 1
     if (!made.has(read.subjectId) || read.sequence !== sequence) {
-      fail('retained_preparation_corrupt', 409)
+      failDamaged('retained_preparation_corrupt')
     }
     sequences.set(read.subjectId, sequence)
   }

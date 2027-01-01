@@ -22,7 +22,7 @@ import {
 import { captureInTransaction } from '#/capture/capture.service.ts'
 import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { readProcessingMediaScopes, type ProcessingMediaAvailability } from './media.service.ts'
-import { fail, unseal, waitingInputBlocker } from './model.ts'
+import { fail, failDamaged, unseal, waitingInputBlocker } from './model.ts'
 import {
   MAX_JOB_RESULTS,
   MAX_JOBS_PER_BATCH,
@@ -275,7 +275,7 @@ async function projectProposalsForJob(
   for (const { row, stale } of proposals) {
     const manifest = manifests.get(row.inputId)
     if (!manifest || !isSessionMessage(row)) {
-      return fail('retained_proposal_binding_invalid')
+      return failDamaged('retained_proposal_binding_invalid')
     }
     // The propose tool checked delivery; a citation still names a real version of this batch.
     const batchVersions = await loadBatchVersions(manifest.batch_id)
@@ -789,12 +789,12 @@ function questionContent(
   figureStates: FigureStates,
 ): QuestionContent {
   if (!isSessionMessage(question)) {
-    return fail('retained_question_binding_invalid')
+    return failDamaged('retained_question_binding_invalid')
   }
   const ask = retainedSessionQuestion(question, subjectId, batchSubjects)
   // Only the lead session may ask about the whole batch.
   const askedSubject =
-    ask.subject_id ?? (subjectId === null ? null : fail('retained_question_binding_invalid'))
+    ask.subject_id ?? (subjectId === null ? null : failDamaged('retained_question_binding_invalid'))
   return {
     subject_id: askedSubject,
     schema_version: ask.schema_version,
@@ -815,7 +815,7 @@ function shownFigures(
   return figures.map((figure, index) => {
     const state = states.get(questionId)?.get(index + 1)
     if (!state) {
-      fail('retained_question_figure_missing')
+      failDamaged('retained_question_figure_missing')
     }
     return { ...figure, ...state! }
   })

@@ -11,10 +11,10 @@
     "./sequence": "./src/sequence.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
     "test": "vitest run && tsx --test --test-timeout=120000 --import ../tooling/test-placement/guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${TEST_JUNIT:+--test-reporter=junit --test-reporter-destination=$TEST_JUNIT} 'src/owned.test.ts'",
+    "test:other": "vitest run --project integration",
     "test:unit": "vitest run --project unit && tsx --test --test-timeout=120000 --import ../tooling/test-placement/guard.mjs --test-reporter=spec --test-reporter-destination=stdout ${TEST_JUNIT:+--test-reporter=junit --test-reporter-destination=$TEST_JUNIT} 'src/owned.test.ts'",
-    "test:other": "vitest run --project integration"
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@types/node": "24.19.2",

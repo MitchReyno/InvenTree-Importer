@@ -43,16 +43,7 @@ const TEST_FILES_LAUNCHER = 'scripts/run-test-files.cjs'
 /** A command given in a way it doesn't take, whose message is safe to show as it is. */
 class UsageError extends Error {}
 
-const ACTIONS = [
-  'start',
-  'test',
-  TEST_FILES,
-  'e2e',
-  'migrate',
-  'test:functional',
-  'preview:manual',
-  'preview:attachments',
-]
+const ACTIONS = ['start', 'test', TEST_FILES, 'e2e', 'migrate', 'test:functional', 'preview:manual']
 
 function drifted(inspected) {
   const port = inspected.HostConfig?.PortBindings?.['5432/tcp']

@@ -1,5 +1,5 @@
 import { clock } from '#/time/clock.ts'
-import { routeIdContext, wrapForeign } from '#/errors/foreign.ts'
+import { routeIdContext } from '#/errors/foreign.ts'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Pool } from 'pg'
@@ -23,15 +23,10 @@ import { pathId, commandKey } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import type { TemplateValues } from '#/inventory/parameter-values.ts'
 import { captureService, type CaptureHooks } from './capture.service.ts'
-import {
-  CaptureError,
-  CaptureFailed,
-  FieldQuestionChangedError,
-  CompanyAmbiguousError,
-  fail,
-} from './model.ts'
+import { CaptureFailed, fail } from './model.ts'
 import type { CatalogueReader } from './catalogue.ts'
 import { requireCurrentTargetContext } from './target-context.service.ts'
+import { answerRefusals } from '#/api/errors.ts'
 
 export type CaptureReadOperation = CaptureObserveDto & { includeTags?: true }
 export type CaptureRead = (operation: CaptureReadOperation) => Promise<{
@@ -92,28 +87,17 @@ export function registerCapture(
         fail('setup_required', 503)
       }
     })
-    scope.setErrorHandler((error, req, reply) => {
-      const conflict = error instanceof Error && error.message === 'payload_conflict'
-      if (!(error instanceof CaptureError) && !conflict) {
-        throw wrapForeign(
-          error,
-          (cause) => new CaptureFailed('capture_failed', { cause, context: routeIdContext(req) }),
-        )
-      }
-      const code = conflict ? 'payload_conflict' : (error as CaptureError).code
-      reply.code(conflict ? 409 : (error as CaptureError).statusCode).send({
-        code,
-        message:
+    scope.setErrorHandler(
+      answerRefusals({
+        message: (code) =>
           code === 'revision_conflict'
             ? 'Another client saved first. Your unsaved input has not been applied.'
             : 'Capture request could not be accepted.',
-        recovery: code === 'revision_conflict' ? 'refresh' : 'none',
-        correlation_id: req.id,
-        ...(error instanceof CaptureError && error.fields ? { fields: error.fields } : {}),
-        ...(error instanceof FieldQuestionChangedError ? { questions: error.questions } : {}),
-        ...(error instanceof CompanyAmbiguousError ? { companies: error.companies } : {}),
-      })
-    })
+        recovery: (code) => (code === 'revision_conflict' ? 'refresh' : 'none'),
+        wrap: (cause, request) =>
+          new CaptureFailed('capture_failed', { cause, context: routeIdContext(request) }),
+      }),
+    )
     scope.get<{ Querystring: CaptureListQueryDto }>(
       '/api/v1/batches',
       { schema: { querystring: schemas.CaptureListQuery, response: { 200: schemas.CaptureList } } },

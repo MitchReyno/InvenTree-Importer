@@ -13,9 +13,8 @@ import {
   type MediaEditDto,
 } from '@invimport/contracts'
 import { holdConnection } from '#/api/hold-connection.ts'
-import { CommandPayloadConflict } from '#/db/authority.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
-import { CaptureError, fail } from '#/capture/model.ts'
+import { fail } from '#/capture/model.ts'
 import { BlobStore, MAX_UPLOAD_BYTES } from './blobs/blob-store.service.ts'
 import { mediaService } from './media.service.ts'
 import { mediaContent } from './content.service.ts'
@@ -26,6 +25,7 @@ import {
   type DatasheetSources,
 } from './fetch/datasheet-fetch.service.ts'
 import { MEDIA_RENDITION_SIZE_NAMES, type MediaRenditionSize } from '@invimport/contracts/media'
+import { answerRefusals } from '#/api/errors.ts'
 
 function identifier(value: unknown) {
   if (typeof value !== 'string' || !new RegExp(Id.pattern!).test(value)) {
@@ -101,19 +101,12 @@ export function registerMediaRoutes(
         fail('setup_required', 503)
       }
     })
-    scope.setErrorHandler((error, request, reply) => {
-      if (!(error instanceof CaptureError) && !(error instanceof CommandPayloadConflict)) {
-        throw error
-      }
-      const statusCode = error instanceof CommandPayloadConflict ? 409 : error.statusCode
-      const code = error instanceof CommandPayloadConflict ? 'payload_conflict' : error.code
-      reply.code(statusCode).send({
-        code,
-        message: refusalMessage(code),
-        recovery: code === 'revision_conflict' ? 'refresh' : 'none',
-        correlation_id: request.id,
-      })
-    })
+    scope.setErrorHandler(
+      answerRefusals({
+        message: refusalMessage,
+        recovery: (code) => (code === 'revision_conflict' ? 'refresh' : 'none'),
+      }),
+    )
     scope.addContentTypeParser(
       'application/octet-stream',
       { parseAs: 'buffer', bodyLimit: MAX_UPLOAD_BYTES },
