@@ -354,6 +354,26 @@ test('a boxed primitive leaves its contract out, since JSON writes it as the pri
   assert.deepEqual(Object.keys(rewritten.schemas), ['Named', 'Empty'])
 })
 
+test('looking for a boxed primitive runs none of its own code', () => {
+  const ran: string[] = []
+  const boxed = (key: PropertyKey, own: PropertyDescriptor): unknown =>
+    Object.defineProperty(Object.setPrototypeOf(new Number(1), Object.prototype), key, own)
+  const input = {
+    Getter: { examples: [boxed('valueOf', { get: () => ran.push('getter') })] },
+    Conversion: { examples: [boxed(Symbol.toPrimitive, { value: () => ran.push('conversion') })] },
+  }
+
+  assert.deepEqual(sharedValidationSchemas(input).schemas, {})
+  assert.deepEqual(ran, [])
+})
+
+test('a union branch is checked though its index is not enumerable', () => {
+  const anyOf = [{ $schema: 'https://json-schema.org/draft/2019-09/schema' }]
+  Object.defineProperty(anyOf, 0, { enumerable: false })
+
+  assert.deepEqual(sharedValidationSchemas({ Hidden: { anyOf } }).schemas, {})
+})
+
 test('a propertyNames schema stays inline, where strict mode checks it as a string', () => {
   const names = { type: 'string', pattern: '^[a-z]+$', description: 'p'.repeat(240) }
   const input = {

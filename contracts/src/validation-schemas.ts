@@ -85,31 +85,28 @@ export function mapSubschemas(
   return copy
 }
 
-const KEYWORD_KINDS = new Map<string, 'map' | 'list' | 'schema'>([
-  ...SCHEMA_MAP_KEYWORDS.map((keyword) => [keyword, 'map'] as const),
-  ...SCHEMA_LIST_KEYWORDS.map((keyword) => [keyword, 'list'] as const),
-  ...SCHEMA_KEYWORDS.map((keyword) => [keyword, 'schema'] as const),
-])
-
-/** Whether `check` holds for a direct sub-schema: the ones `mapSubschemas` changes, uncopied. */
+/** Whether `check` holds for a direct sub-schema. It visits what `mapSubschemas` does, in its order. */
 function someSubschema(
   schema: SchemaNode,
   check: (child: SchemaNode, keyword: string) => boolean,
 ): boolean {
-  return Object.keys(schema).some((keyword) => {
-    const kind = KEYWORD_KINDS.get(keyword)
-    const value = schema[keyword]
-    if (kind === undefined || typeof value !== 'object' || value === null) {
-      return false
-    }
-    if (kind === 'schema') {
-      return isSchemaObject(value) && check(value, keyword)
-    }
-    if (Array.isArray(value) !== (kind === 'list')) {
-      return false
-    }
-    return Object.values(value).some((child) => isSchemaObject(child) && check(child, keyword))
-  })
+  const own: SchemaNode = { ...schema }
+
+  const holds = (child: unknown, keyword: string) => isSchemaObject(child) && check(child, keyword)
+
+  return (
+    SCHEMA_MAP_KEYWORDS.some((keyword) => {
+      const members = own[keyword]
+      return (
+        isSchemaObject(members) && Object.values(members).some((child) => holds(child, keyword))
+      )
+    }) ||
+    SCHEMA_LIST_KEYWORDS.some((keyword) => {
+      const members = own[keyword]
+      return Array.isArray(members) && members.some((child) => holds(child, keyword))
+    }) ||
+    SCHEMA_KEYWORDS.some((keyword) => holds(own[keyword], keyword))
+  )
 }
 
 /** What one rewrite worked out for an object. TypeBox reuses most objects many times over. */
@@ -130,11 +127,12 @@ const PRIMITIVE_VALUE_OF: ((this: object) => unknown)[] = [
 
 /**
  * True for a boxed boolean, number, string or bigint, whatever its prototype: `JSON.stringify`
- * reads the boxed value from an internal slot, which only that type's `valueOf` accepts.
+ * reads the boxed value from an internal slot, which only that type's `valueOf` accepts. Give it an
+ * object whose own keys all hold data, so that reading one runs nothing.
  */
 function isBoxedPrimitive(value: object) {
-  if (!('toJSON' in value)) {
-    // With no key to write, an object that isn't boxed gives `{}`, and none of its getters runs.
+  if (!('toJSON' in value || Symbol.toPrimitive in value)) {
+    // With no key to write, an object that isn't boxed gives `{}`. Trying each type throws for it.
     try {
       return JSON.stringify(value, []) !== '{}'
     } catch {
@@ -188,10 +186,7 @@ function isJsonData(value: unknown, plain: PlainCache, path: Set<object> = new S
     return true
   }
   const isArray = Array.isArray(value)
-  if (
-    Object.getPrototypeOf(value) !== (isArray ? Array.prototype : Object.prototype) ||
-    (!isArray && isBoxedPrimitive(value))
-  ) {
+  if (Object.getPrototypeOf(value) !== (isArray ? Array.prototype : Object.prototype)) {
     return false
   }
   // TypeBox's symbol-keyed metadata is data and is ignored, but a symbol getter would run when a
@@ -214,7 +209,9 @@ function isJsonData(value: unknown, plain: PlainCache, path: Set<object> = new S
     return false
   }
   path.add(value)
-  const valid = descriptors.every(([, descriptor]) => isJsonData(descriptor.value, plain, path))
+  const valid =
+    descriptors.every(([, descriptor]) => isJsonData(descriptor.value, plain, path)) &&
+    (isArray || !isBoxedPrimitive(value))
   path.delete(value)
   if (valid) {
     plain.add(value)
