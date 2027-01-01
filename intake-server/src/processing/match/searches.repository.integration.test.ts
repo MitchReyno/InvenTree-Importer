@@ -12,6 +12,7 @@ import {
   insertSearch,
   selectPendingRequests,
   selectSearchedAmendments,
+  searchedForExamine,
   updateRequestDeferred,
   updateSearchSettled,
 } from './searches.repository.ts'
@@ -55,6 +56,18 @@ describe('searches.repository', () => {
       })
     return { fixture, search, lot: packetA.id, other: packetB.id }
   }
+
+  test('a lot searched once under Examine’s identity stays so, whatever it is searched under since', async (t) => {
+    const { fixture, search, lot, other } = await seeded(t)
+    const examined = (lotId: string) =>
+      transaction(fixture.api.pool, (client) => searchedForExamine(client, lotId))
+    await search(other, examine)
+    await search(lot, { kind: 'operator', revision: '1' })
+    assert.isFalse(await examined(lot))
+    await search(lot, examine)
+    await search(lot, { kind: 'operator', revision: '1' })
+    assert.isTrue(await examined(lot))
+  })
 
   test('a lot’s amendments are those searched on its current base, in the order merged', async (t) => {
     const { fixture, search, lot, other } = await seeded(t)

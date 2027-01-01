@@ -1,10 +1,12 @@
 import type {
   MatchDecisionDto,
   MatchIdentityDto,
+  MatchKeyDto,
   MatchPartCandidateDto,
+  ResearchIdentityV1Dto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
-import { testId } from '@invimport/contracts/testing'
+import { examineIdentity, testId } from '@invimport/contracts/testing'
 import { assert, describe, expect, test } from 'vitest'
 import { sha256 } from '#/digest.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
@@ -303,6 +305,82 @@ describe('match read.service', () => {
       assert.isUndefined(await place('already_imported'))
       assert.isUndefined(await locationProposalOf(client, testId('1', 9)))
     })
+  })
+
+  test('an MPN the operator gave is theirs, also by a maker they drafted', async () => {
+    const { first, row, tables } = world()
+    const keys: MatchKeyDto[] = [{ kind: 'mpn', mpn: 'NM-10K', manufacturer: 'New Maker' }]
+    const search = row('processing_match_search')
+    const request = JSON.parse(String(search['request_bytes'])) as object
+    const bytes = Buffer.from(canonicalRecord({ ...request, keys }))
+    Object.assign(search, { request_bytes: bytes, request_digest: sha256(bytes) })
+
+    assert.deepEqual((await first()).merged, [
+      { field: 'mpn', value: 'NM-10K', stage: 'operator' },
+      { field: 'manufacturer', value: 'New Maker', stage: 'operator' },
+    ])
+
+    // Once its photos have left, those of a lot Examine identified can be Examine's.
+    const identity = { kind: 'examine', proposal_id: testId('b', 1) }
+    const earlier = bytesOf({ ...request, keys, identity })
+    const later = bytesOf({ ...request, keys, generation: '2' })
+    tables.processing_match_search!.unshift({
+      ...search,
+      ...{ request_bytes: earlier, request_digest: sha256(earlier) },
+    })
+    Object.assign(search, {
+      ...{ generation: '2', request_bytes: later, request_digest: sha256(later) },
+    })
+    Object.assign(row('processing_match'), {
+      ...{ binding: { ...UNBOUND, operator: true }, search_generation: '2' },
+      settled_generation: '2',
+    })
+    assert.notProperty(await first(), 'merged')
+  })
+
+  test('a label is suggested only while the lot’s identity still gives it', async () => {
+    const amendment = testId('b', 1)
+    const [source] = examineIdentity().sources
+    assert.ok(source)
+    const evidence = { confidence: 'high' as const, sources: [source] }
+    const value: ResearchIdentityV1Dto = {
+      ...{ schema_version: 'research-identity/1', subject_id: FIRST, summary: 'Read it.' },
+      ...{ sources: [source], relies_on: { fields: ['markings'], sources: [source] } },
+      ...{ resolution: 'resolved', mpn: 'AA-10K-T5', mpn_evidence: evidence },
+      ...{ manufacturer: 'Yageo', manufacturer_evidence: evidence },
+    }
+    const { first, row } = world({
+      routes: [
+        {
+          match: 'SELECT s.proposal_id, s.label_suggestion',
+          reply: () => [{ proposal_id: amendment, label_suggestion: 'AA-10K-T5 yageo' }],
+        },
+        {
+          match: 'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
+          reply: () => [{ value_bytes: bytesOf(value) }],
+        },
+      ],
+    })
+    /** The operator's own MPN, with Research's reading still in the lot's identity. */
+    const given = (mpn: string) => {
+      const keys: MatchKeyDto[] = [
+        { kind: 'mpn', mpn, manufacturer: 'Yageo', manufacturer_pk: '9' },
+      ]
+      const identity = { kind: 'operator', revision: '4', amendments: [amendment] }
+      const search = row('processing_match_search')
+      const request = JSON.parse(String(search['request_bytes'])) as object
+      const bytes = bytesOf({ ...request, keys, identity, operator_keys: keys })
+      Object.assign(search, { request_bytes: bytes, request_digest: sha256(bytes) })
+      Object.assign(row('processing_match'), { identity_bytes: bytesOf(identity) })
+    }
+
+    given('AA-10K-T5')
+    assert.deepEqual((await first()).label_suggestion, {
+      label: 'AA-10K-T5 yageo',
+      proposal_id: amendment,
+    })
+    given('AA-10K')
+    assert.notProperty(await first(), 'label_suggestion')
   })
 
   test('an identity nobody has settled a search for shows its keys alone', async () => {
