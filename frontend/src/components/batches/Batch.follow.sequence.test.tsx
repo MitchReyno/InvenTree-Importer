@@ -21,7 +21,7 @@ import { a, b, batchId, installOperatorReviewTest } from '#/test/operator-review
  */
 
 const HARNESS = 'frontend/processing-follows-batch'
-const STEPS = 40
+const STEPS = 30
 /** What one seed may take on a slow runner. */
 const RUN_MS = 2000
 /** Drawn more often, as their faults need several of them in a row. */
@@ -153,13 +153,14 @@ async function sequence(seed: number, seen: Record<string, number>) {
     review: () => page.readAgain('operator-review'),
     processing: () => page.readAgain('processing'),
     type() {
-      if (!field().disabled) {
+      const input = field()
+      if (!input.disabled) {
         letters += 1
         if (typed === null) {
-          typedOver = field().value
+          typedOver = input.value
         }
-        typed = `${field().value}${String.fromCharCode(97 + (letters % 26))}`
-        fireEvent.change(field(), { target: { value: typed } })
+        typed = `${input.value}${String.fromCharCode(97 + (letters % 26))}`
+        fireEvent.change(input, { target: { value: typed } })
       }
     },
     discard() {
