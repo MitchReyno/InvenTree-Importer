@@ -43,7 +43,7 @@ import type {
   CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { isolatedDatabase, logTestRole, seedAuthority } from './database.ts'
+import { cloneFormedTemplate, isolatedDatabase, logTestRole, seedAuthority } from './database.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import type { FakeBehaviour } from '../fixtures/inventree-1.5.0-shared.ts'
 import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '../fixtures/inventree-1.5.0-tokens.ts'
@@ -82,6 +82,22 @@ function effectsDeployment(options: { fourth?: boolean; designated?: boolean }) 
 }
 
 export type ManualFixture = Awaited<ReturnType<typeof manualFixture>>
+
+/** The batch `seedCapture` makes, as it was when its last edit was saved. */
+interface SeededBatch {
+  batch: CaptureSnapshotDto
+  a: CaptureSnapshotDto['lots'][number]
+  b: CaptureSnapshotDto['lots'][number]
+  partId: string
+}
+
+/** A sealed database holding one seeded batch and its deployment, for `manualFixture` to clone. */
+export interface SeededSource {
+  databaseName: string
+  identity: { actor: string; target: string; context: string }
+  deployment: { id: string; epoch: string }
+  seeded: SeededBatch
+}
 
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
 export async function manualFixture(
@@ -122,6 +138,11 @@ export async function manualFixture(
     /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
     orders?: boolean
     retainedRoot?: string
+    /**
+     * Clones this database instead of seeding one, with its own roles, blob root, gate and fake.
+     * The other options must be those it was sealed with.
+     */
+    source?: SeededSource
   } = {},
   /**
    * Registers each allocation's release as it is made, so a setup that fails partway is still
@@ -136,12 +157,14 @@ export async function manualFixture(
     options = { ...options, processing: true }
   }
   const { build, capability } = effectsDeployment(options)
-  const db = await isolatedDatabase(options.retainedRoot ? { retainedDev: true } : {})
+  const { source } = options
+  const db = source
+    ? await cloneFormedTemplate(source.databaseName)
+    : await isolatedDatabase(options.retainedRoot ? { retainedDev: true } : {})
   own?.(() => db.dispose())
-  const identity = await seedAuthority(
-    db.pool,
-    options.designated ? { profile: 'designated-inventree' } : {},
-  )
+  const identity = source
+    ? { ...source.identity }
+    : await seedAuthority(db.pool, options.designated ? { profile: 'designated-inventree' } : {})
   const root = options.retainedRoot
     ? await realpath(options.retainedRoot)
     : await realpath(await mkdtemp(join(tmpdir(), 'bench-manual-')))
@@ -161,9 +184,22 @@ export async function manualFixture(
   own?.(() => fake.close())
   // The app reads through the fake's own origin, so nothing contacts the designated one.
   const origin = options.designated ? 'https://inventory.example' : fake.origin
-  const deploymentId = randomUUID()
-  const epoch = randomUUID()
+  const deploymentId = source?.deployment.id ?? randomUUID()
+  const epoch = source?.deployment.epoch ?? randomUUID()
   await transaction(db.pool, async (client) => {
+    if (source) {
+      // The cloned rows name the sealed fixture's fake. Nothing else in the database does.
+      await client.query('SET LOCAL session_replication_role = replica')
+      await client.query('UPDATE executor_deployment SET origin = $2 WHERE id = $1', [
+        deploymentId,
+        origin,
+      ])
+      await client.query(
+        'UPDATE executor_origin_target SET listener = executor_origin_listener($2) WHERE target_id = $1',
+        [identity.target, origin],
+      )
+      return
+    }
     await client.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
       deploymentId,
       epoch,
@@ -427,6 +463,44 @@ export async function manualFixture(
   }
   own?.(() => stop())
   await start()
+
+  /** A seeded batch as tests use it: its latest snapshot, and edits that keep that up to date. */
+  function seededCapture({ batch: saved, a, b, partId }: SeededBatch) {
+    let batch = saved
+    return {
+      get batch() {
+        return batch
+      },
+      a,
+      b,
+      partId,
+      async edit(change: CaptureEditDto['change']) {
+        batch = await editCapture(batch, change)
+      },
+    }
+  }
+
+  async function editCapture(batch: CaptureSnapshotDto, change: CaptureEditDto['change']) {
+    const result = await http(`/batches/${batch.id}/edits`, {
+      expected_revision: batch.revision,
+      change,
+    })
+    if (result.status !== 200) {
+      throw new Error(`manual_fixture_edit_failed:${JSON.stringify(result.value)}`)
+    }
+    return result.value as CaptureSnapshotDto
+  }
+
+  /** Closes everything that uses the database. The roles and the files stay. */
+  async function closeUsers() {
+    await stop()
+    await signIn?.issuer.close()
+    await fake.close()
+    for (const connection of connections) {
+      await connection.close()
+    }
+  }
+
   return {
     db,
     store,
@@ -471,14 +545,7 @@ export async function manualFixture(
       }
       let batch = created.value as CaptureSnapshotDto
       async function edit(change: CaptureEditDto['change']) {
-        const result = await http(`/batches/${batch.id}/edits`, {
-          expected_revision: batch.revision,
-          change,
-        })
-        if (result.status !== 200) {
-          throw new Error(`manual_fixture_edit_failed:${JSON.stringify(result.value)}`)
-        }
-        batch = result.value
+        batch = await editCapture(batch, change)
       }
       await edit({ kind: 'add_part', label: 'Shared existing resistor' })
       const partId = batch.parts[0].id
@@ -521,26 +588,38 @@ export async function manualFixture(
         quantity: { mode: 'set', value: '23' },
         location: await observe('location', '48'),
       })
+      return seededCapture({ batch, a, b, partId })
+    },
+    /** The batch the source was sealed with. */
+    clonedCapture() {
+      if (!source) {
+        throw new Error('manual_fixture_has_no_source')
+      }
+      return seededCapture(structuredClone(source.seeded))
+    },
+    /**
+     * Keeps the database, with no sessions, under `databaseName` for later fixtures to clone. Its
+     * roles go with it, and this fixture is then finished.
+     */
+    async seal(databaseName: string, { batch, a, b, partId }: SeededBatch): Promise<SeededSource> {
+      if (own) {
+        throw new Error('manual_fixture_released_by_owner')
+      }
+      await closeUsers()
+      await db.retainAsTemplate(databaseName, roles)
+      await rm(root, { recursive: true, force: true })
       return {
-        get batch() {
-          return batch
-        },
-        a,
-        b,
-        partId,
-        edit,
+        databaseName,
+        identity,
+        deployment: { id: deploymentId, epoch },
+        seeded: structuredClone({ batch, a, b, partId }),
       }
     },
     async dispose() {
       if (own) {
         throw new Error('manual_fixture_released_by_owner')
       }
-      await stop()
-      await signIn?.issuer.close()
-      await fake.close()
-      for (const connection of connections) {
-        await connection.close()
-      }
+      await closeUsers()
       for (const name of [...roles].reverse()) {
         await dropRole(name)
       }

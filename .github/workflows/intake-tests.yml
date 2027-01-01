@@ -419,6 +419,7 @@ jobs:
           - { name: 'session continuation', files: 'src/agents/session/session-continuation.integration.test.ts' }
           - { name: 'session groups', files: 'src/agents/session-continuation-groups.integration.test.ts' }
           - { name: 'stale lots', files: 'src/processing/stale-lots-sequence.integration.test.ts' }
+          - { name: 'effect answers', files: 'src/execution/apply.service.answers-sequence.integration.test.ts' }
           - { name: 'match start, facts', files: 'src/processing/match/start.service.integration.test.ts src/processing/facts-identity-sequence.integration.test.ts' }
           - { name: 'catalogue lookup, raw output', files: 'src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts src/agents/raw-output/storage.service.connection.integration.test.ts src/agents/raw-output/storage.service.integration.test.ts' }
     env: &intake-deep-env

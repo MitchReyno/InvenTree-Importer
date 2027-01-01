@@ -7,5 +7,6 @@
   "src/agents/catalogue-lookup/serve.service.sequence.integration.test.ts",
   "src/agents/raw-output/storage.service.connection.integration.test.ts",
   "src/agents/raw-output/storage.service.integration.test.ts",
+  "src/execution/apply.service.answers-sequence.integration.test.ts",
   "src/agents/child/child-differential.functional.test.ts"
 ]

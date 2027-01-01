@@ -1,5 +1,6 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, chai, describe, test } from 'vitest'
+import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { transaction } from '#/db/database.ts'
 import { cancelRun } from '#/execution/authority.service.ts'
 import type { GivenAnswer } from '#/execution/effects/create-answers.ts'
@@ -67,8 +68,9 @@ describe('answers-sequence', () => {
     'default_location',
     'complete',
   ]
-  const DEFAULT_SEEDS = 36
-  const SEEDS = Number(process.env.ANSWER_SEQUENCE_SEEDS ?? DEFAULT_SEEDS)
+  // CI's count is two passes over the focuses, which reach every outcome. Deep runs ten times it.
+  const PROFILE_SEEDS = runs('intake/answers-sequence')
+  const SEEDS = Number(process.env.ANSWER_SEQUENCE_SEEDS ?? PROFILE_SEEDS)
   // A wide search runs as several processes, each from its own first seed.
   const FIRST_SEED = Number(process.env.ANSWER_SEQUENCE_FIRST_SEED ?? 1)
   const ATTEMPTS = 8
@@ -631,19 +633,25 @@ describe('answers-sequence', () => {
 
   test(
     'seeded sequences send each create once, and an operator’s true answer always settles one',
-    { timeout: 900000 },
+    { timeout: Math.max(1, SEEDS / 36) * 900_000 },
     async () => {
       const reached = new Set<string>()
-      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
-        for (const outcome of await sequence(seed)) {
-          reached.add(outcome)
+      const executed = executedTuples('intake/answers-sequence', 'answers')
+      try {
+        for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
+          executed.add(seed, ATTEMPTS)
+          for (const outcome of await sequence(seed)) {
+            reached.add(outcome)
+          }
         }
+      } finally {
+        executed.report()
       }
-      if (FIRST_SEED === 1 && SEEDS >= DEFAULT_SEEDS) {
+      if (fullCorpus() && FIRST_SEED === 1 && SEEDS >= PROFILE_SEEDS) {
         assert.deepEqual(
           REACHED.filter((outcome) => reached.has(outcome)),
           REACHED,
-          'the default seeds reach every outcome',
+          'the profile’s seeds reach every outcome',
         )
       }
     },
