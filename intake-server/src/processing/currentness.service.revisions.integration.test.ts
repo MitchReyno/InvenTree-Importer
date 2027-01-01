@@ -5,7 +5,7 @@ import { formedBatch, settleClear } from '#test/support/lot-pipeline.ts'
 import { running, inputOf } from '#test/support/stage-sessions.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { pendingSessionInbox } from '#/agents/tools/inbox.service.ts'
 import { notifyRevision } from './currentness.service.ts'
@@ -361,7 +361,7 @@ describe('telling sessions about a revision', () => {
       'SELECT evidence_id FROM media_version WHERE id=$1',
       [evidenceId.evidence_version_id],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [version.rows[0].evidence_id] },
     })
@@ -411,7 +411,7 @@ describe('telling sessions about a revision', () => {
      JOIN media_version v ON v.batch_id=b.batch_id WHERE b.batch_id=$1 AND v.id=$2`,
       [batchId, observation.evidence_version_id],
     )
-    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+    await confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
       expected_revision: media.rows[0].revision,
       change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
     })

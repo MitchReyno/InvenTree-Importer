@@ -594,6 +594,7 @@ const mediaClient: MediaClient = {
     evidence_ids: [...ids],
     lot_ids: [],
     sole_evidence_lot_ids: [],
+    cleared_image_lot_ids: [],
     selected_attachment_of: [],
   }),
   edit: async () => media,

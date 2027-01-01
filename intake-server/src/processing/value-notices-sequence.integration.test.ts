@@ -41,7 +41,7 @@ import {
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { saveAgentSettings, readAgentSettings } from '#/agents/settings.service.ts'
 import { transaction } from '#/db/database.ts'
-import { editMedia } from '#/media/edit.service.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { notifyRevisionOnce } from '#/processing/currentness.service.ts'
@@ -1349,7 +1349,7 @@ async function run(
         )
         const [{ revision, evidence_id: evidenceId }] = rows.rows
         const change = { kind: step.change as 'remove' | 'restore', evidence_ids: [evidenceId] }
-        return editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+        return confirmedEdit(fixture.api.pool, fixture.config, batchId, randomUUID(), {
           expected_revision: revision,
           change,
         }).then(

@@ -71,7 +71,7 @@ Round 5, 2027-01-02T04:03+11:00, Codex `gpt-6.3-astra` on `138a62b68`: none bloc
 - Introduced: a page test's batches didn't list the lot's observations on the lot.
 - Pre-existing: the fixture page gave a new observation an agent's session, and the photo fake answered for photos it wasn't asked about.
 
-`main` then took client level 24 (#1845), so this change's is 25.
+`main` then took client level 24 (#1845), so this change's is 25. It also made a delete carry the effect it was confirmed with, so the sequence test's delete does, and confirms again when a racing save changed it.
 
 ## Open items
 

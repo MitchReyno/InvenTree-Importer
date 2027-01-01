@@ -2,11 +2,12 @@ import type { RestructureDto } from '@invimport/contracts'
 import { check } from '@invimport/test-kit/sequence'
 import { randomUUID } from 'node:crypto'
 import { assert, describe, expect, test } from 'vitest'
-import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
+import { CaptureError } from './model.ts'
 import { grantManual } from '#/review/grants.ts'
 import { edit, snapshotOf } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
+import { confirmedEdit } from '#test/support/media-removal.ts'
 import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { processingFixture } from '#test/support/processing.ts'
 import { regionSteps, runRegionSequence, type RegionWorld } from '#test/support/region-sequence.ts'
@@ -80,9 +81,18 @@ async function withRegions(
           'SELECT revision::text FROM media_batch WHERE batch_id = $1',
           [batch.id],
         )
-        await editMedia(fixture.api.pool, fixture.config, batch.id, randomUUID(), {
-          expected_revision: rows[0].revision,
-          change: { kind: state, evidence_ids: [removable.evidence] },
+        const change = { kind: state, evidence_ids: [removable.evidence] }
+        const send = () =>
+          confirmedEdit(fixture.api.pool, fixture.config, batch.id, randomUUID(), {
+            expected_revision: rows[0].revision,
+            change,
+          })
+        // A save racing the delete can change what it does, and the operator then confirms again.
+        await send().catch((error: unknown) => {
+          if (!(error instanceof CaptureError) || error.code !== 'impact_changed') {
+            throw error
+          }
+          return send()
         })
       },
       split: async (children) => {
