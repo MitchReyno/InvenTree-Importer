@@ -8,13 +8,15 @@ import {
   largeVersionsOf,
   mediaKindsOf,
   projectRecords,
+  stillOffered,
   type BatchRecordsDto,
+  type CaptureEditDto,
   type CaptureSnapshotDto,
   type LotPartRounds,
 } from '@invimport/contracts'
 import { readTransaction } from '#/db/read-transaction.ts'
 import { captureInTransaction } from '#/capture/capture.service.ts'
-import { type CaptureBinding } from '#/capture/model.ts'
+import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { readsExecutorRuns } from '#/capture/reads.service.ts'
 import { croppedVersion } from '#/media/selected-crop.ts'
 import { currentImageSelections } from '#/media/image-selections/image-selections.service.ts'
@@ -135,6 +137,25 @@ export function recordsReader(
       )
       const record = records.records.find((candidate) => candidate.key === key)
       return record ? new Set([...record.part_ids, ...record.lot_ids]) : null
+    },
+    /**
+     * Refuses an edit that confirms a proposed value the records no longer offer, in the caller's
+     * transaction. It holds the batch's lock, which publishing a proposal takes too.
+     */
+    checkProposed: async (
+      client: PoolClient,
+      snapshot: CaptureSnapshotDto,
+      change: CaptureEditDto['change'],
+    ) => {
+      await prepareMediaTransaction(client)
+      const { records } = await recordsIn(
+        client,
+        { binding, processingConfig, mediaEnabled, options },
+        snapshot,
+      )
+      if (!stillOffered(records, change)) {
+        fail('proposal_changed', 409)
+      }
     },
   })
 }

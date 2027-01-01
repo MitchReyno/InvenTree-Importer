@@ -14025,6 +14025,10 @@
               }
             }
           },
+          "confirms_proposed": {
+            "const": true,
+            "type": "boolean"
+          },
           "change": {
             "anyOf": [
               {

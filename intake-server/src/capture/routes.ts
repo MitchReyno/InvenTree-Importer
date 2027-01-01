@@ -53,6 +53,7 @@ const catalogueModel = (request: FastifyRequest): CatalogueModelDto => {
 const REFUSALS: Record<string, string> = {
   revision_conflict: 'Another client saved first. Your unsaved input has not been applied.',
   region_changed: 'The region or its photos changed after it was chosen. Nothing was saved.',
+  proposal_changed: 'What is proposed changed after it was shown. Nothing was saved.',
 }
 
 /** Explicit registration: no connections, discovery, identity provisioning or target writes. */

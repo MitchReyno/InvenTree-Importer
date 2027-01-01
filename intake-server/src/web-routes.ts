@@ -105,13 +105,14 @@ export async function registerWeb(app: FastifyInstance, parts: WebParts) {
 
   registerLive(app, database.projection, config, database.historyId)
   signIn?.register(app)
+  const readRecords = recordsReader(pool, config, processing, mediaEnabled, {
+    deployed: effectsDeployed(manualConfig),
+  })
   registerCapture(app, pool, config, reads.capture, reads.catalogue, {
     ...matchCaptureHooks(processing),
     ...fieldQuestionHooks(processing),
+    checkProposed: readRecords.checkProposed,
     ...(parts.orders ? { orderSettings: orderSettings(pool, config, reads.orders) } : {}),
-  })
-  const readRecords = recordsReader(pool, config, processing, mediaEnabled, {
-    deployed: effectsDeployed(manualConfig),
   })
   registerProcessing(app, pool, processing, lockCaptureForEdit, readRecords.subjectsOf)
   registerAgents(app, pool, processing, undefined, parts.credentials)

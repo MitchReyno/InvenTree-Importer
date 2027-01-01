@@ -40,6 +40,13 @@ describe('captureCommandRefusal', () => {
     })
   })
 
+  it('says what is proposed changed, and to check it', () => {
+    expect(captureCommandRefusal(new IntakeRequestError(409, 'proposal_changed'))).toEqual({
+      kind: 'proposal_changed',
+      message: expect.stringMatching(/propose here changed.*nothing was saved/),
+    })
+  })
+
   it('reads a command this page couldn’t send as refused', () => {
     expect(captureCommandRefusal(new WritesBlocked('no_database'))).toMatchObject({
       kind: 'refused',

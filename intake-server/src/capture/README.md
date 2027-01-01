@@ -31,6 +31,7 @@ After every operator observation edit and split or merge, marks are cleared whos
 An observation on removed evidence is hidden, and its mark must not end unseen. So a group is shown under its first observation or, when that is hidden, the oldest still shown.
 Hidden ones go wherever that one is moved, marked or split to. Another observation of the group moves alone.
 
+An edit that confirms a proposed value says so (`confirms_proposed`), and is refused as `proposal_changed` unless Records, worked out again under the edit's lock, still offers exactly that change. Removing a photo or publishing a newer value doesn't always raise the batch revision.
 An operator's move, mark or accepted suggestion says the lot and group it was shown with. It is refused as `region_changed` when the read in its own transaction differs, because removing or restoring a photo doesn't raise the batch revision.
 A split that places some observations must place exactly those shown, or is refused the same way.
 The lead session's `read_batch` view carries the marks.

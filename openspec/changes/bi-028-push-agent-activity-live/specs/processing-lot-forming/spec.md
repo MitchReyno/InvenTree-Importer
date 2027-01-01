@@ -2,40 +2,34 @@
 
 ### Requirement: Accepting a suggestion names its source
 
-Applying a Processing suggestion (a lot's estimated quantity, or tags for a Part) SHALL name the proposal and its originating subject, a lot or a Part. Under the edit's locks it SHALL be refused unless the proposal is of that batch and subject, the edit targets the right subject, and the proposal still counts: it is not stale, and no newer one of its kind has replaced it. An earlier attempt's proposal SHALL count until then.
+An edit that confirms proposed values, one of them or several at once, SHALL say so. Under the edit's locks, it SHALL be refused, applying nothing, unless Records, worked out again, still offers exactly that change. A proposal that is stale, or that a newer one of its kind has replaced, offers nothing; an earlier attempt's SHALL be offered until then. An edit made by hand SHALL be checked against the Capture revision alone.
 
 #### Scenario: Suggestion since replaced
 
-- **GIVEN** an estimated quantity proposed by attempt A, and a newer estimate published by its replacement, attempt B, while its hint has not reached the browser
-- **WHEN** the operator applies the estimate, naming A's proposal
-- **THEN** the edit is refused as stale and the lot's quantity is unchanged.
+- **GIVEN** an estimated quantity proposed by attempt A, and a different estimate published by its replacement, attempt B, while its hint has not reached the browser
+- **WHEN** the operator confirms A's estimate
+- **THEN** the edit is refused as changed and the lot's quantity is unchanged.
 
 #### Scenario: Evidence removed without a new attempt
 
-- **GIVEN** an estimated quantity whose proposal relies on a photo, and that photo removed without replacing the attempt or changing the Capture revision, with the hint not yet delivered
-- **WHEN** the operator applies the estimate
-- **THEN** the edit is refused as stale.
+- **GIVEN** a proposed value that relies on a photo, and that photo removed without replacing the attempt or changing the Capture revision, with the hint not yet delivered
+- **WHEN** the operator confirms the value
+- **THEN** the edit is refused as changed.
 
 #### Scenario: Tags proposed for a Part
 
-- **GIVEN** suggested tags whose proposal subject is Part P
-- **WHEN** the operator applies them to P, naming P as the subject
-- **THEN** the edit is saved; the same request targeting another Part is refused.
-
-#### Scenario: Tags for a shared Part
-
-- **GIVEN** suggested tags proposed for lot L, which is linked to shared Part P
-- **WHEN** the operator applies them to P, naming L
+- **GIVEN** suggested tags for Part P, from P's own session or from a lot linked to it
+- **WHEN** the operator adds one of them, or all of them, to P
 - **THEN** the edit is saved; the same request targeting another Part is refused.
 
 #### Scenario: Suggestion that still counts
 
-- **GIVEN** suggested tags that still count, from the current attempt or an earlier one
-- **WHEN** the operator applies them
+- **GIVEN** a proposed value that still counts, from the current attempt or an earlier one
+- **WHEN** the operator confirms it
 - **THEN** the edit is saved as before.
 
 #### Scenario: Manual edit
 
 - **GIVEN** the same lot after attempt A was replaced
 - **WHEN** the operator types a quantity by hand
-- **THEN** it is saved under the existing Capture revision check, with no source check, because manual edits name no source.
+- **THEN** it is saved under the existing Capture revision check, with no check of what is proposed.

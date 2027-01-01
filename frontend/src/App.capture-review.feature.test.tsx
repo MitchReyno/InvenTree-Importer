@@ -571,6 +571,78 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
   return { server, answers, refused, keys, moving, lost }
 }
 
+test('a proposed value replaced before it was confirmed saves nothing, and the new one can be', async () => {
+  const user = userEvent.setup()
+  const server = batchServer(
+    editedRead(fixture, (read) => ({
+      ...read,
+      lots: [{ ...read.lots[0], quantity: { mode: 'inherit' as const } }],
+    })),
+  )
+  let estimate = '45'
+
+  const change = () => ({
+    kind: 'lot' as const,
+    id: lotId,
+    quantity: { mode: 'set' as const, value: estimate },
+  })
+
+  server.on('GET /api/v1/batches/{id}/records', () => {
+    const read = projectRecords({
+      settings: DEFAULT_DECISION_SETTINGS,
+      capture: server.batch,
+      processing: processingSnapshot(server.batch),
+      lotGroups: null,
+    })
+    const value = {
+      field: 'quantity' as const,
+      label: 'Quantity',
+      value: estimate,
+      step: 'examine' as const,
+      state: 'proposed' as const,
+      confirm: change(),
+    }
+    return {
+      ...read,
+      records: read.records.map((record) =>
+        record.type === 'stock_item' && server.batch.lots[0].quantity.mode === 'inherit'
+          ? { ...record, proposed_values: [value] }
+          : record,
+      ),
+    }
+  })
+  const sent: CaptureEditDto[] = []
+  // As `checkProposed` refuses it (intake-server/src/records/reader.service.ts).
+  server.on('POST /api/v1/batches/{id}/edits', (request) => {
+    const edit = request.body as CaptureEditDto
+    sent.push(edit)
+    // Examine published again just before, and the page hasn't heard.
+    estimate = '50'
+    if (JSON.stringify(edit.change) !== JSON.stringify(change())) {
+      return fail(409, 'proposal_changed', 'refresh')
+    }
+    server.batch = nextCapture(
+      server.batch,
+      { events: 1, batch: 1, lots: { [lotId]: 1 } },
+      (read) => ({ ...read, lots: [{ ...read.lots[0], quantity: change().quantity }] }),
+    )
+    return server.batch
+  })
+
+  location.hash = `${batchId}/review/records/stock_item/${lotId}`
+  render(<App />)
+
+  const confirm = () => user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+  await screen.findByRole('listitem', { name: 'Quantity: 45' })
+  await confirm()
+  expect(await screen.findByText(/propose here changed since it was shown/)).toBeVisible()
+  await screen.findByRole('listitem', { name: 'Quantity: 50' })
+  await confirm()
+  await waitFor(() => expect(server.batch.lots[0].quantity).toEqual(change().quantity))
+  expect(sent.map((edit) => edit.confirms_proposed)).toEqual([true, true])
+})
+
 test('an unsure quantity is asked in Changes, answered on its record, and is then the operator’s', async () => {
   const user = userEvent.setup()
   const { answers } = askedQuantityServer()

@@ -1,6 +1,6 @@
 import styled from 'styled-components'
 import {
-  PART_TAGS_MAX,
+  addAllTags,
   type BatchRecordDto,
   type CaptureSnapshotDto,
   type RecordConfirmChangeDto,
@@ -8,7 +8,7 @@ import {
 } from '@invimport/contracts'
 import { Button, Pill, SourceChip, Small } from '#/components/ui'
 import { OutcomeValue } from '#/components/operator/OutcomeValue'
-import { addAllTags, tagCheckText, tagsMoved } from '#/records/suggested-tags'
+import { tagCheckText, tagsMoved } from '#/records/suggested-tags'
 import { outcomeWords, valueWhy } from '#/records/outcome-words'
 import { AgentValueChip } from '#/components/operator/AgentValueChip'
 import { STEP_LABELS } from '#/records/model'
@@ -183,11 +183,11 @@ export function ProposedValues({ batch, record, save, disabled }: Props) {
   }
 
   function confirm(change: RecordConfirmChangeDto) {
-    void send(change)
+    void send(change, { confirms_proposed: true })
   }
 
   const known = knownSources(batch)
-  const allTags = addAllTags(values, PART_TAGS_MAX)
+  const allTags = addAllTags(values)
   const proposedCount = values.filter((value) => value.state === 'proposed').length
   return (
     <Section aria-label="Proposed values">

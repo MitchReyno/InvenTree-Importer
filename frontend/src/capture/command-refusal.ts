@@ -16,7 +16,7 @@ const ANSWER_REFUSALS: Record<string, string> = {
 
 /**
  * What a failed capture command means for its kept input: another client saved first, the question
- * it answered moved on, a region isn't as it was shown, a company's name is several companies', a
+ * it answered moved on, a region isn't as it was shown, a proposed value is no longer offered, a company's name is several companies', a
  * definite refusal that applied nothing, or an outcome not known.
  */
 export function captureCommandRefusal(
@@ -25,6 +25,7 @@ export function captureCommandRefusal(
   | { kind: 'conflict' }
   | { kind: 'question_changed' }
   | { kind: 'region_changed'; message: string }
+  | { kind: 'proposal_changed'; message: string }
   | { kind: 'company_ambiguous'; message: string }
   | { kind: 'refused'; message: string }
   | { kind: 'unknown' } {
@@ -38,8 +39,8 @@ export function captureCommandRefusal(
   if (failure.code === 'field_question_changed') {
     return { kind: 'question_changed' }
   }
-  if (failure.code === 'region_changed') {
-    return { kind: 'region_changed', message: failureMessage(failure) }
+  if (failure.code === 'region_changed' || failure.code === 'proposal_changed') {
+    return { kind: failure.code, message: failureMessage(failure) }
   }
   if (failure.code === 'company_ambiguous' && error instanceof IntakeRequestError) {
     return {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import type { CaptureEditDto, CaptureSnapshotDto, RecordChangeDto } from '@invimport/contracts'
-import type { Replan } from '#/capture/types'
+import type { EditBasis, Replan } from '#/capture/types'
 import {
   editFieldDraft,
   keepFieldDraft,
@@ -16,14 +16,14 @@ import { useReportDirty } from '#/navigation/useReportDirty'
 import { useRecordReload, useRecordSaving } from '#/context'
 
 /**
- * Sends a record edit; `fieldBasis` names the identity question it answers, when it does. It gives
- * the saved batch when the server returned one, whose revision a follow-up names as `after`.
+ * Sends a record edit; `basis` is what it stands on besides the batch's revision. It gives the
+ * saved batch when the server returned one, whose revision a follow-up names as `after`.
  * `replan` plans the edit again when the batch moved on, and `given` is the whole answer it is
  * part of.
  */
 export type Save = (
   change: CaptureEditDto['change'],
-  fieldBasis?: NonNullable<CaptureEditDto['field_basis']>,
+  basis?: EditBasis,
   after?: string,
   replan?: Replan,
   given?: string,
@@ -119,7 +119,7 @@ export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: (
 
   async function send(
     change: RecordChangeDto | CaptureEditDto['change'],
-    fieldBasis?: NonNullable<CaptureEditDto['field_basis']>,
+    basis?: EditBasis,
     after?: string,
     replan?: Replan,
     given?: string,
@@ -136,7 +136,9 @@ export function useRecordSave(batch: CaptureSnapshotDto, save: Save, onSaved?: (
     setBusy(true)
     setSaving(true)
     try {
-      const saved = await (replan ? save(change, fieldBasis, after, replan, given) : save(change))
+      const saved = await (replan
+        ? save(change, basis, after, replan, given)
+        : save(change, ...(basis ? [basis] : [])))
       setUnsaved(!saved)
       if (saved) {
         onSaved?.()
