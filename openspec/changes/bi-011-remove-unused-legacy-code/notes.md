@@ -1107,6 +1107,8 @@ BI-032, BI-040 and BI-077 are archived, so nothing else holds the requirements t
 
 - **Round 3** (`57c5ca0b9`): one blocking, which CI on `ca1e7c828` found too. A hand-written run in `stage-effects-plan.test.ts` had no `approved_at` or `capability`, and a wider run of the contract tests found two more such fixtures. One fixture also gave the wrong `can_cancel` for three states. All fixed.
 
+- **Round 4** (`fc2a36e79`): one blocking, the same kind again, in `sessions.notices.contract.test.ts`. Three rounds had each found a hand-written reply that a search missed, so the full contracts and frontend suites now run in CI on the draft, by starting `ci.yml` on the branch, before another round.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.
