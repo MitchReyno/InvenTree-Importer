@@ -537,8 +537,8 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
               answer: {
                 kind: 'choice',
                 options: [
-                  { id: 'opt-0', label: '50' },
-                  { id: 'opt-1', label: '45' },
+                  { id: '0', label: '50' },
+                  { id: '1', label: '45' },
                 ],
                 other: true,
               },
@@ -560,10 +560,14 @@ function askedQuantityServer(field: 'quantity' | 'manufacturer' = 'quantity') {
       return fail(500, 'internal_error', 'none')
     }
     answers.push(answer)
-    server.batch = editedRead(server.batch, (read) => ({
-      ...read,
-      lots: [{ ...read.lots[0], quantity: { mode: 'set' as const, value: '45' } }],
-    }))
+    server.batch = nextCapture(
+      server.batch,
+      { events: 1, batch: 1, lots: { [lotId]: 1 } },
+      (read) => ({
+        ...read,
+        lots: [{ ...read.lots[0], quantity: { mode: 'set' as const, value: '45' } }],
+      }),
+    )
     return server.batch
   })
   return { server, answers, refused, moving, lost }
@@ -586,7 +590,7 @@ test('an unsure quantity is asked in Changes, answered on its record, and is the
   expect(within(quantity).getByRole('button', { name: /You/ })).toBeVisible()
   expect(screen.queryByText('Holds approval')).not.toBeInTheDocument()
   expect(answers).toEqual([
-    expect.objectContaining({ field: 'quantity', answer: { kind: 'choice', option_id: 'opt-1' } }),
+    expect.objectContaining({ field: 'quantity', answer: { kind: 'choice', option_id: '1' } }),
   ])
 })
 
