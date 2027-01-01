@@ -95,7 +95,7 @@ Do not migrate, delete or reseed real local data as part of layout/tooling work.
 No batch counts as real until the owner says app data must be kept, even after writes to a real InvenTree. Until real batches exist, name incompatible test rows in the plan and PR. Remove only those before running, preserving configuration and unaffected data. Apply a new migration on the existing database. Never edit applied migrations. Refuse startup on migration mismatch.
 Never delete retained data to resolve startup failure. Follow [recovery](docs/development.md).
 
-No backfills, old-shape readers, compatibility rollbacks or old-row tests. Leave existing compatibility until removing its path ([BI-011](openspec/changes/bi-011-remove-unused-legacy-code/)). Once real batches exist, migrate or preserve compatibility. Do not build that now.
+No backfills, old-shape readers, compatibility rollbacks or old-row tests. Leave existing compatibility until removing its path ([BI-011](openspec/changes/archive/2027-01-02-bi-011-remove-unused-legacy-code/)). Once real batches exist, migrate or preserve compatibility. Do not build that now.
 Keep client and server contracts aligned. Remote inventory is outside this rule. Preserve external-effect guarantees for witnesses and idempotency records. Deleting a row never undoes a remote write.
 
 ## Integration trunk

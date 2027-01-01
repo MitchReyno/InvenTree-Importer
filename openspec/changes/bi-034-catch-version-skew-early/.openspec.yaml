@@ -1,12 +1,12 @@
 schema: bench-intake
 created: 2026-12-07
 x-planning:
-  # planning.json estimate: L — a client-level ledger with a CI history check, characterization tests, the greeting map and cumulative manifest revision with a retained-manifest corpus, the claim-time peer selection with a new failure code, outcome classification with one synthetic lead guard, and `/6` proposals stored stale, in six delivery PRs and a final sync-and-archive PR; no migration.
+  # planning.json estimate: L — a client-level ledger with a CI history check, characterization tests, the greeting map and cumulative manifest revision with a retained-manifest corpus, the claim-time peer selection with a new failure code, and outcome classification with one synthetic lead guard, in five delivery PRs and a final sync-and-archive PR; no migration.
   type: Maintenance
   priority: Medium
   size: L
   decision: Planned
-  conditions: "None for the plan, PR-A, PR-B or PR-E. PR-A should land before or
+  conditions: "None for the plan, PR-A or PR-B. PR-A should land before or
     with BI-028 (`push-agent-activity-live`) PR-B2. PR-C1 coordinates with
     BI-029 (`capture-agent-raw-output`) on `raw_output` and follows BI-022
     (`agent-stage-inputs-outputs`) PR-G2a (merged, #510), which made the guest
@@ -30,9 +30,7 @@ x-planning:
     commit and a known commit apart, for every session, with one guard so a
     refreshed synthetic lead whose checkpoint is reused does not republish an
     uncertain lot proposal. Operation IDs with idempotent replay, which would
-    let the lead reconcile uncertain writes, are a separate follow-up. A `/6`
-    proposal resting on a source the `/7` checks would refuse is stored stale
-    before any publication effect, and the client level also covers write
-    success responses."
+    let the lead reconcile uncertain writes, are a separate follow-up. The client level also
+    covers write success responses."
   id: BI-034
   previousName: catch-version-skew-early

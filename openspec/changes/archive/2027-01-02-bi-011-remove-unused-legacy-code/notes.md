@@ -1117,6 +1117,64 @@ BI-032, BI-040 and BI-077 are archived, so nothing else holds the requirements t
 
 - **Round 5** (`a14f59049`): nothing blocking. Task 14.4 said the three `legacy`-mode files were unchanged. Their `legacy` tests are, but another test in `App.restore-boundary.feature.test.tsx` lost its health-format branch and gained `stream_cursor`, so the task now says tests.
 
+## PR-Z: specs and archive (2027-01-02)
+
+The plan let PR-Z start a deferred row only once every holder was archived. BI-005, BI-028, BI-034 and `revalidate-stale-lots-in-session` were not, and BI-034 has most of its work ahead. Mitch chose to finish now and correct their deltas as well. Each of the four has a note saying what changed. BI-034 must also choose its manifest revisions again from `/7`.
+
+One line per deferred requirement:
+
+| Requirement                                                                              | Active holder                      | Outcome                                                                               |
+| ---------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------- |
+| `processing-stage-pipeline` "Examine stage and parallel successors"                      | None                               | MODIFIED                                                                              |
+| `processing-agent-sessions` "Session tool boundary"                                      | None                               | Already resolved                                                                      |
+| `processing-agent-sessions` "Waiting does not hold capacity"                             | None                               | Already resolved                                                                      |
+| `processing-agent-sessions` "Instructions describe the VM web tools"                     | None                               | Already resolved                                                                      |
+| `shared-vm-execution` "Scoped guest execution and tool access"                           | None                               | Already resolved                                                                      |
+| `shared-vm-execution` "Host sessions keep no built-in tools"                             | None                               | Already resolved                                                                      |
+| `development-launcher` "Processing switches select the profile"                          | None                               | Already resolved: the drain is named only as a refused setting                        |
+| `processing-coordination` "Purpose"                                                      | None                               | Already resolved                                                                      |
+| `processing-coordination` "Processing job and attempt identity"                          | `revalidate-stale-lots-in-session` | MODIFIED, in its delta too                                                            |
+| `processing-stage-pipeline` "Selective rework from answers and edits"                    | `revalidate-stale-lots-in-session` | MODIFIED, in its delta too                                                            |
+| `review-records` "Agent values fill records by their outcome"                            | None                               | MODIFIED                                                                              |
+| `approval-preparation` "Doubtful values block approval"                                  | None                               | MODIFIED                                                                              |
+| `processing-lot-forming` "Agent-attributed lot writes stay within draft authority"       | None                               | MODIFIED                                                                              |
+| `provider-runtime` "Provider default sealed at queue time"                               | None                               | MODIFIED                                                                              |
+| `app-settings` "Credential changes held until the page saves"                            | None                               | Already resolved                                                                      |
+| `processing-agent-sessions` "VM turns carry their raw output"                            | None                               | MODIFIED                                                                              |
+| `processing-agent-sessions` "Provider credentials never enter raw output"                | None                               | MODIFIED                                                                              |
+| `processing-agent-sessions` "Outcome reports reach the agent through the host response"  | BI-034                             | Not in main; its delta corrected                                                      |
+| `processing-agent-sessions` "A turn without a free VM connection goes back to the queue" | BI-034                             | MODIFIED, in its delta too                                                            |
+| `processing-agent-sessions` "A `/6` proposal with a superseded source is stored stale"   | BI-034                             | Not in main; taken out of its delta, as its plan asked                                |
+| `shared-vm-execution` "Guests advertise a cumulative manifest revision"                  | BI-034                             | Not in main; its delta corrected, with the other `/6` and plain-route scenarios there |
+| `shared-vm-execution` "API keys kept in the guest"                                       | None                               | MODIFIED                                                                              |
+| `inventory-target-protection` "Target effect capability gating"                          | BI-005                             | MODIFIED, in its delta too                                                            |
+| `inventory-target-protection` "Target semantic read allowlist"                           | BI-005                             | MODIFIED, in its delta too                                                            |
+| `apply-execution` "Apply unknown outcomes block further creates"                         | BI-005                             | MODIFIED, in its delta too                                                            |
+| `processing-agent-sessions` "Resume idle sessions for pending input"                     | None                               | Already resolved                                                                      |
+| `live-updates` "Live client reconciliation and polling fallback"                         | BI-028                             | Main never had it; its delta corrected                                                |
+| `processing-agent-sessions` "Synthetic sessions run only on the host"                    | None                               | Already resolved: the plain offer is one it refuses                                   |
+| `processing-agent-sessions` "Host sessions run under the host stage profile"             | None                               | Already resolved: the retired profiles are ones it refuses                            |
+
+- **Main had moved on.** #1664 reworded two header rules after this change's delta was written. "The summary names what needs attention" keeps main's text, so its block is dropped. "An idle summary needs proof" is main's text with only the lane flag's removal.
+- **Whole-spec search.** Searched every main spec, outside the blocks written here, for the removed versions, profiles, routes, plans, steps and settings. What is left names them only as refused or retired, or is a different "legacy" (the Python importer, old links, sessions from before the admission policy).
+- **Task 3.4** had been done: #1175 records the gates and the deployment smoke. Only its box was open.
+
+Delivered by #1144 (PR-A), #1155 (PR-H), #1158 (PR-M), #1175 (PR-C), #1291 (PR-B), #1367 (PR-E), #1395 (PR-F), #1451 (PR-G), #1579 (PR-I), #1623 (PR-J), #1655 (PR-D), #1670 (PR-K), #1757 (PR-L) and #1784 (PR-O).
+
+### Before round 1
+
+- **Each reworded scenario against the code.** "Re-queue a stage" was wrong as first written: Start fresh can't replace a lead that waits for an answer (`REPLACEABLE_STATES`). It now starts from an interrupted one, which is still live, so both it and its question are superseded. "No default saved" now names a failed lead for the same reason. The capability lists match `CAPABILITY_GATES`, and a removed version is refused like an unknown one (`effects-capability.test.ts`).
+- **The sync.** Compared every main requirement before and after: each of the 56 modified ones equals its delta, the 3 removed are gone, and no other requirement changed.
+- **Syncs still to come.** The overlap check finds no conflict for BI-005, BI-028 or BI-034. `revalidate-stale-lots-in-session` and `keep-match-lots-answerable` both change "A lot waits until it is matched without its stale amendment", which was so before this PR and is theirs to order.
+
+### Round 1
+
+Claude Opus 5.6 on `10ab33bd7`: nothing blocking, two minor, both introduced here and fixed. "Estimated count only" said the quantity was unset, which is another mode than the `inherit` it reads. BI-034's proposal, design and `.openspec.yaml` still planned the dropped `/6` work. It also saw that two main requirements predate #1645 about a lot staying in its group; `revalidate-stale-lots-in-session` is active and already holds that text.
+
+### Round 2
+
+Claude Opus 5.6 on `0d17354e5`: nothing blocking, two nitpicks in BI-034's plan, both fixed. It still counted four parts after one was removed (introduced here), and its open items still listed #386, closed by #1451 (pre-existing).
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.

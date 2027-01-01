@@ -1,5 +1,45 @@
 ## MODIFIED Requirements
 
+### Requirement: API keys kept in the guest
+
+The guest SHALL keep Claude and OpenAI API keys private and never return or log them. Only a page save SHALL put a checked version in use. A key SHALL serve only its own provider's checks, API-key lists and API-key turns. Only the turn container running that provider SHALL mount its selected key version read-only. Codex egress SHALL allow OpenAI's API host only for those uses.
+
+#### Scenario: An API-key turn
+
+- **GIVEN** Claude set to API key, with a key saved in the guest
+- **WHEN** a Claude turn starts in the VM
+- **THEN** it runs with that key and no subscription token, and Codex turns receive neither
+
+#### Scenario: A plain-profile API-key turn
+
+- **GIVEN** `shared-vm-agent/4` with Codex set to an API key saved in the guest
+- **WHEN** a Codex turn starts
+- **THEN** it starts on an API-key lane with only that key mounted into the provider's turn container, and a manifest naming another route is refused
+
+#### Scenario: A tool-profile API-key turn
+
+- **GIVEN** a tool turn dispatched with a checked key version
+- **WHEN** the keeper starts the worker, paired supervisor and egress sidecar
+- **THEN** only the tool worker mounts that version, and only its selected provider child receives the matching API key in its environment
+
+#### Scenario: A subscription turn can't read the key
+
+- **GIVEN** a Claude API key and an OpenAI API key in the guest
+- **WHEN** a Claude or Codex subscription turn runs, or a Codex API-key turn runs
+- **THEN** a subscription turn's container mounts no API key and a Codex subscription turn's egress refuses OpenAI's API host, even with public pages on; a Codex API-key turn mounts only the OpenAI key version its turn command names, never the Claude key
+
+#### Scenario: Key absent
+
+- **GIVEN** Codex set to API key with no key in the guest
+- **WHEN** a Codex turn is claimed
+- **THEN** no turn starts and the attempt settles `waiting_for_login`
+
+#### Scenario: Status answer
+
+- **GIVEN** a Claude API key in the guest
+- **WHEN** the server reads provider status
+- **THEN** the answer says a key is saved, with its save time and its last check's time and outcome, and holds no part of the key
+
 ### Requirement: Tool workers negotiate evidence release confirmation
 
 Before dispatching a tool-capable VM turn, the coordinator and guest SHALL negotiate support for confirming release of evidence to the provider. Either peer SHALL refuse dispatch if its counterpart lacks support. Both delivery modes SHALL grant new citation authority only after a matching confirmation on the active turn channel.

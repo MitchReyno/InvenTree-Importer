@@ -2,12 +2,12 @@
 
 ### Requirement: Processing job and attempt identity
 
-A Processing job SHALL be unique per batch, subject and stage, and every attempt SHALL bind exactly one immutable canonical input with its SHA-256, one command and one profile. Queuing a stage again SHALL end the job's nonterminal work and supersede its open questions, and leave earlier inputs, messages, proposals and answers unchanged. In a batch on an input earlier than `/7`, and for a lead job, it SHALL supersede the job's nonterminal attempts and create the next numbered attempt at once. A `/7` Research or Images job SHALL instead become unclaimed under a new queue generation, naming no current attempt. How a lot group then claims it, seals and numbers the attempt its lots share, and goes on for its other lots when one lot leaves, is specified by "Research and Images sessions serve lot groups" and "Lots leave a group only for these causes" in processing-agent-sessions, and is not restated here.
+A Processing job SHALL be unique per batch, subject and stage, and every attempt SHALL bind exactly one immutable canonical input with its SHA-256, one command and one profile. Queuing a stage again SHALL end the job's nonterminal work and supersede its open questions, and leave earlier inputs, messages, proposals and answers unchanged. For a lead job, it SHALL supersede the job's nonterminal attempts and create the next numbered attempt at once. A Research or Images job SHALL instead become unclaimed under a new queue generation, naming no current attempt. How a lot group then claims it, seals and numbers the attempt its lots share, and goes on for its other lots when one lot leaves, is specified by "Research and Images sessions serve lot groups" and "Lots leave a group only for these causes" in processing-agent-sessions, and is not restated here.
 
 #### Scenario: Re-queue a stage
 
-- **GIVEN** a Research job, in a batch on an input earlier than `/7`, whose attempt 1 is waiting for an answer
-- **WHEN** the operator starts Research for that lot again
+- **GIVEN** a batch's Examine lead whose attempt 1 was interrupted with its question still open
+- **WHEN** the operator starts the lead fresh
 - **THEN** attempt 2 is queued with a new input whose parent is attempt 1's input, attempt 1 and its open question become superseded, and attempt 1's retained messages and proposals stay readable.
 
 #### Scenario: Re-queue a `/7` lot stage

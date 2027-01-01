@@ -16,6 +16,8 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 
 - Added a client API level, not in the original design: two adjacent PR-B builds both speak `/2`, so no 1002 forces an open tab to reload across a deploy or rollback. Every request carries `X-Intake-Client-Level`; the server accepts only the write-contract levels it supports and refuses missing, older and newer ones with update-required before any mutation, except exact receipt replay. PR-B1 introduces it and PR-B2, PR-B4 and PR-B5 move it.
 
+- **2027-01-02, the actor-wide lane is gone.** The header read no longer carries another target context's lane (#1291), so [BI-011](../archive/2027-01-02-bi-011-remove-unused-legacy-code/), as it was archived, corrected the reason for the 45 s read and the "Lane occupancy outside the subscription" scenario in the `live-updates` delta. The read itself is unchanged. The design's "Actor-wide lane" describes the earlier state.
+
 ## Unexpected challenges
 
 - The projection pass's 5 s deadline equals the pool's 5 s `statement_timeout`. The deadline starts first (at queueing), so it normally wins and the socket closes with reason `projection_deadline`; if the statement timeout wins, the close is still 1012, with `projection_unavailable`. The process test asserts the code, not the reason.
