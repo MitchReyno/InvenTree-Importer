@@ -11,10 +11,10 @@ import {
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import {
-  batchRecords,
   captureLot,
   captureNote,
   captureSnapshot,
+  batchRecords,
   nextCapture,
 } from '@invimport/contracts/testing'
 import { IntakeRequestError } from '@invimport/contracts/client'
@@ -32,7 +32,7 @@ import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
 import { deferred } from '#/test/deferred'
 import { observationOf, supplier } from '#/test/inventree-picks'
 import { pickOption, pickerText } from '#/test/picker'
-import { open, readBatch, records } from '#/test/records-stage'
+import { open, readBatch } from '#/test/records-stage'
 import { fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
 
@@ -855,8 +855,8 @@ test('a reload that began before a record was read keeps the choice of it', asyn
   const reads = [async () => before, () => reload.promise]
   const slow = deferred<CaptureObservationDto>()
   // Newer than the batch shown, so Records offers the reload.
-  const newer = { ...records, revision: '8' }
-  const recordReads = [async () => records]
+  const after = nextCapture(before, { events: 1, batch: 1 })
+  const recordReads = [async () => batchRecords(before)]
   render(
     <Batch
       id={before.id}
@@ -872,7 +872,7 @@ test('a reload that began before a record was read keeps the choice of it', asyn
       clients: {
         processing: processingClient(),
         records: {
-          read: async () => (recordReads.shift() ?? (async () => newer))(),
+          read: async () => (recordReads.shift() ?? (async () => batchRecords(after)))(),
         } as unknown as RecordsClient,
         catalogue: recordCatalogue([mouser], fixtureScope.targetContextId),
       },
@@ -886,7 +886,7 @@ test('a reload that began before a record was read keeps the choice of it', asyn
   await user.click(await screen.findByRole('button', { name: 'Load current values' }))
   await act(async () => slow.resolve(observationOf(mouser, before)))
   expect(pickerText('Supplier')).toBe('Mouser (#700)')
-  await act(async () => reload.resolve(nextCapture(before, { events: 1, batch: 1 })))
+  await act(async () => reload.resolve(after))
   await waitFor(() =>
     expect(screen.queryByRole('button', { name: 'Load current values' })).toBeNull(),
   )

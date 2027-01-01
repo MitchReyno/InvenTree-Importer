@@ -120,3 +120,10 @@ Two blocking, one not. All fixed, and no class repeated: the round found nothing
 - An existing Part's company picker went with its message when a read failed and InvenTree's list of the Part's companies was unknown. The form now stays from a pick until it is saved, cleared or discarded. Only `CompanyPartEditor` hides its picker.
 - A list that failed to load made the picker say InvenTree couldn't be searched, beside results it had just found. A search InvenTree answered is now taken as an answer. The category picker, and the supplier and location pickers in settings, did the same before this change and now follow it.
 - The reload test's batch has the stream position the server would give, and moves on through `nextCapture`.
+
+## Round 10 (Codex, on 21c41da2a)
+
+One blocking, three not. All fixed.
+
+- Round 9's fix let an old answer stand for the same text typed again after InvenTree had failed, which hid the failure. An answer now ends with the text it was for.
+- Three fixtures: the reload test's Records replies come from `batchRecords`, the other operator's supplier edit raises the revisions and stream position, and the picker fixture keeps to the page sizes the server does.

@@ -235,6 +235,9 @@ describe('RecordPicker', () => {
     expect(screen.queryByText(/can’t be searched/)).toBeNull()
     await user.type(picker('Record'), 'x')
     expect(await screen.findByText(/InvenTree can’t be searched/)).toBeVisible()
+    // The same text again isn't what InvenTree answered, which has failed since.
+    await user.keyboard('{Backspace}')
+    expect(screen.getByText(/InvenTree can’t be searched/)).toBeVisible()
   })
 
   it('says a search failed, with those already loaded still to choose', async () => {

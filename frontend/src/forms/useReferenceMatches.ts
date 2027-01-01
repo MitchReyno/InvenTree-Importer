@@ -54,6 +54,8 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
   useEffect(() => {
     const query = input.trim()
     const mine = ++generation.current
+    // An answer lasts while its text does, so it isn't taken for one to the same text typed later.
+    setRemote((last) => (last?.search === search && last.query === query ? last : null))
     if (!query || status === 'unavailable') {
       setSearching(false)
       return

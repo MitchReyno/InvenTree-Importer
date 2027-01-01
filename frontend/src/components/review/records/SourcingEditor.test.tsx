@@ -2,9 +2,10 @@ import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { nextCapture } from '@invimport/contracts/testing'
 import { deferred } from '#/test/deferred'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
-import { batch, context, id, partA, partB, ref } from '#/test/records-stage'
+import { batch, context, id, partA, partB, readBatch, ref } from '#/test/records-stage'
 import { maker, observationOf, renderGaining, supplier } from '#/test/inventree-picks'
 import { render } from '#/test/render'
 import type { Save } from './draft'
@@ -241,7 +242,7 @@ async function savedElsewhereDuringRead() {
         report={vi.fn()}
       />
     ),
-    { batch, inventree: [mouser], read: () => slow.promise },
+    { batch: readBatch, inventree: [mouser], read: () => slow.promise },
   )
 
   const sku = () => screen.getByRole('textbox', { name: 'SKU' })
@@ -249,23 +250,25 @@ async function savedElsewhereDuringRead() {
   const before = (sku() as HTMLInputElement).value
   const shown = pickerText('Supplier')
   await pickOption(user, 'Supplier', 'Mouser (#700)')
-  change((now) => ({
-    ...now,
-    parts: now.parts.map((part) =>
-      part.id === partA && part.choice.mode === 'create' && part.choice.spec.supplier
-        ? {
-            ...part,
-            choice: {
-              ...part.choice,
-              spec: {
-                ...part.choice.spec,
-                supplier: { ...part.choice.spec.supplier, sku: 'THEIRS-1' },
+  change((now) =>
+    nextCapture(now, { events: 1, batch: 1, parts: { [partA]: 1 } }, (read) => ({
+      ...read,
+      parts: read.parts.map((part) =>
+        part.id === partA && part.choice.mode === 'create' && part.choice.spec.supplier
+          ? {
+              ...part,
+              choice: {
+                ...part.choice,
+                spec: {
+                  ...part.choice.spec,
+                  supplier: { ...part.choice.spec.supplier, sku: 'THEIRS-1' },
+                },
               },
-            },
-          }
-        : part,
-    ),
-  }))
+            }
+          : part,
+      ),
+    })),
+  )
   expect(sku()).toHaveValue(before)
   return { user, save, slow, sku, before, shown }
 }

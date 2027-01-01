@@ -1,4 +1,9 @@
-import type { CatalogueModelDto, CatalogueRecordDto } from '@invimport/contracts'
+import {
+  CATALOGUE_CANDIDATE_LIMIT,
+  CATALOGUE_SEARCH_PAGE_SIZE,
+  type CatalogueModelDto,
+  type CatalogueRecordDto,
+} from '@invimport/contracts'
 import type { CatalogueClient } from '#/catalogue/types'
 
 /** What the server says of a typed ID (`search`, intake-server/src/capture/catalogue.ts). */
@@ -27,10 +32,14 @@ export function recordCatalogue(records: readonly CatalogueRecordDto[], targetCo
     return record.kind === model ? [record] : []
   }
 
-  const coverage = (records: readonly CatalogueRecordDto[]) => ({
-    loaded: records.length,
-    total: records.length,
-    truncated: false,
+  /** The first `limit` records, and how many of them all that is. */
+  const bounded = (records: readonly CatalogueRecordDto[], limit: number) => ({
+    page: records.slice(0, limit),
+    coverage: {
+      loaded: Math.min(records.length, limit),
+      total: records.length,
+      truncated: records.length > limit,
+    },
   })
 
   const text = (record: CatalogueRecordDto) =>
@@ -38,25 +47,31 @@ export function recordCatalogue(records: readonly CatalogueRecordDto[], targetCo
 
   return {
     candidates: async (_batch: string, model: CatalogueModelDto) => {
-      const candidates = held.flatMap((record) => as(model, record))
+      const { page: candidates, coverage } = bounded(
+        held.flatMap((record) => as(model, record)),
+        CATALOGUE_CANDIDATE_LIMIT,
+      )
       return {
         model,
         target_context_id: targetContextId,
         candidates,
-        coverage: coverage(candidates),
+        coverage,
       }
     },
     search: async (_batch: string, model: CatalogueModelDto, query: string) => {
       const words = query.toLowerCase().split(/\s+/)
       const ofModel = held.flatMap((record) => as(model, record))
-      const results = ofModel.filter((record) => words.every((word) => text(record).includes(word)))
+      const { page: results, coverage } = bounded(
+        ofModel.filter((record) => words.every((word) => text(record).includes(word))),
+        CATALOGUE_SEARCH_PAGE_SIZE,
+      )
       const record = ofModel.find(({ pk }) => pk === query)
       return {
         model,
         target_context_id: targetContextId,
         query,
         results,
-        coverage: coverage(results),
+        coverage,
         exact_id: exactId(query, record),
       }
     },
