@@ -1514,6 +1514,7 @@ export function ProcessingWorkspace({
                       archived,
                       settled: fresh.settledAfterHint,
                       settledNow: fresh.settledAfterHintNow,
+                      captureRevision: snapshot?.capture_revision,
                     }}
                     displayOnly={displayOnly}
                     dirty={drafts.isDirty('match')}

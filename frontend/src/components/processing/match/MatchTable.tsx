@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import type { MatchLotDto, MatchQuestionDto } from '@invimport/contracts'
 import { DataTable, EventTime, Pill, type DataRow } from '#/components/ui'
+import type { LotsStanding } from '#/processing/lots-standing'
 import { keyText, lotResult, lotRuns } from '#/processing/match-view'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { MatchedBy } from './MatchedBy'
@@ -17,11 +18,8 @@ const COLUMNS = [
 /** A live lot of the batch, with Match's state for it once it has been searched. */
 export type MatchRow = { lotId: string; label: string; match?: MatchLotDto }
 
-/** Whether the reads the table joins are current together. */
-export type MatchStanding = 'current' | 'updating' | 'unavailable'
-
 /** What a lot without a match says: only current reads show that it was never searched. */
-const UNMATCHED: Record<MatchStanding, string> = {
+const UNMATCHED: Record<LotsStanding, string> = {
   current: 'Not searched yet',
   updating: 'Updating…',
   unavailable: 'Status unavailable',
@@ -31,7 +29,7 @@ type Props = {
   batchId: string
   rows: MatchRow[]
   questions: readonly MatchQuestionDto[]
-  standing: MatchStanding
+  standing: LotsStanding
   /** Why Search again and Change can't be sent now, such as a read still landing. */
   unavailableReason?: string
   busyLot: string | null

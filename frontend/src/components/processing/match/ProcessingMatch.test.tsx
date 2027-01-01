@@ -223,6 +223,13 @@ test.each([
   },
 )
 
+test('when Processing names a newer batch first, the lots are updating', async () => {
+  cache.setQueryData(captureKey, batch)
+  await show({ processing: { captureRevision: '8' } })
+  expect(summary()).toContain('Updating…')
+  expect(screen.queryByText('Not searched yet')).toBeNull()
+})
+
 test('while the lots can’t be read and Match has moved on, the page says some may be missing', async () => {
   cache.setQueryData(captureKey, batch)
   await cache.fetchQuery({ queryKey: captureKey, queryFn: failing }).catch(() => {})

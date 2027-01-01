@@ -17,6 +17,7 @@ import {
   matchCommandFailure,
   matchStanding,
 } from '#/processing/match-question'
+import { lotsStanding } from '#/processing/lots-standing'
 import { identitySource, matchSummary } from '#/processing/match-view'
 import type { ProcessingClient } from '#/processing/types'
 import { serverQueryKey } from '#/queries/scope'
@@ -26,7 +27,7 @@ import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import { MatchBatchAnswer } from './MatchBatchAnswer'
 import { MatchQuestionForm } from './MatchQuestionForm'
 import { MatchQuestionOutcome } from './MatchQuestionOutcome'
-import { MatchTable, type MatchRow, type MatchStanding } from './MatchTable'
+import { MatchTable, type MatchRow } from './MatchTable'
 import { ProcessingSkeleton } from '#/components/processing/ProcessingSkeleton'
 import { Card } from '#/components/processing/ProcessingParts'
 
@@ -38,9 +39,14 @@ type Props = {
   retiredLotIds: ReadonlySet<string>
   /**
    * The batch's Processing read, which says if it is archived (Capture's can lag behind): whether
-   * it was made since the last live hint, as shown and at a press.
+   * it was made since the last live hint, as shown and at a press, and the batch revision it names.
    */
-  processing: { archived: boolean; settled: boolean; settledNow: () => boolean }
+  processing: {
+    archived: boolean
+    settled: boolean
+    settledNow: () => boolean
+    captureRevision?: string
+  }
   /** Shown from restored snapshots: nothing can be sent. */
   displayOnly: boolean
   /** The answer form has an unsaved draft. */
@@ -133,15 +139,6 @@ export function ProcessingMatch({
     return undefined
   }
 
-  /** Whether what Match says of the lots, a lot it has nothing on included, is so now. */
-  function pairStanding(): MatchStanding {
-    const apart = match !== undefined && match.capture_revision !== capture.revision
-    if (failed || (apart && !captureReadable)) {
-      return 'unavailable'
-    }
-    return apart || !fresh.nonStatusCurrent ? 'updating' : 'current'
-  }
-
   const lotLabel = (lotId: string) =>
     capture.lots.find((lot) => lot.id === lotId)?.label ?? 'This lot'
 
@@ -151,8 +148,19 @@ export function ProcessingMatch({
     label: lot.label,
     match: match?.lots.find((item) => item.lot_id === lot.id),
   }))
-  // Match's read and Capture's each know of lots and links the other may not have yet.
-  const standing = pairStanding()
+  const standing = match
+    ? lotsStanding(
+        [
+          {
+            revision: match.capture_revision,
+            failed,
+            due: failed || !fresh.nonStatusCurrent,
+          },
+          { revision: capture.revision, failed: !captureReadable, due: false },
+        ],
+        [processing.captureRevision],
+      )
+    : 'updating'
   const summary = matchSummary(rows.flatMap((row) => (row.match ? [row.match] : [])))
   const batchQuestions = batchAddStockQuestions(match?.questions ?? []).filter(
     (question) => !answeredHere.has(question.id),
