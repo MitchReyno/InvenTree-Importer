@@ -343,7 +343,9 @@ export function qualificationApp(server: QualificationInventree, options: AppOpt
     async get<T>(path: string) {
       const [, kind, id, action] = /^\/(\w[\w-]*)(?:\/([\w-]+)(?:\/(.+))?)?$/.exec(path)!
       if (kind === 'connection-status') {
-        return { target: { writes: 'local_inventree', state: 'reachable' } } as T
+        return {
+          target: { kind: 'configured', writes: 'local_inventree', state: 'reachable' },
+        } as T
       }
       if (kind === 'runs') {
         const { run, waits } = runs.get(id!)!

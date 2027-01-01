@@ -361,6 +361,7 @@ export async function settleOutcomeStages(
     decodeIdentity(row),
     keptOutcome,
   )
+  // TODO(#1652): nothing queues these stages once the lot's media can be used again.
   if (!media) {
     return []
   }

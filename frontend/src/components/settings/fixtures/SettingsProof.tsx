@@ -149,6 +149,7 @@ const header: HeaderClient = {
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
+ batch_steps: [],
   }),
 }
 

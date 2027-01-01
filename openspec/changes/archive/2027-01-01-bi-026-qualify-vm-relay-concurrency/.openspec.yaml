@@ -5,11 +5,13 @@ x-planning:
   type: Fix
   priority: High
   size: M
-  decision: In progress
+  decision: Done
   conditions: "BI-024 and BI-025 (merged in #281 and #286)."
-  evidence: "In progress — implementation merged in #298. A live run on
-    `bench-agent-m1-local`, with a runner image refresh, is still required
-    before this is Done."
+  delivery:
+    mergedImplementation: "#298"
+    acceptance: On 2026-12-29 three real Claude Research turns ran at once for 74
+      seconds on `bench-agent-m1-local`, on a runner image built that day, and
+      all finished.
   prerequisites:
     - bi-024-recover-stale-agent-slots
     - bi-025-fence-held-capacity-writes

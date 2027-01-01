@@ -1,9 +1,10 @@
 import type { Pool, PoolClient } from 'pg'
 import type { AgentSettingsDto, CaptureSnapshotDto, SealedMatchDto } from '@invimport/contracts'
-import { MEDIA_INPUT_MAX_VERSIONS, validate } from '@invimport/contracts'
+import { MEDIA_INPUT_MAX_VERSIONS } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
+import { streamHeads } from '#/db/stream.repository.ts'
 import { lockCaptureForInputs } from '#/capture/capture.service.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { decodeMediaInputs } from '#/media/inputs.service.ts'
@@ -16,19 +17,21 @@ import type { ProcessingConfig } from './attempts/attempts.service.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.service.ts'
 import { lockMediaInputScopes } from '#/media/locked-inputs.service.ts'
 import { ProcessingError, processingSubjectScope, waitingInputBlocker } from './model.ts'
-import { sealedMatchFor } from './match-outcome.ts'
 import { matchGate } from './match/gate.service.ts'
-import { pinsOf } from './match/identity.service.ts'
-import { decodeIdentity, lockMatch, sameBinding } from './match/state.service.ts'
+import { effectiveMatch } from './match/modes.service.ts'
+import { selectInputManifest } from './inputs.repository.ts'
+import { decodeSessionInput } from './session-input.ts'
+import { lockMatch } from './match/state.service.ts'
 import { pinnedIdentityCurrent } from './stable-identity.service.ts'
 import type { SessionProfileId } from './sessions/session-policy.ts'
 import {
   createLotGroupAttempt,
-  prepareSessionAttempt,
   type GroupMemberInput,
   type SealedSessionInput,
 } from './sessions/session-attempts.service.ts'
-import { endUnclaimedLot, settleFailedGroup } from './lot-work.service.ts'
+import { claimTerms, sealClaimInput, sealLotAlone } from './sessions/claim-input.service.ts'
+import { endUnclaimedLot, restartFinishedLot, settleFailedGroup } from './lot-work.service.ts'
+import { preclaimRestartRefusal, subjectRetired } from './start-fresh-eligibility.service.ts'
 import { IntakeError } from '#/errors/intake-error.ts'
 import { keyedFailureRun, type KeyedFailureRun } from '#/events/failure-run.ts'
 import {
@@ -42,8 +45,10 @@ import {
   selectLatestMemberInput,
   selectClaimableJobs,
   selectFailedGroups,
+  selectNoticedFinishedLots,
 } from './attempts/attempts.repository.ts'
 import { type LotGroupStage, QueuedLot } from './model.ts'
+import { restartLooks, type RestartLooks } from './restart-looks.ts'
 
 /** A claim pass, or one batch stage's claim in it, failed; the next pass retries it. */
 export class LotClaimFailed extends IntakeError {
@@ -55,16 +60,26 @@ export class FailedGroupSettleFailed extends IntakeError {
   readonly code = 'failed_group_settle_failed'
 }
 
+/** A finished lot could not be started again for its notice; the next pass retries it. */
+export class FinishedLotRestartFailed extends IntakeError {
+  readonly code = 'finished_lot_restart_failed'
+}
+
 /** The claim sweep's failure runs, kept by the session worker across passes. */
 export interface LotClaimRuns {
   /** Keyed by (batch, stage) pair, or `SCAN` for the read of waiting pairs. */
   claim: KeyedFailureRun
   /** Keyed by attempt, or `SCAN` for the read of failed groups. */
   settle: KeyedFailureRun
+  /** Keyed by lot job, or `SCAN` for the read of finished lots with a notice. */
+  restart: KeyedFailureRun
+  /** The finished lots with a notice that couldn't be sealed when last looked at. */
+  looks: RestartLooks
 }
 
 export function lotClaimRuns(): LotClaimRuns {
   return {
+    looks: restartLooks(),
     claim: keyedFailureRun({
       failed: 'lot_claim_retrying',
       recovered: 'lot_claim_recovered',
@@ -72,6 +87,10 @@ export function lotClaimRuns(): LotClaimRuns {
     settle: keyedFailureRun({
       failed: 'failed_group_retrying',
       recovered: 'failed_group_recovered',
+    }),
+    restart: keyedFailureRun({
+      failed: 'finished_lot_retrying',
+      recovered: 'finished_lot_recovered',
     }),
   }
 }
@@ -145,6 +164,7 @@ export async function claimLotGroups(
 ) {
   const profileId = config.profileId
   await settleFailedGroups(writerPool, config, runs.settle)
+  await restartFinishedLots(writerPool, config, runs)
   // Every pair the actor has waiting, so pairs Match holds never keep a ready pair out of a pass.
   let pairs
   try {
@@ -232,7 +252,7 @@ async function claimGroup(
     return held.rows.length ? ('waiting' as const) : ('idle' as const)
   }
   const settings = await readAgentSettings(client, config, false)
-  if (profileId !== 'synthetic-session/1' && !resolveSelection(settings, stage)) {
+  if (!runnable(config, settings, stage)) {
     return 'waiting' as const
   }
   const cap = lotsPerSession(settings, stage)
@@ -285,7 +305,7 @@ async function claimGroup(
   await client.query('SAVEPOINT group_inputs')
 
   const seal = (lots: readonly Candidate[]) =>
-    sealGroup(client, config, profileId, capture.snapshot, { stage, cap, settings }, lots)
+    sealGroup(client, config, profileId, capture.snapshot, { stage, settings }, lots)
 
   let lots: readonly Candidate[] = chosen
   let group = await seal(lots)
@@ -336,7 +356,7 @@ async function sealGroup(
   config: ProcessingConfig,
   profileId: SessionProfileId,
   snapshot: CaptureSnapshotDto,
-  { stage, cap, settings }: { stage: LotGroupStage; cap: number; settings: AgentSettingsDto },
+  { stage, settings }: { stage: LotGroupStage; settings: AgentSettingsDto },
   lots: readonly Candidate[],
 ): Promise<{ media: LockedMediaInputs; members: GroupMemberInput[] } | { refused: Candidate[] }> {
   const lotIds = lots.map((candidate) => candidate.lotId)
@@ -364,21 +384,14 @@ async function sealGroup(
     const job = { id: candidate.jobId, subject_id: candidate.lotId, stage }
     let prepared: SealedSessionInput
     try {
-      prepared = await prepareSessionAttempt(
+      prepared = await sealClaimInput(
         client,
         config,
         profileId,
         snapshot,
-        job,
+        { ...candidate, stage },
         candidate.media,
-        {
-          lockSettings: false,
-          settings,
-          pinnedProposalIds: candidate.pins,
-          match: candidate.match,
-          group: { lot_ids: lotIds, lots_per_session: cap },
-          queuedStep: { text: candidate.stepInstructions },
-        },
+        { lotIds, settings, queuedStep: { text: candidate.stepInstructions } },
       )
     } catch (error) {
       if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
@@ -432,6 +445,36 @@ async function claimable(
   stage: LotGroupStage,
   job: QueuedLot,
 ): Promise<Candidate | 'superseded' | 'failed' | undefined> {
+  const work = await sealable(client, config, snapshot, stage, job)
+  if (!work || typeof work === 'string') {
+    return work
+  }
+  const inputs = decodeMediaInputs(
+    Buffer.from(work.media.manifest, 'utf8'),
+    Buffer.from(work.media.manifestDigest, 'hex'),
+  )
+  const parent = await selectLatestMemberInput(client, job.id)
+  return {
+    ...work,
+    jobId: job.id,
+    generation: job.generation,
+    lotId: job.subject_id,
+    waitedMs: job.waited_ms,
+    mode: canonical(work.match.mode).toString(),
+    versions: inputs.versions.map((version) => version.versionId),
+    parentInputId: parent.rows[0]?.input_id ?? null,
+    stepInstructions: job.step_instructions,
+  }
+}
+
+/** What `claimable` asks of a lot, queued yet or not, and what its input would be sealed with. */
+async function sealable(
+  client: PoolClient,
+  config: ProcessingConfig,
+  snapshot: CaptureSnapshotDto,
+  stage: LotGroupStage,
+  job: Pick<QueuedLot, 'subject_id' | 'retry_match'>,
+): Promise<Pick<Candidate, 'pins' | 'match' | 'media'> | 'superseded' | 'failed' | undefined> {
   const row = await lockMatch(client, job.subject_id)
   if (!row) {
     return undefined
@@ -444,29 +487,10 @@ async function claimable(
   if (!gate.allowed || !gate.outcome || !gate.binding) {
     return undefined
   }
-  const pins = pinsOf(decodeIdentity(row))
-  if (pins.length && !(await pinnedIdentityCurrent(client, pins))) {
+  const { outcome, binding } = gate
+  const terms = claimTerms(row, { outcome, binding }, stage, job.retry_match)
+  if (terms.pins.length && !(await pinnedIdentityCurrent(client, terms.pins))) {
     return undefined
-  }
-  const match: SealedMatchDto = {
-    ...sealedMatchFor(gate.outcome.outcome, stage, gate.binding),
-    identity_revision: row.identityRevision.toString(),
-  }
-  // A retry under the same authorization keeps its effective mode. A later Match decision
-  // can authorize different work, even when settlement raced the failed group's cleanup.
-  const retained = job.retry_match
-  if (retained) {
-    validate('SealedMatch', retained)
-    if (
-      retained.outcome?.revision === match.outcome?.revision &&
-      retained.identity_revision === match.identity_revision &&
-      sameBinding(retained.binding, match.binding)
-    ) {
-      if (retained.mode.stage !== stage) {
-        throw new Error('retry_stage_mismatch')
-      }
-      match.mode = retained.mode
-    }
   }
   let media: LockedMediaInputs
   try {
@@ -494,23 +518,61 @@ async function claimable(
   if (waitingInputBlocker(snapshot, job.subject_id, descriptor)) {
     return undefined
   }
-  const inputs = decodeMediaInputs(
-    Buffer.from(media.manifest, 'utf8'),
-    Buffer.from(media.manifestDigest, 'hex'),
+  return { ...terms, media }
+}
+
+/** Whether a provider is on for the stage, so a session could run it. */
+function runnable(config: ProcessingConfig, settings: AgentSettingsDto, stage: LotGroupStage) {
+  return (
+    config.profileId === 'synthetic-session/1' || resolveSelection(settings, stage) !== undefined
   )
-  const parent = await selectLatestMemberInput(client, job.id)
-  return {
-    jobId: job.id,
-    generation: job.generation,
-    lotId: job.subject_id,
-    waitedMs: job.waited_ms,
-    pins,
-    match,
-    mode: canonical(match.mode).toString(),
-    media,
-    versions: inputs.versions.map((version) => version.versionId),
-    parentInputId: parent.rows[0]?.input_id ?? null,
-    stepInstructions: job.step_instructions,
+}
+
+/**
+ * Whether one session could take the lot's inputs as they are now, sealed as its claim would seal
+ * them. False only when they are over a limit, and undefined while anything else keeps its input
+ * from being sealed, since nothing then says whether it fits. Takes media locks, so it comes before
+ * any job lock.
+ */
+async function fitsSession(
+  client: PoolClient,
+  config: ProcessingConfig,
+  snapshot: CaptureSnapshotDto,
+  lot: {
+    jobId: string
+    lotId: string
+    stage: LotGroupStage
+    match: SealedMatchDto | undefined
+    stepText: string | undefined
+  },
+): Promise<boolean | undefined> {
+  const work = await sealable(client, config, snapshot, lot.stage, {
+    subject_id: lot.lotId,
+    retry_match: lot.match ?? null,
+  })
+  if (!work || typeof work === 'string') {
+    return work === 'failed' ? false : undefined
+  }
+  const settings = await readAgentSettings(client, config, false)
+  if (!runnable(config, settings, lot.stage)) {
+    return undefined
+  }
+  try {
+    await sealLotAlone(
+      client,
+      config,
+      config.profileId,
+      snapshot,
+      { ...lot, retained: lot.match },
+      work.media,
+      { settings, queuedStep: { text: lot.stepText ?? null } },
+    )
+    return true
+  } catch (error) {
+    if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
+      return false
+    }
+    throw error
   }
 }
 
@@ -572,7 +634,127 @@ async function settleFailedGroups(
   }
 }
 
+/**
+ * Starts each lot again that a failed group had finished, once its output is no longer in force
+ * and it has an unread notice that would wake a session (`wakingInboxItem`), whenever that came:
+ * before the failed turn, during it or since. While the output is in force the lot is left alone,
+ * because a new session would repeat work that stands. A lot gives up its attempt only in the transaction
+ * that sealed its input and found that it fits. One that can't be sealed yet stays Done, and later
+ * passes leave it out until something may have changed (`restartLooks`).
+ */
+async function restartFinishedLots(
+  writerPool: Pool,
+  config: ProcessingConfig,
+  { restart: run, looks }: Pick<LotClaimRuns, 'restart' | 'looks'>,
+) {
+  let noticed
+  let settings
+  let heads
+  try {
+    noticed = (await selectNoticedFinishedLots(writerPool, config)).rows
+    const waiting = noticed.map((lot) => lot.job_id)
+    looks.keep(waiting)
+    // A lot that something else took meanwhile owes nothing more.
+    run.keep([SCAN, ...waiting])
+    if (!noticed.length) {
+      run.succeeded(SCAN)
+      return
+    }
+    // Read before any look, so a change made during one is seen by the next pass.
+    settings = await readAgentSettings(writerPool, config)
+    const streams = await streamHeads(writerPool, [...new Set(noticed.map((lot) => lot.stream_id))])
+    heads = new Map(streams.map((stream) => [stream.id, stream.head]))
+  } catch (error) {
+    run.failed(SCAN, {
+      error: new FinishedLotRestartFailed('finished_lot_restart_failed', { cause: error }),
+    })
+    return
+  }
+
+  run.succeeded(SCAN)
+  for (const { job_id: jobId, batch_id: batchId, stream_id: streamId, stage } of noticed) {
+    const basis = { head: heads.get(streamId), settings: settings.revision }
+    if (!runnable(config, settings, stage) || !looks.due(jobId, basis)) {
+      continue
+    }
+
+    const context = { batch_id: batchId, job_id: jobId }
+    await transaction(writerPool, (client) => restartOne(client, config, batchId, jobId)).then(
+      (result) => {
+        if (result === 'gone') {
+          run.gone(jobId)
+          return
+        }
+        if (result === 'waiting') {
+          looks.record(jobId, basis)
+        }
+
+        run.succeeded(jobId, context)
+      },
+      (error: unknown) =>
+        run.failed(jobId, {
+          error: new FinishedLotRestartFailed('finished_lot_restart_failed', {
+            cause: error,
+            context,
+          }),
+        }),
+    )
+  }
+}
+
+/**
+ * Queues or fails one finished lot with a notice (`settled`), or leaves it as it is for now
+ * (`waiting`). `gone` when it no longer is one.
+ */
+async function restartOne(
+  client: PoolClient,
+  config: ProcessingConfig,
+  batchId: string,
+  jobId: string,
+) {
+  await prepareMediaTransaction(client)
+  const capture = await lockCaptureForInputs(client, config, batchId)
+  // Read again under the lock: Match or another pass may have queued it since.
+  const lot = (await selectNoticedFinishedLots(client, config, jobId)).rows[0]
+  if (!lot) {
+    return 'gone' as const
+  }
+  if (
+    subjectRetired(capture.snapshot, lot.lot_id) ||
+    (await preclaimRestartRefusal(client, lot.lot_id, lot.stage))
+  ) {
+    return 'waiting' as const
+  }
+
+  const member = { jobId, lotId: lot.lot_id, inputId: lot.input_id }
+  const { rows } = await selectInputManifest(client, lot.input_id)
+  const input = decodeSessionInput(rows[0].manifest_bytes, rows[0].manifest_digest)
+  const match = await effectiveMatch(
+    client,
+    lot.attempt_id,
+    'match' in input ? input.match : undefined,
+    lot.lot_id,
+  )
+  const fits = await fitsSession(client, config, capture.snapshot, {
+    ...member,
+    stage: lot.stage,
+    match,
+    stepText: input.stage_instructions,
+  })
+  // Match queues a lot itself when its outcome moves, unless its media can't be used then. Such a
+  // lot is queued as Match would have, or waits here until it fits: nothing failed under this outcome.
+  const moved = !(await matchGate(client, lot.lot_id, lot.stage, match)).allowed
+  if (fits === undefined || (moved && !fits)) {
+    return 'waiting' as const
+  }
+
+  await restartFinishedLot(client, config, lot.attempt_id, member, { fits, unlimited: moved })
+  await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
+  return 'settled' as const
+}
+
 /** Notify Processing readers in the transaction that ended this queue generation. */
+// TODO(#1644): Processing gives no reason for a lot that fails here, and doesn't list a first wait.
 async function endQueuedLot(
   client: PoolClient,
   batchId: string,

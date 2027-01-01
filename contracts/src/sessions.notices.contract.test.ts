@@ -157,6 +157,8 @@ describe('flag', () => {
 })
 
 describe('a history entry’s revision', () => {
+  const kinds = RevisionChange.anyOf.map((change) => change.properties.kind.const)
+
   const activity = (details: object) => ({
     entries: [
       {
@@ -175,20 +177,21 @@ describe('a history entry’s revision', () => {
             kind: 'revision',
             fields: ['identity'],
             reason: 'Match settled the lot.',
+            revision_source: { kind: 'match' },
+            change_kinds: kinds,
             ...details,
           },
         },
       },
     ],
+    stream_cursor: { stream_id: id(20), sequence: '4' },
   })
-  const kinds = RevisionChange.anyOf.map((change) => change.properties.kind.const)
 
   test('can name every kind of change a notice carries, each once', () => {
     assert.deepEqual(
       RevisionChangeKind.anyOf.map((kind) => kind.const),
       kinds,
     )
-    validate('BatchActivity', activity({ revision_source: { kind: 'match' }, change_kinds: kinds }))
     validate('BatchActivity', activity({}))
     assert.throws(() => validate('BatchActivity', activity({ change_kinds: ['match', 'match'] })))
     assert.throws(() => validate('BatchActivity', activity({ change_kinds: ['guess'] })))

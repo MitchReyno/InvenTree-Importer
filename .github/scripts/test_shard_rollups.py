@@ -114,6 +114,11 @@ class ShardRollupTests(unittest.TestCase):
                     "${{ inputs.deep && 'intake-server/tests/deep-files.json' || '' }}\n"
                     "        run: python3 .github/scripts/shard_report.py",
                 )
+                # The timings read every shard's report, by the matrix row that uploaded it.
+                timings = [step for step in steps if "timings.cjs" in step]
+                self.assertEqual(len(timings), 1)
+                indices = " ".join(str(index) for index in range(rows))
+                self.assertIn(f"          for index in {indices}; do\n", timings[0])
                 # Nothing before the verdict can stop it from running.
                 before = steps[: steps.index(publish[0])]
                 self.assertEqual(len(before), 2)

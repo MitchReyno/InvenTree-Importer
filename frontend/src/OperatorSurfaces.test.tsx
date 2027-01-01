@@ -100,6 +100,7 @@ const snapshot: ProcessingSnapshotDto = {
       input_sha256: 'a'.repeat(64),
       attempt_number: '1',
       qualification: 'fixture_only',
+      can_cancel: true,
       proposals: [],
       questions: [
         {

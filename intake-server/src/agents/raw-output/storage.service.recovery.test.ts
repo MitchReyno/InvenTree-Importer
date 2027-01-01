@@ -107,7 +107,7 @@ describe('raw-output-storage.raw-output-recovery', () => {
       () => new Promise((_, reject) => (endStatement = reject)),
       answered,
     )
-    Object.assign(client, { activeQuery: {}, processID: 1, secretKey: 2 })
+    Object.assign(client, { _activeQuery: {}, processID: 1, secretKey: 2 })
     Object.assign(pool.options, { host: '127.0.0.1', port: (peer.address() as AddressInfo).port })
     const sweep = sweepRawOutput(pool, new AbortController().signal, { batchDeadlineMs: 300 })
     sweep.catch(() => undefined)

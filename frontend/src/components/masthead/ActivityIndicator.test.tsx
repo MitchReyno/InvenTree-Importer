@@ -6,7 +6,7 @@ import type { HeaderWorkDto } from '@invimport/contracts'
 import { testId } from '@invimport/contracts/testing'
 import { WORK_STATE } from '#/components/ui'
 import { HEADER_FRESH_MS } from '#/header/observations'
-import { headerRead, importRun, type ImportRun } from '#/test/header-work'
+import { headerRead, importRun, settledMatchWork, type ImportRun } from '#/test/header-work'
 import { createServerQueryClient } from '#/queries/client'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
@@ -32,9 +32,10 @@ const read = (...states: ImportRun['state'][]): HeaderWorkDto =>
     paused_truncated: false,
     work_truncated: false,
     sessions_truncated: false,
+    batch_steps: [],
   })
 
-type Steps = NonNullable<HeaderWorkDto['batch_steps']>[number]['steps']
+type Steps = HeaderWorkDto['batch_steps'][number]['steps']
 
 const noJobs = {
   jobs: 0,
@@ -65,6 +66,7 @@ const counted = (steps: Partial<Steps>): HeaderWorkDto =>
           images: noJobs,
           ...steps,
         },
+        match_work: settledMatchWork,
       },
     ],
   })

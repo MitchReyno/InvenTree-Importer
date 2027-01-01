@@ -119,9 +119,9 @@ const stockLine = (effect: Effect, run: ManualRunDto) =>
 /** A stock line's item, as its plan names it. InvenTree gives a line with no location its Part's. */
 export function stockSought(line: ManualRunDto['operations'][number] | undefined) {
   if (line?.unplaced) {
-    return `a stock item of ${line.part_label ?? 'its Part'} in the Part’s default location, or with none`
+    return `a stock item of ${line.part_label} in the Part’s default location, or with none`
   }
-  return line?.part_label && line.location_label
+  return line
     ? `a stock item of ${line.part_label} in ${line.location_label}`
     : 'a stock item of its Part in its location'
 }

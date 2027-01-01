@@ -32,7 +32,7 @@ Deliberate second reads stay: `lockedCapture` reads after waiting for its locks,
 
 ### D3. Pipelining on the app's pools
 
-`database()` opens its pool with `pipeline: true`, and `snapshot()` issues its statements together with `Promise.all`. PostgreSQL runs them in the order they were sent, on one connection, as it does now.
+`database()` opens its pool with `pipeline: true`, and `snapshot()` issues its statements together through `allAnswered`. PostgreSQL runs them in the order they were sent, on one connection, as it does now.
 
 The statements go in two waves:
 
@@ -42,9 +42,11 @@ The statements go in two waves:
 So a batch costs one round trip for its row, one for its contents and, with group locations, those of the second wave.
 
 - **Consistency.** At read committed each statement takes its own snapshot, as today. The statements run closer together, so the window between them shrinks.
-- **Errors.** Each statement has its own `Sync`. In a transaction, the ones after a failure fail with `25P02`, and `Promise.all` rejects with the first failure, which is the cause. The rollback is sent after them.
+- **Errors.** Each statement has its own `Sync`. In a transaction, the ones after a failure fail with `25P02`. `allAnswered` reports the first failure that is not `25P02`, which is the cause. When two reads are each broken on their own, the one sent first is reported, which for a group location is no longer the group lookup. The rollback is sent after them.
 - **Cancelling.** `cancelRunningStatement` cancels the statement running now. Any already sent after it still run, so it suits only callers that send one at a time. The live projection, raw output and the figure preview's deadline do, and raw output's own connection does not pipeline.
-- **Connection state.** `pg` deprecates `client.activeQuery`, which `cancelRunningStatement` reads. The upgrade keeps it working, without printing a deprecation warning.
+- **Closing.** A pipelining client's `end()` waits for a running statement, where a plain one drops the socket. The app depends on the drop when a peer stalls, so `PooledClient` drops the socket itself.
+- **Failures outside SQL.** A reader can fail on damaged data while others still run. `allAnswered` waits for all of them before it rejects, so none uses the client after the caller has moved on.
+- **Deprecated names.** `pg` warns when `client.activeQuery` is read, as its own `cancel` does. `cancelRunningStatement` gives `cancel` the fields it needs instead of the client.
 
 Rejected: one statement returning JSON, for the type losses the proposal lists.
 
@@ -74,7 +76,7 @@ Core flows touched: none changes. The edits replace reads inside existing flows,
 
 ## Migration, rollout and recovery
 
-No migration. Each PR can be reverted alone. Pipelining can also be turned off at `database()`, and `Promise.all` then runs the statements one at a time.
+No migration. Each PR can be reverted alone. Pipelining can also be turned off at `database()`, and the statements then run one at a time.
 
 ## Risks and open decisions
 

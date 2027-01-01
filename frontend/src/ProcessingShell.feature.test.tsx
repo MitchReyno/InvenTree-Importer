@@ -9,6 +9,7 @@ import {
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import App from './App'
+import { settledMatchWork } from './test/header-work'
 import { fixtureHistory, fixtureScope, render } from './test/render'
 
 const batch: CaptureSnapshotDto = {
@@ -107,6 +108,7 @@ function retainedApi(activityAvailable: boolean) {
           observed_at: null,
           failure_code: null,
           navigation_url: null,
+          kind: 'configured',
           label: null,
         },
       })
@@ -141,6 +143,7 @@ function retainedApi(activityAvailable: boolean) {
             batch_id: batch.id,
             paused: false,
             lots: 0,
+            match_work: settledMatchWork,
             steps: {
               examine: { ...noJobs, jobs: 1 },
               research: noJobs,

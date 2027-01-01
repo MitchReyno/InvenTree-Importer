@@ -1,9 +1,8 @@
-import { assert, describe, test, type TestContext } from 'vitest'
-import { testCleanup } from '@invimport/test-kit'
+import { assert, describe, test } from 'vitest'
 import { testId } from '@invimport/contracts/testing'
 import { transaction } from '#/db/database.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
-import { manualFixture } from '#test/support/manual.ts'
+import { ownedProcessingFixture } from '#test/support/processing.ts'
 import {
   selectWaitingBatches,
   updateMatch,
@@ -16,18 +15,12 @@ useSystemClock()
 const STATES = { settled: ['clear', 'decided'], asking: ['question', 'unavailable'] } as const
 
 describe('selectWaitingBatches', () => {
-  type Fixture = Awaited<ReturnType<typeof manualFixture>>
-
-  async function seeded(t: TestContext) {
-    const fixture = await manualFixture({ processing: true })
-    testCleanup(t).after(() => fixture.dispose())
-    return fixture
-  }
+  type Fixture = Awaited<ReturnType<typeof ownedProcessingFixture>>
 
   /** A batch whose packet A has a Match row; its other lot has none. */
   async function matched(fixture: Fixture) {
     const capture = await fixture.seedCapture()
-    const lotId = capture.a.id
+    const lotId = capture.packetA.id
     await search(fixture, lotId, capture.batch.id)
     return { batchId: capture.batch.id, lotId }
   }
@@ -69,7 +62,7 @@ describe('selectWaitingBatches', () => {
   }
 
   test('finds a batch while a lot’s search is unsettled, and again when it is searched anew', async (t) => {
-    const fixture = await seeded(t)
+    const fixture = await ownedProcessingFixture(t)
     const { batchId, lotId } = await matched(fixture)
     const found = [{ batch_id: batchId, asks: false }]
     assert.deepEqual(await waiting(fixture), found)
@@ -83,7 +76,7 @@ describe('selectWaitingBatches', () => {
   })
 
   test('puts a batch that asks the operator before others, within the limit', async (t) => {
-    const fixture = await seeded(t)
+    const fixture = await ownedProcessingFixture(t)
     const batches = [await matched(fixture), await matched(fixture), await matched(fixture)].sort(
       (left, right) => left.batchId.localeCompare(right.batchId),
     )
@@ -102,7 +95,7 @@ describe('selectWaitingBatches', () => {
   })
 
   test('leaves out the open batch, another scope’s, a retired lot’s and an archived one', async (t) => {
-    const fixture = await seeded(t)
+    const fixture = await ownedProcessingFixture(t)
     const { batchId, lotId } = await matched(fixture)
     assert.deepEqual(await waiting(fixture, { open: batchId }), [])
     assert.deepEqual(await waiting(fixture, { scope: { actorId: testId('9', 2) } }), [])

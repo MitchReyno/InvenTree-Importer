@@ -71,7 +71,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Prerequisites: PR-A merged.
 
-- Acceptance: the same scope, source, unknown-subject and media-limit refusals, and the same locks; the same manifests byte for byte. A media read or reservation no longer fails with `capture_capacity` or a damaged Capture (design D2), and a test shows it while the Capture read still refuses.
+- Acceptance: the same scope, source, unknown-subject and media-limit refusals, and the same locks; the same manifests byte for byte. Reading or reserving media inputs, and `mediaSnapshot`, no longer fail with `capture_capacity` or on a damaged Capture (design D2). The operator's media page and removal preview use Capture facts, so they still do, and a test shows it while the Capture read still refuses.
 
 - TDD approach: a statement-count test for reading and reserving a lot's media. Existing tests cover refusals and manifests.
 
@@ -79,13 +79,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: repeats that are deliberate second reads stay.
 
-- [ ] 2.1 Trace the repeats left after PR-A, by caller.
+- [x] 2.1 Trace the repeats left after PR-A, by caller.
 
-- [ ] 2.2 RED: a statement-count test for media inputs.
+- [x] 2.2 RED: a statement-count test for media inputs.
 
-- [ ] 2.3 GREEN: read the scope and subject IDs alone, and the batch row once.
+- [x] 2.3 GREEN: read the scope and subject IDs alone, and the batch row once.
 
-- [ ] 2.4 Measure and run the affected files.
+- [x] 2.4 Measure and run the affected files.
 
 ## 3. Pipeline the snapshot
 
@@ -93,7 +93,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Outcome: a snapshot takes two round trips, plus those for active groups when a group has a location.
 
-- Scope and approach: `pg` 8.23.1 in `intake-server` and `e2e`; `pipeline: true` in `database()`; `Promise.all` in `snapshot()`; `cancelRunningStatement` without the deprecated property.
+- Scope and approach: `pg` 8.23.1 in `intake-server` and `e2e`; `pipeline: true` in `database()`; `allAnswered` in `snapshot()`; `cancelRunningStatement` without the deprecated property.
 
 - Prerequisites: PR-B merged.
 
@@ -105,13 +105,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: design D3.
 
-- [ ] 3.1 Check every use of `pg` internals, and DBOS's own `pg`, against 8.23.1.
+- [x] 3.1 Check every use of `pg` internals, and DBOS's own `pg`, against 8.23.1.
 
-- [ ] 3.2 RED: the statements are sent together, and a failure inside reports itself.
+- [x] 3.2 RED: the statements are sent together, and a failure inside reports itself.
 
-- [ ] 3.3 GREEN: upgrade, turn pipelining on and issue the statements together.
+- [x] 3.3 GREEN: upgrade, turn pipelining on and issue the statements together.
 
-- [ ] 3.4 Measure and run the affected files.
+- [x] 3.4 Measure and run the affected files.
 
 ## 4. Decide on more HTTP connections
 
@@ -131,9 +131,9 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: D4.
 
-- [ ] 4.1 Measure waiting and use time at two connections.
+- [x] 4.1 Measure waiting and use time at two connections.
 
-- [ ] 4.2 Raise the limit, or record why not.
+- [x] 4.2 Raise the limit, or record why not.
 
 ## 5. Cheaper test database clones
 
