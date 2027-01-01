@@ -1,7 +1,7 @@
 """Checks a tier baseline: every shard report exists and names the commit it measured.
 
-Used by tier-baseline.yml. The shards are the matrix rows of intake-tests.yml: four
-integration shards, four parallel functional shards and the serial functional run. Each must
+Used by tier-baseline.yml. The shards are the matrix rows of intake-tests.yml: five
+integration shards, three parallel functional shards and the serial functional run. Each must
 report exactly once, so a duplicated shard cannot stand in for a missing one.
 """
 

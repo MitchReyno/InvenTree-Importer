@@ -17,7 +17,7 @@ The frontend, the test kit, the media decoder, contracts and the intake server r
 - `node tooling/test-placement/node-collection.cjs` follows every `test` script of each package and every root script that calls one, checks that `test`, `test:all` and `test:intake` reach every package, and reads the workflows for a call to a missing script, an argument after a script's name and an incomplete shard list.
   It fails when a file is run twice, by no script or by the runner that does not own it, when a workflow leaves out a shard, and when Vitest collects a different set from the list.
   A script argument it does not know could narrow a run, so it fails on that too: add the argument to the check's list once it is shown to leave the file selection alone.
-  The one argument it reads in a workflow is a case deadline (`--testTimeout`) after a script that is a single Vitest run.
+  The only arguments it reads in a workflow are a case deadline (`--testTimeout`) and the matrix's shard (`--shard=$SHARD`), after a script that is a single Vitest run.
   The check proves the scripts, not the workflows. That CI ran every file is shown by the runs: the packages job hands the check's list to its timings step, which fails a file missing from its runner's report.
 - In a Vitest file, import `describe`, `test`, `expect` and `vi` from `vitest`, and register cleanup with `onTestFinished`. Vitest runs those hooks last-registered first. A test whose cleanup must run in the order it was registered uses `testCleanup(t).after(...)` instead.
 - A helper that takes the test context registers cleanup through `testCleanup(t).after(...)` from [`@invimport/test-kit`](../test-kit/README.md). It accepts either runner's context and runs the hooks in the order they were registered, as the built-in runner's `t.after` does.
@@ -72,8 +72,8 @@ Then it fails if an enforced budget was exceeded, or if a selected job left no t
 
 - A `node:test` file's time is the sum of its cases' times, from JUnit. A Vitest file's time spans its first case's start to its last case's end, from Vitest's JSON report.
   Neither includes imports or setup before the first case; a Vitest file's includes its `beforeEach` and `afterEach` hooks. Vitest reports no start time for a case that skips itself while it runs, so that case cannot start or end its file's span.
-- Import and setup cost shows in the **elapsed gates**: CI times each frontend project whole, in a run of its own.
-  CI also times each Node package's `test:unit` run whole. By default these runs measure [coverage](#coverage), and their gates were measured with it on.
+- Import and setup cost shows in the **elapsed gates**: CI times each frontend project in a run of its own, and each Node package's `test:unit` run.
+  Each is timed whole, except that the component project and the intake server's `test:unit` are timed by shard. By default these runs measure [coverage](#coverage), and their gates were measured with it on.
   They all fail Test speed over their gates, except the scripts project, which reports only.
 - A gate in `budgets.json` is one of two kinds:
   - **A number** is the limit on any runner, about twice the run's time when it was measured, and at least 10 s where it is enforced. The media decoder, the test kit and the frontend's scripts use one.
