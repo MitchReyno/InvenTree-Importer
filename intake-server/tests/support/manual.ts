@@ -669,10 +669,14 @@ async function buildManualFixture(
       await closeUsers()
       // A sealed database is no longer this fixture's: the process that sealed it drops it.
       if (!sealed) {
-        for (const name of [...roles].reverse()) {
-          await dropRole(name)
+        try {
+          for (const name of [...roles].reverse()) {
+            await dropRole(name)
+          }
+        } finally {
+          // A seal that failed has closed the pool the roles are dropped through.
+          await db.dispose()
         }
-        await db.dispose()
       }
       await rm(root, { recursive: true, force: true })
     },

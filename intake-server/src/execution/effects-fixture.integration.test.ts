@@ -120,14 +120,15 @@ describe('effects fixtures', () => {
     ).rejects.toThrow('setup_stopped')
 
     const made = (await readFile(log, 'utf8')).trim().split('\n')
-    // The database and its four roles.
-    assert.strictEqual(made.length, 5)
+    const roles = made.filter((entry) => entry.startsWith('role ')).map((entry) => entry.slice(5))
+    const databases = made.filter((entry) => !entry.startsWith('role '))
+    assert.deepEqual([databases.length, roles.length], [1, 4])
     const f = await fifthEffectsFixture()
     try {
       const left = await f.fixture.db.pool.query(
         `SELECT datname FROM pg_database WHERE datname = ANY($1)
-         UNION ALL SELECT rolname FROM pg_roles WHERE rolname = ANY($1)`,
-        [made],
+         UNION ALL SELECT rolname FROM pg_roles WHERE rolname = ANY($2)`,
+        [databases, roles],
       )
       assert.deepEqual(left.rows, [])
     } finally {
