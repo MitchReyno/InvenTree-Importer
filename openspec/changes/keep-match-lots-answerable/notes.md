@@ -196,6 +196,10 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
 
 - **2027-01-02, task 3, round 21, own attempt to break it:** the sequence now takes what the lot is from the draft alone, whoever owns the identity, and waits for searches as the server does. It passed 4,000 orders. Tried a draft agreeing with Examine's second candidate, one giving a maker Examine didn't, an amendment naming another part, and two lots on one draft with one corrected. Each has a test, and removing each part of the rule fails one.
 
+- **2027-01-02, task 3, round 22, impact:** the manufacturer rule is now in the merge for Examine's own fields too, the one place that builds them. `examineMerged` and `examineSearch` compare the draft with the merge without what the draft holds, so neither sees its own answer. `withoutStaleAmendments` keeps its callers' kinds through an overload.
+
+- **2027-01-02, task 3, round 22, own attempt to break it:** the sequence has four makers, two of them names that agree, for drafts, Research and Examine. It checks the lot after each event, then after the sweep alone, and only then after another edit. 4,000 orders found one more case, a draft left for an existing Part before anything corrected Examine, which is the design's limit above.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -309,3 +313,7 @@ Search, before task 2's round 8: `git grep` in `intake-server/src`, `intake-serv
   - Introduced: the store gave a lot Examine identified a draft digest in its binding, an operator's origin fields and another lot's observation set, and let decisions and Research act while a search was pending.
   - Introduced: the sequence checked who owned an identity only once it was the operator's, so it could pass with no correction made.
   - Introduced: two files imported each other. `followCorrections` is now beside `identityNow`.
+- **Task 3, round 21 (`5b299c1c0`), Codex, one blocking, five others, all fixed:**
+  - Pre-existing, left by #1861's fix: Examine's next identity could replace a confirmed manufacturer with one whose name only agrees.
+  - Introduced: the store asked nothing of a withdrawn correction's lot, and ran an edit's hooks after events that are no edit, which could repair a missed correction before the test looked. A pinned order didn't check that Research's reading was merged.
+  - Introduced: a return type promised amendments that were removed, and a test named types by position.

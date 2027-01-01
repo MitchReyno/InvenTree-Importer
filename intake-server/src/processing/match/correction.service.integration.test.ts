@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { randomUUID } from 'node:crypto'
 import { assert, test, describe } from 'vitest'
+import type { TestHooks } from '@invimport/test-kit'
 
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.service.ts'
@@ -33,7 +34,6 @@ import {
   prepared,
 } from '#test/support/batch-routes.ts'
 import { REEL } from '#test/support/known-parts.ts'
-import { decodeSessionInput } from '#/processing/session-input.ts'
 import {
   acknowledgePage,
   amendment,
@@ -258,7 +258,7 @@ describe('the operator correcting an identity in Records', () => {
 
   describe('once the operator has withdrawn a correction', () => {
     /** An Examine lot whose correction lapsed when its identifiers were cleared, and its name left. */
-    async function lapsedLot(t: Parameters<typeof formedBatch>[0]) {
+    async function lapsedLot(t: TestHooks) {
       const batch = await formedBatch(t)
       const { fixture, batchId } = batch
       const led = await ledLot(batch)
@@ -329,9 +329,7 @@ describe('the operator correcting an identity in Records', () => {
       const { batch, fixture, batchId, led, reader } = lot
       assert.strictEqual((await lot.answered('new_part')).status, 200)
       const job = (await batch.successors(led.lot.id)).find(({ stage }) => stage === 'research')!
-      const input = decodeSessionInput(job.input_bytes, job.input_digest) as Parameters<
-        typeof amendment
-      >[0]
+      const { manifest: input } = await inputOf(fixture, job.attempt_id)
       const token = await running(fixture, job.attempt_id)
       await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
       const said = { resolution: 'resolved' as const, mpn: 'LTST-C190GKT', manufacturer: 'Lite-On' }

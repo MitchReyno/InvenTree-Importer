@@ -89,6 +89,10 @@ An edit records a correction when what the draft confirms says otherwise than th
 
 Research's amendments that say nothing else than the operator stay with such a correction. A stale one left out is told as dropped, since its base still holds and nobody else tells of it.
 
+Which identity the lot has is decided by whether names agree, as before. "Lite-On" on a draft is no correction of "Lite-On Optoelectronics". So that it still replaces nothing, the merge shows the operator's manufacturer wherever Examine names only others, as it does for Research's (`withHeldMaker`).
+
+A draft that only confirmed Examine's identity holds nothing once the lot leaves it for an existing Part. If Examine then reads the lot as something else, the decision is no longer in force and Match settles the lot again, as before.
+
 Once a lot is corrected, an edit no longer corrects the others on its draft. Each is compared by itself, so one that Examine reads as the draft does keeps its decision.
 
 #### Who has an identifier after each event

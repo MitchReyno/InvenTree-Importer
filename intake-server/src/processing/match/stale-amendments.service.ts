@@ -24,17 +24,21 @@ const WHY: Record<StaleReason, string> = {
 }
 
 /** The identity without its stale amendments; the same object when it has none. */
-export async function withoutStaleAmendments<T extends MatchIdentityDto>(
+export async function withoutStaleAmendments<K extends MatchIdentityDto['kind']>(
   client: PoolClient,
-  identity: T,
-): Promise<T> {
+  identity: Extract<MatchIdentityDto, { kind: K }>,
+): Promise<Extract<MatchIdentityDto, { kind: K }>>
+export async function withoutStaleAmendments(
+  client: PoolClient,
+  identity: MatchIdentityDto,
+): Promise<MatchIdentityDto> {
   const stale = await staleAmendments(client, identity.amendments)
   if (!stale.length) {
     return identity
   }
   const { amendments = [], ...rest } = identity
   const kept = amendments.filter((id) => !stale.includes(id))
-  return (kept.length ? { ...rest, amendments: kept } : rest) as T
+  return kept.length ? { ...rest, amendments: kept } : rest
 }
 
 /** What an identity's amendments are merged into, as text: Examine's identity or the operator's. */

@@ -5,11 +5,15 @@ import { operatorLotStore, type Draft, type Reading } from '#test/support/operat
 /** Examine's part number, the two the operator corrects it to, and a closer one. */
 const MPNS = ['AA-10K', 'BB-22K', 'CC-33K', 'BB-22K-T5']
 const mpn = fc.constantFrom(...MPNS)
+/** The names of the last two agree, though they are two companies. */
+const maker = fc.constantFrom(
+  ...['Yageo', 'New Maker', 'National Instruments', 'National Semiconductor'],
+)
 
 type Event =
   | ({ kind: 'draft' } & Draft)
   | ({ kind: 'read' } & Reading)
-  | { kind: 'examine'; mpn: string }
+  | { kind: 'examine'; mpn: string; maker?: string }
   | { kind: 'stale'; at: number }
   | { kind: 'empty' | 'move' | 'newPart' | 'fillGaps' | 'edit' | 'check' | 'settle' }
 
@@ -20,6 +24,7 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
       kind: fc.constant('draft' as const),
       name: fc.constantFrom('A resistor', 'Renamed'),
       mpn: fc.option(mpn, { nil: undefined, freq: 2 }),
+      from: fc.constantFrom('Yageo' as const, 'National Instruments' as const),
       by: fc.option(fc.constant('New Maker'), { nil: undefined, freq: 1 }),
       sku: fc.option(fc.constantFrom('S-1', 'S-2'), { nil: undefined, freq: 2 }),
     }),
@@ -29,10 +34,10 @@ const EVENTS: fc.Arbitrary<Event> = fc.oneof(
     arbitrary: fc.record({
       kind: fc.constant('read' as const),
       mpn,
-      maker: fc.constantFrom('Yageo', 'New Maker'),
+      maker,
     }),
   },
-  { weight: 2, arbitrary: fc.record({ kind: fc.constant('examine' as const), mpn }) },
+  { weight: 2, arbitrary: fc.record({ kind: fc.constant('examine' as const), mpn, maker }) },
   { weight: 1, arbitrary: fc.record({ kind: fc.constant('stale' as const), at: fc.nat(2) }) },
   {
     weight: 8,
@@ -56,6 +61,7 @@ async function run(events: readonly Event[]) {
   await lot.examine(MPNS[0]!)
   await lot.settle()
   const kinds = [lot.identity().kind]
+  const reads: string[] = []
   /** What the operator's draft gives, or gave before a New Part decision. */
   let given: string[] = []
   /** Whether a New Part decision's draft has yet to be given one, so those before it stand. */
@@ -72,7 +78,7 @@ async function run(events: readonly Event[]) {
         }
         const draft = event.kind === 'draft' ? event : undefined
         const gives = [
-          ...(draft?.mpn ? [`${draft.by ?? 'Yageo'} ${draft.mpn}`] : []),
+          ...(draft?.mpn ? [`${draft.by ?? draft.from ?? 'Yageo'} ${draft.mpn}`] : []),
           ...(draft?.sku ? [draft.sku] : []),
         ]
         given = gives.length || !kept ? gives : given
@@ -81,10 +87,10 @@ async function run(events: readonly Event[]) {
         break
       }
       case 'read':
-        await lot.research(event)
+        reads.push((await lot.research(event)).outcome)
         break
       case 'examine':
-        await lot.examine(event.mpn)
+        await lot.examine(event.mpn, event.maker)
         break
       case 'stale': {
         const id = lot.amendments()[event.at]
@@ -109,7 +115,10 @@ async function run(events: readonly Event[]) {
         if (event.kind !== 'move' && lot.pending()) {
           continue
         }
-        given = event.kind === 'move' ? [] : given
+        // A draft left behind takes along what it only confirmed of Examine's identity.
+        if (event.kind === 'move' || before.identity.kind === 'examine') {
+          given = event.kind === 'newPart' && !existing ? given : []
+        }
         kept = event.kind === 'newPart' ? existing || kept : event.kind !== 'move' && kept
         await lot[event.kind]()
     }
@@ -121,8 +130,8 @@ async function run(events: readonly Event[]) {
     }
     const own = given.find((item) => item.includes(' '))
     if (own) {
-      const { mpn: named, maker } = await lot.part()
-      assert.strictEqual(`${maker} ${named}`, own, 'the lot is what the operator says it is')
+      const { mpn: named, maker: by } = await lot.part()
+      assert.strictEqual(`${by} ${named}`, own, 'the lot is what the operator says it is')
     }
     const searched = JSON.stringify(lot.keys())
     for (const sku of given.filter((item) => item !== own)) {
@@ -134,9 +143,10 @@ async function run(events: readonly Event[]) {
       assert.isTrue(answerable, 'its question takes an answer, or a search is asked for')
     }
     kinds.push(lot.identity().kind)
-    assert.isFalse(await lot.follow(), 'nothing is searched again with nothing changed')
+    assert.isFalse(await lot.sweep(), 'the sweep searches nothing again with nothing changed')
+    assert.isFalse(await lot.follow(), 'nor does an edit of something else')
   }
-  return kinds
+  return { kinds, reads }
 }
 
 const draft = (given: Draft = {}): Event => ({ kind: 'draft', name: 'A resistor', ...given })
@@ -180,7 +190,9 @@ const ORDERS: Record<string, Event[]> = {
 describe('correction.service', () => {
   for (const [name, events] of Object.entries(ORDERS)) {
     test(`an operator’s correction of Examine’s lot, ${name}`, async () => {
-      assert.include(await run(events), 'operator', 'the order makes a correction')
+      const { kinds, reads } = await run(events)
+      assert.include(kinds, 'operator', 'the order makes a correction')
+      assert.deepEqual([...new Set(reads)], reads.length ? ['merges'] : [], 'each reading acts')
     })
   }
 

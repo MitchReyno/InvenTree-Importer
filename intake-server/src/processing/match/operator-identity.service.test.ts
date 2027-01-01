@@ -430,6 +430,8 @@ describe('operator-identity.service', () => {
       const read = await lot.research({ mpn, maker: other })
       assert.strictEqual(read.outcome, 'merges')
       assert.deepEqual(await lot.part(), { mpn, maker: theirs })
+      await lot.examine(mpn, other)
+      assert.deepEqual(await lot.part(), { mpn, maker: theirs }, 'nor does Examine’s next reading')
     }
   })
 

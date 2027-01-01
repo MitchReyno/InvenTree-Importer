@@ -324,17 +324,17 @@ export function operatorLotStore(
     return row!.searchGeneration !== before
   }
 
-  /** As `requestBatchSearches` does. */
+  /** As `requestBatchSearches` does. Gives whether it searched. */
   const sweep = async () => {
     if (pending()) {
-      return
+      return false
     }
     const identity = decodeIdentity(row!)
     const drifted = canonicalRecord(row!.binding) !== canonicalRecord(binding())
     if (!drifted && !(identity.amendments ?? []).some((id) => stale.has(id))) {
-      return
+      return false
     }
-    await searchAgain()
+    return searchAgain()
   }
 
   /** Whether there is an identity to search with now, as `checkMatches` also asks. */
@@ -366,7 +366,15 @@ export function operatorLotStore(
     return next.changed || rebound
   }
 
-  /** The operator decides the lot is the Part InvenTree has. */
+  /** What follows an event that is no edit of Capture: the sweep alone, for Examine's lot. */
+  const after = async () => {
+    await (byExamine ? sweep() : follow())
+  }
+
+  /**
+   * The operator decides the lot is the Part InvenTree has. Whether a search found one is the
+   * PostgreSQL tests' part, so the decision is taken at its word.
+   */
   const ontoPart = async () => {
     if (pending()) {
       return
@@ -374,7 +382,7 @@ export function operatorLotStore(
     addPart({ mode: 'set', value: PART.reference } as Part['choice'])
     row = { ...row!, binding: binding(), state: 'decided' }
     decidedFor = undefined
-    await follow()
+    await after()
   }
 
   const latestKeys = () => {
@@ -386,6 +394,8 @@ export function operatorLotStore(
 
   const store = {
     follow,
+    /** Match's sweep alone, with no edit. */
+    sweep,
     /** Gives the draft these values, or clears it. */
     draft: async (given: Draft | undefined) => {
       const { by } = given ?? {}
@@ -470,7 +480,7 @@ export function operatorLotStore(
       }
       row = { ...row!, state: 'decided' }
       decidedFor = pins()
-      await follow()
+      await after()
     },
     addStock: async () => {
       await ontoPart()
@@ -518,7 +528,7 @@ export function operatorLotStore(
     },
     goesStale: async (id: string) => {
       stale.add(id)
-      await follow()
+      await after()
     },
     /**
      * As `nextStep` has it for a search since the question that finds nothing: it closes the
@@ -526,12 +536,21 @@ export function operatorLotStore(
      */
     settle: async () => {
       settled = row!.searchGeneration
+      const unidentified =
+        decodeIdentity(row!).kind === 'operator' && !searchable(requests.at(-1)!.keys)
+      if (byExamine && row!.state === 'searching') {
+        row = { ...row!, state: 'clear' }
+      }
+      if (byExamine && row!.state === 'clear' && unidentified) {
+        row = { ...row!, state: 'question' }
+        askedAt = row.searchGeneration
+      }
       if (row!.state === 'question' && row!.searchGeneration > askedAt) {
         const asks = !searchable(requests.at(-1)!.keys) && decidedFor !== pins()
         row = { ...row!, state: asks ? 'question' : 'clear' }
         askedAt = row.searchGeneration
       }
-      await follow()
+      await after()
     },
     /** Check again. */
     check: searchAgain,
