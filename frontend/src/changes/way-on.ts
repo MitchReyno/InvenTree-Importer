@@ -30,19 +30,6 @@ const BY_HAND = {
   order: 'Complete the order in InvenTree instead.',
 } as const
 
-/** The kind of record in InvenTree that a step done by hand is done on. */
-export type ByHand = 'part' | 'stock' | 'maker' | 'order'
-
-const DONE_ON: Record<keyof typeof BY_HAND, ByHand> = {
-  part: 'part',
-  change: 'part',
-  item: 'stock',
-  itemRecord: 'stock',
-  makerFile: 'maker',
-  orderRecord: 'order',
-  order: 'order',
-}
-
 const ORDER_STEPS: ReadonlySet<StepKind> = new Set([
   'create_order',
   'order_note',
@@ -111,8 +98,6 @@ function hasTarget(effect: Effect, effects: readonly Effect[]) {
 
 /** The one way on for a step its round never made. */
 export type WayOn = Advice & {
-  /** The record it is to be done on by hand, when no round can send it. */
-  byHand?: ByHand
   /** The later round that took it up, which its text names. */
   round?: RoundRefDto
   /** The step whose page its place is, when that isn't the step itself. */
@@ -147,9 +132,6 @@ export function wayOn(
     return { text: `Prepared again in round ${number}.`, round: effect.prepared_again }
   }
   if (!effect.may_prepare_again) {
-    if (effect.destination_deleted) {
-      return { text: 'What it was to go on was deleted in InvenTree, so it can’t be added there.' }
-    }
     const target = WRITTEN_TO[effect.kind]
     const byHand =
       target &&
@@ -159,10 +141,7 @@ export function wayOn(
       canGoInByHand(effect) &&
       hasTarget(effect, effects)
     const written = target === 'change' && !isThere(effect) ? 'part' : target
-    if (!byHand || !written) {
-      return null
-    }
-    return { text: BY_HAND[written], byHand: DONE_ON[written] }
+    return byHand && written ? { text: BY_HAND[written] } : null
   }
   const beside = effects.find(
     (step) =>
@@ -234,8 +213,7 @@ export function wayOnNow(
   roundOver: boolean,
 ): WayOn | null {
   const way = wayOn(effect, run.supported_effects ?? [], roundOver)
-  // Neither is done in this batch, so archiving it changes nothing.
-  if (way?.round || way?.byHand) {
+  if (way?.round) {
     return way
   }
   if (batch.archived) {

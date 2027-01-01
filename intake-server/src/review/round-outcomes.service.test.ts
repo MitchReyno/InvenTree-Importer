@@ -159,27 +159,6 @@ describe('round-outcomes.service', () => {
     assert.deepInclude(await lot(), { ...two, live: true, outcome: 'waiting' })
   })
 
-  test('a value refused for a Part since found deleted says so, once no round can send it', async () => {
-    const run = await newRecordsRun(
-      { version: 5, makes: 'part' },
-      ([method, kind]) =>
-        method === 'sendSupported' && kind === 'parameter' ? REFUSED : undefined,
-      { routes: batchRoutes() },
-    )
-    await run.apply()
-    const states = await run.states()
-    const value = states.find(({ kind }) => kind === 'parameter')!
-    const [part] = states.find(({ kind }) => kind === 'create_part')!.remotePks
-    const client = run.client as unknown as PoolClient
-    const scope = { runId: RUN.runId, batchId: BATCH, plan: run.plan, states }
-    const again = async () => (await preparedAgain(client, reader, scope)).get(value.operationKey)
-    assert.deepEqual(await again(), {})
-
-    const read = { kind: 'get_part', pk: part! }
-    journalRead(run.tables, LATER_RUN.runId, read, deletedReply('create_part'))
-    assert.deepEqual(await again(), { destination_deleted: true })
-  })
-
   test('a run the reader may not open keeps its number, and is not named', async () => {
     const { again, claimAgain, lot } = await refusedRound({ readable: [RUN.runId] })
     await claimAgain()

@@ -24686,10 +24686,6 @@
             "const": true,
             "type": "boolean"
           },
-          "destination_deleted": {
-            "const": true,
-            "type": "boolean"
-          },
           "prepared_again": {
             "additionalProperties": false,
             "type": "object",

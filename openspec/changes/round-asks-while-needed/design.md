@@ -35,9 +35,9 @@ BI-043's D12 kept a round listed when it fell short "only in records kept as fou
 
 A settled round that left changes out reads "Some import changes weren’t made" in the header, waiting for the operator. A failed or working import comes before it. Outside its batch it is set aside like a failure, since it holds nothing up. The header's Inventory step is done only once every step is confirmed and the round needs nobody, not when its stock is there. Batches says "Some changes weren’t made", "Needs recovery" or "Waiting to be queued" from the same need. A round with nothing left to do falls through to what the batch's lots say, and is never "Complete" for having stopped short.
 
-### DR-5. A by-hand step links to its record in InvenTree
+### DR-5. Added offers nothing for a step that needs nobody
 
-`wayOn` names the kind of record its words send the operator to, and `byHandRecord` finds that record's page: the stock item, Part, manufacturer part or order. With no known number, or no address for InvenTree, there is no link. A step whose record was since found deleted says so in place of the advice, and links nowhere. The number comes only from what the step records: its own record, its file's Part, or the step of its round that it names as making it. An order step uses its round's one order. There is no link to a page here, since none can do the step.
+`wayOn` leaves out its advice to do a step by hand once the step needs nobody. Where a step links is as it was. Sending a by-hand step to its record in InvenTree, and knowing whether that record is still there, needs one answer from the server, which is [#1518](https://github.com/MitchReyno/InvenTree-Importer/issues/1518)'s own change.
 
 ## State, authority and failure behavior
 
@@ -46,7 +46,6 @@ Nothing new is stored. Each fact is worked out on every read:
 | Field                                          | Meaning                                 | Worked out from                              | Ends when                                         | Read by                                    | Invariant                                                                        |
 | ---------------------------------------------- | --------------------------------------- | -------------------------------------------- | ------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------- |
 | `needs_nobody` on a step's result              | No one has anything left to do about it | Claims, exclusions, retirements, the journal | A lot is included again, or its claim is released | `roundNeed`, `wayOn`                       | Only on a step that was never made; never while a lot that could send it is open |
-| `destination_deleted` on a step's result       | What it was to go on is gone            | The source's last looks (`lastFoundDeleted`) | A later look finds the record again               | `wayOn`, `fixPlace`                        | Only on a step nothing can send and that still asks                              |
 | `round_need` on the header's and inbox's round | What the round needs of the operator    | `roundNeed` over the run's result            | The need is met                                   | The header's segments and summary, Batches | Absent exactly when `needsSomebody` is false                                     |
 | `to_queue` in the attention's counts           | Rounds approved but never queued        | `neverStarted` over the batch's runs         | The round is queued                               | Added's count                              | `failed`, `uncertain` and `to_queue` add up to the rounds `needsSomebody` finds  |
 
@@ -57,11 +56,11 @@ An older tab gets none of these fields and still reads every response. Its atten
 - `run-outcome.test.ts` and `nothing-left.service.test.ts` cover the two rules.
 - `round-outcomes.service.integration.test.ts` checks attention, the header and the run together for an excluded lot, a cleared change, kept records and a value of a Part its round made.
 - `prepare-selection.service.released-sequence.integration.test.ts` checks after every step of its seeded sequences that a round with an unknown result, a lot to add again or a step to do by hand asks, and that a finished one with neither doesn't. Its events now include excluding and including lots, also between a round's requests.
-- `batchState.test.tsx`, `workSummary.test.ts`, `way-on.test.ts`, `by-hand.test.ts` and `Added.test.tsx` cover the words and links.
+- `batchState.test.tsx`, `workSummary.test.ts`, `way-on.test.ts` and `Added.test.tsx` cover the words.
 
 Core flows touched:
 
-- `apply-run`: Added's words and links for what a round left out. Evidence: `Added.test.tsx` and the round-outcomes test.
+- `apply-run`: Added's words for what a round left out. Evidence: `Added.test.tsx` and the round-outcomes test.
 - `workflow-status`: the header's words for the same. Evidence: `workSummary.test.ts`.
 
 ## Migration, rollout and recovery
@@ -70,6 +69,7 @@ No migration. Read level 30.
 
 ## Risks and open decisions
 
+- A step that can only be done by hand still links to Records ([#1518](https://github.com/MitchReyno/InvenTree-Importer/issues/1518)), fixed next in a change of its own.
 - Batches still speaks only of the newest round ([#1706](https://github.com/MitchReyno/InvenTree-Importer/issues/1706)).
 - A round still asks about a change that was cleared, or that a later round left out ([#1505](https://github.com/MitchReyno/InvenTree-Importer/issues/1505)), and one can go quiet when a later round plans another value for the same parameter ([#1717](https://github.com/MitchReyno/InvenTree-Importer/issues/1717)). `same-change-per-step` owns both.
 - A by-hand step, or one whose record was deleted in InvenTree, asks until the operator can say it was done ([#1702](https://github.com/MitchReyno/InvenTree-Importer/issues/1702)).

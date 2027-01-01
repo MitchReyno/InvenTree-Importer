@@ -112,7 +112,6 @@ describe('the one way on for a step a round never made', () => {
     const change = { ...value, kind: 'parameter_change' as const, inputs: { part: '144' } }
     expect(wayOn(change, effects, true)).toEqual({
       text: 'Change it on the Part in InvenTree instead.',
-      byHand: 'part',
     })
     expect(wayOn({ ...change, needs_nobody: true }, effects, true)).toBeNull()
   })
@@ -153,7 +152,6 @@ describe('what was for a purchase order', () => {
     const note = { ...stopped, kind: 'order_note' as const, rejected: true as const }
     expect(wayOn(note, [made, note], true)).toEqual({
       text: 'Add it to the purchase order in InvenTree instead.',
-      byHand: 'order',
     })
     const complete = {
       ...stopped,
@@ -162,7 +160,6 @@ describe('what was for a purchase order', () => {
     }
     expect(wayOn(complete, [complete], true)).toEqual({
       text: 'Complete the order in InvenTree instead.',
-      byHand: 'order',
     })
     expect(wayOn(note, [{ ...made, certainty: 'none' }, note], true)).toBeNull()
   })

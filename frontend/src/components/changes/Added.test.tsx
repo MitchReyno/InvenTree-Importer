@@ -1219,7 +1219,7 @@ describe('Added', () => {
     expect(screen.getByRole('button', { name: 'Needs attention, 1' })).toBeVisible()
   })
 
-  it('a refused barcode link leads to its item in InvenTree, which is still added', () => {
+  it('a refused barcode link leads nowhere, since no page sets it, and its item is still added', () => {
     const stock = { certainty: 'confirmed', pk: '7104' } as const
     const link = { certainty: 'none', rejected: true, pk: '7104' } as const
     setup([fourthRound(4, { stock, link, dispatch: 'finished' })])
@@ -1228,13 +1228,10 @@ describe('Added', () => {
     expect(round).toHaveTextContent(
       'InvenTree refused this change, so the stock item’s barcode wasn’t changed.',
     )
-    const links = within(round).getAllByRole('link', { name: /^See in/ })
-    expect(links.map(({ textContent }) => textContent)).toEqual([
-      'See in InvenTree: stock item #7104',
-    ])
+    expect(within(round).queryByRole('link', { name: /^See in/ })).toBeNull()
   })
 
-  it('a refused Part image or value fill leads only to its Part in InvenTree', () => {
+  it('a refused Part image or value fill leads to where each is chosen', () => {
     const effects = (['part_image', 'parameter_fill'] as const).map((kind, at) => ({
       operation_key: id(811 + at),
       part_subject_id: partSubject,
@@ -1255,13 +1252,13 @@ describe('Added', () => {
         supported_effects: effects,
       }),
     ])
-    const inInvenTree = screen.getAllByRole('link', { name: 'See in InvenTree: Part #144' })
-    expect(inInvenTree).toHaveLength(2)
-    for (const link of inInvenTree) {
-      expect(link).toHaveAttribute('href', expect.stringMatching(/\/web\/part\/144\/$/))
-    }
-    expect(screen.queryByRole('link', { name: /Processing › Images/ })).toBeNull()
-    expect(screen.queryByRole('link', { name: /^See in Records/ })).toBeNull()
+    expect(
+      screen.getByRole('link', { name: 'See in Processing › Images: part_image' }),
+    ).toHaveAttribute('href', `#${batch.id}/processing/images?lot=${lotA}`)
+    expect(screen.getByRole('link', { name: 'See in Records: parameter_fill' })).toHaveAttribute(
+      'href',
+      `#${batch.id}/review/records/part/${partSubject}`,
+    )
   })
 
   it('a refused new Part links where it is set, and promises none of its stock', () => {
@@ -2035,23 +2032,19 @@ describe('Added for a round that changes an existing Part', () => {
     ).toBeVisible()
   })
 
-  it('a change to make by hand leads to its Part, one InvenTree had to Records, and one that waits nowhere', () => {
+  it('a change that is over leads to what was confirmed, and one that isn’t doesn’t', () => {
     const stopped = { conflict: 'manufacturer_part_present' as const }
     const row = show({
       tolerance: { ...refusal('data'), remote_pks: ['3001'] },
       manufacturerPart: { ...stopped, existing_record: { pk: '8001', value: 'RC-OTHER' } },
     })
     expect(row(MAKER).getByText(/already had the manufacturer part “RC-OTHER”/)).toBeVisible()
-    for (const title of [VALUE, SUPPLIER]) {
-      expect(row(title).getByRole('link', { name: /^See in/ })).toHaveAttribute(
+    for (const title of [VALUE, MAKER, SUPPLIER]) {
+      expect(row(title).getByRole('link', { name: `See in Records: ${title}` })).toHaveAttribute(
         'href',
-        'https://inventree.example.test/web/part/144/',
+        records,
       )
     }
-    expect(row(MAKER).getByRole('link', { name: `See in Records: ${MAKER}` })).toHaveAttribute(
-      'href',
-      records,
-    )
     cleanup()
     const waiting = show({ manufacturerPart: LOST })
     expect(waiting(SUPPLIER).queryByRole('link', { name: /^See in/ })).toBeNull()

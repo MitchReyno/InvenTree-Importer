@@ -852,40 +852,6 @@ test('a filled value kept as it is leads to Records, only while a lot of its rou
   expect(row()).toBe(keptWords)
 })
 
-test.each([false, true])(
-  'a value whose parameter was deleted leads only to InvenTree, archived: %s',
-  (archived) => {
-    const fill = effect({
-      kind: 'parameter_fill',
-      label: 'Power',
-      conflict: 'parameter_missing',
-      inputs: { part: '144', data: '1 W' },
-    })
-    show(round({ state: 'settled_incomplete', operations: [line()], supported_effects: [fill] }), {
-      claimed: [LOT],
-      batch: { ...batch, archived },
-    })
-    expect(screen.getByText(/in InvenTree instead\.$/)).toBeVisible()
-    expect(screen.getByRole('link', { name: 'See in InvenTree: Part #144' })).toBeVisible()
-    expect(screen.queryByRole('link', { name: /^See in Records/ })).toBeNull()
-  },
-)
-
-test('a value for a Part since deleted leads nowhere, and says why', () => {
-  const value = effect({
-    kind: 'parameter',
-    label: 'Power',
-    rejected: true,
-    destination_deleted: true,
-    inputs: { template: '3', data: '1 W' },
-  })
-  show(round({ state: 'settled_incomplete', operations: [line()], supported_effects: [value] }), {
-    claimed: [LOT],
-  })
-  expect(screen.getByText(/was deleted in InvenTree, so it can’t be added there\.$/)).toBeVisible()
-  expect(screen.queryByRole('link', { name: /^See in/ })).toBeNull()
-})
-
 test('a round that left its order open stops saying so once a later one finishes it', () => {
   const orderRead = (status: 'placed' | 'complete', hour: number) => ({
     draft_id: id(30),

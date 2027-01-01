@@ -317,11 +317,6 @@ export const SupportedEffectResult = object({
    * operator kept, or every lot it could be for is excluded.
    */
   needs_nobody: Type.Optional(Type.Literal(true)),
-  /**
-   * This round never made it and no round can send it now, and the record it was to go on was last
-   * found deleted. It can't be done by hand either.
-   */
-  destination_deleted: Type.Optional(Type.Literal(true)),
   /** This round never made it, and this later one was approved to. */
   prepared_again: Type.Optional(RoundRef),
 })

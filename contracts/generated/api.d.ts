@@ -10361,8 +10361,6 @@ export interface components {
             may_prepare_again?: true;
             /** @constant */
             needs_nobody?: true;
-            /** @constant */
-            destination_deleted?: true;
             prepared_again?: {
                 /** Format: int64 */
                 round_number: string;

@@ -20,14 +20,13 @@ import {
 import { changedPart, isMakerFile, isPartChange, neededPart } from '#/changes/existing-part-results'
 import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { lostRecord, stockSought } from '#/changes/lost-records'
-import { byHandRecord } from '#/changes/by-hand'
 import { placeHref } from '#/changes/fix-place'
 import { readLatest } from '#/changes/orders'
 import { receiptUnknown } from '#/changes/receipts'
 import { PROMISES } from '#/changes/promises'
 import { waitingFor, waitReason } from '#/changes/runner-waits'
 import { placeOf, refusedFields, whyNotMade } from '#/changes/round-words'
-import { isOrderStep, lotsOf, openLots, wayOnNow, type ByHand, type WayOn } from '#/changes/way-on'
+import { isOrderStep, lotsOf, openLots, wayOnNow, type WayOn } from '#/changes/way-on'
 import { approvalDestination, type ApprovalTarget } from '#/header/approval-target'
 import { batchHref } from '#/navigation/batch-route'
 import type { RunAction, RunRecoverySelection } from '#/manual/types'
@@ -361,10 +360,6 @@ function fixPlace(
   claimed: ReadonlySet<string>,
   titleOf: (effect: SupportedEffectResultDto) => string,
 ) {
-  // No page here can do it, only its record in InvenTree, if that is still there.
-  if (way?.byHand || effect.destination_deleted) {
-    return undefined
-  }
   if (way?.round || !(effect.rejected || changeStopped(effect) || way?.place)) {
     return undefined
   }
@@ -431,19 +426,11 @@ export function RoundOutcome({
 
   const over = roundOver(run)
 
-  function inInvenTree(on: ByHand, effect: SupportedEffectResultDto) {
-    const record = byHandRecord(on, effect, named, run)
-    return targetUrl && record
-      ? { place: 'InvenTree', href: `${targetUrl}${record.path}`, title: record.title }
-      : undefined
-  }
-
   const lines = new Set(run.operations.map((operation) => operation.operation_key))
 
   const steps = effects.map((effect) => {
     const way = wayOnNow(effect, run, batch, claimed, over)
-    const fix = fixPlace(batch, run, effect, way, claimed, titleOf)
-    return { effect, way, fix, byHand: way?.byHand && inInvenTree(way.byHand, effect) }
+    return { effect, way, fix: fixPlace(batch, run, effect, way, claimed, titleOf) }
   })
 
   /** What can be done about a line whose create made nothing, which its step's own row leaves out. */
@@ -497,7 +484,7 @@ export function RoundOutcome({
         </Row>
       ))}
       {run.part_attachments && <PartAttachments attachments={run.part_attachments} files={files} />}
-      {steps.map(({ effect, way, fix, byHand }) => (
+      {steps.map(({ effect, way, fix }) => (
         <EffectOutcome
           key={effect.operation_key}
           effect={effect}
@@ -515,7 +502,7 @@ export function RoundOutcome({
           unstarted={unstarted}
           {...(lines.has(effect.operation_key)
             ? {}
-            : { fix, byHand, way: <WayOnText batchId={batch.id} way={way} /> })}
+            : { fix, way: <WayOnText batchId={batch.id} way={way} /> })}
           hasLine={lines.has(effect.operation_key)}
           roundOver={over}
           recover={() =>

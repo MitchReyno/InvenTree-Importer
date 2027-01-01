@@ -22,14 +22,14 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 | Bundle | Outcome and included work               | Task/checklist coverage | Why this boundary is sensible              | Prerequisites and merge order | Base, branch and subject                                                                                                                | Verification and merge gates                       |
 | ------ | --------------------------------------- | ----------------------- | ------------------------------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| PR-A   | #1433, #1510, #1518 and part of #1505   | Task 1                  | They share one rule and its readers        | None                          | Base `main`; branch `fix/round-asks-while-needed`; subject `fix(round-asks-while-needed): ask only while there is something left to do` | Checks in task 1, exact-head review, CI green      |
+| PR-A   | #1433, #1510 and part of #1505          | Task 1                  | They share one rule and its readers        | None                          | Base `main`; branch `fix/round-asks-while-needed`; subject `fix(round-asks-while-needed): ask only while there is something left to do` | Checks in task 1, exact-head review, CI green      |
 | PR-Z   | Sync delta specs and archive the change | Task 2                  | Closes the change once the work has merged | PR-A merged                   | Base `main`; branch `docs/round-asks-while-needed-archive`; subject `docs(round-asks-while-needed): sync specs and archive`             | Overlap check, strict validation, review, CI green |
 
 ## 1. Ask only while there is something left to do
 
 - PR delivery: PR-A.
 
-- Outcome: attention, the header, Batches and Added agree on what a round needs, and a by-hand step links to InvenTree.
+- Outcome: attention, the header, Batches and Added agree on what a round needs.
 
 - Scope and approach: `contracts/src/run-outcome.ts`, `intake-server/src/review/`, `attention/` and `header/`, and the frontend's header, Batches and Changes, as DR-1 to DR-5 say.
 
@@ -49,7 +49,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - [x] 1.3 Read it in attention, the header and Batches.
 
-- [x] 1.4 Link a by-hand step to its record in InvenTree.
+- [x] 1.4 Offer nothing to do by hand for a step that needs nobody.
 
 - [x] 1.5 Check the rule after every step of the seeded sequences.
 

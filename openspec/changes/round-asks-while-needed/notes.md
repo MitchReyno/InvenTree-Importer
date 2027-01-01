@@ -93,3 +93,8 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
 - **2026-12-31, review round 7 (`0cace4175`, Codex `gpt-6.3-astra`), two blocking:**
   - Pre-existing, fixed: the header's Inventory step said done while a stock note's recovery was queued. The earlier fix followed what the round needs, which a queued recovery clears. The step now also needs every one of the round's steps confirmed.
   - Introduced, fixed: a by-hand step linked to a Part since found deleted. Only a step never sent was marked as having lost its record, not one refused or settled. The server now says `destination_deleted` from what any round of the source last found, for a Part, stock item, manufacturer part or order alike. It isn't `parent_deleted`, which an older tab reads as a confirmed step.
+
+- **2027-01-03, review round 8 (`969854839`, Codex `gpt-6.3-astra`), two blocking and one not, all introduced and all in #1518's link.** Added still linked to a deleted Part from the row's "On", told the operator to put a barcode on a deleted item, and lost the explanation once the batch was archived. The page worked out which record a step goes on in three places, so each fix for a deletion reached only some.
+
+- **2027-01-03, #1518 taken out:** its link, `destination_deleted` and the text that a record was deleted are gone, so a by-hand step links as it did before this change. Entries above that describe them are history. #1518 gets a change of its own, where the server gives one answer for the record a step goes on and whether it is still there. The work so far is on `feat/by-hand-destination`.
+  - What stays of Added: a step that needs nobody is no longer advised to be done by hand. `GOES_ON` stays too, since it decides what still asks.

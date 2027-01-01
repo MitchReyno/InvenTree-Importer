@@ -45,7 +45,7 @@ export const sentFile = ({ kind, inputs }: Effect, names: FileNames) =>
   PART_FILES.has(kind) ? names.get(inputs.version_id ?? '') : undefined
 
 /** The existing Part a file goes on: a fill names it, and an attachment by where it is sent. */
-export const existingPart = ({ inputs }: Effect) =>
+const existingPart = ({ inputs }: Effect) =>
   inputs.part || /^existing:(\d+)$/.exec(inputs.destination_key ?? '')?.[1]
 
 /**
