@@ -35,6 +35,7 @@ function partsOf(value) {
   if (path.isAbsolute(file)) {
     return file.split(path.sep)
   }
+  // TODO(#1893): refuses a valid relative path whose absolute form is over the system's limit.
   return (Buffer.from(process.cwd()).toString('latin1') + path.sep + file).split(path.sep)
 }
 
