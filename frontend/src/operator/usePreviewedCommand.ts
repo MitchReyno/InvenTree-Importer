@@ -5,6 +5,7 @@ import type {
   OperatorImpactDto,
   OperatorOutcomeDto,
 } from '@invimport/contracts'
+import { isLaterRead } from '#/capture/later-read'
 import { same } from '#/capture/replan'
 import { useWriteGate } from '#/context'
 import { WritesBlocked } from '#/lifecycle/write-gate'
@@ -46,12 +47,16 @@ interface Options<I, T extends FieldValues> {
 }
 
 const newest = (read: CaptureSnapshotDto | null, batch: CaptureSnapshotDto) =>
-  read && read.id === batch.id && BigInt(read.revision) > BigInt(batch.revision) ? read : batch
+  read && read.id === batch.id && isLaterRead(read, batch) ? read : batch
 
 /** Refusals of an apply that no longer does what its preview said. */
-const MOVED_ON = new Set(['revision_conflict', 'impact_changed'])
+const MOVED_ON = new Set(['revision_conflict', 'impact_changed', 'region_changed'])
 
-const isConflict = (error: unknown) => classifyFailure(error).kind === 'conflict'
+/** A newer read may be previewed instead. */
+function isOutdated(error: unknown) {
+  const { kind, code } = classifyFailure(error)
+  return kind === 'conflict' || code === 'region_changed'
+}
 
 /** Why a preview failed, which saved nothing whether or not it was answered. */
 function unpreviewed(error: unknown) {
@@ -166,7 +171,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
           }
           return
         } catch (error) {
-          if (!isConflict(error) || reread === REREADS) {
+          if (!isOutdated(error) || reread === REREADS) {
             throw error
           }
         }

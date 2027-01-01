@@ -49,6 +49,12 @@ const catalogueModel = (request: FastifyRequest): CatalogueModelDto => {
   return model
 }
 
+/** Refusals of an edit made on what the batch no longer shows. */
+const REFUSALS: Record<string, string> = {
+  revision_conflict: 'Another client saved first. Your unsaved input has not been applied.',
+  region_changed: 'The region or its photos changed after it was chosen. Nothing was saved.',
+}
+
 /** Explicit registration: no connections, discovery, identity provisioning or target writes. */
 export function registerCapture(
   app: FastifyInstance,
@@ -90,11 +96,8 @@ export function registerCapture(
     })
     scope.setErrorHandler(
       answerRefusals({
-        message: (code) =>
-          code === 'revision_conflict'
-            ? 'Another client saved first. Your unsaved input has not been applied.'
-            : 'Capture request could not be accepted.',
-        recovery: (code) => (code === 'revision_conflict' ? 'refresh' : 'none'),
+        message: (code) => REFUSALS[code] ?? 'Capture request could not be accepted.',
+        recovery: (code) => (code in REFUSALS ? 'refresh' : 'none'),
         wrap: (cause, request) =>
           new CaptureFailed('capture_failed', { cause, context: routeIdContext(request) }),
       }),

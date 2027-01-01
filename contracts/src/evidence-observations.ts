@@ -72,8 +72,20 @@ export const CaptureEvidenceObservation = object({
   lot_id: Type.Union([Id, Type.Null()]),
   /** Lots the lead session suggested it for; the operator accepts or dismisses each. */
   suggested_lot_ids: Type.Array(Id, { maxItems: 100 }),
-  /** The observation of its lot that shows the same physical item; the item counts once. */
+  /**
+   * The observation that shows the same physical item, which counts once. When the one it was marked
+   * with is on a deleted photo, this is the oldest of the item's observations that show.
+   */
   same_item_as: Type.Optional(Id),
+})
+
+/**
+ * What the operator was shown of a region when they chose to move or mark it: its lot, and the
+ * regions shown as the same item, itself included.
+ */
+export const ShownRegion = object({
+  lot_id: Type.Union([Id, Type.Null()]),
+  group: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }),
 })
 
 const baseRevision = { base_revision: Revision }
@@ -147,6 +159,7 @@ export const evidenceObservationSchemas = {
 export type EvidenceRegionDto = Static<typeof EvidenceRegion>
 export type EvidenceReadingsDto = Static<typeof EvidenceReadings>
 export type CaptureEvidenceObservationDto = Static<typeof CaptureEvidenceObservation>
+export type ShownRegionDto = Static<typeof ShownRegion>
 export type RecordObservationArgsDto = Static<typeof RecordObservationArgs>
 export type ProposeLotArgsDto = Static<typeof ProposeLotArgs>
 export type RegroupArgsDto = Static<typeof RegroupArgs>
@@ -174,6 +187,33 @@ export function lotItemCount(
   const counts = [...groups.values()].filter((count): count is number => count !== null)
 
   return counts.length ? counts.reduce((total, count) => total + count, 0) : null
+}
+
+/** What a batch shows of a region now; null when it doesn't show it. */
+export function shownRegion(
+  observations: readonly Pick<
+    CaptureEvidenceObservationDto,
+    'id' | 'status' | 'lot_id' | 'same_item_as'
+  >[],
+  id: string,
+): ShownRegionDto | null {
+  const active = observations.filter((item) => item.status === 'active')
+  const region = active.find((item) => item.id === id)
+  if (!region) {
+    return null
+  }
+  const head = region.same_item_as ?? region.id
+  const group = active.filter((item) => item.id === head || item.same_item_as === head)
+  return { lot_id: region.lot_id, group: group.map((item) => item.id).sort() }
+}
+
+/** Whether two reads show a region in the same lot, with the same regions as one item. */
+export function sameShownRegion(one: ShownRegionDto, other: ShownRegionDto) {
+  return (
+    one.lot_id === other.lot_id &&
+    one.group.length === other.group.length &&
+    one.group.every((id) => other.group.includes(id))
+  )
 }
 
 /**

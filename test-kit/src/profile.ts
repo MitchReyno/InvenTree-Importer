@@ -59,6 +59,8 @@ export const CI_COUNTS = {
   'intake/finished-lot-notices': 4,
   'intake/stale-lots': 4,
   'intake/counting-outputs': 3,
+  'intake/region-edits': 10,
+  'intake/region-edits-stored': 10,
   'test-kit/cleanup-scope': 300,
   'contracts/sources-summary': 300,
   'contracts/confirmed-origins': 200,

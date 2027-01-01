@@ -116,6 +116,8 @@ const REJECTION_MESSAGES: Record<string, string> = {
   lot_said_not_made: `An earlier round’s stock for this lot was settled as not made. ${PROMISES.looked_for()}, so the lot can’t be split or merged.`,
   impact_changed:
     'This would now do something else than its preview said, so nothing was applied. Preview it again.',
+  region_changed:
+    'A region changed after you chose, or its photo was deleted or restored, so nothing was saved. Choose again.',
   issue_not_found: 'This warning no longer applies. Reload to see current issues.',
   stale_issue: 'This warning changed since it was shown. Reload before dismissing it.',
   issue_not_dismissible: 'Blocking issues cannot be dismissed; fix the underlying fact.',

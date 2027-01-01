@@ -3,6 +3,7 @@
  * an `http` function, so the Processing and manual fixtures share them.
  */
 import { assert } from 'vitest'
+import { chosenOn } from './shown-regions.ts'
 import {
   validate,
   type BatchMatchDto,
@@ -52,9 +53,10 @@ export function captureValue(value: unknown): CaptureSnapshotDto {
 
 /** Makes one Capture edit at the batch's current revision, and returns the new snapshot. */
 export async function edit(fixture: BatchHttp, batchId: string, change: Record<string, unknown>) {
+  const shown = await snapshotOf(fixture, batchId)
   const response = await fixture.http(`/batches/${batchId}/edits`, {
-    expected_revision: await captureRevision(fixture, batchId),
-    change,
+    expected_revision: shown.revision,
+    change: chosenOn(shown.evidence_observations, change),
   })
   assert.strictEqual(response.status, 200, JSON.stringify(response.value))
   return response.value as CaptureSnapshotDto

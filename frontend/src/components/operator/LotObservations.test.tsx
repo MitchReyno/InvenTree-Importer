@@ -81,6 +81,7 @@ it('shows the lot’s observations as crops and resolves suggestions as operator
     observation_id: 'o2',
     lot_id: 'l1',
     decision: 'accept',
+    shown: { lot_id: null, group: ['o2'] },
   })
   await userEvent.click(
     within(suggestion).getByRole('button', { name: 'Dismiss Reel back for LED 0603 red' }),
