@@ -9,8 +9,8 @@ import { categoryChoices } from './catalogue-drafts'
 
 type CatalogueCategory = Extract<CatalogueRecordDto, { kind: 'category' }>
 
-/** `outdated` marks a name or path its category is known to have lost since. */
-type KnownName = { name: string; path?: string; outdated?: boolean }
+/** `lostName` and `lostPath` mark what its category has lost, or may have. */
+type KnownName = { name: string; path?: string; lostName?: boolean; lostPath?: boolean }
 
 /** A category the picker lists: one the batch holds, or an InvenTree one it would read. */
 export type CategoryOption = {
@@ -170,12 +170,15 @@ function currentCategories(answered: readonly CatalogueRecordDto[]): CurrentCate
   return { byPk, atPath }
 }
 
-/** A category's name and path as one answer gave them, outdated if another is at that path since. */
+/**
+ * A category's name and path as one answer gave them. If another is at that path since, this one
+ * was moved or renamed, so its name is in doubt as well.
+ */
 function answeredName(named: Named, { atPath }: CurrentCategories): KnownName {
   const place = placeOf(named)
   const holder = place === undefined ? undefined : atPath.get(place)
-  const outdated = holder !== undefined && holder !== named.pk
-  return { name: named.name, path: named.path, outdated }
+  const replaced = holder !== undefined && holder !== named.pk
+  return { name: named.name, path: named.path, lostName: replaced, lostPath: replaced }
 }
 
 /**
@@ -193,10 +196,12 @@ function heldNames(
   if (!now) {
     return [known]
   }
+  const latest = answeredName(now, current)
   const [was, is] = [placeOf(read), placeOf(now)]
   const moved = was !== undefined && is !== undefined && was !== is
-  const outdated = known.outdated || moved || now.name !== label
-  return [{ ...known, outdated }, ...(matched.has(pk) ? [answeredName(now, current)] : [])]
+  const lostName = latest.lostName || now.name !== label
+  const lostPath = known.lostPath || moved || lostName
+  return [{ ...known, lostName, lostPath }, ...(matched.has(pk) ? [latest] : [])]
 }
 
 /** A draft's name alone; its label adds that it is new. */
@@ -247,14 +252,14 @@ export function unreadCategories(
 
 const UNMATCHED = 5
 
-type Closeness = [tier: number, length: number, outdated: number]
+type Closeness = [tier: number, length: number, lost: number]
 
 const byCloseness = (left: Closeness, right: Closeness) =>
   left[0] - right[0] || left[1] - right[1] || left[2] - right[2]
 
 /**
  * How closely an option answers the typed text: a tier, 0 the best, then how much longer than the
- * text it is, then whether only an outdated name or path matched.
+ * text it is, then 1 if only a name or path it no longer has matched.
  *
  * The tiers are its ID, whole name or whole path; the start of its name; every word in its name;
  * every word in its path, one of them in its name; every word in its path, so the words may name
@@ -267,22 +272,26 @@ function closeness({ known, pk }: CategoryOption, typed: string): Closeness {
     : known.map((named) => nameCloseness(named, text)).sort(byCloseness)[0]
 }
 
-function nameCloseness({ name, path, outdated }: KnownName, text: string): Closeness {
-  const late = Number(outdated ?? false)
-  const own = normalizeReferenceText(name)
-  const place = normalizeReferenceText(path ?? name)
+function nameCloseness(named: KnownName, text: string): Closeness {
+  const own = normalizeReferenceText(named.name)
+  const place = normalizeReferenceText(named.path ?? named.name)
   const words = text.split(/[\s/]+/).filter(Boolean)
+  const lostName = named.lostName ? 1 : 0
+  const lostPath = named.lostPath ? 1 : 0
+  if (own === text && !lostName) {
+    return [0, 0, 0]
+  }
   if (own === text || place === text) {
-    return [0, 0, late]
+    return [0, 0, place === text ? lostPath : lostName]
   }
   if (own.startsWith(text)) {
-    return [1, own.length, late]
+    return [1, own.length, lostName]
   }
   if (words.every((word) => own.includes(word))) {
-    return [2, own.length, late]
+    return [2, own.length, lostName]
   }
   if (words.every((word) => place.includes(word))) {
-    return [words.some((word) => own.includes(word)) ? 3 : 4, place.length, late]
+    return [words.some((word) => own.includes(word)) ? 3 : 4, place.length, lostPath]
   }
   return [UNMATCHED, 0, 0]
 }

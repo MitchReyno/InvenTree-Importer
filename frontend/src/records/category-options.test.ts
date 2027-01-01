@@ -231,6 +231,28 @@ describe('matchingGroups', () => {
     }
   })
 
+  it('lists the same whether or not it knows the records that didn’t match, when none changed', () => {
+    const tree = ['ICs', 'ICs/Memory', 'Modules', 'Modules/Memory', 'Memory'].map((path, at) => ({
+      ...record(String(at + 1), path),
+      parent_pk: path.startsWith('ICs/') ? '1' : path.startsWith('Modules/') ? '3' : null,
+    }))
+    // InvenTree sent no path for the second, so the server gives its name.
+    const sent = tree.map((item) => (item.pk === '2' ? { ...item, path: item.name } : item))
+    for (let held = 0; held < 2 ** tree.length; held += 1) {
+      const reads = tree.flatMap((item, at) =>
+        held & (2 ** at)
+          ? [read(at + 1, item.pk, item.name, item.pk === '4' ? {} : { path: item.path })]
+          : [],
+      )
+      for (const typed of ['ic', 'em', 'mod', 'memory', 'ics/memory', 'modules/memory']) {
+        const records = sent.filter(({ path }) => path.toLowerCase().includes(typed)).slice(0, 1)
+        expect(listed(typed, holding(...reads), records, sent), `${held}, ${typed}`).toEqual(
+          listed(typed, holding(...reads), records, records),
+        )
+      }
+    }
+  })
+
   describe('a category made where the batch read another', () => {
     const SMD = 'Resistors/SMD'
     // InvenTree refuses two of one name under one parent (category_create_duplicate_under_parent.json).
@@ -287,6 +309,27 @@ describe('matchingGroups', () => {
       const sent = [{ ...record('1', 'Memory'), parent_pk: '9' }, record('2', 'Memory')]
       const records = pks.map((pk) => sent.find((item) => item.pk === pk)!)
       expect(listed('memory', batch, records)[0]!.value).toBe(identityId(1))
+    })
+
+    it('keeps its lead on its name, which it has after moving', () => {
+      const batch = holding(
+        read(1, '1', 'SMD', { path: SMD }),
+        read(2, '2', 'SMD', { path: 'Capacitors/SMD' }),
+      )
+      const loaded = [record('1', 'Passives/SMD'), record('2', 'Capacitors/SMD')]
+      expect(listed('md', batch, [], loaded).map(({ value }) => value)).toEqual([
+        identityId(1),
+        identityId(2),
+      ])
+    })
+
+    it('loses its lead on a name it no longer has', () => {
+      const batch = holding(
+        read(1, '1', 'SMD', { path: SMD }),
+        read(2, '2', 'SMD', { path: 'Capacitors/SMD' }),
+      )
+      const loaded = [record('1', 'Resistors/Chip'), record('2', 'Capacitors/SMD')]
+      expect(listed('md', batch, [], loaded)[0]!.value).toBe(identityId(2))
     })
 
     it('leads it once the batch has read both', () => {
