@@ -429,22 +429,6 @@ If the rebuild or load fails, startup SHALL fail before any relay starts, and sh
 - **WHEN** `pnpm dev` starts
 - **THEN** it warns that the image is stale, names `pnpm vm:setup`, and starts as before
 
-### Requirement: Operator reap check
-
-`pnpm agents:reap` SHALL run the same held-capacity check the agent worker runs at startup, for the configured development database and with the same VM side `pnpm dev` would start, without starting the app. It SHALL print each slot it released and each it kept with its reason, exit successfully only when nothing remains held, and stop what it started. It SHALL refuse while another `pnpm dev` is running.
-
-#### Scenario: A stale slot is confirmed gone
-
-- **GIVEN** `pnpm dev` is stopped and a slot is held by a VM turn whose removal the guest confirms
-- **WHEN** the developer runs `pnpm agents:reap`
-- **THEN** it prints that the attempt's slot was released, exits 0, and the next `pnpm dev` starts
-
-#### Scenario: A slot cannot be confirmed
-
-- **GIVEN** a slot held by a turn the check cannot confirm
-- **WHEN** the developer runs `pnpm agents:reap`
-- **THEN** it prints the attempt and the reason, leaves the slot held, and exits non-zero with `agent_reap_confirmation_required`
-
 ### Requirement: A runner build and load stay exact
 
 Each build SHALL tag the images the runner is built from with tags no other build uses, and SHALL remove them once the runner is built. The guest SHALL receive the exact runner image the run built or found current, even if the runner tag has moved since. A run SHALL hold the image under a tag of its own until the load is done. No build, pin or transfer tag SHALL remain on either engine after the load.

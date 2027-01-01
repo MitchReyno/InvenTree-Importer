@@ -579,4 +579,26 @@ describe('server', () => {
       await unregistered.ready()
     }).rejects.toThrow(/unregistered_contract/)
   })
+
+  test('createServer defaults request and connection timeouts to 10 s and honours overrides', async () => {
+    const config = devConfig({
+      INTAKE_ORIGIN: 'http://127.0.0.1:4333',
+      INTAKE_CREDENTIAL_REF: 'server-timeout-fixture',
+      INTAKE_DEV_API_KEY: 'synthetic-only',
+    })
+    const defaulted = createServer(config)
+    const shortened = createServer(config, undefined, undefined, {
+      requestTimeout: 250,
+      connectionTimeout: 300,
+    })
+    try {
+      assert.strictEqual(defaulted.server.requestTimeout, 10000)
+      assert.strictEqual(defaulted.initialConfig.connectionTimeout, 10000)
+      assert.strictEqual(shortened.server.requestTimeout, 250)
+      assert.strictEqual(shortened.initialConfig.connectionTimeout, 300)
+    } finally {
+      await defaulted.close()
+      await shortened.close()
+    }
+  })
 })

@@ -122,7 +122,7 @@ The mock still refuses with a 501, once approved:
 - a drafted template whose units aren't ohm, V, A, W, F, H, Hz, m, s, MHz, mm, ns, pF, °C, °, %, ppm, ppm/K, V/µs, bit or cd;
 - a value in those units beyond a number, a unit and an SI prefix, such as `4k7`, `±5 %` or `3 to 5 V`.
 
-A mock namespace from before plan 5 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm dev:inventree:reset --yes --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
+A mock namespace from before plan 5 is not migrated: setup fails with `invalid_dev_profile`. Start with a fresh `INTAKE_APP_STATE`. `pnpm dev:inventree:reset --write --database-server` clears them, but **also wipes the local InvenTree and every other intake dev database**. It leaves an `INTAKE_DEV_ADMIN_URL` server alone.
 Reload any page left open across that change. A page from an earlier build refuses a round holding a step it doesn't know, and shows an error rather than part of the round.
 
 A direct API or worker defaults to the scripted profile on the host. `INTAKE_SYNTHETIC_ROUTE` has no other value than `local`; `bridge` is refused with `unsupported_synthetic_route`, and by `pnpm dev` with `synthetic_route_mismatch`.
@@ -162,7 +162,7 @@ The `inventree-server`, `inventree-worker` and `inventree-proxy` containers star
 `inventree-proxy` is the stack's front door at port 4320, as in InvenTree's own deployment: Caddy (`proxy/Caddyfile`) serves `/media/` once InvenTree's `/auth/` accepts the request's token or session, and passes the rest to gunicorn, which publishes no port.
 Any valid token, the reader's included, can download an attachment or Part image; no token gets 401.
 
-**A stack made before InvenTree 1.7** isn't upgraded. `up`, `seed`, `env`, `check-sign-in` and `pnpm dev:credentials` stop with `inventree_dev_reset_required` and change nothing. Wipe it with `pnpm dev:inventree:reset --yes`.
+**A stack made before InvenTree 1.7** isn't upgraded. `up`, `seed`, `env`, `check-sign-in` and `pnpm dev:credentials` stop with `inventree_dev_reset_required` and change nothing. Wipe it with `pnpm dev:inventree:reset --write`.
 
 A later `up` skips that init when this same image was already initialized, both saved tokens are still unexpired and unrevoked, static files are still on the data volume, `scripts/bootstrap.py` is unchanged, and the database still has the migration count init recorded.
 Init deletes `.bench-intake-ready` on the data volume before migrating, and writes it again only after bootstrap finishes.
@@ -178,7 +178,7 @@ pnpm dev:inventree env          # INVENTREE_URL / INVENTREE_TOKEN for the import
 pnpm dev:inventree check-sign-in # check the OAuth2/OIDC provider
 pnpm dev:inventree status
 pnpm dev:inventree down         # stop InvenTree; inventree-db keeps running
-pnpm dev:inventree:reset --yes  # wipe InvenTree; intake dev databases are kept
+pnpm dev:inventree:reset --write  # wipe InvenTree; intake dev databases are kept
 ```
 
 To read from it in the app, set `INTAKE_USE_LOCAL_INVENTREE=true` and run `pnpm dev`. The launcher runs `dev:inventree up` first, then reads with the reader token from private state.
@@ -216,8 +216,8 @@ Secrets are generated per machine and kept in the private state directory (`INTA
 Nothing secret is committed or passed on a command line.
 
 One checkout drives the InvenTree services, because they mount that checkout's scripts. `up` refuses with `inventree_dev_owned_by_other_checkout` while another checkout's containers exist; run `pnpm dev:inventree down` there first.
-A reset gives the instance a new ID, so the next `local-inventree` app starts in a fresh namespace. `pnpm dev:inventree:reset --yes` refuses, naming the namespace, while a `local-inventree` app is running, because its read token would no longer exist; stop `pnpm dev` first.
-`pnpm dev:inventree:reset --yes --database-server` also wipes the shared database server and every intake dev database. It refuses, naming the namespace, while a live supervisor lock is held under `~/.local/state/bench-intake`, and when `INTAKE_APP_STATE` is set.
+A reset gives the instance a new ID, so the next `local-inventree` app starts in a fresh namespace. `pnpm dev:inventree:reset --write` refuses, naming the namespace, while a `local-inventree` app is running, because its read token would no longer exist; stop `pnpm dev` first.
+`pnpm dev:inventree:reset --write --database-server` also wipes the shared database server and every intake dev database. It refuses, naming the namespace, while a live supervisor lock is held under `~/.local/state/bench-intake`, and when `INTAKE_APP_STATE` is set.
 Neither reset can see app namespaces at other explicit `INTAKE_APP_STATE` paths, so stop those apps yourself first.
 
 ### Shared database server
@@ -255,9 +255,11 @@ Configuration and anything the change can still read stay ([Database contents](.
 `pnpm dev:wipe-batches --write` removes the batches and the rows linked to them: photos, sessions, review, apply history and the stored media files.
 Settings, saved agents, batch defaults, the inventory designation, processing profiles and the migration history stay.
 
-Use it when a migration's refusal names it. Stop `pnpm dev` first. The write takes the supervisor lock and holds it until the batches and the media files are gone, so the app cannot start during the removal. If the tables are no longer the ones the plan printed, the write stops and leaves the database as it is.
+Use it when a migration's refusal names it. Stop `pnpm dev` first; it cannot start during the removal. If the tables are no longer the ones the plan printed, the write stops and changes nothing.
 
-A run without `--write` leaves the database as it is. Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches. `pnpm dev:inventree:reset` is the separate command that wipes the InvenTree instance.
+Stock already written to the InvenTree server stays there. The local record of those writes is removed with the batches.
+
+`pnpm dev:clean --write` does this and then resets the local InvenTree, keeping the app and its settings. Without `--write` it only prints the plan. Afterwards, check a saved default location or supplier, whose number may now be another record's, and set up InvenTree sign-in again. Don't use it if an app at an explicit `INTAKE_APP_STATE` reads the same InvenTree.
 
 Private state defaults to `$HOME/.local/state/bench-intake/app-<server id>`, a namespace scoped to the database server; set `INTAKE_APP_STATE` to another private directory **outside the repository** to select a separate retained app.
 Setup creates an `intake_dev_…` database and dedicated runtime roles. Its synthetic credentials and fixed fake-server port remain in private configuration; the shared PostgreSQL administrator credential is used only during setup/migrations.
@@ -288,14 +290,7 @@ A slot it can't confirm stays held and startup stops with `agent_reap_confirmati
 | `turn_child_unrecorded`   | The slot was claimed by a build that recorded no turn.                                                                     |
 | `held_by_other_scope`     | The turn belongs to another target or context; its own app releases it.                                                    |
 
-To run the same check without starting the app, stop `pnpm dev` and run:
-
-```bash
-pnpm agents:reap
-```
-
-It prepares the database and VM side as `pnpm dev` does, starts only the agent worker in its check mode, prints each released and kept slot, and stops what it started.
-It exits with status 0 when nothing stays held and 1 with `agent_reap_confirmation_required` otherwise. It never stops a process to free a slot.
+Startup never stops a process to free a slot.
 For a slot it can't confirm, inspect the attempt's session and, for a VM turn, the guest's journal and `.reaped` receipt for that attempt before releasing it by hand.
 
 A partial first setup without `app.json` fails closed; inspect its retained `initializing` marker and database before recovery. Do not delete retained data to bypass a failure.
@@ -338,7 +333,7 @@ It sends real provider requests on your subscription, so run it only with explic
 
 ## Verification
 
-`pnpm test:dev` checks source-byte filtering and owned-child shutdown. The functional tier includes the actual `pnpm dev` launcher boundary: public HTTP/WS, decoding, synthetic DBOS Processing, source restart/error recovery, no-op/runtime-state exclusions, retained restart and shutdown.
+`pnpm test:tooling` covers the launcher, including source-byte filtering and owned-child shutdown. The functional tier includes the actual `pnpm dev` launcher boundary: public HTTP/WS, decoding, synthetic DBOS Processing, source restart/error recovery, no-op/runtime-state exclusions, retained restart and shutdown.
 For local checks, select [individual database or functional test files](../intake-server/TESTING.md) and respect the shared service allocation. Stop the full-stack app first. CI runs the full tiers.
 
 ## Connection status and Capture uploads

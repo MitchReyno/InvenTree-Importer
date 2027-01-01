@@ -30,8 +30,10 @@ const USAGE = `pnpm dev:inventree <command>
 
 pnpm dev:credentials
   print its passwords, API tokens and sign-in client
-pnpm dev:inventree:reset --yes [--database-server]
-  wipe InvenTree (and with --database-server, every intake dev database)
+pnpm dev:inventree:reset [--write] [--database-server | --keep-app]
+  wipe InvenTree (and with --database-server, every intake dev database); without --write, only
+  print what it would do. --keep-app keeps the app and its settings, for pnpm dev:clean, which
+  wipes the app's batches first
 `
 
 function spawnCapture(command, args, options) {
@@ -129,10 +131,42 @@ async function signInCheck(ctx) {
   })
 }
 
+/** A reset's options. An unknown flag is refused, so a mistyped one can't wipe more or less. */
+function resetOptions(flags) {
+  if (flags.includes('--yes')) throw new lib.InventreeDevError('yes_was_removed_use_write')
+  const known = ['--write', '--database-server', '--keep-app']
+  const options = {
+    write: flags.includes('--write'),
+    databaseServer: flags.includes('--database-server'),
+    keepApp: flags.includes('--keep-app'),
+  }
+  if (flags.some((flag) => !known.includes(flag)) || (options.databaseServer && options.keepApp)) {
+    throw new lib.InventreeDevError('invalid_reset_arguments')
+  }
+  return options
+}
+
+function resetPlan({ databaseServer, keepApp }) {
+  const app = keepApp
+    ? 'The app and its settings stay.'
+    : 'The next pnpm dev starts a new app, without the settings of the one you have now.'
+  return `Would wipe the local InvenTree at ${lib.ORIGIN}: every part, stock item, order and user.
+It is then started and seeded again, with new passwords, API tokens and sign-in client.
+${databaseServer ? 'Would also wipe the shared database server, with every intake development database on it.' : app}
+
+Nothing was changed. To do this, add --write.
+`
+}
+
 async function main() {
   const [command, ...flags] = process.argv.slice(2)
-  if (!command || command === '--help' || command === 'help') {
+  if (!command || command === 'help' || [command, ...flags].includes('--help')) {
     process.stdout.write(USAGE)
+    return
+  }
+  const reset = command === 'reset' ? resetOptions(flags) : undefined
+  if (reset && !reset.write) {
+    process.stdout.write(resetPlan(reset))
     return
   }
   const settings = await developmentEnvironment(repository)
@@ -146,8 +180,7 @@ async function main() {
     else if (command === 'credentials') await lib.credentials(ctx)
     else if (command === 'env') await lib.envCommand(ctx)
     else if (command === 'check-sign-in') await signInCheck(ctx)
-    else if (command === 'reset')
-      await lib.reset(ctx, { yes: has('--yes'), databaseServer: has('--database-server') })
+    else if (reset) await lib.reset(ctx, reset)
     else throw new lib.InventreeDevError('unsupported_inventree_dev_command')
   } finally {
     await ctx.close()

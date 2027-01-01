@@ -546,3 +546,71 @@ Review round 2 (GPT-6.2 Sol on `74164b121`): 1 blocking, fixed: this section rec
 ### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `9ac4a1616` (2026-12-24T14:58+11:00)
 
 - **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 2`. Confirmed all 6 Round 1 fixes, unchanged test declaration counts, and zero code/test regressions. Addressed both non-blocking wording notes (expanded the pre-round-2 impact check above and updated PR `#1391`'s description). Ready to mark PR `#1391` ready for CI, Deep, and `Tier baseline` verification.
+
+## PR-G implementation notes (Task 7 — replace real waits, 2026-12-28)
+
+### Departures and confirmations
+
+- **`relay.mjs` peer-start override (`STATUS_START_MS` → `PEER_START_MS`):** `tasks.md` referred to `STATUS_START_MS`, which was renamed to `PEER_START_MS = 15000` on `main`. Added `DEFAULT_PEER_START_MS = 15000` and a test-only `INTAKE_TEST_RELAY_PEER_START_MS` positive-integer override (throwing `invalid_relay_peer_start_ms` on invalid values) in `tooling/deployment/bridge/relay.mjs`, with a default-unchanged + override + invalid-value test asserting `"reason":"timeout"` in `tooling/tests/relay-turns.test.cjs` (35/35 passed). `provider-status.service.functional.test.ts` sets `INTAKE_TEST_RELAY_PEER_START_MS: '3000'` and 100 ms polling in its 3 retry tests (5/5 passed, 1 docker-skipped, saving \~36 s).
+- **`createServer` timeouts:** Added an optional 4th parameter `timeouts?: ServerTimeouts` (`requestTimeout?: number; connectionTimeout?: number`, both defaulting to `10000`) on `createServer` in `intake-server/src/api/server.ts`, with a default-unchanged + override test in `src/api/server.integration.test.ts` (9/9 passed). `credential-routes.integration.test.ts` passes `{ requestTimeout: 1_000, connectionTimeout: 1_000 }` (typed with exported `ServerTimeouts`) and shortens its slow-client wait from `11_500 ms` to `1_500 ms` (17/17 passed, saving \~10 s).
+- **`supervisor-fence.service.integration.test.ts`:** Both barrier tests use a fixture pool with `statement_timeout: 500`, await `barrierQueued(fixture)` before starting the 800 ms hold, and shorten the held-lock wait from `6_500`/`7_000 ms` to `800 ms` (11/11 passed, saving \~12 s).
+- **`live.integration.test.ts`:** Heartbeat test switched to `manualClock` stepping 8×`1_000 ms` while confirming each projection tick's query goes idle via `pg_stat_activity`, then locking `capture_batch`, confirming the next projection is blocked (`wait_event_type = 'Lock'`) via `pg_stat_activity`, and advancing `1_000 ms` to fire the 10 s heartbeat while blocked on PostgreSQL (13/13 passed).
+- **`binding.service.connection-health.integration.test.ts`:** Switched both test 1 (recovery + saturated-pool snapshot cadence) and test 4 (scope-read failure + recovery) to `manualClock`, advancing `4_500 ms` so both still prove the 4–4.5 s failure retry cadence rather than the 30 s healthy cadence (4/4 passed; test 4 down from 4,230 ms to 202 ms).
+- **`src/agents/tools/handlers.service.figure-previews.integration.test.ts` (split from `question-figures.integration.test.ts` in `#1453`):** Slow-read case holds `'checkout'` and `'query'` on a `deferred()` gate released only after `tools.ask` returns (asserting `stateReadsDone === false` alongside `elapsed < 1_000`) and awaits `stateReadsFinished` + 50 ms instead of a fixed `2_500 ms` sleep (31/31 passed).
+- **`src/processing/match/sweep.service.integration.test.ts` (split from `match.integration.test.ts` in `#1453`):** Replaced both `2 * MATCH_SWEEP_GAP_MS` sleeps with `quietSweepClock` awaiting the catch-up pass (resolving when `scheduleSweep` schedules its suppressed 15 s fallback after `listening === 'up'` and the catch-up pass finish); test 1 runs at 4× (keeping `MATCH_LISTEN_TIMEOUT_MS` at 1,250 ms) and test 2 keeps 1× for its real-time 2 s retry assertion (60/60 passed).
+- **`shared-vm-effort.functional.test.ts` and `concurrent-relay-turns.functional.test.ts`:** Passed `TurnTiming` via `startSessionBridge`'s 6th positional parameter (`guest-turn.ts` keeps `peerWaitMs: 15_000`, `startupHoldMs: 30_000`, `startupWaitMs: 60_000` with short `startedIdleMs`/`journalProbeMs`/`startedTeardownMs: 500`; `concurrent-relay-turns.functional.test.ts` keeps default 45 s/120 s/180 s limits for every normal turn — preserving the 15 s real-time floor under `fastClock(3)` — and temporarily sets `turnTiming.peerWaitMs = 3_000` only around the `turns: 1` `run(second)` call expected to time out on `peerWaitMs` and requeue (leaving the `memoryMib: 2048` slot-wait test on default `peerWaitMs`), while keeping the idle-relay pause at `1_500 ms` matching `relay-turns.test.cjs:257`). Verified `shared-vm-effort` (2/2 in 4.0 s, test 2 down from 31 s to 1.2 s), `shared-vm-raw-output.functional` (1/1 in 2.5 s), `step-instructions.functional` (3/3 in 7.4 s), and `concurrent-relay-turns` (5/5).
+- **`host-decoder-launcher.functional.test.ts`:** Switched `rendezvousLauncher` in `tests/support/host-decoder.ts` to `clock.now()` and `sleep(RENDEZVOUS_POLL_MS, { signal })` from `#/time/clock.ts`, and ran the rendezvous test under `withClock(fastClock(20))` (26/26 passed; 500 ms rendezvous vs 2 s client abort).
+- **`stage-briefs.functional.test.ts`:** Added the existing `fast-clock-preload.ts` (`INTAKE_TEST_FAST_CLOCK_SPEED: '3'`, matching existing preload users) and shortened `worker.until` poll from 250 ms to 50 ms (3/3 passed).
+- **`vm-agent-drain-workers.functional.test.ts`:** Already deleted in `be2221dbe` ([#1063](https://github.com/MitchReyno/InvenTree-Importer/pull/1063), PR-I of `remove-retired-processing-paths`).
+- **`credential-commands.service.integration.test.ts`:** Left its 5 s deadlines unchanged per `tasks.md` ("only if stable under CI load — any doubt keeps the longer value").
+
+### Pre-review impact check and self-pass (2026-12-28)
+
+- **Readers & siblings:** Production changes are strictly additive optional parameters/overrides (`createServer`'s 4th optional `timeouts` argument defaulting to `10000`/`10000`, and `relay.mjs`'s test-only `INTAKE_TEST_RELAY_PEER_START_MS` env var defaulting to `15000`). Existing callers of `createServer` and production `relay.mjs` invocations are unaffected. Checked all callers of `rendezvousLauncher` and `guestTurn` (`shared-vm-effort`, `shared-vm-raw-output`, `step-instructions`).
+- **Order & state:** Verified `quietSweepClock` resolves `quiet` only after `listening === 'up'` and the catch-up pass completes (`scheduleSweep` returns early in `wakeAt` while the catch-up timer is still pending, so `clock.after(ms, ...)` with `ms > 5_000` is called only after the catch-up pass finishes).
+
+### Round 1 — Claude Opus 5.6 (`claude-opus-5-6`) on `311a1361e` (2026-12-28)
+
+- **Verdict:** `BLOCKING: 7 | NON-BLOCKING: 9`. Confirmed production defaults intact and no test cases dropped.
+- **B1 (`question-figures.integration.test.ts`):** Held `'checkout'` and `'query'` slow steps on a `deferred()` gate released after `tools.ask` returns, asserting `stateReadsDone === false`.
+- **B2 (`binding.service.connection-health.integration.test.ts`):** Changed both `manual.advance(30_000)` calls to `manual.advance(4_500)` to preserve failure retry cadence proof.
+- **B3 (`provider-status.service.functional.test.ts`):** Raised `INTAKE_TEST_RELAY_PEER_START_MS` from `'500'` to `'3000'` and checked liveness immediately once the second pump appears.
+- **B4 + N5 (`concurrent-relay-turns.functional.test.ts`):** Kept default `peerWaitMs`/`startupHoldMs`/`startupWaitMs` in `twoSessions`, passing `peerWaitMs: 15_000` only on the two `fastClock(3)` timeout-requeue tests, and restored the idle-relay pause to `1_500 ms`.
+- **B5 (`match.integration.test.ts`):** Lowered `quietSweepClock` scale from `20` to `4` (keeping `MATCH_LISTEN_TIMEOUT_MS` at 1,250 ms).
+- **B6 (`live.integration.test.ts`):** Replaced fixed 25 ms sleeps with `pg_stat_activity` idle checks per step, and confirmed the next projection is `wait_event_type = 'Lock'` blocked on PostgreSQL before advancing to the heartbeat.
+- **B7 (Task 7.3 rule mutations):** Ran temporary rule mutations (restored from backups) across both configurable limits and changed-case rules:
+  1. `server.ts` (`requestTimeout` override ignored) → `server.integration.test.ts` failed.
+  2. `relay.mjs` (`INTAKE_TEST_RELAY_PEER_START_MS` ignored) → `relay-turns.test.cjs` failed.
+  3. `binding.service.ts` (failure retry cadence changed from `4000` to `30000`) → `binding.service.connection-health.integration.test.ts` failed.
+  4. `supervisor-fence.service.ts` (barrier `statement_timeout` override removed) → `supervisor-fence.service.integration.test.ts` failed.
+  5. `live/routes.ts` (heartbeat send removed) → `live.integration.test.ts` failed.
+  6. `handlers.service.ts` (`beforeDeadline` extended by 1,500 ms) → `question-figures.integration.test.ts` failed.
+- **N1 (`supervisor-fence.service.integration.test.ts`):** Awaited `barrierQueued(fixture)` before starting the 800 ms hold in test 1.
+- **N2 (`credential-routes.integration.test.ts`):** Used exported `ServerTimeouts` instead of `Parameters<typeof createServer>[3]`.
+- **N3 (`tests/support/host-decoder.ts`):** Replaced hand-written abortable sleep with `sleep(RENDEZVOUS_POLL_MS, { signal })` from `#/time/clock.ts`.
+- **N4 (`host-decoder-launcher.functional.test.ts`):** Lowered `fastClock(200)` to `fastClock(20)`.
+- **N6 (`stage-briefs.functional.test.ts`):** Lowered `WORKER_FAST_CLOCK_SPEED` from `'20'` to `'3'`.
+- **N7 (`guest-turn.ts` callers):** Raised `peerWaitMs` to `15_000` (and `startupHoldMs`/`startupWaitMs` to `30_000`/`60_000`) and ran `shared-vm-raw-output.functional.test.ts` (1/1) and `step-instructions.functional.test.ts` (3/3).
+- **N8 (`notes.md`):** Corrected `vm-agent-drain-workers.functional.test.ts` removal reference to `be2221dbe` (`#1063`).
+- **N9 (`relay.mjs` + `relay-turns.test.cjs`):** Made invalid `INTAKE_TEST_RELAY_PEER_START_MS` throw `invalid_relay_peer_start_ms`, asserted `"reason":"timeout"`, and added an invalid-value test case.
+- **Pre-round-2 impact check:** Re-ran every changed intake integration/functional file plus both other `guestTurn` callers (`shared-vm-raw-output`, `step-instructions`), `relay-turns.test.cjs`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, `pnpm lint:tests`, and `pnpm test:obligations`.
+
+### Round 2 — Claude Opus 5.6 (`claude-opus-5-6`) on `31fafb249` (2026-12-29)
+
+- **Verdict:** `BLOCKING: 1 | NON-BLOCKING: 5`. Confirmed 6 of 7 blocking and all 9 non-blocking Round 1 findings resolved, production defaults unchanged, and no cases dropped.
+- **B4 (`concurrent-relay-turns.functional.test.ts`):** Kept `turnTiming.peerWaitMs` at `45_000` (15 s real time under `fastClock(3)`) for the first and final turns, lowering `turnTiming.peerWaitMs = 3_000` in a `try`/`finally` only around the `run(second)` call expected to time out and return `'queued'`.
+- **N1 (Task 7.3 scope):** Noted that the 6 recorded mutations spot-check each changed category (configurable limits, failure retry cadence, barrier statement timeout, live heartbeat, and slow-preview deadline); remaining changed cases retain their original rule assertions unchanged.
+- **N2 (PR `#1536` body):** Updated PR `#1536` description to match the final timings, `be2221dbe` (`#1063`) attribution, and 6 mutations.
+- **N3 (`live.integration.test.ts`):** Changed `activeApiQueries` filter from `state = 'active'` to `state <> 'idle'` so `idle in transaction` projection steps are waited on too.
+- **N4 (`relay-turns.test.cjs`):** Added `timeout: 10_000` to the invalid-env `spawnSync` call.
+- **N5 (`credential-routes.integration.test.ts`):** Raised timeout override from `250 ms` / `400 ms` to `1_000 ms` / `1_500 ms` for extra startup headroom while still saving \~10 s.
+- **Pre-round-3 impact check:** Re-ran `concurrent-relay-turns.functional.test.ts`, `live.integration.test.ts`, `credential-routes.integration.test.ts`, `relay-turns.test.cjs`, `pnpm --filter @invimport/intake-server typecheck`, `pnpm lint:readability`, and `pnpm lint:tests`.
+
+### Round 3 — Claude Opus 5.6 (`claude-opus-5-6`) on `87735606f` (2026-12-29)
+
+- **Verdict:** `BLOCKING: 0 | NON-BLOCKING: 3`. Confirmed B4 and all five Round 2 non-blocking findings resolved.
+- **Post-Round-3 merge with `origin/main` & non-blocking fixes:**
+  - Removed the unnecessary `peerWaitMs = 3_000` override from the `memoryMib: 2048` slot-wait test in `concurrent-relay-turns.functional.test.ts` (N1).
+  - Merged latest `origin/main`, porting the `match` and `question-figures` wait replacements cleanly onto `src/processing/match/sweep.service.integration.test.ts` and `src/agents/tools/handlers.service.figure-previews.integration.test.ts` (N2).
+  - Kept `credential-routes.integration.test.ts` test title unchanged so the case ledger has 0 lost cases (N3).
+  - Re-ran `sweep.service.integration.test.ts`, `handlers.service.figure-previews.integration.test.ts`, and `concurrent-relay-turns.functional.test.ts` locally.
