@@ -1105,6 +1105,8 @@ BI-032, BI-040 and BI-077 are archived, so nothing else holds the requirements t
 
 - Read every place that builds a connection answer, and checked each corrected fixture against the contract. Only a comment, notes and fixtures change.
 
+- **Round 3** (`57c5ca0b9`): one blocking, which CI on `ca1e7c828` found too. A hand-written run in `stage-effects-plan.test.ts` had no `approved_at` or `capability`, and a wider run of the contract tests found two more such fixtures. One fixture also gave the wrong `can_cancel` for three states. All fixed.
+
 ## Open items
 
 - [#1756](https://github.com/MitchReyno/InvenTree-Importer/issues/1756) (Pre-existing): only tests run effects plan `/4` now, so each executor change still keeps two versions right.

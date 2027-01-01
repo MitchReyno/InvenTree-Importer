@@ -22,7 +22,7 @@ function job(n: number, stage: string, state: string, extra: Partial<Job> = {}):
     input_sha256: digest,
     attempt_number: '1',
     qualification: 'fixture_only',
-    can_cancel: ['queued', 'running', 'waiting_for_user'].includes(state),
+    can_cancel: !['ready', 'failed', 'cancelled', 'superseded'].includes(state),
     proposals: [],
     questions: [],
     ...extra,
