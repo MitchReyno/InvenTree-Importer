@@ -58,7 +58,7 @@ type Props = {
   approvedLotIds: ReadonlySet<string>
   /** Locks split, merge and move until the latest operator review is read. */
   restructureUnavailable?: boolean
-  /** How the lot history that review gives stands, while a split lot's file waits for it. */
+  /** How that review stands while it is unread: the lot history it gives can change any count. */
   lineageStanding?: Standing
   loading: boolean
   /** Drawn at the foot of the Lots column, e.g. the Tell Examine composer. */
@@ -198,7 +198,7 @@ export function ReviewMap({
             <DiagramTitle>How photos became lots</DiagramTitle>
             <HelpButton label="How to read the map" explanation={MAP_LEGEND} />
             <StandingNote
-              standing={pending.length ? worstStanding([standing, lineageStanding]) : standing}
+              standing={lineagePending ? worstStanding([standing, lineageStanding]) : standing}
             />
             {unusedCount > 0 && (
               <Pill status="warning">

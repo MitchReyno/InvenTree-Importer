@@ -294,6 +294,20 @@ describe('ReviewMap', () => {
     },
   )
 
+  it('marks the single-file count while a split’s history can still add lots to it', () => {
+    map({
+      // Another lot uses the split lot's photo, so the photo itself waits for nothing.
+      evidence: [
+        file('f9', 'Shared photo', ['a', 'gone']),
+      ] as unknown as MediaSnapshotDto['evidence'],
+      retiredLotIds: new Set(['gone']),
+      restructureUnavailable: true,
+      lineageStanding: 'unavailable',
+    })
+    expect(screen.getByText('1 lot on a single file')).toBeVisible()
+    expect(screen.getByText('Status unavailable')).toBeVisible()
+  })
+
   it('does not present a retired lot’s files as unused while the latest review is loading', () => {
     map({
       evidence: [
