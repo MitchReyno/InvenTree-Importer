@@ -199,6 +199,44 @@ describe('media-input-scopes', () => {
     }
   })
 
+  test('media is read and reserved for a batch whose Capture contents can’t be read', async () => {
+    const fixture = await mediaScopeFixture()
+    const client = await fixture.pool.connect()
+    try {
+      const [evidence] = await fixture.seedEvidence([fixture.firstLotId])
+      await client.query('BEGIN')
+      // A guard keeps the column as it was created.
+      await client.query('SET LOCAL session_replication_role = replica')
+      await client.query('UPDATE capture_batch SET creation_notices=$2::jsonb WHERE id=$1', [
+        fixture.batch.id,
+        '[{"field":"unknown"}]',
+      ])
+      await client.query('COMMIT')
+
+      await client.query('BEGIN')
+      const scopes = [[fixture.firstLotId]]
+      const [read] = await readMediaInputScopes(client, fixture.binding, fixture.batch.id, scopes)
+      const [held] = await lockMediaInputScopes(client, fixture.binding, fixture.batch.id, scopes)
+      assert.deepEqual(
+        read.versions.map((version) => version.versionId),
+        [evidence.versionId],
+      )
+      assert.strictEqual(held.manifestDigest, read.digest.toString('hex'))
+      await expect(
+        lockMediaInputScopes(client, fixture.binding, fixture.batch.id, [[randomUUID()]]),
+      ).rejects.toSatisfy((value) => captureFailure('not_found')(value) === true)
+      await client.query('ROLLBACK')
+
+      await expect(
+        captureService(fixture.pool, fixture.binding).read(fixture.batch.id),
+      ).rejects.toThrow('invalid_contract')
+    } finally {
+      await rollback(client)
+      client.release()
+      await fixture.dispose()
+    }
+  })
+
   test('media input byte capacity rejects a broad closure while the same 64 versions fit a narrower scope', async () => {
     const fixture = await mediaScopeFixture()
     const client = await fixture.pool.connect()
