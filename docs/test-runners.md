@@ -45,7 +45,7 @@ Reads stay allowed, so a test can read its fixtures and a policy test can read s
 - Outside the intake server, a real exception is written in the file's leading comments as `// test-placement-allow: <process|network|fs-write> <reason>`, with the reason on the same line.
   The directive anywhere else grants nothing, and a malformed one fails the file. The static check lists every exception, so review sees each one.
 
-**A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule:
+**A static check** decides tiers, before a file runs. `pnpm lint:tests` runs `tooling/test-placement/check.cjs` and an ESLint rule, and a [check for copied intake-server helpers](../intake-server/TESTING.md#shared-test-helpers):
 
 - A test's suffix names a kind its package has, and the file sits under `src` beside source, or directly in an area of `tests`. In the intake server only functional tests may sit under `tests` (`belongs-in-src`).
   The kind gives the tier: every kind is `local` in contracts, the media decoder and the test kit, and the intake server's integration and functional kinds need PostgreSQL and real processes.

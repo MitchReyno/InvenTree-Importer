@@ -95,7 +95,7 @@ Shared helpers that are not particular to this server come from [`@invimport/tes
 | The Review fixture and its type                                 | `manual.ts`                        |
 | Part numbers and labels several fakes agree on                  | `known-parts.ts`                   |
 
-Reviewers treat a copied helper as a finding.
+`pnpm lint:tests` fails when two files hold functions with one body. Share the helper; don't reword the copy or add it to `copied-helpers.json`, the list of older copies.
 
 ### Time in tests
 
