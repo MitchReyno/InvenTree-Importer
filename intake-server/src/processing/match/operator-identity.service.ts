@@ -99,8 +99,8 @@ export async function operatorIdentity(
 }
 
 /**
- * The operator's keys no amendment may put another value over. None on a lot Examine ever
- * identified, as those Match stores can then be Examine's or ones the operator took back.
+ * The operator's keys no amendment may put another value over. None on a lot whose photos left, as
+ * those Match stores can then be Examine's.
  */
 async function heldKeys(client: PoolClient, row: MatchRow, own: readonly MatchKeyDto[]) {
   const held = own.filter(namesCompany)

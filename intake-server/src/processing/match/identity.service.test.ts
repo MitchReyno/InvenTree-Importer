@@ -464,4 +464,29 @@ describe('identity.service', () => {
       searchKeysOf(client, { kind: 'examine', proposal_id: testId('b', 9) }),
     ).rejects.toThrow('match_identity_proposal_missing')
   })
+
+  test('a confirmed manufacturer is the lot’s, whoever names which others', () => {
+    const names = ['National Instruments', 'National Semiconductor'] as const
+    const [theirs, other] = names
+    const held: MatchKeyDto[] = [{ kind: 'mpn', mpn: 'AA-10K', manufacturer: theirs }]
+    const [candidate] = examineIdentity().candidates
+    const makers = (named: (string | undefined)[], amended?: string) => {
+      const candidates = named.map((manufacturer) => ({
+        ...candidate!,
+        mpn: 'AA-10K',
+        ...(manufacturer ? { manufacturer } : {}),
+      }))
+      const value = amendment({ manufacturer: amended })
+      const amendments = amended ? [{ id: AMENDMENT, value }] : []
+      const base = examineIdentity({ subject_id: LOT, candidates })
+      return mergeIdentity({ base, amendments, notes: [] }, PROPOSAL, [], held)
+        .filter(({ field }) => field === 'manufacturer')
+        .map(({ value: name, stage }) => `${name}/${stage}`)
+    }
+    assert.deepEqual(makers([other]), [`${theirs}/operator`])
+    assert.deepEqual(makers([undefined]), [`${theirs}/operator`])
+    assert.deepEqual(makers([undefined], other), [`${theirs}/operator`])
+    assert.deepEqual(makers([other, theirs]), [`${theirs}/examine`, `${other}/examine`])
+    assert.deepEqual(makers([other], theirs), [`${theirs}/research`])
+  })
 })

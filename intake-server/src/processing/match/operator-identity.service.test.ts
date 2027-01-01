@@ -337,7 +337,7 @@ describe('operator-identity.service', () => {
     ])
     const row = matchRow({ kind: 'examine', proposal_id: PROPOSAL })
     const fields = await judgedFields(pool as unknown as PoolClient, snapshot, row)
-    assert.deepEqual(
+    assert.includeDeepMembers(
       fields.filter(({ stage }) => stage === 'operator'),
       [
         { field: 'mpn', value: MPN, stage: 'operator' },

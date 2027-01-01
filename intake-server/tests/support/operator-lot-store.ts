@@ -122,6 +122,11 @@ export function operatorLotStore(
 
   /** The latest search when the open question was asked. */
   let askedAt = 0n
+  /** What the open question is pinned to, and whether an amendment opened it. */
+  let askedFor: string | undefined
+  let amendmentAsks = false
+  /** What the decision in force is pinned to, onto a Part or as New Part. */
+  let outcomeFor: string | undefined
   /** Whether the decision in force has Research skip the lot, as the gate then refuses it. */
   let skipsResearch = false
   /** The latest search that has settled, kept for a lot Examine identifies. */
@@ -382,6 +387,7 @@ export function operatorLotStore(
     addPart({ mode: 'set', value: PART.reference } as Part['choice'])
     row = { ...row!, binding: binding(), state: 'decided' }
     decidedFor = undefined
+    outcomeFor = pins()
     await after()
   }
 
@@ -391,6 +397,31 @@ export function operatorLotStore(
   }
 
   const pins = () => `${row!.identityRevision} ${keysDigest(latestKeys()).toString('hex')}`
+
+  /** `answerRefusal`: a question settled, for the lot's Part, identity and keys now. */
+  const asks = () => {
+    const bound = canonicalRecord(row!.binding) === canonicalRecord(binding())
+    return row!.state === 'question' && !pending() && bound && askedFor === pins()
+  }
+
+  /**
+   * As `nextStep` settles a search of Examine's lot that finds nothing: a decision for what the lot
+   * is now stands, one with nothing to search with is asked about, and any other is clear.
+   */
+  const settleExamined = () => {
+    if (row!.state === 'question' && row!.searchGeneration === askedAt) {
+      return
+    }
+    const unidentified =
+      decodeIdentity(row!).kind === 'operator' && !searchable(requests.at(-1)!.keys)
+    const open = unidentified ? 'question' : 'clear'
+    row = { ...row!, state: outcomeFor === pins() ? 'decided' : open }
+    if (row.state === 'question') {
+      askedAt = row.searchGeneration
+      askedFor = pins()
+      amendmentAsks = false
+    }
+  }
 
   const store = {
     follow,
@@ -480,6 +511,7 @@ export function operatorLotStore(
       }
       row = { ...row!, state: 'decided' }
       decidedFor = pins()
+      outcomeFor = pins()
       await after()
     },
     addStock: async () => {
@@ -517,6 +549,8 @@ export function operatorLotStore(
       ) {
         row = { ...row!, state: 'question' }
         askedAt = row.searchGeneration
+        askedFor = pins()
+        amendmentAsks = true
         return { outcome: 'asks' as const }
       }
       const id = testId('b', proposals.size + 1)
@@ -536,24 +570,26 @@ export function operatorLotStore(
      */
     settle: async () => {
       settled = row!.searchGeneration
-      const unidentified =
-        decodeIdentity(row!).kind === 'operator' && !searchable(requests.at(-1)!.keys)
-      if (byExamine && row!.state === 'searching') {
-        row = { ...row!, state: 'clear' }
-      }
-      if (byExamine && row!.state === 'clear' && unidentified) {
-        row = { ...row!, state: 'question' }
-        askedAt = row.searchGeneration
-      }
-      if (row!.state === 'question' && row!.searchGeneration > askedAt) {
+      if (byExamine) {
+        settleExamined()
+      } else if (row!.state === 'question' && row!.searchGeneration > askedAt) {
         const asks = !searchable(requests.at(-1)!.keys) && decidedFor !== pins()
         row = { ...row!, state: asks ? 'question' : 'clear' }
         askedAt = row.searchGeneration
       }
       await after()
     },
-    /** Check again. */
-    check: searchAgain,
+    /** Check again, which an amendment's question refuses while it takes an answer. */
+    check: async () => {
+      if (byExamine && amendmentAsks && asks()) {
+        return 'refused' as const
+      }
+      return (await searchAgain()) ? ('searched' as const) : ('nothing' as const)
+    },
+    /** Whether the lot has an open question that takes an answer now. */
+    asks,
+    /** Whether a decision for what the lot is now is in force. */
+    decided: () => outcomeFor === pins(),
     /** Whether a search is still to settle, during which nothing is answered or read. */
     pending,
     identity: () => decodeIdentity(row!),

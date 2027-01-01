@@ -97,13 +97,18 @@ async function run(events: readonly Event[]) {
         await (id ? lot.goesStale(id) : undefined)
         break
       }
-      case 'check':
+      case 'check': {
+        const asked = lot.asks()
+        const checked = await lot.check()
         if (before.identity.kind === 'operator') {
-          assert.isTrue(await lot.check(), 'Check again has something to search with')
-        } else {
-          await lot.check()
+          assert.include(
+            asked ? ['searched', 'refused'] : ['searched'],
+            checked,
+            'it can be checked',
+          )
         }
         break
+      }
       case 'edit':
         await lot.follow()
         break
@@ -139,8 +144,11 @@ async function run(events: readonly Event[]) {
     }
     if (lot.identity().kind === 'operator') {
       assert.deepEqual(await lot.own(), given, 'a correction is what the operator gives now')
-      const answerable = lot.bound() || lot.pending()
-      assert.isTrue(answerable, 'its question takes an answer, or a search is asked for')
+      // With nothing to go by and no decision, only the operator's answer moves the lot on.
+      const waiting =
+        !lot.keys().some((key) => key.kind !== 'mpn' || key.manufacturer) && !lot.decided()
+      const moves = lot.pending() || (waiting ? lot.asks() : lot.bound())
+      assert.isTrue(moves, 'its question takes an answer, or a search is asked for')
     }
     kinds.push(lot.identity().kind)
     assert.isFalse(await lot.sweep(), 'the sweep searches nothing again with nothing changed')
