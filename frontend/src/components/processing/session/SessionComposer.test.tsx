@@ -365,3 +365,26 @@ test('a message confirmed after its session was cancelled is still said to be qu
   expect(box()).toBeDisabled()
   expect(screen.getByText('Queued.')).toBeVisible()
 })
+
+test.each(['before', 'after'])(
+  'a message queued for a session is named once the box is another’s (answered %s)',
+  async (answered) => {
+    const composer = show()
+    const reply = deferred<{ item_id: string; seq: string }>()
+    composer.chat.mockReturnValueOnce(reply.promise)
+    await userEvent.type(box(), 'Look again{Enter}')
+
+    const answer = () => act(async () => reply.resolve({ item_id: H.inboxItem, seq: '9' }))
+
+    if (answered === 'before') {
+      await answer()
+      expect(screen.getByText('Queued.')).toBeVisible()
+    }
+    composer.show(next)
+    if (answered === 'after') {
+      await answer()
+    }
+    expect(screen.queryByText('Queued.')).toBeNull()
+    expect(screen.getByText('“Look again” was queued.')).toBeVisible()
+  },
+)

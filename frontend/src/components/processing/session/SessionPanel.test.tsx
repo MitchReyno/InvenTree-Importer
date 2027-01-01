@@ -277,10 +277,20 @@ test('the rail dots each action, none on bubbles, solid between actions and dash
 })
 
 test('the latest action is a plain dot while the session waits', async () => {
-  mount(() => Promise.resolve(conversationPage(true)))
+  mount(() => Promise.resolve(conversationPage(true)), undefined, {
+    currentJob: { ...job, session_state: 'waiting_input' },
+  })
   const list = await screen.findByRole('list', { name: 'Session history' })
   expect(rows(list).some((row) => row.dataset.now)).toBe(false)
   expect(rows(list).at(-1)?.dataset.rail).toBe('action')
+})
+
+test('a cancelled session stops showing as working before its history says so', async () => {
+  mount(() => Promise.resolve(conversationPage()), undefined, {
+    currentJob: { ...job, session_state: 'cancelled', chat_eligible: false },
+  })
+  const list = await screen.findByRole('list', { name: 'Session history' })
+  expect(rows(list).some((row) => row.dataset.now)).toBe(false)
 })
 
 test('a message being sent shows last with “Sending…” until the read returns it', async () => {

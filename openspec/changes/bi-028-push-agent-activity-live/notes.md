@@ -601,3 +601,7 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 9 (`cbb150aca`): one blocking, fixed. A replaced session's drawer closed as its first send was confirmed, without saying so. Rounds 7 to 9 each found one way a first send's result went untold, because only a retry's was stored. Both now take one route (`confirm` in `SessionChatPanel.tsx`), which runs before the send settles: a box on screen for a current session says it in place, and anything else stores it for the lot.
 
   - Round 10 (`49cf6acb3`): one blocking, fixed. The same drawer closed unsaid when Start fresh had left the lot with no session yet, since the box asked whether it was past. It now says a result in place only when a verified read names its session as the lot's now. That is the exact opposite of when the drawer may close by itself.
+
+  - Round 11 (`2b9364191`): one blocking and one minor, both pre-existing and fixed.
+    - "Queued." stayed, or appeared, under a newer session on a page that follows the lot. A confirmation now keeps its message and session, and is named once the box is for another.
+    - The transcript went on marking a cancelled session as working until the history was read again. A verified Processing read now decides that for the session it names.

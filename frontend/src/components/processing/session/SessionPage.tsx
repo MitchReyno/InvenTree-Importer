@@ -185,6 +185,9 @@ export function SessionPage(props: Props) {
   const title = `${stepLabel} · ${sessionSubject(lots, props.subjectLabel(session.subject_id))}`
   const shown = shownLots(lots)
   const sessionState = current?.session_state ?? props.job?.session_state ?? 'queued'
+  // Processing says first that the session it names has stopped; the history describes any other.
+  const named = props.verified && props.job?.attempt_id === session.current_attempt_id
+  const working = (named ? props.job?.session_state : sessionState) === 'running'
   const shownPending = unreadPendingSends(pending, held)
   const { startFresh, freshDisabled } = props.composer
   // One its lot moved on from, pinned or not, is history.
@@ -235,7 +238,7 @@ export function SessionPage(props: Props) {
         <SessionConversation
           label="Session conversation"
           items={conversation({ ...held, entries: questions.entries })}
-          working={sessionState === 'running'}
+          working={working}
           pending={shownPending}
           filter={filter}
           context={context}

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
@@ -65,6 +65,18 @@ test('the page shows the whole session, under its step and lot', async () => {
     'href',
     `#${H.batch}/processing/research`,
   )
+})
+
+test('the page stops showing a cancelled session as working before its history says so', async () => {
+  const now = () => document.querySelector('[data-now]')
+
+  show()
+  await loaded()
+  expect(now()).not.toBeNull()
+  cleanup()
+  show(undefined, { job: { ...job, session_state: 'cancelled', chat_eligible: false } })
+  await loaded()
+  expect(now()).toBeNull()
 })
 
 test('a filter counts and keeps its own entries', async () => {

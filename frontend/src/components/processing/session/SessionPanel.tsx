@@ -62,6 +62,9 @@ export function SessionPanel({ batchId, job, client, composer, currentJob, attem
     const shownPending = unreadPendingSends(pending, history.data)
     const current = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
     const sessionState = current?.session_state ?? job.session_state ?? 'queued'
+    // Processing says first that the session it names has stopped; the history describes any other.
+    const named = currentJob?.attempt_id === session.current_attempt_id
+    const working = (named ? currentJob?.session_state : sessionState) === 'running'
     const latest = entries.find((entry) => entry.details.kind === 'status')
     const failed = current && (current.failure || FAILED_SESSION_STATES.has(sessionState))
     const rawOutput = rawOutputReader(client)
@@ -101,7 +104,7 @@ export function SessionPanel({ batchId, job, client, composer, currentJob, attem
                 label="Session history"
                 items={drawerItems(entries)}
                 context={{ batchId, jobId: job.id, step, ...(attemptId ? { attemptId } : {}) }}
-                working={sessionState === 'running'}
+                working={working}
                 pending={shownPending}
               />
             )}

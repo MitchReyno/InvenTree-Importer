@@ -205,16 +205,17 @@ export function SessionChatPanel({
 }: Props) {
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
-  const [message, setMessage] = useState('')
-  // Whether this box is still on screen for a current session when an answer comes. Any other may
+  // The last message said here to be queued, and the session it went to.
+  const [confirmed, setConfirmed] = useState<{ attemptId: string; text: string } | null>(null)
+  // The current session this box is on screen for when an answer comes. Any other box may
   // close at once, as a drawer does.
-  const live = useRef(false)
+  const live = useRef<string | null>(null)
   useEffect(() => {
-    live.current = current
+    live.current = current ? attemptId : null
     return () => {
-      live.current = false
+      live.current = null
     }
-  }, [current])
+  }, [current, attemptId])
   // Kept outside this box, which another view's can replace before the answer comes.
   const recoveredAt = recoveredKey(storeKey, jobId)
   const recovered = usePendingQueued(recoveredAt)
@@ -304,11 +305,11 @@ export function SessionChatPanel({
    * Says a message was queued: in place, or by name where that could be missed, for a retry or a box
    * that has gone or isn't known to be current. The name is kept for this lot, where it was sent from.
    */
-  const confirm = (text: string, retried: boolean) => {
-    if (retried || !live.current) {
+  const confirm = (text: string, to: string, retried: boolean) => {
+    if (retried || live.current !== to) {
       noteQueued(recoveredAt, text)
     } else {
-      setMessage(CHAT_CONFIRMATION)
+      setConfirmed({ attemptId: to, text })
     }
   }
 
@@ -322,14 +323,14 @@ export function SessionChatPanel({
     ) {
       return false
     }
-    setMessage('')
+    setConfirmed(null)
     confirmPending(recoveredAt)
     setRefused(null)
     const item = { text, key: keyFor({ jobId, attemptId, text }), jobId, after: newestInboxSeq }
     void deliver(session, item, () => send(text, item.key, jobId, false, attemptId), refresh, {
       sentBefore: false,
       gate,
-      onSaved: () => confirm(text, false),
+      onSaved: () => confirm(text, attemptId, false),
     }).then((result) => settled(item, session, result))
     return true
   }
@@ -351,7 +352,7 @@ export function SessionChatPanel({
       item,
       () => send(item.text, item.key, item.jobId, receiptOnly, item.session.attemptId),
       refresh,
-      { sentBefore: true, gate, onSaved: () => confirm(item.text, true) },
+      { sentBefore: true, gate, onSaved: () => confirm(item.text, item.session.attemptId, true) },
     ).then((result) => settled(item, item.session, result))
   }
 
@@ -469,7 +470,13 @@ export function SessionChatPanel({
       {recovered && (
         <QueuedRequest text={recovered} onDismiss={() => confirmPending(recoveredAt)} />
       )}
-      {message && <Small role="status">{message}</Small>}
+      {confirmed && (
+        <Small role="status">
+          {confirmed.attemptId === attemptId
+            ? CHAT_CONFIRMATION
+            : `“${confirmed.text}” was queued.`}
+        </Small>
+      )}
     </Panel>
   )
 }
