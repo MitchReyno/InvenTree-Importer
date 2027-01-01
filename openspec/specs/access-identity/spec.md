@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Describe who may use Bench Intake and how the web API enforces it. The app runs in one of two access modes: InvenTree sign-in, where one configured owner signs in and their InvenTree permissions are checked, or a single-operator development key, which is not a verified human login. In both modes the actor and target come from server configuration, commands need the exact same origin, and requests and responses follow strict contracts.
+Describe who may use Bench Intake and how the web API enforces it. The app runs in one of two access modes: InvenTree sign-in, where each user's own InvenTree permissions decide what they may use, or a single-operator development key, which is not a verified human login. In both modes the actor and target come from server configuration, commands need the exact same origin, and requests and responses follow strict contracts.
 
 ## Requirements
 
@@ -199,13 +199,13 @@ In sign-in mode the operator SHALL sign in through the configured InvenTree's Op
 
 #### Scenario: Successful sign-in
 
-- **GIVEN** the configured owner, signed out of Bench Intake and signed in to InvenTree in the same browser
+- **GIVEN** a user with the needed permissions, signed out of Bench Intake and signed in to InvenTree in the same browser
 - **WHEN** they choose **Sign in with InvenTree**
 - **THEN** sign-in completes in a new tab, which opens the page they asked for, and the first tab continues with the new session.
 
 #### Scenario: Not signed in to InvenTree
 
-- **GIVEN** the configured owner, signed out of both
+- **GIVEN** a user with the needed permissions, signed out of both
 - **WHEN** they choose **Sign in with InvenTree**
 - **THEN** InvenTree's sign-in opens in a new tab while Bench Intake stays open and explains that InvenTree may not return them, and choosing **Sign in with InvenTree** again after signing in there completes sign-in.
 
@@ -226,34 +226,6 @@ In sign-in mode the operator SHALL sign in through the configured InvenTree's Op
 - **GIVEN** an ID token with a wrong issuer, audience, nonce or signature
 - **WHEN** the callback is processed
 - **THEN** no session is created.
-
-### Requirement: Only the configured owner may sign in
-
-The server SHALL create a session only when the ID token's subject, the user InvenTree reports for the new access token and the configured owner are the same user. The binding SHALL include the issuer, client, target and target context. A session SHALL give access only while its binding matches the current configuration, and its InvenTree tokens MUST NOT be sent anywhere but the issuer they came from. It MUST NOT be decided by username, display name or email.
-
-#### Scenario: Another InvenTree user
-
-- **GIVEN** a valid InvenTree user who is not the configured owner
-- **WHEN** they complete sign-in
-- **THEN** they are refused with `access_denied`, no session is created, and no workspace data is returned.
-
-#### Scenario: Server moved to another InvenTree
-
-- **GIVEN** an open session made against one InvenTree, where the owner has ID 1
-- **WHEN** the server restarts against another InvenTree, whose configured owner also has ID 1
-- **THEN** the session gives no access, no earlier token is sent to the new server, and the owner is asked to sign in.
-
-#### Scenario: Owner changed in configuration
-
-- **GIVEN** a bound owner with an open session
-- **WHEN** the server restarts with another InvenTree user configured as owner
-- **THEN** the earlier session no longer gives access, and the new owner can sign in and reach the same batches.
-
-#### Scenario: Renamed owner
-
-- **GIVEN** an owner whose InvenTree username has changed
-- **WHEN** they sign in
-- **THEN** they reach the same batches as before.
 
 ### Requirement: Permissions checked before workspace data
 
@@ -474,3 +446,51 @@ The address InvenTree returns to after sign-in SHALL be chosen only from the pub
 - **GIVEN** a sign-in request naming an origin that isn't configured, or an outside page to open afterwards
 - **WHEN** it is processed
 - **THEN** that address is never used.
+
+### Requirement: InvenTree permissions decide who may sign in
+
+Any user of the configured InvenTree SHALL be able to sign in, and SHALL get access only as their own InvenTree permissions allow. The server SHALL create a session only when the ID token's subject is the user InvenTree reports for the new access token. Everyone who signs in SHALL share the configured operator's workspace.
+
+#### Scenario: Two users
+
+- **GIVEN** two InvenTree users who both have the needed permissions
+- **WHEN** each signs in from their own browser
+- **THEN** both have access and see the same batches, and signing one out doesn't end the other's session.
+
+#### Scenario: User without the permissions
+
+- **GIVEN** an InvenTree user who lacks a needed permission
+- **WHEN** they sign in
+- **THEN** they get no workspace data, and the page lists the missing permissions.
+
+#### Scenario: Tokens for different users
+
+- **GIVEN** an ID token for one user, and an access token InvenTree reports as another's
+- **WHEN** the callback is processed
+- **THEN** no session is created.
+
+#### Scenario: Renamed user
+
+- **GIVEN** a user whose InvenTree username has changed
+- **WHEN** they sign in
+- **THEN** they reach the same batches as before.
+
+### Requirement: A session belongs to one server
+
+A session's binding SHALL include its user, issuer, client, target and target context. It SHALL give access only while all but the user match the current configuration. Its InvenTree tokens MUST NOT be sent anywhere but the issuer they came from.
+
+#### Scenario: Server moved to another InvenTree
+
+- **GIVEN** an open session made against one InvenTree by the user with ID 1
+- **WHEN** the server restarts against another InvenTree, which also has a user with ID 1
+- **THEN** the session gives no access, no earlier token is sent to the new server, and the user is asked to sign in.
+
+### Requirement: The owner setting is refused
+
+A server with `INTAKE_OWNER_USER_ID` set SHALL refuse to start and name the setting, because ignoring it would let in people it was set to keep out.
+
+#### Scenario: Setting left from an earlier version
+
+- **GIVEN** settings that still name an owner, with or without a saved server
+- **WHEN** `pnpm dev` or the server on its own starts
+- **THEN** it refuses, and nobody can sign in.
