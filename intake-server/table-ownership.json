@@ -1280,7 +1280,7 @@
         {
           "file": "src/processing/match/match.repository.ts",
           "function": "STALE_AMENDMENT",
-          "fingerprint": "ded1aa388f4eab62",
+          "fingerprint": "c653bc39e4b69cd4",
           "count": 1
         },
         {
@@ -1567,15 +1567,55 @@
       "producer": {
         "owner": "processing/match",
         "file": "src/processing/match/match.repository.ts",
+        "name": "AMENDMENTS_BEHIND",
+        "fingerprint": "7dcc7b992700cf0f"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/match.repository.ts",
+          "function": "STALE_AMENDMENT",
+          "fingerprint": "c653bc39e4b69cd4",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/match.repository.ts",
         "name": "STALE_AMENDMENT",
-        "fingerprint": "d4e99fa27c7cd14a"
+        "fingerprint": "39fa8440a732b499"
       },
       "constants": [],
       "consumers": [
         {
           "file": "src/processing/match/match.repository.ts",
           "function": "driftedLots",
-          "fingerprint": "7e0c212490d7602d",
+          "fingerprint": "6f38ea6507acc61b",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "producer": {
+        "owner": "processing/match",
+        "file": "src/processing/match/searches.repository.ts",
+        "name": "BASE_REPLACED",
+        "fingerprint": "98d7adf295159762"
+      },
+      "constants": [],
+      "consumers": [
+        {
+          "file": "src/processing/match/searches.repository.ts",
+          "function": "selectSearchedAmendments",
+          "fingerprint": "7380ebf027ba5be5",
+          "count": 1
+        },
+        {
+          "file": "src/processing/match/searches.repository.ts",
+          "function": "baseReplacedSince",
+          "fingerprint": "74d1910b3e1fed46",
           "count": 1
         }
       ]
@@ -3149,7 +3189,7 @@
     },
     {
       "file": "src/processing/match/match.repository.ts",
-      "fingerprint": "7e0c212490d7602d",
+      "fingerprint": "6f38ea6507acc61b",
       "count": 1,
       "access": "read",
       "tables": {

@@ -1,11 +1,14 @@
 import type { PoolClient } from 'pg'
-import type { MatchKeyDto } from '@invimport/contracts'
+import type { MatchKeyDto, MatchQuestionKindDto } from '@invimport/contracts'
 import { claimsReader } from '#/execution/claims.service.ts'
 import { approvedStock } from '#/execution/stock-outcome.service.ts'
 import type { ProcessingConfig } from '#/processing/attempts/attempts.service.ts'
 import { companiesAgree, mpnKey, strongKey } from './keys.ts'
 import { decodeRequest, type MatchRequest } from './state.service.ts'
 import { selectCompetingLots, selectContributionApprovals } from './local-reads.repository.ts'
+
+/** The operator and InvenTree target a contribution is read for. */
+export type ContributionScope = Pick<ProcessingConfig, 'actorId' | 'targetId' | 'targetContextId'>
 
 /** A stock operation that approved the lot's original contribution, and what came of it. */
 export type ContributionApproval = {
@@ -29,7 +32,7 @@ interface ReadableContribution {
  */
 export async function contributionApprovals(
   client: PoolClient,
-  config: ProcessingConfig,
+  config: ContributionScope,
   lotId: string,
 ): Promise<ContributionApproval[]> {
   const rows = await selectContributionApprovals(
@@ -60,6 +63,18 @@ export async function contributionApprovals(
     )
   }
   return approvals
+}
+
+/** Whether a question was asked because a round claims the lot, and none does any more. */
+export async function contributionReleased(
+  client: PoolClient,
+  config: ContributionScope,
+  question: { kind: MatchQuestionKindDto; lotId: string },
+) {
+  return (
+    question.kind === 'contribution' &&
+    !(await contributionApprovals(client, config, question.lotId)).length
+  )
 }
 
 /** What became of an approved contribution, by the run's own state of its stock create. */

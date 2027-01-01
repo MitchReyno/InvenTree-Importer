@@ -69,7 +69,6 @@ import {
   selectPendingWork,
   selectWorkSettlement,
 } from './identity-work.repository.ts'
-import { updateQuestionBinding } from './questions.repository.ts'
 import { updateMatchAsked } from './match.repository.ts'
 
 /** Pending work the writer loop applies per pass, oldest first. */
@@ -356,8 +355,6 @@ async function askWithoutSearch(
   const label = snapshot.lots.find((lot) => lot.id === row.lotId)?.label ?? 'this lot'
   const question = matchQuestion(input.kind, label, result)
   const opened = await openMatchQuestion(client, fresh, question, generation)
-  // The question holds for the Capture binding it was asked under.
-  await updateQuestionBinding(client, opened.id, JSON.stringify(fresh.binding))
   await updateMatchAsked(
     client,
     row.lotId,

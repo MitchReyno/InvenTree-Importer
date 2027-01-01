@@ -68,6 +68,10 @@ interface Props {
   operatorReview?: OperatorReviewDto
   /** The operator review for this revision is still being read: a wait, not an unavailable review. */
   operatorReviewPending?: boolean
+  /** Its latest read failed or can't be made. */
+  operatorReviewFailed?: boolean
+  /** The batch is being read to replace what is shown, with anything typed. */
+  reloading?: boolean
   onDirtyChange?: DirtyReport
   /** Drawn from restored snapshots before Capture's read lands; nothing can be changed. */
   displayOnly?: boolean
@@ -142,6 +146,8 @@ export function ManualWorkspace({
   navigate,
   operatorReview,
   operatorReviewPending = false,
+  operatorReviewFailed = false,
+  reloading = false,
   onDirtyChange,
   displayOnly = false,
 }: Props) {
@@ -280,6 +286,7 @@ export function ManualWorkspace({
   }
 
   const stale = workspace ? workspace.revision !== batch.revision : true
+  const superseded = workspace !== undefined && BigInt(workspace.revision) > BigInt(batch.revision)
 
   async function perform(label: string, work: () => Promise<void>) {
     setIssueGroups(null)
@@ -481,7 +488,7 @@ export function ManualWorkspace({
   // A wait alone is said on each command; a command under way or a lost connection has its banner.
   const waitReason =
     waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined
-  const disabled = Boolean(busy) || connectionLost || waitingForFirstRead
+  const disabled = Boolean(busy) || reloading || connectionLost || waitingForFirstRead
   // Changes' commands give the wait as their reason, so it doesn't also disable them.
   const changesDisabled = disabled && waitReason === undefined
   let content: ReactNode
@@ -494,6 +501,7 @@ export function ManualWorkspace({
         workspace={workspace}
         operatorReview={operatorReview}
         operatorReviewPending={operatorReviewPending}
+        operatorReviewFailed={operatorReviewFailed}
         media={mediaQuery.data}
         mediaUnavailable={mediaFresh.phase === 'failed'}
         mediaLoading={media !== undefined && mediaQuery.isPending}
@@ -507,6 +515,7 @@ export function ManualWorkspace({
         maxSelected={MAX_SELECTED_LOTS}
         busy={disabled}
         stale={stale}
+        superseded={superseded}
         toggle={toggle}
         review={review}
         reviewLots={reviewLots}

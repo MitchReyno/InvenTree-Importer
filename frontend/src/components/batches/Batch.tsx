@@ -19,7 +19,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useCachedData } from '#/queries/useCachedData'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
-import { useFreshRead } from '#/queries/useFreshRead'
+import { useFreshRead, useRecoveryInterval } from '#/queries/useFreshRead'
 import type { DirtyReport, UnsavedChange } from '#/navigation/unsaved-changes'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
@@ -225,11 +225,13 @@ export function Batch({
     requestProcessingRead,
   )
   const operatorKey = serverQueryKey(scope, 'operator-review', id)
+  // What is typed in Review waits while this can't be read.
+  const operatorInterval = useRecoveryInterval(operatorKey, operator !== undefined, pollInterval)
   const operatorQuery = useQuery({
     queryKey: operatorKey,
     queryFn: () => operator!.read(id),
     enabled: operator !== undefined,
-    refetchInterval: pollInterval,
+    refetchInterval: operatorInterval,
   })
   // This is accepted edit authority, not a mirror of the latest cache value.
   const [accepted, setAccepted] = useState<AcceptedBatch | null>(null)
@@ -242,6 +244,8 @@ export function Batch({
   const [error, setError] = useState('')
   const [current, setCurrent] = useState<CaptureSnapshotDto | null>(null)
   const [busy, setBusy] = useState(false)
+  /** Reads asked for to replace what is shown, so nothing typed meanwhile would be kept. */
+  const [reloads, setReloads] = useState(0)
   const [reset, setReset] = useState(0)
   const [discarded, setDiscarded] = useState(0)
   const editPending = useRef(false)
@@ -652,6 +656,7 @@ export function Batch({
     if (editPending.current) {
       return false
     }
+    setReloads((count) => count + 1)
     void queryClient.invalidateQueries({ queryKey: operatorKey })
     try {
       adoptSavedValues(await readSavedValues(mountSignal(), { joinRunning: false }))
@@ -659,6 +664,8 @@ export function Batch({
     } catch {
       // The registry holds the failure, which shows the saved values notice.
       return false
+    } finally {
+      setReloads((count) => count - 1)
     }
   }
 
@@ -919,6 +926,8 @@ export function Batch({
         rememberedPreparationId={shownPreparation.current}
         operatorReview={currentOperatorReview}
         operatorReviewPending={operatorReviewPending}
+        reloading={reloads > 0}
+        operatorReviewFailed={operatorQuery.isError || operatorQuery.fetchStatus === 'paused'}
         onDirtyChange={reportDirty}
       />
     )
@@ -1001,7 +1010,7 @@ export function Batch({
                 <Paragraph>
                   {batchChanged
                     ? draftDirty
-                      ? 'The batch has changed since you started editing. Save or discard your changes to see the latest version. If a save is refused, discard your changes and enter them again.'
+                      ? 'The batch has changed since you started editing. Save or discard your changes to see the latest version. If a save is refused, it says why.'
                       : 'The batch has changed. Load the saved values to see the latest version.'
                     : 'The batch’s review can’t be read right now. Anything you haven’t saved is kept.'}
                 </Paragraph>

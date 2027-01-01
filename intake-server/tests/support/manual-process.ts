@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { freePort, until } from '@invimport/test-kit/io'
 import { settlesWithin, stoppable, type Own } from '@invimport/test-kit/owned'
 import { grantProcessing } from '#/processing/grants.ts'
-import { FAKE_READER_TOKEN } from '../fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN } from '#/dev/fake-tokens.ts'
 import { manualFixture } from './manual.ts'
 
 const PARENT_WATCH = fileURLToPath(new URL('../fixtures/e2e-parent-watch.cjs', import.meta.url))

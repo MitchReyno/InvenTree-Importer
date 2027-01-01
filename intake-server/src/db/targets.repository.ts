@@ -45,3 +45,37 @@ export function selectTargetOnContext(db: Statements, targetId: string, contextI
 export function updateTargetProfile(client: PoolClient, targetId: string, profile: string) {
   return client.query(`UPDATE target SET profile = $2 WHERE id = $1`, [targetId, profile])
 }
+
+export function insertOperator(
+  client: PoolClient,
+  operator: { id: string; identityKind: string; subjectKey: string },
+) {
+  return client.query('INSERT INTO operator(id, identity_kind, subject_key) VALUES ($1, $2, $3)', [
+    operator.id,
+    operator.identityKind,
+    operator.subjectKey,
+  ])
+}
+
+/** The context it names is checked at commit, so add that in the same transaction. */
+export function insertTarget(
+  client: PoolClient,
+  target: { id: string; contextId: string; profile: string },
+) {
+  return client.query('INSERT INTO target(id, current_context_id, profile) VALUES ($1, $2, $3)', [
+    target.id,
+    target.contextId,
+    target.profile,
+  ])
+}
+
+export function insertTargetContext(
+  client: PoolClient,
+  context: { id: string; targetId: string; generation: number; digest: Buffer },
+) {
+  return client.query(
+    `INSERT INTO target_context(id, target_id, generation, context_digest)
+     VALUES ($1, $2, $3, $4)`,
+    [context.id, context.targetId, context.generation, context.digest],
+  )
+}

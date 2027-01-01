@@ -4,6 +4,7 @@ import { link, lstat, open, readFile, readdir, mkdir, rmdir, unlink } from 'node
 import { join, resolve } from 'node:path'
 import { Client, type Pool } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
+import type { Deployment } from './model.ts'
 import { id } from './plan.ts'
 import { checkDeployment } from './authority.service.ts'
 import { selectWitnessedCreates } from './witnessed-intents.repository.ts'
@@ -126,16 +127,8 @@ export async function reconcileWitnesses(pool: Pick<Pool, 'query'>, root: string
   }
 }
 
-export interface Activation {
+export interface Activation extends Deployment {
   enabled: boolean
-  deploymentId: string
-  epoch: string
-  targetId: string
-  contextId: string
-  origin: string
-  continuity: string
-  build: string
-  capability: string
   /** Present only on a designated server's activation. */
   targetClass?: 'designated'
 }

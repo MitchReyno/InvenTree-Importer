@@ -17,9 +17,9 @@ Mitch asked for this on 2027-01-01.
 ## Change identity and linked items
 
 - Canonical change name: `simplify-inventree-setup`.
-- [`bi-083-sign-in-with-inventree`](../archive/2026-12-25-bi-083-sign-in-with-inventree/proposal.md) built sign-in for one configured owner. This change replaces that rule.
-- [`bi-086-write-to-external-inventree-from-dev`](../archive/2026-12-29-bi-086-write-to-external-inventree-from-dev/proposal.md) built the live app and its settings. This change fills them in.
-- [`bi-084-write-as-signed-in-user`](../bi-084-write-as-signed-in-user/README.md) would name the person in InvenTree's history and remove the writer account. It stays separate.
+- [`bi-083-sign-in-with-inventree`](../2026-12-25-bi-083-sign-in-with-inventree/proposal.md) built sign-in for one configured owner. This change replaces that rule.
+- [`bi-086-write-to-external-inventree-from-dev`](../2026-12-29-bi-086-write-to-external-inventree-from-dev/proposal.md) built the live app and its settings. This change fills them in.
+- [`bi-084-write-as-signed-in-user`](../../bi-084-write-as-signed-in-user/README.md) would name the person in InvenTree's history and remove the writer account. It stays separate.
 
 ## Current behavior and evidence
 

@@ -5,6 +5,7 @@ import type {
   SessionStateDto,
 } from '@invimport/contracts'
 
+import { transaction } from '#/db/database.ts'
 import { leadSession, lotSession } from './sessions.ts'
 import { listAgentSessions } from '#/agents/session/sessions.service.ts'
 import type { Fixture } from './lot-pipeline.ts'
@@ -72,31 +73,125 @@ export async function sessionChain(
   return { job: first.job, attempts, current }
 }
 
-/** Finished sessions on new lots of the batch, two steps a lot; the newest is queued last. */
+/**
+ * Finished sessions on new lots of the batch, two steps a lot; the newest is queued last.
+ * Seeds one real template lot and session, then clones the remaining rows in one bulk SQL
+ * transaction so paging tests don't pay hundreds of sequential round trips. Cloned attempts
+ * share the first lot's `input_id` and are for paging and count fillers only.
+ */
 export async function finishedSessions(f: Fixture, capture: Capture, count: number) {
-  const sessions = []
-  for (let index = 0; sessions.length < count; index++) {
-    await capture.edit({
-      kind: 'add_lot',
-      label: `Filler ${index}`,
-      note: 'Finished earlier.',
-      part_subject_id: null,
-    })
-    const lot = capture.batch.lots.find((candidate) => candidate.label === `Filler ${index}`)!
-    for (const stage of ['research', 'images'] as const) {
-      if (sessions.length < count) {
-        sessions.push(
-          await sessionChain(
-            f,
-            capture,
-            lot,
-            [{ path: ['running', 'ready'], session: 'finished' }],
-            stage,
-          ),
-        )
-      }
-    }
+  if (count <= 0) {
+    return []
   }
+  await capture.edit({
+    kind: 'add_lot',
+    label: 'Filler 0',
+    note: 'Finished earlier.',
+    part_subject_id: null,
+  })
+  const firstLot = capture.batch.lots.find((candidate) => candidate.label === 'Filler 0')!
+  const first = await sessionChain(
+    f,
+    capture,
+    firstLot,
+    [{ path: ['running', 'ready'], session: 'finished' }],
+    'research',
+  )
+  const sessions = [first]
+  if (count === 1) {
+    return sessions
+  }
+
+  const extraLotsNeeded = Math.ceil(count / 2) - 1
+  const lotIds = [firstLot.id, ...Array.from({ length: extraLotsNeeded }, () => randomUUID())]
+  const lotKeys = Array.from({ length: extraLotsNeeded }, () => randomUUID())
+  const lotLabels = Array.from({ length: extraLotsNeeded }, (_, index) => `Filler ${index + 1}`)
+  const jobIds: string[] = []
+  const attemptIds: string[] = []
+  const commandIds: string[] = []
+  const subjectIds: string[] = []
+  const stages: ('research' | 'images')[] = []
+  const offsets: number[] = []
+  for (let index = 1; index < count; index++) {
+    const jobId = randomUUID()
+    const attemptId = randomUUID()
+    jobIds.push(jobId)
+    attemptIds.push(attemptId)
+    commandIds.push(randomUUID())
+    subjectIds.push(lotIds[Math.floor(index / 2)])
+    stages.push(index % 2 === 0 ? 'research' : 'images')
+    offsets.push(index)
+    sessions.push({ job: jobId, attempts: [attemptId], current: attemptId })
+  }
+
+  await transaction(f.db.pool, async (client) => {
+    if (extraLotsNeeded > 0) {
+      const extraLotIds = lotIds.slice(1)
+      await client.query(
+        `INSERT INTO capture_subject(batch_id,id,kind,label,revision)
+         SELECT s.batch_id, t.id, s.kind, t.label, s.revision
+           FROM capture_subject s
+           CROSS JOIN unnest($2::uuid[], $3::text[]) AS t(id, label)
+          WHERE s.id = $1`,
+        [firstLot.id, extraLotIds, lotLabels],
+      )
+      await client.query(
+        `INSERT INTO capture_lot(batch_id,id,kind,source_id,contribution_key,part_subject_id,origin,operator_edited,reexamine,observation_set_version,changed_revision)
+         SELECT l.batch_id, t.id, l.kind, l.source_id, t.contribution_key, NULL, l.origin, l.operator_edited, l.reexamine, l.observation_set_version, l.changed_revision
+           FROM capture_lot l
+           CROSS JOIN unnest($2::uuid[], $3::uuid[]) AS t(id, contribution_key)
+          WHERE l.id = $1`,
+        [firstLot.id, extraLotIds, lotKeys],
+      )
+    }
+    const templateCommand = (
+      await client.query<{ command_id: string }>(
+        'SELECT command_id FROM processing_attempt WHERE id=$1',
+        [first.current],
+      )
+    ).rows[0].command_id
+    await client.query(
+      `INSERT INTO command(id,actor_id,target_id,target_context_id,kind,handler_version,workflow_id,queue_name,payload_bytes,payload_digest)
+       SELECT t.command_id, c.actor_id, c.target_id, c.target_context_id, c.kind, c.handler_version, 'processing:' || t.attempt_id, c.queue_name, c.payload_bytes, c.payload_digest
+         FROM command c
+         CROSS JOIN unnest($2::uuid[], $3::uuid[]) AS t(command_id, attempt_id)
+        WHERE c.id = $1`,
+      [templateCommand, commandIds, attemptIds],
+    )
+    await client.query(
+      `INSERT INTO processing_job(id,batch_id,subject_id,stage,current_attempt_id,state)
+       SELECT t.job_id, j.batch_id, t.subject_id, t.stage, t.attempt_id, 'queued'
+         FROM processing_job j
+         CROSS JOIN unnest($2::uuid[], $3::uuid[], $4::text[], $5::uuid[]) AS t(job_id, subject_id, stage, attempt_id)
+        WHERE j.id = $1`,
+      [first.job, jobIds, subjectIds, stages, attemptIds],
+    )
+    await client.query(
+      `INSERT INTO processing_attempt(id,batch_id,job_id,number,input_id,profile_id,command_id,channel_digest,state)
+       SELECT t.attempt_id, a.batch_id, t.job_id, 1, a.input_id, a.profile_id, t.command_id, a.channel_digest, 'queued'
+         FROM processing_attempt a
+         CROSS JOIN unnest($2::uuid[], $3::uuid[], $4::uuid[]) AS t(attempt_id, job_id, command_id)
+        WHERE a.id = $1`,
+      [first.current, attemptIds, jobIds, commandIds],
+    )
+    await client.query(
+      `INSERT INTO agent_session(attempt_id,session_state,session_lineage_id,queued_at)
+       SELECT t.attempt_id, 'finished', t.job_id, s.queued_at + (t.offset_ms * interval '1 millisecond')
+         FROM agent_session s
+         CROSS JOIN unnest($2::uuid[], $3::uuid[], $4::int[]) AS t(attempt_id, job_id, offset_ms)
+        WHERE s.attempt_id = $1`,
+      [first.current, attemptIds, jobIds, offsets],
+    )
+    await client.query("UPDATE processing_attempt SET state='running' WHERE id = ANY($1::uuid[])", [
+      attemptIds,
+    ])
+    await client.query("UPDATE processing_attempt SET state='ready' WHERE id = ANY($1::uuid[])", [
+      attemptIds,
+    ])
+    await client.query("UPDATE processing_job SET state='ready' WHERE id = ANY($1::uuid[])", [
+      jobIds,
+    ])
+  })
   return sessions
 }
 

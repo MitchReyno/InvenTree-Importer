@@ -32,7 +32,10 @@ import { stagePacks } from '#/processing/stage-policy.service.ts'
 
 type ProcessingFixture = Awaited<ReturnType<typeof processingFixture>>
 /** What the session helpers use, so the processing and manual fixtures both fit. */
-type Fixture = Pick<ProcessingFixture, 'db' | 'identity'> & { config: CaptureBinding }
+type Fixture = Pick<ProcessingFixture, 'identity'> & {
+  db: Pick<ProcessingFixture['db'], 'pool'>
+  config: CaptureBinding
+}
 type SeededCapture = Awaited<ReturnType<ProcessingFixture['seedCapture']>>
 type Capture = Pick<SeededCapture, 'batch' | 'packetA'>
 

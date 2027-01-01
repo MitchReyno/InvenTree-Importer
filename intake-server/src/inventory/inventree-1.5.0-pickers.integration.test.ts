@@ -5,7 +5,7 @@ import { catalogueReader } from '#/capture/catalogue.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { inventoryFake } from '#test/fixtures/inventory-fake.ts'
 import { searchWords } from '#test/fixtures/inventree-1.5.0-search.ts'
-import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 import { isolatedDatabase } from '#test/support/database.ts'
 import { caseNamed, recordingsOf } from '#test/support/inventree-recordings.ts'
 

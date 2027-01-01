@@ -108,6 +108,11 @@ export async function matchOf(fixture: BatchHttp, batchId: string) {
   return read.value as BatchMatchDto
 }
 
+/** Sends one of the batch's Match commands, whatever it answers. */
+export function matchCommand(fixture: BatchHttp, batchId: string, path: string, body: object) {
+  return fixture.http(`/batches/${batchId}/match/${path}`, body)
+}
+
 export function openQuestion(match: BatchMatchDto, lotId: string): MatchQuestionDto | undefined {
   return match.questions.find((question) => question.lot_id === lotId && question.state === 'open')
 }

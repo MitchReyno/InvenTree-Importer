@@ -1,0 +1,78 @@
+# Design assessment
+
+## Context and grounding
+
+Several places in Match ask whether a lot's question still stands, and each asked about a different set of amendments. A lot is stuck when an answer is refused for a reason the sweep doesn't look for. The [notes](notes.md) list every such place.
+
+## Goals and constraints
+
+See the [proposal](proposal.md). An answer against stale evidence must still be refused, and a sweep must not search a lot again while nothing has changed.
+
+## Decisions and alternatives
+
+### DA-1. One rule for the amendments behind a lot
+
+`staleBehind` (`match/amendment-currentness.service.ts`) gives the stale amendments a lot stands on: those merged into its identity, and the one that opened its question. Answers are refused while there is one, Check again searches while there is one, and the sweep requests a search for the same lots, through the same rule in SQL (`AMENDMENTS_BEHIND`). So whatever refuses an answer also brings a new question.
+
+**Rejected:** closing the question in the transaction that marks the amendment stale. An amendment can stop being current with no such write, and those transactions don't hold the locks Match needs.
+
+### DA-2. The sweep acts on a question once
+
+A search that can't read InvenTree leaves the question open and the lot `unavailable`. The sweep counts a question only while the lot's state is `question`, so it doesn't search such a lot again. The operator is shown that InvenTree couldn't be read, and Check again searches. The same condition covers a question asked because a round had added the lot (`contributionReleased`), which was searched again on every pass. Answers now ask the same, so one given after the round is over waits for the search. They ask without the source's guard, which `intake-server/src/execution/claims.md` requires of a writer whose write a release would make wrong, such as an approval. An answer makes no claim and the round's end doesn't read it, so a round that ends between the check and the save leaves what it would if the answer had come just before. A lot answered as already imported while its round ran stays left out either way, which is #1764.
+
+### DA-3. The drop is told as before
+
+Closing a question whose amendment is stale (`closeQuestion`) tells Research and the Examine lead through the existing notice, and the brief lists what it said. It is told there, not where the search is requested, because the amendment can go stale while that search runs. It isn't told when the identity the question was about has been replaced since its search, as for a merged amendment. `baseReplacedSince` asks that of every search since, because a correction made after another lapsed can have the same revision. Without that its finding would disappear, since the session that gave it isn't told when it goes stale. The notice says Match no longer uses the amendment, for the identity or for a question.
+
+### DA-4. What a question rests on follows its search
+
+A question is asked from one search, and everything it rests on is found through that search's generation: the identity, the keys, why it was asked and the amendment that opened it. The amendment was the exception. Its settlement names the question's id, and Decide again asks the same question from the same search under a new id, so nothing found the amendment any more. `selectQuestionProposals`, `AMENDMENTS_BEHIND` and `selectHeldAmendments` now go through the generation.
+
+A question also stops taking answers when Capture binds its lot elsewhere, until Match has searched for the new binding. What happens then depends on where the question came from:
+
+- One a search asked from what it found stays when the new search finds the same. Its candidates have just been checked for the new Part, so an answer to it is current, and the operator keeps the question they were reading.
+- One an amendment opened was never found by a search. `openMatchQuestion` stores the binding it is asked under, for Decide again as for the first time, and it is asked anew or closed under another.
+
+Settlement compares the stored binding with the one Match searched under, not with Capture's at that moment. The sweep compares Capture with Match's binding, so a question kept under that one is found as soon as Capture differs from it. Compared with Capture, a draft named back while its lot was being searched kept a question that took no answer once it was renamed again, and no sweep found it.
+
+So each reason an answer is refused has something that moves the lot on. Settlement keeps no question with another pin, another binding or a stale amendment. The sweep finds a lot whose binding, amendment or round has changed since. A pending search settles. Check again covers an unavailable InvenTree, and Examine's next identity a stale one.
+
+Settlement never keeps a question whose amendment is stale (`asking` in `outcome.ts`), even when the search would ask the same. Answers refuse it and the sweep finds it, so keeping it would search the lot for ever. With that, every search the sweep requests for a stale amendment ends with the question replaced or closed, and its sessions told.
+
+Check again is refused for an amendment's question only while that question takes an answer, and it asks `answerRefusal`, as the answer command does. So for every such question either an answer is taken or Check again is, unless Examine's identity is stale and the lot waits for the next one. A list of its own missed a reason each time one was added.
+
+**Rejected:** storing the binding for every question. Each edit of a draft's identifiers would replace a question whose candidates are the same. **Rejected:** copying the settlement to the new question, since a second record of the same fact can miss a later path that asks again.
+
+### DA-5. An operator's identifiers outlive an empty draft
+
+After a New Part decision, the lot's identifiers stay the ones Match holds for the operator's identity until its new draft first confirms an identifier. From then on the draft decides, so clearing it clears them.
+
+**Rejected:** copying the identifiers into the new draft. Capture would then hold facts the operator didn't enter for that Part.
+
+### DA-6. Only what the operator gave is theirs
+
+A lot whose identity is still Examine's when it loses its photos has no identifiers of the operator's in Match, so none of that search's keys become theirs. Task 2 settles what Match then does with the lot's decision, from a reproduction.
+
+## State, authority and failure behavior
+
+No stored field is added or changes meaning.
+
+- **Concurrency:** the sweep, answers and Check again each hold the lot's Match lock and work the rule out from a fresh read.
+- **Search in flight:** the sweep leaves the lot alone until that search settles, and the next pass acts.
+- **Base stale too:** there is nothing to search with, so the sessions are told and Examine's next identity replaces the question.
+
+## Verification strategy
+
+- Unit: the rule, and which drops are told.
+- PostgreSQL: each issue's reproduction, and both loops with InvenTree away.
+- Sequence: a seeded harness, `intake/answerable-questions`, runs random orders of amendments that agree or conflict, going stale before, during and after searches, with answers, Check again, Decide again, notes and Examine's next identity. An answer is accepted exactly when nothing behind the question is stale, and once drained no lot waits with nothing to move it on. A second, `intake/operator-lot-questions`, does the same on an operator's lot, whose draft is also renamed: whenever Check again is refused, an answer is taken.
+
+Core flows touched: None. No flow in the register covers a stale amendment, and the paths it shares with matching keep their steps.
+
+## Migration, rollout and recovery
+
+None needed. A lot stuck today on a stale amendment or a finished round is released by the first sweep. One whose question was kept under another Capture binding isn't found by the sweep, and Check again releases it.
+
+## Risks and open decisions
+
+- A question replaced because its amendment went stale loses an earlier New Part decision, which is asked again, as Check again does today.

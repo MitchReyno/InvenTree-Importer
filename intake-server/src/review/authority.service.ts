@@ -12,7 +12,7 @@ import {
 import type { PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
 import type { DevConfig } from '#/config.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { captureInTransaction, scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import { fail } from '#/capture/model.ts'
 import { lockStockSource, stockSourceHistory } from '#/execution/source.service.ts'
 import { verifyBytes } from '#/db/authority.ts'
@@ -68,7 +68,7 @@ export function catalogueDraftsDeployed(config: ManualConfig) {
 }
 
 export async function lockedCapture(client: PoolClient, config: ManualConfig, batchId: string) {
-  const observed = await captureInTransaction(client, config, batchId)
+  const observed = await scopedBatchInTransaction(client, config, batchId)
   const source = {
     targetId: config.targetId,
     sourceId: observed.sourceId,

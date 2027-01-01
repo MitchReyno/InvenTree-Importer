@@ -14,7 +14,7 @@ import {
 import { canonicalMedia } from './canonical.ts'
 import type { MediaInputs, MediaInputVersion } from './input-manifest.ts'
 import { sha256 } from '#/digest.ts'
-import { captureInTransaction } from '#/capture/capture.service.ts'
+import { captureInTransaction, scopedBatchInTransaction } from '#/capture/capture.service.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
 import { lockMediaRevision } from './batches.service.ts'
 import { isLeadEvidence } from './lead-evidence.ts'
@@ -142,7 +142,7 @@ export async function resolveBatchMediaInputs(
   batchId: string,
 ): Promise<MediaInputs> {
   await prepareMediaTransaction(client)
-  await captureInTransaction(client, binding, batchId, true)
+  await scopedBatchInTransaction(client, binding, batchId, true)
   await lockMediaRevision(client, batchId)
   const snapshot = await mediaSnapshot(client, binding, batchId)
   return scopeMediaInputs(snapshot, BATCH_MEDIA_SCOPE)
