@@ -2,11 +2,16 @@ import { act, renderHook } from '@testing-library/react'
 import { useForm } from 'react-hook-form'
 import { expect, test } from 'vitest'
 import { check, fc } from '@invimport/test-kit/sequence'
-import type { CaptureSnapshotDto, OperatorOutcomeDto } from '@invimport/contracts'
+import type {
+  CaptureSnapshotDto,
+  OperatorImpactDto,
+  OperatorOutcomeDto,
+} from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { nextCapture } from '@invimport/contracts/testing'
+import { same } from '#/capture/replan'
 import { a, b, batch, impact } from '#/test/operator-review'
-import { usePreviewedCommand } from './usePreviewedCommand'
+import { usePreviewedCommand, type Sent } from './usePreviewedCommand'
 
 const step = fc.constantFrom(
   'edit' as const,
@@ -17,33 +22,43 @@ const step = fc.constantFrom(
   'give up' as const,
   'theirs' as const,
   'elsewhere' as const,
+  'reviewed' as const,
 )
 
 /**
- * What happens to one of the page's calls: someone saves first, its reply is lost either way, or the
+ * What happens to one of the page's calls: someone saves or marks a lot reviewed first, its reply is lost either way, or the
  * operator discards the draft meanwhile.
  */
 const call = fc.oneof(
   { weight: 6, arbitrary: fc.constant('answered' as const) },
-  { weight: 2, arbitrary: fc.constantFrom('theirs first' as const, 'elsewhere first' as const) },
+  {
+    weight: 3,
+    arbitrary: fc.constantFrom(
+      'theirs first' as const,
+      'elsewhere first' as const,
+      'reviewed first' as const,
+    ),
+  },
   { weight: 1, arbitrary: fc.constantFrom('lost' as const, 'not sent' as const) },
   { weight: 1, arbitrary: fc.constantFrom('discarded' as const, 'discarded and lost' as const) },
 )
 
 /**
- * The server's commands: a key answers as it first did, before the revision is checked, and a
- * preview saves nothing (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
+ * The server's commands: a key answers as it first did, before the revision is checked. A preview
+ * saves nothing, and an apply is refused when it would do anything else than its preview said (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
  * `idempotent` in `intake-server/src/db/authority.ts`).
  */
 function server(calls: readonly string[], discard: () => void) {
   let current: CaptureSnapshotDto = batch
   let count = 0
   const left = [...calls]
-  const applied: { input: string; revision: string; key: string }[] = []
+  const applied: { input: string; revision: string; key: string; impact: OperatorImpactDto }[] = []
+  let reviewed = false
   const replies = new Map<string, OperatorOutcomeDto>()
 
   const change = (id: string) => {
     count += 1
+    reviewed &&= id !== a
     current = nextCapture(current, { events: 1, batch: 1, lots: { [id]: 1 } }, (read) => ({
       ...read,
       lots: read.lots.map((lot) =>
@@ -52,7 +67,15 @@ function server(calls: readonly string[], discard: () => void) {
     }))
   }
 
-  const others = { theirs: () => change(a), elsewhere: () => change(b) }
+  const others = {
+    theirs: () => change(a),
+    elsewhere: () => change(b),
+    // Adds an event and leaves the revision (`intake-server/src/review/mark-reviewed.service.ts`).
+    reviewed: () => {
+      current = nextCapture(current, { events: 1 })
+      reviewed = true
+    },
+  }
 
   /** Each form holds its draft while a change is being applied, so only other calls can be left. */
   async function answer<R>(work: () => R, held = false) {
@@ -61,6 +84,8 @@ function server(calls: readonly string[], discard: () => void) {
       others.theirs()
     } else if (fate === 'elsewhere first') {
       others.elsewhere()
+    } else if (fate === 'reviewed first') {
+      others.reviewed()
     } else if (fate === 'not sent') {
       throw new TypeError('connection reset')
     }
@@ -80,7 +105,7 @@ function server(calls: readonly string[], discard: () => void) {
     current: () => current,
     settles: () => left.splice(0),
     read: () => answer(() => current),
-    send: (input: string, sent: { expected_revision: string; preview: boolean }, key: string) =>
+    send: (input: string, sent: Sent, key: string) =>
       answer((): OperatorOutcomeDto => {
         const known = replies.get(key)
         if (known) {
@@ -89,12 +114,16 @@ function server(calls: readonly string[], discard: () => void) {
         if (sent.expected_revision !== current.revision) {
           throw new IntakeRequestError(412, 'revision_conflict')
         }
+        const does = { ...impact, invalidated_review_subject_ids: reviewed ? [a] : [] }
         if (sent.preview) {
-          return { status: 'previewed', revision: current.revision, impact }
+          return { status: 'previewed', revision: current.revision, impact: does }
         }
-        applied.push({ input, revision: sent.expected_revision, key })
+        if (!same(does, sent.previewed)) {
+          throw new IntakeRequestError(409, 'impact_changed')
+        }
+        applied.push({ input, revision: sent.expected_revision, key, impact: does })
         change(a)
-        const outcome = { status: 'applied' as const, revision: current.revision, impact }
+        const outcome = { status: 'applied' as const, revision: current.revision, impact: does }
         replies.set(key, outcome)
         return outcome
       }, !sent.preview),
@@ -160,9 +189,10 @@ test('a change is only ever applied once, as it was previewed, whatever lands ar
         const before = live.applied.length
         const discarded = discards
         const done = await press(pending() ? page().retry : page().apply)
-        for (const { input, revision } of live.applied.slice(before)) {
-          expect({ input, revision }).toEqual({
+        for (const { input, revision, impact: does } of live.applied.slice(before)) {
+          expect({ input, revision, does }).toEqual({
             input: shown.input,
+            does: shown.impact,
             revision: shown.batch.revision,
           })
         }
@@ -178,7 +208,7 @@ test('a change is only ever applied once, as it was previewed, whatever lands ar
       }
 
       for (const each of steps) {
-        if (each === 'theirs' || each === 'elsewhere') {
+        if (each === 'theirs' || each === 'elsewhere' || each === 'reviewed') {
           live.others[each]()
         } else if (each === 'give up') {
           // Both forms offer it only then.

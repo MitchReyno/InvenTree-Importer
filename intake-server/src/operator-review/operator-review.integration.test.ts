@@ -11,6 +11,7 @@ import type {
 } from '@invimport/contracts'
 import { manualFixture } from '#test/support/manual.ts'
 import { snapshotOf } from '#test/support/batch-routes.ts'
+import { applyPreviewed } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -43,12 +44,11 @@ describe('operator-review', () => {
     preview: boolean,
   ) {
     const current = await snapshotOf(fixture, batchId)
-    return fixture.http(`/batches/${batchId}/bulk-edits`, {
-      expected_revision: current.revision,
-      preview,
-      lot_ids: lotIds,
-      change,
-    })
+    const path = `/batches/${batchId}/bulk-edits`
+    const command = { expected_revision: current.revision, lot_ids: lotIds, change }
+    return preview
+      ? fixture.http(path, { ...command, preview })
+      : applyPreviewed(fixture.http, path, command)
   }
 
   async function restructure(
@@ -58,11 +58,11 @@ describe('operator-review', () => {
     preview = false,
   ) {
     const current = await snapshotOf(fixture, batchId)
-    return fixture.http(`/batches/${batchId}/restructures`, {
-      expected_revision: current.revision,
-      preview,
-      change,
-    })
+    const path = `/batches/${batchId}/restructures`
+    const command = { expected_revision: current.revision, change }
+    return preview
+      ? fixture.http(path, { ...command, preview })
+      : applyPreviewed(fixture.http, path, command)
   }
 
   async function edit(fixture: Fixture, batchId: string, change: Record<string, unknown>) {
@@ -131,7 +131,7 @@ describe('operator-review', () => {
 
       const applied = await fixture.http(
         `/batches/${batchId}/bulk-edits`,
-        { ...bulkInput, preview: false },
+        { ...bulkInput, preview: false, previewed: preview.impact },
         sharedKey,
       )
       assert.strictEqual(applied.status, 200, JSON.stringify(applied.value))
@@ -192,6 +192,45 @@ describe('operator-review', () => {
     }
   })
 
+  test('a lot reviewed after the preview stops the apply, which leaves no trace', async () => {
+    const fixture = await manualFixture()
+    try {
+      const { a, batch } = await fixture.seedCapture()
+      const path = `/batches/${batch.id}/bulk-edits`
+      const command = {
+        expected_revision: batch.revision,
+        lot_ids: [a.id],
+        change: { quantity: { mode: 'set', value: '24' } },
+      }
+      const unseen = await fixture.http(path, { ...command, preview: false })
+      assert.strictEqual(unseen.status, 400, JSON.stringify(unseen.value))
+      const key = randomUUID()
+      const preview = await fixture.http(path, { ...command, preview: true }, key)
+      const { impact } = preview.value as BulkEditResultDto
+      assert.deepEqual(impact.invalidated_review_subject_ids, [])
+      assert.strictEqual((await review(fixture, batch.id, [a.id])).status, 200)
+      const traces = await commandTraces(fixture, batch.id, key)
+
+      const applied = await fixture.http(
+        path,
+        { ...command, preview: false, previewed: impact },
+        key,
+      )
+
+      assert.strictEqual(applied.status, 409)
+      assert.strictEqual(applied.value.code, 'impact_changed')
+      assert.deepEqual(await commandTraces(fixture, batch.id, key), traces)
+      assert.strictEqual(lotState(await operator(fixture, batch.id), a.id), 'reviewed')
+      const again = await applyPreviewed(fixture.http, path, command, key)
+      assert.strictEqual(again.status, 200, JSON.stringify(again.value))
+      assert.deepEqual((again.value as BulkEditResultDto).impact.invalidated_review_subject_ids, [
+        a.id,
+      ])
+    } finally {
+      await fixture.dispose()
+    }
+  })
+
   test('bulk edits are atomic, keep unnamed selections and exact strings, and reject stale revisions', async () => {
     const fixture = await manualFixture()
     try {
@@ -238,7 +277,7 @@ describe('operator-review', () => {
 
       const stale = await fixture.http(`/batches/${batchId}/bulk-edits`, {
         expected_revision: revision,
-        preview: false,
+        preview: true,
         lot_ids: [a.id],
         change: { quantity: { mode: 'unset' } },
       })

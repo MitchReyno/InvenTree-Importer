@@ -24,6 +24,7 @@ import {
 import { snapshotOf, edit } from '#test/support/batch-routes.ts'
 import { ledLot, facts } from '#test/support/lead-facts.ts'
 import { recordsWithProcessing } from '#test/support/records-read.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -144,16 +145,21 @@ describe('value notices for the facts Examine gave', () => {
     const { batch, lotId, told } = await counted(t)
     const other = await batch.lot('16 mhz crystal')
     const review = operatorReviewService(batch.fixture.db.pool, batch.fixture.config)
-    const send = async (preview: boolean) =>
-      review.bulkEdit(batch.batchId, randomUUID(), {
-        expected_revision: (await snapshotOf(batch.fixture, batch.batchId)).revision,
-        preview,
-        lot_ids: [lotId, other.id],
-        change: { quantity: { mode: 'set', value: '480' } },
-      })
-    await send(true)
+    const command = {
+      expected_revision: (await snapshotOf(batch.fixture, batch.batchId)).revision,
+      lot_ids: [lotId, other.id],
+      change: { quantity: { mode: 'set' as const, value: '480' } },
+    }
+    const preview = await review.bulkEdit(batch.batchId, randomUUID(), {
+      ...command,
+      preview: true,
+    })
     assert.deepEqual(await told(), [])
-    await send(false)
+    await review.bulkEdit(batch.batchId, randomUUID(), {
+      ...command,
+      preview: false,
+      previewed: preview.impact,
+    })
     const [changes, ...more] = await told()
     assert.include(changes, 'quantity: 500 -> 480 (edit)')
     assert.lengthOf(more, 0)
@@ -397,22 +403,17 @@ describe('value notices at the other writers', () => {
     const { fixture, batchId } = batch
     await setStock({ packaging: { mode: 'set', value: { kind: 'reel', seal: 'sealed' } } })
     const crystal = await batch.lot('16 mhz crystal')
-    await operatorReviewService(fixture.db.pool, fixture.config).restructure(
-      batchId,
-      randomUUID(),
-      {
-        expected_revision: (await snapshotOf(fixture, batchId)).revision,
-        preview: false,
-        change: {
-          kind: 'merge_lots',
-          lot_ids: [lotId, crystal.id],
-          label: 'Merged',
-          quantity: '960',
-          part_subject_id: null,
-          confirm_same_physical_contribution: true,
-        },
+    await previewedCommands(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
+      expected_revision: (await snapshotOf(fixture, batchId)).revision,
+      change: {
+        kind: 'merge_lots',
+        lot_ids: [lotId, crystal.id],
+        label: 'Merged',
+        quantity: '960',
+        part_subject_id: null,
+        confirm_same_physical_contribution: true,
       },
-    )
+    })
     const merged = await ledLot(batch, 'Merged')
     const held = (await snapshotOf(fixture, batchId)).stock.lots
     assert.deepEqual(held.find((item) => item.lot_id === merged.lot.id)?.packaging, {

@@ -205,6 +205,25 @@ test.each([
   await waitFor(() => expect(quantities()).toEqual(['12', before]))
 })
 
+test('a lot reviewed after a preview is named before the change that undoes it is applied', async () => {
+  const { page, preview, apply, quantities } = await typeBulk()
+  const before = quantities()
+  await preview()
+  await screen.findByRole('button', { name: 'Apply to 2 lots' })
+
+  const undone = () => screen.getByText('Reviews invalidated').parentElement
+
+  expect(undone()).not.toHaveTextContent('Packet B')
+  page.marksReviewed(b)
+  await apply()
+  expect(await screen.findByText(NOT_APPLIED)).toBeVisible()
+  expect(undone()).toHaveTextContent('Packet B')
+  expect(quantities()).toEqual(before)
+
+  await apply()
+  await waitFor(() => expect(quantities()).toEqual(['12', '12']))
+})
+
 test('a bulk edit that wasn’t applied says so after the selection changes', async () => {
   const { page, user, preview, apply } = await typeBulk()
   await preview()

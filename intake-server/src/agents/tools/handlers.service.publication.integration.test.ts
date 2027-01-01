@@ -13,7 +13,7 @@ import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.service.ts'
 import { grantMedia } from '#/media/grants.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.service.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 import { triggerExamine } from '#/processing/examine-trigger.service.ts'
 import { recordPhotoRelease } from './photo-release.service.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.service.ts'
@@ -795,22 +795,17 @@ describe('publishing a stage’s outputs', () => {
     const running7 = await running(fixture, crystalResearch.attemptId)
     const split = async (lotId: string) => {
       const current = await snapshotOf(fixture, batchId)
-      await operatorReviewService(fixture.db.pool, fixture.config).restructure(
-        batchId,
-        randomUUID(),
-        {
-          expected_revision: current.revision,
-          preview: false,
-          change: {
-            kind: 'split_lot',
-            lot_id: lotId,
-            children: [
-              { label: `${lotId} A`, quantity: '1' },
-              { label: `${lotId} B`, quantity: '1' },
-            ],
-          },
+      await previewedCommands(fixture.db.pool, fixture.config).restructure(batchId, randomUUID(), {
+        expected_revision: current.revision,
+        change: {
+          kind: 'split_lot',
+          lot_id: lotId,
+          children: [
+            { label: `${lotId} A`, quantity: '1' },
+            { label: `${lotId} B`, quantity: '1' },
+          ],
         },
-      )
+      })
     }
     await split(led.id)
     await split(crystal.id)

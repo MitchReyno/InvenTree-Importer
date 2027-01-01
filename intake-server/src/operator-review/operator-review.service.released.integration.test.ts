@@ -5,6 +5,7 @@ import { releasedBatch } from '#test/support/released-batch.ts'
 import { REFUSED_PRICE } from '#test/support/rounds.ts'
 
 import { snapshotOf } from '#test/support/batch-routes.ts'
+import { applyPreviewed } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -14,8 +15,12 @@ async function restructured(t: TestContext) {
   /** The refusal of a change to the lots' structure, or null when it was made. */
   const restructure = async (change: object) => {
     const { revision } = await snapshotOf(fixture, batchId)
-    const body = { expected_revision: revision, preview: false, change }
-    const { status, value } = await fixture.http(`/batches/${batchId}/restructures`, body)
+    const body = { expected_revision: revision, change }
+    const { status, value } = await applyPreviewed(
+      fixture.http,
+      `/batches/${batchId}/restructures`,
+      body,
+    )
     return status === 200 ? null : (value.code as string)
   }
   const children = ['A1', 'A2'].map((label) => ({ label, quantity: '1' }))

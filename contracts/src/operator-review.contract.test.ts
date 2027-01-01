@@ -42,7 +42,7 @@ describe('operator-review', () => {
 
   test('a bulk edit changes something, on lots named once', () => {
     const edit = (change: object, lot_ids: string[] = [lot]) =>
-      conforms('BulkEdit', { expected_revision: '2', preview: false, lot_ids, change })
+      conforms('BulkEdit', { expected_revision: '2', preview: true, lot_ids, change })
     const quantity = { mode: 'set', value: '5' }
 
     assert.isTrue(edit({ quantity }))
@@ -53,6 +53,31 @@ describe('operator-review', () => {
     assert.isFalse(edit({ quantity }, [lot, lot]))
     assert.isTrue(edit({ quantity }, lots(100)))
     assert.isFalse(edit({ quantity }, lots(101)))
+  })
+
+  test('a command is applied with what its preview said, which a preview can’t give', () => {
+    const previewed = {
+      invalidated_review_subject_ids: [],
+      affected_lot_ids: [lot],
+      affected_part_ids: [],
+      stale_preparation_ids: [],
+      retired_lot_ids: [],
+      created_lots: [],
+      created_part: null,
+    }
+    const quantity = { mode: 'set', value: '5' }
+    const destination = { kind: 'none' }
+    for (const [schema, command] of [
+      ['BulkEdit', { lot_ids: [lot], change: { quantity } }],
+      ['Restructure', { change: { kind: 'move_lots', lot_ids: [lot], destination } }],
+    ] as const) {
+      const sent = (form: object) =>
+        conforms(schema, { expected_revision: '2', ...command, ...form })
+      assert.isTrue(sent({ preview: true }))
+      assert.isTrue(sent({ preview: false, previewed }))
+      assert.isFalse(sent({ preview: false }))
+      assert.isFalse(sent({ preview: true, previewed }))
+    }
   })
 
   describe('a restructure', () => {

@@ -1,3 +1,4 @@
+import { same } from '#/capture/replan'
 import { act } from '@testing-library/react'
 import { vi } from 'vitest'
 import {
@@ -178,6 +179,21 @@ export function mountFollowed(
   }
 
   /**
+   * Another client marks a lot reviewed, which adds an event and leaves the revision
+   * (`markReviewed` in `intake-server/src/review/mark-reviewed.service.ts`).
+   */
+  function marksReviewed(id: string) {
+    current = nextCapture(current, { events: 1 })
+    review = {
+      ...review,
+      cursor: current.cursor,
+      lots: review.lots.map((lot) =>
+        lot.lot_id === id ? { ...lot, review_state: 'reviewed' } : lot,
+      ),
+    }
+  }
+
+  /**
    * A split makes its lots and retires the first for good, in one revision that both reads show
    * (`intake-server/src/operator-review/operator-review.service.ts`). They keep its Part and location,
    * and each has its own quantity and the observations it names; the rest stay on the retired lot
@@ -289,12 +305,12 @@ export function mountFollowed(
   const outcomes = new Map<string, OperatorOutcomeDto>()
 
   /**
-   * An operator command: refused off the batch's revision, or for a retired lot, and a preview saves
-   * nothing (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
+   * An operator command: refused off the batch's revision, for a retired lot, or when it would undo a
+   * review its preview didn't name. A preview saves nothing (`measuredCommand` in `intake-server/src/operator-review/operator-review.service.ts`,
    * `requireActiveLots` in `capture/operator-commands.service.ts`).
    */
   async function commanded(
-    input: { expected_revision: string; preview: boolean },
+    input: BulkEditDto | RestructureDto,
     key: string,
     lotIds: readonly string[],
     apply: () => void,
@@ -312,12 +328,17 @@ export function mountFollowed(
     }
     const effects = {
       ...impact,
-      invalidated_review_subject_ids: [],
+      invalidated_review_subject_ids: review.lots
+        .filter((lot) => lotIds.includes(lot.lot_id) && lot.review_state === 'reviewed')
+        .map((lot) => lot.lot_id),
       affected_lot_ids: [...lotIds],
       ...made,
     }
     if (input.preview) {
       return { status: 'previewed', revision: current.revision, impact: effects }
+    }
+    if (!same(effects, input.previewed)) {
+      throw new IntakeRequestError(409, 'impact_changed')
     }
     apply()
     const outcome: OperatorOutcomeDto = {
@@ -443,6 +464,7 @@ export function mountFollowed(
     edits,
     resumes: () => change((read) => ({ ...read, archived: false })),
     addLotUnread,
+    marksReviewed,
     splits,
     readsPartAgain,
     instructs,
