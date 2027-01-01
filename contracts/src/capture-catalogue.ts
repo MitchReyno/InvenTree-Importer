@@ -38,6 +38,11 @@ const ONE_LINE = '^[^\\s\\x00-\\x1f\\x7f](?:[^\\x00-\\x1f\\x7f]*[^\\s\\x00-\\x1f
 const oneLine = (maxLength: number) => Type.String({ minLength: 1, maxLength, pattern: ONE_LINE })
 
 export const CatalogueDraftName = oneLine(CATALOGUE_NAME_MAX_CHARACTERS)
+
+/** Whether `CatalogueDraftName` takes the name, counting characters as the server does. */
+export const isCatalogueDraftName = (name: string) =>
+  [...name].length <= CATALOGUE_NAME_MAX_CHARACTERS && new RegExp(ONE_LINE, 'u').test(name)
+
 export const TemplateDraftUnits = oneLine(TEMPLATE_UNITS_MAX_CHARACTERS)
 /** A choice holds no comma, since InvenTree separates choices with commas. */
 export const TemplateDraftChoice = Type.String({
