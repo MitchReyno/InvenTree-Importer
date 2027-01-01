@@ -23,6 +23,8 @@ interface Preview<I> {
   refused: string
   /** What changed since they began. */
   changed: string
+  /** It came with either, so the form stays open until the operator deals with it. */
+  noted: boolean
 }
 
 interface Options<I, T extends FieldValues> {
@@ -94,7 +96,7 @@ export function usePreviewedCommand<I, T extends FieldValues>({
   )
 
   const present = useCallback((value: Preview<I> | null) => {
-    noted.current = Boolean(value?.refused || value?.changed)
+    noted.current = Boolean(value?.noted)
     setPreview(value)
   }, [])
 
@@ -143,7 +145,8 @@ export function usePreviewedCommand<I, T extends FieldValues>({
           if (!left()) {
             const changed = changedSince(opened, on, names(input))
             const since = changed.length ? `Changed since you began: ${changed.join(', ')}.` : ''
-            present({ input, impact, batch: on, refused, changed: since })
+            const noted = Boolean(refused || since)
+            present({ input, impact, batch: on, refused, changed: since, noted })
           }
           return
         } catch (error) {

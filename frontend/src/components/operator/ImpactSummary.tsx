@@ -10,6 +10,8 @@ interface Props {
   selectedLotIds: string[]
   /** What the operator should know before applying it. */
   note?: string
+  /** It was sent, and may have been saved. */
+  unconfirmed?: boolean
 }
 
 function lotLabel(batch: CaptureSnapshotDto, id: string) {
@@ -36,8 +38,8 @@ function Names({ title, names }: { title: string; names: string[] }) {
   )
 }
 
-/** Server dry-run result: nothing below has been saved yet. */
-export function ImpactSummary({ batch, impact, selectedLotIds, note }: Props) {
+/** Server dry-run result. */
+export function ImpactSummary({ batch, impact, selectedLotIds, note, unconfirmed }: Props) {
   const excluded = batch.lots.filter((lot) => !lot.retired && !selectedLotIds.includes(lot.id))
 
   return (
@@ -47,9 +49,11 @@ export function ImpactSummary({ batch, impact, selectedLotIds, note }: Props) {
           <Banner tone="warn">{note}</Banner>
         </div>
       )}
-      <Paragraph>
-        <strong>Preview only.</strong> Nothing has been saved.
-      </Paragraph>
+      {!unconfirmed && (
+        <Paragraph>
+          <strong>Preview only.</strong> Nothing has been saved.
+        </Paragraph>
+      )}
       <List>
         <Names
           title="Lots in this change"

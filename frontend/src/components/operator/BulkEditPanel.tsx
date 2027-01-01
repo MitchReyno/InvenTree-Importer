@@ -234,6 +234,7 @@ export function BulkEditPanel({
             impact={preview.impact}
             selectedLotIds={preview.input.lotIds}
             note={previewed.note}
+            unconfirmed={apply.pending}
           />
           {apply.message && (
             <div role="alert">

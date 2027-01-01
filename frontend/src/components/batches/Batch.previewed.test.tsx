@@ -151,6 +151,47 @@ test('a move that wasn’t applied stays open to say so when it can’t be previ
   expect(screen.getByText(NOT_APPLIED)).toBeVisible()
 })
 
+test('a move refused again after it wasn’t applied stays open to say why', async () => {
+  const page = mountFollowed(`review/lots/${a}`)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Move to Part proposal…' }))
+  await user.click(screen.getByRole('button', { name: 'Preview impact' }))
+  const apply = { name: 'Apply move lots to a part proposal' }
+  await screen.findByRole('button', apply)
+  page.addLotUnread()
+  await user.click(screen.getByRole('button', apply))
+  await screen.findByText(NOT_APPLIED)
+  vi.mocked(page.operator.restructure).mockRejectedValueOnce(
+    new IntakeRequestError(409, 'lot_already_approved'),
+  )
+  await user.click(screen.getByRole('button', apply))
+  const why = /already approved can’t be changed this way/
+  await screen.findByText(why)
+  await page.readAgain('capture')
+  await page.readAgain('operator-review')
+  expect(screen.getByText(why)).toBeVisible()
+})
+
+test('a change sent again after a refusal is not called unapplied once its reply is lost', async () => {
+  const { page, preview, apply } = await typeBulk()
+  const send = vi.mocked(page.operator.bulkEdit)
+  const real = send.getMockImplementation()!
+  await preview()
+  await screen.findByRole('button', { name: 'Apply to 2 lots' })
+  page.addLotUnread()
+  await apply()
+  await screen.findByText(NOT_APPLIED)
+  expect(screen.getByText(/Nothing has been saved/)).toBeVisible()
+  send.mockImplementationOnce(async (...sent) => {
+    await real(...sent)
+    throw new IntakeRequestError(500, 'internal_error')
+  })
+  await apply()
+  await screen.findByRole('button', { name: 'Retry exact bulk edit' })
+  expect(screen.queryByText(NOT_APPLIED)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Nothing has been saved/)).not.toBeInTheDocument()
+})
+
 test('a move first previewed on a newer batch stays open to say what changed', async () => {
   const page = mountFollowed(`review/lots/${a}`)
   const user = userEvent.setup()
