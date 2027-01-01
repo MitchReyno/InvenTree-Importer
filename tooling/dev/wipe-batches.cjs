@@ -404,6 +404,7 @@ async function runBatchWipe({
         throw new Error('history_identity_missing')
       }
     })
+    // TODO(#1734): the app's witness files stay, so an app that has written can't write again.
     log('Removed the batches and their linked rows.\n')
     const removedFiles = blobRoot ? await removeBlobs(blobRoot) : 0
     log(`Removed ${removedFiles} stored media files.\n`)
