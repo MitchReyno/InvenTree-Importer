@@ -33,7 +33,7 @@ import { PROVIDERS } from './agents/provider-form'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
 import { sessionListKey } from '#/agents/session-list'
 import { invalidateStartFreshReads } from '#/processing/start-fresh'
-import { settingsInterval } from '#/processing/useSettingsCatchUp'
+import { SETTINGS_VERIFY_MS } from '#/processing/useSettingsCatchUp'
 
 const DESCRIPTIONS_LEAD =
   'How agents write the free-text fields InvenTree shows. Existing records keep their text unless you change it in Review.'
@@ -79,7 +79,7 @@ export function AgentsSection({
     queryKey: settingsKey,
     queryFn: () => client.settings(),
     // Another tab can save a new slot limit, which the meter shows.
-    refetchInterval: metered ? settingsInterval(poll) : false,
+    refetchInterval: metered ? SETTINGS_VERIFY_MS : false,
   })
   const settings = settingsFresh.query
   // Given the settings on screen, cached ones too, so it hands out no status older than them.

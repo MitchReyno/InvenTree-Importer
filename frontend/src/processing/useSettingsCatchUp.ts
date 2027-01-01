@@ -3,7 +3,10 @@ import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import type { StartFreshEligibilityDto } from '@invimport/contracts'
 import { FAILED_READ_RECOVERY_MS } from '#/queries/useFreshRead'
 
-/** How often the agent settings are read again while a display or decision depends on them. */
+/**
+ * How often the agent settings are read again while a display or decision depends on them, with or
+ * without a live connection: a mismatch is caught up at once (`useSettingsCatchUp`).
+ */
 export const SETTINGS_VERIFY_MS = 45_000
 
 /** How old the settings a decision is compared with may be, however quiet the connection. */
@@ -26,11 +29,6 @@ export function useRecentSettings(readAt: number) {
   }, [readAt])
 
   return expired !== readAt && settingsAreRecent(readAt)
-}
-
-/** A caller's own poll interval, or the settings check's when that is sooner. */
-export function settingsInterval(poll: number | false) {
-  return poll === false ? SETTINGS_VERIFY_MS : Math.min(poll, SETTINGS_VERIFY_MS)
 }
 
 /**

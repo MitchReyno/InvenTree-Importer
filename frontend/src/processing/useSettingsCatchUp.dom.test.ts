@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { FAILED_READ_RECOVERY_MS } from '#/queries/useFreshRead'
-import { settingsInterval, useRecentSettings, useSettingsCatchUp } from './useSettingsCatchUp'
+import { useRecentSettings, useSettingsCatchUp } from './useSettingsCatchUp'
 
 beforeEach(() => void vi.useFakeTimers())
 
@@ -41,12 +41,6 @@ test('keeps trying until they agree', () => {
   rerender('10')
   vi.advanceTimersByTime(2 * FAILED_READ_RECOVERY_MS)
   expect(reads()).toHaveLength(3)
-})
-
-test('settings are checked every 45 s, or sooner where the page already polls faster', () => {
-  expect([false, 60_000, 5_000].map((poll) => settingsInterval(poll as number | false))).toEqual([
-    45_000, 45_000, 5_000,
-  ])
 })
 
 test('settings stop counting a minute after they were read, until they are read again', () => {

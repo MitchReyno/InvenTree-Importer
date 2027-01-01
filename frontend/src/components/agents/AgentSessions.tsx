@@ -30,7 +30,7 @@ import { FILTER_LABELS, NOTHING_MATCHES, plural, type SessionListRead } from '#/
 import { useSessionList } from '#/agents/useSessionList'
 import { freshEligibility } from '#/processing/fresh-eligibility'
 import {
-  settingsInterval,
+  SETTINGS_VERIFY_MS,
   useRecentSettings,
   useSettingsCatchUp,
 } from '#/processing/useSettingsCatchUp'
@@ -179,7 +179,7 @@ export function AgentSessions({ client }: Props) {
   const settingsFresh = useFreshRead({
     queryKey: settingsKey,
     queryFn: () => client.settings(),
-    refetchInterval: settingsInterval(poll),
+    refetchInterval: SETTINGS_VERIFY_MS,
   })
   const settings = settingsFresh.query
   const settingsRecent = useRecentSettings(settings.dataUpdatedAt)

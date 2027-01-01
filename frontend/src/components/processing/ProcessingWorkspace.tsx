@@ -107,7 +107,7 @@ import { freshEligibility } from '#/processing/fresh-eligibility'
 import { startFreshReason } from '#/processing/start-fresh'
 import {
   settingsAreRecent,
-  settingsInterval,
+  SETTINGS_VERIFY_MS,
   useRecentSettings,
   useSettingsCatchUp,
 } from '#/processing/useSettingsCatchUp'
@@ -324,7 +324,7 @@ export function ProcessingWorkspace({
       (view === 'overview' ||
         (agentStep !== undefined && catalogSource !== undefined) ||
         decisions.some((decision) => typeof decision?.settings_revision === 'string')),
-    refetchInterval: settingsInterval(pollInterval),
+    refetchInterval: SETTINGS_VERIFY_MS,
   })
   const agentSettings = settingsFresh.query
   const settingsRecent = useRecentSettings(agentSettings.dataUpdatedAt)
