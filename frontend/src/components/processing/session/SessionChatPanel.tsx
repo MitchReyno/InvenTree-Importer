@@ -179,19 +179,21 @@ export function nextStep(
 }
 
 /**
- * A continuation without a Start fresh refusal the button no longer gives: its read has been
- * overtaken or failed, so the refusal may have cleared.
+ * What to say of Start fresh once the button no longer gives the refusal this continuation holds:
+ * its read was overtaken or failed, so the refusal may have cleared, or not.
  */
-function standingContinuation(
+function unsettledAdvice(
   continuation: SessionContinuationDto | undefined,
   freshReason: string | undefined,
 ) {
   const refusal = continuation?.fresh_refusal
   if (!refusal || !freshReason || freshReason === START_FRESH_REFUSAL_TEXT[refusal]) {
-    return continuation
+    return undefined
   }
 
-  return { ...continuation, fresh_refusal: undefined }
+  return freshReason === 'Updating…'
+    ? 'Checking whether a fresh session can start.'
+    : 'This page can’t tell whether a fresh session can start now.'
 }
 
 /**
@@ -296,7 +298,8 @@ export function SessionChatPanel({
   const closedReason = cancelled
     ? 'This session was cancelled, so it can’t take messages.'
     : 'This session is kept as history, so it can’t take messages.'
-  const next = nextStep(state, standingContinuation(continuation, freshReason), lotLabel)
+  const step = nextStep(state, continuation, lotLabel)
+  const next = step && { ...step, text: unsettledAdvice(continuation, freshReason) ?? step.text }
   const tooLong = draft.length > MAX_MESSAGE
   const sendBlocked =
     writesBlocked !== null || sendUnavailable !== undefined || tooLong || misaddressed || elsewhere

@@ -72,6 +72,10 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(api.saveSettings).not.toHaveBeenCalled()
     expect(sentCalls(send).map(({ path }) => path)).toEqual([HOLDS])
 
+    // Once saved, the VM answers for the saved settings, so one read is enough.
+    api.providerStatus.mockResolvedValue(
+      providerStatus({ credentials: versionsInUse('saved', '8') }),
+    )
     const readsBefore = api.providerStatus.mock.calls.length
     await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
     expect(savedCredentials(api)).toEqual({ claude: { api_key: { hold_id: holdId(1) } } })

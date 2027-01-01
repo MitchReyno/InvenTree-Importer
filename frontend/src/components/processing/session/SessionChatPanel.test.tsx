@@ -971,9 +971,14 @@ test('a refusal that lands while the drawer is closed is told when it opens agai
 })
 
 test.each([
-  ['the button gives it too', START_FRESH_REFUSAL_TEXT.agent_settings_required, true],
-  ['not once the button waits for a newer answer', 'Updating…', false],
-])('the advice gives a Start fresh refusal while %s', (_when, freshReason, given) => {
+  [
+    'while the button gives it too',
+    START_FRESH_REFUSAL_TEXT.agent_settings_required,
+    /can’t start yet/,
+  ],
+  ['until the button waits for a newer answer', 'Updating…', /^Checking whether/],
+  ['until its read fails', 'Status unavailable', /can’t tell whether/],
+])('the advice gives a Start fresh refusal %s', (_when, freshReason, advice) => {
   render(
     <SessionChat
       storeKey="batch:refused"
@@ -987,7 +992,6 @@ test.each([
       startFresh={vi.fn()}
     />,
   )
-  const advice = screen.queryByText(/A fresh session can’t start yet/)
-  expect(advice !== null).toBe(given)
+  expect(screen.getByText(advice)).toBeVisible()
   expect(screen.getByRole('button', { name: 'Start a fresh session' })).toBeVisible()
 })
