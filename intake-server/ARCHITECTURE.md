@@ -158,7 +158,8 @@ Processing refuses new starts with `subject_retired` and treats their existing w
 
 [Processing](src/processing/ARCHITECTURE.md) owns attempts, input currentness, questions, cancellation, Match and lot succession. Human answers commit the edit, inbox message and events together. An attempt ending logically does not prove its child is gone.
 
-An operator's message names the attempt it was written for, and a Records Ask also its record and Capture revision. The [inbox](src/agents/tools/README.md) replays a committed receipt first, then checks those under the Processing locks; a page that can't know its session still reads asks only for the receipt.
+An operator's message names the attempt it was written for, and a Records Ask also its record and Capture revision. The [inbox](src/agents/tools/README.md) replays a committed receipt first, then checks those under the Processing locks; a page that can't know its session still reads asks only for the receipt. Processing gives each session job's `chat_eligible` by the same rule (`jobsTakingMessages`), so a page offers a message only where the inbox would take it.
+Each `start_fresh` decision carries the agent settings revision it used, or null when settings weren't read, so a page can tell a decision made with older settings.
 
 ## Live projections and operational recovery
 

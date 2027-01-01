@@ -51,6 +51,8 @@ export async function fakeProcessingRead({
     moved: [] as string[],
     /** Amendments Match keeps, or has yet to decide on. */
     held: [] as string[],
+    /** Lots Match holds, whose messages their group skips. */
+    heldLots: [] as string[],
   }
   const jobOf = (lot: string) => LOTS.find((entry) => entry.lot === lot)!.job
   /** A lot's work, as `processing_lot_work` shows it: its attempt and its own input there. */
@@ -377,6 +379,32 @@ export async function fakeProcessingRead({
           fake.tables.processing_job!.some((row) => ACTIVE.includes(String(row.state)))
             ? [[BATCH]]
             : [],
+      },
+      // `selectCurrentMemberships`, its columns in order
+      {
+        match: /^select .* from "processing_job" inner join "processing_attempt" .* left join/s,
+        reply: (ids) =>
+          fake.tables
+            .processing_job!.filter(({ id }) => ids.includes(id))
+            .map((row) => ({ row, work: workOf(String(row.id)) }))
+            .flatMap(({ row, work }) =>
+              work
+                ? [
+                    [
+                      true,
+                      fake.find('processing_attempt_lot', {
+                        attempt_id: work.attempt.id,
+                        job_id: row.id,
+                      })[0]!.state,
+                      state.heldLots.includes(String(row.subject_id)),
+                      row.subject_id,
+                      work.attempt.state,
+                      fake.find('agent_session', { attempt_id: work.attempt.id })[0]!.session_state,
+                      row.id,
+                    ],
+                  ]
+                : [],
+            ),
       },
     ],
   })

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -23,12 +23,11 @@ describe('operator-retirement', () => {
   async function retire(batch: Batch, lotId: string): Promise<CaptureSnapshotDto> {
     const { fixture, batchId } = batch
     const current = await batch.read()
-    const result = await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+    const result = await previewedCommands(fixture.db.pool, fixture.config).restructure(
       batchId,
       randomUUID(),
       {
         expected_revision: current.revision,
-        preview: false,
         change: {
           kind: 'split_lot',
           lot_id: lotId,
@@ -126,7 +125,11 @@ describe('operator-retirement', () => {
     const waiting = (await read(batch)).jobs.find((item) => item.id === asking.job_id)
     assert.ok(waiting)
     assert.strictEqual(waiting.questions[0].state, 'open')
-    assert.deepEqual(waiting.start_fresh, { allowed: false, reason: 'subject_retired' })
+    assert.deepEqual(waiting.start_fresh, {
+      allowed: false,
+      reason: 'subject_retired',
+      settings_revision: null,
+    })
     assert.strictEqual(waiting.proposals.length, proposalsBefore, 'retained proposals stay listed')
     assert.deepEqual(
       (await batch.read()).lots.find((item) => item.id === lot.id)!.quantity,

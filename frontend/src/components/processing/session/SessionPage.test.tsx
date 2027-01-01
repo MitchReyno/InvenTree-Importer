@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
@@ -6,6 +6,7 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
+import { composerGate } from '#/test/composer'
 import { attemptHeader, H, history, input, proposal, status } from '#/test/session-history'
 import { SessionPage } from './SessionPage'
 
@@ -13,7 +14,12 @@ type Props = Parameters<typeof SessionPage>[0]
 
 const chat = input(1, 1, { kind: 'chat', text: 'Use the reel' })
 const reading = status(1, 2, 'Reading the bag')
-const job = { id: H.job, attempt_id: H.attempt, session_state: 'running' } as ProcessingJobDto
+const job = {
+  id: H.job,
+  attempt_id: H.attempt,
+  session_state: 'running',
+  chat_eligible: true,
+} as ProcessingJobDto
 
 function show(
   read: Props['client']['history'] | SessionHistoryDto = history([chat, reading]),
@@ -35,8 +41,8 @@ function show(
       isLot={(id) => id === H.lot}
       answerForm={() => null}
       isAnswerDirty={() => false}
-      startFresh={vi.fn()}
-      freshDisabled={false}
+      verified
+      composer={composerGate()}
       {...props}
     />,
     { cache },
@@ -59,6 +65,18 @@ test('the page shows the whole session, under its step and lot', async () => {
     'href',
     `#${H.batch}/processing/research`,
   )
+})
+
+test('the page stops showing a cancelled session as working before its history says so', async () => {
+  const now = () => document.querySelector('[data-now]')
+
+  show()
+  await loaded()
+  expect(now()).not.toBeNull()
+  cleanup()
+  show(undefined, { job: { ...job, session_state: 'cancelled', chat_eligible: false } })
+  await loaded()
+  expect(now()).toBeNull()
 })
 
 test('a filter counts and keeps its own entries', async () => {
@@ -97,13 +115,19 @@ test('only a live lot is linked in Review', async () => {
   )
 })
 
-test('until the history lands there is nothing to message', async () => {
+test('a message can be sent while the history loads, in the same box', async () => {
   const read = deferred<SessionHistoryDto>()
-  show(() => read.promise)
-  expect(screen.queryByRole('textbox')).toBeNull()
-  read.resolve(history([chat]))
+  const { send } = show(() => read.promise)
+  const box = screen.getByRole('textbox', { name: 'Message Research' })
+  await userEvent.type(box, 'Look again')
+  await act(async () => read.resolve(history([chat])))
   await loaded()
-  expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeEnabled()
+  // The box that was being typed in is the one still on screen.
+  expect(box).toBeVisible()
+  expect(box).toHaveFocus()
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(send).toHaveBeenCalledOnce())
+  expect(send.mock.calls[0][2]).toMatchObject({ text: 'Look again', attempt_id: H.attempt })
 })
 
 test.each([
@@ -175,10 +199,21 @@ test('a session its lot has moved on from can be read but not messaged', async (
   expect(screen.queryByText(/was cancelled/)).toBeNull()
 })
 
-test('a history behind the lot’s newest session waits before sending', async () => {
-  show(undefined, { job: { ...job, attempt_id: H.attempt2 } })
+test('a message goes to a session the history doesn’t show yet only when told to', async () => {
+  const { send } = show(undefined, { job: { ...job, attempt_id: H.attempt2 } })
   await loaded()
-  expect(screen.getByText(/Wait for its history to refresh before sending\./)).toBeInTheDocument()
+  const reply = deferred<{ item_id: string; seq: string }>()
+  send.mockReturnValue(reply.promise)
+  await userEvent.type(screen.getByRole('textbox', { name: 'Message Research' }), 'Look again')
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Use this draft for that session' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(send).toHaveBeenCalledOnce())
+  expect(send.mock.calls[0][2]).toMatchObject({ attempt_id: H.attempt2 })
+  // The transcript on screen is the earlier session's, which this didn't go to.
+  expect(screen.queryByLabelText('Your message, sending')).toBeNull()
+  await act(async () => reply.resolve({ item_id: H.inboxItem, seq: '9' }))
+  expect(screen.getByText('Queued.')).toBeVisible()
 })
 
 test('the job’s own page shows every session it has had', async () => {

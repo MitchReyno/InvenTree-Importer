@@ -569,6 +569,28 @@ With `--write`, `pnpm dev:wipe-batches`, `pnpm dev:inventree:reset` and `pnpm de
 - **WHEN** the developer presses Ctrl-C in `pnpm dev`
 - **THEN** the VM is stopped and the app does not start again
 
+### Requirement: A batch wipe leaves the app able to write
+
+`pnpm dev:wipe-batches --write` SHALL set aside the witness files of an app that writes to the local InvenTree or the built-in mock, after the batches are removed, and MUST NOT delete one. For any other app that has witness files it SHALL refuse before anything is removed and say what the developer can do. Without `--write` it SHALL say which of these would happen.
+
+#### Scenario: Wiped after writing to the local InvenTree
+
+- **GIVEN** an app that has written to the local InvenTree
+- **WHEN** the developer runs `pnpm dev:wipe-batches --write`, then approves a new lot
+- **THEN** the lot is written, and the earlier witness files are kept in a separate folder
+
+#### Scenario: Stopped after the batches are removed
+
+- **GIVEN** a wipe that stopped before every witness file was set aside
+- **WHEN** the app next tries to write
+- **THEN** it refuses, until the developer runs the wipe again
+
+#### Scenario: Another InvenTree was written to
+
+- **GIVEN** an app that has written to an InvenTree other than the local one or the mock
+- **WHEN** the developer runs `pnpm dev:wipe-batches --write`
+- **THEN** it refuses, and the batches and witness files are unchanged
+
 ### Requirement: Local sign-in needs one setting
 
 With the local development InvenTree and `INTAKE_ACCESS_MODE=inventree-login`, the launcher SHALL use the sign-in client that InvenTree's own setup registered, unless a client ID is set. It MUST NOT print the client secret, or write it to a secrets directory the operator named.

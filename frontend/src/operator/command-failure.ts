@@ -114,6 +114,8 @@ const REJECTION_MESSAGES: Record<string, string> = {
   location_proposal_stale:
     'Match’s proposed location changed, so nothing was saved. Look at what it proposes now, then confirm again.',
   lot_said_not_made: `An earlier round’s stock for this lot was settled as not made. ${PROMISES.looked_for()}, so the lot can’t be split or merged.`,
+  impact_changed:
+    'This would now do something else than its preview said, so nothing was applied. Preview it again.',
   issue_not_found: 'This warning no longer applies. Reload to see current issues.',
   stale_issue: 'This warning changed since it was shown. Reload before dismissing it.',
   issue_not_dismissible: 'Blocking issues cannot be dismissed; fix the underlying fact.',

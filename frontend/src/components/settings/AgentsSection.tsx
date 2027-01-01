@@ -33,6 +33,7 @@ import { PROVIDERS } from './agents/provider-form'
 import type { BeforeLeave } from '#/navigation/useNavigationGuard'
 import { sessionListKey } from '#/agents/session-list'
 import { invalidateStartFreshReads } from '#/processing/start-fresh'
+import { SETTINGS_VERIFY_MS } from '#/processing/useSettingsCatchUp'
 
 const DESCRIPTIONS_LEAD =
   'How agents write the free-text fields InvenTree shows. Existing records keep their text unless you change it in Review.'
@@ -73,9 +74,12 @@ export function AgentsSection({
   const catalog = useModelCatalog(client)
   const queryClient = useQueryClient()
   const settingsKey = serverQueryKey(scope, 'agent-settings')
+  const [metered, setMetered] = useState(false)
   const settingsFresh = useFreshRead({
     queryKey: settingsKey,
     queryFn: () => client.settings(),
+    // Another tab can save a new slot limit, which the meter shows.
+    refetchInterval: metered ? SETTINGS_VERIFY_MS : false,
   })
   const settings = settingsFresh.query
   // Given the settings on screen, cached ones too, so it hands out no status older than them.
@@ -92,6 +96,10 @@ export function AgentsSection({
   const cached = loaded ? undefined : settings.data
   const shown = loaded || cached
   const sessionsVisible = useRegionVisible('sessions', subsection, Boolean(shown))
+  // Known only once the settings above are, which the region waits for.
+  if (metered !== sessionsVisible) {
+    setMetered(sessionsVisible)
+  }
   const researchVisible = useRegionVisible('research', subsection, Boolean(shown))
   // Says whether this profile's sessions have web access; fetched only while Web research is visible.
   const readiness = useReadiness(researchVisible)
@@ -167,6 +175,8 @@ export function AgentsSection({
       if (newestRevision(confirmed, latest) === confirmed) {
         queryClient.setQueryData(settingsKey, confirmed)
       }
+      // A published value proves nothing about what the server holds now; this read does.
+      void queryClient.invalidateQueries({ queryKey: settingsKey })
     })
   }
 

@@ -42,6 +42,7 @@ export function AgentSessionTable({
   names,
   loadFailure,
   statusStale,
+  freshReason,
   rawOutput,
 }: {
   caption: string
@@ -50,6 +51,8 @@ export function AgentSessionTable({
   loadFailure?: FailureLoader
   /** Jobs whose status line was read before the last status hint, from `useSessionList`. */
   statusStale?: ReadonlySet<string>
+  /** Why a session's Start fresh can't be offered now, by the page that supplied its row. */
+  freshReason: (session: AgentSessionDto) => string | undefined
   rawOutput?: RawOutputReader
 }) {
   return (
@@ -81,6 +84,7 @@ export function AgentSessionTable({
                     names={names}
                     loadFailure={loadFailure}
                     statusCurrent={!statusStale?.has(session.job_id)}
+                    freshReason={freshReason(session)}
                     rawOutput={rawOutput}
                   />
                 ),

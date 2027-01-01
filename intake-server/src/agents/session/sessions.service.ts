@@ -311,7 +311,12 @@ export async function listAgentSessions(
       { holds },
     )
     const paused = await pausedBatchIds(client, binding)
-    const pausedSet = await pausedAmong(client, [...new Set(page.map((row) => row.batch_id))])
+    const pausedSet = await pausedAmong(client, [
+      ...new Set([
+        ...page.map((row) => row.batch_id),
+        ...summary.batches.map((batch) => batch.batch_id),
+      ]),
+    ])
     const continuations = await readContinuations(client, binding, views, eligibility, holds)
     const groupLots = await readSessionLots(client, binding, attemptIds)
     const lotReferences = page.flatMap((row) =>
@@ -362,12 +367,14 @@ export async function listAgentSessions(
           : null,
       }),
     )
-    const batches = display
-      ? summary.batches.map((batch) => {
-          const title = display.titles.get(batch.batch_id)
-          return title ? { ...batch, title } : batch
-        })
-      : summary.batches
+    const batches = summary.batches.map((batch) => {
+      const title = display?.titles.get(batch.batch_id)
+      return {
+        ...batch,
+        paused: pausedSet.has(batch.batch_id),
+        ...(title ? { title } : {}),
+      }
+    })
     const last = page.at(-1)
     return {
       sessions,

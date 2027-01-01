@@ -1,3 +1,4 @@
+import type { AgentSettingsDto } from '@invimport/contracts'
 import {
   classifyFailure,
   failureMessage,
@@ -11,14 +12,21 @@ import { useQueryClient } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useBatchRecords } from '#/records/useBatchRecords'
 import { useFieldQuestions } from '#/processing/useFieldQuestions'
+import { readAfterHint } from '#/queries/useReadAfterHint'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { recipientOf, sameRecipient, sendRequest } from '#/processing/agent-requests'
-import { clearPending } from '#/processing/pending-messages'
-import { UNPINNED_SESSION, chatDraftKey, pendingSendKey } from '#/processing/pending-sends'
+import { confirmPending, usePendingMessage, usePendingQueued } from '#/processing/pending-messages'
+import {
+  UNPINNED_SESSION,
+  chatDraftKey,
+  pendingSendKey,
+  recoveredKey,
+  useUnsettledSends,
+} from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
@@ -97,7 +105,14 @@ import type { OpenSession, RowRecovery } from './session/SessionRowItem'
 import { useSessionList } from '#/agents/useSessionList'
 import type { SessionListRead } from '#/agents/session-list'
 import { processingCommandRefusal } from '#/processing/command-refusal'
+import { freshEligibility } from '#/processing/fresh-eligibility'
 import { startFreshReason } from '#/processing/start-fresh'
+import {
+  settingsAreRecent,
+  SETTINGS_VERIFY_MS,
+  useRecentSettings,
+  useSettingsCatchUp,
+} from '#/processing/useSettingsCatchUp'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { questionedLotIds } from '#/operator/review-model'
 import type { InstructionDelivery } from '#/processing/instruction-delivery'
@@ -301,14 +316,21 @@ export function ProcessingWorkspace({
     ? { modelCatalog: agents.modelCatalog, refreshModelCatalog: agents.refreshModelCatalog }
     : undefined
   const catalog = useModelCatalog(catalogSource, { enabled: agentStep !== undefined })
-  const agentSettings = useFreshRead({
-    queryKey: serverQueryKey(scope, 'agent-settings'),
+  const decisions = (snapshot?.jobs ?? []).map((job) => job.start_fresh)
+  const settingsKey = serverQueryKey(scope, 'agent-settings')
+  const settingsFresh = useFreshRead({
+    queryKey: settingsKey,
     queryFn: () => agents!.settings(),
     enabled:
       agents !== undefined &&
-      (view === 'overview' || (agentStep !== undefined && catalogSource !== undefined)),
-    refetchInterval: pollInterval,
-  }).query
+      (view === 'overview' ||
+        (agentStep !== undefined && catalogSource !== undefined) ||
+        decisions.some((decision) => typeof decision?.settings_revision === 'string')),
+    refetchInterval: SETTINGS_VERIFY_MS,
+  })
+  const agentSettings = settingsFresh.query
+  const settingsRecent = useRecentSettings(agentSettings.dataUpdatedAt)
+  useSettingsCatchUp(decisions, queryKey, agentSettings.data?.revision, settingsKey)
 
   // A read that failed or paused keeps old data; it is withheld rather than shown as current.
   const liveRead = (read: { isSuccess: boolean; isError: boolean; fetchStatus: string }) =>
@@ -340,9 +362,12 @@ export function ProcessingWorkspace({
   const revisionlessReady = !displayOnly && fresh.settledAfterHint
   const revisionlessReason = revisionlessReady ? undefined : (fresh.reason ?? 'Updating…')
   // A message carries no revision either, on the session page and in the drawer alike.
-  const messageUnavailable = batch.archived
-    ? 'Resume the batch to send messages.'
-    : revisionlessReason
+  // Once current, this read says alone if the batch is archived; Capture's can lag behind it.
+  const archived =
+    revisionlessReady && snapshot
+      ? snapshot.archived
+      : batch.archived || snapshot?.archived === true
+  const messageUnavailable = archived ? 'Resume the batch to send messages.' : revisionlessReason
   const pause =
     agents?.pause && snapshot
       ? {
@@ -436,6 +461,29 @@ export function ProcessingWorkspace({
     return !batch.archived && !busy && !displayOnly && fresh.commandsReadyNow()
   }
 
+  /**
+   * Start fresh waits for a read started after the last live hint though it sends revisions: what
+   * allows it, such as a slot being released, can change without one. Processing says if the batch
+   * is archived.
+   */
+  function freshReadAvailable(job: ProcessingJobDto) {
+    const used = job.start_fresh?.settings_revision
+    const settingsReady =
+      !agents ||
+      typeof used !== 'string' ||
+      // Any read made since the last hint will do, such as one the Agents page started.
+      (readAfterHint(queryClient, settingsKey, 'settled') &&
+        settingsAreRecent(queryClient.getQueryState(settingsKey)?.dataUpdatedAt ?? 0) &&
+        queryClient.getQueryData<AgentSettingsDto>(settingsKey)?.revision === used)
+    return (
+      !busy &&
+      !displayOnly &&
+      fresh.settledAfterHintNow() &&
+      settingsReady &&
+      freshUnavailable(job) === undefined
+    )
+  }
+
   /** Reads Processing after a command, waiting through a live update's cancel for its replacement. */
   async function refresh() {
     await readReplacingCancels({
@@ -471,9 +519,15 @@ export function ProcessingWorkspace({
    */
   async function perform(
     work: () => Promise<unknown>,
-    { startFresh = false, fromDrawer = false, answering = false, unanswered = false } = {},
+    {
+      startFresh = false,
+      fromDrawer = false,
+      answering = false,
+      unanswered = false,
+      ready = commandReadAvailable,
+    } = {},
   ) {
-    if (!commandReadAvailable()) {
+    if (!ready()) {
       throw new Error('processing_fresh_read_required')
     }
     const sentFrom =
@@ -652,7 +706,7 @@ export function ProcessingWorkspace({
           },
           crypto.randomUUID(),
         ),
-      { startFresh: true, fromDrawer },
+      { startFresh: true, fromDrawer, ready: () => freshReadAvailable(job) },
     )
       .catch(() => {})
       .finally(() => {
@@ -666,17 +720,24 @@ export function ProcessingWorkspace({
     if (!client.replaceSession) {
       return 'Start fresh is not available for this setup.'
     }
-    if (batch.archived) {
+    if (archived) {
       return startFreshReason({ allowed: false, reason: 'batch_archived' })
-    }
-    const refusal = startFreshReason(job?.start_fresh)
-    if (refusal) {
-      return refusal
     }
     if (offline) {
       return 'Processing status is unavailable.'
     }
-    return runnerDisabled ? (waitReason ?? 'Updating…') : undefined
+    if (freshBlocked) {
+      return 'Updating…'
+    }
+    return freshEligibility(
+      job?.start_fresh,
+      { current: fresh.nonStatusCurrent, failed: false },
+      agents && {
+        revision: agentSettings.data?.revision,
+        current: settingsFresh.nonStatusCurrent && settingsRecent,
+        failed: settingsFresh.phase === 'failed',
+      },
+    )
   }
 
   const jobs = snapshot?.jobs.filter((job) => onStep(job.stage, view)) ?? []
@@ -689,6 +750,7 @@ export function ProcessingWorkspace({
   const waitReason =
     waitingForRead && !displayOnly && !batch.archived && !busy && !offline ? 'Updating…' : undefined
   const runnerDisabled = disabled || unconfigured
+  const freshBlocked = busy || offline || waitingForRead || unconfigured
   const subjects = new Map(
     [...batch.lots, ...batch.parts].map((subject) => [subject.id, subject.label] as const),
   )
@@ -798,7 +860,7 @@ export function ProcessingWorkspace({
    */
   function lastingRefusal(job: ProcessingSnapshotDto['jobs'][number] | undefined) {
     // The setup and the archive come first, as the command checks them first.
-    if (!client.replaceSession || batch.archived) {
+    if (!client.replaceSession || archived) {
       return freshUnavailable(undefined)
     }
     // The batch read knows a retired lot whatever the job's eligibility says.
@@ -806,9 +868,10 @@ export function ProcessingWorkspace({
       return startFreshReason({ allowed: false, reason: 'subject_retired' })
     }
     const eligibility = job?.start_fresh
+    // Through the same test as any decision, so an overtaken one isn't given as the reason.
     const ofJob =
       eligibility && !eligibility.allowed && eligibility.reason !== 'session_not_replaceable'
-        ? startFreshReason(eligibility)
+        ? freshUnavailable(job)
         : undefined
     return ofJob ?? freshUnavailable(undefined)
   }
@@ -883,6 +946,16 @@ export function ProcessingWorkspace({
       : undefined
   // The session the drawer shows, once pinned: its history, header and sends name it.
   const drawerAttempt = (drawer.route === route && drawer.attemptId) || undefined
+  const drawerStoreKey = pendingSendKey(scope, batch.id, drawerAttempt ?? UNPINNED_SESSION)
+  // A message still out keeps the drawer, where its Retry is, when its session is replaced.
+  const drawerSending = useUnsettledSends(drawerStoreKey, sessionJobId ?? '').length > 0
+  // How it ended keeps the drawer too: that it was queued, or its text back in the box.
+  const drawerRecovered = recoveredKey(drawerStoreKey, sessionJobId ?? '')
+  /** The draft in the drawer's message box, which closing it discards. */
+  const drawerBox = useRef<string | null>(null)
+  const drawerDraftKey = chatDraftKey(drawerStoreKey, sessionJobId ?? '')
+  const drawerReturned = usePendingMessage(drawerDraftKey) !== ''
+  const sendKept = usePendingQueued(drawerRecovered) !== '' || drawerSending || drawerReturned
 
   /**
    * Opens a job's session in the drawer while this read holds it live, and the row's attempt if it
@@ -964,7 +1037,9 @@ export function ProcessingWorkspace({
   }
   const sessionJob =
     liveSessionJob ??
-    (drawerHasUnsaved && lastDrawerJob?.id === sessionJobId ? lastDrawerJob : undefined)
+    ((drawerHasUnsaved || sendKept) && lastDrawerJob?.id === sessionJobId
+      ? lastDrawerJob
+      : undefined)
   // Every session drawer answers its questions in place (`DrawerAnswers`); a question already
   // pinned on the page is answered there and linked from the drawer.
   const answersInDrawer = sessionJob !== undefined
@@ -1016,10 +1091,11 @@ export function ProcessingWorkspace({
 
   function closeDrawer() {
     if (sessionJobId) {
-      // The drawer's draft, and one typed before its session was pinned.
-      new Set([drawerAttempt ?? UNPINNED_SESSION, UNPINNED_SESSION]).forEach((attempt) =>
-        clearPending(chatDraftKey(pendingSendKey(scope, batch.id, attempt), sessionJobId)),
-      )
+      // Only the draft in its box; the lot's others are kept.
+      if (drawerBox.current) {
+        confirmPending(drawerBox.current)
+      }
+      confirmPending(drawerRecovered)
     }
     drawerRestore?.disarm()
     setCloseBlocked(false)
@@ -1037,7 +1113,8 @@ export function ProcessingWorkspace({
     !waitingForRead &&
     !offline &&
     liveSessionJob === undefined &&
-    !drawerHasUnsaved
+    !drawerHasUnsaved &&
+    !sendKept
   // Each leave is its own event, so a session that leaves again has its link cleared again.
   const [leave, setLeave] = useState<{ jobId: string } | null>(null)
   if (sessionLeft) {
@@ -1101,6 +1178,18 @@ export function ProcessingWorkspace({
     )
   }
 
+  /** What the message box of a job's session is told, in the drawer and on its page. */
+  const composerGate = (job: ProcessingJobDto | undefined) => ({
+    sendUnavailable: messageUnavailable,
+    readyNow: messagesReadyNow,
+    freshDisabled: freshBlocked || archived || !client.replaceSession || job === undefined,
+    freshReason: freshUnavailable(job),
+    grouped:
+      job?.attempt_id !== undefined &&
+      (snapshot?.jobs ?? []).filter(({ attempt_id }) => attempt_id === job.attempt_id).length > 1,
+    lotLabel: subjectLabel,
+  })
+
   const pageJob = snapshot?.jobs.find((job) => job.id === sessionPageJobId)
   const sessionPage = sessionPageJobId !== undefined && client.history && client.chat && (
     <SessionPage
@@ -1120,14 +1209,15 @@ export function ProcessingWorkspace({
         answeredGroup(questionsInSessions(snapshot?.jobs ?? [], attemptIds))
       }
       isAnswerDirty={(questionId) => drafts.isDirty(`answer:${questionId}`)}
-      sendUnavailable={messageUnavailable}
-      startFresh={() => {
-        if (pageJob) {
-          restart(pageJob)
-        }
+      verified={!waitingForRead}
+      composer={{
+        ...composerGate(pageJob),
+        startFresh: () => {
+          if (pageJob) {
+            restart(pageJob)
+          }
+        },
       }}
-      freshDisabled={runnerDisabled || !client.replaceSession || pageJob === undefined}
-      freshReason={freshUnavailable(pageJob)}
     />
   )
 
@@ -1649,12 +1739,13 @@ export function ProcessingWorkspace({
                         rawOutput: client.rawOutput,
                         rawOutputTurn: client.rawOutputTurn,
                       }}
-                      startFresh={() => restart(sessionJob, { fromDrawer: true })}
-                      freshDisabled={runnerDisabled || !client.replaceSession}
-                      freshReason={freshUnavailable(sessionJob)}
+                      currentJob={waitingForRead ? undefined : drawerJob}
                       attemptId={drawerAttempt}
-                      live={liveSessionJob !== undefined}
-                      sendUnavailable={messageUnavailable}
+                      composer={{
+                        ...composerGate(sessionJob),
+                        boxDraft: drawerBox,
+                        startFresh: () => restart(sessionJob, { fromDrawer: true }),
+                      }}
                     />
                   </Dialog>
                 )}

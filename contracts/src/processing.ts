@@ -502,6 +502,8 @@ export const FieldQuestionMaterial = object({
   free_text: Type.Boolean(),
 })
 
+const EXAMINE_CANDIDATES_MAX = 8
+
 /** What Match searches with: Examine's identity of one lot, each value with its level and sources. */
 export const ExamineIdentityV2 = object({
   schema_version: Type.Literal('examine-identity/2'),
@@ -516,7 +518,7 @@ export const ExamineIdentityV2 = object({
       reason: Type.Optional(stageNote),
       sources: valueSources,
     }),
-    { maxItems: 8 },
+    { maxItems: EXAMINE_CANDIDATES_MAX },
   ),
   // TODO(#1338): no reason, though the Examine pack asks for one when the maker is inferred.
   maker: Type.Optional(object({ ...makerFound, confidence: Confidence, sources: valueSources })),
@@ -1013,11 +1015,11 @@ export const ProposalStaleReason = Type.Union(
 /** Every refusal Start fresh makes before its first write, in the order it checks them. */
 /**
  * Whether Start fresh would be accepted now, from a read-only run of the command's checks. The
- * command stays authoritative and checks again; agent settings are not on a batch's event stream.
+ * command stays authoritative and checks again. Agent settings aren't on a batch's event stream, so
+ * a decision names the revision it used.
  */
 /**
  * The agent-settings revision a decision used, or null when it was made without reading settings.
- * The server doesn't send it yet.
  */
 const settingsRevision = {
   settings_revision: Type.Optional(Type.Union([CursorSequence, Type.Null()])),
@@ -1122,8 +1124,11 @@ export { ASKING_FIELDS, AskingFieldName, type AskingField } from './asking-field
 /** A typed stock-field answer; the stock field's own limit is checked when it is applied. */
 export const FIELD_ANSWER_TEXT_MAX_CHARACTERS = 200
 
-/** At most the agent's value and seven alternatives are named as what the agent read. */
-export const FIELD_QUESTION_READ_AS_MAX_ENTRIES = 8
+/**
+ * The most a question names as what the agent read: an MPN question's own MPN, with the
+ * manufacturer shown, Examine's maker and each candidate's manufacturer.
+ */
+export const FIELD_QUESTION_READ_AS_MAX_ENTRIES = EXAMINE_CANDIDATES_MAX + 3
 export const FIELD_QUESTION_READ_AS_MAX_CHARACTERS = 80
 
 /**
@@ -1213,7 +1218,7 @@ export const ProcessingSnapshot = object({
   /** The batch's agents are paused: its sessions start no new work until resumed. */
   paused: Type.Optional(Type.Literal(true)),
   /** Whether the batch is archived, from the same read as its jobs. */
-  archived: Type.Optional(Type.Boolean()),
+  archived: Type.Boolean(),
 })
 
 /** A batch's asked fields, at most one question for each asking field of its hundred lots. */

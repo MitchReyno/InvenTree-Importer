@@ -6,6 +6,7 @@ import type { BatchDependencies } from './review-state.service.ts'
 import { subjectReviewState } from './review-state.service.ts'
 
 /** The workspace lists at most this many unapproved preparations; impact uses the same window. */
+// TODO(#1820): an older preparation that the change makes stale isn't named.
 const MAX_LISTED_PREPARATIONS = 20
 
 export interface PendingPreparation {
@@ -73,6 +74,7 @@ export function operatorImpact(input: ImpactInput): OperatorImpactDto {
   const stalePreparations = [...input.preparationsBefore.entries()]
     .filter(([id, current]) => current && !input.preparationsAfter.get(id))
     .map(([id]) => id)
+    .sort()
   return {
     invalidated_review_subject_ids: invalidated,
     affected_lot_ids: affectedLots,
@@ -81,5 +83,14 @@ export function operatorImpact(input: ImpactInput): OperatorImpactDto {
     retired_lot_ids: [...input.retiredLotIds].sort(),
     created_lots: input.createdLots,
     created_part: input.createdPart,
+  }
+}
+
+/** The impact as a preview gives it: nothing it would make exists, so nothing has an ID. */
+export function previewedImpact(impact: OperatorImpactDto): OperatorImpactDto {
+  return {
+    ...impact,
+    created_lots: impact.created_lots.map(({ label }) => ({ lot_id: null, label })),
+    created_part: impact.created_part && { part_id: null, label: impact.created_part.label },
   }
 }

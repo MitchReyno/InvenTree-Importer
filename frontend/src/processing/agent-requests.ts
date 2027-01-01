@@ -55,14 +55,13 @@ export function sameSource(request: AgentRequest, source: AskSource) {
   )
 }
 
-/** The session a job's message goes to, while the job's current one still takes messages. */
+/** The session a job's message goes to, while the server would take one for it. */
 export function recipientOf(
-  job: Pick<ProcessingJobDto, 'id' | 'attempt_id' | 'session_state'> | null | undefined,
+  job: Pick<ProcessingJobDto, 'id' | 'attempt_id' | 'chat_eligible'> | null | undefined,
 ): AgentRecipient | undefined {
-  const ended =
-    !job?.session_state || job.session_state === 'cancelled' || job.session_state === 'cancelling'
-
-  return ended || !job.attempt_id ? undefined : { jobId: job.id, attemptId: job.attempt_id }
+  return job?.chat_eligible && job.attempt_id
+    ? { jobId: job.id, attemptId: job.attempt_id }
+    : undefined
 }
 
 /**
@@ -118,7 +117,8 @@ const NOT_SENT: Record<string, string> = {
   batch_archived: 'It wasn’t sent: this batch is archived.',
   // TODO(#1799): a first request still on its way can be queued beside an edited one.
   message_not_committed: 'The server has no record of it. Send it again if you still want it.',
-  ask_source_changed: 'It wasn’t sent: this record has changed since. Check it and send again.',
+  ask_source_changed:
+    'It wasn’t sent: the batch has changed since this record was read. Check it and send again.',
 }
 
 /** What an access refusal means for a request already sent: nothing is known of the first send. */

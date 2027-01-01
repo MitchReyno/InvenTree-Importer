@@ -527,3 +527,112 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 13 (`9edeac0d6`): nothing blocking, two minor, both introduced here and fixed. A sent Ask couldn't be checked while the Records read failed; it now shows beside that state. The key kept for a missed message survived a database restore; adopting a restored history now drops them, and a lookup still out can't put one back. Searched `adoptHistory(`: `App.tsx` is its only caller.
 
   - Round 14 (`467b85463`): nothing blocking, two minor. Sending the same text again after a missed lookup can be called a refused first send if access has expired (added to #1799), and the drawer can close over a message still out when its session is replaced (pre-existing, added to #1359 for PR-B4b). CI then found one refusal's wording outside the list in `promises.policy.test.ts`; it now uses the listed sentence.
+
+- PR-B4a merged as #1791 (`ead1b0976`). Decisions in PR-B4b:
+  - One message box serves both session views. It sits outside the history-loading branch and keeps its place in the page as the history loads, so focus and text survive.
+
+  - Each session keeps its own chat draft, as before, and the box writes to one session. Rounds 1 to 5 reviewed a single draft for the lot with a stored address (`writtenFor`); after round 5 that was dropped (below).
+
+  - An earlier session's page shows only text written for that session, and its box is closed even before its history loads.
+
+  - The box answers for the shown session's unsettled messages and the lot's own to its other sessions (#1359). Retry to another session asks only for the receipt. A drawer with a message out stays open when its session is replaced.
+
+  - `recipientOf` uses `chat_eligible` too, so Tell Examine, sharper photo, Ask and Images redo follow the same rule as the chat box.
+
+  - `archived` is required in the snapshot, since the server always sends it. `chat_eligible` stays optional: only a job with a session has it.
+
+  - The Processing read makes one more query, whatever the number of lots, so its budget in `read.query-counts.integration.test.ts` went from 153 to 155 (it is 154 now).
+
+  - Tests: `SessionComposer.sequence.test.tsx` mixes typing, sends, lost answers, replacements, archives, reads and leaving the page. The rules it catches when removed are listed after round 5.
+
+  - Impact check: searched `session_state` beside an attempt for other places that decide whether a message can go (`recipientOf` was the only one), `chatDraftKey` and `usePendingSends` for every reader of the two stores, and `sendUnavailable` for both views.
+
+  - Round 1 (`ec10df0ec`): two blocking and one minor, all fixed.
+    - With Processing ahead of the history, a new draft was bound to a session the page didn't show yet. It is now bound to the one on screen, and asks before it goes to the newer one.
+    - A refused message was merged into a draft written for another session, and took that draft's address. It now waits apart from it (status `refused` in `pending-sends.ts`), with "Put it in the message box" and Discard.
+    - A message recovered by Retry on a closed box, or in a drawer kept only for it, ended with nothing said. The box now names it as queued whatever its state, and such a drawer stays until it is closed.
+
+  - Impact check before round 2: every reader of a send's status. `refused` counts as unsaved, is copyable when writes are blocked, never shows in the transcript, and doesn't hold back a new message or Start fresh. The sequence test gained a history that lags behind Processing, and catches both blocking bugs when put back.
+
+  - Round 2 (`5da214e5f`): one blocking and one minor, both fixed.
+    - With Processing ahead of the history, the box offered "Use it for this session" while meaning one the page didn't show. It now says a newer session isn't shown yet and offers "Use it for the newer session". A refused message put back in the box is for the session on screen.
+    - A recovered message's confirmation was kept in the box that retried it, so changing view lost it. It is now in `pending-messages.ts`, under `recoveredKey`, until dismissed, the next send or the drawer closing.
+
+  - Rule behind rounds 1 and 2: what the operator acts on is the session on screen, and how a message ended is kept in a store, never in a box. Impact check before round 3: every place that sets `writtenFor` (typing, a refusal, put back, retarget) and every end of a send (queued, refused, unknown, discarded). Two gaps showed: the store dropped a send before its result was kept, which closed a drawer held for it, and the drawer heard of a returned draft one render late. The result is now kept first, and the drawer reads the draft from its store.
+
+  - Round 3 (`0c85371be`): one blocking and one minor, both fixed.
+    - A draft already written for the newer session could be sent from a view whose cached history still showed the earlier one, and Retry could insert there too. It was the third case of one class, so the rule is now checked in one place: nothing new goes to a session that isn't on screen until the operator agrees in that view, and that holds for one send. Retry of such a message asks only for the receipt.
+    - A message retried through another lot of a group told its result under the lot it was sent through. It is told where Retry was pressed.
+
+  - The sequence test now checks that rule on every request, and adds a view with a cached, older history. It failed with the send half removed (three of three at the CI count) and with the retry half removed (one of three, and always in `SessionComposer.test.tsx`).
+
+  - Round 4 (`c63e162d1`): two blocking, both fixed.
+    - On a page whose history lagged, a message sent to the newer session appeared in the earlier one's transcript. The transcript now shows what was sent to the session it shows.
+    - An earlier session's page, before Processing had loaded, showed the newer session's draft in an open box, where typing replaced it. A page or drawer not yet known to be current hides a draft for another session and keeps its box closed, and closing such a drawer keeps the draft.
+
+  - Impact check before round 5: each thing these views show, and the session it comes from. The transcript, its overlay and the "another session" labels follow the session on screen; sending, the next step and the box follow Processing. The drawer reads its own session's history, so its transcript can't differ.
+
+  - Round 5 (`91d984e56`): two blocking and one minor. Putting a refused message back in the box gave it to another session unasked; an unpinned page before Processing loaded put the newer session's draft in an editable box; a group's Retry followed the send target while the transcript followed the screen.
+
+  - Five rounds had found eight blocking defects, seven of them one class: a shared draft made every view work out whose text it held and where it would go. The design changed so the class can't occur, and all three findings went with it:
+    - A draft is kept under its session's key. Nothing stores an address, and `writtenFor` and the `refused` send status are gone.
+    - The box, its sends and its unsettled messages all follow one session: the one on screen, or the lot's current one after "Write to that session". A page linked to a session is always that session's.
+    - Text in the box stays there when the session changes, still as the earlier session's draft. The lot's other drafts are listed beside the box with "Use it for this session" and "Discard draft". A refused message goes back to its own session's draft, so it needs no state of its own.
+
+  - Impact check before round 6: every reader and writer of a chat draft (searched `chatDraftKey`, `editPending` and `prependPending`), closing the drawer, which drops only the drafts typed in it, and the blocked-writes notice, which lists drafts without needing a case for refused ones.
+
+  - The sequence test models each session's draft. Removing each of six rules failed it: sending another session's draft, sending where the session isn't shown, and overwriting on a move in every run of three; Retry inserting there in two; and a refused message given to the shown session, and a draft moved onto itself, in one. `SessionComposer.test.tsx` pins those two. The last was a bug it found in this design.
+
+  - Round 6 (`d11a0146a`): one called blocking and two minor.
+    - Declined: after "Write to that session", Retry may queue the message though the history still doesn't show that session. The design asks for a receipt-only Retry where the view can't authorise a new send. Here it can, since the operator chose that session in this box, and Retry repeats the same message to it under the same key. A test pins this.
+    - Fixed: closing a replaced session's drawer dropped a draft typed before any session was known, which that drawer doesn't show.
+    - Fixed: `table-ownership.json` still held the old fingerprint of the membership query. The intake-server policy tests catch it, and hadn't been run.
+
+  - Round 7 (`f1f195480`): one blocking and one minor, both fixed. The reviewer didn't raise the declined finding again.
+    - A first send confirmed after its box had gone, as when the full page opens while the history can't be read, was never said to be queued. The lot's next box now says so, as it does for a retried one.
+    - Chat stayed closed after another tab resumed the batch until Capture's read caught up. Once current, the Processing read alone decides it.
+
+  - Round 8 (`7192e2e02`): two called blocking, both fixed.
+    - Closing the drawer dropped a draft listed beside its box along with the one in it. The box now names the draft it holds (`boxDraft`), and closing discards that one only.
+    - A send confirmed after its session was cancelled wasn't said to be queued, since a closed box hid it.
+
+  - Impact check before round 9: every end of a send (queued, refused, unknown, discarded) against the box being open, closed, moved to another session or gone, for first sends and retries; and everything that drops a draft (`confirmPending`, `clearDrafts`, `clearPending`), which outside the box are the restore boundary, sign-out and an explicit discard.
+
+  - Round 9 (`cbb150aca`): one blocking, fixed. A replaced session's drawer closed as its first send was confirmed, without saying so. Rounds 7 to 9 each found one way a first send's result went untold, because only a retry's was stored. Both now take one route (`confirm` in `SessionChatPanel.tsx`), which runs before the send settles: a box on screen for a current session says it in place, and anything else stores it for the lot.
+
+  - Round 10 (`49cf6acb3`): one blocking, fixed. The same drawer closed unsaid when Start fresh had left the lot with no session yet, since the box asked whether it was past. It now says a result in place only when a verified read names its session as the lot's now. That is the exact opposite of when the drawer may close by itself.
+
+  - Round 11 (`2b9364191`): one blocking and one minor, both pre-existing and fixed.
+    - "Queued." stayed, or appeared, under a newer session on a page that follows the lot. A confirmation now keeps its message and session, and is named once the box is for another.
+    - The transcript went on marking a cancelled session as working until the history was read again. A verified Processing read now decides that for the session it names.
+
+  - Round 12 (`26e5c1fc0`): nothing blocking. Its one minor is fixed: a page still loading could move or discard another session's draft, though it might prove to be an earlier session's. It now only lists such drafts until a verified read names its session as current.
+
+- PR-B4b merged as #1823 (`e1049bd06`) after 13 review rounds and a full CI run.
+
+## PR-B5: command and renderer qualification
+
+- Survey on 2027-01-02 (three read-only passes over every item in section 7): almost nothing was already done, and the whole is too large for three PRs, so it is six (tasks, section 7). Premises that had changed:
+  - Saving the agent settings sends an `agent_settings` frame, so the timed settings checks are a fallback.
+  - "Use estimated quantity" and "Add suggested tags" went with #1055. Records' proposed values replace them, and read from Records, not Processing.
+  - The contract already had the optional `settings_revision`, `paused`, `bottom_cursor` and `page_full`; the server sent none of them.
+- PR-B5a decisions:
+  - Every Start fresh asks `freshEligibility` (`frontend/src/processing/fresh-eligibility.ts`). A decision counts only while the read that gave it is current and, if it used the settings, while the page holds the same revision. An overtaken refusal isn't shown as the reason, since it may have cleared.
+  - Pressing it also needs reads started after the last live hint, for Processing and, where used, for the settings. Other commands keep their own gate.
+  - Processing alone says if the batch is archived. The session page no longer falls back to the history's decision, and its divider offers Start fresh on the session Processing names.
+  - While the page's history lags behind a newer session, the message box's Start fresh still waits, as its other controls do, until the operator turns the box to that session. It would otherwise replace a session the page doesn't show.
+  - `useSettingsCatchUp` reads the older side again at once, then every 15 s until they agree. Settings also stop counting 60 s after they were read (`useRecentSettings`), as the spec asks.
+  - A batch past the session list's summary cap has no `paused`, so its Pause is disabled and says where to do it.
+  - Impact check: searched `start_fresh`, `startFreshReason` and `freshReason` for every surface that offers Start fresh; `batch.archived` in `ProcessingWorkspace.tsx`, whose other uses gate Capture edits and stay; and every caller of `saveSettings`. The settings fixture in `frontend/src/test/agents-section.tsx` answered reads after a save with the old settings, which a server can't do, and now remembers the save.
+  - Round 1 (`85e218e75`): one blocking, introduced, and two minor, pre-existing. All fixed.
+    - A failed refresh of the Agents page's first page held back Start fresh on later pages that had read well. Each row now goes by its own page's read.
+    - Settings › Agents didn't check the settings on a timer while its slot meter shows. It now does, every 45 s.
+    - Settings read over 60 s ago still counted. They no longer do, at display or at the press.
+    - The new test for that timer also showed the settings being read at the 2 s pace pages use without a live connection. They are now read every 45 s everywhere, as the spec says; a mismatch is still caught up at once.
+  - Round 2 (`68d229def`): one blocking, introduced, and one minor, pre-existing. Both fixed.
+    - Start fresh could look ready and ignore presses for up to 45 s. The press needed a settings read this page had started, while the display took any current one. The press now takes any read started after the last hint too, and compares its revision again.
+    - A session row behind Processing could explain itself with a refusal made from older settings. That refusal now goes through `freshEligibility` like any other.
+  - Round 3 (`57ac4c078`): nothing blocking. Its one minor, pre-existing, is fixed: the advice above the message box went on giving a Start fresh refusal after the button had started waiting for a newer answer.
+  - Round 4 (`78778f55b`, that fix alone): nothing blocking. Its one minor is fixed: with the refusal dropped, the advice said to start a fresh session before the page knew it could. It now says it is checking, or can't tell.
+  - CI on `78778f55b` failed one settings test that counts status reads after a save. Main makes the same extra read, given time: the fixture went on answering for the settings before the save. It now answers for the saved ones, and passes with a 2.5 s delay added.
+  - Round 5 (`fdd930e85`, those two fixes alone): nothing blocking. Both minors are fixed. The advice still says the session stopped and why, with only its Start fresh sentence replaced. The settings test's server now reports the key the save put in use, and only from the save on.

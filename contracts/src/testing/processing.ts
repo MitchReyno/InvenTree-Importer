@@ -112,16 +112,18 @@ export function examineFacts(overrides: Partial<ExamineFactsV1Dto> = {}): Examin
   )
 }
 
-const PROCESSING_OWNED = ['batch_id', 'capture_revision', 'cursor']
+const PROCESSING_OWNED = ['batch_id', 'capture_revision', 'archived', 'cursor']
 
 /**
- * The Processing read of `capture`: its cursor and Capture revision are Capture's, because the
+ * The Processing read of `capture`: its cursor, revision and archive are Capture's, because the
  * server reads both in one transaction and copies them (`processingSnapshot`,
  * `intake-server/src/processing/read.service.ts`).
  */
 export function processingSnapshot(
   capture: CaptureSnapshotDto,
-  overrides: Partial<Omit<ProcessingSnapshotDto, 'cursor' | 'capture_revision' | 'batch_id'>> = {},
+  overrides: Partial<
+    Omit<ProcessingSnapshotDto, 'cursor' | 'capture_revision' | 'batch_id' | 'archived'>
+  > = {},
 ): ProcessingSnapshotDto {
   // Every value the caller supplies is checked before anything is derived from it.
   checkedCapture(capture)
@@ -136,6 +138,7 @@ export function processingSnapshot(
   const read: ProcessingSnapshotDto = checked('ProcessingSnapshot', {
     batch_id: capture.id,
     capture_revision: capture.revision,
+    archived: capture.archived,
     runner_status: 'native_unverified' as const,
     jobs: [],
     cursor: capture.cursor,
@@ -158,10 +161,11 @@ export function processingProblem(
   if (
     read.batch_id !== capture.id ||
     read.capture_revision !== capture.revision ||
+    read.archived !== capture.archived ||
     read.cursor.stream_id !== capture.cursor.stream_id ||
     read.cursor.sequence !== capture.cursor.sequence
   ) {
-    return "batch, revision and cursor are not the Capture read's"
+    return "batch, revision, archive and cursor are not the Capture read's"
   }
   const subjects = new Set([...capture.lots, ...capture.parts].map((subject) => subject.id))
   const stranger = read.jobs.find((job) => job.subject_id !== null && !subjects.has(job.subject_id))
@@ -183,6 +187,11 @@ export function processingProblem(
     const cancellable = read.jobs.find((job) => job.can_cancel)
     if (cancellable) {
       return `job ${cancellable.id} can be cancelled on an archived batch`
+    }
+    // No archived batch takes a message (`jobsTakingMessages`, `agents/tools/inbox.service.ts`).
+    const messaged = read.jobs.find((job) => job.chat_eligible)
+    if (messaged) {
+      return `job ${messaged.id} takes messages on an archived batch`
     }
     // Archiving makes every attempt's input stale (`inputCurrency`, `processing/jobs/job-state.service.ts`).
     const live = read.jobs.find((job) => job.state !== 'unclaimed' && job.state !== 'superseded')
@@ -340,6 +349,7 @@ export function nextProcessing(
   const stepped: ProcessingSnapshotDto = {
     ...before,
     capture_revision: step.capture?.revision ?? before.capture_revision,
+    archived: step.capture?.archived ?? before.archived,
     cursor,
     jobs: before.jobs.map((job) =>
       jobs[job.id] ? { ...job, revision: raised(job.revision, jobs[job.id]) } : job,
@@ -353,6 +363,7 @@ export function nextProcessing(
     after.cursor.stream_id === stepped.cursor.stream_id &&
     after.cursor.sequence === stepped.cursor.sequence &&
     after.capture_revision === stepped.capture_revision &&
+    after.archived === stepped.archived &&
     after.jobs.every((job) => job.revision === (steppedJobs.get(job.id) ?? '1'))
   if (!owned) {
     throw new Error(

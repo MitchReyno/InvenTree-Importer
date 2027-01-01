@@ -15,6 +15,11 @@ on:
         type: boolean
         required: false
         default: false
+      # Makes the seeded tests search new random cases. Otherwise they run the same ones each time.
+      new-seeds:
+        type: boolean
+        required: false
+        default: false
       # A commit to test instead of the triggering ref; tier-baseline.yml measures a chosen one.
       ref:
         type: string
@@ -45,6 +50,9 @@ on:
       functional:
         description: The Functional shards' result
         value: ${{ jobs.functional.result }}
+
+env:
+  SEQUENCE_NEW_SEEDS: ${{ inputs.new-seeds && '1' || '' }}
 
 # Time limits here only stop a hang, as in test.yml: 20 minutes for a step that runs tests and 30
 # for its job.

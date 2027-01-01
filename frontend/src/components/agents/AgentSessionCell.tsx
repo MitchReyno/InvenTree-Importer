@@ -4,7 +4,6 @@ import type { AgentSessionDto } from '@invimport/contracts'
 import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
 import { Button, Link } from '#/components/ui'
 import { earlierFromList, needsRecovery } from '#/agents/session-list'
-import { startFreshReason } from '#/processing/start-fresh'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { EarlierAttempts } from './EarlierAttempts'
 import { FailureSummary } from './FailureSummary'
@@ -28,6 +27,8 @@ type RowProps = {
   loadFailure?: FailureLoader
   /** False while a status hint is newer than the read that supplied the status line. */
   statusCurrent?: boolean
+  /** Why Start fresh can't be offered now. */
+  freshReason: string | undefined
   rawOutput?: RawOutputReader
 }
 
@@ -43,6 +44,7 @@ export function AgentSessionCell({
   names,
   loadFailure,
   statusCurrent = true,
+  freshReason,
   rawOutput,
 }: RowProps) {
   const [details, setDetails] = useState(false)
@@ -60,7 +62,6 @@ export function AgentSessionCell({
       'still holds its slot until the command is confirmed stopped',
   ].filter(Boolean)
   const lotLive = session.subject_id !== null && names?.liveLots?.has(session.subject_id) === true
-  const freshReason = startFreshReason(session.start_fresh)
 
   return (
     <Cell>

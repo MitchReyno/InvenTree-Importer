@@ -408,6 +408,7 @@ const snapshot = () =>
     batch_id: batchId,
     capture_revision: batch.revision,
     runner_status: 'native_unverified',
+    archived: false,
     cursor: batch.cursor,
     jobs: [
       // TODO(#1053): two lot-level Examine jobs beside the lead, which the server never queues.
@@ -417,6 +418,7 @@ const snapshot = () =>
           question(2, lot(2), 'Is the last letter of the marking a P?', 'Assuming ATmega328P'),
         ],
         session_state: 'waiting_input',
+        chat_eligible: true,
         latest_status: {
           text: 'Waiting for the marking answer',
           at: '2026-11-06T09:04:00.000Z',
@@ -424,6 +426,7 @@ const snapshot = () =>
       }),
       job(3, 'research', 'running', lot(3), {
         session_state: 'running',
+        chat_eligible: true,
         latest_status: {
           text: 'Checking the LM358 datasheet',
           at: '2026-11-06T09:06:00.000Z',
@@ -432,6 +435,7 @@ const snapshot = () =>
       }),
       job(4, 'images', imagesState, lot(1), {
         session_state: imagesState,
+        chat_eligible: true,
         attempt_number: '3',
         start_fresh: { allowed: true },
         ...(imagesCrash ? { questions: [unreadAnswer()] } : {}),
@@ -439,6 +443,7 @@ const snapshot = () =>
       job(5, 'examine', 'running', null, {
         ...(examined ? { proposals: examinedProposals } : {}),
         session_state: 'running',
+        chat_eligible: true,
         latest_status: {
           text: 'Checking whether packet A’s two photos show one bag',
           at: '2026-11-06T09:05:00.000Z',
@@ -451,6 +456,7 @@ const snapshot = () =>
       job(6, 'research', 'running', lot(2), {
         ...(groups ? { attempt_id: id(23) } : {}),
         session_state: 'running',
+        chat_eligible: true,
         latest_status: {
           text: 'Comparing the ATmega328P and PB datasheets',
           at: '2026-11-06T09:05:30.000Z',
@@ -459,7 +465,11 @@ const snapshot = () =>
       }),
       ...(groups
         ? [
-            job(7, 'research', 'running', lot(1), { attempt_id: id(23), session_state: 'running' }),
+            job(7, 'research', 'running', lot(1), {
+              attempt_id: id(23),
+              session_state: 'running',
+              chat_eligible: true,
+            }),
             { ...job(8, 'images', 'unclaimed', lot(2)), attempt_id: undefined },
           ]
         : []),
@@ -703,8 +713,22 @@ const RUNNING = { continuation: { action: 'running' as const, needs: [] } }
 /** The Research group's lots as the Agents read lists them: the op-amp waits on Match. */
 const groupLots = [
   { job_id: id(3), lot_id: lot(3), state: 'running', membership: 'active', held: true, ...RUNNING },
-  { job_id: id(7), lot_id: lot(1), state: 'running', membership: 'active', held: false, ...RUNNING },
-  { job_id: id(6), lot_id: lot(2), state: 'running', membership: 'active', held: false, ...RUNNING },
+  {
+    job_id: id(7),
+    lot_id: lot(1),
+    state: 'running',
+    membership: 'active',
+    held: false,
+    ...RUNNING,
+  },
+  {
+    job_id: id(6),
+    lot_id: lot(2),
+    state: 'running',
+    membership: 'active',
+    held: false,
+    ...RUNNING,
+  },
 ] as const satisfies AgentSessionDto['lots']
 
 const fixtureSessions = () => {

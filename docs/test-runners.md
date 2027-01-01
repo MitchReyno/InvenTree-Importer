@@ -118,7 +118,7 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 [`@invimport/test-kit`](../test-kit/README.md) holds what several packages used to copy: run profiles, the fast-check sequence check, `sha256Hex` and `deferred`, `freePort` and `until`, owned-resource disposal and a fake pool that refuses SQL it does not know. Its I/O helpers are a separate export (`@invimport/test-kit/io`), so a unit test outside the intake server cannot import them.
 
 The seeded harnesses registered in `CI_COUNTS` (`test-kit/src/profile.ts`) read their counts from a run profile, which `TEST_PROFILE` selects.
-Other seeded tests, such as those added after the profiles' plan, keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
+Other seeded tests keep fixed counts until they are registered. Unset, it is `ci` when `CI` is set and `quick` otherwise; any other value fails the run.
 
 | Profile | When                                 | Counts                                                                               |
 | ------- | ------------------------------------ | ------------------------------------------------------------------------------------ |
@@ -132,7 +132,8 @@ Other seeded tests, such as those added after the profiles' plan, keep fixed cou
 - Each harness prints one `test-kit executed {…}` line per variant: its profile and the (seed, steps) tuples it ran. A harness prints it even when it fails, naming exactly the tuples whose run started.
   CI logs carry these lines, and each job of a deep run tables them in its summary with a SHA-256 of each tuple list and keeps them whole as an `executed-…` artifact, so a run's corpus can be compared with an earlier one.
 - A harness's own environment knobs still override the profile, for a wider search. `SEQUENCE_SEED` replays one seed of the synthetic lead's sequence in every variant.
-- A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks in the run ignore it. Shrinking stops starting new attempts after 20 s, waits for the one in flight, and reports the smallest case found.
+- A fast-check search runs the same cases every time. CI's nightly and manual runs search new ones, as does `SEQUENCE_NEW_SEEDS=1`.
+- A fast-check failure prints `replay: SEQUENCE_REPLAY='{"harness":…,"variant":…,"seed":…,"path":"…"}'`; set it to rerun only that case. Other checks ignore it. Shrinking stops after 20 s, once the attempt in flight ends, and reports the smallest case.
 
 ### Deep runs in CI
 
