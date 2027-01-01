@@ -173,7 +173,7 @@ test('a move refused again after it wasn’t applied stays open to say why', asy
 })
 
 test('a change sent again after a refusal is not called unapplied once its reply is lost', async () => {
-  const { page, preview, apply } = await typeBulk()
+  const { page, user, preview, apply } = await typeBulk()
   const send = vi.mocked(page.operator.bulkEdit)
   const real = send.getMockImplementation()!
   await preview()
@@ -188,8 +188,18 @@ test('a change sent again after a refusal is not called unapplied once its reply
   })
   await apply()
   await screen.findByRole('button', { name: 'Retry exact bulk edit' })
-  expect(screen.queryByText(NOT_APPLIED)).not.toBeInTheDocument()
-  expect(screen.queryByText(/Nothing has been saved/)).not.toBeInTheDocument()
+
+  const expectNoClaim = () => {
+    expect(screen.queryByText(NOT_APPLIED)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Nothing has been saved/)).not.toBeInTheDocument()
+  }
+
+  expectNoClaim()
+
+  await user.click(screen.getByRole('button', { name: 'Discard unconfirmed bulk edit' }))
+  expectNoClaim()
+  expect(screen.queryByRole('button', { name: /^Apply to/ })).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Exact pieces for every selected lot')).toHaveValue('12')
 })
 
 test('a move first previewed on a newer batch stays open to say what changed', async () => {

@@ -478,7 +478,7 @@ export function RestructureDialog({
               <Button
                 disabled={apply.busy}
                 onClick={() => {
-                  apply.discard()
+                  previewed.giveUp()
                   reportDraft()
                 }}
               >

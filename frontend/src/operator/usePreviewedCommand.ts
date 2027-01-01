@@ -201,6 +201,11 @@ export function usePreviewedCommand<I, T extends FieldValues>({
       present(null)
       setProblem('')
     },
+    /** Gives up an unconfirmed send. It may have been saved, so its preview no longer holds. */
+    giveUp() {
+      command.discard()
+      present(null)
+    },
     apply: async () => (preview ? settle(preview, () => command.submit(preview)) : null),
     retry: async () => (preview ? settle(preview, command.retry) : null),
   }

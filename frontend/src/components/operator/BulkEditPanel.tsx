@@ -253,7 +253,7 @@ export function BulkEditPanel({
               >
                 Retry exact bulk edit
               </Button>{' '}
-              <Button disabled={apply.busy} onClick={apply.discard}>
+              <Button disabled={apply.busy} onClick={previewed.giveUp}>
                 Discard unconfirmed bulk edit
               </Button>
             </span>

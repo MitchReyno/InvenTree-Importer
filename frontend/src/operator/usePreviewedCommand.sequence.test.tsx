@@ -181,7 +181,11 @@ test('a change is only ever applied once, as it was previewed, whatever lands ar
         if (each === 'theirs' || each === 'elsewhere') {
           live.others[each]()
         } else if (each === 'give up') {
-          act(() => page().command.discard())
+          // Both forms offer it only then.
+          if (pending()) {
+            act(() => page().giveUp())
+            expect(page().preview).toBeNull()
+          }
         } else if (each === 'apply') {
           if (page().preview) {
             await apply()
