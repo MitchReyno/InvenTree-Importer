@@ -32,7 +32,7 @@ import {
   selectPrepareOutcome,
 } from './preparation/preparations.repository.ts'
 import { insertReadIntent, insertReadResult } from './target-reads.repository.ts'
-import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
+import { partIdentitySatisfies, type ObservedPartIdentity } from '#/inventory/part-identity.ts'
 import {
   partAttachmentsPreview,
   recordFileCountsPreview,
@@ -377,7 +377,7 @@ async function observePreparation(
         let outcome: 'found' | 'unavailable' = 'unavailable'
         let label: string | null = null
         let mapping: InventoryMappingDto | undefined
-        let partIdentity: { category_id: string; tags?: string[] } | undefined
+        let partIdentity: ObservedPartIdentity | undefined
         try {
           if (!read) {
             throw new Error('inventory_read_unavailable')

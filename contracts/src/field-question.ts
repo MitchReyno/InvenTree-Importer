@@ -89,11 +89,14 @@ function assumption(field: LotField, settings: AgentDecisionSettingsDto) {
 
 const IDENTITY_FIELDS: ReadonlySet<string> = new Set(['mpn', 'manufacturer'])
 
-/** The full values an identity question's answer is prefilled from: its options' and the agent's. */
+/**
+ * The full values an identity question's answer is prefilled from: its options' and the agent's,
+ * each only when the identity edit takes it.
+ */
 function identityValues(fields: readonly LotField[], step: Step, values: readonly LotFieldValue[]) {
   const current = (name: 'mpn' | 'manufacturer') => {
     const field = fields.find((item) => item.key === name)
-    return field?.determined && field.text ? { [name]: field.text } : {}
+    return field?.determined && field.editable && field.text ? { [name]: field.text } : {}
   }
 
   const own = current('manufacturer')
@@ -112,8 +115,29 @@ function identityValues(fields: readonly LotField[], step: Step, values: readonl
   return { identity: { options, ...current('mpn'), ...own } }
 }
 
-/** The step and what the agent read but the step doesn't offer, as the question's `read_as`. */
-function stepOf(field: LotField, settings: AgentDecisionSettingsDto, prompt: string) {
+/**
+ * The manufacturers an MPN question leaves unfilled because the identity edit refuses them, when no
+ * manufacturer question names them.
+ */
+function unfilledMakers(asked: readonly LotField[], fields: readonly LotField[]) {
+  const maker = fields.find((item) => item.key === 'manufacturer')
+  return maker && !asked.includes(maker)
+    ? fieldValues(maker)
+        .filter((value) => !value.editable)
+        .map((value) => `manufacturer ${value.text}`)
+    : []
+}
+
+/**
+ * The step and what the agent read but the step doesn't offer, with `unfilled`, as the question's
+ * `read_as`.
+ */
+function stepOf(
+  field: LotField,
+  settings: AgentDecisionSettingsDto,
+  prompt: string,
+  unfilled: readonly string[],
+) {
   const values = fieldValues(field)
   const offered = values
     .map((value, index) => ({ value, index }))
@@ -142,11 +166,13 @@ function stepOf(field: LotField, settings: AgentDecisionSettingsDto, prompt: str
     named = values
   }
   // What the agent read: a text value as given, not the stock status it maps to.
-  const readAs = named
+  const texts = named
     .map((value) => (typeof value.value === 'string' ? value.value : value.text).trim())
+    .concat(unfilled)
     .filter((text) => text !== '')
-    .slice(0, FIELD_QUESTION_READ_AS_MAX_ENTRIES)
     .map((text) => clipText(text, FIELD_QUESTION_READ_AS_MAX_CHARACTERS))
+  // Long names can be the same once cut.
+  const readAs = [...new Set(texts)].slice(0, FIELD_QUESTION_READ_AS_MAX_ENTRIES)
   return { step, readAs, values }
 }
 
@@ -171,7 +197,8 @@ export function fieldQuestions(
       field.question?.prompt ?? `What is the lot’s ${FIELD_NAMES[field.field]}?`,
       QUESTION_STEP_PROMPT_MAX_CHARACTERS,
     )
-    return { field, prompt, ...stepOf(field, settings, prompt) }
+    const unfilled = field.field === 'mpn' ? unfilledMakers(asked, fields) : []
+    return { field, prompt, ...stepOf(field, settings, prompt, unfilled) }
   })
   const steps: AskedSteps = Object.fromEntries(worked.map((item) => [item.field.field, item.step]))
   return worked.map(({ field, prompt, step, readAs, values }) => {
