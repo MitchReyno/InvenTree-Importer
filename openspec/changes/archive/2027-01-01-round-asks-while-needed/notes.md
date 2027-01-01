@@ -139,7 +139,7 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
   - The header's Inventory step said "Waiting for you" while a queued recovery was all a round had left, though nobody was needed. Round 7's fix made the step read as unfinished, and unfinished reads as waiting. Round 10 settled that an import that needs somebody never reads otherwise; this is the other half. No step waits for the operator unless the import itself does or has failed (`segmentSteps`).
   - Not blocking, fixed: the two Added tests skipped round numbers and used a Part result without two required fields.
 
-- **2027-01-01, review round 20 (`085550079`, Codex `gpt-6.3-astra`), none blocking and one not, introduced and left:** a later round never counts as taking up an order that was left as it is, since that one was sent. So its round keeps asking. It is recorded on #1505, which owns what a later round left out.
+- **2027-01-01, review round 20 (`085550079`, Codex `gpt-6.3-astra`), none blocking and one not, pre-existing and left:** a later round never counts as taking up an order that was left as it is, since that one was sent. So its round keeps asking, as every such round did before this change. It is recorded on #1505, which owns what a later round left out.
 
 - **2027-01-01, review round 21 (`138b2b845`, `main` taken in, Codex `gpt-6.3-astra`), none blocking and one not, introduced and fixed:** the lots that were retired and those left out were read one after the other. `main` now pipelines reads that don't need each other (`allAnswered`), so they are sent together.
 
@@ -148,6 +148,8 @@ The other matches run, settle, recover or approve rounds, or are the enum's own 
 - **2027-01-01, review round 22 (`e30756f91`, `main` taken in, Codex `gpt-6.3-astra`), none blocking and one not, introduced:** the Changes proof's count of rounds to queue is always 0. It is fixed in `by-hand-step-record`.
 
 - **2027-01-01, delivered by #1780.**
+
+- **2027-01-01, review of the archive (`e004fae25`, Codex `gpt-6.3-astra`), four blocking and one not, all in the wording:** the synced rules said more than the code does. They now leave out a round the runner is working on, tell a kept record from what it ruled out, limit the Batches page to the latest round (#1706), and say what comes before "Waiting to be queued". Round 20's origin above is corrected to pre-existing.
 
 ## Final open items
 

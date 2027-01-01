@@ -228,9 +228,9 @@ Added, Records, the lot page and Ready to add SHALL say, from one claim, what a 
 
 ### Requirement: When a round needs the operator
 
-A round SHALL ask for the operator only while they have something left to do about it, and attention, Added and its count, the header and the Batches page SHALL agree on what that is. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask. What a round didn't make SHALL still be said and counted as not made once nobody is needed for it, unless a later round took it up. Added's filter SHALL cover every round, so a page open on one round SHALL link to all of them in its place and say how many need attention.
+A round SHALL ask for the operator only while they have something left to do about it, and attention, Added and its count, the header and the Batches page SHALL agree on what that is for the same round. The Batches page speaks only of a batch's latest round. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask. An unfinished round that the runner is working on SHALL NOT ask, since what isn't known yet may still be answered. What a round didn't make SHALL still be said and counted as not made once nobody is needed for it, unless a later round took it up. A record the operator kept as it was found SHALL be said as kept and not counted, while what it ruled out is counted. Added's filter SHALL cover every round, so a page open on one round SHALL link to all of them in its place and say how many need attention.
 
-What a round didn't make SHALL be accounted for when a later round took it up, when the operator kept the record as it was found, or when one of these holds:
+What a round fell short in SHALL be accounted for when a later round took it up, when it is a record the operator kept as it was found, or when one of these holds:
 
 - it needed a record the operator kept, and no lot it could be for can be prepared again;
 - every lot it could be for is excluded, and it wasn't to go on a record this round made.
@@ -239,7 +239,7 @@ Every lot that uses the same Part or record SHALL count as one a step could be f
 
 #### Scenario: Kept as found
 
-- **GIVEN** a settled round whose only unmade step is one whose record the operator kept as it was found
+- **GIVEN** a settled round that fell short only in a record the operator kept as it was found
 - **WHEN** the batch's attention is read
 - **THEN** the round isn't listed and doesn't count as failed.
 
