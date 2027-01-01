@@ -14,8 +14,9 @@ const STEP_MINUTES = 20
 const JOB_MINUTES = 30
 const OTHER_JOB_MINUTES = 10
 const CASE_MS = 120_000
-// Jobs that do only deep work, as step and job minutes.
+// Jobs that do deep work past the common limits, as step and job minutes.
 const DEEP_JOBS = {
+  unit: ['${{ inputs.deep && 30 || 20 }}', '${{ inputs.deep && 40 || 30 }}'],
   'contracts-deep': [40, 50],
   'integration-deep': [50, 60],
   'functional-deep': [50, 60],

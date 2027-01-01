@@ -111,7 +111,7 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 - A case that needs longer than two minutes, such as a long seeded sequence, sets its own `timeout`. Do not set a shorter one to keep a test fast: that is a budget's work, and a slow runner would fail a required check. Some intake tests still set a shorter one from before this rule.
 - Contracts' deep project has 18 minutes a case, since one large contract's case can run for minutes in the `deep` profile. The step's limit covers every case together, so it can stop the run first.
 - `pytest` has no limit for one case, and the end-to-end fixture's own tests have five minutes. `pnpm test:tooling` stops a file after five minutes.
-- In a [deep run](#deep-runs-in-ci) a Node package's case has 5 minutes. The jobs that do only deep work have longer limits: 40 minutes for the Contracts deep step and 50 for an integration or functional deep job's, where a case has none.
+- In a [deep run](#deep-runs-in-ci) a Node package's case has 5 minutes. The intake unit step has 30 minutes, and the jobs that do only deep work have longer limits: 40 minutes for the Contracts deep step and 50 for an integration or functional deep job's, where a case has none.
 
 ## Run profiles and the test kit
 

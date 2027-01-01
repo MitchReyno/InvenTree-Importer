@@ -58,7 +58,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.deep && 40 || 30 }}
     # Sequence and property tests run the pinned ci counts, or ten times them in a deep run.
     env:
       TEST_PROFILE: ${{ inputs.deep && 'deep' || 'ci' }}
@@ -73,7 +73,7 @@ jobs:
       - name: Test report directory
         run: mkdir -p "$RUNNER_TEMP/test-reports"
       - name: Run intake unit tests
-        timeout-minutes: 20
+        timeout-minutes: ${{ inputs.deep && 30 || 20 }}
         # With its kind switched on, the run also measures coverage into coverage/, which the
         # Coverage job gathers. An empty directory name measures nothing.
         env:
