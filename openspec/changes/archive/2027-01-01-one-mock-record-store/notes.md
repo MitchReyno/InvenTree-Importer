@@ -51,3 +51,4 @@ Code, paths, config and the guide clean. One sentence above and two in the PR bo
 ## Open items
 
 - \#1329 (Pre-existing): a category whose parent isn't held reads as top level. This change keeps it.
+- \#1888 (Pre-existing): a sequence test over its speed budget, seen in #1885's CI run.
