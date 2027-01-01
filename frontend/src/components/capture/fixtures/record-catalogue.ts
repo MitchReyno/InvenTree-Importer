@@ -1,6 +1,7 @@
 import {
   CATALOGUE_CANDIDATE_LIMIT,
   CATALOGUE_SEARCH_PAGE_SIZE,
+  validate,
   type CatalogueModelDto,
   type CatalogueRecordDto,
 } from '@invimport/contracts'
@@ -51,12 +52,14 @@ export function recordCatalogue(records: readonly CatalogueRecordDto[], targetCo
         held.flatMap((record) => as(model, record)),
         CATALOGUE_CANDIDATE_LIMIT,
       )
-      return {
+      const answer = {
         model,
         target_context_id: targetContextId,
         candidates,
         coverage,
       }
+      validate('CatalogueCandidates', answer)
+      return answer
     },
     search: async (_batch: string, model: CatalogueModelDto, query: string) => {
       const words = query.toLowerCase().split(/\s+/)
@@ -66,7 +69,7 @@ export function recordCatalogue(records: readonly CatalogueRecordDto[], targetCo
         CATALOGUE_SEARCH_PAGE_SIZE,
       )
       const record = ofModel.find(({ pk }) => pk === query)
-      return {
+      const answer = {
         model,
         target_context_id: targetContextId,
         query,
@@ -74,6 +77,9 @@ export function recordCatalogue(records: readonly CatalogueRecordDto[], targetCo
         coverage,
         exact_id: exactId(query, record),
       }
+      // Refuses a query the server would too (`requireQuery`, intake-server/src/capture/catalogue.ts).
+      validate('CatalogueSearch', answer)
+      return answer
     },
   } as unknown as CatalogueClient
 }

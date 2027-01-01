@@ -858,15 +858,18 @@ test('a reload that began before a record was read keeps the choice of it', asyn
   const after = nextCapture(before, { events: 1, batch: 1 })
   const recordReads = [async () => batchRecords(before)]
   render(
-    <Batch
-      id={before.id}
-      client={
-        { read: vi.fn(() => reads.shift()!()), observe: () => slow.promise } as unknown as Client
-      }
-      manual={{} as ManualClient}
-      route={`${before.id}/review/records`}
-      onDirtyChange={vi.fn()}
-    />,
+    // A poll on a slow run would take the read the reload is given.
+    <RetainedPollIntervalContext.Provider value={false}>
+      <Batch
+        id={before.id}
+        client={
+          { read: vi.fn(() => reads.shift()!()), observe: () => slow.promise } as unknown as Client
+        }
+        manual={{} as ManualClient}
+        route={`${before.id}/review/records`}
+        onDirtyChange={vi.fn()}
+      />
+    </RetainedPollIntervalContext.Provider>,
     {
       cache,
       clients: {

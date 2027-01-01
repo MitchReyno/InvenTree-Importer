@@ -127,3 +127,11 @@ One blocking, three not. All fixed.
 
 - Round 9's fix let an old answer stand for the same text typed again after InvenTree had failed, which hid the failure. An answer now ends with the text it was for.
 - Three fixtures: the reload test's Records replies come from `batchRecords`, the other operator's supplier edit raises the revisions and stream position, and the picker fixture keeps to the page sizes the server does.
+
+## Round 11 (Codex, on c5e6ea932)
+
+Nothing blocking, two not. CI then failed two tests, so the two were fixed in the same commit.
+
+- `readBatch` belongs to the signed-in operator and has its lots' notes. `recordCatalogue` checks its requests and replies against the contracts.
+- The reload test gave its prepared read to the page's poll on a slow run, so it turns the poll off. Waiting past a poll made it fail before, and pass now.
+- The contract test of the catalogue route's path names the two new models.

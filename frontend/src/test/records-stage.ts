@@ -1,6 +1,7 @@
 // Fixtures shared by the RecordsStage component tests.
 
 import {
+  captureNote,
   captureSnapshot,
   EMPTY_CAPTURE,
   OPERATOR_LOT,
@@ -162,9 +163,16 @@ export const batch = {
 
 const { notes: _notes, ...whole } = batch
 
-/** The same batch as the server reads it out whole. */
+/** The batch's own note, and one for each lot an operator added (`note`, capture/capture.service.ts). */
+const notes = [null, ...batch.lots.map((item) => item.id)].map((subject_id, n) =>
+  captureNote({ id: id(960 + n), subject_id, actor_id: fixtureScope.actorId }),
+)
+
+/** The same batch as the server reads it out whole, to the operator signed in on the page. */
 export const readBatch = captureSnapshot({
   ...whole,
+  actor_id: fixtureScope.actorId,
+  notes,
   defaults: { location: { mode: 'unset' } },
   // One event for its creation, one for each revision since, and one for each record read.
   cursor: { stream_id: TEST_IDS.stream, sequence: String(7 + batch.observations.length) },
