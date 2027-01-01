@@ -385,7 +385,7 @@ function repeatedShareable(
  *
  * A validator compiled from the result accepts and rejects exactly what the inlined schema does:
  * contracts that use any reference or `unevaluated*` keyword, or hold data that is not plain
- * JSON, are left out, as all are while a built-in prototype has a `toJSON`, and a fragment is shared only where it validates the same on its own. Its error list can be shorter, because ajv
+ * JSON, are left out, as all are if `Object.prototype` or `Array.prototype` has a `toJSON`, and a fragment is shared only where it validates the same on its own. Its error list can be shorter, because ajv
  * stops a referenced schema at its first error even inside `anyOf`, so diagnostics must come
  * from the inlined schema.
  */
