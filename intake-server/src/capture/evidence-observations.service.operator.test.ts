@@ -269,6 +269,18 @@ describe('evidence-observations.service', () => {
       ])
     })
 
+    test('stays when another region of the item is marked the same as something else', async () => {
+      const { edit, observe, one, placed, three } = await group('shown')
+      const other = observe(4, FIRST, shows)
+
+      await edit(mark(three, other))
+      assert.deepEqual(placed(), [
+        [FIRST, null],
+        [FIRST, one],
+        [FIRST, other],
+      ])
+    })
+
     test('goes to another lot of a split with the region it is marked the same as', async () => {
       const { client, one, placed } = await group('shown')
 
