@@ -253,6 +253,18 @@ describe('inputs.service', () => {
       assert.lengthOf(await read(Array.from({ length: 100 }, () => [LOT])), 100)
     })
 
+    test('a scope is checked against the batch’s subjects, without reading the rest of Capture', async () => {
+      const { client, binding, queries } = fakeMediaBatch(batch)
+
+      await readMediaInputScopes(client, binding, FAKE_BATCH, [[LOT]])
+
+      assert.isTrue(queries.some(({ text }) => text.includes('capture_subject')))
+      assert.isFalse(queries.some(({ text }) => text.includes('capture_selection')))
+      await expect(
+        readMediaInputScopes(client, { ...binding, actorId: testId('a', 9) }, FAKE_BATCH, [[LOT]]),
+      ).rejects.toMatchObject({ code: 'not_found', statusCode: 404 })
+    })
+
     test('the batch is read without the locks a command takes', async () => {
       const read = fakeMediaBatch(batch)
       const locked = fakeMediaBatch(batch)

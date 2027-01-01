@@ -22,6 +22,7 @@ import {
   activateOwnedDeployment,
   insertOwnedDeployment,
   ownedProfile,
+  type OwnedDeployment,
 } from '#/dev/owned-deployment.ts'
 import { registerAgents } from '#/agents/routes.ts'
 import { lockCaptureForEdit } from '#/capture/capture.service.ts'
@@ -48,7 +49,7 @@ import type {
   CaptureObservationDto,
   CaptureSnapshotDto,
 } from '@invimport/contracts'
-import { isolatedDatabase, seedAuthority } from './database.ts'
+import { cloneFormedTemplate, isolatedDatabase, seedAuthority } from './database.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import type { FakeBehaviour } from '../fixtures/inventree-1.5.0-shared.ts'
 import { FAKE_READER_TOKEN } from '#/dev/fake-tokens.ts'
@@ -86,50 +87,120 @@ function effectsDeployment(options: { fourth?: boolean; designated?: boolean }) 
 
 export type ManualFixture = Awaited<ReturnType<typeof manualFixture>>
 
+/** The batch `seedCapture` makes, as it was when its last edit was saved. */
+interface SeededBatch {
+  batch: CaptureSnapshotDto
+  a: CaptureSnapshotDto['lots'][number]
+  b: CaptureSnapshotDto['lots'][number]
+  partId: string
+}
+
+/** A sealed database holding one seeded batch and its deployment, for `manualFixture` to clone. */
+export interface SeededSource {
+  databaseName: string
+  identity: { actor: string; target: string; context: string }
+  deployment: OwnedDeployment
+  seeded: SeededBatch
+}
+
+/** What a manual fixture serves and who it is for. */
+export interface ManualFixtureOptions {
+  media?: boolean
+  /** Offers Fetch PDF over these, with `media`. */
+  datasheets?: DatasheetSources
+  /**
+   * An `owned-fake-effects/4` deployment on build `bench-effects/4`, which preparation encodes
+   * `bench-effects-plan/4` for, in place of `/5`'s.
+   */
+  fourth?: boolean
+  /**
+   * Names a designated server's capability, for what preparation says of one.
+   * Nothing can be applied: only a designated profile may hold it.
+   */
+  designated?: boolean
+  /**
+   * Also serves synthetic Processing on the same disposable database, for connected journeys.
+   * Preparation has no Match step without `match`.
+   */
+  processing?: boolean
+  /** Serves the app in sign-in mode, with the owner signed in through a test issuer. */
+  signIn?: boolean
+  /**
+   * Serves Match on the same database: Capture's Match hooks, and Match's reads over the fake for both
+   * the sweep and preparation's validation. Implies `processing`. Without it, `/5`'s preparation
+   * still reads the catalogue lists its new drafts could clash with, as `main.ts` lets it.
+   */
+  match?: boolean
+  /**
+   * Also gives the Examine lead and lot sessions their roles and agent settings, so a test can
+   * form agent-made lots with `formedBatch` on this fixture. Implies `match`.
+   */
+  sessions?: boolean
+  /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
+  wrapMatchReader?: (reader: MatchReader) => MatchReader
+  /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
+  orders?: boolean
+  /**
+   * Clones this database instead of seeding one, with its own roles, blob root, gate and fake.
+   * The other options must be those it was sealed with.
+   */
+  source?: SeededSource
+}
+
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
 export async function manualFixture(
-  options: {
-    media?: boolean
-    /** Offers Fetch PDF over these, with `media`. */
-    datasheets?: DatasheetSources
-    /**
-     * An `owned-fake-effects/4` deployment on build `bench-effects/4`, which preparation encodes
-     * `bench-effects-plan/4` for, in place of `/5`'s.
-     */
-    fourth?: boolean
-    /**
-     * Names a designated server's capability, for what preparation says of one.
-     * Nothing can be applied: only a designated profile may hold it.
-     */
-    designated?: boolean
-    /**
-     * Also serves synthetic Processing on the same disposable database, for connected journeys.
-     * Preparation has no Match step without `match`.
-     */
-    processing?: boolean
-    /** Serves the app in sign-in mode, with the owner signed in through a test issuer. */
-    signIn?: boolean
-    /**
-     * Serves Match on the same database: Capture's Match hooks, and Match's reads over the fake for both
-     * the sweep and preparation's validation. Implies `processing`. Without it, `/5`'s preparation
-     * still reads the catalogue lists its new drafts could clash with, as `main.ts` lets it.
-     */
-    match?: boolean
-    /**
-     * Also gives the Examine lead and lot sessions their roles and agent settings, so a test can
-     * form agent-made lots with `formedBatch` on this fixture. Implies `match`.
-     */
-    sessions?: boolean
-    /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
-    wrapMatchReader?: (reader: MatchReader) => MatchReader
-    /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
-    orders?: boolean
-  } = {},
+  options: ManualFixtureOptions = {},
   /**
    * Registers each allocation's release as it is made, so a setup that fails partway is still
    * cleaned up. The owner releases everything; `dispose` is then refused.
    */
   own?: Own,
+) {
+  if (own) {
+    return buildManualFixture(options, own, true)
+  }
+  const releases: (() => Promise<void>)[] = []
+  try {
+    return await buildManualFixture(options, (release) => releases.push(release), false)
+  } catch (error) {
+    // The caller gets no fixture to dispose, so what setup made is released here.
+    throw await releasedAfter(error, releases.reverse())
+  }
+}
+
+/** Runs every release in order, whichever of them fail, and returns the failures. */
+async function releaseAll(releases: readonly (() => Promise<unknown>)[]) {
+  const failures: unknown[] = []
+  for (const release of releases) {
+    try {
+      await release()
+    } catch (failure) {
+      failures.push(failure)
+    }
+  }
+  return failures
+}
+
+function throwReleaseFailures(failures: readonly unknown[]) {
+  if (failures.length > 0) {
+    throw new AggregateError(failures, 'manual_fixture_cleanup_failed')
+  }
+}
+
+/** Runs every release, and gives the error to throw: `error`, with any release that failed too. */
+async function releasedAfter(error: unknown, releases: readonly (() => Promise<unknown>)[]) {
+  const failures = await releaseAll(releases)
+  return failures.length > 0
+    ? new AggregateError([error, ...failures], 'manual_fixture_cleanup_failed')
+    : error
+}
+
+async function buildManualFixture(
+  options: ManualFixtureOptions,
+  /** Takes each allocation's release as it is made. */
+  release: Own,
+  /** Whether the caller's owner releases everything, so `dispose` is refused. */
+  owned: boolean,
 ) {
   if (options.sessions) {
     options = { ...options, match: true }
@@ -138,14 +209,14 @@ export async function manualFixture(
     options = { ...options, processing: true }
   }
   const { build, capability } = effectsDeployment(options)
-  const db = await isolatedDatabase()
-  own?.(() => db.dispose())
-  const identity = await seedAuthority(
-    db.pool,
-    options.designated ? { profile: 'designated-inventree' } : {},
-  )
+  const { source } = options
+  const db = source ? await cloneFormedTemplate(source.databaseName) : await isolatedDatabase()
+  release(() => db.dispose())
+  const identity = source
+    ? { ...source.identity }
+    : await seedAuthority(db.pool, options.designated ? { profile: 'designated-inventree' } : {})
   const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-manual-')))
-  own?.(() => rm(root, { recursive: true, force: true }))
+  release(() => rm(root, { recursive: true, force: true }))
   const blobRoot = join(root, 'blobs')
   const store = options.media
     ? await BlobStore.initialize(blobRoot, await readMediaStoreIdentity(db.pool))
@@ -158,10 +229,23 @@ export async function manualFixture(
   }
   const fakeBehaviour: FakeBehaviour = options.fourth ? 'inventree-1.5.0' : 'inventree-1.5.0-fifth'
   let fake = await inventoryFake(db.pool, 0, true, true, true, fakeBehaviour)
-  own?.(() => fake.close())
+  release(() => fake.close())
   // The app reads through the fake's own origin, so nothing contacts the designated one.
   const origin = options.designated ? 'https://inventory.example' : fake.origin
   const deployment = await transaction(db.pool, async (client) => {
+    if (source) {
+      // The cloned rows name the sealed fixture's fake. Nothing else in the database does.
+      await client.query('SET LOCAL session_replication_role = replica')
+      await client.query('UPDATE executor_deployment SET origin = $2 WHERE id = $1', [
+        source.deployment.deploymentId,
+        origin,
+      ])
+      await client.query(
+        'UPDATE executor_origin_target SET listener = executor_origin_listener($2) WHERE target_id = $1',
+        [identity.target, origin],
+      )
+      return { ...source.deployment, origin }
+    }
     const inserted = await insertOwnedDeployment(client, {
       targetId: identity.target,
       contextId: identity.context,
@@ -194,7 +278,7 @@ export async function manualFixture(
       purpose === 'api' ? DEFAULT_POOL_CONNECTIONS + WEB_CONNECTION_LIMIT : 6,
     )
     roles.push(name)
-    own?.(() => dropRole(name))
+    release(() => dropRole(name))
     if (purpose === 'api') {
       await grantFoundation(db.pool, name)
       await grantAccess(db.pool, name)
@@ -220,7 +304,7 @@ export async function manualFixture(
     }
     const connection = database(url)
     connections.push(connection)
-    own?.(() => connection.close())
+    release(() => connection.close())
     return { name, url, ...connection }
   }
   const api = await role('api')
@@ -276,7 +360,7 @@ export async function manualFixture(
     readOrders: (operation, timeoutMs) => transport.readOrders(targetBinding, operation, timeoutMs),
   })
   const signIn = options.signIn ? await manualSignIn(config, api.pool) : undefined
-  own?.(async () => signIn?.issuer.close())
+  release(async () => signIn?.issuer.close())
   /** Every route the app registered, for tests that walk them. */
   const routes: { method: string; url: string }[] = []
   let app: ReturnType<typeof createServer> | undefined
@@ -387,8 +471,55 @@ export async function manualFixture(
     })
     return { status: response.status, value: await response.json() }
   }
-  own?.(() => stop())
+  release(() => stop())
   await start()
+
+  /** A seeded batch as tests use it: its latest snapshot, and edits that keep that up to date. */
+  function seededCapture({ batch: saved, a, b, partId }: SeededBatch) {
+    let batch = saved
+    return {
+      get batch() {
+        return batch
+      },
+      a,
+      b,
+      partId,
+      async edit(change: CaptureEditDto['change']) {
+        batch = await editCapture(batch, change)
+      },
+    }
+  }
+
+  async function editCapture(batch: CaptureSnapshotDto, change: CaptureEditDto['change']) {
+    const result = await http(`/batches/${batch.id}/edits`, {
+      expected_revision: batch.revision,
+      change,
+    })
+    if (result.status !== 200) {
+      throw new Error(`manual_fixture_edit_failed:${JSON.stringify(result.value)}`)
+    }
+    return result.value as CaptureSnapshotDto
+  }
+
+  let usersClosed: Promise<void> | undefined
+  let sealed = false
+  /** Closes everything that uses the database, once. The roles and the files stay. */
+  function closeUsers() {
+    usersClosed ??= closeEveryUser()
+    return usersClosed
+  }
+
+  async function closeEveryUser() {
+    throwReleaseFailures(
+      await releaseAll([
+        stop,
+        async () => signIn?.issuer.close(),
+        () => fake.close(),
+        ...connections.map((connection) => () => connection.close()),
+      ]),
+    )
+  }
+
   return {
     db,
     store,
@@ -433,14 +564,7 @@ export async function manualFixture(
       }
       let batch = created.value as CaptureSnapshotDto
       async function edit(change: CaptureEditDto['change']) {
-        const result = await http(`/batches/${batch.id}/edits`, {
-          expected_revision: batch.revision,
-          change,
-        })
-        if (result.status !== 200) {
-          throw new Error(`manual_fixture_edit_failed:${JSON.stringify(result.value)}`)
-        }
-        batch = result.value
+        batch = await editCapture(batch, change)
       }
       await edit({ kind: 'add_part', label: 'Shared existing resistor' })
       const partId = batch.parts[0].id
@@ -483,31 +607,49 @@ export async function manualFixture(
         quantity: { mode: 'set', value: '23' },
         location: await observe('location', '48'),
       })
+      return seededCapture({ batch, a, b, partId })
+    },
+    /** The batch the source was sealed with. */
+    clonedCapture() {
+      if (!source) {
+        throw new Error('manual_fixture_has_no_source')
+      }
+      return seededCapture(structuredClone(source.seeded))
+    },
+    /**
+     * Keeps the database, with no sessions, under `databaseName` for later fixtures to clone. Its
+     * roles go with it, and this fixture is then finished.
+     */
+    async seal(databaseName: string, { batch, a, b, partId }: SeededBatch): Promise<SeededSource> {
+      if (owned) {
+        throw new Error('manual_fixture_released_by_owner')
+      }
+      await closeUsers()
+      await db.retainAsTemplate(databaseName, roles)
+      sealed = true
+      await rm(root, { recursive: true, force: true })
       return {
-        get batch() {
-          return batch
-        },
-        a,
-        b,
-        partId,
-        edit,
+        databaseName,
+        identity,
+        deployment,
+        seeded: structuredClone({ batch, a, b, partId }),
       }
     },
     async dispose() {
-      if (own) {
+      if (owned) {
         throw new Error('manual_fixture_released_by_owner')
       }
-      await stop()
-      await signIn?.issuer.close()
-      await fake.close()
-      for (const connection of connections) {
-        await connection.close()
-      }
-      for (const name of [...roles].reverse()) {
-        await dropRole(name)
-      }
-      await db.dispose()
-      await rm(root, { recursive: true, force: true })
+      // A sealed database is no longer this fixture's: the process that sealed it drops it.
+      const databaseReleases = sealed
+        ? []
+        : [...[...roles].reverse().map((name) => () => dropRole(name)), () => db.dispose()]
+      throwReleaseFailures(
+        await releaseAll([
+          closeUsers,
+          ...databaseReleases,
+          () => rm(root, { recursive: true, force: true }),
+        ]),
+      )
     },
   }
 }
