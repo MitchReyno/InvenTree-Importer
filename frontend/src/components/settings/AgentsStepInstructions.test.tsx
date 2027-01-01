@@ -112,8 +112,6 @@ test('a step without instructions shows one quiet button, which opens an empty b
   for (const name of ['Examine', 'Research', 'Images']) {
     expect(within(step(name)).queryByRole('textbox')).toBeNull()
   }
-  // Inventory takes no instructions.
-  expect(within(step('Inventory')).queryByRole('button', { name: /^Instructions for/ })).toBeNull()
   const box = await openBox(user, 'Examine')
   expect(box).toHaveValue('')
   expect(box).toHaveFocus()

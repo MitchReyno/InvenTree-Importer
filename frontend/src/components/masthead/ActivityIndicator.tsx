@@ -73,7 +73,7 @@ export function ActivityIndicator({
   // doesn't count the batch. A newer partial header read couldn't count it, so older counts don't
   // stand in.
   const attentionNewer = useReadNewer(attentionKey, workKey)
-  const headerCounts = !!data?.batch_steps?.some((entry) => entry.batch_id === batchId)
+  const headerCounts = !!data?.batch_steps.some((entry) => entry.batch_id === batchId)
   const countsFromAttention =
     !!cached.attention && (attentionNewer || (!headerCounts && !data?.work_truncated))
   // Bars move only while the reads that drew them started after the newest change the app heard of.

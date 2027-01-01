@@ -142,6 +142,7 @@ function setup(initial = batch, workspace = rounds(), purchaseOrders = true) {
       writes: 'local_inventree',
       purchase_orders: purchaseOrders,
       navigation_url: 'http://127.0.0.1:4320/',
+      kind: 'configured',
     },
   })
   let read = workspace

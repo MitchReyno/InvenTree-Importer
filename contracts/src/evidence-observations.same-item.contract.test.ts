@@ -109,7 +109,7 @@ test('observations of one lot with the same markings are possible duplicates unt
   )
 })
 
-test('the batch list may carry step counts, evidence counts and possible duplicates', () => {
+test('the batch list counts possible duplicates, and may carry step and evidence counts', () => {
   const step = { jobs: 2, ready: 1, running: 1 }
   const workflow = {
     lots: 5,
@@ -121,6 +121,7 @@ test('the batch list may carry step counts, evidence counts and possible duplica
     active_jobs: 1,
     latest_round: null,
     thumbnail: null,
+    possible_duplicates: 0,
   }
   const list = (extra: object) => ({
     batches: [

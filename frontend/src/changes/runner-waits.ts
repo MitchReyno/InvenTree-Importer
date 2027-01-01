@@ -24,7 +24,7 @@ const REASONS: Record<WaitReason, (waiting: Waiting) => string> = {
   server_version_unsupported: ({ waits, writesTo, capability }) => {
     const { sent, starts } = WORDS[waits]
     const destination = approvalDestination(writesTo)
-    const supported = supportedInventreeText(capability ?? '')
+    const supported = supportedInventreeText(capability)
     return `${destination} runs a version ${sent} can’t be sent to, so nothing is sent. ${supported ? `It needs ${supported}. ` : ''}${PROMISES.check_passed(starts, `${destination} runs a supported version`)}`
   },
   server_version_unreadable: ({ waits, writesTo }) => {

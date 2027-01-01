@@ -73,6 +73,7 @@ function examineRead(questions: ProcessingQuestionDto[], captureRevision = '8') 
         input_sha256: 'a'.repeat(64),
         attempt_number: '1',
         qualification: 'fixture_only',
+        can_cancel: true,
         session_state: 'running',
         // As `decideContinuation` returns for a running session (`agents/session/continuation.service.ts`).
         continuation: { action: 'running', needs: [] },

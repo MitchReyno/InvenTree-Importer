@@ -538,6 +538,7 @@ const captureClient = {
           open_questions: 0,
           active_jobs: 0,
           evidence: { photos: 3, documents: 1, other: 0 },
+          possible_duplicates: 0,
           latest_round: {
             run_id: '40000000-0000-4000-8000-000000000004',
             round_number: '1',
@@ -646,6 +647,7 @@ const sessionJob = (
   input_sha256: 'a'.repeat(64),
   attempt_number: '1',
   qualification: 'native_unverified',
+  can_cancel: true,
   session_state: 'running',
   latest_status: { text, at },
   proposals: [],

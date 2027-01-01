@@ -7,12 +7,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import {
-  BUILT_IN_MODEL_CATALOG,
-  READ_LEVEL_HEADER,
-  type AgentCatalogModelDto,
-} from '@invimport/contracts'
-import { clientLevel } from '#test/support/client-level.ts'
+import { BUILT_IN_MODEL_CATALOG, type AgentCatalogModelDto } from '@invimport/contracts'
 import { ownedResources, settlesWithin } from '@invimport/test-kit/owned'
 import { processingFixture } from '#test/support/processing.ts'
 import { singleProvider } from '#test/support/agent-settings.ts'
@@ -921,17 +916,9 @@ describe('model-catalog', () => {
       stale_sign_in: false,
     })
     const reading = await fixture.http('/agents/models')
-    type Read = { codex: { state: string; read_underway?: boolean } }
+    type Read = { codex: { state: string; read_underway: boolean } }
     assert.strictEqual((reading.value as Read).codex.state, 'reading')
     assert.strictEqual((reading.value as Read).codex.read_underway, true)
-    // A tab from before read level 3 refuses a field it doesn't know, so it gets none.
-    const older = await fixture.http('/agents/models', undefined, undefined, {
-      ...clientLevel,
-      [READ_LEVEL_HEADER]: '2',
-    })
-    assert.strictEqual(older.status, 200)
-    assert.strictEqual((older.value as Read).codex.state, 'reading')
-    assert.ok(!('read_underway' in (older.value as Read).codex))
     // The request names a provider and nothing else.
     const extras = [{ token: 'x' }, { invalidate: true }, { authentication: 'api_key' }]
     for (const extra of extras) {

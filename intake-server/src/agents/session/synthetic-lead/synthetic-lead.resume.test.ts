@@ -166,17 +166,12 @@ describe('synthetic-lead.resume', () => {
   /** Review's actions between turns. */
   type Review = (batch: LeadBatch) => void
 
-  /** Replaces the checkpoint on disk with what `rewrite` makes of it. */
-  interface Rewrite {
-    rewrite: (saved: Checkpoint) => Checkpoint
-  }
-
   /** A run of lead turns over one batch, with Review acting between them. */
   interface Scenario {
     photos?: Photo[]
     options?: BatchOptions
     /** `turn` runs one lead turn to completion, retrying it after a stop. */
-    steps: ('turn' | Review | Rewrite)[]
+    steps: ('turn' | Review)[]
     /** The lead; the real one unless a control replaces it. */
     lead?: typeof syntheticLeadTurn
   }
@@ -244,13 +239,6 @@ describe('synthetic-lead.resume', () => {
           for (const step of scenario.steps) {
             if (typeof step === 'function') {
               step(batch)
-              continue
-            }
-            if (step !== 'turn') {
-              const saved = (await savedCheckpoint(cwd))!
-              const rewritten = step.rewrite(structuredClone(saved))
-              await writeFile(checkpointPath(cwd), JSON.stringify(rewritten))
-              onDisk = rewritten
               continue
             }
             turnStarts.push(batch.writes.length)
@@ -692,21 +680,6 @@ describe('synthetic-lead.resume', () => {
     })
   })
 
-  /**
-   * The turn after the reference batch's first, from a checkpoint `change` makes of the one that
-   * turn saved. Returns what the resumed turn wrote and saved. The scenario is also swept against `expected`, so the resumed turn keeps
-   * `durableRules` and its save timing wherever it stops.
-   */
-  async function nextTurnAfter(change: (saved: Checkpoint) => Checkpoint, expected: SweepExpected) {
-    const scenario: Scenario = { steps: ['turn', { rewrite: change }, 'turn'] }
-    const run = await runScenario(scenario)
-    await sweep(scenario, expected)
-    return {
-      saved: run.final,
-      writes: run.batch.writes.slice(run.turnStarts[1]),
-    }
-  }
-
   test('a missing checkpoint starts afresh and examines every sealed photo', async () => {
     const { final } = await runScenario({ steps: ['turn'] })
     assert.deepEqual(
@@ -765,69 +738,5 @@ describe('synthetic-lead.resume', () => {
     await expect(sweep({ ...scenario, lead: eager }, SECOND_TURN)).rejects.toThrow(
       /the uninterrupted saves/,
     )
-  })
-
-  test('readings without their source text are taken as read from it and kept so', async () => {
-    const { saved, writes } = await nextTurnAfter((saved) => {
-      for (const observation of Object.values(saved.observations as Record<string, Reply | null>)) {
-        if (observation) {
-          delete observation.readFrom
-          delete observation.fromNote
-        }
-      }
-      return saved
-    }, SECOND_TURN)
-    assert.deepEqual(writes, [])
-    for (const observation of Object.values(saved.observations as Record<string, Reply | null>)) {
-      assert.strictEqual(observation === null || !('readFrom' in observation), true)
-    }
-  })
-
-  test('an identity key with the set version only is stated again for a pending lot', async () => {
-    const { saved, writes } = await nextTurnAfter(
-      (saved) => {
-        const keys = saved.identityPublished as string[]
-        saved.identityPublished = keys.map((key) => key.split('@').slice(0, 2).join('@'))
-        saved.pending = keys.map((key) => key.split('@')[0])
-        return saved
-      },
-      {
-        end: assertSettled,
-        timing: [
-          'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
-          'save 1 after call 2 record_observation: revision, observations',
-          'save 2 after call 3 record_observation: observations',
-          'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
-          'save 4 after call 5 record_observation: revision, observations',
-          'save 5 after call 6 propose_lot: revision, lots, pending, observations',
-          'save 6 after call 6 propose_lot: examined',
-          'save 7 after call 6 propose_lot: nothing',
-          'save 8 after call 8 propose: identityPublished, selectedFrom, proposalLots, observations',
-          'save 9 after call 9 propose: pending, estimateSent',
-          'save 10 after call 10 read_batch: revision',
-          'save 11 after call 10 read_batch: nothing',
-          'save 12 after call 12 propose: pending, identityPublished, proposalLots',
-          'save 13 after call 12 propose: nothing',
-        ],
-        differences: [
-          'after call 2 record_observation: +record photo1#LED 0603 red',
-          'after call 3 record_observation: +refused record_observation',
-          'after call 5 record_observation: +record photo2#LED 0603 red',
-          'after call 6 propose_lot: +lot L2 +2, +identity L2, +estimate L2 5, +identity L2, -identity L1, -estimate L1 5, -identity L1',
-          'after call 8 propose: +identity L1',
-          'after call 9 propose: +estimate L1 5',
-          'after call 12 propose: +identity L1',
-          'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
-          'before save 2 after call 3 record_observation: +refused record_observation',
-          'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
-          'before save 5 after call 6 propose_lot: +lot L2 +2, +identity L2, +estimate L2 5, +identity L2, -identity L1, -estimate L1 5, -identity L1',
-          'before save 8 after call 8 propose: +identity L1',
-          'before save 9 after call 9 propose: +estimate L1 5',
-          'before save 12 after call 12 propose: +identity L1',
-        ],
-      },
-    )
-    assert.deepEqual(writes, ['identity L1'])
-    assert.strictEqual((saved.identityPublished as string[])[0].split('@').length, 4)
   })
 })

@@ -23,14 +23,12 @@ describe('why nothing is sent while the runner’s check doesn’t pass', () => 
     expect(why('files')).toMatch(/They are sent once the runner is restarted/)
   })
 
-  it('says which versions a plan needs, where the plan is known', () => {
-    const why = (of?: typeof capability) =>
-      waitReason('server_version_unsupported', { waits: 'files', writesTo, capability: of })
-
-    expect(why(capability)).toMatch(
+  it('says which versions the round’s plan needs', () => {
+    expect(
+      waitReason('server_version_unsupported', { waits: 'files', writesTo, capability }),
+    ).toMatch(
       /runs a version these files can’t be sent to, so nothing is sent\. It needs InvenTree 1\.7\.8 .*\. The runner keeps checking and sends them once .* runs a supported version\.$/,
     )
-    expect(why()).not.toMatch(/It needs/)
   })
 
   it.each([

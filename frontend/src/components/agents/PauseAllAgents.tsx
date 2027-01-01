@@ -22,7 +22,7 @@ function somePaused(list: AgentSessionListDto | undefined) {
     return false
   }
   // The account list is bounded; each session row says its own batch's pause, so both count.
-  const paused = (list.paused_batch_ids?.length ?? 0) > 0 || list.sessions.some((row) => row.paused)
+  const paused = list.paused_batch_ids.length > 0 || list.sessions.some((row) => row.paused)
 
   return paused || list.paused_truncated === true
 }

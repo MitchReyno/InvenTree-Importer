@@ -1016,7 +1016,7 @@ export const ProposalStaleReason = Type.Union(
  */
 /**
  * The agent-settings revision a decision used, or null when it was made without reading settings.
- * Absent from older servers.
+ * The server doesn't send it yet.
  */
 const settingsRevision = {
   settings_revision: Type.Optional(Type.Union([CursorSequence, Type.Null()])),
@@ -1053,7 +1053,7 @@ export const ProcessingJob = object({
   qualification: Type.Optional(
     Type.Union([Type.Literal('fixture_only'), Type.Literal('native_unverified')]),
   ),
-  can_cancel: Type.Optional(Type.Boolean()),
+  can_cancel: Type.Boolean(),
   blocked_code: Type.Optional(ProcessingBlocker),
   /**
    * The job waits for the operator but its attempt doesn't: a lot group member left waiting when

@@ -38,6 +38,8 @@ const round = (record_files: Files, revision = '3') =>
     batch_id: batch.id,
     revision,
     round_number: '1',
+    approved_at: '2026-11-08T09:30:00.000Z',
+    capability: 'owned-fake-effects/5',
     state: 'settled_complete',
     effect_certainty: 'confirmed',
     confirmed_stock_ids: ['7101'],
