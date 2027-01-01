@@ -148,6 +148,24 @@ test('after the query is removed, a hint cancels the remounted first read again'
   expect(registry.verified(keyA, again.mountOrder)).toBe(false)
 })
 
+test('a hint ends the proof of a read nothing classifies, and only of that one', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  const b = observe(keyB)
+  await settle(a.pending[0], 'a1')
+  await settle(b.pending[0], 'b1')
+
+  registry.noteHint((key) =>
+    key[3] === 'a' ? { command: true, display: true, unclassified: true } : COMMAND,
+  )
+  expect(registry.verified(keyA, a.mountOrder)).toBe(false)
+  expect(registry.verified(keyB, b.mountOrder)).toBe(true)
+
+  void a.observer.refetch()
+  await settle(a.pending[1], 'a2')
+  expect(registry.verified(keyA, a.mountOrder)).toBe(true)
+})
+
 test('coverage loss is a boundary for every key', async () => {
   const registry = freshReads(client)
   const a = observe(keyA)

@@ -193,6 +193,13 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Lifecycle of the new fields: `settled` is set when a request publishes, fails or is cancelled, and read only when the next begins. `reading` is set once a reload has joined its read, and read in the same place. `overdueAt` is set and cleared with `overdue`, and read by `#pastDue`.
   - Pre-review pass: searched every reader of `verified`, `unavailableSinceRead`, `settledAfterHint`, `overdue` and `beginWait`, every `useQuery(` and every `latest_status` display. Tried: a second reload, a late timer with a qualifying and a non-qualifying read landing first, eviction with and without a hint, a reply landing on Processing with and without a verified read, and a settings frame during a settings read. It found the lost reply above and two stale guides, both fixed.
 
+- PR-B3 final round (`gpt-6.2-sol` on `01b460a9b`, covering the merge and round 7's fixes): one Important finding, fixed.
+  - The header's workflow read ignored the 10 s deadline and the 15 s recovery, so Resume could stay on "Updating…". It now uses `useRecoveryInterval` and reads unavailable once the registry says so.
+  - Siblings: searched every `.track(` owner for one without the shared recovery. `useBatchAttention` had the same gap and is fixed. The session list's later pages poll every 10 s today, so PR-B5 (task 7) must give them the recovery when it stops that poll.
+  - Its task 7 note: qualify the Raw Output dialog's turn list and selected turn, which are separate reads.
+  - `#526` was closed as belonging to this PR, and is delivered here: a hint ends the proof of a read nothing classifies.
+  - Impact check: `unavailable` already stopped the pill, popover and Resume for a failed read, so the deadline reuses those paths. A late answer clears it, as does the recovery read.
+
 - The runner's sign-in is tested against a gate it is handed (`ChatGPTSignIn.test.tsx`), including a poll already out when the gate latches, and the App tests drive a real 1002 close into the gate App creates. App creates exactly one gate and hands that same object to its clients and to `WriteGateContext`, so the two compose; no single test drives a 1002 close into an open sign-in dialog.
 
 - Task 1.4's unknown-kind reset belongs with topics: under `/1` every hint reconciles every read, and the projection reads only sequence numbers, so an unknown retained row is a plain hint. Task 1.4's wording now says so, and task 3 sends unknown kinds as resets.

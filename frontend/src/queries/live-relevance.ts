@@ -122,6 +122,8 @@ export interface Relevance {
   command: boolean
   /** The signal makes this key's displayed read stale. */
   display: boolean
+  /** Nothing says what the key depends on, so its established proof ends too. */
+  unclassified?: true
 }
 
 /** A key's place in the classification, from its prefix-free resource segments. */
@@ -233,8 +235,10 @@ export function relevanceOf(queryKey: QueryKey, signal: LiveSignal): Relevance {
     return { command: false, display: false }
   }
   // An unclassified read is assumed affected by everything; whether it is refetched is separate.
-  // TODO(#526): its established verification survives the hint.
-  if (signal.kind !== 'changed' || key === undefined || key.relevanceClass === undefined) {
+  if (key?.relevanceClass === undefined) {
+    return { command: true, display: true, unclassified: true }
+  }
+  if (signal.kind !== 'changed') {
     return { command: true, display: true }
   }
   const sameBatch = key.batchId === signal.batchId

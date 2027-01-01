@@ -638,11 +638,20 @@ export class FreshReadRegistry {
     for (const entry of this.#entries.values()) {
       const relevance = relevant(entry.queryKey)
       if (relevance.display || relevance.command) {
-        entry.hints.push({ order, ...relevance, cursor: boundary ? undefined : cursor })
+        entry.hints.push({
+          order,
+          display: relevance.display,
+          command: relevance.command,
+          cursor: boundary ? undefined : cursor,
+        })
         if (entry.hints.length > MAX_STAMPED_HINTS) {
           const dropped = entry.hints.splice(0, entry.hints.length - MAX_STAMPED_HINTS)
           entry.hintsLostAt = dropped.at(-1)!.order
         }
+      }
+      if (relevance.unclassified) {
+        entry.verifiedRead = undefined
+        entry.verifiedData = undefined
       }
       if (relevance.display) {
         entry.displayStamp = order

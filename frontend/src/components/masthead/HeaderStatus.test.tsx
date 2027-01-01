@@ -20,6 +20,7 @@ import { LiveUpdates } from '#/components/operations/LiveUpdates'
 import { LIVE_PROTOCOL } from '@invimport/contracts'
 import type { HeaderClient } from '#/header/types'
 import {
+  type ApiClients,
   HeaderObservationsProvider,
   RetainedPollIntervalContext,
   UpdateHealthContext,
@@ -574,6 +575,65 @@ test('a status hint marks the sessions’ status lines updating until a read aft
     await cache.refetchQueries({ queryKey: serverQueryKey(fixtureScope, 'header-work') })
   })
   await waitFor(() => expect(panel).not.toHaveTextContent('Updating…'))
+})
+
+/** A paused batch's header on a healthy socket, with its workflow panel open. */
+async function pausedHeader() {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const api = client()
+  const cache = createServerQueryClient()
+  vi.mocked(api.work).mockImplementation(async () => ({
+    ...work(),
+    paused_batches: [{ batch_id: batchId, title: 'Packets' }],
+  }))
+  render(
+    <RetainedPollIntervalContext.Provider value={false}>
+      <HeaderStatus client={api} batchId={batchId} />
+    </RetainedPollIntervalContext.Provider>,
+    { cache, clients: { agents: { pause: vi.fn() } as unknown as ApiClients['agents'] } },
+  )
+  await user.click(await screen.findByRole('button', { name: 'Workflow activity' }))
+  const panel = screen.getByRole('dialog', { name: 'Workflow details' })
+  expect(await within(panel).findByRole('button', { name: 'Resume' })).toBeEnabled()
+
+  const hint = () =>
+    act(async () => {
+      freshReads(cache).noteHint()
+      void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'header-work') })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+  return { api, panel, hint }
+}
+
+test('a workflow read no answer replaces within 10 s of a change reads unavailable, Resume too, until one lands', async () => {
+  const { api, panel, hint } = await pausedHeader()
+  const slow = deferred<HeaderWorkDto>()
+  const answer = await api.work({ batch_id: batchId })
+  vi.mocked(api.work).mockImplementationOnce(() => slow.promise)
+  await hint()
+  expect(panel).not.toHaveTextContent('Workflow read unavailable')
+
+  await act(() => vi.advanceTimersByTimeAsync(10_100))
+  expect(panel).toHaveTextContent('Workflow read unavailable')
+  expect(within(panel).getByRole('button', { name: 'Resume' })).toBeDisabled()
+
+  await act(async () => slow.resolve({ ...answer, observed_at: new Date().toISOString() }))
+  await waitFor(() => expect(panel).not.toHaveTextContent('Workflow read unavailable'))
+  expect(within(panel).getByRole('button', { name: 'Resume' })).toBeEnabled()
+})
+
+test('a failed workflow read is tried again within 15 s on a healthy socket', async () => {
+  const { api, panel, hint } = await pausedHeader()
+  vi.mocked(api.work).mockRejectedValueOnce(new Error('offline'))
+  await hint()
+  await waitFor(() => expect(panel).toHaveTextContent('Workflow read unavailable'))
+  const reads = vi.mocked(api.work).mock.calls.length
+
+  await act(() => vi.advanceTimersByTimeAsync(15_100))
+  expect(vi.mocked(api.work).mock.calls.length).toBe(reads + 1)
+  await waitFor(() => expect(panel).not.toHaveTextContent('Workflow read unavailable'))
 })
 
 test('the server menu holds the dev badge, a connection check and server settings, and no theme', async () => {

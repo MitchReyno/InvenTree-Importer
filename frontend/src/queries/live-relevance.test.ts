@@ -139,6 +139,7 @@ describe('unclassified reads', () => {
     expect(relevanceOf(unclassified, frame(batchB, 'status'))).toEqual({
       command: true,
       display: true,
+      unclassified: true,
     })
   })
 
