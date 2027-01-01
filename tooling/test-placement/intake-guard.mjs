@@ -44,10 +44,10 @@ function follow(parts) {
   for (const part of parts) {
     if (part !== '..') {
       current = followed(path.join(current, part))
-    } else if (fs.existsSync(current)) {
+    } else if (fs.existsSync(current) || inScratch(current)) {
       current = path.dirname(current)
     } else {
-      // Only a recursive `mkdir` can go up from a missing folder, and it makes that folder first.
+      // A recursive `mkdir` makes each missing folder it passes, so this one would be made outside.
       return null
     }
     if (current === null) {
@@ -101,6 +101,7 @@ function writeTargets(call, args, receiver) {
   if (/\.link(?:Sync)?$/.test(call)) {
     return args.slice(0, 2)
   }
+  // TODO(#1889): `mkdtemp` makes a folder beside what its prefix names.
   return [args[0]]
 }
 
@@ -148,6 +149,7 @@ function observeNetwork() {
       const allowed = target.path ? temporary(target.path) : loopback(target.host)
       socket.prependOnceListener('listening', () => {
         const address = socket.address()
+        // TODO(#1890): a relative path is read again here, maybe from another working directory.
         const entry =
           typeof address === 'string'
             ? { path: canonical(address) }

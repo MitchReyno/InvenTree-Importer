@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import test from 'node:test'
 import { PACKAGES, checkPackages, scriptRunnerArguments } from '../test-placement/check.cjs'
+import { intakePolicy } from '../test-placement/intake-guard.mjs'
 import nodeProjects from '../test-placement/node-projects.cjs'
 
 // The real intake server's kinds and tiers, on a fixture directory.
@@ -190,11 +200,49 @@ test('unit cannot listen on a socket up through a link out of the scratch folder
   refuses(run(t, unit, body), 'network')
 })
 
-test('unit cannot make a folder outside on the way to one in the scratch folder', (t) => {
-  const make = (way) => `fs.mkdirSync(os.tmpdir()+'${way}/x',{recursive:true})`
-  refuses(run(t, unit, make('/../absent/../scratch')), 'fs-write')
-  passes(run(t, unit, make('/../scratch')))
-})
+// `inner` and `outer` lead two folders down, in the scratch folder and beside it.
+for (const [made, allowed] of [
+  ['new/../x', true],
+  ['a/b/../../x', true],
+  ['inner/../x', true],
+  ['inner/new/../x', true],
+  ['inner/new/../../x', true],
+  ['new/../inner/x', true],
+  ['../scratch/x', true],
+  ['new/../../x', false],
+  ['../new/../scratch/x', false],
+  ['outer/../x', false],
+  ['outer/new/../x', false],
+  ['new/../outer/x', false],
+  ['outer/new/../../../scratch/x', false],
+]) {
+  test(`unit may make a folder by ${made} only if all it makes is in scratch`, (t) => {
+    const root = realpathSync(tree(t, { 'scratch/in/deep/f': '', 'out/deep/f': '' }))
+    const scratch = join(root, 'scratch')
+    symlinkSync(join(scratch, 'in/deep'), join(scratch, 'inner'))
+    symlinkSync(join(root, 'out/deep'), join(scratch, 'outer'))
+    const before = new Set(readdirSync(root, { recursive: true }))
+    const temporary = process.env.TMPDIR
+    t.after(() => {
+      if (temporary === undefined) {
+        delete process.env.TMPDIR
+      } else {
+        process.env.TMPDIR = temporary
+      }
+    })
+
+    process.env.TMPDIR = scratch
+    const args = [scratch + '/' + made, { recursive: true }]
+    const permitted = intakePolicy('/intake-server/' + unit).permits('fs-write', 'fs.mkdir', args)
+    mkdirSync(...args)
+    const inside = readdirSync(root, { recursive: true })
+      .filter((entry) => !before.has(entry))
+      .every((entry) => realpathSync(join(root, entry)).startsWith(scratch + sep))
+
+    assert.equal(inside, allowed)
+    assert.equal(permitted, allowed)
+  })
+}
 
 test('unit may rename or remove a scratch link wherever it leads, whatever its folder holds, by path, URL or Buffer', (t) => {
   const body = `
