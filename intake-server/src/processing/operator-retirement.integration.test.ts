@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.service.ts'
-import { operatorReviewService } from '#/operator-review/operator-review.service.ts'
+import { previewedCommands } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -23,12 +23,11 @@ describe('operator-retirement', () => {
   async function retire(batch: Batch, lotId: string): Promise<CaptureSnapshotDto> {
     const { fixture, batchId } = batch
     const current = await batch.read()
-    const result = await operatorReviewService(fixture.db.pool, fixture.config).restructure(
+    const result = await previewedCommands(fixture.db.pool, fixture.config).restructure(
       batchId,
       randomUUID(),
       {
         expected_revision: current.revision,
-        preview: false,
         change: {
           kind: 'split_lot',
           lot_id: lotId,

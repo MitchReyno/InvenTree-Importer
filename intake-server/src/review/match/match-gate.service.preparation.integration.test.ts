@@ -30,6 +30,7 @@ import {
 import { MPN, MAKER } from '#test/support/known-parts.ts'
 import { processing, answer } from '#test/support/stage-preparation.ts'
 import type { ManualFixture } from '#test/support/manual.ts'
+import { applyPreviewed } from '#test/support/previewed-commands.ts'
 
 useSystemClock()
 
@@ -465,9 +466,8 @@ describe('pass 3 in preparation and approval', () => {
       id: existing.id,
       choice: { mode: 'set', value: await observe(fixture, batchId, 'part', '29') },
     })
-    const moved = await fixture.http(`/batches/${batchId}/restructures`, {
+    const moved = await applyPreviewed(fixture.http, `/batches/${batchId}/restructures`, {
       expected_revision: (await snapshotOf(fixture, batchId)).revision,
-      preview: false,
       change: {
         kind: 'move_lots',
         lot_ids: [capture.a.id],

@@ -524,15 +524,12 @@ describe('what an edit makes stale', () => {
       }),
     )
     assert.strictEqual(counted.ok, true, JSON.stringify(counted))
-    const bulk = async (preview: boolean) => {
-      const current = await snapshotOf(fixture, batchId)
-      // This fixture's API role has no Review grants; the database owner stands in for it.
-      await operatorReviewService(fixture.db.pool, fixture.config).bulkEdit(batchId, randomUUID(), {
-        expected_revision: current.revision,
-        preview,
-        lot_ids: [crystal.id],
-        change: { quantity: { mode: 'set', value: '12' } },
-      })
+    // This fixture's API role has no Review grants; the database owner stands in for it.
+    const review = operatorReviewService(fixture.db.pool, fixture.config)
+    const command = {
+      expected_revision: (await snapshotOf(fixture, batchId)).revision,
+      lot_ids: [crystal.id],
+      change: { quantity: { mode: 'set' as const, value: '12' } },
     }
     const staleOf = async () =>
       (
@@ -541,12 +538,12 @@ describe('what an edit makes stale', () => {
           [counted.id],
         )
       ).rows[0]?.reason
-    await bulk(true)
+    const { impact } = await review.bulkEdit(batchId, randomUUID(), { ...command, preview: true })
     const quantityNow = async () =>
       (await snapshotOf(fixture, batchId)).lots.find((lot) => lot.id === crystal.id)!.quantity
     assert.notDeepEqual(await quantityNow(), { mode: 'set', value: '12' })
     // The operator's quantity takes precedence over the lead's facts and leaves them current.
-    await bulk(false)
+    await review.bulkEdit(batchId, randomUUID(), { ...command, preview: false, previewed: impact })
     assert.deepInclude(await quantityNow(), { mode: 'set', value: '12' })
     assert.strictEqual(await staleOf(), undefined)
     // It hears only that its own quantity was replaced.

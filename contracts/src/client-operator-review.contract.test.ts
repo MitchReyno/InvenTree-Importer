@@ -62,13 +62,13 @@ describe('client-operator-review', () => {
     const instruction = { expected_revision: '2', group_id: null, text: 'Two reels' }
     const edit = {
       expected_revision: '2',
-      preview: true,
+      preview: true as const,
       lot_ids: [lot],
       change: { quantity: { mode: 'unknown' as const } },
     }
     const restructure = {
       expected_revision: '2',
-      preview: true,
+      preview: true as const,
       change: {
         kind: 'move_lots' as const,
         lot_ids: [lot],
@@ -95,7 +95,7 @@ describe('client-operator-review', () => {
 
   test('an edit that changes nothing is never sent', async () => {
     const { client, sent } = world(OUTCOME)
-    const edit = { expected_revision: '2', preview: true, lot_ids: [lot], change: {} }
+    const edit = { expected_revision: '2', preview: true as const, lot_ids: [lot], change: {} }
 
     await expect(client.bulkEdit(batch, edit, KEY)).rejects.toThrow('invalid_contract')
     assert.deepEqual(sent, [])
