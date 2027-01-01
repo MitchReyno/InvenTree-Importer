@@ -248,6 +248,15 @@ describe('ReviewMap', () => {
     expect(props.openRestructure).toHaveBeenCalledWith('move', ['a'])
   })
 
+  it('locks restructuring while a region is being adjusted, as it can read a newer batch', () => {
+    map({ selectionLocked: true })
+
+    expect(screen.getByRole('button', { name: 'Split Packet A' })).toBeDisabled()
+    expect(
+      screen.getByRole('checkbox', { name: 'Choose Packet A to merge or move' }),
+    ).toBeDisabled()
+  })
+
   it('locks restructuring until the latest review is read, while links stay available', () => {
     map({ restructureUnavailable: true })
 
