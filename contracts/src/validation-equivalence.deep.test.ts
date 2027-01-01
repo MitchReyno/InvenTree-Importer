@@ -15,7 +15,10 @@ import type { Json, SchemaNode } from '../tests/support/schema-corpus.ts'
  * The `deep` profile compares the whole corpus. The others compare every sample, so every union
  * branch, every edit of a contract's first sample, and one in this many of the other edits.
  */
-const EDIT_STEP = selectedProfile() === 'deep' ? 1 : 101
+const WHOLE_CORPUS = selectedProfile() === 'deep'
+const EDIT_STEP = WHOLE_CORPUS ? 1 : 101
+/** Well under what each run compares, about 1.4 million and 118,000, so a shrunken corpus fails. */
+const LEAST_COMPARED = WHOLE_CORPUS ? 1_000_000 : 80_000
 
 /**
  * Issue lists come from the inlined schema by construction, so they are compared for contracts
@@ -63,6 +66,8 @@ for (const schema of rewritten.shared) {
 const fixture = JSON.parse(
   readFileSync(new URL('../tests/fixtures/capture-snapshot.json', import.meta.url), 'utf8'),
 ) as Json
+
+let comparedInAll = 0
 
 // A case for each contract, so none shares another's deadline.
 test.for(Object.keys(schemas) as (keyof typeof schemas)[])(
@@ -118,6 +123,7 @@ test.for(Object.keys(schemas) as (keyof typeof schemas)[])(
       }
       compared += 1
     }
+    comparedInAll += compared
     // A wrong reference could otherwise hide behind rejections.
     assert.isAbove(acceptedValues, 0, 'no accepted value')
     // A shared reference in these branches is only checked by a valid payload that reaches it.
@@ -127,6 +133,10 @@ test.for(Object.keys(schemas) as (keyof typeof schemas)[])(
     }
   },
 )
+
+test('the contracts together compare as many values as the profile should', () => {
+  assert.isAbove(comparedInAll, LEAST_COMPARED)
+})
 
 test('every contract named for a closer check is registered', () => {
   const named = [...ISSUE_CONTRACTS, ...REQUIRED_ACCEPTED.map(([contract]) => contract)]

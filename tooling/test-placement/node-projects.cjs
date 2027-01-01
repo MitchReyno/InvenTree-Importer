@@ -21,7 +21,7 @@ const NO_SWEEP = 'INTAKE_TEST_NO_SWEEP'
 
 // Only stops a hung case or hook; the frontend's and e2e's configurations use the same limit.
 const TIMEOUT_MS = 120_000
-// One contract's case can run for minutes in the `deep` profile. Under CI's 20-minute step limit.
+// One contract's case can run for minutes in the `deep` profile.
 const DEEP_TIMEOUT_MS = 18 * 60_000
 
 const VITEST = 'vitest'

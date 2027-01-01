@@ -109,7 +109,7 @@ The time limits inside the test jobs only stop a run that is stuck. These defaul
 | A job that runs tests  | 30 minutes | The workflow. GitHub cancels the job, so no report is kept                                                                     |
 
 - A case that needs longer than two minutes, such as a long seeded sequence, sets its own `timeout`. Do not set a shorter one to keep a test fast: that is a budget's work, and a slow runner would fail a required check. Some intake tests still set a shorter one from before this rule.
-- Contracts' deep project has 18 minutes a case, since one large contract's case can run for minutes in the `deep` profile. Vitest then names it before its step is stopped.
+- Contracts' deep project has 18 minutes a case, since one large contract's case can run for minutes in the `deep` profile. The step's limit covers every case together, so it can stop the run first.
 - `pytest` has no limit for one case, and the end-to-end fixture's own tests have five minutes. `pnpm test:tooling` stops a file after five minutes.
 - `deep.yml` does ten times the work and sets its own limits.
 
