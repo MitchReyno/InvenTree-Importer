@@ -272,10 +272,9 @@ function pickerStyles<O>(compact: boolean): StylesConfig<O, false, GroupBase<O>>
       borderRadius: radius.input,
       overflowWrap: 'anywhere',
       color: state.isDisabled ? color.muted : color.fg,
-      background:
-        !state.isDisabled && (state.isSelected || state.isFocused)
-          ? color.accentWeak
-          : 'transparent',
+      // Only the highlight is filled, since Enter takes it; the chosen option has a bar instead.
+      background: !state.isDisabled && state.isFocused ? color.accentWeak : 'transparent',
+      boxShadow: state.isSelected ? `inset 3px 0 0 ${color.accent}` : 'none',
       cursor: state.isDisabled ? 'not-allowed' : 'default',
       transition: `background-color ${duration.fast} ${easing.linear}`,
       ':active': { backgroundColor: color.accentWeak, color: color.fg },

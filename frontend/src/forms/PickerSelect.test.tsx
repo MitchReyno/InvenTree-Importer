@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { picker } from '#/test/picker'
 import { SearchablePicker } from './SearchablePicker'
 
@@ -10,8 +10,8 @@ type Shelf = { id: string }
 // New objects each time, as a picker that searches builds its options again on each answer.
 const shelves = (ids: string) => [...ids].map((id): Shelf => ({ id }))
 
-/** A picker of one-letter shelves, whose list `answer` replaces while it is in use. */
-function show(first: string, chosen?: string) {
+/** A picker of one-letter shelves, whose list `answer` replaces while it is in use. Those in `group` come second, under a heading. */
+function show(first: string, chosen?: string, group?: string) {
   const onChange = vi.fn<(id: string) => void>()
 
   let answer: (ids: string) => void = () => {}
@@ -23,7 +23,14 @@ function show(first: string, chosen?: string) {
     return (
       <SearchablePicker<Shelf>
         label="Shelf"
-        options={options}
+        options={
+          group
+            ? [
+                { label: 'InvenTree', options: options.filter(({ id }) => !group.includes(id)) },
+                { label: 'Batch', options: options.filter(({ id }) => group.includes(id)) },
+              ]
+            : options
+        }
         value={options.find(({ id }) => id === chosen) ?? null}
         inputValue={typed}
         onInputChange={setTyped}
@@ -122,6 +129,22 @@ test('a row the wheel brings under the pointer takes the highlight, and one a ke
   fireEvent.wheel(row)
   fireEvent.mouseOver(row)
   expect(highlighted()).toBe('c')
+})
+
+test('the reached option is scrolled to when a group above it grows', async () => {
+  const { user, answer } = show('abc', undefined, 'bc')
+  await user.type(picker('Shelf'), 's{ArrowDown}{ArrowDown}')
+  const list = screen.getByRole('listbox')
+  // The row is drawn below the part of the list in view.
+  onTestFinished(() => void vi.restoreAllMocks())
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return new DOMRect(0, this.getAttribute('role') === 'option' ? 900 : 0, 100, 20)
+  })
+  vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(900)
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(2000)
+  answer('axyzbc')
+  expect(highlighted()).toBe('c')
+  expect(list.scrollTop).toBe(900)
 })
 
 test('typing scrolls back to the first option', async () => {

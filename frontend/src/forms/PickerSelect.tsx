@@ -67,14 +67,12 @@ export class PickerSelect<O> extends Select<O, false, GroupBase<O>> {
     }
   }
 
-  componentDidUpdate(prevProps: Base<O>['props'], prevState?: { focusedOptionId?: string | null }) {
+  componentDidUpdate(prevProps: Base<O>['props']) {
     if (prevProps.options !== this.props.options) {
       // As a key does, until `pointerMoved`.
       this.blockOptionHover = true
-      const moved = prevState?.focusedOptionId !== this.state.focusedOptionId
-      if (this.state.place !== null && moved) {
-        this.scrollToFocusedOptionOnUpdate = true
-      }
+      // Rows added above push the option down; react-select scrolls only when it is out of view.
+      this.scrollToFocusedOptionOnUpdate ||= this.state.place !== null
     }
     if (prevProps.inputValue !== this.props.inputValue && this.menuListRef) {
       this.menuListRef.scrollTop = 0
