@@ -25,3 +25,9 @@
 - A test used a job the server can't send. It uses the contract builder.
 
 `main` at `51eb1df6c` was merged in after this round.
+
+**Round 3 (Codex), on `5a37b9e7e`:** two blocking findings and one lesser, all Introduced and fixed.
+
+- An archived batch listed a failed first wait as superseded, so the card said its inputs changed since it ran. It is now left out there, as it was before this change.
+- The requirement missed cases where the reason isn't given: an attachment named first, a cancelled wait, an archived batch. It now states them.
+- The design said that a regroup clears a failed wait. It doesn't.

@@ -118,12 +118,21 @@ describe('input currency', () => {
 
 describe('a wait that ended', () => {
   test('a failed wait reads as superseded in an archived batch', async () => {
-    const { client, job } = await fakeProcessingRead()
-    Object.assign(job(LOTS[0]!.job)!, { state: 'failed', current_attempt_id: null })
+    const setup = await fakeProcessingRead()
+    const { client, job } = setup
+    const { job: failed } = LOTS[0]!
+    Object.assign(job(failed)!, { state: 'failed', current_attempt_id: null })
     const states = async (archived: boolean) =>
       (await endedJobs(client, { id: BATCH, archived })).map(({ state }) => state)
 
     assert.deepEqual(await states(false), ['failed'])
     assert.deepEqual(await states(true), ['superseded'])
+
+    // One no session had says nothing once archived.
+    setup.tables.processing_attempt_lot = setup
+      .find('processing_attempt_lot', {})
+      .filter(({ job_id }) => job_id !== failed)
+    assert.deepEqual(await states(false), ['failed'])
+    assert.deepEqual(await states(true), [])
   })
 })

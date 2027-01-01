@@ -309,6 +309,11 @@ describe('lot claim inputs', () => {
     )
     assert.lengthOf(rows, 0, 'a session took the lot')
     assert.deepEqual(await shown(), [['failed', 'media_input_capacity']])
+    const archive = (archived: boolean) =>
+      fixture.db.pool.query('UPDATE capture_batch SET archived=$2 WHERE id=$1', [batchId, archived])
+    await archive(true)
+    assert.deepEqual(await shown(), [], 'archived')
+    await archive(false)
 
     await fixture.db.pool.query(
       `INSERT INTO media_evidence_note(id,batch_id,evidence_id,revision,text,actor_id)

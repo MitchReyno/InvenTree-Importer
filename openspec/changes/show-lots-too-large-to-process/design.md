@@ -8,7 +8,7 @@
 
 ### DA-1. A failed wait is its own record of the reason
 
-A lot job that is `failed` with no attempt was refused for its size, so the read gives it `blocked_code: media_input_capacity`, and nothing new is stored. `selectEndedJobs` lists it whether or not a session ever had it. Other ends of a first wait, such as Cancel, have nothing to show and stay unlisted.
+A lot job that is `failed` with no attempt was refused for its size, so the read gives it `blocked_code: media_input_capacity`, and nothing new is stored. `selectEndedJobs` lists it whether or not a session ever had it. Other ends of a first wait, such as Cancel, have nothing to show and stay unlisted. So does a failed one once its batch is archived, where every listed job reads as superseded by changed inputs.
 
 The reason says why the wait failed, and stays until the lot is queued again. So the card says the lot *had* too much, and to queue it again once it has less.
 
@@ -30,7 +30,7 @@ A listed failed wait had no attempt. So Needs you says that the session couldn't
 
 ## Architecture, contracts and state
 
-No stored field is added. `processing_job.state` `failed` with no `current_attempt_id` gains a reader, the read's `blocked_code`. It is set by the claim and cleared when Start, Match or a regroup queues or ends the job.
+No stored field is added. `processing_job.state` `failed` with no `current_attempt_id` gains a reader, the read's `blocked_code`. It is set by the claim and cleared when Start, Start fresh or Match queues the job again. A regroup leaves it.
 
 ## Verification strategy
 

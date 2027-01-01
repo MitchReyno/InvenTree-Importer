@@ -4,7 +4,9 @@
 
 ### Requirement: A lot over a session's limits says so
 
-A lot whose photos, documents and their notes are more than one session takes SHALL be shown in its own state with that as the reason, and SHALL NOT read as replaced by other work. Other text that takes a session's whole input over its limit is measured only when a session is due or Start fresh is offered. A lot refused for its size when a session was due to take it SHALL be shown as Failed with the same reason until it is queued again. The reason SHALL say to remove some or shorten the notes.
+In a live batch, a lot whose photos, documents and their notes are more than one session takes SHALL be shown in its own state with that as the reason, and SHALL NOT read as replaced by other work. A waiting lot whose Part has a selected attachment SHALL give that reason first. A lot refused for its size when a session was due to take it SHALL be shown as Failed with the same reason until it is queued again. The reason SHALL say to remove some or shorten the notes.
+
+A lot whose wait was cancelled or replaced gives no reason. Other text that takes a session's whole input over its limit is measured only when a session is due or Start fresh is offered.
 
 #### Scenario: A lot fails its first wait
 
@@ -29,7 +31,7 @@ A lot whose photos, documents and their notes are more than one session takes SH
 
 ### Requirement: A lot whose wait ended stays listed
 
-The Processing read SHALL list a lot job that has no current attempt because its wait for a session ended, when a session took it before or the wait failed, and its lot is not retired. It SHALL show the job in its own state, with the outputs that still count and nothing to cancel. Any other job no session ever took SHALL NOT be listed once its wait ends.
+The Processing read SHALL list a lot job that has no current attempt because its wait for a session ended, when a session took it before or, in a live batch, the wait failed, and its lot is not retired. It SHALL show the job in its own state, with the outputs that still count and nothing to cancel. Any other job no session ever took SHALL NOT be listed once its wait ends.
 
 #### Scenario: Cancelled while waiting
 
@@ -42,6 +44,12 @@ The Processing read SHALL list a lot job that has no current attempt because its
 - **GIVEN** a lot waiting for its first session
 - **WHEN** the operator cancels the wait
 - **THEN** Processing does not list the job.
+
+#### Scenario: A failed wait in an archived batch
+
+- **GIVEN** a lot no session has had, whose wait failed for its size
+- **WHEN** the operator archives the batch
+- **THEN** neither Processing nor the header shows the job.
 
 ### Requirement: A notice leaves a finished lot Done while its input can't be sealed
 

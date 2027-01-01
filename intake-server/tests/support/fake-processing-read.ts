@@ -201,13 +201,14 @@ export async function fakeProcessingRead({
       // `selectEndedJobs`
       {
         match: 'WHERE j.batch_id=$1 AND j.current_attempt_id IS NULL',
-        reply: () =>
+        reply: ([, failed]) =>
           fake.tables
             .processing_job!.filter(
               ({ current_attempt_id: attempt, id, state: now }) =>
                 attempt === null &&
                 now !== 'unclaimed' &&
-                (now === 'failed' || fake.find('processing_attempt_lot', { job_id: id }).length),
+                ((failed && now === 'failed') ||
+                  fake.find('processing_attempt_lot', { job_id: id }).length),
             )
             .map(({ id, revision, stage, state: now, subject_id }) => ({
               id,
