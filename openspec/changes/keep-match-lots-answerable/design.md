@@ -18,7 +18,7 @@ See the [proposal](proposal.md). An answer against stale evidence must still be 
 
 ### DA-2. The sweep acts on a question once
 
-A search that can't read InvenTree leaves the question open and the lot `unavailable`. The sweep counts a question only while the lot's state is `question`, so it doesn't search such a lot again. The operator is shown that InvenTree couldn't be read, and Check again searches. The same condition covers a question asked because a round had added the lot (`contributionReleased`), which was searched again on every pass. Answers now ask the same, so one given after the round is over waits for the search.
+A search that can't read InvenTree leaves the question open and the lot `unavailable`. The sweep counts a question only while the lot's state is `question`, so it doesn't search such a lot again. The operator is shown that InvenTree couldn't be read, and Check again searches. The same condition covers a question asked because a round had added the lot (`contributionReleased`), which was searched again on every pass. Answers now ask the same, so one given after the round is over waits for the search. They ask without the source's guard, which `intake-server/src/execution/claims.md` requires of a writer whose write a release would make wrong, such as an approval. An answer makes no claim and the round's end doesn't read it, so a round that ends between the check and the save leaves what it would if the answer had come just before. A lot answered as already imported while its round ran stays left out either way, which is #1764.
 
 ### DA-3. The drop is told as before
 

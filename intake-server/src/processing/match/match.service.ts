@@ -388,6 +388,7 @@ async function requestBatchSearches(
     const questionId = row.state === 'question' ? row.questionId : null
     const stale = await staleBehind(client, { identity: decodeIdentity(row), questionId })
     const [question] = questionId ? await selectBatchQuestion(client, questionId, row.batchId) : []
+    // TODO(#1764): a lot already answered as imported isn't searched again once its round is over.
     const released = question && (await contributionReleased(client, config, question))
     if (!drifted && !stale.length && !released) {
       continue

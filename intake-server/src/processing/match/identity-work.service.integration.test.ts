@@ -286,8 +286,14 @@ describe('identity-work.service', () => {
                 ? await withResearch(step, 'HOUSE-10K', 'clear')
                 : await withResearch(step, null, 'question', 'new_part')
               const amendment = await lot.conflict('BC547B')
-              const post = (path: string, body: object) =>
-                matchCommand(lot.fixture, lot.batchId, path, body)
+              /** Sends a command the lot takes, or refuses because of where it stands. */
+              const post = async (path: string, body: object) => {
+                const sent = await matchCommand(lot.fixture, lot.batchId, path, body)
+                const { code } = sent.value as { code?: string }
+                const expected = ['match_waiting', 'stale_question', undefined]
+                assert.include(expected, code, JSON.stringify(sent.value))
+                return sent
+              }
               const answered = async () => {
                 const question = await lot.open()
                 return question
@@ -325,8 +331,8 @@ describe('identity-work.service', () => {
                 // Refused while the lot has a question open.
                 decideAgain: () => post(`lots/${lot.a.id}/question`, {}),
                 check: async () => {
-                  const { value } = await post('checks', { lot_ids: [lot.a.id] })
-                  if ((value as { code?: string }).code === 'match_waiting') {
+                  const { status } = await post('checks', { lot_ids: [lot.a.id] })
+                  if (status !== 202) {
                     assert.strictEqual(
                       (await answered())?.status,
                       200,

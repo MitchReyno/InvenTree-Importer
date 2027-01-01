@@ -61,6 +61,8 @@ None.
 
 - **2027-01-01, round 5, own attempt to break it:** each reason an answer is refused, against what then moves the lot on; the draft renamed and named back with InvenTree away; Check again pressed twice; a batch check with such a lot among others. When Check again is refused, the sequence test now answers the question, which must be taken. Renaming a draft did nothing there, since a lot Examine identified isn't bound by its draft's name. Every case of rounds 3 and 4 needed an operator's lot, so those have a sequence of their own.
 
+- **2027-01-01, round 6, impact and own attempt to break it:** only a comment and a test changed in the code. Traced each order of a round's end and an answer: before the check (refused), between the check and the save, and after the save, which both leave the same rows. A lot answered during its round was then checked and decided again.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -84,3 +86,7 @@ None.
   - Pre-existing: a draft renamed and then named back while InvenTree was away left a lot that took neither an answer nor Check again. Reproduced. Check again and answers each had a list of conditions, and every earlier case of this class was a difference between the two. Check again now asks what an answer asks, so there is no second list.
   - Introduced: a role that had been granted the question's binding kept it, though nothing uses it now.
   - Introduced: the table above named the wrong function for the check on publishing, and left the amendments out of `repairLotIdentity`.
+- **Round 5 (`14aefd2e7`), Codex, one blocking and one other:**
+  - Not a defect: an answer that a lot was already imported is checked without the source's guard, so its round can end between the check and the save. The round's end doesn't read the answer and the answer makes no claim, so the lot ends as it would had the answer come just before, which no lock prevents. DA-2 says so.
+  - Pre-existing, left as #1764: such a lot stays left out when its round then adds nothing. Reproduced. The operator can get it back by Check again, and Decide again after it. This change is about open questions.
+  - Introduced, fixed: the operator sequence passed over an unexpected refusal of Check again. Every command in it must now be taken or refused for a known reason.
