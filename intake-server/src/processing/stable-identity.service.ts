@@ -172,9 +172,11 @@ async function leadSearch(
   const lot = snapshot.lots.find((item) => item.id === lotId)
   const row = await lockMatch(client, lotId)
   if (lot && row && (await correctionStands(client, snapshot, lot, row))) {
-    const { identity, keys, coreKeys } = await correctedIdentity(client, snapshot, lot, row)
-    return { identity, keys, coreKeys, reason: 'operator' as const }
+    const next = await correctedIdentity(client, snapshot, lot, row)
+    const { identity, keys, coreKeys, operatorKeys } = next
+    return { identity, keys, coreKeys, operatorKeys, reason: 'operator' as const }
   }
+  // TODO(#1880): what the draft confirms may contradict this one, which only an edit notices.
   const identity = { kind: 'examine' as const, proposal_id: proposalId }
   // The one builder every search request uses.
   return { identity, ...(await searchKeysOf(client, identity)), reason: 'examine' as const }

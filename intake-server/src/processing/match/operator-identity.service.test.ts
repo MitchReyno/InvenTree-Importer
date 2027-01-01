@@ -416,4 +416,27 @@ describe('operator-identity.service', () => {
       assert.isTrue(lot.stands())
     }
   })
+
+  test('no maker that only agrees replaces one the operator gave a lot Examine identified', async () => {
+    const [theirs, other] = ['National Instruments', 'National Semiconductor']
+    for (const mpn of [MPN, 'OTHER-1']) {
+      const lot = operatorLotStore(undefined, 'now')
+      await lot.examine(MPN, theirs)
+      await lot.draft({ mpn, from: 'National Instruments' })
+      // Confirming what Examine said leaves the identity Examine's. Another MPN corrects it.
+      assert.strictEqual(lot.identity().kind, mpn === MPN ? 'examine' : 'operator')
+      const read = await lot.research({ mpn, maker: other })
+      assert.strictEqual(read.outcome, 'merges')
+      assert.deepEqual(await lot.part(), { mpn, maker: theirs })
+    }
+  })
+
+  test('on an existing Part, a closer MPN than a corrected one is asked about', async () => {
+    const lot = operatorLotStore(undefined, 'now')
+    await lot.examine('OTHER-1')
+    await lot.draft({ mpn: MPN })
+    await lot.research({ mpn: MPN, maker: 'Yageo' })
+    await lot.fillGaps()
+    assert.strictEqual((await lot.research({ mpn: `${MPN}-R`, maker: 'Yageo' })).outcome, 'asks')
+  })
 })

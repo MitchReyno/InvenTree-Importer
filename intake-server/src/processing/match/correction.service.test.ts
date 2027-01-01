@@ -15,6 +15,7 @@ import {
   confirmedIdentifiers,
   confirmsMergedIdentity,
   correctedIdentity,
+  correctionNow,
   correctionStands,
 } from './correction.service.ts'
 import { decodeIdentity } from './state.service.ts'
@@ -63,7 +64,12 @@ const key: MatchKeyDto = {
 }
 
 /** A database whose lot was last searched with `keys` under `row`, from Examine's identity. */
-function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[]) {
+function client(
+  row: ReturnType<typeof matchRow> | undefined,
+  keys: MatchKeyDto[],
+  /** Whether Examine's identity of the lot is current. */
+  stable = false,
+) {
   const proposal = examineIdentity({
     subject_id: LOT,
     candidates: [
@@ -85,6 +91,13 @@ function client(row: ReturnType<typeof matchRow> | undefined, keys: MatchKeyDto[
     reason: row && decodeIdentity(row).kind === 'operator' ? 'operator' : 'examine',
   }
   return fakePool([
+    // `selectStableLotIdentity`
+    {
+      match: "AND j.stage='examine' AND j.batch_id=$1",
+      reply: () => (stable ? [{ id: PROPOSAL }] : []),
+    },
+    // `selectDraftVersions`: the draft was never given an identifier
+    { match: 'FROM public.capture_selection', reply: () => [] },
     // `notCurrent` and `selectReliesOnMovedOutcome`, for the amendments
     {
       match: 'WITH RECURSIVE scoped',
@@ -152,7 +165,6 @@ describe('correction.service', () => {
     assert.deepEqual(await correctedIdentity(client(row, [key]), ...at, row), {
       identity: operator,
       changed: false,
-      unrevised: true,
       keys: [key],
       coreKeys: [key],
     })
@@ -192,23 +204,34 @@ describe('correction.service', () => {
     assert.deepEqual(await corrected(examine, [key]), {
       identity: { kind: 'operator', revision: '1' },
       changed: true,
-      unrevised: false,
       keys: [key],
       coreKeys: [key],
     })
     const standing = await corrected(operator, [key])
     assert.deepEqual([standing.identity, standing.changed], [operator, false])
-    assert.isTrue(standing.unrevised)
     // A stale amendment leaves it, at the same revision; a current one stays.
     const amended = await corrected({ ...operator, amendments: [STALE, CURRENT] }, [key])
     assert.deepEqual(
-      [amended.identity, amended.changed, amended.unrevised],
-      [{ ...operator, amendments: [CURRENT] }, true, true],
+      [amended.identity, amended.changed],
+      [{ ...operator, amendments: [CURRENT] }, true],
     )
     const moved = await corrected(operator, [{ ...key, mpn: 'LM324' }])
-    assert.deepEqual(
-      [moved.identity, moved.changed, moved.unrevised],
-      [{ kind: 'operator', revision: '4' }, true, false],
-    )
+    assert.deepEqual([moved.identity, moved.changed], [{ kind: 'operator', revision: '4' }, true])
+  })
+
+  test('a withdrawn correction goes back to Examine, or else keeps what Research finds', async () => {
+    const withdrawn = { ...operator, amendments: [CURRENT] }
+    const row = matchRow(withdrawn)
+    const now = (at: ReturnType<typeof captured>, known: typeof row, stable = false) =>
+      correctionNow(client(known, [], stable), ...at, known)
+
+    assert.deepInclude(await now(captured({}), row), { identity: withdrawn, changed: false })
+    assert.isUndefined(await now(captured({}), row, true), 'Examine’s identity is current')
+    assert.isUndefined(await now(captured({}), matchRow(examine)), 'nothing was corrected')
+    // Its photos came back to an empty draft: Examine is still to read them.
+    const returned = { ...row, binding: { ...row.binding, operator: true } }
+    const [snapshot, lot] = captured({})
+    const empty = { ...snapshot, parts: [{ ...snapshot.parts[0]!, choice: { mode: 'unset' } }] }
+    assert.isUndefined(await now([empty as CaptureSnapshotDto, lot], returned))
   })
 })

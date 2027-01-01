@@ -56,7 +56,7 @@ async function matchOf(
 ): Promise<BatchMatchDto> {
   const lots = []
   for (const lotId of lotIds) {
-    lots.push(...(await readMatchLots(client, capture.id, lotId)))
+    lots.push(...(await readMatchLots(client, capture, lotId)))
   }
   return {
     batch_id: capture.id,

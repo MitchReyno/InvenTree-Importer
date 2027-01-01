@@ -316,7 +316,7 @@ export async function readBriefFacts(
     snapshot.id,
     scope.versions.map((version) => version.evidenceId),
   )
-  const matches = await readMatchLots(client, snapshot.id, scope.lotId)
+  const matches = await readMatchLots(client, snapshot, scope.lotId)
   // The identity as it is now, which may have changed since the session was sealed.
   const lotIdentity = matches.find((match) => match.lot_id === scope.lotId)?.identity
   const identityIds = lotIdentity ? pinsOf(lotIdentity).sort() : scope.pinnedProposalIds

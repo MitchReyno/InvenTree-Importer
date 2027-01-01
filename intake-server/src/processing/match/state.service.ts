@@ -16,6 +16,7 @@ import {
   selectKeysDigest,
   selectRequestBytes,
   selectRequestOf,
+  searchedForExamine,
 } from './searches.repository.ts'
 import {
   lockMatchRow,
@@ -254,6 +255,15 @@ export async function requestSearch(
   }
   await tellSearchRequested(client, input.lotId, existing, input.asker)
   return { generation, request, identityRevision }
+}
+
+/**
+ * Whether the keys Match stores as the operator's may be ones Examine gave, taken when the lot's
+ * photos left. A correction's never are: Match searched it while Examine still had the lot.
+ * TODO(#1325): goes once Match takes none of Examine's.
+ */
+export async function keysMayBeExamines(client: PoolClient, row: MatchRow) {
+  return row.binding.operator && (await searchedForExamine(client, row.lotId))
 }
 
 /**

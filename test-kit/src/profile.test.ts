@@ -90,6 +90,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'intake/answerable-questions': 6,
     'intake/operator-lot-questions': 6,
     'intake/operator-identifiers': 3,
+    'intake/operator-corrections': 400,
     'intake/operator-identity': 400,
     'intake/kept-reads': 3000,
     'intake/dropped-finished-work': 4,

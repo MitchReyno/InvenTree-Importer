@@ -33,7 +33,14 @@ import {
   prepared,
 } from '#test/support/batch-routes.ts'
 import { REEL } from '#test/support/known-parts.ts'
-import { fakeReader } from '#test/support/identify-lots.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import {
+  acknowledgePage,
+  amendment,
+  fakeReader,
+  propose,
+  readGroupPage,
+} from '#test/support/identify-lots.ts'
 import { answer } from '#test/support/match-lots.ts'
 
 useSystemClock()
@@ -247,6 +254,146 @@ describe('the operator correcting an identity in Records', () => {
     const unchanged = revisionOf(await matchOf(fixture, batchId), reel.id)
     assert.strictEqual(unchanged.identity_revision, noted.identity_revision)
     assert.strictEqual(unchanged.generation, noted.generation)
+  })
+
+  describe('once the operator has withdrawn a correction', () => {
+    /** An Examine lot whose correction lapsed when its identifiers were cleared, and its name left. */
+    async function lapsedLot(t: Parameters<typeof formedBatch>[0]) {
+      const batch = await formedBatch(t)
+      const { fixture, batchId } = batch
+      const led = await ledLot(batch)
+      const refs = await catalogue(batch)
+      const reader = await fakeReader(t, fixture)
+      await publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' })
+      await settleMatch(fixture, reader)
+      const spec = (name: string, mpn: string | null) => ({
+        ...{ name, category: refs.category, parameters: [] },
+        ...{ manufacturer: mpn && { company: refs.company, mpn }, supplier: null, tags: [] },
+      })
+      await edit(fixture, batchId, {
+        kind: 'start_part',
+        label: 'Green LED',
+        lot_ids: [led.lot.id],
+        spec: spec('Green LED', 'LTST-C191KGKT'),
+      })
+      await settleMatch(fixture, reader)
+      const partOf = async () =>
+        (await snapshotOf(fixture, batchId)).lots.find(({ id }) => id === led.lot.id)!
+          .part_subject_id!
+      await edit(fixture, batchId, {
+        kind: 'part',
+        id: await partOf(),
+        choice: { mode: 'create', spec: spec('Green LED', null) },
+      })
+      const now = async () => revisionOf(await matchOf(fixture, batchId), led.lot.id)
+      assert.deepEqual([(await now()).identity.kind, (await now()).keys], ['operator', []])
+      await settleMatch(fixture, reader)
+      const open = async () => openQuestion(await matchOf(fixture, batchId), led.lot.id)
+      assert.strictEqual((await open())?.kind, 'unresolved')
+      const answered = async (option: string) => {
+        const question = (await open())!
+        const path = `/batches/${batchId}/match/questions/${question.id}/answers`
+        return fixture.http(path, answer(question, option))
+      }
+      return { batch, fixture, batchId, led, reader, spec, partOf, now, answered }
+    }
+
+    test('its lot moved to another named draft takes an answer or a check', async (t) => {
+      const lot = await lapsedLot(t)
+      const { fixture, batchId, led, reader } = lot
+      await edit(fixture, batchId, { kind: 'add_part', label: 'Another' })
+      const { id } = (await snapshotOf(fixture, batchId)).parts.find(
+        ({ label }) => label === 'Another',
+      )!
+      const choice = { mode: 'create', spec: lot.spec('Another', null) }
+      await edit(fixture, batchId, { kind: 'part', id, choice })
+      await edit(fixture, batchId, { kind: 'lot', id: led.lot.id, part_subject_id: id })
+      const { searched } = await requestDriftedSearches(fixture.api.pool, fixture.config)
+      await settleMatch(fixture, reader)
+      const check = await fixture.http(`/batches/${batchId}/match/checks`, {
+        lot_ids: [led.lot.id],
+      })
+      if (check.status === 202) {
+        await settleMatch(fixture, reader)
+      }
+      const taken = await lot.answered('new_part')
+      assert.deepEqual(
+        { searched, check: check.status, answer: taken.status },
+        { searched: [led.lot.id], check: 202, answer: 200 },
+        JSON.stringify([check.value, taken.value]),
+      )
+    })
+
+    test('an unrelated edit leaves what Research has added', async (t) => {
+      const lot = await lapsedLot(t)
+      const { batch, fixture, batchId, led, reader } = lot
+      assert.strictEqual((await lot.answered('new_part')).status, 200)
+      const job = (await batch.successors(led.lot.id)).find(({ stage }) => stage === 'research')!
+      const input = decodeSessionInput(job.input_bytes, job.input_digest) as Parameters<
+        typeof amendment
+      >[0]
+      const token = await running(fixture, job.attempt_id)
+      await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
+      const said = { resolution: 'resolved' as const, mpn: 'LTST-C190GKT', manufacturer: 'Lite-On' }
+      const published = await propose(fixture, token, amendment(input, said))
+      assert.strictEqual(published.ok, true, JSON.stringify(published))
+      assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+        'merged',
+      ])
+      await settleMatch(fixture, reader)
+      const merged = await lot.now()
+      assert.include(JSON.stringify(merged.keys), 'LTST-C190GKT')
+      await edit(fixture, batchId, { kind: 'add_part', label: 'Unrelated' })
+      const after = await lot.now()
+      assert.deepEqual(after.identity, merged.identity)
+      assert.deepEqual(after.keys, merged.keys)
+    })
+  })
+
+  test('unsetting the whole draft withdraws its correction at once, with a question open', async (t) => {
+    const batch = await formedBatch(t)
+    const { fixture, batchId } = batch
+    const led = await ledLot(batch)
+    const refs = await catalogue(batch)
+    const maker = { manufacturer: 61, manufacturer_name: 'Lite-On' }
+    const reader = await fakeReader(t, fixture, {
+      parts: [{ pk: 3104, name: 'Green LED' }],
+      manufacturerParts: [{ pk: 5104, part: 3104, ...maker, mpn: 'LTST-C191KGKT' }],
+    })
+    await publishIdentity(batch, led, { mpn: 'LTST-C191KRKT', manufacturer: 'Lite-On' })
+    await settleMatch(fixture, reader)
+    await edit(fixture, batchId, {
+      kind: 'start_part',
+      label: 'Green LED',
+      lot_ids: [led.lot.id],
+      spec: {
+        name: 'Green LED',
+        category: refs.category,
+        parameters: [],
+        manufacturer: { company: refs.company, mpn: 'LTST-C191KGKT' },
+        supplier: null,
+        tags: [],
+      },
+    })
+    await settleMatch(fixture, reader)
+    const question = openQuestion(await matchOf(fixture, batchId), led.lot.id)!
+    const part = (await snapshotOf(fixture, batchId)).parts.find(
+      ({ label }) => label === 'Green LED',
+    )!
+
+    await edit(fixture, batchId, { kind: 'part', id: part.id, choice: { mode: 'unset' } })
+    const lapsed = revisionOf(await matchOf(fixture, batchId), led.lot.id)
+    assert.notInclude(JSON.stringify(lapsed.keys), 'LTST-C191KGKT')
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
+      answer(question, 'add_stock_1'),
+    )
+    assert.strictEqual(answered.status, 409, JSON.stringify(answered.value))
+    await settleMatch(fixture, reader)
+    assert.notStrictEqual(
+      openQuestion(await matchOf(fixture, batchId), led.lot.id)?.kind,
+      'candidates',
+    )
   })
 
   test('confirming a different MPN on a shared Part corrects each lot’s identity, searches again, and its approval adds stock to the Part it found', async (t) => {
@@ -867,6 +1014,24 @@ describe('the operator correcting an identity in Records', () => {
       const generation = await stands()
       assert.isTrue(generation > searched)
       searched = generation
+    }
+
+    // Decided again as New Part, it is still what the operator said it is.
+    const asked = await fixture.http(`/batches/${batchId}/match/lots/${lotId}/question`, {})
+    assert.strictEqual(asked.status, 200, JSON.stringify(asked.value))
+    const again = openQuestion(await matchOf(fixture, batchId), lotId)!
+    const moved = await fixture.http(
+      `/batches/${batchId}/match/questions/${again.id}/answers`,
+      answer(again, 'new_part'),
+    )
+    assert.strictEqual(moved.status, 200, JSON.stringify(moved.value))
+    for (const event of [checkAgain, examined]) {
+      await event()
+      await settleMatch(fixture, reader)
+      const now = revisionOf(await matchOf(fixture, batchId), lotId)
+      assert.deepEqual(now.identity, decided.identity)
+      assert.deepEqual(mpns(now), ['LTST-C191KGKT'])
+      assert.deepEqual(now.outcome?.basis, { kind: 'decision', decision: 'new_part' })
     }
   })
 

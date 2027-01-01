@@ -4,6 +4,7 @@ import type {
   MatchBindingDto,
   MatchIdentityDto,
   MatchKeyDto,
+  ExamineIdentityV2Dto,
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'
 import { validate } from '@invimport/contracts'
@@ -13,6 +14,15 @@ import { fakePool } from '@invimport/test-kit/fake-pool'
 import { validatePartSpec } from '#/capture/part-spec.ts'
 import { sha256 } from '#/digest.ts'
 import { amendmentKind, searchKeysOf, withAmendment } from '#/processing/match/identity.service.ts'
+import {
+  confirmsMergedIdentity,
+  correctedIdentity,
+  correctionStands,
+  followCorrections,
+  recordIdentityCorrections,
+} from '#/processing/match/correction.service.ts'
+import { identityNow } from '#/processing/match/identity-now.service.ts'
+import { searchable } from '#/processing/match/keys.ts'
 import * as operatorIdentity from '#/processing/match/operator-identity.service.ts'
 import {
   decodeIdentity,
@@ -53,6 +63,7 @@ const CATEGORY = {
 }
 const PART = { label: 'RES-0144', reference: observed(7, 'part', '144') }
 const [source] = examineIdentity().sources
+const examinedBy = examineIdentity().candidates[0]!.sources
 
 /** What an operator's draft gives: an MPN by InvenTree's `from`, or by a maker drafted `by` name. */
 export type Draft = {
@@ -85,11 +96,14 @@ export type Rules = Pick<
  */
 export function operatorLotStore(
   rules: Rules = { ...operatorIdentity, operatorKeysOf, requestSearch },
-  /** Whether Examine ever identified the lot. */
-  examined = false,
+  /** Whether Examine ever identified the lot, or the lot is one it identifies now. */
+  examined: boolean | 'now' = false,
 ) {
+  const byExamine = examined === 'now'
+  /** Examine's latest identity of the lot, by proposal. */
+  let stable: string | undefined
   const requests: (MatchRequest & { core_keys?: MatchKeyDto[] })[] = []
-  const proposals = new Map<string, ResearchIdentityV1Dto>()
+  const proposals = new Map<string, ResearchIdentityV1Dto | ExamineIdentityV2Dto>()
   const stale = new Set<string>()
   /** Every saved value of each draft, as `capture_selection` keeps them. */
   const versions = new Map<string, Part['choice'][]>()
@@ -121,7 +135,12 @@ export function operatorLotStore(
     captureSnapshot({
       revision: '2',
       parts,
-      lots: [captureLot({ id: LOT, part_subject_id: part })],
+      lots: [
+        captureLot({
+          ...{ id: LOT, part_subject_id: part },
+          ...(byExamine ? { origin: 'agent' as const } : {}),
+        }),
+      ],
       catalogue_drafts: [...makers].map(([name, draft_id]) => ({
         draft_id,
         kind: 'manufacturer',
@@ -140,14 +159,14 @@ export function operatorLotStore(
       ),
     })
 
-  /** `processing_match_binding` (migration 0054), for a lot the operator added. */
+  /** `processing_match_binding` (migration 0054). */
   const binding = (): MatchBindingDto => {
     const { choice } = parts.find(({ id }) => id === part)!
     const spec = choice.mode === 'create' ? choice.spec : undefined
     return {
       part_subject_id: part,
       part_pk: choice.mode === 'set' ? choice.value.pk : null,
-      operator: true,
+      operator: !byExamine,
       draft: spec ? sha256(canonicalRecord(named(spec))).toString('hex') : null,
     }
   }
@@ -157,6 +176,11 @@ export function operatorLotStore(
     {
       match: 'SELECT public.processing_match_binding($1)',
       reply: () => [{ binding: binding() }],
+    },
+    // `selectStableLotIdentity`
+    {
+      match: "AND j.stage='examine' AND j.batch_id=$1",
+      reply: () => (stable && !stale.has(stable) ? [{ id: stable }] : []),
     },
     // `selectDraftVersions`
     {
@@ -214,6 +238,14 @@ export function operatorLotStore(
         return []
       },
     },
+    // `selectKeysDigest`
+    {
+      match: 'SELECT keys_digest FROM public.processing_match_search',
+      reply: ([, generation]) =>
+        requests
+          .filter((item) => item.generation === String(generation))
+          .map(({ keys }) => ({ keys_digest: keysDigest(keys) })),
+    },
     // `selectRequestBytes`
     {
       match: 'WHERE lot_id=$1 AND generation=$2',
@@ -265,8 +297,53 @@ export function operatorLotStore(
     })
   }
 
+  /**
+   * As an edit of Capture and then the sweep do for a lot Examine identified: what the operator
+   * says of its identity makes Examine's stale (`tellPartChoice`, and `fieldsSuperseded` for a
+   * move), the edit's hooks follow it, and the sweep searches what has drifted or gone stale.
+   */
+  const followExamine = async (said = false) => {
+    const before = row!.searchGeneration
+    const capture = snapshot()
+    const lot = capture.lots[0]!
+    if (said && stable && !(await confirmsMergedIdentity(client, capture, lot))) {
+      stale.add(stable)
+    }
+    await recordIdentityCorrections(client, capture)
+    await followCorrections(client, capture)
+    await sweep()
+    return row!.searchGeneration !== before
+  }
+
+  /** As `requestBatchSearches` does. */
+  const sweep = async () => {
+    const identity = decodeIdentity(row!)
+    const drifted = canonicalRecord(row!.binding) !== canonicalRecord(binding())
+    if (!drifted && !(identity.amendments ?? []).some((id) => stale.has(id))) {
+      return
+    }
+    await searchAgain()
+  }
+
+  /** Whether there is an identity to search with now, as `checkMatches` also asks. */
+  const searchAgain = async () => {
+    const now = await identityNow(client, snapshot(), LOT, row)
+    if (!now || (now.identity.kind === 'examine' && stale.has(now.identity.proposal_id))) {
+      return false
+    }
+    await rules.requestSearch(client, {
+      ...{ batchId: testId('c', 2), lotId: LOT, reason: 'operator' },
+      ...{ identity: now.identity, keys: now.keys, coreKeys: now.coreKeys },
+      operatorKeys: now.operatorKeys,
+    })
+    return true
+  }
+
   /** As `afterEdit` and then the sweep do: searches again when the identity or binding changed. */
-  const follow = async () => {
+  const follow = async (said = false) => {
+    if (byExamine) {
+      return followExamine(said)
+    }
     const capture = snapshot()
     const keys = await rules.operatorKeysNow(client, capture, capture.lots[0]!, row)
     const next = await rules.operatorIdentity(client, row, keys)
@@ -324,12 +401,45 @@ export function operatorLotStore(
       if (choice.mode === 'create') {
         validatePartSpec(choice.spec, TARGET, observations, catalogue_drafts)
       }
-      await follow()
+      await follow(true)
     },
     /** The operator moves the lot to an empty draft of their own. */
     move: async () => {
       addPart()
+      if (stable) {
+        stale.add(stable)
+      }
       await follow()
+    },
+    /** As `onLeadIdentity` does: Examine identifies the lot, unless a correction of it stands. */
+    examine: async (mpn: string, manufacturer = 'Yageo') => {
+      if (stable) {
+        stale.add(stable)
+      } else {
+        addPart()
+      }
+      stable = testId('b', proposals.size + 1)
+      proposals.set(
+        stable,
+        examineIdentity({
+          subject_id: LOT,
+          candidates: [{ mpn, manufacturer, confidence: 'high', sources: examinedBy }],
+        }),
+      )
+      const capture = snapshot()
+      const corrected = await correctionStands(client, capture, capture.lots[0]!, row)
+      const identity: MatchIdentityDto = { kind: 'examine', proposal_id: stable }
+      const asked = { batchId: testId('c', 2), lotId: LOT }
+      if (!corrected) {
+        const keys = await searchKeysOf(client, identity)
+        await rules.requestSearch(client, { ...asked, identity, ...keys, reason: 'examine' })
+        return
+      }
+      const next = await correctedIdentity(client, capture, capture.lots[0]!, row!)
+      await rules.requestSearch(client, {
+        ...{ ...asked, identity: next.identity, keys: next.keys, coreKeys: next.coreKeys },
+        ...{ operatorKeys: next.operatorKeys, reason: 'operator' },
+      })
     },
     /** As `recordDecision` does for New Part: from an existing Part, it makes an empty draft. */
     newPart: async () => {
@@ -389,13 +499,24 @@ export function operatorLotStore(
       stale.add(id)
       await follow()
     },
-    /** As `settleInTransaction` does: one requested since a question, finding nothing, closes it. */
+    /**
+     * As `nextStep` has it for a search since the question that finds nothing: it closes the
+     * question, unless there was nothing to search with and no decision stands.
+     */
     settle: async () => {
       if (row!.state === 'question' && row!.searchGeneration > askedAt) {
-        row = { ...row!, state: 'clear' }
+        const asks = !searchable(requests.at(-1)!.keys) && decidedFor !== pins()
+        row = { ...row!, state: asks ? 'question' : 'clear' }
+        askedAt = row.searchGeneration
       }
       await follow()
     },
+    /** Check again. */
+    check: searchAgain,
+    identity: () => decodeIdentity(row!),
+    keys: () => requests.at(-1)!.keys,
+    /** Whether Match's search is for the lot's Part now, without which it takes no answer. */
+    bound: () => canonicalRecord(row!.binding) === canonicalRecord(binding()),
     onExistingPart: () => binding().part_pk !== null,
     /** What Match holds as the operator's own, but for a name. */
     own: async () =>
@@ -409,7 +530,7 @@ export function operatorLotStore(
     part: async () => {
       const identity = decodeIdentity(row!)
       const own = await rules.operatorKeysOf(client, LOT, identity)
-      const fields = await rules.mergedIdentityOf(client, LOT, identity, own)
+      const fields = await rules.mergedIdentityOf(client, row!, identity, own, snapshot())
       const value = (name: string) => fields.find(({ field }) => field === name)?.value
       return { mpn: value('mpn'), maker: value('manufacturer') }
     },

@@ -176,15 +176,6 @@ export function amendmentsStand(
   )
 }
 
-/** The keys of an identity read from the database, with an operator lot's keys given. */
-export async function keysOfIdentity(
-  client: PoolClient,
-  identity: MatchIdentityDto,
-  operatorKeys: readonly MatchKeyDto[] = [],
-) {
-  return identityKeys(await identityProposals(client, identity), operatorKeys)
-}
-
 function examineFields(base: ExamineIdentityV2Dto, proposalId: string): MergedIdentityFieldDto[] {
   const fields: MergedIdentityFieldDto[] = []
   const source = { stage: 'examine' as const, proposal_id: proposalId }
@@ -415,7 +406,6 @@ function overridesOperator(
   }
   const manufacturer = keyText(amendment.manufacturer)
   // A shorter form of the operator's name isn't worth a question, and the merge keeps theirs.
-  // TODO(#1861): but not on a lot Examine identified, where theirs is only on the draft.
   const makers = confirmed('manufacturer')
   return Boolean(
     manufacturer && makers.length && !makers.some((maker) => companiesAgree(manufacturer, maker)),

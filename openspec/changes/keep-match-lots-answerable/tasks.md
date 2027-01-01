@@ -105,21 +105,21 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Acceptance: the delta scenarios this task adds for #1828, #1829 and #1830.
 
-- TDD approach: the seeded sequence of corrections comes first, and finds the three faults of #1828 before they are fixed.
+- TDD approach: the seeded sequence of corrections comes first, and finds the faults of #1828, #1829 and #1830 before they are fixed.
 
 - Verification: PostgreSQL cases for each fault, and that sequence.
 
 - Risks and decisions: None.
 
-- [ ] 3.1 Write the seeded sequence, and check that it finds the three faults of #1828.
+- [x] 3.1 Write the seeded sequence, and check that it finds the faults of #1828, #1829 and #1830.
 
-- [ ] 3.2 Use one rule for a correction with nothing left, and ask only whether the operator's own identifiers changed, as task 2 does for a lot they added (#1829).
+- [x] 3.2 Use one rule for a correction with nothing left, and ask only whether the operator's own identifiers changed, as task 2 does for a lot they added (#1829).
 
-- [ ] 3.3 Keep a correction on the empty draft a New Part decision makes.
+- [x] 3.3 Keep a correction on the empty draft a New Part decision makes.
 
-- [ ] 3.4 Protect a manufacturer the operator confirmed on the draft of a lot Examine identified (#1861).
+- [x] 3.4 Protect an MPN and manufacturer the operator confirmed on the draft of a lot Examine identified (#1861).
 
-- [ ] 3.5 Update the Match guide.
+- [x] 3.5 Update the Match guide.
 
 ## 4. Take none of Examine's identifiers when photos leave
 
