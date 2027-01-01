@@ -35,6 +35,11 @@ type Props = {
   /** The match question the address names, shown above the table. */
   questionId?: string
   retiredLotIds: ReadonlySet<string>
+  /**
+   * The batch's Processing read, which says if it is archived (Capture's can lag behind): whether
+   * it was made since the last live hint, as shown and at a press.
+   */
+  processing: { archived: boolean; settled: boolean; settledNow: () => boolean }
   /** Shown from restored snapshots: nothing can be sent. */
   displayOnly: boolean
   /** The answer form has an unsaved draft. */
@@ -57,6 +62,7 @@ export function ProcessingMatch({
   client,
   questionId,
   retiredLotIds,
+  processing,
   displayOnly,
   dirty,
   onDirtyChange,
@@ -103,17 +109,18 @@ export function ProcessingMatch({
     )
   }
 
-  const fenced = batch.archived || displayOnly
+  const { archived } = processing
+  const fenced = archived || displayOnly
   const failed = fresh.phase === 'failed'
   const answerReady = !fenced && !busy && fresh.commandsReady
   // Check again and Decide again carry no revision, so they wait for a read after the last hint.
   const revisionlessReason = revisionlessUnavailable()
 
   function revisionlessUnavailable() {
-    if (batch.archived) {
+    if (archived) {
       return 'Resume the batch to change its matches.'
     }
-    if (displayOnly || busy || !fresh.settledAfterHint) {
+    if (displayOnly || busy || !fresh.settledAfterHint || !processing.settled) {
       return fresh.reason ?? 'Updating…'
     }
     return undefined
@@ -128,8 +135,11 @@ export function ProcessingMatch({
     label: lot.label,
     match: match?.lots.find((item) => item.lot_id === lot.id),
   }))
-  // Check again covers every live lot, those Match hasn't searched yet included.
-  const checkable = rows.map((row) => row.lotId)
+  // Match's read and Capture's each know of lots and links the other may not have yet.
+  const updating =
+    match !== undefined &&
+    !failed &&
+    (!fresh.nonStatusCurrent || match.capture_revision !== batch.revision)
   const summary = matchSummary(rows.flatMap((row) => (row.match ? [row.match] : [])))
   const batchQuestions = batchAddStockQuestions(match?.questions ?? []).filter(
     (question) => !answeredHere.has(question.id),
@@ -159,7 +169,7 @@ export function ProcessingMatch({
     intent: string,
     target: Busy,
     work: (key: string) => Promise<unknown>,
-    ready = fresh.settledAfterHintNow,
+    ready = () => fresh.settledAfterHintNow() && processing.settledNow(),
   ) {
     if (fenced || busy || !ready()) {
       return
@@ -183,14 +193,22 @@ export function ProcessingMatch({
     await refresh()
   }
 
-  function checkAgain(lotIds: string[]) {
-    if (!client.checkMatches || lotIds.length === 0) {
+  function searchAgain(lotId: string) {
+    if (!client.checkMatches) {
       return
     }
-    const input = { lot_ids: lotIds }
-    const target: Busy = lotIds.length === 1 ? { kind: 'lot', lotId: lotIds[0] } : { kind: 'check' }
-    void run(`check:${lotIds.join(',')}`, target, (key) =>
-      client.checkMatches!(batch.id, input, key),
+    void run(`check:${lotId}`, { kind: 'lot', lotId }, (key) =>
+      client.checkMatches!(batch.id, { lot_ids: [lotId] }, key),
+    )
+  }
+
+  /** The server finds the lots, so one added since this page read the batch is searched too. */
+  function checkBatch() {
+    if (!client.checkMatches) {
+      return
+    }
+    void run('check', { kind: 'check' }, (key) =>
+      client.checkMatches!(batch.id, { scope: 'batch' }, key),
     )
   }
 
@@ -259,7 +277,7 @@ export function ProcessingMatch({
             lot={lotLabel(pinned.lot_id)}
             source={identitySource(lot)}
             disabled={!answerReady || !client.answerMatch}
-            readOnly={batch.archived}
+            readOnly={archived}
             onDirtyChange={onDirtyChange}
             answer={answer}
           />
@@ -309,10 +327,9 @@ export function ProcessingMatch({
           <Button
             size="sm"
             busy={busy?.kind === 'check'}
-            disabled={checkable.length === 0}
             disabledReason={revisionlessReason}
             reasonDisplay="quiet"
-            onClick={() => checkAgain(checkable)}
+            onClick={checkBatch}
           >
             Check InvenTree again
           </Button>
@@ -341,6 +358,7 @@ export function ProcessingMatch({
               {summary.unavailable} couldn’t search
             </Pill>
           )}
+          {updating && <Updating>Updating…</Updating>}
         </Pills>
       )}
       {error && (
@@ -378,9 +396,10 @@ export function ProcessingMatch({
                 batchId={batch.id}
                 rows={rows}
                 questions={match.questions}
+                updating={updating}
                 unavailableReason={revisionlessReason}
                 busyLot={busy?.kind === 'lot' ? busy.lotId : null}
-                searchAgain={(lotId) => checkAgain([lotId])}
+                searchAgain={searchAgain}
                 decideAgain={decideAgain}
               />
             </Card>
@@ -413,6 +432,13 @@ const Title = styled.h2`
 
 /** Text placed directly on the page, which takes a ground patch behind the whole window. */
 const FieldNote = styled.span`
+  font-size: ${typeVar.small.size};
+  color: ${color.muted};
+  ${onField}
+`
+
+const Updating = styled.span`
+  align-self: center;
   font-size: ${typeVar.small.size};
   color: ${color.muted};
   ${onField}

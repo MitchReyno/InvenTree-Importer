@@ -650,3 +650,10 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
     - Fixed: deleting a photo also clears the confirmed Part and stock images cropped from it, for good, and the dialog didn't say. The impact now names the active lots that lose one (`cleared_image_lot_ids`), so the dialog shows them and the server checks them.
     - Filed as #1847: an unrelated media edit still makes the operator reopen the dialog, because every media edit is held to the media revision. Undo of a move has the same limit (#1689), chosen on purpose. Nothing is lost and the dialog says what to do.
   - Round 2 (`de89d3d32`): nothing blocking. Its one minor, pre-existing, is fixed: "No lot uses it" was untrue of a photo a lot relies on through its Part, so the dialog now says no lot is linked directly to it.
+  - Round 3 (`0efd0ed52`, the wording alone): nothing. Merged as #1845 (`9450396fa`).
+- PR-B5c decisions:
+  - Proposed values leave this PR for one of their own (PR-B5g). Their check belongs to every Capture edit, while Match's changes are only Match's.
+  - Check InvenTree again sends `{ scope: 'batch' }`, and the server takes the live lots under its lock. It is offered even when the page knows of no lot. A lot with nothing to search with is skipped, as before. Client level 25.
+  - Match's commands take "archived" from the Processing read, and those with no revision also wait for that read after the last live hint. Answers still go by their question's revision.
+  - The Match read names the Capture revision it was made at. While that differs from the page's, or a newer read is due, the page says it is updating and a lot without a match isn't called unsearched. The page's own Capture revision doesn't move for it.
+  - Impact check: searched `checkMatches`, `MatchCheck` and `batch.archived` under `components/processing/match`. Adversarial pass: a lot added, retired or excluded in another tab; a batch with no lot to search; a retry of a whole-batch check after a lost answer, which replays the first receipt even if a lot was added since; each read landing first; an archive seen by one read only.

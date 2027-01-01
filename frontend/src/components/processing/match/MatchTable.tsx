@@ -21,6 +21,8 @@ type Props = {
   batchId: string
   rows: MatchRow[]
   questions: readonly MatchQuestionDto[]
+  /** A newer read is due, so a lot without a match may have one. */
+  updating?: boolean
   /** Why Search again and Change can't be sent now, such as a read still landing. */
   unavailableReason?: string
   busyLot: string | null
@@ -33,6 +35,7 @@ export function MatchTable({
   batchId,
   rows,
   questions,
+  updating = false,
   unavailableReason,
   busyLot,
   searchAgain,
@@ -44,7 +47,7 @@ export function MatchTable({
       : undefined
     const result = match
       ? lotResult(match, question)
-      : { text: 'Not searched yet', tone: 'outline' as const, glyph: '–' }
+      : { text: updating ? 'Updating…' : 'Not searched yet', tone: 'outline' as const, glyph: '–' }
     const runs = match ? lotRuns(match, question) : ''
     const keys = match?.keys.filter((key) => key.kind !== 'batch_code') ?? []
 

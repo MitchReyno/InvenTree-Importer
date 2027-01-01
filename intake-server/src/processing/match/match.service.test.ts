@@ -74,6 +74,25 @@ describe('match.service', () => {
       assert.strictEqual(searches(FIRST), 2)
     })
 
+    test('a whole batch is its live lots as the check is applied', async () => {
+      const { byExamine, config, pool, searches } = world()
+      byExamine(SECOND, { stable: false })
+
+      const receipt = await checkMatches(pool, config, BATCH, 'whole', { scope: 'batch' })
+
+      // The second has no identity yet, and the third is as it was.
+      const { lots } = receipt as { lots: { lot_id: string }[] }
+      assert.include(
+        lots.map(({ lot_id }) => lot_id),
+        FIRST,
+      )
+      assert.notInclude(
+        lots.map(({ lot_id }) => lot_id),
+        SECOND,
+      )
+      assert.strictEqual(searches(SECOND), 1)
+    })
+
     test('a draft whose identifiers changed is another identity', async () => {
       const { check, choose, requested } = world()
       choose(DRAFTED, draftOf('RC0603FR-0722KL'))

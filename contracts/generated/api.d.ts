@@ -19589,6 +19589,9 @@ export interface components {
         };
         MatchCheck: {
             lot_ids: string[];
+        } | {
+            /** @constant */
+            scope: "batch";
         };
         MatchReopen: Record<string, never>;
         MatchCheckReceipt: {

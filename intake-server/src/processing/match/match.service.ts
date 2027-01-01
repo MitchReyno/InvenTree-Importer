@@ -194,8 +194,12 @@ export async function checkMatches(
     idempotent(client, commandScope(config, 'match_check', batchId, key), body, async () => {
       const capture = await lockCaptureForInputs(client, config, batchId)
       const lots: { lot_id: string; generation: string }[] = []
-      const several = body.lot_ids.length > 1
-      for (const lotId of [...body.lot_ids].sort()) {
+      const wholeBatch = 'scope' in body
+      const lotIds = wholeBatch
+        ? capture.snapshot.lots.filter((lot) => !lot.retired).map((lot) => lot.id)
+        : body.lot_ids
+      const several = wholeBatch || lotIds.length > 1
+      for (const lotId of [...lotIds].sort()) {
         const row = await lockMatch(client, lotId)
         const now = await identityNow(client, capture.snapshot, lotId, row)
         // Checking a whole batch skips a lot with nothing to search with yet (Examine's next

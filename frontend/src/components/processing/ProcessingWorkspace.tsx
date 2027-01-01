@@ -1510,6 +1510,11 @@ export function ProcessingWorkspace({
                     client={client}
                     questionId={routeQuestionId}
                     retiredLotIds={retiredLotIds}
+                    processing={{
+                      archived,
+                      settled: fresh.settledAfterHint,
+                      settledNow: fresh.settledAfterHintNow,
+                    }}
                     displayOnly={displayOnly}
                     dirty={drafts.isDirty('match')}
                     onDirtyChange={drafts.forSource('match')}
