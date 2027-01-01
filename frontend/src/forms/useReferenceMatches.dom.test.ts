@@ -72,6 +72,19 @@ test('a failed search is told apart from one that found nothing', async () => {
   expect(empty.now()).toMatchObject({ matches: [], searchFailed: false })
 })
 
+test('an answer is not kept once its text is cleared, so it never outranks a later list', async () => {
+  const answers = [[category('1', 'Resistors/SMD')], [category('2', 'Resistors/SMD')]]
+  const { now, ask } = matching(async () => ({ results: answers.shift()!, exact: null }))
+  ask({ input: 'smd' })
+  await settle()
+  ask({ input: '' })
+  const candidates = [category('1', 'Passives/SMD'), category('2', 'Resistors/SMD')]
+  ask({ input: 'smd', candidates })
+  expect(now().answered).toEqual(candidates)
+  await settle()
+  expect(now().answered).toEqual([...candidates, category('2', 'Resistors/SMD')])
+})
+
 test('nothing is asked while InvenTree is unavailable', async () => {
   const search = vi.fn<PickerSearch>()
   const { now, ask } = matching(search)

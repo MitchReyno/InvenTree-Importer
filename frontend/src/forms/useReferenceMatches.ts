@@ -48,6 +48,10 @@ export function useReferenceMatches({ input, candidates, status, search }: Asked
   useEffect(() => {
     const query = input.trim()
     const mine = ++generation.current
+    if (!query) {
+      // As when the menu closes: by the next search the loaded records may be newer.
+      setRemote(null)
+    }
     if (!query || status === 'unavailable') {
       setSearching(false)
       return
