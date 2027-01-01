@@ -9,7 +9,7 @@ No lot in Match should be stuck on a question that can't be answered, and each l
 ## Change identity and linked items
 
 - Canonical change name: `keep-match-lots-answerable`.
-- Fixes [#1584](https://github.com/MitchReyno/InvenTree-Importer/issues/1584), [#1605](https://github.com/MitchReyno/InvenTree-Importer/issues/1605), [#1324](https://github.com/MitchReyno/InvenTree-Importer/issues/1324) and [#1325](https://github.com/MitchReyno/InvenTree-Importer/issues/1325).
+- Fixes [#1584](https://github.com/MitchReyno/InvenTree-Importer/issues/1584), [#1605](https://github.com/MitchReyno/InvenTree-Importer/issues/1605), [#1324](https://github.com/MitchReyno/InvenTree-Importer/issues/1324), [#1325](https://github.com/MitchReyno/InvenTree-Importer/issues/1325), [#1828](https://github.com/MitchReyno/InvenTree-Importer/issues/1828), [#1829](https://github.com/MitchReyno/InvenTree-Importer/issues/1829) and [#1830](https://github.com/MitchReyno/InvenTree-Importer/issues/1830).
 - Related changes: [`drop-stale-amendments`](../archive/2026-12-30-drop-stale-amendments/) dropped stale amendments merged into an identity, and this change extends its rule to the one that opened a question.
 
 ## Current behavior and evidence
@@ -18,11 +18,12 @@ No lot in Match should be stuck on a question that can't be answered, and each l
 - Check again is refused while an amendment's question holds. It asks only about the amendment that opened it, so it also refuses while another amendment is stale, though answers are refused too (#1605).
 - A New Part decision moves an operator's lot off an existing Part onto an empty draft, and Match then reads the operator's identifiers from that draft (#1324).
 - A lot that loses all its photos counts as the operator's, and `operatorKeysNow` then takes every key of its latest search as theirs, Examine's and a note's included (#1325).
+- An operator's correction of a lot Examine identified is lost in the same way (#1830). One the operator withdraws can leave its lot stuck, drop what Research found since, or stay in force (#1828). An MPN they take back stays theirs when Research read the same (#1829).
 - Found while tracing these: a lot asked about as already added is searched again on every sweep once its round is over, for as long as InvenTree can't be read. No issue recorded it.
 
 ## Scope and non-goals
 
-In scope: which amendments must be current for a lot's question, in answers, Check again, the sweep and settlement; telling sessions of a drop; the sweep's loop above; and where an operator lot's identifiers come from.
+In scope: which amendments must be current for a lot's question, in answers, Check again, the sweep and settlement; telling sessions of a drop; the sweep's loop above; where an operator lot's identifiers come from; and when an operator's correction stands.
 
 Out of scope: which outputs Match's reads treat as current; a stale base identity, which Examine publishes again; retrying a search by itself once InvenTree can be read again, which Check again does today.
 
