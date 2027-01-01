@@ -738,7 +738,7 @@ describe('lot-groups', () => {
       const allowed = await transaction(fixture.api.pool, (client) =>
         startFreshEligibility(client, fixture.config, [job]),
       )
-      assert.deepEqual(allowed.get(job), { allowed: true })
+      assert.deepEqual(allowed.get(job), { allowed: true, settings_revision: null })
       await replaceSession(fixture.api.pool, fixture.config, batchId, job, randomUUID(), {
         attempt_id: attempt,
         expected_revision: await revision(job),

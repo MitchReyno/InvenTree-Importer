@@ -11,7 +11,6 @@ import { useSessionPageHistory } from '#/processing/useSessionHistory'
 import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
 import { space } from '#/theme/generated/tokens'
-import { startFreshReason } from '#/processing/start-fresh'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
 import { SessionComposer, type ComposerGate } from './SessionComposer'
 import { continuationEnded } from '#/processing/continuation'
@@ -248,13 +247,14 @@ export function SessionPage(props: Props) {
           loadBrief={client.brief}
           lotLabel={props.subjectLabel}
           startFresh={
-            ended
+            ended || !props.job?.attempt_id
               ? undefined
               : {
-                  attemptId: session.current_attempt_id,
+                  // Processing names the session to replace; its divider offers it.
+                  attemptId: props.job.attempt_id,
                   run: startFresh,
-                  disabled: freshDisabled || session.current_attempt_id !== props.job?.attempt_id,
-                  reason: props.composer.freshReason ?? startFreshReason(session.start_fresh),
+                  disabled: freshDisabled === true,
+                  reason: props.composer.freshReason,
                 }
           }
         />

@@ -302,7 +302,7 @@ export const AgentSessionList = object({
     object({
       batch_id: Id,
       archived: Type.Boolean(),
-      /** Whether the batch's agents are paused; the server doesn't send it yet. */
+      /** Whether the batch's agents are paused, read for each batch listed. */
       paused: Type.Optional(Type.Boolean()),
       sessions: sessionCount,
       matching: sessionCount,

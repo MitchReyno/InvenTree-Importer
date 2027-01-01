@@ -72,6 +72,14 @@ describe('a credential a dialog checks waits in the page’s draft', () => {
     expect(api.saveSettings).not.toHaveBeenCalled()
     expect(sentCalls(send).map(({ path }) => path)).toEqual([HOLDS])
 
+    // Saving adopts the hold as the version in use (`intake-server/src/agents/agent-page.service.ts`).
+    api.providerStatus.mockImplementation(async () =>
+      providerStatus({
+        credentials: api.saveSettings.mock.calls.length
+          ? versionsInUse('saved', '8', holdId(1))
+          : versionsInUse('saved'),
+      }),
+    )
     const readsBefore = api.providerStatus.mock.calls.length
     await saved(() => expect(api.saveSettings).toHaveBeenCalledTimes(1))
     expect(savedCredentials(api)).toEqual({ claude: { api_key: { hold_id: holdId(1) } } })
