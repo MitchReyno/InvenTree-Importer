@@ -153,7 +153,7 @@ Run selected files only. Check [database selection and sweep exclusions](test-in
 
 In integration tests use SQL seeding, `installInProcessDispatcher()` or `fakeImageOperations()`. For functional setup use the host child; for isolation, limits or dispatch exercise the container. Read [decoder prerequisites](test-infrastructure.md#which-decoder-a-test-uses) first.
 
-### The fake's InvenTree 1.5.0 behaviour
+### The fake InvenTree
 
 Before simulating inventory responses, follow [fixture semantics and fault injection](tests/fixtures/README.md).
 

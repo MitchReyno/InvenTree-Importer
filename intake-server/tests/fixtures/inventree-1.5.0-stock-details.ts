@@ -14,7 +14,7 @@ import {
   type Turn,
 } from './inventree-1.5.0-shared.ts'
 
-// The stock details and tags `/5` sends, as the recorded server stored them. InvenTree 1.7 has no
+// The stock details and tags a plan sends, as the recorded server stored them. InvenTree 1.7 has no
 // `notes` field on stock, and drops one it is sent (`sequence_stock_create_notes_field.json`).
 
 export const STOCK_DETAIL_FIELDS = [
@@ -176,7 +176,7 @@ export function patchedStockDetails(body: Json): Json | null {
   return keptAsSent ? result.stored : null
 }
 
-/** Tables only the `/5` behaviour has; a deleted item takes its details and tags with it. */
+/** A deleted item takes its details and tags with it. */
 export async function initializeStockDetails(pool: Pool) {
   await pool.query(
     `CREATE TABLE IF NOT EXISTS fake_stock_detail (

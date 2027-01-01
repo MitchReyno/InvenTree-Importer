@@ -1,7 +1,7 @@
 import type { Pool } from 'pg'
 import {
   notFoundAnswer,
-  recordedIn178,
+  recorded,
   relatedPk,
   textLength,
   unmodelledAnswer,
@@ -11,15 +11,15 @@ import {
   type Turn,
 } from './inventree-1.5.0-shared.ts'
 
-// The notes `/5` puts on a stock item or a purchase order, as the recorded 1.7.8 server stored them.
+// The notes a plan puts on a stock item or a purchase order, as the recorded 1.7.8 server stored them.
 
-const CREATED = recordedIn178('note_create')
-const READ = recordedIn178('note_read')
+const CREATED = recorded('note_create')
+const READ = recorded('note_read')
 /** `note_create_title_too_long.json`, 101 characters; the app never sends a longer one. */
-const TITLE_REFUSED = recordedIn178('note_create_title_too_long')
+const TITLE_REFUSED = recorded('note_create_title_too_long')
 const MAX_TITLE_LENGTH = 100
 /** Someone else's validation, such as a plugin's; the shape is `note_create_over_limit.json`'s. */
-const CONTENT_REFUSED = recordedIn178('note_create_over_limit')
+const CONTENT_REFUSED = recorded('note_create_over_limit')
 
 /**
  * Paragraphs of encoded text: the only content the recordings show stored as sent
@@ -132,18 +132,13 @@ export async function editNote(pool: Pool, pk: string, content: string) {
 /**
  * Deletes the notes of deleted items. InvenTree 1.7.8 deletes an item's own notes first
  * (`InvenTreeNoteMixin.delete`, InvenTree/models.py), and Django's cascade from a Part does too,
- * since they are a `GenericRelation`. Neither is recorded. A behaviour before `/5` has no notes.
+ * since they are a `GenericRelation`. Neither is recorded.
  */
 export async function deleteItemNotes(client: Pick<Client, 'query'>, items: string[]) {
-  const table = await client.query<{ held: boolean }>(
-    "SELECT to_regclass('fake_note') IS NOT NULL AS held",
-  )
-  if (table.rows[0]!.held) {
-    await client.query('DELETE FROM fake_note WHERE model = $2 AND item = ANY($1::bigint[])', [
-      items,
-      'stockitem',
-    ])
-  }
+  await client.query('DELETE FROM fake_note WHERE model = $2 AND item = ANY($1::bigint[])', [
+    items,
+    'stockitem',
+  ])
 }
 
 /** Someone deletes a note in InvenTree. */

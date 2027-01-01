@@ -1,10 +1,14 @@
 # Implementation notes
 
-PR-A removes effects plan `/4` from production, contracts, the frontend and the database, and moves its tests to `/5`. PR-B (the mock's 1.5.0 behaviour) and PR-Z remain.
+PR-A ([#1854](https://github.com/MitchReyno/InvenTree-Importer/pull/1854)) removed effects plan `/4` from production, contracts, the frontend and the database, and moved its tests to `/5`. PR-B leaves the mock with one InvenTree behaviour. PR-Z remains.
 
 ## Changes to the plan
 
 - **2027-01-01T16:52+00:00, plan:** The delivery branch is the cloud session's own, so its name doesn't hold the change's. Commit and PR subjects do.
+
+- **2027-01-01T18:17+00:00, task 2:** The 1.5.0 test file stays. Most of its cases cover identity, barcodes, uploads and downloads, which `/5` runs through the same code and its own file never tested. Pointing the file at the behaviour that stays keeps them together, beside the module they test. Cases another file already has were removed.
+
+- **2027-01-01T18:17+00:00, task 2:** The mock's replies now come from the 1.7.8 recordings (D8), because replaying those found replies that still followed 1.5.0.
 
 ## Unexpected challenges
 
@@ -13,6 +17,8 @@ PR-A removes effects plan `/4` from production, contracts, the frontend and the 
 - **2027-01-01T16:52+00:00, task 1:** A migration file name with a digit after its number (`0133_drop_effects_plan_4.sql`) is skipped without a message, because the runner only takes letters and underscores. The migration's own test caught it.
 
 - **2027-01-01T16:52+00:00, task 1:** The `/5` mock refuses what the `/4` one let through: a parameter of a template nobody seeded, and an image without its type's signature. Tests that moved seed both.
+
+- **2027-01-01T18:17+00:00, task 2:** The `/5` mock answered identity reads as 1.5.0 did, with a writer who is staff. The recorded 1.7.8 writer isn't. Pre-existing, and fixed here.
 
 ## Decisions made during implementation
 
@@ -41,7 +47,31 @@ No defect in production code, migration `0133` or `/5`'s bytes. All findings wer
 
 Impact check before round 2: only tests, comments and prose changed. Searched every `[x, x]` pair and every `/4`, `plan version` and `designation_exists` mention again.
 
+## Review round 2 (independent reviewer, at `d22c96c5`)
+
+Clean. Three wording nits in test support are fixed in PR-B.
+
+## Pre-review impact check, PR-B
+
+Searched: `fifth`, `fourth`, `/4`, `inventree-1.5.0'`, `1.5.0-fifth`, `effectsFakeRequest`, `recordedIn178`, every caller of `inventoryFake(`, and every export of the files changed.
+
+- Only tests, fixtures and the mock's entry (`src/dev/fake-inventory.ts`) change. Nothing that ships does.
+- **Readers of the removed store joins:** `inventory-match-lists.ts` read created records beside seeds only for the modes that could make them. `owned-fake` can't any more.
+- **Siblings:** each helper that changes a record (`deletePart`, `deleteOwnRecord`, `changeOwnRecord`) had a path for the older behaviour, and each lost it.
+- **Order:** a stock create held by `hold_response` is now always held after its turn. Before, one sent with `?tags=true` was held inside it.
+
+## PR-B review round 1 (independent reviewer, at `676290f9`)
+
+No defect in the mock, and every case removed has cover. All findings were introduced by PR-B and are fixed in it, except where marked.
+
+- The upload cases left two image fields out of every comparison. Only the read needs that, and it now states what the mock answers.
+- The PR named the wrong test for one removed case and left one removed assertion out. A test's name still promised that assertion.
+- The README counted two replay files where there are four, and comments cited handlers and faults that are gone.
+- A held create with `?tags=true` had no test. It has one now.
+- Pre-existing, documented in the README: the mock lets a writer who isn't staff create a parameter template.
+
+Impact check before round 2: only tests, comments and prose changed. Searched every function and fault name the change deleted, and every comment that says what the mock is built on.
+
 ## Open items
 
-- The mock's `inventree-1.5.0` behaviour stays until PR-B.
-- [#1357](https://github.com/MitchReyno/InvenTree-Importer/issues/1357), Pre-existing: three of the mock's Match lists leave out what runs created.
+None of this change's own. [#1220](https://github.com/MitchReyno/InvenTree-Importer/issues/1220), Pre-existing: the mock still keeps what a run makes and what a test seeds in separate tables.
