@@ -15,3 +15,19 @@ Documentary crops and observation crops SHALL be cut only from the retained orig
 - **GIVEN** an observation region recorded against a page's full dimensions before this change
 - **WHEN** its crop is requested after the page gains renditions
 - **THEN** the crop is produced without `region_preview_mismatch`.
+
+### Requirement: Media attachment selection
+
+An operator SHALL select, decline or unset an original or derived version as a lot or Part attachment, as a versioned human choice refused for retired lots. Preparation SHALL freeze the selected versions, digests and destinations, and a later change to the current selection MUST NOT alter an approved plan.
+
+#### Scenario: Retired lot
+
+- **GIVEN** a lot retired by a split
+- **WHEN** an attachment is selected for it or evidence is linked to it
+- **THEN** the change is refused with `lot_retired`.
+
+#### Scenario: Part attachment without the capability
+
+- **GIVEN** a deployment with any supported capability
+- **WHEN** a lot whose Part has a selected Part attachment is reviewed and prepared
+- **THEN** both are accepted, and the plan attaches the file to that Part.

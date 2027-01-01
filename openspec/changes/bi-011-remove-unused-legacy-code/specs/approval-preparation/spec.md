@@ -21,3 +21,47 @@ For `/7` lots, preparation SHALL include a confirmed Part image as the image of 
 - **GIVEN** a lot decided as add stock to RES-0144, which has no image, with a confirmed Part image and stock image
 - **WHEN** preparation runs
 - **THEN** the plan sets RES-0144's image, adds the stock with its image attached, and changes nothing else on RES-0144.
+
+### Requirement: Parameter fills create or update
+
+A gaps fill for a key parameter SHALL create the value when the Part has no row for its template, expecting no row, and SHALL update the row when one exists with an empty value, expecting it empty. Both SHALL be gaps fill effects, admitted by every supported capability, and each SHALL re-read its precondition just before the send.
+
+#### Scenario: Value row appears before the send
+
+- **GIVEN** a planned create of MCU-0012's missing tolerance parameter
+- **WHEN** someone adds that parameter before the effect runs
+- **THEN** the executor's re-read finds the row, refuses the effect as a conflict and records it, and creates nothing.
+
+### Requirement: Changes an earlier round already made
+
+A confirmed change, fill or added part of an existing Part that an earlier settled round of the same lot made, and InvenTree still has, SHALL be left out of the lot's next plan and SHALL NOT block it, on every plan version that made it. If InvenTree no longer has it, preparation SHALL block with `made_change_undone` until the operator confirms it again or clears it.
+
+#### Scenario: Changes made, stock refused
+
+- **GIVEN** round 1 changed a parameter, filled another and added a supplier part to a lot's Part, and InvenTree refused its stock
+- **WHEN** the lot is corrected and prepared again
+- **THEN** the plan holds the stock and none of the three changes.
+
+#### Scenario: Fill made on a version without changes
+
+- **GIVEN** a deployment that prepares `/4`, and round 1 filled a parameter of a lot's Part and was refused its stock
+- **WHEN** the lot is corrected and prepared again
+- **THEN** the plan holds the stock and not the fill, and approval accepts it.
+
+#### Scenario: Undone in InvenTree
+
+- **GIVEN** the same round, and someone has since put the parameter's old value back
+- **WHEN** the lot is prepared again
+- **THEN** it is blocked with `made_change_undone` naming the round, and confirming the value again clears it.
+
+#### Scenario: Datasheet an earlier round put on a manufacturer part
+
+- **GIVEN** a round attached a lot's datasheet to its existing Part's manufacturer part, and its stock was refused
+- **WHEN** the lot is prepared again, whether or not InvenTree still has that file
+- **THEN** the plan doesn't attach it again, and nothing blocks the lot for it.
+
+#### Scenario: Datasheet a round never attached
+
+- **GIVEN** a settled round made nothing of that datasheet, and its lot can be approved again
+- **WHEN** the lot is prepared again and the manufacturer part has no datasheet
+- **THEN** the plan attaches it, with the whole document it was cut from.

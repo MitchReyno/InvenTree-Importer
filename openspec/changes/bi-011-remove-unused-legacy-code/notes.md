@@ -972,6 +972,50 @@ On `726796ca`, by Claude Opus 5.6. One blocking and three non-blocking findings,
 
 On `ff800fa1`, by Claude Opus 5.6. Nothing blocking. One Introduced finding, fixed: the proposal's list of modified capabilities missed the new delta.
 
+## PR-L derivation (task 12.1)
+
+BI-042 and BI-043 are archived, so the specs they held are free for this change to write.
+
+- **Goes.** The stock and media plans, effects `/1` to `/3`, their builds, capabilities, manifests and sends, the executor's own stock loop, the `attachments/` folder, `operation_keys` and `attachment_keys` in the recover command, `recovery_allowed` and `attachments` on a run, the Changes lines that showed them, and the fake's stock attachment route.
+
+- **Stays.** `media-plan.ts` keeps the evidence and attachment shapes an effects plan holds, and `plan.ts` its scalar checks. `stage-effects-*` names the kinds lots' stages add, which `/4` and `/5` plans hold.
+
+- **Departure: fixtures default to `/5`, not `/4`.** `/5` is what the app deploys, so tests now run what a user runs. A test that needs `/4` asks for it.
+
+- **Departure: eleven journal tables go too.** With the stock loop and `attachments/` gone nothing reads or writes them. Each of their rows belongs to a run approved on a retired deployment, and that approval's foreign key refuses the migration first, so none can be dropped with data in it. A reserved effects run never wrote one.
+
+- **Dev profile.** `dev/state.ts` refuses a namespace whose saved profile names any `attachmentCapability`, or a capability before `/5` on the mock. The developer starts a fresh one.
+
+- **Witnesses.** The gate's restore check read create intents from the old journal as well. It now reads the effects and record-file journals only. A witness of a retired run has no intent left, so a gate that holds one refuses, as a restored database does. A wiped database with an unwiped gate refused before too.
+
+- **Tests that went, and what covers the behaviour now.**
+  - `executor.functional` ran thirteen cases on the stock plan. One needs a real process and stays, now on `/4`. Eight became integration tests on `/4`, folding in the ones about what blocks a sibling line and a malformed primary key's neighbours. The two for `verifyKnownStock` went with that function, since `verify_effect` is how a run is checked. Redirects and malformed replies are covered by the transport and effects evidence tests.
+  - `apply.service.test` keeps only what `executeRun` decides itself. The effects apply tests cover sending.
+  - `executor-dbos` lost its `verifyKnownStock` checks for the same reason.
+  - The `attachments/` tests went with their code. The stock attachment tests of `/4` cover the same rules.
+
+- **RED.** Before the removal a `bench-effects-plan/3` decoded and two deployments of one target were accepted. `effects-plan.test` and `earlier-plans-migration.integration` now check that both are refused.
+
+- **Fixes [#1345](https://github.com/MitchReyno/InvenTree-Importer/issues/1345)** (Pre-existing): a stock plan stopped before its first request offered no recovery. No such plan can exist now.
+
+- **Spec search.** By version, capability and value, and by behaviour: `record_creation_unavailable`, `unsupported_part_attachment`, "import reference", "switch" and "older capability". Nine requirements are changed here. Three are held by BI-005 and are in the design's deferred rows.
+
+- **Wipe.** The development database held no batch, run, deployment or claim on 2027-01-01, so none was needed.
+
+- **Merged `main`** up to #1741. #1723 and #1728 changed how refusals are thrown in files this change had rewritten. Each conflict keeps this change's code with their error types, and their policy test passes.
+
+### Before round 1
+
+- **Readers.** Searched each dropped table, column, field, error code and key across server, contracts, frontend, tooling and docs. Three fakes still matched the old table in their SQL, and were fixed.
+
+- **Siblings.** All recovery kinds now go through the effects selection, so the batch-wide "needs somebody" rule, the offered actions and the recover command read one list.
+
+- **Migration.** Ran it on a database with a retired and a kept deployment, on one named by an approval, on one named by a prepare command, and on an empty one. A refusal leaves every deployment, claim, origin and table as it was.
+
+- **Tried to break it.** Two deployments on a target or an origin, a retired capability after the migration, a plan with a retired version or with its build and capability mixed, a recover command with no key, a witness without an intent, and a round with a resumable step or a changed record still counted as needing attention.
+
+- **Found and fixed.** Two messages told the operator a "separately configured owned fake" was needed to add stock, which a designated server disproves. They now say the target has no deployment.
+
 ## Open items
 
 - [#1656](https://github.com/MitchReyno/InvenTree-Importer/issues/1656) (Pre-existing): a sign-in imported from an older image can't be deleted once it is replaced.
