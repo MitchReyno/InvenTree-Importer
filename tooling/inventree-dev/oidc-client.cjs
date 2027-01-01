@@ -9,6 +9,7 @@ const APP_SCOPE = 'openid g:read'
 const REQUEST_TIMEOUT_MS = 20_000
 const TOTP_STEP_SECONDS = 30
 const CONSENT_FIELD = /name="allow"/
+const RETURN_PAGE = /<meta name="bench-intake" content="sign-in-return"/
 const MAX_REDIRECTS = 5
 
 const base64url = (bytes) => Buffer.from(bytes).toString('base64url')
@@ -43,8 +44,6 @@ function decodeHtml(text) {
 }
 
 /** The hidden fields of InvenTree's consent form, or undefined when the page isn't that form. */
-const RETURN_PAGE = /<meta name="bench-intake" content="sign-in-return"/
-
 function consentFields(html) {
   if (!CONSENT_FIELD.test(html)) return undefined
   const fields = {}
