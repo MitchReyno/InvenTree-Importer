@@ -487,11 +487,21 @@ test('a move refused because another photo was restored shows that region, and c
     cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + 1) },
     evidence_observations: [crystal, again],
   } as typeof batch
+  // The two are then in different lots, so the mark ends.
+  const { same_item_as: _mark, ...unmarked } = again
+  const moved = {
+    ...restored,
+    revision: String(Number(batch.revision) + 1),
+    cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + 2) },
+    evidence_observations: [{ ...crystal, lot_id: null, operator_edited: true }, unmarked],
+  } as typeof batch
   history.replaceState(null, '', `#${batchId}/review/map`)
   const user = userEvent.setup()
   const client = {
     read: vi.fn(async () => restored).mockResolvedValueOnce(hidden),
-    edit: vi.fn().mockRejectedValueOnce(new IntakeRequestError(409, 'region_changed')),
+    edit: vi
+      .fn(async () => moved)
+      .mockRejectedValueOnce(new IntakeRequestError(409, 'region_changed')),
   } as unknown as Client
   const media = crystalMedia()
   const cache = createServerQueryClient()
@@ -537,6 +547,13 @@ test('a move refused because another photo was restored shows that region, and c
     .mocked(client.edit)
     .mock.calls.map(([, { change }]) => change.kind === 'observation_move' && change.shown.group)
   expect(shown).toEqual([[crystal.id], [crystal.id, again.id]])
+  await waitFor(() =>
+    expect(screen.getByRole('list', { name: 'Regions of Label 1' })).toHaveTextContent(
+      '16 MHz crystal → no lot',
+    ),
+  )
+  expect(screen.queryByText(/same item as/)).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 test('Review shows no unavailable banner while the operator review is first read, only once that read fails', async () => {

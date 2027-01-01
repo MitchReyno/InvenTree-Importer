@@ -15,7 +15,7 @@ A finding blocks when an operator can reach it in normal use, with one client or
 
 ## Pre-review impact check
 
-Before round 1, 2027-01-02T02:50+11:00. Every reader of `same_item_as` was searched for (`same_item_as`, `sameItemAs`, `lotItemCount`, `readEvidenceObservations`):
+Before round 1, 2027-01-02T02:47+11:00. Every reader of `same_item_as` was searched for (`same_item_as`, `sameItemAs`, `lotItemCount`, `readEvidenceObservations`):
 
 - The Map, its count and `useRegionChoice` read the head the same way as a marked first region. `SameItem` compared only the region's own mark, so it now asks whether the two show as one item.
 - `brief-removal.service.ts` drops a link to a hidden observation from a frozen brief, and `estimate-evidence.ts` digests the mark with the regions shown. Both already changed when a photo was deleted.
@@ -59,3 +59,13 @@ Round 3, 2027-01-02T03:27+11:00, Codex `gpt-6.3-astra` on `b618901ad`: two block
 Impact check of the fixes: every reader of `shownRegion`, `observationNames` and the Map's `label` was listed by search. Numbering every repeated name changes the first of them from "Reel" to "Reel (1)" in the lists and the split dialog. Working through the split also found that two regions part when the one both are marked with goes elsewhere, which the line now says.
 
 The coordinator set the bar for round 4: it blocks only on a mark or a region really being lost, or changed unseen, in normal use. What is left of this class after that is filed as pre-existing.
+
+Round 4, 2027-01-02T03:54+11:00, Codex `gpt-6.3-astra` on `cf196bc90`: one blocking by its own count, two not.
+
+- Pre-existing, Medium, left open as #1851: accepting a suggested region doesn't say which lot it leaves. It is the same rule once more, for the lot rather than the mark. The coordinator had decided that what was left of this class after round 4 is filed, because the change is already better than `main` without it.
+- Introduced, fixed: a page test's second move got no answer, so it never showed that choosing again saves.
+- Pre-existing, fixed: the fixture page gave a new observation another one's mark.
+
+## Open items
+
+- Pre-existing: #1851, accepting a suggested region doesn't say which lot it leaves.

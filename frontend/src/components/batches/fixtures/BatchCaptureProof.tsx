@@ -407,8 +407,10 @@ function applyEdit(change: Change) {
   if (change.kind === 'observation') {
     const adjusted = 'observation_id' in change ? change.observation_id : undefined
     const before = observations.find((item) => item.id === adjusted)
+    // A new observation takes another's remaining fields, but never its mark.
+    const { same_item_as: _mark, ...unmarked } = observations[0]
     const next = {
-      ...(before ?? observations[0]),
+      ...(before ?? unmarked),
       id:
         before?.id ??
         `e0000000-0000-4000-8000-0000000001${String(observations.length).padStart(2, '0')}`,

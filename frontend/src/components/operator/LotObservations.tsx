@@ -192,6 +192,7 @@ export function LotObservations({ batch, lot, edit, disabled }: Props) {
                   {crop(observation)}
                   <Reading observation={observation} evidence={crop(observation)} />
                   <SameItemNote region={region} />
+                  {/* TODO(#1851): nothing says which lot a region already in one leaves. */}
                   <Button
                     type="button"
                     aria-label={`Add ${describe(observation)} to ${lot.label}`}
