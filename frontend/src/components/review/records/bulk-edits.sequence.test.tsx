@@ -6,7 +6,6 @@ import {
   applyRecordChange,
   DEFAULT_DECISION_SETTINGS,
   projectRecords,
-  recordScope,
   type BatchRecordDto,
   type CaptureObservationDto,
   type CaptureSnapshotDto,
@@ -34,7 +33,8 @@ import type { Save } from './draft'
  *    the operator kept.
  * 2. Nothing can be saved, kept or taken while a pick is being read.
  * 3. With nothing chosen or left out, nothing is asked.
- * 4. The page is told of unsaved changes exactly while there is an edit or a read.
+ * 4. The page is told of unsaved changes exactly while there is an edit or a read, so a record that
+ *    Records drops stays open for one, even when it goes with the click.
  */
 
 const HARNESS = 'frontend/bulk-edits'
@@ -73,15 +73,13 @@ const readBatch = nextCapture(readable, { events: 4 }, (read) => ({
   ...read,
   observations: [
     ...read.observations,
-    ...forms.template.found.flatMap(({ pk, name }, row) =>
-      [
-        { category_id: '81', label: 'Resistors' },
-        { category_id: '82', label: 'Capacitors' },
-      ].map(({ category_id, label }, column) => ({
+    ...forms.template.found.flatMap(({ pk }, row) =>
+      ['81', '82'].map((category_id, column) => ({
         ...mapping,
         id: id(990 + row * 2 + column),
         pk: String(390 + row * 2 + column),
-        label: `${label} · ${name}`,
+        // As `decodeInventoryObservation` names it (intake-server/src/capture/read.ts).
+        label: `Category ${category_id} / template ${pk}`,
         mapping: { kind: 'category_parameter' as const, category_id, template_id: pk },
       })),
     ),
@@ -96,14 +94,6 @@ function toggled(batch: CaptureSnapshotDto, partId: string) {
   const now = batch.parts.find((part) => part.id === partId)!
   const choice = now.choice.mode === 'create' ? { mode: 'unset' as const } : mine.choice
   return chooses(batch, partId, choice)
-}
-
-const usedBy = (batch: CaptureSnapshotDto, target: RecordRefDto) => {
-  try {
-    return recordScope(batch, target).partIds
-  } catch {
-    return []
-  }
 }
 
 /** The record as the server's Records answer gives it, or none once no Part uses it. */
@@ -210,30 +200,39 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
   function Page() {
     const [batch, setBatch] = useState(server)
     const [record, setRecord] = useState<BatchRecordDto | undefined>(first)
-    // Records keeps an open record its answer no longer has.
-    const open = useRef(first)
-    open.current = record ?? open.current
+    const [unsaved, setUnsaved] = useState(false)
     draw = setBatch
     showRecord = setRecord
+    report = setUnsaved
+    // `RecordsStage` keeps a record its answer no longer has only while unsaved, and closed to edits.
+    const last = useRef(first)
+    last.current = record ?? last.current
+    const dropped = record === undefined
     return (
       <BatchCommandsProvider value={commands}>
-        <RecordDetail
-          batch={batch}
-          record={open.current}
-          dropped={record === undefined}
-          save={save}
-          disabled={false}
-          reportFor={reportFor}
-        />
+        {(!dropped || unsaved) && (
+          <RecordDetail
+            batch={batch}
+            record={last.current}
+            dropped={dropped}
+            save={save}
+            disabled={dropped}
+            reportFor={reportFor}
+          />
+        )}
       </BatchCommandsProvider>
     )
   }
 
-  const report = vi.fn()
+  let report: (unsaved: boolean) => void = () => {}
 
-  const reportFor = () => report
+  const reported = vi.fn((unsaved: boolean) => report(unsaved))
+
+  const reportFor = () => reported
 
   render(<Page />, { clients: { catalogue: recordCatalogue(form.found, readBatch) } })
+
+  const isOpen = () => screen.queryByRole('combobox', { name: form.label }) !== null
 
   const button = (name: string) => screen.queryByRole<HTMLButtonElement>('button', { name })
 
@@ -248,7 +247,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
   const listed = () => named(screen.queryByText(/^Applies to/)?.textContent ?? '')
 
   const chosen = () =>
-    !picker(form.label).closest('[class*="control"]')!.textContent!.startsWith('Choose')
+    isOpen() && !picker(form.label).closest('[class*="control"]')!.textContent!.startsWith('Choose')
 
   const reading = () => screen.queryByText(/^Reading /) !== null
 
@@ -270,9 +269,11 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
     server = toggled(server, pickFrom([partA, partB]))
   }
 
+  const showRecords = () => showRecord(recordIn(server, form.target))
+
   const steps: Record<string, { when: () => boolean; do: () => Promise<void> | void }> = {
     pick: {
-      when: () => usedBy(server, form.target).length > 0 && listed().length > 0,
+      when: () => isOpen() && !(picker(form.label) as HTMLInputElement).disabled,
       do: async () => {
         const name = pickFrom(form.found).name
         fireEvent.keyDown(picker(form.label), { key: 'ArrowDown' })
@@ -285,8 +286,10 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
           if (withClick) {
             others()
             show()
+            showRecords()
           }
         })
+        expect(isOpen(), 'the form closed on a pick being read').toBe(true)
         // A later choice stands on the Parts the first was made over.
         if (!before) {
           agreed = new Set(seen)
@@ -315,7 +318,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
       when: () => unmapped() !== undefined,
       do: async () => {
         fireEvent.keyDown(unmapped()!, { key: 'ArrowDown' })
-        const options = await screen.findAllByRole('option', { name: / · / })
+        const options = await screen.findAllByRole('option', { name: /^Category / })
         await act(async () => void fireEvent.click(options[0]!))
       },
     },
@@ -334,7 +337,7 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
     refresh: { when: () => page !== server, do: () => act(async () => show()) },
     records: {
       when: () => true,
-      do: () => act(async () => showRecord(recordIn(server, form.target))),
+      do: () => act(async () => showRecords()),
     },
     keep: {
       when: () => ready('Keep mine'),
@@ -364,9 +367,16 @@ async function run(seed: number, form: (typeof forms)[keyof typeof forms]) {
       const open = Object.entries(steps).filter(([, { when }]) => when())
       const [name, { do: take }] = pickFrom(open)
       trace.push(name)
+      const kept = begun() && ['others', 'refresh', 'records'].includes(name)
       await take()
+      if (kept) {
+        expect(isOpen(), 'the form closed on an unsaved change').toBe(true)
+      }
+      if (!isOpen()) {
+        leftOut.clear()
+      }
       expect(unseen, 'changed without being shown').toEqual([])
-      expect(report).toHaveBeenLastCalledWith(begun())
+      expect(reported).toHaveBeenLastCalledWith(begun())
       if (!edited()) {
         expect(question(), 'asked with nothing begun').toBeNull()
       }

@@ -170,7 +170,7 @@ test('a template found in InvenTree is read first, and a Part that joins meanwhi
     ...readBatch.observations.find((item) => item.model === 'category_parameter')!,
     id: id(990),
     pk: '399',
-    label: 'Resistors · Tolerance',
+    label: 'Category 81 / template 700',
     mapping: { kind: 'category_parameter', category_id: '81', template_id: '700' },
   }
   const slow = deferred<CaptureObservationDto | null>()
@@ -203,7 +203,7 @@ test('a template found in InvenTree is read first, and a Part that joins meanwhi
   change((now) => chooses(now, partC, choice))
   await act(async () => slow.resolve(observationOf(tolerance, readBatch)))
   expect(pickerText('Use another template')).toMatch(/^Tolerance/)
-  await pickOption(user, 'Mapping in Resistors', 'Resistors · Tolerance')
+  await pickOption(user, 'Mapping in Resistors', 'Category 81 / template 700')
   expect(screen.getByRole('group', { name: /Parts using this template/ })).toHaveTextContent(
     'Film 47R',
   )

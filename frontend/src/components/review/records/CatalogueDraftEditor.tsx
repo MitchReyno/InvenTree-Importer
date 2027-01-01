@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { CaptureCatalogueDraftRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { Button, Small } from '#/components/ui'
 import { CategoryPicker } from '#/components/capture/CategoryPicker'
 import { CheckboxLabel, Fieldset, Input, Label } from '#/forms'
-import { useReportDirty } from '#/navigation/useReportDirty'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import {
   DRAFT_KIND_LABELS,
@@ -23,6 +22,7 @@ import {
   type DraftText,
 } from '#/records/catalogue-drafts'
 import { SaveRow, useRecordSave, useShownAtPick, type Save } from './draft'
+import { useUnsaved } from './useUnsaved'
 
 type Draft = CaptureCatalogueDraftRecordDto
 
@@ -56,18 +56,11 @@ function useDraftEdits(saved: Draft | undefined, report: (dirty: boolean) => voi
     setEdits(settled)
   }
   const dirty = isDirty(settled)
-  // A pick still being read is unsaved, as in `useFieldDraft`.
-  const [reading, setReading] = useState(false)
-  const unsaved = dirty || reading
-  // A saved draft that catches up with the edits makes them clean with no event here.
-  useEffect(() => {
-    report(unsaved)
-  }, [unsaved, report])
-  useReportDirty(unsaved, report)
+  const { reading, tellEdited, setReading } = useUnsaved(dirty, report)
 
   function update(next: DraftEdits) {
     setEdits(next)
-    report(isDirty(next) || reading)
+    tellEdited(isDirty(next))
   }
 
   return { edits: settled, dirty, update, reading, setReading }

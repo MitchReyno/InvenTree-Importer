@@ -145,3 +145,47 @@ it('says a pick is being read from the click, over what the form showed then', a
   expect(told).toHaveLength(2)
   expect(told[1]).toMatch(/^false/)
 })
+
+it('ends a read whose picker goes in the render that began it', async () => {
+  const onReading = vi.fn()
+
+  let close: () => void = () => {}
+
+  function Form() {
+    const [open, setOpen] = useState(true)
+    close = () => setOpen(false)
+    return (
+      open && (
+        <CataloguePicker
+          batch={empty}
+          model="manufacturer"
+          reads="company"
+          noun="manufacturers"
+          label="Maker"
+          placeholder="Search"
+          value=""
+          disabled={false}
+          list={(records) => ({
+            held: [],
+            found: records.map((record) => ({ ...option('inventree:701', record.name), record })),
+          })}
+          unfit={() => null}
+          onReading={onReading}
+          onChange={vi.fn()}
+        />
+      )
+    )
+  }
+
+  render(<Form />, {
+    clients: { catalogue: recordCatalogue([nexperia], empty) },
+    commands: { observe: () => new Promise(() => {}) },
+  })
+  await userEvent.click(picker('Maker'))
+  const found = await screen.findByRole('option', { name: 'Nexperia' })
+  act(() => {
+    fireEvent.click(found)
+    close()
+  })
+  expect(onReading.mock.calls).toEqual([[true], [false]])
+})

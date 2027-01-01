@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import {
   manufacturersNamed,
@@ -23,11 +23,11 @@ import {
   identityAnswerKind,
 } from '#/records/identity-answer'
 import { space } from '#/theme/generated/tokens'
-import { useReportDirty } from '#/navigation/useReportDirty'
 import { SaveRow, useRecordSave, type Save } from './draft'
 import { FieldQuestionFigures } from './FieldQuestionFigures'
 import { QuestionChanged, QuestionEnded } from './QuestionChanged'
 import { QuestionOption } from './QuestionOption'
+import { useUnsaved } from './useUnsaved'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -106,12 +106,11 @@ export function useIdentityAnswer({
   const edited = (Object.keys(draft) as (keyof Draft)[]).some(
     (name) => draft[name] !== prefilled[name],
   )
-  const [reading, setReading] = useState(false)
   // An unsaved answer stays when its question closes, so the operator decides what becomes of it.
-  const unsaved = edited || reading || sent?.sending === true
+  const changing = edited || sent?.sending === true
+  const { reading, setReading } = useUnsaved(changing, report)
+  const unsaved = changing || reading
   const held = unsaved || sent !== undefined
-  useEffect(() => report(unsaved), [unsaved, report])
-  useReportDirty(unsaved, report)
 
   /** Opens the answer if it isn't yet, and changes what is given of it. */
   const change = (next: Partial<OpenAnswer> = {}) => {

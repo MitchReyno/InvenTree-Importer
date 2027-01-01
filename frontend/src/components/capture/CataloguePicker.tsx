@@ -94,13 +94,23 @@ export function CataloguePicker({
   const latestReading = useRef(onReading)
   latestReading.current = onReading
   const isReading = Boolean(reading)
+  const told = useRef(false)
+
+  const tellEnded = () => {
+    if (told.current) {
+      told.current = false
+      latestReading.current?.(false)
+    }
+  }
+
+  // After the render that gives the choice, so the form has it before the read ends.
   useEffect(() => {
     if (!isReading) {
-      return
+      tellEnded()
     }
-    // After the choice is given, and also when the picker goes before the read does.
-    return () => latestReading.current?.(false)
-  }, [isReading])
+  })
+  // Also when the picker goes before the read does, even in the render that began it.
+  useEffect(() => tellEnded, [])
   const { matches, searching, searchFailed, searched, absent } = useReferenceMatches({
     input,
     candidates: catalogue.candidates,
@@ -137,7 +147,8 @@ export function CataloguePicker({
       return
     }
     setReading(record.name)
-    if (!isReading) {
+    if (!told.current) {
+      told.current = true
       onReading?.(true)
     }
     const observation = await observe(reads, record.pk, undefined, () => intent.isCurrent(ticket))

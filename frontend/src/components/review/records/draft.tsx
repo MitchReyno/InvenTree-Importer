@@ -17,8 +17,8 @@ import {
 import { refusal } from '#/records/model'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from '#/components/ui'
-import { useReportDirty } from '#/navigation/useReportDirty'
 import { useRecordReload, useRecordSaving } from '#/context'
+import { useUnsaved } from './useUnsaved'
 
 /**
  * Sends a record edit; `basis` is what it stands on besides the batch's revision. It gives the
@@ -79,9 +79,10 @@ export function useFieldDraft<T>(
   const shown = atPick ? atPick.value : saved
   const value = draft ? draft.value : shown
   const dirty = draft !== null && !draft.acceptedOver
-  const reading = atPick !== null
+  const { reading, tellEdited, setReading: tellReading } = useUnsaved(dirty, report)
 
   function setReading(now: boolean) {
+    tellReading(now)
     setAtPick((before) => (now ? (before ?? { value: saved }) : null))
     // However the read ends, a value saved meanwhile is asked about, not put in the field's place.
     if (!now && atPick && !sameValue(atPick.value, saved)) {
@@ -89,12 +90,6 @@ export function useFieldDraft<T>(
     }
   }
 
-  const unsaved = dirty || reading
-  // A saved value that catches up with the draft makes it clean with no event here.
-  useEffect(() => {
-    report(unsaved)
-  }, [unsaved, report])
-  useReportDirty(unsaved, report)
   const open = useRef(false)
   useEffect(() => {
     open.current = true
@@ -109,14 +104,14 @@ export function useFieldDraft<T>(
     if (!edited && atPick) {
       setAtPick({ value: next })
     }
-    report(edited !== null || reading)
+    tellEdited(edited !== null)
   }
 
   function reset() {
     setDraft(null)
     // A reply can land once this editor closed, when the source may be another's.
     if (open.current) {
-      report(reading)
+      tellEdited(false)
     }
   }
 

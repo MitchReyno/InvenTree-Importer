@@ -1,4 +1,4 @@
-import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
 import type { BatchRecordsDto, CaptureObservationDto } from '@invimport/contracts'
@@ -6,7 +6,9 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { deferred } from '#/test/deferred'
 import { supplier } from '#/test/inventree-picks'
 import { recordCatalogue } from '#/components/capture/fixtures/record-catalogue'
-import { render } from '#/test/render'
+import { QueryClient } from '@tanstack/react-query'
+import { serverQueryKey } from '#/queries/scope'
+import { fixtureScope, render } from '#/test/render'
 import { parseBatchRoute } from '#/navigation/batch-route'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
@@ -1424,5 +1426,34 @@ describe('RecordsStage', () => {
     expect(chat).toHaveBeenCalledWith(batch.id, 'job', expect.anything(), 'first', {
       receipt_only: 'true',
     })
+  })
+
+  it('keeps a record that Records drops in the click that picks another, until the read ends', async () => {
+    const user = userEvent.setup()
+    const slow = deferred<CaptureObservationDto | null>()
+    const cache = new QueryClient()
+    render(
+      <BatchCommandsProvider value={batchCommands({ observe: () => slow.promise })}>
+        <RecordsStage
+          batch={batch}
+          client={{ read: vi.fn(async () => records) }}
+          onDirtyChange={vi.fn()}
+        />
+      </BatchCommandsProvider>,
+      { cache, clients: { catalogue: recordCatalogue([supplier('700', 'Mouser')], batch) } },
+    )
+    await open(user, /^Companies/, 'Yageo')
+    await user.click(picker('Use another supplier'))
+    const mouser = await screen.findByRole('option', { name: 'Mouser (#700)' })
+    act(() => {
+      fireEvent.click(mouser)
+      cache.setQueryData(serverQueryKey(fixtureScope, 'records', batch.id, batch.revision), {
+        ...records,
+        records: records.records.filter((record) => record.label !== 'Yageo'),
+      })
+    })
+    expect(await screen.findByText(/^Reading “Mouser”/)).toBeVisible()
+    await act(async () => slow.resolve(null))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Yageo' })).toBeNull())
   })
 })

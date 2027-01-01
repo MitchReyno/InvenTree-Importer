@@ -43,6 +43,14 @@ The record names its Parts from the same batch the form edits, so the two can't 
 
 As in the other forms, saving and answering the question wait for the read to end. Leaving Parts out stays live in the template form, since the pick doesn't replace it.
 
+### D5. One hook tells the page of unsaved changes
+
+Leaving a record is held back while it has an edit or a pick being read. `useUnsaved(edited, report)` owns both halves: an edit and the start of a read are told in the event that makes them, always as "edited or reading". Before, two hooks each worked this out in several places, and two gaps in a row were found in them.
+
+The end of a read is told after the render that has its choice, so an edit it leaves is never let go in between. `CataloguePicker` ends each read it reported exactly once: when it succeeds, fails or is given up for another choice, or when the picker goes. A newer pick of an unread record carries the same report on.
+
+`useFieldDraft`, the catalogue draft form and the identity answer use the hook, so the pickers for one Part get it with no other change. Capture's Part form isn't closed by a refresh and keeps its own draft.
+
 ## State, authority and failure behavior
 
 Nothing is stored. The server still refuses a save whose Parts or category differ from what it names, so a change the page hasn't read yet is refused, not overwritten.
@@ -50,7 +58,7 @@ Nothing is stored. The server still refuses a save whose Parts or category diffe
 ## Verification strategy
 
 - **Component:** each form finds a record in a batch that holds none to choose, asks about a change made during the read, and asks nothing when the read fails. `CataloguePicker` reports the pick with the render that was clicked.
-- **Sequence:** the real `RecordDetail` over random orders of picks, reads ending or failing, other operators' changes, the batch and Records answers arriving separately and late, changes that arrive with the click, Keep mine, taking the new value and saves. A save may only change what was on screen at the pick, or in a question that was kept.
+- **Sequence:** the real `RecordDetail` over random orders of picks, reads ending or failing, other operators' changes, the batch and Records answers arriving separately and late, changes that arrive with the click, Keep mine, taking the new value and saves. Records can drop the open record with the click. A save may only change what was on screen at the pick, or in a question that was kept, and a record with an edit or a read stays open.
 - **Browser:** both bulk forms by keyboard in a headless browser against the mock, in an isolated setup.
 
 Core flows touched: None. What is stored and how it is saved don't change, only when a form asks.
