@@ -127,18 +127,9 @@ const PRIMITIVE_VALUE_OF: ((this: object) => unknown)[] = [
 
 /**
  * True for a boxed boolean, number, string or bigint, whatever its prototype: `JSON.stringify`
- * reads the boxed value from an internal slot, which only that type's `valueOf` accepts. Give it an
- * object whose own keys all hold data, so that reading one runs nothing.
+ * reads the boxed value from an internal slot, which only that type's `valueOf` accepts.
  */
 function isBoxedPrimitive(value: object) {
-  if (!('toJSON' in value || Symbol.toPrimitive in value)) {
-    // With no key to write, an object that isn't boxed gives `{}`. Trying each type throws for it.
-    try {
-      return JSON.stringify(value, []) !== '{}'
-    } catch {
-      return true
-    }
-  }
   return PRIMITIVE_VALUE_OF.some((valueOf) => {
     try {
       valueOf.call(value)
@@ -186,7 +177,11 @@ function isJsonData(value: unknown, plain: PlainCache, path: Set<object> = new S
     return true
   }
   const isArray = Array.isArray(value)
-  if (Object.getPrototypeOf(value) !== (isArray ? Array.prototype : Object.prototype)) {
+  // Never boxed if an array, and each check of an object that isn't throws, which is slow.
+  if (
+    Object.getPrototypeOf(value) !== (isArray ? Array.prototype : Object.prototype) ||
+    (!isArray && isBoxedPrimitive(value))
+  ) {
     return false
   }
   // TypeBox's symbol-keyed metadata is data and is ignored, but a symbol getter would run when a
@@ -209,9 +204,7 @@ function isJsonData(value: unknown, plain: PlainCache, path: Set<object> = new S
     return false
   }
   path.add(value)
-  const valid =
-    descriptors.every(([, descriptor]) => isJsonData(descriptor.value, plain, path)) &&
-    (isArray || !isBoxedPrimitive(value))
+  const valid = descriptors.every(([, descriptor]) => isJsonData(descriptor.value, plain, path))
   path.delete(value)
   if (valid) {
     plain.add(value)
