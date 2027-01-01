@@ -148,3 +148,4 @@ Nothing blocking, two not. Both are fixtures, and are #1873.
 - `load-inventory-details-on-demand` only adds another requirement to `capture-reference-selection`, so the order of the two syncs doesn't matter.
 - The archive's review found its `decision` still In progress, which makes `pnpm openspec:backlog` refuse every change. It is Done, with its delivery.
 - The spec said a company without the role is never offered. One the batch read while it had the role still is, as design D2 allows, so the requirement and its scenarios now say so.
+- Round 3 found the same class again: a spec sentence promising more than the design. Each was fixed by stating the rule. A record offered fitted when it was last read, and is checked again when chosen. A value saved elsewhere is shown once the page has read it. List searches refuse ASCII control characters, which the older sentences on the same reads now say too.

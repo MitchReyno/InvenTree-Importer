@@ -4,7 +4,7 @@
 
 ### Requirement: Company and template pickers search InvenTree
 
-Every control that chooses an existing manufacturer, supplier or parameter template for one Part SHALL list the batch's own that fit, and its drafts where the control takes them, and SHALL search the configured InvenTree by name or exact ID, within the bounds of the category pickers. It SHALL offer from InvenTree only companies with the role asked for, and only templates that are enabled and apply to Parts. The batch's own fit by what they were when last read into it, and SHALL stay on offer when InvenTree can't be searched.
+Every control that chooses an existing manufacturer, supplier or parameter template for one Part SHALL list the batch's own that fit, and its drafts where the control takes them, and SHALL search the configured InvenTree by name or exact ID, within the bounds of the category pickers. Each record offered SHALL have fitted when it was last read, by the picker or into the batch: a company with the role asked for, or a template that is enabled and applies to Parts. A list can therefore be out of date, and a record chosen from InvenTree is checked again when it is read. The batch's own SHALL stay on offer when InvenTree can't be searched.
 
 #### Scenario: First manufacturer in a new batch
 
@@ -14,13 +14,13 @@ Every control that chooses an existing manufacturer, supplier or parameter templ
 
 #### Scenario: Company without the role
 
-- **GIVEN** InvenTree has "Acme" as a supplier and not as a manufacturer, and the batch hasn't read it as one
+- **GIVEN** "Acme" is a supplier in InvenTree, and wasn't a manufacturer when the picker or the batch last read it
 - **WHEN** the operator searches for "acme", or its ID, in a manufacturer picker
 - **THEN** it isn't offered
 
 #### Scenario: Template that Parts can't use
 
-- **GIVEN** InvenTree has a disabled template "Tolerance", and a template "Lead time" for companies only, and the batch has read neither as one Parts can use
+- **GIVEN** InvenTree has a template "Tolerance", and a template "Lead time", and when the picker or the batch last read them the first was disabled and the second was for companies only
 - **WHEN** the operator searches for either in a template picker
 - **THEN** neither is offered
 
@@ -32,7 +32,7 @@ Every control that chooses an existing manufacturer, supplier or parameter templ
 
 ### Requirement: A chosen company or template is read into the batch
 
-Choosing an InvenTree company or template the batch doesn't hold SHALL read it into the batch before it becomes the choice, and the form SHALL NOT save until that read ends. When the read fails, or finds that the record no longer fits, the earlier choice SHALL be kept and the reason said beside the picker. A company saved for the Part by someone else during the read SHALL be shown, and SHALL NOT be replaced until the operator chooses to.
+Choosing an InvenTree company or template the batch doesn't hold SHALL read it into the batch before it becomes the choice, and the form SHALL NOT save until that read ends. When the read fails, or finds that the record no longer fits, the earlier choice SHALL be kept and the reason said beside the picker. A company saved for the Part by someone else during the read SHALL be shown once the page has read it, and SHALL NOT be replaced until the operator chooses to.
 
 #### Scenario: Supplier chosen for a Part
 
@@ -55,5 +55,5 @@ Choosing an InvenTree company or template the batch doesn't hold SHALL read it i
 #### Scenario: Supplier changed elsewhere during the read
 
 - **GIVEN** a Part whose supplier someone else changes while the operator's pick is being read
-- **WHEN** the read ends, and the pick becomes the choice
+- **WHEN** the pick becomes the choice, and the page has read the change
 - **THEN** the form shows the operator's pick and the newly saved supplier, and doesn't save until the operator keeps theirs or takes the new one

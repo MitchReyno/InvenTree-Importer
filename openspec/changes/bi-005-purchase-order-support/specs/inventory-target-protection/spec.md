@@ -38,7 +38,7 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 
 #### Scenario: Bounded list read
 
-- **GIVEN** a `list_locations`, `list_supplier_companies` or `list_categories` read with `limit` 1–100, `offset` at most 10,000 and an optional search of at most 100 characters without control characters
+- **GIVEN** a `list_locations`, `list_supplier_companies` or `list_categories` read with `limit` 1–100, `offset` at most 10,000 and an optional search of at most 100 characters without ASCII control characters
 - **WHEN** it is sent
 - **THEN** the request uses the fixed path with `ordering=name` and an always-present limit, and a caller timeout may only shorten the five-second deadline.
 

@@ -104,7 +104,7 @@ It MUST NOT accept a raw URL, path or HTTP action, or a barcode scan of any othe
 
 #### Scenario: Bounded list read
 
-- **GIVEN** a `list_locations`, `list_supplier_companies` or `list_categories` read with `limit` 1–100, `offset` at most 10,000 and an optional search of at most 100 characters without control characters
+- **GIVEN** a `list_locations`, `list_supplier_companies` or `list_categories` read with `limit` 1–100, `offset` at most 10,000 and an optional search of at most 100 characters without ASCII control characters
 - **WHEN** it is sent
 - **THEN** the request uses the fixed path with `ordering=name` and an always-present limit, and a caller timeout may only shorten the five-second deadline.
 
@@ -448,7 +448,7 @@ A designated server's writer token SHALL be used only by the designation command
 
 ### Requirement: Category list read
 
-The transport SHALL accept a `list_categories` read with the bounds of the other catalogue list reads: a fixed path, `ordering=name`, an always-present `limit` of 1–100, an `offset` of at most 10,000 and an optional search of at most 100 characters without control characters. It SHALL take no other filter, so it covers the whole category tree.
+The transport SHALL accept a `list_categories` read with the bounds of the other catalogue list reads: a fixed path, `ordering=name`, an always-present `limit` of 1–100, an `offset` of at most 10,000 and an optional search of at most 100 characters without ASCII control characters. It SHALL take no other filter, so it covers the whole category tree.
 
 #### Scenario: Searching the tree
 
@@ -458,7 +458,7 @@ The transport SHALL accept a `list_categories` read with the bounds of the other
 
 #### Scenario: Another filter
 
-- **GIVEN** a `list_categories` read without a limit, or carrying a control character in its search
+- **GIVEN** a `list_categories` read without a limit, or carrying an ASCII control character in its search
 - **WHEN** it is requested
 - **THEN** it is refused before any request is sent
 
@@ -546,7 +546,7 @@ The launcher SHALL treat an external target as read-only, starting no apply work
 
 ### Requirement: Manufacturer and parameter template list reads
 
-The transport SHALL accept a `list_manufacturer_companies` read and a `list_parameter_templates` read with the bounds of the other catalogue list reads: a fixed path, `ordering=name`, an always-present `limit` of 1–100, an `offset` of at most 10,000 and an optional search of at most 100 characters without control characters. The first SHALL always ask for manufacturers only, and the second for enabled templates that apply to Parts. Neither SHALL take any other filter.
+The transport SHALL accept a `list_manufacturer_companies` read and a `list_parameter_templates` read with the bounds of the other catalogue list reads: a fixed path, `ordering=name`, an always-present `limit` of 1–100, an `offset` of at most 10,000 and an optional search of at most 100 characters without ASCII control characters. The first SHALL always ask for manufacturers only, and the second for enabled templates that apply to Parts. Neither SHALL take any other filter.
 
 #### Scenario: Searching manufacturers
 
@@ -562,6 +562,6 @@ The transport SHALL accept a `list_manufacturer_companies` read and a `list_para
 
 #### Scenario: Malformed read
 
-- **GIVEN** either read without a limit, or carrying a control character in its search
+- **GIVEN** either read without a limit, or carrying an ASCII control character in its search
 - **WHEN** it is requested
 - **THEN** it is refused before any request is sent
