@@ -94,6 +94,21 @@ function announceRestore(read: CaptureSnapshotDto) {
   FakeSocket.opened.at(-1)!.receive(liveReady([read], { history_id: restoredHistory }))
 }
 
+/** The page probes health, as on refocus, and the reply names a history only another build would. */
+function probeAnotherBuild(server: AppServer) {
+  server.intake.on('GET /api/v1/health', () =>
+    raw(
+      new Response(JSON.stringify({ status: 'ok' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', [HISTORY_HEADER]: 'not-a-uuid' },
+      }),
+    ),
+  )
+  act(() => {
+    window.dispatchEvent(new Event('focus'))
+  })
+}
+
 const checkedAt = '2026-11-24T05:00:00.000Z'
 const NO_KEY = { state: 'not_saved', version_id: null, saved_at: null, checked_at: null } as const
 
@@ -386,6 +401,59 @@ test('an unsent message the navigation guard doesn’t track still holds the pag
       screen.getByLabelText('Batch title'),
     )
     expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    markUnsavedDraft('composer', false)
+    view.unmount()
+  }
+})
+
+test('an update needed while the restored data waits keeps the page and its input, and withdraws the restored data', async () => {
+  const user = fakeTime()
+  const { server, view, title } = await batchWithSockets()
+  try {
+    await user.clear(title)
+    await user.type(title, 'UNSAVED across a restore and an update')
+    restore(server)
+    announceRestore(server.batch)
+    const load = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(load).toBeEnabled())
+
+    probeAnotherBuild(server)
+    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
+    expect(screen.queryByText(/database was restored/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /load the restored data/ })).toBeNull()
+
+    await pastDebounce()
+    expect(screen.getByLabelText('Batch title')).toBe(title)
+    expect(title).toHaveValue('UNSAVED across a restore and an update')
+    expect(server.accepted).toEqual([])
+    expect(screen.getByText(/This app needs an update/)).toBeVisible()
+  } finally {
+    view.unmount()
+  }
+})
+
+test('once an update is needed, restored data already read is not adopted when the last unsaved input goes', async () => {
+  fakeTime()
+  const { server, view, title } = await batchWithSockets()
+  try {
+    markUnsavedDraft('composer', true)
+    restore(server)
+    announceRestore(server.batch)
+    const load = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(load).toBeEnabled())
+    probeAnotherBuild(server)
+    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
+
+    act(() => markUnsavedDraft('composer', false))
+    await pastDebounce()
+    expect(screen.getByLabelText('Batch title')).toBe(title)
+    expect(screen.queryByDisplayValue('Restored title')).toBeNull()
+    expect(screen.getByText(/This app needs an update/)).toBeVisible()
   } finally {
     markUnsavedDraft('composer', false)
     view.unmount()

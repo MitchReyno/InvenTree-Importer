@@ -43,6 +43,15 @@ Implementation started on 2027-01-01.
   - Dependency lists are as before: `[id]` on the four memos and `[unavailable]` on the retry Effect.
   - Reaching tests: the `Batch.*` component suites, the thirteen `App.*.feature` suites and `ProcessingShell.feature`.
 
+- **2027-01-01T19:55+11:00, PR-C, derivation on top of PR-B:**
+  - `useBootstrapLifecycle` takes `hasUnsavedInput` and `onDirtyChange`, and returns the eleven values App reads afterwards. Every hook from `refetchBootstrapRef` to `refreshBootstrap` is inside, in its old order.
+  - `useFeatureClients` takes the bootstrap, history, history epoch and gate. It returns the scope, the clients App passes on itself and the set it provides.
+  - Compared line by line with `App.tsx` before the move, only the update-required comparisons and the bootstrap type's name differ. Dependency lists are as before and still name `writesBlocked`.
+  - The gate's own `blocked()` and `latch()` keep their direct comparisons. They are the rule's definition, not readers of it.
+  - Reaching tests: the thirteen `App.*.feature` suites, `ProcessingShell.feature`, `write-gate.dom`, `IntakeConnection` and `ServerState`.
+
+- **2027-01-01T19:55+11:00, PR-C:** BI-028's PR-B4 opened as #1791 during this work, so the plan now says whichever lands second takes the other in. A trial merge had no conflict.
+
 ## Open items
 
 - Pre-existing: #1782, the `header-disclosure` fixture page (from #194).
@@ -70,6 +79,11 @@ Implementation started on 2027-01-01.
   - Readers: `Batch.tsx` was the only reader of the stores' memos, the retry hook and the two route functions. Siblings: no other page keys stores by batch this way.
   - State: each store is still made when the page mounts or `id` changes. The retry timer still starts when saved values become unreadable and stops on recovery or unmount.
   - Tried a store that ignores `id`, a retry that goes on after unmount, and swapped Changes screens. Each failed a new test.
+- **2027-01-01T19:55+11:00, PR-C, before review:**
+  - Readers: App was the only reader of the moved code. Other files that compare with `update_required` are listed in the proposal as out of scope.
+  - Order: both hooks are called where their runs were, so the Effects keep their order, route-chunk preloading last.
+  - Tried each rule the tests name: a retry that joins, a refresh that replaces, a handoff offered after a needed update, and media without the capability each failed a test. Three guards did not fail alone, because the code checks the generation twice; removing each pair is recorded on the PR.
+  - A prepared read left over after a restore ends can't be seen from outside the hook, so the test checks what the operator sees: the next restore offers nothing until its own bootstrap is read.
 
 ## Review rounds
 

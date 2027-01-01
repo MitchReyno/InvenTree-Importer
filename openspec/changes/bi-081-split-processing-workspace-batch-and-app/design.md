@@ -115,7 +115,7 @@ None: a frontend build with the same behaviour. Rollback is reverting the PR.
 
 ## Risks and open decisions
 
-- **Ordering.** The plan waited for BI-028's remaining client bundles, to avoid conflicts rather than because it needs their code. On 2027-01-01 PR-B3 had merged, and PR-B4, PR-B5 and PR-C had no branch or PR, so this change goes first and they rebase onto it.
+- **Ordering.** The plan waited for BI-028's remaining client bundles, to avoid conflicts rather than because it needs their code. PR-B3 has merged. PR-B4 opened as #1791 after this change started, and merges with it without conflict. Whichever lands second takes the other in.
   - BI-011 PR-E, which touched the drawer and `Batch.tsx`'s routing, has merged.
   - \#1722 has merged. It and its unmerged follow-up edit `Batch.tsx` outside the moved lines.
   - The Batch route chunk is already split (`load-inventory-details-on-demand` task 6.2); only its measurement is left.

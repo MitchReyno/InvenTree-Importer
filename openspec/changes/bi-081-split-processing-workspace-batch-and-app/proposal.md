@@ -23,7 +23,7 @@ Each file keeps its role: the Processing page, the batch page and the app shell.
 
 - Canonical change name: `bi-081-split-processing-workspace-batch-and-app`, used in the directory, every delivering branch and every commit and PR subject.
 - Related changes:
-  - [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/) (in progress): PR-B3 merged as [#1763](https://github.com/MitchReyno/InvenTree-Importer/pull/1763). PR-B4, PR-B5 and PR-C will change command gates, chat sends and status lines in these files, and had not started on 2027-01-01. They rebase onto this change.
+  - [`bi-028-push-agent-activity-live`](../bi-028-push-agent-activity-live/) (in progress): PR-B3 merged as [#1763](https://github.com/MitchReyno/InvenTree-Importer/pull/1763). PR-B4, PR-B5 and PR-C change command gates, chat sends and status lines in these files. PR-B4 is open as [#1791](https://github.com/MitchReyno/InvenTree-Importer/pull/1791); whichever lands second takes the other in.
   - [`bi-040-save-agent-settings-together`](../archive/2026-12-23-bi-040-save-agent-settings-together/) added the readiness strip to `App.tsx`, at the top of `Main` before the alert block. It is archived, and #1200 holds its remaining VM checks. [`load-inventory-details-on-demand`](../load-inventory-details-on-demand/) task 6 measures splitting the Settings, Agents and Batch route chunks in `App.tsx`. [`speed-up-page-component-tests`](../archive/2026-12-27-speed-up-page-component-tests/) moved page tests, and is archived.
   - [`bi-011-remove-unused-legacy-code`](../bi-011-remove-unused-legacy-code/) PR-E merged as [#1367](https://github.com/MitchReyno/InvenTree-Importer/pull/1367), so nothing is left to coordinate. The old-link redirect (`legacySubject`) stays in `Batch.tsx`, untouched.
   - Siblings: [`bi-078-split-session-bridge-by-service`](../archive/2026-12-23-bi-078-split-session-bridge-by-service/), [`bi-079-split-session-tool-handlers`](../bi-079-split-session-tool-handlers/).
@@ -79,7 +79,7 @@ None. `skip_specs: true`: a behaviour-preserving refactor.
 - **Code:** the three files; new files under `processing/`, `components/batches/`, `lifecycle/` and `components/query/`; `lifecycle/write-gate.ts` gains `requiresUpdate` and `updateRequired()`.
 - **Docs:** as listed in scope.
 - **State:** browser state only; no server, contract or persisted change.
-- **Ordering:** none before it; BI-028's remaining frontend bundles rebase onto it. See the design.
+- **Ordering:** none before it; whichever of it and BI-028's remaining frontend bundles lands second takes the other in. See the design.
 
 ## Open decisions and assumptions
 

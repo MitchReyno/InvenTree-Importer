@@ -14,8 +14,7 @@ x-planning:
   decision: In progress
   prerequisites: []
   conditions: None. BI-028's PR-B4, PR-B5 and PR-C change reads, command gates
-    and status lines in these files and had not started on 2027-01-01, so they
-    rebase onto this change.
+    and status lines in these files. Whichever lands second takes the other in.
   intent: Move the plain decisions of `ProcessingWorkspace.tsx`, `Batch.tsx`
     and `App.tsx` into tested functions, move App's bootstrap lifecycle and
     feature clients into hooks at the same hook position, and name the

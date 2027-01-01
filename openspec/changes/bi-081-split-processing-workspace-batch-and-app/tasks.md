@@ -3,7 +3,7 @@
 ## Plan context
 
 - Change name: `bi-081-split-processing-workspace-batch-and-app` (appears in every delivering branch and commit/PR subject).
-- Related changes: `bi-028-push-agent-activity-live` (its remaining frontend bundles rebase onto this change), `bi-040-save-agent-settings-together`, `load-inventory-details-on-demand`, `speed-up-page-component-tests`, `bi-011-remove-unused-legacy-code` (its PR-E has merged).
+- Related changes: `bi-028-push-agent-activity-live` (its remaining frontend bundles change the same files; whichever lands second takes the other in), `bi-040-save-agent-settings-together`, `load-inventory-details-on-demand`, `speed-up-page-component-tests`, `bi-011-remove-unused-legacy-code` (its PR-E has merged).
 - Artifacts: [proposal](proposal.md), [design](design.md); `skip_specs: true` (behaviour-preserving refactor).
 - Reuse decision: plain functions and hooks over contiguous hook runs only (design); no new dependency.
 
@@ -90,7 +90,7 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 - Acceptance:
   - The thirteen `App.*.feature` suites, `ProcessingShell.feature` and `write-gate.dom.test.ts` pass unchanged.
   - The new hook tests and the latch regression the design describes pass.
-  - The screenshot diff shows no change.
+  - The screenshot diff shows no change on the pages it can capture (#1782).
 
 - TDD approach: on today's code first, write the `blocked()` characterization case and the latch regression; both pass before and after the move. Then add the `requiresUpdate` predicate and `updateRequired()`, with their agreement cases.
 
@@ -98,13 +98,13 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Risks and decisions: re-trace the run's inputs and outputs first; if anything now sits inside the run that is not part of the lifecycle, split the hook there or stop and record why.
 
-- [ ] 3.1 Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
+- [x] 3.1 Derive the moved code's boundaries, free variables, values used afterwards, imports, dependency lists and reaching tests with the tools in the design's "Derived, not planned"; record them in `notes.md`, compare them with the invariants, and record any departure. Stop and return to design on any stop condition there.
 
-- [ ] 3.2 Write the `blocked()` case and the latch regression on today's code; add the `requiresUpdate` predicate and `updateRequired()`, with their agreement cases.
+- [x] 3.2 Write the `blocked()` case and the latch regression on today's code; add the `requiresUpdate` predicate and `updateRequired()`, with their agreement cases.
 
-- [ ] 3.3 Move both runs into their hooks with their tests.
+- [x] 3.3 Move both runs into their hooks with their tests.
 
-- [ ] 3.4 Update the docs named in the scope; run every check in the verification list and put the results on the PR.
+- [x] 3.4 Update the docs named in the scope; run every check in the verification list and put the results on the PR.
 
 ## 4. Sync specs and archive
 
