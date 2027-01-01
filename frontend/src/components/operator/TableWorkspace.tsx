@@ -67,6 +67,7 @@ export function TableWorkspace({
   const drafts = useDirtySources(onDirtyChange)
   const selection: ReadonlySet<string> = new Set(shared)
   const [dialog, setDialog] = useState<'merge' | 'move' | null>(null)
+  // TODO(#1815): a lot `review` already says is approved stays in until the workspace is read.
   const selected = activeLotIds.filter((id) => selection.has(id))
   const approvedSelected = review.lots.some((lot) => lot.approved && selection.has(lot.lot_id))
   const blocker = reviewBlocker(review, selected, maxReviewLots)
