@@ -127,6 +127,7 @@ describe('image-tools', () => {
     }
     const common = [
       'ask',
+      'close_question',
       'fetch_evidence',
       'flag',
       'propose',
@@ -137,11 +138,18 @@ describe('image-tools', () => {
     ]
     assert.deepEqual(
       await names(images.attemptId),
-      [...common, 'inspect_region', 'preview_images', 'propose_images', 'read_lot'].sort(),
+      [
+        ...common,
+        'inspect_region',
+        'keep_output',
+        'preview_images',
+        'propose_images',
+        'read_lot',
+      ].sort(),
     )
     assert.deepEqual(
       await names(research.attemptId),
-      [...common, 'match_logo', 'read_lot', 'read_vocabulary'].sort(),
+      [...common, 'keep_output', 'match_logo', 'read_lot', 'read_vocabulary'].sort(),
     )
     const lead = await names(batch.leadAttempt)
     assert.ok(lead.includes('inspect_region') && lead.includes('match_logo'))
