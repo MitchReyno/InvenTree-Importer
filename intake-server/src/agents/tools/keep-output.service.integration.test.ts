@@ -5,7 +5,13 @@ import { edit, setAutoTags, snapshotOf } from '#test/support/batch-routes.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { catalogue } from '#test/support/field-figures.ts'
 import { ledLot } from '#test/support/lead-facts.ts'
-import { formedBatch, settleClear, settleMatch, type Batch } from '#test/support/lot-pipeline.ts'
+import {
+  applyIdentifyResults,
+  formedBatch,
+  settleClear,
+  settleMatch,
+  type Batch,
+} from '#test/support/lot-pipeline.ts'
 import {
   acknowledgeInbox,
   citations,
@@ -171,6 +177,9 @@ async function published(
       await settleClear(fixture)
       token = await acknowledgeInbox(batch, research.attemptId)
     },
+    acknowledge: async () => {
+      token = await acknowledgeInbox(batch, research.attemptId)
+    },
     /** The operator starts the lot's Research fresh, and the new session reads its inbox. */
     startFresh: async () => {
       await replaceSession(
@@ -283,6 +292,35 @@ describe('keeping an earlier output', () => {
 
     refused(await keep(), 'stale', /Match holds this lot/)
     assert.strictEqual((await outputs()).size, 1)
+  })
+
+  test('nothing is stored until the session reads the outcome its own amendment led to', async (t) => {
+    const { acknowledge, batch, keep, note, outputs, propose, read, reliance, research, value } =
+      await published(t)
+    const manifest = await lotInput(batch, research.jobId)
+    const { relies_on } = researchOutput(research.lot.id, manifest)
+    const amended = await propose({
+      ...amendment(manifest, {
+        resolution: 'resolved',
+        mpn: LED.mpn,
+        aliases: [{ value: 'H-204', kind: 'house_number', sources: [note], confidence: 'medium' }],
+      }),
+      relies_on: { ...relies_on, sources: relies_on.sources.slice(0, 1) },
+    })
+    assert.strictEqual(amended.ok, true, JSON.stringify(amended))
+    await applyIdentifyResults(batch.fixture)
+    await settleClear(batch.fixture)
+    const stored = (await outputs()).size
+
+    refused(await keep(), 'stale', /newer outcome for this lot.*read_inbox/)
+    const proposal = { ...value, relies_on: await reliance() }
+    refused(await propose(proposal), 'stale', /newer outcome for this lot.*read_inbox/)
+    assert.strictEqual((await outputs()).size, stored)
+
+    await acknowledge()
+    const kept = await keep()
+    assert.strictEqual(kept.ok, true, JSON.stringify(kept))
+    assert.deepEqual((await read(String(kept.id))).currentness, { state: 'current' })
   })
 
   test('one that is current, or has a current whole copy, is returned and nothing is stored', async (t) => {
