@@ -6,6 +6,7 @@ import {
   dropAbandonedFormedTemplates,
   dropOwnedFormedTemplates,
   FORMED_TEMPLATE_LOCK,
+  FORMED_TEMPLATE_PREFIX,
   testAdminUrl,
 } from '#test/support/database.ts'
 import { formedBatch } from '#test/support/lot-pipeline.ts'
@@ -56,9 +57,9 @@ describe('formed-batch reuse', () => {
     const pidA = 2_100_000_011
     const pidB = 2_100_000_012
     const pidOther = 2_100_000_013
-    const nameA = `intake_formed_${pidA}_${randomBytes(8).toString('hex')}`
-    const nameB = `intake_formed_${pidB}_${randomBytes(8).toString('hex')}`
-    const nameOther = `intake_formed_${pidOther}_${randomBytes(8).toString('hex')}`
+    const nameA = `${FORMED_TEMPLATE_PREFIX}${pidA}_${randomBytes(8).toString('hex')}`
+    const nameB = `${FORMED_TEMPLATE_PREFIX}${pidB}_${randomBytes(8).toString('hex')}`
+    const nameOther = `${FORMED_TEMPLATE_PREFIX}${pidOther}_${randomBytes(8).toString('hex')}`
     const names = [nameA, nameB, nameOther]
     const holder = await admin.connect()
     try {
@@ -81,6 +82,34 @@ describe('formed-batch reuse', () => {
         .query(`SELECT pg_advisory_unlock(${FORMED_TEMPLATE_LOCK})`)
         .catch(() => undefined)
       holder.release()
+      await admin.end()
+    }
+  })
+
+  test('cleanup leaves the databases of another process space, whose process ids it cannot check', async () => {
+    const admin = adminPool(testAdminUrl())
+    const goneProcess = 2_100_000_014
+    const suffix = randomBytes(8).toString('hex')
+    const own = `${FORMED_TEMPLATE_PREFIX}${goneProcess}_${suffix}`
+    const elsewhere = `intake_formed_b000000000000_${goneProcess}_${suffix}`
+    const names = [own, elsewhere]
+    const session = await admin.connect()
+    try {
+      for (const name of names) {
+        await session.query(`CREATE DATABASE ${escapeIdentifier(name)}`)
+      }
+      // Another run's pass holds the lock only briefly, and a pass that finds it taken does nothing.
+      for (let pass = 0; pass < 50 && (await formedNames(session, [own])).length; pass += 1) {
+        await dropAbandonedFormedTemplates(process.pid, new Set())
+      }
+      assert.deepEqual(await formedNames(session, names), [elsewhere])
+    } finally {
+      for (const name of names) {
+        await session
+          .query(`DROP DATABASE IF EXISTS ${escapeIdentifier(name)}`)
+          .catch(() => undefined)
+      }
+      session.release()
       await admin.end()
     }
   })
