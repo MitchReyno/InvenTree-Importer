@@ -196,6 +196,20 @@ export function updateLeavingJobState(
   )
 }
 
+/** Fails a lot its group finished, still Done, on the attempt it keeps. */
+export function updateFinishedJobFailed(
+  client: PoolClient,
+  jobId: string,
+  attemptId: string,
+  state: 'failed',
+) {
+  return client.query(
+    `UPDATE public.processing_job SET state=$3, revision=revision+1
+     WHERE id=$1 AND current_attempt_id=$2 AND state='ready'`,
+    [jobId, attemptId, state],
+  )
+}
+
 export function updateDetachedJobSuperseded(
   client: PoolClient,
   jobId: string,

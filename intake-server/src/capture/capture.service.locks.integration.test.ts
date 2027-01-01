@@ -1,6 +1,7 @@
 import { useSystemClock } from '#test/support/clocks.ts'
 import { assert, expect, describe, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
+import pg from 'pg'
 import { transaction } from '#/db/database.ts'
 import { manualFixture } from '#test/support/manual.ts'
 import { backendPid, observeBlocked, release } from '#test/support/pg-locks.ts'
@@ -59,6 +60,24 @@ describe('repository', () => {
       await release(holder)
       await update?.catch(() => undefined)
       await release(waiter)
+      await fixture.dispose()
+    }
+  })
+
+  test('a batch read over a pipelined connection is the one a plain connection reads', async () => {
+    const fixture = await manualFixture()
+    const plain = new pg.Pool({ connectionString: fixture.db.url, max: 1 })
+    try {
+      const capture = await fixture.seedCapture()
+      const read = (pool: pg.Pool) =>
+        transaction(pool, (client) =>
+          captureInTransaction(client, fixture.config, capture.batch.id),
+        )
+      const pipelined = await read(fixture.api.pool)
+      assert.strictEqual(pipelined.snapshot.lots.length, capture.batch.lots.length)
+      assert.deepEqual(pipelined, await read(plain))
+    } finally {
+      await plain.end()
       await fixture.dispose()
     }
   })

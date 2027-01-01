@@ -6,15 +6,16 @@ import {
 import { testId } from '@invimport/contracts/testing'
 import { assert, describe, test, type TestContext } from 'vitest'
 import { sha256 } from '#/digest.ts'
-import { useSystemClock } from '#test/support/clocks.ts'
-import { fakeLotClaim } from '#test/support/fake-lot-claim.ts'
-import { GROUP, LOTS } from '#test/support/fake-lot-group.ts'
+import { manualClock, useClock, useSystemClock } from '#test/support/clocks.ts'
+import { fakeLotClaim, longestAlone, notedPhotos } from '#test/support/fake-lot-claim.ts'
+import { BATCH, GROUP, LOTS } from '#test/support/fake-lot-group.ts'
 import { outcomeRow } from '#test/support/fake-lot-work.ts'
-import { photoIds } from '#test/support/fake-media-batch.ts'
+import { type FakeMediaBatch, photoIds } from '#test/support/fake-media-batch.ts'
 import { captureLogs } from '#test/support/logs.ts'
 import { partCandidate, UNBOUND } from '#test/support/match-results.ts'
-import { MAX_PROCESSING_INPUT_BYTES } from './limits.ts'
 import { decisionModes, outcomeRecord } from './match/outcome.ts'
+import { queueLotWork } from './lot-work.service.ts'
+import { RESTART_LOOK_MS } from './restart-looks.ts'
 
 useSystemClock()
 
@@ -205,26 +206,9 @@ describe('lot-claim.service', () => {
     assert.deepEqual(lots(groups()), [[FIRST.lot, THIRD.lot], [SECOND.lot]])
   })
 
-  /** 15 noted photos of the lot from the `from`th, the first's note `last` characters long. */
-  const notedPhotos = (lot: string, from: number, last: number) =>
-    Array.from({ length: 15 }, (_, index) => ({
-      n: from + index,
-      lots: [lot],
-      note: 'n'.repeat(index ? 8000 : last),
-    }))
-
-  /** The longest `last` with which those photos' lot still fits a session alone. */
-  async function longestAlone(t: TestContext) {
-    const alone = world(t, { cap: 1, batch: { photos: notedPhotos(FIRST.lot, 10, 1) } })
-    await alone.claim()
-    const sizes = alone.tables.processing_input!.map((row) => (row.manifest_bytes as Buffer).length)
-    // The input holds a note twice.
-    return 1 + Math.floor((MAX_PROCESSING_INPUT_BYTES - Math.max(...sizes)) / 2)
-  }
-
   test('the oldest lot goes in every group, however many lots too large for one join after it', async (t) => {
-    const longest = await longestAlone(t)
-    const { claim, find, groups, job, state } = world(t, {
+    const longest = await longestAlone()
+    const { claim, config, groups, pool, state } = world(t, {
       batch: {
         photos: [
           { n: 1, lots: [FIRST.lot] },
@@ -233,6 +217,7 @@ describe('lot-claim.service', () => {
         ],
       },
     })
+    const client = await pool.connect()
     state.perPass = 1
     let now = 0
     const queued = new Map(LOTS.map(({ job: id }) => [id, (now += 1)]))
@@ -246,19 +231,9 @@ describe('lot-claim.service', () => {
       const [served] = lots(groups()).slice(-1)
       assert.include(served, oldest!.lot, `turn ${turn}`)
       // What was served is queued again at once, behind the rest.
-      for (const { job: id } of LOTS.filter(({ lot }) => served!.includes(lot))) {
-        const queue = job(id)!
-        const { current_attempt_id: attempt_id } = queue
-        Object.assign(find('processing_attempt_lot', { attempt_id, job_id: id })[0]!, {
-          state: 'released',
-          ended_at: 'now',
-        })
-        Object.assign(queue, {
-          state: 'unclaimed',
-          queue_generation: String(Number(queue.queue_generation) + 1),
-          current_attempt_id: null,
-          unclaimed_since: 'now',
-        })
+      for (const { job: id, lot } of LOTS.filter((known) => served!.includes(known.lot))) {
+        const requeued = { id, subject_id: lot, stage: 'research' as const }
+        await queueLotWork(client, config, BATCH, requeued, { requeue: true })
         queued.set(id, (now += 1))
       }
     }
@@ -272,7 +247,7 @@ describe('lot-claim.service', () => {
         { n: 2, lots: [THIRD.lot] },
       ],
     })
-    const longest = await longestAlone(t)
+    const longest = await longestAlone()
     const pair = [SECOND.lot, THIRD.lot]
     const named = (groups: ProcessingInputV7Dto[][]) =>
       groups.map((group) =>
@@ -361,14 +336,32 @@ describe('lot-claim.service', () => {
     })
   })
 
-  test('a failed group’s unfinished lots go straight into a new one', async (t) => {
-    const { claim, fail, finished, groups, job, members, states, tables } = world(t)
+  /** The lots' group failed, having finished these. */
+  function failedGroup(t: TestContext, done: readonly (typeof LOTS)[0][], batch?: FakeMediaBatch) {
+    const fake = world(t, { batch })
     for (const [index, { job: id }] of LOTS.entries()) {
-      Object.assign(job(id)!, { current_attempt_id: GROUP.attempt, unclaimed_since: null })
-      Object.assign(tables.processing_attempt_lot![index]!, { state: 'active', ended_at: null })
+      Object.assign(fake.job(id)!, { current_attempt_id: GROUP.attempt, unclaimed_since: null })
+      Object.assign(fake.tables.processing_attempt_lot![index]!, {
+        state: 'active',
+        ended_at: null,
+      })
     }
-    fail()
-    finished.add(SECOND.lot)
+    fake.fail()
+    for (const { lot } of done) {
+      fake.finished.add(lot)
+    }
+    return fake
+  }
+
+  /** The same, with time moving only as the test moves it. */
+  function timedGroup(...given: Parameters<typeof failedGroup>) {
+    const time = manualClock()
+    useClock(given[0], time.clock)
+    return { ...failedGroup(...given), time }
+  }
+
+  test('a failed group’s unfinished lots go straight into a new one', async (t) => {
+    const { claim, groups, members, states, tables } = failedGroup(t, [SECOND])
 
     assert.strictEqual(await claim(), 1)
 
@@ -380,5 +373,106 @@ describe('lot-claim.service', () => {
       tables.processing_input!.slice(LOTS.length).map(({ parent_id }) => parent_id),
       [FIRST.input, THIRD.input],
     )
+  })
+  test('a lot a failed group had finished starts again for a notice once its output is out of force', async (t) => {
+    const { claim, finished, groups, state, states } = failedGroup(t, LOTS)
+    assert.strictEqual(await claim(), 0)
+    assert.deepEqual(states(), ['ready', 'ready', 'ready'])
+
+    state.noticed.add(SECOND.job)
+    assert.strictEqual(await claim(), 0)
+    assert.deepEqual(states(), ['ready', 'ready', 'ready'])
+    finished.delete(SECOND.lot)
+
+    assert.strictEqual(await claim(), 1)
+    assert.deepEqual(states(), ['ready', 'queued', 'ready'])
+    assert.deepEqual(lots(groups()), [[SECOND.lot]])
+  })
+
+  test('a noticed lot stays Done while Match would not let it start', async (t) => {
+    const { claim, find, finished, state, states, tables, time } = timedGroup(t, LOTS)
+    assert.strictEqual(await claim(), 0)
+    finished.delete(FIRST.lot)
+    const [match] = find('processing_match', { lot_id: FIRST.lot })
+    const before = match!.state
+    match!.state = 'question'
+    state.noticed.add(FIRST.job)
+    assert.strictEqual(await claim(), 0)
+    assert.deepEqual(states(), ['ready', 'ready', 'ready'])
+
+    match!.state = before
+    tables.ui_stream![0]!.head = '8'
+    time.advance(RESTART_LOOK_MS)
+
+    assert.strictEqual(await claim(), 1)
+    assert.deepEqual(states(), ['queued', 'ready', 'ready'])
+  })
+
+  test('a noticed lot whose Match state moved since its input was sealed starts whatever failed before, once it fits', async (t) => {
+    const photos = Array.from({ length: MEDIA_INPUT_MAX_VERSIONS + 1 }, (_, index) => ({
+      n: index + 1,
+      lots: [FIRST.lot],
+    }))
+    const { claim, failedBefore, finished, sealUnder, state, states, tables, time } = timedGroup(
+      t,
+      LOTS,
+      { photos },
+    )
+    await claim()
+    finished.delete(FIRST.lot)
+    failedBefore.add(FIRST.job)
+    state.noticed.add(FIRST.job)
+    sealUnder(FIRST.lot, { ...UNBOUND, part_subject_id: PART })
+
+    assert.strictEqual(await claim(), 0)
+    assert.deepEqual(states(), ['ready', 'ready', 'ready'])
+
+    photos.pop()
+    tables.ui_stream![0]!.head = '8'
+    time.advance(RESTART_LOOK_MS)
+    assert.strictEqual(await claim(), 1)
+    assert.deepEqual(states(), ['queued', 'ready', 'ready'])
+  })
+
+  test('a noticed lot that can’t be sealed keeps its attempt, and is looked at again only once something changes', async (t) => {
+    const attachments = [
+      { subject: PART, version: photoIds(1).original, destination: 'part_attachment' as const },
+    ]
+    const many = Array.from({ length: MEDIA_INPUT_MAX_VERSIONS + 1 }, (_, index) => index + 1)
+    const { claim, finished, job, queries, state, states, tables, time } = timedGroup(t, LOTS, {
+      photos: many.map((n) => ({ n, lots: [FIRST.lot] })),
+      parts: [PART],
+      lotParts: { [FIRST.lot]: PART },
+      attachments,
+    })
+    await claim()
+    finished.delete(FIRST.lot)
+    state.noticed.add(FIRST.job)
+    /** How many lots a pass took the batch's lock for. */
+    const looked = async () => {
+      const from = queries.length
+      assert.strictEqual(await claim(), 0)
+      return queries.slice(from).filter(({ text }) => text === 'BEGIN').length
+    }
+
+    state.provider = false
+    assert.strictEqual(await looked(), 0, 'no provider is on')
+    state.provider = true
+    assert.strictEqual(await looked(), 1)
+    time.advance(RESTART_LOOK_MS)
+    assert.strictEqual(await looked(), 0, 'nothing changed')
+    tables.ui_stream![0]!.head = '8'
+    assert.strictEqual(await looked(), 1)
+    tables.ui_stream![0]!.head = '9'
+    assert.strictEqual(await looked(), 0, 'it was looked at just now')
+    assert.deepEqual(states(), ['ready', 'ready', 'ready'])
+    assert.strictEqual(job(FIRST.job)!.current_attempt_id, GROUP.attempt)
+
+    // Without the attachment its own photos are what is too much.
+    attachments.pop()
+    time.advance(RESTART_LOOK_MS)
+    assert.strictEqual(await looked(), 1)
+    assert.deepEqual(states(), ['failed', 'ready', 'ready'])
+    assert.strictEqual(job(FIRST.job)!.current_attempt_id, GROUP.attempt)
   })
 })

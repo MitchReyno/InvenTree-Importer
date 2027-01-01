@@ -36,6 +36,8 @@ describe('sweep-failures', () => {
 
   interface PoolScript {
     failedGroups?: () => unknown[]
+    /** Finished lots with an unread notice. */
+    noticed?: () => unknown[]
     pairs?: () => unknown[]
     /** Whether a claim transaction's connection works; a working one finds the pair taken. */
     connects?: boolean
@@ -55,8 +57,12 @@ describe('sweep-failures', () => {
   /** Answers the sweep's reads; a claim transaction's connection is refused unless `connects`. */
   function scriptedPool(script: () => PoolScript) {
     return {
-      query: async (sql: string) => {
+      query: async (query: string | { text: string }) => {
         const step = script()
+        const sql = typeof query === 'string' ? query : query.text
+        if (sql.includes("m.state='finished'")) {
+          return { rows: step.noticed ? step.noticed() : [] }
+        }
         if (sql.includes("a.state='failed'")) {
           return { rows: step.failedGroups ? step.failedGroups() : [] }
         }
@@ -195,6 +201,68 @@ describe('sweep-failures', () => {
     assert.deepEqual(error.context, { batch_id: BATCH, attempt_id: 'attempt-1' })
     assert.strictEqual(error.cause.code, '57P01')
     assert.match(error.cause.message, /terminating connection/)
+  })
+
+  test('a noticed lot that cannot be started again is retried with its cause', async (t) => {
+    const log = captureLogs(t)
+    const runs = lotClaimRuns()
+    const pool = scriptedPool(() => ({ noticed: () => [{ job_id: 'job-1', batch_id: BATCH }] }))
+
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+
+    assert.deepEqual(events(log.records), ['finished_lot_retrying'])
+    const error = log.records[0].error as {
+      type: string
+      context: unknown
+      cause: { code: string }
+    }
+    assert.strictEqual(error.type, 'FinishedLotRestartFailed')
+    assert.deepEqual(error.context, { batch_id: BATCH, job_id: 'job-1' })
+    assert.strictEqual(error.cause.code, '57P01')
+  })
+
+  test('a noticed lot that failed and was then taken elsewhere is forgotten, and recorded if it fails again', async (t) => {
+    const log = captureLogs(t)
+    const runs = lotClaimRuns()
+    let noticed = [{ job_id: 'job-1', batch_id: BATCH }]
+    const pool = scriptedPool(() => ({ noticed: () => noticed }))
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+
+    const [lot] = noticed
+    noticed = []
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+    assert.deepEqual(events(log.records), ['finished_lot_retrying'])
+    noticed = [lot]
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+
+    assert.deepEqual(events(log.records), ['finished_lot_retrying', 'finished_lot_retrying'])
+  })
+
+  test('a failed read of the noticed lots stops no claim, and its next read recovers', async (t) => {
+    const log = captureLogs(t)
+    const runs = lotClaimRuns()
+    let failing = true
+    let scans = 0
+    const pool = scriptedPool(() => ({
+      noticed: () => {
+        if (failing) {
+          throw connectionLost()
+        }
+        return []
+      },
+      pairs: () => {
+        scans += 1
+        return []
+      },
+    }))
+
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+    assert.strictEqual(scans, 1)
+    failing = false
+    await claimLotGroups(pool, CONFIG, runs, UNPACED)
+
+    assert.deepEqual(events(log.records), ['finished_lot_retrying', 'finished_lot_recovered'])
   })
 
   /** Offers one candidate batch; each batch transaction's connection fails with `connect`'s error. */

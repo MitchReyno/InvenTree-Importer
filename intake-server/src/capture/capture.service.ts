@@ -93,7 +93,7 @@ import {
   failDamaged,
   type CaptureBinding,
 } from './model.ts'
-import { transaction } from '#/db/database.ts'
+import { allAnswered, transaction } from '#/db/database.ts'
 import type { AnsweredFields } from '#/processing/value-notices.ts'
 import { validatePartSpec, PartSpecError } from './part-spec.ts'
 import { populatedValue, validChangedValue } from '#/inventory/parameter-values.ts'
@@ -213,8 +213,40 @@ async function snapshot(
   known?: Batch,
 ): Promise<CaptureSnapshotDto> {
   const b = known ?? (await batch(client, config, id))
-  const subjects = await selectSubjects(client, id)
-  const selections = await selectLatestSelections(client, id)
+  // Sent together, since none needs another's answer.
+  const [
+    subjects,
+    selections,
+    lots,
+    retiredRows,
+    notes,
+    observations,
+    streamRows,
+    context,
+    settingsIntent,
+    settingNotes,
+    referenceDrafts,
+    catalogueDrafts,
+    groupLocations,
+    evidence,
+  ] = await allAnswered([
+    selectSubjects(client, id),
+    selectLatestSelections(client, id),
+    selectLots(client, id),
+    selectRetiredLotIds(client, id),
+    selectNotes(client, id),
+    batchObservations(client, id),
+    selectStreamHead(client, b.stream_id),
+    readCaptureContexts(client, id),
+    readSettingsIntent(client, id),
+    readSettingNotes(client, id),
+    readReferenceDrafts(client, id),
+    readCatalogueDrafts(client, id),
+    readGroupLocations(client, id),
+    readEvidenceObservations(client, id),
+  ])
+  const retiredLots = new Set(retiredRows.map((row) => row.lot_id))
+  const cursor = streamRows[0].head.toString()
 
   const value = (subject: string | null, field: string, fallback: Selection) =>
     selections.find((s) => s.subject_id === subject && s.field === field)?.value ?? fallback
@@ -223,20 +255,6 @@ async function snapshot(
   const partLocation = (location: Selection) =>
     location.mode === 'set' || location.mode === 'clear' ? { location } : {}
 
-  const lots = await selectLots(client, id)
-  const retiredResult = await selectRetiredLotIds(client, id)
-  const retiredLots = new Set(retiredResult.map((row) => row.lot_id))
-  const notes = await selectNotes(client, id)
-  const observations = await batchObservations(client, id)
-  const streamRows = await selectStreamHead(client, b.stream_id)
-  const cursor = streamRows[0].head.toString()
-  const context = await readCaptureContexts(client, id)
-  const settingsIntent = await readSettingsIntent(client, id)
-  const settingNotes = await readSettingNotes(client, id)
-  const referenceDrafts = await readReferenceDrafts(client, id)
-  const catalogueDrafts = await readCatalogueDrafts(client, id)
-  const groupLocations = await readGroupLocations(client, id)
-  const evidence = await readEvidenceObservations(client, id)
   const result = {
     ...summary(b),
     context,
