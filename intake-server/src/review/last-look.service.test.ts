@@ -6,7 +6,7 @@ import { useSystemClock } from '#test/support/clocks.ts'
 import { LATER_RUN, newRecordsRun } from '#test/support/effects-run.ts'
 import { journalRead } from '#test/support/fake-executor.ts'
 import { deletedReply } from '#test/support/fake-inventory.ts'
-import { lastLook, recordOutcome } from './last-look.service.ts'
+import { lastLook, recordOutcome, asLastFound, roundLooks } from './last-look.service.ts'
 
 useSystemClock()
 
@@ -31,6 +31,47 @@ describe('last-look.service', () => {
     journalRead(run.tables, LATER_RUN.runId, part, { status: 200, body: { pk: Number(part.pk) } })
     const stale = { recordDeleted: true, parentDeleted: true }
     assert.deepEqual(await marks(stale), { recordDeleted: false, parentDeleted: false })
+  })
+
+  test('a round shows an item as gone with the Part it was last seen on', async () => {
+    const run = await newRecordsRun({ version: 5, makes: 'stock' })
+    await run.apply()
+    const line = run.plan.operations[0]!
+    const client = run.client as unknown as PoolClient
+    const made = (await run.states()).find(({ kind }) => kind === 'create_stock')!
+    const marked = { ...made, parentDeleted: true }
+    const shown = async (state: SupportedState) => {
+      const looks = await roundLooks(client, run.plan, [state])
+      const last = asLastFound(run.plan, [state], looks)[0]!
+      const { recordDeleted, parentDeleted, movedToPart } = last
+      return { recordDeleted, parentDeleted, movedToPart }
+    }
+    const THERE = { recordDeleted: false, parentDeleted: false, movedToPart: null }
+    const part = { kind: 'get_part', pk: line.part! }
+    journalRead(run.tables, LATER_RUN.runId, part, deletedReply('create_part'))
+    assert.deepEqual(await shown(marked), { ...THERE, parentDeleted: true })
+
+    const item = { kind: 'get_stock', pk: made.remotePks[0]! }
+    const moved = { status: 200, body: { pk: Number(item.pk), part: 9001 } }
+    journalRead(run.tables, LATER_RUN.runId, item, moved)
+    assert.deepEqual(await shown(marked), THERE)
+    assert.deepEqual(await shown(made), THERE)
+
+    const chains = await claimsReader(client).lots(run.plan.targetId, [line.contributionKey])
+    const { last } = chains.get(line.contributionKey)!
+    const look = await lastLook(client, [last])
+    assert.isFalse(look(last, last.state!).parentDeleted)
+
+    const next = { kind: 'get_part', pk: '9001' }
+    journalRead(run.tables, LATER_RUN.runId, next, deletedReply('create_part'))
+    const gone = { ...THERE, parentDeleted: true, movedToPart: '9001' }
+    assert.deepEqual(await shown(made), gone, 'a later round found the Part it went to deleted')
+    assert.deepEqual(await shown({ ...made, certainty: 'unknown' }), THERE, 'only what was made')
+
+    journalRead(run.tables, LATER_RUN.runId, item, deletedReply('create_stock'))
+    assert.isTrue((await shown(made)).recordDeleted, 'a later round found the item deleted')
+    journalRead(run.tables, LATER_RUN.runId, item, moved)
+    assert.isFalse((await shown({ ...made, recordDeleted: true })).recordDeleted, 'restored')
   })
 
   const MADE = {
