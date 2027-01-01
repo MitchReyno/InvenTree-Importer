@@ -1,8 +1,13 @@
 import { sessionList, sessionRow } from '#/test/agent-sessions'
 import { sessionPageHref } from '#/navigation/batch-route'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { deferred } from '#/test/deferred'
-import { clearPending, editPending, pendingMessage } from '#/processing/pending-messages'
+import {
+  clearPending,
+  editPending,
+  pendingMessage,
+  useHeldPendingMessages,
+} from '#/processing/pending-messages'
 import {
   chatDraftKey,
   clearPendingSends,
@@ -811,6 +816,24 @@ test('a replaced session’s drawer stays for a message that comes back refused'
     await within(drawer).findByText(/The refused message is back in the message box/),
   ).toBeVisible()
   expect(screen.getByRole('dialog')).toBe(drawer)
+})
+
+test('closing a drawer discards only the draft in its box', async () => {
+  const user = userEvent.setup()
+  mountGroup(groupRead([], false), { cache: createServerQueryClient() })
+  const drawer = await screen.findByRole('dialog', { name: 'Research · 2 lots' })
+  const unplaced = chatDraftKey(pendingSendKey(scope, batchId, UNPINNED_SESSION), jobId)
+  act(() => editPending(unplaced, 'Listed beside the box'))
+  const box = await within(drawer).findByRole('textbox', { name: 'Message Research' })
+  await user.type(box, 'In the box')
+  expect(within(drawer).getByText(/“Listed beside the box”/)).toBeVisible()
+
+  await user.click(within(drawer).getByRole('button', { name: 'Close' }))
+  await user.click(await within(drawer).findByRole('button', { name: /^Discard .* and close$/ }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(renderHook(() => useHeldPendingMessages()).result.current.map(({ text }) => text)).toEqual(
+    ['Listed beside the box'],
+  )
 })
 
 test('closing a replaced session’s drawer keeps the lot’s draft for the newer one', async () => {

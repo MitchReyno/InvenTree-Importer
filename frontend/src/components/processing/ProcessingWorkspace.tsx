@@ -23,7 +23,6 @@ import {
   chatDraftKey,
   pendingSendKey,
   recoveredKey,
-  siblingSendKey,
   useUnsettledSends,
 } from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
@@ -898,6 +897,8 @@ export function ProcessingWorkspace({
   const drawerSending = useUnsettledSends(drawerStoreKey, sessionJobId ?? '').length > 0
   // How it ended keeps the drawer too: that it was queued, or its text back in the box.
   const drawerRecovered = recoveredKey(drawerStoreKey, sessionJobId ?? '')
+  /** The draft in the drawer's message box, which closing it discards. */
+  const drawerBox = useRef<string | null>(null)
   const drawerDraftKey = chatDraftKey(drawerStoreKey, sessionJobId ?? '')
   const drawerReturned = usePendingMessage(drawerDraftKey) !== ''
   const sendKept = usePendingQueued(drawerRecovered) !== '' || drawerSending || drawerReturned
@@ -1036,16 +1037,10 @@ export function ProcessingWorkspace({
 
   function closeDrawer() {
     if (sessionJobId) {
-      // Its own draft, or one typed before its session was known, which a replaced session's
-      // drawer doesn't show. The lot's others are kept.
-      const own = liveSessionJob
-        ? [drawerAttempt, liveSessionJob.attempt_id, UNPINNED_SESSION]
-        : [drawerAttempt]
-      own.forEach((attempt) => {
-        if (attempt) {
-          confirmPending(chatDraftKey(siblingSendKey(drawerStoreKey, attempt), sessionJobId))
-        }
-      })
+      // Only the draft in its box; the lot's others are kept.
+      if (drawerBox.current) {
+        confirmPending(drawerBox.current)
+      }
       confirmPending(drawerRecovered)
     }
     drawerRestore?.disarm()
@@ -1694,6 +1689,7 @@ export function ProcessingWorkspace({
                       attemptId={drawerAttempt}
                       composer={{
                         ...composerGate(sessionJob),
+                        boxDraft: drawerBox,
                         startFresh: () => restart(sessionJob, { fromDrawer: true }),
                       }}
                     />

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type RefObject } from 'react'
 import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import type { ProcessingClient } from '#/processing/types'
 import { sendRequest } from '#/processing/agent-requests'
@@ -20,6 +20,8 @@ export interface ComposerGate {
   /** Whether other lots share the job's session. */
   grouped?: boolean
   lotLabel?: (lotId: string) => string | undefined
+  /** Kept naming the draft in the box, for a view that discards it on closing. */
+  boxDraft?: RefObject<string | null>
 }
 
 interface Props extends ComposerGate {

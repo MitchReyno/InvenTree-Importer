@@ -1,6 +1,6 @@
 import { QueuedRequest } from '#/components/processing/UnconfirmedRequest'
 import { attemptSend, keyFor, type SendResult } from '#/processing/agent-requests'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
 import type { SessionContinuationDto, SessionStateDto } from '@invimport/contracts'
@@ -72,6 +72,8 @@ interface Props {
     receiptOnly: boolean,
     attemptId: string,
   ) => Promise<{ seq: string }>
+  /** Kept naming the draft in the box. */
+  boxDraft?: RefObject<string | null>
   /** Whether the read behind `sendUnavailable` is still current, asked at the press. */
   readyNow?: () => boolean
   /** Reads the history again, once the receipt is recorded, so that read counts as after it. */
@@ -198,6 +200,7 @@ export function SessionChatPanel({
   writeToCurrent,
   sendUnavailable,
   readyNow = () => true,
+  boxDraft,
 }: Props) {
   const gate = useWriteGate()
   const writesBlocked = useWritesBlocked()
@@ -230,6 +233,15 @@ export function SessionChatPanel({
   if (boxKey !== draftKey && !stays) {
     setBoxKey(draftKey)
   }
+  // Tells the view which draft it would discard; a ref, since only an event reads it.
+  useEffect(() => {
+    if (boxDraft) {
+      boxDraft.current = boxKey
+      return () => {
+        boxDraft.current = null
+      }
+    }
+  }, [boxDraft, boxKey])
   const draft = inBox
   const misaddressed = boxKey !== draftKey
   const others = useDraftsUnder(lotDrafts).filter(({ id }) => id !== boxKey)
@@ -452,7 +464,7 @@ export function SessionChatPanel({
       {recovered && (
         <QueuedRequest text={recovered} onDismiss={() => confirmPending(recoveredAt)} />
       )}
-      {!closed && message && <Small role="status">{message}</Small>}
+      {message && <Small role="status">{message}</Small>}
     </Panel>
   )
 }

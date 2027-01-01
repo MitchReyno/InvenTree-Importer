@@ -354,3 +354,14 @@ test('a message confirmed after its box has gone is told by the lot’s next box
   await act(async () => reply.resolve({ item_id: H.inboxItem, seq: '9' }))
   expect(screen.getByText('“Look again” was queued.')).toBeVisible()
 })
+
+test('a message confirmed after its session was cancelled is still said to be queued', async () => {
+  const composer = show()
+  const reply = deferred<{ item_id: string; seq: string }>()
+  composer.chat.mockReturnValueOnce(reply.promise)
+  await userEvent.type(box(), 'Look again{Enter}')
+  composer.show({ job: jobIn(H.attempt, { session_state: 'cancelled', chat_eligible: false }) })
+  await act(async () => reply.resolve({ item_id: H.inboxItem, seq: '9' }))
+  expect(box()).toBeDisabled()
+  expect(screen.getByText('Queued.')).toBeVisible()
+})

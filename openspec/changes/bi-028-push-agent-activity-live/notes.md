@@ -591,3 +591,9 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
   - Round 7 (`f1f195480`): one blocking and one minor, both fixed. The reviewer didn't raise the declined finding again.
     - A first send confirmed after its box had gone, as when the full page opens while the history can't be read, was never said to be queued. The lot's next box now says so, as it does for a retried one.
     - Chat stayed closed after another tab resumed the batch until Capture's read caught up. Once current, the Processing read alone decides it.
+
+  - Round 8 (`7192e2e02`): two called blocking, both fixed.
+    - Closing the drawer dropped a draft listed beside its box along with the one in it. The box now names the draft it holds (`boxDraft`), and closing discards that one only.
+    - A send confirmed after its session was cancelled wasn't said to be queued, since a closed box hid it.
+
+  - Impact check before round 9: every end of a send (queued, refused, unknown, discarded) against the box being open, closed, moved to another session or gone, for first sends and retries; and everything that drops a draft (`confirmPending`, `clearDrafts`, `clearPending`), which outside the box are the restore boundary, sign-out and an explicit discard.
