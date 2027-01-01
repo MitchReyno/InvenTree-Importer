@@ -4,7 +4,7 @@ import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { afterEach, expect, test } from 'vitest'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { applied, mountFollowed, observedBatch } from '#/test/followed-batch'
-import { mediaClient, photoEvidence, photoVersion } from '#/test/media-evidence'
+import { mediaClient, mediaId, photoEvidence, photoVersion } from '#/test/media-evidence'
 import { a, batchId, installOperatorReviewTest } from '#/test/operator-review'
 
 /*
@@ -195,7 +195,11 @@ const EDITORS: Record<string, Editor> = {
 /** The photo the reading is on. */
 const photo = photoEvidence(1, 'Packet photo', {
   versions: [
-    photoVersion(0x101, 1, { id: observedBatch.evidence_observations[0].evidence_version_id }),
+    // As large as its region says, or the server refuses the region (`requireEvidenceRegion`).
+    photoVersion(0x101, 1, {
+      id: observedBatch.evidence_observations[0].evidence_version_id,
+      pages: [{ page: 1, width: 100, height: 100, preview_id: mediaId(0x1101) }],
+    }),
   ],
 })
 

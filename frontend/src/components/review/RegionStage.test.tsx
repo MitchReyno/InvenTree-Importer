@@ -151,7 +151,7 @@ it.each([
   const { region } = (observations as { region: object }[])[0]
 
   expect(replan?.(batchWith({ readings: { markings: ['1N4007'] } }))).toEqual({ change })
-  expect(replan?.(batchWith({ status: 'retired' }))).toEqual(gone ?? { change })
+  expect(replan?.({ ...batchWith({}), evidence_observations: [] })).toEqual(gone ?? { change })
   expect(replan?.(batchWith({ region: { ...region, x: 300 } }))).toEqual(moved ?? { change })
 })
 
