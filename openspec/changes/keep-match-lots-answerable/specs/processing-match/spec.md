@@ -86,7 +86,7 @@ When an operator corrects the identifiers of a lot Examine identified, the corre
 
 ### Requirement: A lot that loses its photos keeps its decision and none of Examine's keys
 
-When a lot the operator added loses the photos Examine identified it from, Examine's identifiers and keys from Research's notes SHALL NOT become the operator's. On an existing Part, the lot SHALL stay as the operator decided it for that Part. If they decided something else since, or were deciding again or holding the lot, or Examine has since identified it as something else, Match SHALL ask.
+When a lot the operator added loses the photos Examine identified it from, Examine's identifiers and keys from Research's notes SHALL NOT become the operator's. On an existing Part, a decision in force for that Part SHALL stay. With none in force, Match SHALL ask, as when the operator never decided, decided something else since, was deciding again or held the lot, or Examine has since identified it as something else.
 
 #### Scenario: All photos moved away
 

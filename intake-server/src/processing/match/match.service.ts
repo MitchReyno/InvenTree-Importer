@@ -42,7 +42,6 @@ import {
   currentBinding,
   decodeIdentity,
   decodeRequest,
-  latestOutcome,
   lockMatch,
   operatorKeysOf,
   readMatch,
@@ -180,9 +179,8 @@ async function amendmentQuestionWaits(
 
 /**
  * Requests the search `identityNow` gives. A lot that lost the evidence Examine identified it from
- * stays on the existing Part the operator put it on, as their choice of that Part, unless they
- * decided something else since, or are still to: after Decide again, while they hold the lot, or
- * once Examine identified it as something else.
+ * stays on its existing Part when a decision for that Part is in force, as the operator's own choice
+ * of it. Without one it is asked about, as it was while it had evidence.
  */
 async function requestNow(
   client: PoolClient,
@@ -193,16 +191,11 @@ async function requestNow(
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === input.lotId)!
   const partPk = chosenPartPk(snapshot, lot, config)
-  if (!row || !partPk || decodeIdentity(row).kind !== 'examine') {
-    return requestSearch(client, input)
-  }
-  const outcome = await standingOutcome(client, row)
   const standing =
-    outcome?.outcome.basis.kind === 'decision' && outcome.targetPartPk === partPk
-      ? outcome.outcome
+    row && partPk && decodeIdentity(row).kind === 'examine'
+      ? await standingOutcome(client, row)
       : undefined
-  const decided = (await latestOutcome(client, row.lotId))?.outcome.basis.kind === 'decision'
-  if (row.state === 'held' || (decided && !standing)) {
+  if (!partPk || standing?.targetPartPk !== partPk) {
     return requestSearch(client, input)
   }
   const { lotId, identity, keys, coreKeys = keys } = input
@@ -212,7 +205,7 @@ async function requestNow(
     identity,
     keys,
     coreKeys,
-    standing,
+    standing: standing.outcome,
   })
 }
 

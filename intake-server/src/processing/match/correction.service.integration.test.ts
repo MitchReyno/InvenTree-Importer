@@ -37,7 +37,7 @@ import {
 import { REEL } from '#test/support/known-parts.ts'
 import { fakeReader } from '#test/support/identify-lots.ts'
 import type { MatchFakeRecords } from '#test/fixtures/inventory-fake.ts'
-import { answer } from '#test/support/match-lots.ts'
+import { answer, existingPart } from '#test/support/match-lots.ts'
 
 useSystemClock()
 
@@ -1191,6 +1191,21 @@ describe('the operator correcting an identity in Records', () => {
       assert.isDefined(await lot.open())
     })
 
+    test('is asked about when the operator held it, without ever deciding, and reopened it', async (t) => {
+      const lot = await examinedOwnLot(t, LEDS)
+      const { fixture, batchId, added } = lot
+      const { part } = await existingPart(fixture, batchId, '3104')
+      await edit(fixture, batchId, { kind: 'lot', id: added.id, part_subject_id: part.id })
+      await lot.examined('LTST-C191KRKT')
+      await lot.settled()
+      await lot.decide('hold')
+      await lot.decideAgain()
+      await lot.photosLeave()
+      const now = await lot.settled()
+      assert.strictEqual(now.state, 'question')
+      assert.notExists(now.outcome)
+    })
+
     for (const [when, hold] of [
       ['was deciding again', false],
       ['held it after Decide again', true],
@@ -1239,8 +1254,9 @@ describe('the operator correcting an identity in Records', () => {
     })
 
     // Random orders of its photos leaving, coming back and being read again, decisions, corrections
-    // and edits, each settled or not before the next. No key of Examine's is the operator's, a correction stands, and
-    // the lot is asked about only when no decision for its Part was in force as its photos left.
+    // and edits, each settled or not before the next. No key of Examine's is the operator's, a
+    // correction stands, and a lot on an existing Part is asked about unless a decision for it was
+    // in force as its photos left.
     test(
       'in any order of events keeps what the operator said, and no key of Examine’s as theirs',
       { timeout: process.env.TEST_PROFILE === 'deep' ? 1_800_000 : 300_000 },
@@ -1254,13 +1270,18 @@ describe('the operator correcting an identity in Records', () => {
           'fillGaps',
           'newPart',
           'hold',
+          'leaveOut',
+          'pick',
           'correct',
           'clear',
           'edit',
           'check',
         ] as const
         type Event = (typeof EVENTS)[number]
-        /** Each event, and whether its search settles before the next one. */
+        /**
+         * Each event, and whether its search settles before the next one. Gives the events that did
+         * what they are for, rather than finding nothing to act on.
+         */
         const run = (order: readonly (readonly [Event, boolean])[]) =>
           cleanupScope(async (step) => {
             const lot = await examinedOwnLot(step, LEDS)
@@ -1274,7 +1295,6 @@ describe('the operator correcting an identity in Records', () => {
             let reading = 'LTST-C191KRKT'
             /** Whether a correction lapsed with no reading of Examine's since to go back to. */
             let lapsed = false
-            let decided = false
             /** The decision in force, by what was answered and what has happened since. */
             let standing: string | undefined
             /** What its photos leaving must come to, until something else is decided. */
@@ -1302,62 +1322,98 @@ describe('the operator correcting an identity in Records', () => {
               const question = await lot.open()
               if (question) {
                 const offered = JSON.stringify(question.steps).includes(`"${option}"`)
-                const choice = offered || option === 'hold' ? option : 'new_part'
+                const possible = offered || option === 'hold'
+                const choice = possible ? option : 'new_part'
                 const before = await onExisting()
                 if (taken(await lot.answered(choice))) {
                   left = undefined
-                  decided ||= choice !== 'hold'
                   standing = choice === 'hold' ? undefined : choice.replace(/_1$/, '')
                   given &&= !before && !(await onExisting())
+                  return possible
                 }
               }
+              return false
             }
-            const steps: Record<Event, () => Promise<unknown>> = {
+            const steps: Record<Event, () => Promise<boolean>> = {
               leave: async () => {
-                if (photos) {
-                  const { state } = await lot.now()
-                  if (await onExisting()) {
-                    left = standing ?? (decided || state === 'held' ? 'asked' : undefined)
-                  }
-                  photos = false
-                  await lot.photosLeave()
+                if (!photos) {
+                  return false
                 }
+                if (await onExisting()) {
+                  // Left out is a decision, but not one for its Part.
+                  left = standing && standing !== 'already_imported' ? standing : 'asked'
+                }
+                photos = false
+                await lot.photosLeave()
+                return true
               },
               return: async () => {
-                if (!photos) {
-                  await examined(reading)
+                if (photos) {
+                  return false
                 }
+                await examined(reading)
+                return true
               },
               reread: async () => {
-                if (photos) {
-                  await examined(reading === 'LTST-C191KRKT' ? 'LTST-C190KRKT' : 'LTST-C191KRKT')
+                if (!photos) {
+                  return false
                 }
+                await examined(reading === 'LTST-C191KRKT' ? 'LTST-C190KRKT' : 'LTST-C191KRKT')
+                return true
               },
               ask: async () => {
-                if (taken(await lot.ask())) {
+                const asked = taken(await lot.ask())
+                if (asked) {
                   ;[left, standing] = [undefined, undefined]
                 }
+                return asked
               },
               addStock: () => decide('add_stock_1'),
               fillGaps: () => decide('fill_gaps_1'),
               newPart: () => decide('new_part'),
               hold: () => decide('hold'),
+              leaveOut: () => decide('already_imported'),
+              // Without photos, putting it on an existing Part is the operator's add stock decision.
+              // With them, Examine reads it again for that Part, and Match asks.
+              pick: async () => {
+                const { parts } = await snapshotOf(fixture, batchId)
+                const known = parts.find(
+                  ({ choice }) => choice.mode === 'set' && choice.value.pk === '3104',
+                )
+                const { id } = known ?? (await existingPart(fixture, batchId, '3104')).part
+                if ((await partOf())?.id === id || (photos && own !== null)) {
+                  return false
+                }
+                await edit(fixture, batchId, { kind: 'lot', id: added.id, part_subject_id: id })
+                ;[given, standing] = [false, photos ? undefined : 'add_stock']
+                left = standing
+                if (photos) {
+                  await examined(reading)
+                }
+                return true
+              },
               correct: async () => {
                 own = own === 'LTST-C191KGKT' ? 'LTST-C190KGKT' : 'LTST-C191KGKT'
                 ;[given, left, standing] = [true, undefined, undefined]
                 await lot.correct(own)
+                return true
               },
               clear: async () => {
                 const part = await partOf()
-                if (part && part.choice.mode !== 'set') {
-                  if (given && own !== null) {
-                    ;[own, standing, lapsed] = [null, undefined, true]
-                  }
-                  const choice = { mode: 'unset' }
-                  await edit(fixture, batchId, { kind: 'part', id: part.id, choice })
+                if (!part || part.choice.mode === 'set') {
+                  return false
                 }
+                if (given && own !== null) {
+                  ;[own, standing, lapsed] = [null, undefined, true]
+                }
+                const choice = { mode: 'unset' }
+                await edit(fixture, batchId, { kind: 'part', id: part.id, choice })
+                return true
               },
-              edit: () => edit(fixture, batchId, { kind: 'add_part', label: 'Unrelated' }),
+              edit: async () => {
+                await edit(fixture, batchId, { kind: 'add_part', label: 'Unrelated' })
+                return true
+              },
               check: async () => {
                 const body = { lot_ids: [added.id] }
                 const checked = await fixture.http(`/batches/${batchId}/match/checks`, body)
@@ -1368,6 +1424,7 @@ describe('the operator correcting an identity in Records', () => {
                   refused ? 409 : 202,
                   JSON.stringify(checked.value),
                 )
+                return !refused
               },
             }
             const settled = async (told: string) => {
@@ -1390,13 +1447,17 @@ describe('the operator correcting an identity in Records', () => {
               const again = await requestDriftedSearches(fixture.api.pool, fixture.config)
               assert.deepEqual(again.searched, [], `searched again: ${told}`)
             }
+            const acted: Event[] = []
             for (const [at, [name, settles]] of order.entries()) {
-              await steps[name]()
+              if (await steps[name]()) {
+                acted.push(name)
+              }
               if (settles) {
                 await settled(`${at}: ${name}`)
               }
             }
             await settled('at the end')
+            return acted
           }, t)
         // Orders chance seldom gives: those settled at once, then those with a search left pending.
         for (const [order, settles] of [
@@ -1404,22 +1465,38 @@ describe('the operator correcting an identity in Records', () => {
           [['addStock', 'ask', 'leave', 'check'], true],
           [['fillGaps', 'ask', 'hold', 'leave', 'edit'], false],
           [['correct', 'edit', 'addStock', 'leave', 'return', 'leave'], true],
-          [['correct', 'addStock', 'newPart', 'clear', 'correct', 'clear'], true],
+          [['correct', 'addStock', 'ask', 'newPart', 'clear', 'correct', 'clear'], true],
+          [['pick', 'hold', 'ask', 'leave'], true],
+          [['pick', 'leave', 'check'], true],
+          [['fillGaps', 'ask', 'leaveOut', 'leave'], true],
+          [['pick', 'hold', 'leave'], true],
           [['fillGaps', 'reread', 'leave', 'check'], false],
           [['addStock', 'leave', 'check', 'return', 'leave'], false],
         ] as [Event[], boolean][]) {
-          await testStep(t, order.join(', '), () => run(order.map((name) => [name, settles])))
+          await testStep(t, order.join(', '), async () => {
+            assert.deepEqual(await run(order.map((name) => [name, settles])), order)
+          })
         }
         await check(
           'intake/identified-operator-lot',
           'one lot',
           [
-            fc.array(fc.tuple(fc.constantFrom(...EVENTS), fc.constantFrom(true, true, false)), {
-              minLength: 4,
-              maxLength: 10,
+            fc.record({
+              before: fc.array(fc.constantFrom(...EVENTS), { maxLength: 2 }),
+              // Onto an existing Part, decided or not, then held, reopened, left out or read again, or none.
+              onto: fc.constantFrom<Event>('pick', 'addStock', 'fillGaps'),
+              undone: fc.shuffledSubarray<Event>(['hold', 'ask', 'leaveOut', 'reread']),
+              after: fc.array(fc.constantFrom(...EVENTS), { maxLength: 4 }),
+              settles: fc.array(fc.constantFrom(true, true, false), {
+                minLength: 12,
+                maxLength: 12,
+              }),
             }),
           ],
-          run,
+          async ({ before, onto, undone, after, settles }) => {
+            const order: Event[] = [...before, onto, ...undone, 'leave', ...after]
+            await run(order.map((name, at) => [name, settles[at]!]))
+          },
         )
       },
     )

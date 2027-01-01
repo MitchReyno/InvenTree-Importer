@@ -46,7 +46,7 @@ Distinguish prior contributions, exact candidates and lost targets. A weak Exami
   A settlement that acknowledged a mode the session hasn't worked in queues it once more. A Research or Images lot session publishes nothing while Match holds its lot.
 - **Operator's choice of an existing Part** (`choice.service.ts`). Capture saves the operator's add-stock decision immediately and skips Research.
   The committed request reads that Part by PK before Images starts. Images requests stock photos and, when the Part lacks an image, a Part photo.
-  A lot that loses the photos Examine identified it from stays on its existing Part the same way, with the kind of decision already made for that Part (`requestNow`).
+  A lot that loses the photos Examine identified it from stays on its existing Part the same way when a decision for that Part is in force, and keeps its kind (`requestNow`). Without one, Match asks.
   Rebinding the lot supersedes the request. A later search that finds no candidates keeps the choice while Capture still selects the Part.
 - **Validation before approval** (`validation.service.ts`). Pass 3 reads the lot's standing under its Match lock (`validationStanding`), reruns the search with the latest settled request's keys (`remoteCandidates`, shared with `matchSearch`, keeping every Part and stock item rather than a question's five) and the import reference lookup (`validationSearch`), and compares the result with the outcome (`validationFindings`); `pinnedValidationRefusal` is approval's check that the pinned state still holds.
   The operator's choice is validated without a search (`operator_choice`): one Part read by PK for whether it exists and has an image, and the import reference lookup.

@@ -92,6 +92,10 @@ None.
 
 - **2027-01-01, task 2, round 3, own attempt to break it:** Examine reading something else, settled or not, before the photos leave; the draft cleared before and after it gave an identifier, and while a search is pending. A lapsed correction has nothing to search with until Examine reads the lot, so Check again refuses and the lot's question still takes an answer. The sequence now works out which decision is in force from the events, not from Match. Twelve mutants each fail a test, and it ran once at the deep count.
 
+- **2027-01-01, task 2, round 4, impact:** searched for every caller of `requestNow` and `recordOperatorChoice`. The sweep, Check again and the edit hook reach the first. The second is also called straight from the edit hook when the operator puts a lot without photos on an existing Part, so that choice is still add stock at once. `requestNow` no longer reads the lot's state or its latest outcome, only the decision in force.
+
+- **2027-01-01, task 2, round 4, own attempt to break it:** a lot put on an existing Part before Examine read it, never decided, held, then reopened, before its photos left; the same lot put there after they left, settled or not. The sequence now puts the lot on a Part as an event, and its pinned orders assert that every event in them acted. Every generated order now puts the lot on an existing Part, decided or not, then holds it, reopens it, leaves it out, has it read again or does none of these before its photos leave. Random events come before and after. It ran once at the deep count, 40 cases. Removing each of the twelve rules in turn showed that leaving out was not an event in the sequence, so it was added. Each now fails a test.
+
 ## Review findings
 
 - **Round 1 (`7663fc473`), Codex, three blocking and two others, all fixed:**
@@ -140,3 +144,7 @@ None.
   - Introduced: a decision made before Examine read the lot as something else was kept when its photos then left. Round 1 had found the same kind of case: `requestNow` had its own idea of a decision in force. It now uses settlement's.
   - Pre-existing: clearing the whole draft behind a correction left the correction, and a question asked for it, in force.
   - Introduced: the photo sequence took the decision it expected from Match's own read, so it agreed with the first finding.
+- **Task 2, round 3 (`ba814acba`), Codex, one blocking, two others:**
+  - Introduced, fixed: a lot held without ever being decided, then reopened, was recorded as add stock when its photos left. The third case of one class: `requestNow` listed the situations in which nothing was decided. It now keeps a decision only when one is in force and asks otherwise, so there is no list left.
+  - Introduced, fixed: a pinned order never reached the new Part it was written for.
+  - Pre-existing, left as #1810: Match's merged identity leaves out an operator's MPN whose manufacturer is a draft.

@@ -63,7 +63,7 @@ After a New Part decision, the lot's identifiers stay the ones Match holds for t
 
 A lot whose identity is still Examine's when it loses its photos has no identifiers of the operator's in Match, so none of that search's keys become theirs.
 
-The reproduction showed that taking those keys was also what kept the lot's decision. Without them the operator would be asked about an existing Part they had already put the lot on, in a question that doesn't offer that Part. The lot therefore stays on it as the operator's own choice, as a lot they add and put on a Part is, and a decision to fill what's missing stays that. If they had decided something else since, such as leaving the lot out, Match asks. It also asks if they were deciding again, held the lot, or decided before Examine read it as something else, as no decision is then in force to keep. Whether one is in force is settlement's own rule, `standingOutcome`, which both use.
+The reproduction showed that taking those keys was also what kept the lot's decision. Without them the operator would be asked about an existing Part they had already put the lot on, in a question that doesn't offer that Part. A decision in force for that Part therefore stays, as the operator's own choice of it, and a decision to fill what's missing stays that. With none in force, Match asks. That covers a lot never decided, held or being decided again, one decided as something else since, and one decided before Examine read it as something else. Whether one is in force is settlement's own rule, `standingOutcome`, which both use.
 
 **Rejected:** asking every time. The question couldn't offer the Part, and choosing the same Part again in Capture changes nothing, so the operator would have to move the lot away and back.
 
