@@ -330,10 +330,15 @@ function withoutField(edits: DraftEdits, field: DraftField): DraftEdits {
 }
 
 /** The edits with `patch` typed; a field typed back to the value saved now is no edit. */
-export function editDraft(edits: DraftEdits, saved: Draft, patch: Partial<DraftText>): DraftEdits {
+export function editDraft(
+  edits: DraftEdits,
+  saved: Draft,
+  patch: Partial<DraftText>,
+  over = saved,
+): DraftEdits {
   let next: DraftEdits = { values: { ...edits.values, ...patch }, bases: { ...edits.bases } }
   for (const field of Object.keys(patch) as DraftField[]) {
-    const base = Object.hasOwn(next.bases, field) ? next.bases[field] : storedField(saved, field)
+    const base = Object.hasOwn(next.bases, field) ? next.bases[field] : storedField(over, field)
     next.bases[field] = base ?? null
     if (holds(next, field, storedField(saved, field))) {
       next = withoutField(next, field)

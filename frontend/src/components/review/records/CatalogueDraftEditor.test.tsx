@@ -1,11 +1,21 @@
 import { EMPTY_CAPTURE } from '@invimport/contracts/testing'
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import type {
+  BatchRecordDto,
+  CaptureObservationDto,
+  CaptureSnapshotDto,
+} from '@invimport/contracts'
+import { category } from '#/components/capture/fixtures/category-catalogue'
+import { deferred } from '#/test/deferred'
+import { observationOf, renderGaining } from '#/test/inventree-picks'
+import { readBatch, ref } from '#/test/records-stage'
 import { render } from '#/test/render'
-import { listedOptions, picker } from '#/test/picker'
+import { listedOptions, picker, pickOption } from '#/test/picker'
+import { CatalogueDraftEditor } from './CatalogueDraftEditor'
 import { RecordDetail } from './RecordDetail'
+import type { Save } from './draft'
 
 const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
 
@@ -362,5 +372,51 @@ describe('creating a proposed manufacturer as a draft', () => {
     )
     expect(screen.queryByRole('button', { name: /^Create GCT/ })).toBeNull()
     expect(screen.getByText('Decision detail from the records read.')).toBeVisible()
+  })
+})
+
+it('a parent saved elsewhere while one is read is never replaced unasked', async () => {
+  const save = vi.fn<Save>(async () => true)
+  const fuses = category('77', 'Fuses')
+  const slow = deferred<CaptureObservationDto | null>()
+
+  const under = (n: number, version: string) => [
+    {
+      draft_id: draftId,
+      kind: 'category' as const,
+      value: { name: 'Film', parent: ref(n, 'category') },
+      version,
+      actor_id: readBatch.actor_id,
+      created_at: '2026-12-11T00:00:00.000Z',
+    },
+  ]
+
+  const { user, change } = renderGaining(
+    (shown) => (
+      <CatalogueDraftEditor
+        batch={shown}
+        draftId={draftId}
+        unapplied={false}
+        save={save}
+        disabled={false}
+        report={vi.fn()}
+      />
+    ),
+    {
+      batch: { ...readBatch, catalogue_drafts: under(901, '4') },
+      inventree: [fuses],
+      read: () => slow.promise,
+    },
+  )
+  await pickOption(user, 'Parent category', /Fuses/)
+  change((now) => ({ ...now, catalogue_drafts: under(902, '5') }))
+  const found = observationOf(fuses, readBatch)
+  await act(async () => slow.resolve(found))
+  expect(screen.getByRole('group', { name: /^Parent/ })).toHaveTextContent('now Capacitors')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Keep mine' }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(save.mock.calls[0]?.[0]).toMatchObject({
+    update: { set: { parent: { observation_id: found.id } }, base: { parent: { pk: '82' } } },
   })
 })

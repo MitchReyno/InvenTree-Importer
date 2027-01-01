@@ -17,7 +17,6 @@ import {
 } from '#/test/inventree-picks'
 import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
 import { ref } from '#/test/records-stage'
-import { fixtureScope } from '#/test/render'
 import { recordCatalogue } from './fixtures/record-catalogue'
 import { RecordPicker } from './RecordPicker'
 
@@ -156,8 +155,8 @@ describe('RecordPicker', () => {
   })
 
   it('doesn’t offer one InvenTree listed earlier that is no longer a manufacturer', async () => {
-    const then = recordCatalogue(inventree, fixtureScope.targetContextId)
-    const now = recordCatalogue([supplier('12345', 'Nexperia')], fixtureScope.targetContextId)
+    const then = recordCatalogue(inventree, empty)
+    const now = recordCatalogue([supplier('12345', 'Nexperia')], empty)
     const { user } = show({ catalogue: { ...then, search: now.search } })
     await user.click(picker('Record'))
     await screen.findByRole('option', { name: 'Nexperia (#12345)' })
@@ -166,7 +165,7 @@ describe('RecordPicker', () => {
   })
 
   it('doesn’t offer the batch’s own once InvenTree has none to offer under its ID', async () => {
-    const gone = recordCatalogue([], fixtureScope.targetContextId)
+    const gone = recordCatalogue([], empty)
     const batch = { ...empty, observations: [observationOf(nexperia, empty)] }
     const { user } = show({ batch, catalogue: gone })
     await user.type(picker('Record'), '12345')
@@ -174,7 +173,7 @@ describe('RecordPicker', () => {
   })
 
   it('keeps the choice made listed, whatever InvenTree says of its ID now', async () => {
-    const gone = recordCatalogue([], fixtureScope.targetContextId)
+    const gone = recordCatalogue([], empty)
     const search = vi.fn(gone.search)
     const batch = { ...empty, observations: [observationOf(nexperia, empty)] }
     const { user } = show({ batch, catalogue: { ...gone, search }, value: readId('12345') })
@@ -185,8 +184,8 @@ describe('RecordPicker', () => {
   })
 
   it('doesn’t list one again after its read was refused', async () => {
-    const then = recordCatalogue(inventree, fixtureScope.targetContextId)
-    const now = recordCatalogue([supplier('12345', 'Nexperia')], fixtureScope.targetContextId)
+    const then = recordCatalogue(inventree, empty)
+    const now = recordCatalogue([supplier('12345', 'Nexperia')], empty)
     const candidates = vi.fn(now.candidates).mockImplementationOnce(then.candidates)
     const { user } = show({
       catalogue: { ...now, candidates },
@@ -200,7 +199,7 @@ describe('RecordPicker', () => {
   })
 
   it('says those already loaded are listed when loading them again fails', async () => {
-    const loaded = recordCatalogue(inventree, fixtureScope.targetContextId)
+    const loaded = recordCatalogue(inventree, empty)
     const candidates = vi
       .fn(loaded.candidates)
       .mockImplementationOnce(loaded.candidates)
@@ -224,7 +223,7 @@ describe('RecordPicker', () => {
   it('says nothing of a failed list while a search InvenTree answered is shown', async () => {
     const list = deferred<never>()
     const catalogue = {
-      ...recordCatalogue(inventree, fixtureScope.targetContextId),
+      ...recordCatalogue(inventree, empty),
       candidates: () => list.promise,
     }
     const { user } = show({ catalogue })
@@ -242,7 +241,7 @@ describe('RecordPicker', () => {
 
   it('says a search failed, with those already loaded still to choose', async () => {
     const catalogue = {
-      ...recordCatalogue(inventree, fixtureScope.targetContextId),
+      ...recordCatalogue(inventree, empty),
       search: async () => Promise.reject(new Error('catalogue_unavailable')),
     }
     const { user } = show({ catalogue })

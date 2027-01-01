@@ -21,7 +21,8 @@ export type CataloguePickerProps = {
   value: string
   /**
    * Told while a pick is being read, when `value` is still the earlier choice: the form must not
-   * save until it ends. Left out only where the batch's own reads already lock the form.
+   * save until it ends. It starts in the click, so what the form shows then is what was picked over.
+   * Left out only where the batch's own reads already lock the form.
    */
   onReading?: (reading: boolean) => void
   placeholder: string
@@ -97,8 +98,7 @@ export function CataloguePicker({
     if (!isReading) {
       return
     }
-    latestReading.current?.(true)
-    // Also ends it when the picker goes before the read does.
+    // After the choice is given, and also when the picker goes before the read does.
     return () => latestReading.current?.(false)
   }, [isReading])
   const { matches, searching, searchFailed, searched, absent } = useReferenceMatches({
@@ -137,6 +137,9 @@ export function CataloguePicker({
       return
     }
     setReading(record.name)
+    if (!isReading) {
+      onReading?.(true)
+    }
     const observation = await observe(reads, record.pk, undefined, () => intent.isCurrent(ticket))
     if (!intent.isCurrent(ticket)) {
       return

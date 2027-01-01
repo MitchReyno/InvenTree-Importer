@@ -2,9 +2,11 @@ import {
   CATALOGUE_CANDIDATE_LIMIT,
   CATALOGUE_SEARCH_PAGE_SIZE,
   validate,
+  type CaptureSnapshotDto,
   type CatalogueModelDto,
   type CatalogueRecordDto,
 } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import type { CatalogueClient } from '#/catalogue/types'
 
 /** What the server says of a typed ID (`search`, intake-server/src/capture/catalogue.ts). */
@@ -15,8 +17,18 @@ function exactId(query: string, record: CatalogueRecordDto | undefined) {
   return record ? { status: 'found' as const, record } : { status: 'not_found' as const }
 }
 
-/** InvenTree's records as the server's catalogue routes answer them, a model at a time. */
-export function recordCatalogue(records: readonly CatalogueRecordDto[], targetContextId: string) {
+/** InvenTree's records as the server's catalogue routes answer them, a model at a time, for a batch. */
+export function recordCatalogue(
+  records: readonly CatalogueRecordDto[],
+  batch: Pick<CaptureSnapshotDto, 'id' | 'target_context_id'>,
+) {
+  /** The server reads the batch first (`authorizeCatalogue`, intake-server/src/capture/routes.ts). */
+  function requireBatch(asked: string) {
+    if (asked !== batch.id) {
+      throw new IntakeRequestError(404, 'not_found')
+    }
+  }
+
   // Every catalogue list asks for `ordering=name` (intake-server/src/inventory/transport.ts).
   const held = [...records].sort((a, b) => a.name.localeCompare(b.name))
 
@@ -47,21 +59,23 @@ export function recordCatalogue(records: readonly CatalogueRecordDto[], targetCo
     `${'path' in record ? record.path : record.name} ${record.description}`.toLowerCase()
 
   return {
-    candidates: async (_batch: string, model: CatalogueModelDto) => {
+    candidates: async (asked: string, model: CatalogueModelDto) => {
+      requireBatch(asked)
       const { page: candidates, coverage } = bounded(
         held.flatMap((record) => as(model, record)),
         CATALOGUE_CANDIDATE_LIMIT,
       )
       const answer = {
         model,
-        target_context_id: targetContextId,
+        target_context_id: batch.target_context_id,
         candidates,
         coverage,
       }
       validate('CatalogueCandidates', answer)
       return answer
     },
-    search: async (_batch: string, model: CatalogueModelDto, query: string) => {
+    search: async (asked: string, model: CatalogueModelDto, query: string) => {
+      requireBatch(asked)
       const words = query.toLowerCase().split(/\s+/)
       const ofModel = held.flatMap((record) => as(model, record))
       const { page: results, coverage } = bounded(
@@ -71,7 +85,7 @@ export function recordCatalogue(records: readonly CatalogueRecordDto[], targetCo
       const record = ofModel.find(({ pk }) => pk === query)
       const answer = {
         model,
-        target_context_id: targetContextId,
+        target_context_id: batch.target_context_id,
         query,
         results,
         coverage,

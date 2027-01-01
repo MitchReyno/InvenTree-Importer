@@ -177,10 +177,7 @@ test('a chosen category is unsaved, and Save waits, until it is read', async () 
     />,
     {
       clients: {
-        catalogue: categoryCatalogue(
-          [inventoryCategory('34', 'Modules/Memory')],
-          fixtureScope.targetContextId,
-        ),
+        catalogue: categoryCatalogue([inventoryCategory('34', 'Modules/Memory')], proposed),
       },
       commands: { observe: () => slow.promise },
     },

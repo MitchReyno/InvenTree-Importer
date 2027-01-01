@@ -147,6 +147,21 @@ export function useFieldDraft<T>(
 }
 
 /**
+ * What a form showed when the pick being read was made, or shows now while none is. A draft is made
+ * over this, so a change saved during the read is asked about. It is never what the form displays.
+ */
+export function useShownAtPick<T>(shown: T, setReading: (reading: boolean) => void) {
+  const [atPick, setAtPick] = useState<{ shown: T } | null>(null)
+
+  function onReading(now: boolean) {
+    setAtPick((before) => (now ? (before ?? { shown }) : null))
+    setReading(now)
+  }
+
+  return [atPick ? atPick.shown : shown, onReading] as const
+}
+
+/**
  * Checks a record edit against the loaded batch, then sends it. A refused or failed save keeps the
  * draft and offers to load current values, so the operator retries explicitly. `onSaved` clears
  * a draft that does not follow the saved value, such as a choice to map.

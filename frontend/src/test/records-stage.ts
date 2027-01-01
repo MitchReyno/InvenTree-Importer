@@ -1,9 +1,11 @@
 // Fixtures shared by the RecordsStage component tests.
 
 import {
+  captureLot,
   captureNote,
   captureSnapshot,
   EMPTY_CAPTURE,
+  nextCapture,
   OPERATOR_LOT,
   TEST_IDS,
 } from '@invimport/contracts/testing'
@@ -161,22 +163,69 @@ export const batch = {
   notes: [],
 } as unknown as CaptureSnapshotDto
 
-const { notes: _notes, ...whole } = batch
+const ownNote = (n: number, subject_id: string | null) =>
+  captureNote({ id: id(960 + n), subject_id, actor_id: fixtureScope.actorId })
 
-/** The batch's own note, and one for each lot an operator added (`note`, capture/capture.service.ts). */
-const notes = [null, ...batch.lots.map((item) => item.id)].map((subject_id, n) =>
-  captureNote({ id: id(960 + n), subject_id, actor_id: fixtureScope.actorId }),
-)
+/** One operator command: one event and one batch revision (`capture/capture.service.ts`). */
+const command = (
+  before: CaptureSnapshotDto,
+  change: (read: CaptureSnapshotDto) => CaptureSnapshotDto,
+  lots: Record<string, number> = {},
+) => nextCapture(before, { events: 1, batch: 1, lots }, change)
 
-/** The same batch as the server reads it out whole, to the operator signed in on the page. */
-export const readBatch = captureSnapshot({
-  ...whole,
-  actor_id: fixtureScope.actorId,
-  notes,
-  defaults: { location: { mode: 'unset' } },
-  // One event for its creation, one for each revision since, and one for each record read.
-  cursor: { stream_id: TEST_IDS.stream, sequence: String(7 + batch.observations.length) },
-})
+/** A lot with its own note and nothing set on it (`add_lot`). */
+const addLot = (before: CaptureSnapshotDto, n: number, part: string | null) =>
+  command(before, (read) => ({
+    ...read,
+    lots: [
+      ...read.lots,
+      captureLot({
+        id: id(100 + n),
+        label: `Lot ${n}`,
+        contribution_key: id(200 + n),
+        part_subject_id: part,
+      }),
+    ],
+    notes: [...read.notes, ownNote(n, id(100 + n))],
+  }))
+
+/** A Part started for a lot that had none, which raises the lot (`start_part`). */
+const startPart = (before: CaptureSnapshotDto, partId: string, lotId: string) =>
+  command(
+    before,
+    (read) => ({
+      ...read,
+      parts: [...read.parts, batch.parts.find((part) => part.id === partId)!],
+      lots: read.lots.map((item) =>
+        item.id === lotId ? { ...item, part_subject_id: partId } : item,
+      ),
+    }),
+    { [lotId]: 1 },
+  )
+
+/** The same Parts and lots, as an operator's commands would make them, read by that operator. */
+export const readBatch = (() => {
+  // Reading a record publishes an event and raises no revision (`capture/read.ts`).
+  let made = captureSnapshot({
+    id: batch.id,
+    target_context_id: context,
+    actor_id: fixtureScope.actorId,
+    notes: [ownNote(0, null)],
+    observations: batch.observations,
+    cursor: { stream_id: TEST_IDS.stream, sequence: String(1 + batch.observations.length) },
+  })
+  made = addLot(made, 1, null)
+  made = startPart(made, partA, id(101))
+  made = addLot(made, 2, partA)
+  made = addLot(made, 3, null)
+  made = startPart(made, partB, id(103))
+  // `add_part`: a Part with nothing chosen.
+  made = command(made, (read) => ({
+    ...read,
+    parts: [...read.parts, batch.parts.find((part) => part.id === partC)!],
+  }))
+  return addLot(made, 4, partC)
+})()
 
 export const operatorOrigin = { kind: 'operator' as const }
 export const research = { kind: 'step' as const, step: 'research' as const, proposal_id: id(710) }

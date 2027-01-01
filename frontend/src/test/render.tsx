@@ -9,18 +9,13 @@ import {
   type ApiClients,
   type BatchCommands,
 } from '#/context'
-import type { ServerScope } from '#/queries/scope'
 import { batchCommands } from './batch-commands'
+import { fixtureScope } from './scope'
 
 /** The database history a test server's bootstrap names. */
 export const fixtureHistory = '70000000-0000-4000-8000-000000000007'
 
-export const fixtureScope: ServerScope = {
-  origin: 'http://localhost:3000',
-  actorId: '50000000-0000-4000-8000-000000000005',
-  targetId: 'a0000000-0000-4000-8000-00000000000a',
-  targetContextId: '60000000-0000-4000-8000-000000000006',
-}
+export { fixtureScope }
 
 /** Use the same explicit query provider as production, with a fresh cache per render. */
 export function render(

@@ -12,7 +12,7 @@ import { batchHref } from '#/navigation/batch-route'
 import { savedUnseen, settleDraft } from '#/records/field-draft'
 import { categoryChoices, linkChoices } from '#/records/catalogue-drafts'
 import { FieldChanged } from '#/components/capture/FieldChanged'
-import { SaveRow, useDraft, useFieldDraft, useRecordSave, type Save } from './draft'
+import { SaveRow, useDraft, useFieldDraft, useRecordSave, useShownAtPick, type Save } from './draft'
 import { ParameterEditor, NewParameter } from './ParameterEditor'
 import { PartDescriptionField } from './PartDescriptionField'
 import { SourcingEditor } from './SourcingEditor'
@@ -335,8 +335,8 @@ function CategoryField({
     (item) => referenceKey(item.reference) !== current,
   )
   const category = categories.find((item) => item.value === draft.category)
-  // TODO(#1863): taken when a picked category has been read, not when it was picked.
-  const from = draft.from ?? spec.category
+  const [shown, onReading] = useShownAtPick(spec.category, setReading)
+  const from = draft.from ?? shown
   const moved =
     !busy &&
     category !== undefined &&
@@ -412,7 +412,7 @@ function CategoryField({
         exclude={spec.category}
         value={draft.category}
         disabled={disabled || busy}
-        onReading={setReading}
+        onReading={onReading}
         onChange={(value) =>
           setDraft(
             value ? { category: value, mappings: {}, drop: {}, from, sent: draft.sent } : NO_MOVE,
