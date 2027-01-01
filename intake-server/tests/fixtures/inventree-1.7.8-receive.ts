@@ -12,7 +12,7 @@ import { locationKnown } from './inventree-1.5.0-records.ts'
 import {
   hasFields,
   missingPk,
-  recordedIn178,
+  recorded,
   relatedPk,
   unmodelledAnswer,
   type Answer,
@@ -34,9 +34,9 @@ import {
   type LineRow,
 } from './inventree-1.7.8-orders.ts'
 
-const RACED = recordedIn178('sequence_receive_twice_at_once', 1)
+const RACED = recorded('sequence_receive_twice_at_once', 1)
 
-// Receiving one line of an order under `/5` (`PurchaseOrder.receive_line_items`, order/models.py).
+// Receiving one line of an order (`PurchaseOrder.receive_line_items`, order/models.py).
 
 interface Item {
   line: string
@@ -238,5 +238,5 @@ async function receivedItem(
     supplier_part: Number(part.pk),
   }
   await storeStockDetails(client, row.pk, fields, false)
-  return stockRead(await detailed(client, { ...row, barcode_hash: hash }, true), null)
+  return stockRead(await detailed(client, { ...row, barcode_hash: hash }), null)
 }

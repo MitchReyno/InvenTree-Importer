@@ -11,7 +11,7 @@ const INSERTS = {
 }
 type NamingTable = keyof typeof INSERTS
 
-/** The tables whose rows keep a deployment from being deleted. */
+/** The batch tables whose rows keep a deployment from being deleted. */
 export const NAMING_TABLES = Object.keys(INSERTS) as NamingTable[]
 
 /** Inserts a row naming the deployment. What else the row names is left missing. */

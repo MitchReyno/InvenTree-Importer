@@ -161,8 +161,10 @@ export function matchCommandFailure(failure: unknown, unanswered = false) {
     switch (failure.code) {
       case 'match_waiting':
         return 'Match can’t do that for this lot yet: it is still searching, waiting for your answer, or couldn’t search InvenTree.'
+      case 'subject_retired':
+        return 'This lot was split or merged, so its match can’t be changed. Use the lots that replaced it.'
       case 'match_not_searchable':
-        return 'There was nothing Match could search: a lot has nothing to search with yet, or waits for your answer.'
+        return 'Match couldn’t start a search for any lot in this check.'
       case 'stale_question':
         return 'A question was answered or replaced since this page read it, so nothing was saved. Check them again before answering.'
       case 'batch_archived':

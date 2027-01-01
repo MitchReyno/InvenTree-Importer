@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import {
@@ -59,6 +59,7 @@ async function show({
   questionId,
   archived = false,
   displayOnly = false,
+  processing = {},
   retired = [],
   available = true,
 }: {
@@ -67,6 +68,7 @@ async function show({
   questionId?: string
   archived?: boolean
   displayOnly?: boolean
+  processing?: Partial<Parameters<typeof ProcessingMatch>[0]['processing']>
   retired?: string[]
   available?: boolean
 } = {}) {
@@ -104,6 +106,7 @@ async function show({
       client={(available ? client : {}) as unknown as ProcessingClient}
       questionId={questionId}
       retiredLotIds={new Set(retired)}
+      processing={{ archived, settledNow: () => true, ...processing }}
       displayOnly={displayOnly}
       dirty={false}
       onDirtyChange={vi.fn()}
@@ -159,16 +162,41 @@ test('a lot being searched offers no second search', async () => {
   expect(screen.queryByRole('button', { name: /Packet A/ })).toBeNull()
 })
 
-test('checking again covers every lot, those never searched included, under one key', async () => {
+test('checking again asks for the whole batch, under one key', async () => {
   const { client } = await show({ lots: [] })
   await press(all)
   expect(client.checkMatches).toHaveBeenCalledExactlyOnceWith(
     H.batch,
-    { lot_ids: [LOT_A, LOT_B] },
+    { scope: 'batch' },
     expect.any(String),
   )
   // The table is read again for what the check changed.
   await waitFor(() => expect(client.match).toHaveBeenCalledTimes(2))
+})
+
+test('checking again is offered before the page knows of any lot, since the server finds them', async () => {
+  const { client } = await show({ lots: [], retired: [LOT_A, LOT_B] })
+  await press(all)
+  expect(client.checkMatches.mock.calls.map((call) => call[1])).toEqual([{ scope: 'batch' }])
+})
+
+test('Processing’s read says if the batch is archived, whatever Capture’s still says', async () => {
+  await show({ processing: { archived: true } })
+  expect(button(all)).toHaveAccessibleDescription('Resume the batch to change its matches.')
+})
+
+test('a check waits for Processing’s read after a live hint, as shown and at the press', async () => {
+  const { client } = await show({ processing: { settledNow: () => false } })
+  await press(all)
+  await press('Search again: Packet A')
+  expect(client.checkMatches).not.toHaveBeenCalled()
+  cleanup()
+
+  for (const reason of ['Updating…', 'Status unavailable'] as const) {
+    await show({ processing: { unavailableReason: reason } })
+    expect(button(all)).toHaveAccessibleDescription(reason)
+    cleanup()
+  }
 })
 
 test('a lot’s own Search sends only that lot', async () => {

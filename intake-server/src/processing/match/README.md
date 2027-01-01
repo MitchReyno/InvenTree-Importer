@@ -8,7 +8,7 @@
 
 ## Request and settle
 
-Commit the next per-lot generation with its identity and keys before doing any network work. A stable Examine identity, operator identifiers, binding drift or Check again can request a search.
+Commit the next per-lot generation with its identity and keys before doing any network work. A stable Examine identity, operator identifiers, binding drift or Check again can request a search. Check again names one lot or more, or the whole batch, whose live lots the server takes under its lock.
 The API sweep resumes unsettled requests after restart. It listens for committed events and polls as fallback. See [scheduling](sweep-schedule.ts) and [drift suppression](drift-memory.ts) for retry timing.
 
 Check original contributions locally. Only a [live claim](../../execution/claims.md) counts as approved, so a lot is searched again once its round is over without adding it. With strong keys, compare other batches and read inventory outside the transaction. A failed read makes the search unavailable. See [keys](keys.ts) for normalisation. An MPN alone is weak. A batch code can narrow stock but cannot establish identity.

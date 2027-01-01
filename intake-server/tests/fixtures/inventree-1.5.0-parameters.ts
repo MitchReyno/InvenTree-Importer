@@ -8,7 +8,7 @@ import {
   templateRow,
   type TemplateRow,
 } from './inventree-1.5.0-catalogue-fake.ts'
-import { FIFTH_TABLES, partLocked, recordReply } from './inventree-1.5.0-records.ts'
+import { LISTED_TABLES, partLocked, recordReply } from './inventree-1.5.0-records.ts'
 import { found } from './inventree-1.5.0-search.ts'
 import { matchRows } from './inventory-match-lists.ts'
 import {
@@ -25,7 +25,7 @@ import {
   type Turn,
 } from './inventree-1.5.0-shared.ts'
 
-// A Part's parameters under `/5`: which values InvenTree would store, and another person's edit.
+// A Part's parameters: which values InvenTree would store, and another person's edit.
 
 /** 1.5.0's API schema: `Parameter.data`. */
 const MAX_DATA_LENGTH = 500
@@ -148,7 +148,7 @@ export async function templateValues(turn: Turn): Promise<Answer> {
   )
   return pageOf(
     turn,
-    await matchRows(client, '/api/parameter/', new URLSearchParams(), matching, FIFTH_TABLES),
+    await matchRows(client, '/api/parameter/', new URLSearchParams(), matching, LISTED_TABLES),
   )
 }
 
@@ -175,10 +175,10 @@ export async function partsByValue(turn: Turn): Promise<Answer> {
     return model === 'part' && same
   })
   const { rows } = await client.query(
-    `SELECT * FROM ${FIFTH_TABLES.part} WHERE pk = ANY ($1::bigint[]) ORDER BY name, pk`,
+    `SELECT * FROM ${LISTED_TABLES.part} WHERE pk = ANY ($1::bigint[]) ORDER BY name, pk`,
     [parts.map(({ model_id: part }) => part)],
   )
-  return pageOf(turn, await matchRows(client, '/api/part/', query, rows, FIFTH_TABLES))
+  return pageOf(turn, await matchRows(client, '/api/part/', query, rows, LISTED_TABLES))
 }
 
 /**

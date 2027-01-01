@@ -97,6 +97,19 @@ Round 9, 2027-01-02T05:05+11:00, Codex `gpt-6.3-astra` on `554b36d2e`: none bloc
 
 The full integration run on `554b36d2e` found one test that still corrected a region and placed it in a lot in one edit, which an edit no longer does. The page never sent that. The test now only corrects it.
 
+Round 10, 2027-01-02T05:25+11:00, Codex `gpt-6.3-astra` on `bb89513cd`, the head that merged in #1843: none blocking, one Low, introduced and fixed in the archive's pull request. A page test's photo read left out the deleted photo, which the server lists apart.
+
+Archive, round 1, 2027-01-02, Codex `gpt-6.3-astra` on `1b056cc31`: none blocking, two Low, both introduced and fixed: the page test's deleted photo cited no server code, and this record was missing.
+
+- **Impact check:** the overlap check, links to the change's old path, and each synced requirement against the merged code.
+- **Tried:** a stale batch revision, which is refused before the region check and also drops the choice, and a photo's ID, label and preview before and after it is restored.
+
+Archive, round 2, 2027-01-02, same reviewer on `a2ebe60e6`: one blocking, introduced and fixed. The requirement on saying which mark a move ends also took in "Not the same item", which removes the mark itself and doesn't name the other region to a screen reader. It now covers moves, as decided and built.
+
+- **Impact check:** each control the requirement lists against the components that render `SameItemNote` or pass its `describedBy`.
+
+Archive, round 3, 2027-01-02, same reviewer on `4e888c3f7`: no findings. CI then refused the archive's Done without its merged pull request and acceptance, which the metadata now names.
+
 ## Open items
 
 - Pre-existing: #1851, accepting a suggested region doesn't say which lot it leaves.

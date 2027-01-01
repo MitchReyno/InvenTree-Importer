@@ -17,5 +17,6 @@
   { "level": 23, "digest": "8fc2433b26d50a2f4c475c76d5cefcf1544db262f8d753c94d4bc55020bc2046" },
   { "level": 24, "digest": "cb77b17504d90703d8bf340c6efa4cc13097d933764810ee0c26a5a0fa26a090" },
   { "level": 25, "digest": "de7ff45cd1dcd6beb51e1449741b0e77bebaaf3da71a5aa4dd2d3c0970430129" },
-  { "level": 26, "digest": "b7d889cbedcc2a4d3f4bbd4f4331054224286f1686b20cf98286abc5cc663ae0" }
+  { "level": 26, "digest": "b7d889cbedcc2a4d3f4bbd4f4331054224286f1686b20cf98286abc5cc663ae0" },
+  { "level": 27, "digest": "333d28a0c82e9958d6a44f2de362762cfe22e824c3b7f67d0f25bf08e78d221b" }
 ]

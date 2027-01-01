@@ -20,7 +20,7 @@ import {
 import { identitySource, matchSummary } from '#/processing/match-view'
 import type { ProcessingClient } from '#/processing/types'
 import { serverQueryKey } from '#/queries/scope'
-import { useFreshRead } from '#/queries/useFreshRead'
+import { useFreshRead, type FreshReason } from '#/queries/useFreshRead'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import { MatchBatchAnswer } from './MatchBatchAnswer'
 import { MatchQuestionForm } from './MatchQuestionForm'
@@ -35,6 +35,15 @@ type Props = {
   /** The match question the address names, shown above the table. */
   questionId?: string
   retiredLotIds: ReadonlySet<string>
+  /**
+   * Whether the batch is archived, and why its Processing read isn't one made since the last live
+   * hint, if it isn't; `settledNow` asks again at a press.
+   */
+  processing: {
+    archived: boolean
+    unavailableReason?: FreshReason
+    settledNow: () => boolean
+  }
   /** Shown from restored snapshots: nothing can be sent. */
   displayOnly: boolean
   /** The answer form has an unsaved draft. */
@@ -57,6 +66,7 @@ export function ProcessingMatch({
   client,
   questionId,
   retiredLotIds,
+  processing,
   displayOnly,
   dirty,
   onDirtyChange,
@@ -78,6 +88,7 @@ export function ProcessingMatch({
   const [busy, setBusy] = useState<Busy>(null)
   const [error, setError] = useState('')
   // A command's key is kept until it is confirmed or refused, so a retry can't apply it twice.
+  // TODO(#1855): leaving the step loses it.
   const sends = useRef(new Map<string, { key: string; unanswered: boolean }>())
 
   const routed = questionId ? match?.questions.find((item) => item.id === questionId) : undefined
@@ -103,18 +114,23 @@ export function ProcessingMatch({
     )
   }
 
-  const fenced = batch.archived || displayOnly
+  const { archived } = processing
+  const fenced = archived || displayOnly
   const failed = fresh.phase === 'failed'
   const answerReady = !fenced && !busy && fresh.commandsReady
   // Check again and Decide again carry no revision, so they wait for a read after the last hint.
   const revisionlessReason = revisionlessUnavailable()
 
   function revisionlessUnavailable() {
-    if (batch.archived) {
+    if (archived) {
       return 'Resume the batch to change its matches.'
     }
-    if (displayOnly || busy || !fresh.settledAfterHint) {
-      return fresh.reason ?? 'Updating…'
+    const reasons = [fresh.reason, processing.unavailableReason]
+    if (reasons.includes('Status unavailable')) {
+      return 'Status unavailable'
+    }
+    if (displayOnly || busy || !fresh.settledAfterHint || processing.unavailableReason) {
+      return 'Updating…'
     }
     return undefined
   }
@@ -128,8 +144,6 @@ export function ProcessingMatch({
     label: lot.label,
     match: match?.lots.find((item) => item.lot_id === lot.id),
   }))
-  // Check again covers every live lot, those Match hasn't searched yet included.
-  const checkable = rows.map((row) => row.lotId)
   const summary = matchSummary(rows.flatMap((row) => (row.match ? [row.match] : [])))
   const batchQuestions = batchAddStockQuestions(match?.questions ?? []).filter(
     (question) => !answeredHere.has(question.id),
@@ -159,7 +173,7 @@ export function ProcessingMatch({
     intent: string,
     target: Busy,
     work: (key: string) => Promise<unknown>,
-    ready = fresh.settledAfterHintNow,
+    ready = () => fresh.settledAfterHintNow() && processing.settledNow(),
   ) {
     if (fenced || busy || !ready()) {
       return
@@ -183,14 +197,22 @@ export function ProcessingMatch({
     await refresh()
   }
 
-  function checkAgain(lotIds: string[]) {
-    if (!client.checkMatches || lotIds.length === 0) {
+  function searchAgain(lotId: string) {
+    if (!client.checkMatches) {
       return
     }
-    const input = { lot_ids: lotIds }
-    const target: Busy = lotIds.length === 1 ? { kind: 'lot', lotId: lotIds[0] } : { kind: 'check' }
-    void run(`check:${lotIds.join(',')}`, target, (key) =>
-      client.checkMatches!(batch.id, input, key),
+    void run(`check:${lotId}`, { kind: 'lot', lotId }, (key) =>
+      client.checkMatches!(batch.id, { lot_ids: [lotId] }, key),
+    )
+  }
+
+  /** The server finds the lots, so one added since this page read the batch is searched too. */
+  function checkBatch() {
+    if (!client.checkMatches) {
+      return
+    }
+    void run('check', { kind: 'check' }, (key) =>
+      client.checkMatches!(batch.id, { scope: 'batch' }, key),
     )
   }
 
@@ -259,7 +281,7 @@ export function ProcessingMatch({
             lot={lotLabel(pinned.lot_id)}
             source={identitySource(lot)}
             disabled={!answerReady || !client.answerMatch}
-            readOnly={batch.archived}
+            readOnly={archived}
             onDirtyChange={onDirtyChange}
             answer={answer}
           />
@@ -309,10 +331,9 @@ export function ProcessingMatch({
           <Button
             size="sm"
             busy={busy?.kind === 'check'}
-            disabled={checkable.length === 0}
             disabledReason={revisionlessReason}
             reasonDisplay="quiet"
-            onClick={() => checkAgain(checkable)}
+            onClick={checkBatch}
           >
             Check InvenTree again
           </Button>
@@ -380,7 +401,7 @@ export function ProcessingMatch({
                 questions={match.questions}
                 unavailableReason={revisionlessReason}
                 busyLot={busy?.kind === 'lot' ? busy.lotId : null}
-                searchAgain={(lotId) => checkAgain([lotId])}
+                searchAgain={searchAgain}
                 decideAgain={decideAgain}
               />
             </Card>

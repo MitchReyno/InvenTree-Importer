@@ -143,8 +143,12 @@ export async function checkMatches(
     idempotent(client, commandScope(config, 'match_check', batchId, key), body, async () => {
       const capture = await lockCaptureForInputs(client, config, batchId)
       const lots: { lot_id: string; generation: string }[] = []
-      const several = body.lot_ids.length > 1
-      for (const lotId of [...body.lot_ids].sort()) {
+      const wholeBatch = 'scope' in body
+      const lotIds = wholeBatch
+        ? capture.snapshot.lots.filter((lot) => !lot.retired).map((lot) => lot.id)
+        : body.lot_ids
+      const several = wholeBatch || lotIds.length > 1
+      for (const lotId of [...lotIds].sort()) {
         const row = await lockMatch(client, lotId)
         const now = await identityNow(client, capture.snapshot, lotId, row)
         // Checking a whole batch skips a lot with nothing to search with yet (Examine's next
@@ -215,8 +219,12 @@ export async function reopenMatch(
       async () => {
         const capture = await lockCaptureForInputs(client, config, batchId)
         const row = (await lockMatch(client, lotId)) ?? fail('not_found', 404)
-        if (row.batchId !== batchId) {
+        const lot = capture.snapshot.lots.find((candidate) => candidate.id === lotId)
+        if (row.batchId !== batchId || !lot) {
           fail('not_found', 404)
+        }
+        if (lot.retired) {
+          fail('subject_retired', 409)
         }
         if (searchPending(row) || row.state === 'question') {
           fail('match_waiting', 409)
@@ -235,8 +243,7 @@ export async function reopenMatch(
                 (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
               ? 'target_lost'
               : 'unresolved'
-        const label = capture.snapshot.lots.find((lot) => lot.id === lotId)?.label ?? 'this lot'
-        const question = matchQuestion(kind, label, result)
+        const question = matchQuestion(kind, lot.label, result)
         const opened = await openMatchQuestion(client, row, question, row.settledGeneration)
         await updateMatchReopened(
           client,

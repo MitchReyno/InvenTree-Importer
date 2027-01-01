@@ -89,11 +89,11 @@ Follow `openspec/schemas/bench-intake/guides/apply.md#completion-and-commit-orde
 
 - Verification: `pnpm openspec:overlap --change keep-hidden-same-item-marks`, strict validation and no unchecked box.
 
-- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked.
+- [x] 3.1 Reconcile `tasks.md` so every box outside this task is checked.
 
-- [ ] 3.2 Run the overlap check, then sync the delta specs into the main specs.
+- [x] 3.2 Run the overlap check, then sync the delta specs into the main specs.
 
-- [ ] 3.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
+- [x] 3.3 Record final open items in `notes.md`, archive the change and repair active links to its new path.
 
 After PR-Z merges into `main`, follow `openspec/schemas/bench-intake/guides/archive.md#post-merge-checkout-cleanup`.
 
