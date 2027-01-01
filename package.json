@@ -21,6 +21,7 @@
     "dev:designate": "node tooling/dev.cjs --designate",
     "dev:intake": "pnpm --filter @invimport/intake-server dev",
     "dev:inventree": "node tooling/inventree-dev/cli.cjs",
+    "dev:inventree:reset": "node tooling/inventree-dev/cli.cjs reset",
     "dev:qualify": "node tooling/dev/qualify-local.cjs",
     "dev:ui": "pnpm --filter @invimport/frontend dev",
     "dev:wipe-batches": "node tooling/dev/wipe-batches.cjs",

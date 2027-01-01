@@ -27,10 +27,11 @@ const USAGE = `pnpm dev:inventree <command>
   status           show the stack's containers
   check-sign-in    check that InvenTree's OAuth2/OIDC provider does what signing in relies on
   env              print export lines for INVENTREE_URL and INVENTREE_TOKEN (writer)
-  reset --yes [--database-server]
-                   wipe InvenTree (and with --database-server, every intake dev database)
 
-pnpm dev:credentials prints its passwords, API tokens and sign-in client.
+pnpm dev:credentials
+  print its passwords, API tokens and sign-in client
+pnpm dev:inventree:reset --yes [--database-server]
+  wipe InvenTree (and with --database-server, every intake dev database)
 `
 
 function spawnCapture(command, args, options) {

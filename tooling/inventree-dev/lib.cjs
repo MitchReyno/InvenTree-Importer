@@ -203,7 +203,7 @@ async function readState(ctx) {
   if (madeEarlier(state)) {
     // Never on stdout, and without backticks: a shell evaluates what `env` prints.
     ctx.warn(
-      'This local InvenTree needs a reset, because an earlier image made it and it is not upgraded. Add --database-server to wipe the intake databases too. To wipe it and start again, run:\n  pnpm dev:inventree reset --yes',
+      'This local InvenTree needs a reset, because an earlier image made it and it is not upgraded. Add --database-server to wipe the intake databases too. To wipe it and start again, run:\n  pnpm dev:inventree:reset --yes',
     )
     throw refuse('inventree_dev_reset_required')
   }
