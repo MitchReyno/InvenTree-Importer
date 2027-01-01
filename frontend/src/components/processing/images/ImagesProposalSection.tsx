@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import styled from 'styled-components'
 import type {
   MediaEditDto,
@@ -6,8 +6,6 @@ import type {
   ProcessingImageCropDto,
   ProcessingImageSelectionDto,
   ProcessingImagesProposalDto,
-  SessionInboxReceiptDto,
-  SessionInboxSubmissionDto,
 } from '@invimport/contracts'
 import { MEDIA_STOCK_IMAGES_MAX } from '@invimport/contracts'
 import {
@@ -25,6 +23,16 @@ import { batchHref, sessionPageHref } from '#/navigation/batch-route'
 import { reportDirty, type DirtyReport, type UnsavedChange } from '#/navigation/unsaved-changes'
 import { useReportDirty } from '#/navigation/useReportDirty'
 import { failureMessage, type CommandFailure } from '#/operator/command-failure'
+import type { AgentRecipient, AgentRequest } from '#/processing/agent-requests'
+import {
+  confirmPending,
+  pendingMessage,
+  usePendingMessage,
+  usePendingQueued,
+  useShowsRequest,
+} from '#/processing/pending-messages'
+import { useAgentRequest } from '#/processing/useAgentRequest'
+import { RefusedRequest, UnconfirmedRequest } from '../UnconfirmedRequest'
 import { useRetainedCommand } from '#/operator/useRetainedCommand'
 import {
   confirmRemovals,
@@ -41,13 +49,6 @@ import { color, space } from '#/theme/generated/tokens'
 import { ImagesCropCard, type CropControl } from './ImagesCropCard'
 import { ImagesRedoForm, type RedoDraft } from './ImagesRedoForm'
 
-/** Sends a chat message to a session, named by its job. */
-export type SendChat = (
-  jobId: string,
-  input: SessionInboxSubmissionDto,
-  key: string,
-) => Promise<SessionInboxReceiptDto>
-
 /** How Confirm reaches the media, and how a confirmed receipt is taken in. */
 export type ImagesMedia = {
   client: MediaClient
@@ -62,7 +63,11 @@ export type ReadGate = {
 }
 
 /** The lot's Images session chat, for "Ask Images to redo one". */
-export type ImagesChat = ReadGate & { send: SendChat }
+export type ImagesChat = ReadGate & {
+  /** Whether the session still takes messages, by the read the page shows. */
+  takes: (recipient: AgentRecipient) => boolean
+  send: (request: AgentRequest, receiptOnly: boolean) => Promise<unknown>
+}
 
 type Props = {
   batchId: string
@@ -82,10 +87,11 @@ type Props = {
   onRedoDirty?: DirtyReport
 }
 
+/** Where a batch's redo requests are kept, by lot. */
+export const redoPrefix = (batchId: string) => `${batchId}:redo:`
+
 /** The read the operator's choices were made on: its proposal and its media revision. */
 type Basis = { proposal: ProcessingImagesProposalDto; mediaRevision: string }
-
-type RedoRequest = { jobId: string; text: string }
 
 function confirmFailureText(failure: CommandFailure) {
   if (failure.kind === 'conflict') {
@@ -159,12 +165,29 @@ export function ImagesProposalSection({
     }
     return media.client.edit(batchId, input, key)
   })
-  const redo = useRetainedCommand((request: RedoRequest, key: string) => {
+  // Kept outside this section, which an answer saved from the drawer mounts again.
+  const redoKey = `${redoPrefix(batchId)}${current.lot_id}`
+  const redo = useAgentRequest(redoKey, async (request, receiptOnly) => {
     if (!chat) {
       throw new Error('chat_unavailable')
     }
-    return chat.send(request.jobId, { idempotency_key: key, text: request.text }, key)
+    return chat.send(request, receiptOnly)
   })
+  useShowsRequest(redoKey)
+  const redoText = usePendingMessage(redoKey)
+
+  const redoHeld = () => pendingMessage(redoKey).request !== null
+
+  // Told from the store, whichever mount sent it, then forgotten there.
+  const redoQueued = usePendingQueued(redoKey)
+  if (redoQueued && !redoSent) {
+    setRedoSent(true)
+  }
+  useEffect(() => {
+    if (redoQueued) {
+      confirmPending(redoKey)
+    }
+  }, [redoQueued, redoKey])
 
   // The pinned proposal, refreshed from the read while it is still the newest.
   const pinnedProposal = basis?.proposal
@@ -211,7 +234,13 @@ export function ImagesProposalSection({
     onChoicesDirty,
     namedChanges(choices, command.pending),
   )
-  useReportDirty(redoEdited || redo.pending, onRedoDirty, redoChanges(redoEdited, redo.pending))
+  const redoPending = redo.held !== null
+  useReportDirty(redoEdited || redoPending, onRedoDirty, redoChanges(redoEdited, redoPending))
+  // An answer can land in another mount than the one that sent it, with no event here.
+  useEffect(() => {
+    reportRedo(redoEdited, redoPending)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reports again only when either changes.
+  }, [redoEdited, redoPending])
 
   /** An edited, unsent redo draft can be named and dropped; a request awaiting its outcome can't. */
   function redoChanges(edited: boolean, pending: boolean): UnsavedChange[] {
@@ -369,16 +398,37 @@ export function ImagesProposalSection({
     }
   }
 
+  /** The session that made a proposal, which a redo of its crops goes to. */
+  function redoRecipient(target: ProcessingImagesProposalDto): AgentRecipient | undefined {
+    const recipient = { jobId: target.job_id, attemptId: target.attempt_id }
+    return chat?.takes(recipient) ? recipient : undefined
+  }
+
+  /** Why a new redo of this proposal's crops can't be sent; one already sent can still be resolved. */
+  function redoClosedReason(target: ProcessingImagesProposalDto) {
+    const ended = 'The session that made these crops no longer takes messages.'
+
+    return closedReason ?? (chat?.waitReason || redoRecipient(target) ? undefined : ended)
+  }
+
+  /** A changed draft is a new request, so what became of the last one no longer applies. */
+  function retireRedoOutcome() {
+    setRedoSent(false)
+    if (!redoHeld()) {
+      redo.discard()
+    }
+  }
+
   function handleRedoDraft(next: RedoDraft) {
     setRedoDraft({ ...next, edited: true })
-    setRedoSent(false)
-    reportRedo(true, redo.hasPendingIntent())
+    retireRedoOutcome()
+    reportRedo(true, redoHeld())
   }
 
   function handleDiscardRedoDraft() {
     setRedoDraft(freshRedoDraft())
-    setRedoSent(false)
-    reportRedo(false, redo.hasPendingIntent())
+    retireRedoOutcome()
+    reportRedo(false, redoHeld())
   }
 
   /** Moves the draft to the newest proposal, keeping its crop when that proposal has one. */
@@ -386,31 +436,33 @@ export function ImagesProposalSection({
     const sameCrop = current.crops.some((crop) => String(crop.index) === draft.cropIndex)
     const cropIndex = sameCrop ? draft.cropIndex : String(current.crops[0].index)
     setRedoDraft({ ...draft, target: current, cropIndex, edited: true })
-    setRedoSent(false)
-    reportRedo(true, redo.hasPendingIntent())
+    retireRedoOutcome()
+    reportRedo(true, redoHeld())
   }
 
   async function handleRedoSend(draft: RedoDraft) {
-    if (closedReason || !chat || !chat.readyNow()) {
+    const target = draft.target
+    const recipient = redoRecipient(target)
+    if (redoHeld() || closedReason || !chat || !recipient || !chat.readyNow()) {
       return
     }
-    const target = draft.target
     const crop =
       target.crops.find((item) => String(item.index) === draft.cropIndex) ?? target.crops[0]
     setRedoSent(false)
     reportRedo(false, true)
-    // A pending request is retried exactly; a new one names the draft's own proposal's session.
-    const receipt = await redo.submit({
-      jobId: target.job_id,
-      text: redoMessage(target, crop, draft.change),
-    })
-    if (receipt === null) {
-      reportRedo(draft.edited, redo.hasPendingIntent())
-      return
+    const text = redoMessage(target, crop, draft.change)
+    if (await redo.submit(recipient, text)) {
+      setRedoDraft({ ...draft, change: '', edited: false })
     }
-    setRedoDraft({ ...draft, change: '', edited: false })
-    setRedoSent(true)
-    reportRedo(false, false)
+    reportRedo(draft.edited && redoHeld(), redoHeld())
+  }
+
+  async function handleRedoRetry() {
+    const request = redo.held!
+    const current = Boolean(chat?.takes(request) && chat.readyNow() && !closedReason)
+    if ((await redo.retry(!current)) && redoDraft) {
+      setRedoDraft({ ...redoDraft, change: '', edited: false })
+    }
   }
 
   function handleRedoDiscard() {
@@ -433,7 +485,7 @@ export function ImagesProposalSection({
         <Button
           as="a"
           size="sm"
-          href={sessionPageHref(batchId, 'images', proposal.job_id, proposal.attempt_id ?? null)}
+          href={sessionPageHref(batchId, 'images', proposal.job_id, proposal.attempt_id)}
         >
           Open session
         </Button>
@@ -526,9 +578,20 @@ export function ImagesProposalSection({
       <Small role="status" aria-label="Images confirmation">
         {confirmedNow ? 'Confirmed.' : ''}
       </Small>
-      {chat && !redoOpen && redo.pending && (
-        <Muted>A redo request isn’t confirmed yet. Open it to retry or discard it.</Muted>
+      {redo.unconfirmed && (
+        <UnconfirmedRequest
+          text={redo.held!.text}
+          problem={redo.problem}
+          onRetry={() => void handleRedoRetry()}
+          onDiscard={handleRedoDiscard}
+        />
       )}
+      {!redo.held && redo.problem && (
+        <RefusedRequest text={redoText} problem={redo.problem} onDismiss={redo.discard} />
+      )}
+      <Small role="status" aria-label="Redo request">
+        {redoSent ? 'Sent to Images. Its reply shows in the session it went to.' : ''}
+      </Small>
       {chat && redoOpen && redoDraft && (
         <ImagesRedoForm
           draft={redoDraft}
@@ -538,14 +601,11 @@ export function ImagesProposalSection({
               : () => handleRetarget(redoDraft)
           }
           onDraftChange={handleRedoDraft}
-          pending={redo.pending}
+          pending={redoPending}
           busy={redo.busy}
-          failure={redo.failure}
-          sent={redoSent}
           waitReason={chat.waitReason}
-          closedReason={closedReason}
+          closedReason={redoClosedReason(redoDraft.target)}
           onSend={() => void handleRedoSend(redoDraft)}
-          onDiscard={handleRedoDiscard}
           onDiscardDraft={handleDiscardRedoDraft}
           onClose={() => setRedoOpen(false)}
         />

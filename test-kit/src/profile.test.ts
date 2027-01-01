@@ -84,6 +84,7 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'intake/record-files-pass': 8,
     'intake/answers-sequence': 12,
     'intake/last-found-deleted': 200,
+    'intake/gone-with-its-part': 200,
     'intake/released-rounds': 2,
     'intake/stale-amendments': 4,
     'intake/answerable-questions': 6,
@@ -112,7 +113,9 @@ test('the ci table keeps the pinned counts of every harness', () => {
     'frontend/record-edits': 60,
     'frontend/page-access': 300,
     'frontend/existing-part-changes': 12,
+    'frontend/previewed-changes': 150,
     'frontend/region-choice': 2000,
+    'frontend/agent-messages': 100,
   })
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'ci' }), 150)
   assert.strictEqual(runs('intake/synthetic-lead', { TEST_PROFILE: 'quick' }), 15)

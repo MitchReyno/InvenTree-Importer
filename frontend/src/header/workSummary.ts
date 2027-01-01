@@ -7,6 +7,7 @@ import {
   capitalised,
   hasWorkUnderWay,
   jobState,
+  leftUnmade,
   PLANNED,
   PLANNED_STEP,
   processingSegments,
@@ -100,31 +101,54 @@ function phrase(entry: Entry, words: string, counted: boolean) {
   return counted ? `${entry.step} ${words} · ${entry.jobs}` : `${entry.step} ${words}`
 }
 
+const shortOf = (entry: Entry, counted: boolean) =>
+  counted ? `${entry.step} · ${entry.jobs}` : entry.step
+
+/** Imports that left changes unmade, which no other wait's words fit; null for none. */
+function unmadeImports(work: WorkItem[], counted: boolean) {
+  const unmade = work.filter(leftUnmade)
+  if (unmade.length === 0) {
+    return null
+  }
+  return {
+    text: 'Some import changes weren’t made',
+    short: shortOf({ step: 'Import', jobs: unmade.length }, counted),
+    state: 'waiting_for_you' as const,
+    subject: 'import' as const,
+    importId: unmade[0].id,
+    over: true as const,
+  }
+}
+
 /** Failures first, then what waits for the operator; without counts when the list is cut. */
 function attention(
   work: WorkItem[],
   sessions: Session[],
   read: { counted: boolean; failures: boolean; paused: boolean },
-) {
+): Need[] {
   const { counted, failures, paused } = read
   const failed = failures ? stepsIn('failed', work, sessions) : []
-  const waiting = stepsIn('waiting_for_you', work, sessions, paused)
+  const others = work.filter((item) => !leftUnmade(item))
+  const waiting = stepsIn('waiting_for_you', others, sessions, paused)
+  // Set aside with the failures away from its batch: it holds nothing up.
+  const unmade = failures ? unmadeImports(work, counted) : null
 
-  const short = (entry: Entry) => (counted ? `${entry.step} · ${entry.jobs}` : entry.step)
+  const about = (state: WorkState, step: string) => headlineSubject(others, state, step)
 
   return [
     ...failed.map((entry) => ({
-      step: entry.step,
       text: phrase(entry, 'failed', counted),
-      short: short(entry),
+      short: shortOf(entry, counted),
       state: 'failed' as const,
+      ...about('failed', entry.step),
     })),
     ...waiting.map((entry) => ({
-      step: entry.step,
       text: phrase(entry, 'waiting for you', counted),
-      short: short(entry),
+      short: shortOf(entry, counted),
       state: 'waiting_for_you' as const,
+      ...about('waiting_for_you', entry.step),
     })),
+    ...(unmade ? [unmade] : []),
   ]
 }
 
@@ -132,8 +156,10 @@ type Need = {
   text: string
   short: string
   state: 'failed' | 'waiting_for_you'
-  subject?: 'import'
+  subject?: 'processing' | 'import'
   importId?: string
+  /** Of an import that left changes unmade and holds nothing up, so it never leads away from its batch. */
+  over?: true
 }
 
 type MatchKey = 'questions' | 'unavailable' | 'unsettled'
@@ -195,6 +221,7 @@ function countedNeeds(rows: readonly CountedRow[], counts: BatchCounts, imports:
     })),
     ...waiting,
     ...imports.waiting,
+    ...imports.unmade,
   ]
 }
 
@@ -217,26 +244,30 @@ function secondaryWaits(rows: readonly CountedRow[], counts: BatchCounts) {
 
 /**
  * The listed imports' needs, and the first run working or queued, by its ID. While one works,
- * `behind` has what the others failed, for the detail rather than the headline.
+ * `behind` has what the others failed or left unmade, for the detail rather than the headline.
  */
 type Imports = {
   failed: Need[]
   behind: Need[]
   waiting: Need[]
+  unmade: Need[]
   working?: string
   queued?: string
 }
 
 /** The open batch's listed imports, which the Processing counts don't cover. */
 function listedImports(work: WorkItem[], counted: boolean): Imports {
-  const own = work.filter((item) => item.kind === 'import')
+  const imports = work.filter((item) => item.kind === 'import')
+  const own = imports.filter((item) => !leftUnmade(item))
+  const left = unmadeImports(imports, counted)
+  const unmade = left ? [left] : []
 
   const first = (state: WorkState) => own.find((item) => jobState(item) === state)?.id
 
   const entries = (state: 'failed' | 'waiting_for_you') =>
     stepsIn(state, own, []).map((entry) => ({
       text: phrase(entry, state === 'failed' ? 'failed' : 'waiting for you', counted),
-      short: counted ? `${entry.step} · ${entry.jobs}` : entry.step,
+      short: shortOf(entry, counted),
       state,
       subject: 'import' as const,
       importId: first(state),
@@ -246,8 +277,9 @@ function listedImports(work: WorkItem[], counted: boolean): Imports {
   const failed = entries('failed')
   return {
     failed: working ? [] : failed,
-    behind: working ? failed : [],
+    behind: working ? [...failed, ...unmade] : [],
     waiting: entries('waiting_for_you'),
+    unmade: working ? [] : unmade,
     working,
     queued: first('queued'),
   }
@@ -396,15 +428,16 @@ function batchSummary(input: BatchSummaryInput): WorkSummary {
   // As `countedNeeds` has it: an import at work leads what another import failed.
   const importing = work.some((item) => item.kind === 'import' && jobState(item) === 'working')
 
-  const isBehind = ({ step, state }: (typeof all)[number]) =>
-    importing && step === 'Import' && state === 'failed'
+  const isBehind = ({ subject, state, over }: Need) =>
+    importing && subject === 'import' && (state === 'failed' || over === true)
 
   const needs = all.filter((need) => !isBehind(need))
   const behind = all.filter(isBehind).map(({ text }) => text)
   if (needs.length > 0) {
     return {
       ...needsSummary(needs, active?.text, scope, behind),
-      ...about(needs[0].state, needs[0].step),
+      subject: needs[0].subject,
+      importId: needs[0].importId,
     }
   }
   if (inBatch && data.work_truncated) {
@@ -506,7 +539,7 @@ function countedSummary(
   // The row's pill gives how many are working, from the counts; sessions name no agents here.
   const active = running && `${running.step.label} working`
   const needs = countedNeeds(rows, counts, imports).filter(
-    (need) => input.inBatch || need.state !== 'failed',
+    (need) => input.inBatch || (need.state !== 'failed' && !need.over),
   )
   const failedBehind = input.inBatch ? imports.behind.map(({ text }) => text) : []
   const waits = [...failedBehind, ...secondaryWaits(rows, counts)]

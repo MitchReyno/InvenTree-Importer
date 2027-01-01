@@ -17,13 +17,14 @@
  * level 18 says which supplier part a lot was bought as;
  * level 19 recovers a round by its steps alone, not by stock lines or attachments;
  * level 20 no longer sends or reads an Inventory model choice, and reads runs and deleted files with
- * every field the server always sends.
+ * every field the server always sends;
+ * level 21 names the session every message is for, and the record an Ask was written about.
  *
  * `contracts/tests/fixtures/client-write-levels.json` records each level with a digest of what
  * writes accept and answer. A new level needs an entry there, and the test beside this file fails
  * when that contract changes without one.
  */
-export const CLIENT_LEVEL = 20
+export const CLIENT_LEVEL = 21
 export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
 /**
  * The database history a response came from, or `none` without a database. A browser sends back

@@ -19,6 +19,7 @@ import { space } from '#/theme/generated/tokens'
 import { startFreshReason } from '#/processing/start-fresh'
 import { groupLots, sessionSubject, shownLots } from '#/processing/source'
 import { SessionChatPanel } from './SessionChatPanel'
+import { sendRequest } from '#/processing/agent-requests'
 import { continuationEnded } from '#/processing/continuation'
 import {
   newestInboxSeq,
@@ -107,7 +108,7 @@ export function SessionPage(props: Props) {
   const questions = useQuestionsWithDrafts(held, props.isAnswerDirty)
   // The session a message goes to: the one shown, or the job's newest the history reads as current.
   const sendAttempt = props.attemptId ?? query.data?.session.current_attempt_id ?? undefined
-  // TODO(#1359): without a named session, a newer one changes this key and hides the typed draft.
+  // TODO(#1359): without a named session, a newer one changes this key and hides a draft or unconfirmed message.
   const storeKey = usePendingSendKey(batchId, sendAttempt ?? UNPINNED_SESSION)
   const pending = usePendingSends(storeKey)
   // A definite "not found" wins over history read earlier, which may belong to another scope.
@@ -229,18 +230,17 @@ export function SessionPage(props: Props) {
             grouped={(lots?.length ?? 0) > 1}
             label={`Message ${stepLabel}`}
             newestInboxSeq={newestInboxSeq(held, jobId)}
-            send={(text, key, lotJobId) =>
-              client.chat(
+            send={(text, key, lotJobId, receiptOnly) =>
+              sendRequest(
+                client.chat,
                 batchId,
-                lotJobId,
-                { idempotency_key: key, text, attempt_id: sendAttempt! },
-                key,
+                { jobId: lotJobId, attemptId: sendAttempt!, text, key },
+                receiptOnly,
               )
             }
             refresh={() => void query.refetch()}
             startFresh={props.startFresh}
             freshReason={freshReason}
-            retryUnavailable={props.sendUnavailable}
             sendUnavailable={
               props.sendUnavailable ??
               pageSendReason(sendAttempt, props.job?.attempt_id, props.attemptId !== undefined) ??

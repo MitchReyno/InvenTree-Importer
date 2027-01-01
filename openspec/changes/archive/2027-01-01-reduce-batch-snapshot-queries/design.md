@@ -2,7 +2,7 @@
 
 ## Context and grounding
 
-`captureInTransaction` (`capture/capture.service.ts`) is the seam other modules read a batch through. It selects or locks the batch row in the caller's scope, checks its native source, then calls `snapshot()`, which reads the batch again and every capture table in turn. About 50 call sites use it. Repositories own each statement, and a service keeps its steps in a visible order ([guidelines](../../../intake-server/CODE_GUIDELINES.md#services-and-repositories)).
+This section describes the code before the change. `captureInTransaction` (`capture/capture.service.ts`) is the seam other modules read a batch through. It selects or locks the batch row in the caller's scope, checks its native source, then calls `snapshot()`, which reads the batch again and every capture table in turn. About 50 call sites use it. Repositories own each statement, and a service keeps its steps in a visible order ([guidelines](../../../../intake-server/CODE_GUIDELINES.md#services-and-repositories)).
 
 The change is moderate: it touches many callers, but adds no state, schema or contract.
 
@@ -14,7 +14,7 @@ See [the proposal](proposal.md). Every caller must keep its scope check, source 
 
 ### D1. A scope check of its own
 
-`scopedBatchInTransaction` runs the first two statements alone and returns the archived flag, the source and the stream. `captureInTransaction` calls it, so both refuse the same batches the same way. A caller moves to it only when it uses nothing else from the snapshot.
+`scopedBatchInTransaction` runs the first two statements alone and returns the archived flag, the source and the stream. `captureInTransaction` shares that read (`batchWithSource`), so both refuse the same batches the same way. A caller moves to it only when it uses nothing else from the snapshot.
 
 Rejected: an option on `captureInTransaction` that leaves the snapshot out. Its result would then be optional for every caller.
 
@@ -52,18 +52,24 @@ Rejected: one statement returning JSON, for the type losses the proposal lists.
 
 ### D4. More connections only if needed
 
-The API role's limit of eight is fully allocated (`src/main.ts`). Raising it changes the role limit, its budget checks and the deployment. After task 3, time 20 image requests at once and a page read beside them. Raise the limit only if requests still spend longer waiting for a connection than using one.
+Before this change the API role's limit of eight was fully allocated (`src/main.ts`). It is now ten, with four for HTTP. Raising it changes the role limit, its budget checks and the deployment. After task 3, time 20 image requests at once and a page read beside them. Raise the limit only if requests still spend longer waiting for a connection than using one.
 
 ### D5. Test-only changes need a measured gain
 
 Each is compared on the same files, in alternating runs, on a server of its own. Keep it only if the median run is faster by more than the spread between runs.
 
 - **Clones.** `CREATE DATABASE … STRATEGY FILE_COPY` took 22 ms against 80 ms alone, but it forces a checkpoint, which can slow the files running beside it.
-- **Running beside PostgreSQL.** A container sharing the test server's network avoids Docker Desktop's port forwarding. It needs Linux builds of the native packages, and suits only integration files, which start no processes.
+- **Running beside PostgreSQL.** A container sharing the test server's network avoids Docker Desktop's port forwarding. It needs Linux builds of the native packages, and suits only integration files, which start no processes. Its databases carry a marker, because the tests' cleanup judges some databases by whether their process is alive, and neither side can see the other's.
 
 ## State, authority and failure behavior
 
-No persisted state is added or changed. Authority is unchanged: the scope check is the same statement with the same parameters. No lock is added, removed or reordered.
+The app adds or changes no persisted state. `--beside-pg` keeps one Docker volume on the developer's machine:
+
+| State                             | Meaning                                                            | Set by                                 | Cleared by                                                                      | Read by                                  | Invariant                                                                      |
+| --------------------------------- | ------------------------------------------------------------------ | -------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
+| `bench-intake-test-beside` volume | A copy of each checkout, with Linux packages and the package store | Each run replaces its checkout's files | A later run drops a copy unused for a week; the developer may remove the volume | The container of the one run in progress | Carries the test server's owner label; holds nothing that a run cannot rebuild |
+
+Authority is unchanged: the scope check is the same statement with the same parameters. No lock is added, removed or reordered.
 
 ## Verification strategy
 
@@ -76,7 +82,7 @@ Core flows touched: none changes. The edits replace reads inside existing flows,
 
 ## Migration, rollout and recovery
 
-No migration. Each PR can be reverted alone. Pipelining can also be turned off at `database()`, and the statements then run one at a time.
+No migration. Later PRs build on earlier ones: #1776 uses the scope check from #1772, and #1778 groups the reads that #1776 left in `snapshot()`. Revert them newest first, or fix forward. Pipelining alone can be turned off at `database()`, and the statements then run one at a time.
 
 ## Risks and open decisions
 

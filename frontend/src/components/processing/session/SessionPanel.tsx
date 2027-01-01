@@ -15,6 +15,7 @@ import {
   usePendingSendKey,
   usePendingSends,
 } from '#/processing/pending-sends'
+import { sendRequest } from '#/processing/agent-requests'
 import { useNewestHistory } from '#/processing/useSessionHistory'
 import { processingStepFor, sessionPageHref } from '#/navigation/batch-route'
 import { Link, ReadState, Small, VisuallyHidden } from '#/components/ui'
@@ -137,13 +138,12 @@ export function SessionPanel({
         grouped={(current?.lots?.length ?? 0) > 1}
         newestInboxSeq={newestInboxSeq(history.data, job.id)}
         sendUnavailable={sendUnavailable ?? sendReason(attemptId, live, session)}
-        retryUnavailable={sendUnavailable ?? (attemptId ? undefined : UNPINNED)}
-        send={(text, key, lotJobId) =>
-          client.chat(
+        send={(text, key, lotJobId, receiptOnly) =>
+          sendRequest(
+            client.chat,
             batchId,
-            lotJobId,
-            { idempotency_key: key, text, attempt_id: attemptId! },
-            key,
+            { jobId: lotJobId, attemptId: attemptId!, text, key },
+            receiptOnly,
           )
         }
         refresh={() => void history.refetch()}

@@ -3,10 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { expect, it, vi, type Mock } from 'vitest'
 import { RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
 import type { ProcessingClient } from '#/processing/types'
+import { deferred } from '#/test/deferred'
 import { fixtureScope, render } from '#/test/render'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { TellExamine } from './TellExamine'
 import { ApiClientsProvider } from '#/context'
 
@@ -16,6 +18,7 @@ const snapshot = (state: string | null) => ({
   jobs: [
     {
       id: 'lead',
+      attempt_id: 'lead-attempt',
       stage: 'examine',
       subject_id: null,
       ...(state ? { session_state: state } : {}),
@@ -51,8 +54,13 @@ it('sends a free-text instruction to the Examine lead session', async () => {
     expect(processing.chat).toHaveBeenCalledWith(
       'b',
       'lead',
-      { idempotency_key: expect.any(String), text: 'The two reels are one lot' },
+      {
+        idempotency_key: expect.any(String),
+        text: 'The two reels are one lot',
+        attempt_id: 'lead-attempt',
+      },
       expect.any(String),
+      {},
     ),
   )
   // A send confirms only that it is queued; how the session continues is the read's.
@@ -80,7 +88,7 @@ it('keeps the instruction when it is not accepted', async () => {
   expect(screen.getByLabelText('Instruction for Examine')).toHaveValue('Merge them')
 
   // Sending the kept text again reuses its key, so it cannot be queued twice.
-  await user.click(screen.getByRole('button', { name: 'Tell Examine' }))
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
   await waitFor(() => expect(processing.chat).toHaveBeenCalledTimes(2))
   const [first, second] = processing.chat.mock.calls
   expect(second[3]).toBe(first[3])
@@ -132,7 +140,7 @@ it('keeps an unsent instruction and its key when the Map closes, and reports it 
   )
   expect(await screen.findByLabelText('Instruction for Examine')).toHaveValue('Merge the reels')
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
-  await user.click(screen.getByRole('button', { name: 'Tell Examine' }))
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
   await waitFor(() => expect(processing.chat).toHaveBeenCalledTimes(2))
   expect(processing.chat.mock.calls[1][3]).toBe(processing.chat.mock.calls[0][3])
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
@@ -190,7 +198,7 @@ it('reports clean when a poll hides the form with text unsent, and dirty when it
   }
 })
 
-it('locks the instruction while it is sending, and a new edit clears the failure', async () => {
+it('locks the instruction while it is sending or unconfirmed, until it is discarded', async () => {
   const user = userEvent.setup()
   const processing = client(true)
   let fail!: (error: Error) => void
@@ -213,10 +221,140 @@ it('locks the instruction while it is sending, and a new edit clears the failure
   expect(screen.getByRole('button', { name: 'Tell Examine' })).toBeDisabled()
   await act(async () => fail(new Error('timeout')))
   expect(await screen.findByRole('alert')).toHaveTextContent('may already be queued')
-  expect(field).toBeEnabled()
-
-  await user.type(field, '!')
+  // It may be queued as written, so it stays locked until it is retried or discarded.
+  expect(field).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Discard' }))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(field).toBeEnabled()
+  expect(field).toHaveValue('')
+})
+
+it.each([
+  ['cancelled', 'lead-attempt'],
+  ['running', 'later-attempt'],
+])('asks only for the receipt once the lead is %s as %s', async (state, attempt) => {
+  const user = userEvent.setup()
+  const lead = { state: 'running', attempt: 'lead-attempt' }
+  const processing = client(() => lead.state)
+  vi.mocked(processing.read).mockImplementation(
+    async () =>
+      ({
+        jobs: [{ ...snapshot(lead.state).jobs[0], attempt_id: lead.attempt }],
+      }) as unknown as Awaited<ReturnType<ProcessingClient['read']>>,
+  )
+  processing.chat.mockRejectedValueOnce(new Error('timeout'))
+  let cache: QueryClient | undefined
+
+  function Grab() {
+    cache = useQueryClient()
+    return null
+  }
+
+  render(
+    <ApiClientsProvider value={{ processing }}>
+      <Grab />
+      <TellExamine batchId={`ended-${state}`} />
+    </ApiClientsProvider>,
+  )
+  await user.type(await screen.findByLabelText('Instruction for Examine'), 'Merge them')
+  await user.click(screen.getByRole('button', { name: 'Tell Examine' }))
+  await screen.findByText(/was not confirmed/)
+
+  Object.assign(lead, { state, attempt })
+  await act(() => cache!.invalidateQueries())
+  processing.chat.mockRejectedValueOnce(new IntakeRequestError(409, 'message_not_committed'))
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  await waitFor(() => expect(processing.chat).toHaveBeenCalledTimes(2))
+  const [first, second] = processing.chat.mock.calls
+  expect(second).toEqual([...first.slice(0, 4), { receipt_only: 'true' }])
+  await waitFor(() => expect(screen.queryByText(/was not confirmed/)).toBeNull())
+  // The words and the reason stay, whether or not a new message has a session to go to.
+  expect(screen.getByRole('alert')).toHaveTextContent('The server has no record of it')
+  expect(screen.getByLabelText('Instruction for Examine')).toHaveValue('Merge them')
+})
+
+it('forgets a message that arrives after its form was closed and opened again', async () => {
+  const user = userEvent.setup()
+  const processing = client(true)
+  const reply = deferred<{ item_id: string; seq: string }>()
+  processing.chat.mockReturnValueOnce(reply.promise)
+
+  const form = () => (
+    <ApiClientsProvider value={{ processing }}>
+      <TellExamine batchId="reopened" />
+    </ApiClientsProvider>
+  )
+
+  const first = render(form())
+  await user.type(await screen.findByLabelText('Instruction for Examine'), 'Merge them')
+  await user.click(screen.getByRole('button', { name: 'Tell Examine' }))
+  first.unmount()
+  render(form())
+  expect(await screen.findByLabelText('Instruction for Examine')).toBeDisabled()
+  await act(async () => reply.resolve({ item_id: 'item', seq: '1' }))
+  expect(screen.getByLabelText('Instruction for Examine')).toHaveValue('')
+})
+
+it('keeps an unconfirmed message recoverable once the batch is archived, and reads nothing for it', async () => {
+  const user = userEvent.setup()
+  const processing = client(true)
+  processing.chat.mockRejectedValueOnce(new Error('timeout'))
+
+  const form = (archived: boolean) => (
+    <ApiClientsProvider value={{ processing }}>
+      <TellExamine batchId="archived" archived={archived} />
+    </ApiClientsProvider>
+  )
+
+  const view = render(form(false))
+  await user.type(await screen.findByLabelText('Instruction for Examine'), 'Merge them')
+  await user.click(screen.getByRole('button', { name: 'Tell Examine' }))
+  await screen.findByText(/was not confirmed/)
+  const reads = vi.mocked(processing.read).mock.calls.length
+  view.rerender(form(true))
+  await user.click(screen.getByRole('button', { name: 'Retry this message' }))
+  await waitFor(() => expect(processing.chat).toHaveBeenCalledTimes(2))
+  expect(processing.chat.mock.calls[1][4]).toEqual({ receipt_only: 'true' })
+  await waitFor(() => expect(screen.queryByLabelText('Instruction for Examine')).toBeNull())
+  expect(screen.getByRole('status')).toHaveTextContent('Queued.')
+  expect(processing.read).toHaveBeenCalledTimes(reads)
+})
+
+it('says a retry refused for access leaves the first send unconfirmed', async () => {
+  const user = userEvent.setup()
+  const processing = client(true)
+  processing.chat
+    .mockRejectedValueOnce(new Error('timeout'))
+    .mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
+  render(
+    <ApiClientsProvider value={{ processing }}>
+      <TellExamine batchId="expired" />
+    </ApiClientsProvider>,
+  )
+  await user.type(await screen.findByLabelText('Instruction for Examine'), 'Merge them')
+  await user.click(screen.getByRole('button', { name: 'Tell Examine' }))
+  await user.click(await screen.findByRole('button', { name: 'Retry this message' }))
+  await screen.findByText(/The last try didn’t get through/)
+  expect(screen.getByRole('alert')).toHaveTextContent('It may already be queued')
+  expect(screen.getByRole('alert')).not.toHaveTextContent('wasn’t saved')
+  await user.click(screen.getByRole('button', { name: 'Discard' }))
+})
+
+it('says a message refused for access was not sent, and keeps it', async () => {
+  const user = userEvent.setup()
+  const processing = client(true)
+  processing.chat.mockRejectedValueOnce(new IntakeRequestError(401, 'sign_in_required'))
+  render(
+    <ApiClientsProvider value={{ processing }}>
+      <TellExamine batchId="signed-out" />
+    </ApiClientsProvider>,
+  )
+  const field = await screen.findByLabelText('Instruction for Examine')
+  await user.type(field, 'Merge them')
+  await user.click(screen.getByRole('button', { name: 'Tell Examine' }))
+  expect(await screen.findByRole('alert')).not.toHaveTextContent('may already be queued')
+  expect(field).toBeEnabled()
+  expect(field).toHaveValue('Merge them')
 })
 
 it('on the Review Map, starts the shared Processing read and waits for one started after a live hint', async () => {

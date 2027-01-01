@@ -335,6 +335,7 @@ export function supportedState(fields: Partial<SupportedState> = {}): SupportedS
     foundDone: false,
     existingRecord: null,
     parentDeleted: false,
+    movedToPart: null,
     answerFacts: null,
     ...fields,
   }

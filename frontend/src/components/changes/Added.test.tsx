@@ -7,6 +7,7 @@ import type {
   ManualPreviewDto,
   ManualRunDto,
   ManualWorkspaceDto,
+  StepRecordDto,
   SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { render } from '#/test/render'
@@ -107,6 +108,8 @@ const confirmed = run(1, {
   part_outputs: [
     {
       operation_key: id(800),
+      part_subject_id: partSubject,
+      spec_sha256: 'a'.repeat(64),
       label: 'Carbon film resistor',
       usable: true,
       certainty: 'confirmed',
@@ -232,11 +235,12 @@ function setup(
   runs: ManualRunDto[],
   preparations: ManualPreviewDto[] = [],
   writesTo: ApprovalTarget = OWNED,
+  shown = batch,
 ) {
   const command = vi.fn()
   const view = render(
     <Added
-      batch={batch}
+      batch={shown}
       workspace={workspace(runs, preparations)}
       busy={false}
       command={command}
@@ -603,6 +607,16 @@ describe('Added', () => {
         ...(value.kind === 'link_stock_barcode' && stockConfirmed ? { stock_item: stockPk } : {}),
         ...(targetDeleted(value) ? { target_deleted: true as const } : {}),
         ...(neverMade(value) ? { not_sent_because: 'not_made' as const } : {}),
+        // InvenTree deletes an item with its Part (`goesOn`, `step-record.service.ts`).
+        ...(value.kind === 'link_stock_barcode' && value.rejected && stockConfirmed
+          ? {
+              goes_on: {
+                model: 'stockitem',
+                pk: stockPk,
+                ...(part?.deleted ? { deleted: true as const } : {}),
+              },
+            }
+          : {}),
         ...(!active && value.certainty === 'unknown' && !value.pk
           ? { effect_answers: lostAnswers() }
           : {}),
@@ -1211,7 +1225,89 @@ describe('Added', () => {
     expect(screen.getByRole('button', { name: 'Needs attention, 1' })).toBeVisible()
   })
 
-  it('a refused barcode link leads nowhere, since no page sets it, and its item is still added', () => {
+  /** A round whose one lot InvenTree refused, with what the server marks its two steps with. */
+  function refusedRound(n: number, marks: Partial<SupportedEffectResultDto>) {
+    const refused = fourthRound(n, {
+      stock: { certainty: 'none', rejected: true },
+      link: NONE,
+      dispatch: 'finished',
+    })
+    const steps = refused.supported_effects!.map((effect) => ({ ...effect, ...marks }))
+    return { ...refused, supported_effects: steps }
+  }
+
+  it('a refused lot left out since is still counted as refused, though its round needs nobody', () => {
+    const settled = refusedRound(2, { may_prepare_again: true, needs_nobody: true })
+    const excluded = { reason: 'Damaged', at: '2026-12-27T00:00:00Z' }
+    const lots = batch.lots.map((lot) => (lot.id === lotD ? { ...lot, excluded } : lot))
+    const read = workspace([confirmed, settled])
+    const issue = {
+      code: 'lot_excluded',
+      message: 'Excluded: Damaged. Include it again to add it.',
+      lot_id: lotD,
+      run_id: null,
+    }
+    render(
+      <Added
+        batch={{ ...batch, lots }}
+        workspace={{
+          ...read,
+          lots: [...read.lots, { lot_id: lotD, reviewed: false, issues: [issue] }],
+        }}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+      />,
+    )
+
+    const strip = screen.getByRole('region', { name: 'Outcome' })
+    expect(strip).toHaveTextContent('1 refused by InvenTree')
+    expect(strip).toHaveTextContent('2 not made')
+    expect(screen.getByRole('button', { name: 'Needs attention, 0' })).toBeVisible()
+    const round = screen.getByRole('region', { name: 'Round 2' })
+    expect(within(round).getByRole('heading', { name: /weren’t made/ })).toBeVisible()
+  })
+
+  it.each([
+    ['a round', confirmed.run_id],
+    ['a round that is unavailable', id(599)],
+  ])('a page open on %s links to every round instead of filtering it', async (_case, opened) => {
+    const user = userEvent.setup()
+
+    const read = workspace([confirmed, refusedRound(2, { may_prepare_again: true })])
+    const free = { lot_id: lotD, reviewed: true, issues: [] }
+
+    const page = (focusedRunId?: string) => (
+      <Added
+        batch={{ ...batch, lots: batch.lots.filter(({ id: lot }) => [lotA, lotD].includes(lot)) }}
+        workspace={{ ...read, lots: [read.lots[0]!, free] }}
+        focusedRunId={focusedRunId}
+        busy={false}
+        command={vi.fn()}
+        targetUrl={null}
+      />
+    )
+
+    const { rerender } = render(page())
+    await user.click(screen.getByRole('button', { name: 'Needs attention, 1' }))
+    expect(screen.queryByRole('region', { name: 'Round 1' })).toBeNull()
+
+    rerender(page(opened))
+
+    const own = opened === confirmed.run_id ? 1 : 0
+    expect(screen.queryAllByRole('region', { name: 'Round 1' })).toHaveLength(own)
+    expect(screen.queryAllByText(/· 1 needs attention/)).toHaveLength(own)
+    expect(screen.queryByRole('group', { name: 'Filter rounds' })).toBeNull()
+    const every = screen.getByRole('link', { name: 'Show every round' })
+    expect(every).toHaveAttribute('href', `#${batch.id}/changes/added`)
+
+    await user.click(every)
+    rerender(page())
+    expect(screen.getByRole('region', { name: 'Round 1' })).toBeVisible()
+    expect(screen.getByRole('region', { name: 'Round 2' })).toBeVisible()
+  })
+
+  it('a refused barcode link leads to its item in InvenTree, which is still added', () => {
     const stock = { certainty: 'confirmed', pk: '7104' } as const
     const link = { certainty: 'none', rejected: true, pk: '7104' } as const
     setup([fourthRound(4, { stock, link, dispatch: 'finished' })])
@@ -1220,7 +1316,30 @@ describe('Added', () => {
     expect(round).toHaveTextContent(
       'InvenTree refused this change, so the stock item’s barcode wasn’t changed.',
     )
-    expect(within(round).queryByRole('link', { name: /^See in/ })).toBeNull()
+    expect(round).toHaveTextContent('Set it on the stock item in InvenTree instead.')
+    const links = within(round).getAllByRole('link', { name: /^See in/ })
+    expect(links.map(({ textContent }) => textContent)).toEqual([
+      'See in InvenTree: stock item #7104',
+    ])
+  })
+
+  it('nobody is told to put a barcode on an item that went with its Part, archived or not', () => {
+    const made = { certainty: 'confirmed', deleted: true, pk: '77' } as const
+    const stock = { certainty: 'confirmed', pk: '7104' } as const
+    const link = { certainty: 'none', rejected: true, pk: '7104' } as const
+    for (const archived of [false, true]) {
+      setup([fourthRound(4, { part: made, stock, link, dispatch: 'finished' })], [], undefined, {
+        ...batch,
+        archived,
+      })
+      const round = screen.getByRole('region', { name: 'Round 4' })
+      expect(round).toHaveTextContent(
+        'Stock item #7104 was deleted in InvenTree, so it can’t be done there either.',
+      )
+      expect(round).not.toHaveTextContent('Set it on the stock item')
+      expect(within(round).queryByRole('link', { name: /^See in/ })).toBeNull()
+      cleanup()
+    }
   })
 
   it('a refused Part image or value fill leads to where each is chosen', () => {
@@ -1236,6 +1355,7 @@ describe('Added', () => {
       verification: null,
       recovery_action: null,
       rejected: true as const,
+      may_prepare_again: true as const,
     }))
     setup([
       run(5, {
@@ -1916,10 +2036,52 @@ describe('Added for a round that changes an existing Part', () => {
       'a supplier part whose manufacturer part was kept as it is',
       { manufacturerPart: kept('8101') },
       SUPPLIER,
-      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was kept as it is, not as this round planned it. Add it to the Part in InvenTree instead.',
+      'Not sent, and never will be: the manufacturer part “RC0603 · Yageo” it is of was kept as it is, not as this round planned it.',
     ],
   ])('%s says so', (_case, results, title, words) => {
     expect(reason(show(results)(title))).toBe(words)
+  })
+
+  describe('a step no round can send', () => {
+    const PAGES_TITLE = 'Attach “Datasheet” to the manufacturer part'
+    const at = 'https://inventree.example.test/web/'
+    const refused = { tolerance: refusal('data'), manufacturerPart: MADE.manufacturerPart }
+    const part: StepRecordDto = { model: 'part', pk: '144', deleted: true }
+    const maker: StepRecordDto = { model: 'manufacturerpart', pk: '8101', deleted: true }
+
+    it.each<[string, Results, string, string, string]>([
+      ['a value', refused, VALUE, 'Part #144', 'part/144/'],
+      [
+        'a datasheet',
+        { ...MADE, pages: refusal() },
+        PAGES_TITLE,
+        'manufacturer part #8101',
+        'purchasing/manufacturer-part/8101/',
+      ],
+    ])(
+      'links %s to its record in InvenTree, and nowhere else',
+      (_what, results, title, name, to) => {
+        const links = show(results, { files: true })(title).getAllByRole('link')
+        expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+          [`See in InvenTree: ${name}`, `${at}${to}`],
+        ])
+      },
+    )
+
+    it.each<[string, Results, string, RegExp]>([
+      ['a value', { tolerance: { ...refused.tolerance, goes_on: part } }, VALUE, /Part #144/],
+      [
+        'a datasheet',
+        { ...MADE, pages: { ...refusal(), goes_on: maker } },
+        PAGES_TITLE,
+        /Manufacturer part #8101/,
+      ],
+    ])('says %s’s record was deleted, and links to nothing', (_what, results, title, name) => {
+      const row = show(results, { files: true })(title)
+      expect(reason(row)).toMatch(name)
+      expect(reason(row)).toMatch(/was deleted in InvenTree, so it can’t be done there either\.$/)
+      expect(row.queryByRole('link')).toBeNull()
+    })
   })
 
   it('both company parts say their drafted manufacturer was never added, or is awaited', () => {
@@ -1936,9 +2098,7 @@ describe('Added for a round that changes an existing Part', () => {
     const keeping = show({ maker: kept('7101') }, { drafted: true })
     expect(reason(keeping(maker))).toMatch(/its manufacturer was kept as it is, not as/)
     // Its manufacturer part was never sent, so that is what to blame.
-    expect(reason(keeping(supplier))).toMatch(
-      /“RC0603 · SEEQ” it is of was never added\. Add it to the Part/,
-    )
+    expect(reason(keeping(supplier))).toMatch(/“RC0603 · SEEQ” it is of was never added\.$/)
     cleanup()
 
     const waiting = show({ maker: LOST }, { drafted: true })
@@ -1988,7 +2148,7 @@ describe('Added for a round that changes an existing Part', () => {
       'was made, and its pages kept as they are',
       { ...MADE, pages: kept('8301'), book: {} },
       'You kept #8301 as it is. This round writes nothing more to it.',
-      `${NEVER} the datasheet it goes beside was kept as it is, not as this round planned it. ${BY_HAND}`,
+      `${NEVER} the datasheet it goes beside was kept as it is, not as this round planned it.`,
     ],
     [
       'was made, and its pages lost',
@@ -2032,18 +2192,19 @@ describe('Added for a round that changes an existing Part', () => {
     ).toBeVisible()
   })
 
-  it('a change that is over leads to what was confirmed, and one that isn’t doesn’t', () => {
+  it('a change InvenTree had already leads to what was confirmed, and one that waits nowhere', () => {
     const stopped = { conflict: 'manufacturer_part_present' as const }
     const row = show({
       tolerance: { ...refusal('data'), remote_pks: ['3001'] },
       manufacturerPart: { ...stopped, existing_record: { pk: '8001', value: 'RC-OTHER' } },
     })
     expect(row(MAKER).getByText(/already had the manufacturer part “RC-OTHER”/)).toBeVisible()
-    for (const title of [VALUE, MAKER, SUPPLIER]) {
-      expect(row(title).getByRole('link', { name: `See in Records: ${title}` })).toHaveAttribute(
-        'href',
-        records,
-      )
+    expect(row(MAKER).getByRole('link', { name: `See in Records: ${MAKER}` })).toHaveAttribute(
+      'href',
+      records,
+    )
+    for (const title of [VALUE, SUPPLIER]) {
+      expect(row(title).getByRole('link')).toHaveTextContent('See in InvenTree: Part #144')
     }
     cleanup()
     const waiting = show({ manufacturerPart: LOST })

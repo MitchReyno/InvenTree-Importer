@@ -115,7 +115,13 @@ export async function registerWeb(app: FastifyInstance, parts: WebParts) {
     ...fieldQuestionHooks(processing),
     ...(parts.orders ? { orderSettings: orderSettings(pool, config, reads.orders) } : {}),
   })
-  registerProcessing(app, pool, processing, lockCaptureForEdit)
+  const readRecords = recordsReader(pool, config, processing, mediaEnabled, {
+    stageEffects: stageEffectsDeployed(manualConfig),
+    stockDetails: stockDetailsDeployed(manualConfig),
+    catalogueCreation: catalogueDraftsDeployed(manualConfig),
+    existingPartChanges: existingPartChangesDeployed(manualConfig),
+  })
+  registerProcessing(app, pool, processing, lockCaptureForEdit, readRecords.subjectsOf)
   registerAgents(app, pool, processing, undefined, parts.credentials)
 
   // Fixed for this process: the deployment it was started with and its designation.
@@ -153,12 +159,6 @@ export async function registerWeb(app: FastifyInstance, parts: WebParts) {
     registerMediaRoutes(app, pool, config, media.store, media.cropCacheDir, media.datasheets)
   }
 
-  const readRecords = recordsReader(pool, config, processing, mediaEnabled, {
-    stageEffects: stageEffectsDeployed(manualConfig),
-    stockDetails: stockDetailsDeployed(manualConfig),
-    catalogueCreation: catalogueDraftsDeployed(manualConfig),
-    existingPartChanges: existingPartChangesDeployed(manualConfig),
-  })
   // The attention reads write no records.
   const readAttention = attentionReader(pool, manualConfig, readRecords.withProcessing)
   registerAttention(app, config, readAttention)

@@ -3,8 +3,9 @@ import type { CaptureSnapshotDto } from '@invimport/contracts'
 import { executedTuples, fullCorpus, runs } from '@invimport/test-kit'
 import { afterEach, expect, test } from 'vitest'
 import { createWriteGate } from '#/lifecycle/write-gate'
-import { applied, mountFollowed, observedBatch } from '#/test/followed-batch'
-import { a, installOperatorReviewTest } from '#/test/operator-review'
+import { applied, mountFollowed, observedBatch, observedPhoto } from '#/test/followed-batch'
+import { mediaClient } from '#/test/media-evidence'
+import { a, batchId, installOperatorReviewTest } from '#/test/operator-review'
 
 /*
  * One typed edit, over random orders of others' changes to the same value, to another value of the
@@ -60,6 +61,22 @@ const sourceKind = (batch: CaptureSnapshotDto) => readings(batch).source_kind
 
 const marking = (batch: CaptureSnapshotDto) => readings(batch).markings[0]
 
+const regionLeft = (batch: CaptureSnapshotDto) => {
+  const { region } = batch.evidence_observations[0]
+  return region.kind === 'pixels' ? String(region.x) : region.kind
+}
+
+/** Another client's move of the region, which leaves its readings. */
+function moved(batch: CaptureSnapshotDto, x: number) {
+  const { id, evidence_version_id, region } = batch.evidence_observations[0]
+  return applied(batch, {
+    kind: 'observation',
+    observation_id: id,
+    evidence_version_id,
+    region: region.kind === 'pixels' ? { ...region, x } : region,
+  })
+}
+
 /** Another client's correction, which always lands on the reading itself. */
 function corrected(batch: CaptureSnapshotDto, markings: string[]) {
   const [reading] = batch.evidence_observations
@@ -99,9 +116,12 @@ const quantityOf = (batch: CaptureSnapshotDto) => {
 
 interface Editor {
   tab: string
-  open: RegExp
+  /** Pressed in turn to reach the field. */
+  open: RegExp[]
   field: () => HTMLInputElement | null
   save: RegExp
+  /** Opening it is already a draft, so its first value typed back can still be saved. */
+  drafts?: true
   /** None for the lot editor, whose discard reloads the window. */
   discard?: RegExp
   typed: (n: number) => string
@@ -116,10 +136,25 @@ interface Editor {
   names?: string
 }
 
+/** A region's place, which both the Map and Examine adjust in the same form. */
+const REGION: Omit<Editor, 'tab' | 'open'> = {
+  field: () => screen.queryByLabelText('Left'),
+  save: /^Save region$/,
+  drafts: true,
+  discard: /^Discard$/,
+  typed: (n) => String(1 + n),
+  value: regionLeft,
+  theirs: (batch, n) => moved(batch, 1 + n),
+  beside: (batch, n) => corrected(batch, [`LM${500 + n}`]),
+  besideValue: marking,
+}
+
+const ADJUST = /^Adjust (?!regions)/
+
 const EDITORS: Record<string, Editor> = {
   quantity: {
     tab: `review/lots/${a}`,
-    open: /^Edit lot values$/,
+    open: [/^Edit lot values$/],
     field: () => screen.queryByLabelText('Exact pieces'),
     save: /^Save lot values$/,
     discard: /^Discard lot edits$/,
@@ -133,7 +168,7 @@ const EDITORS: Record<string, Editor> = {
   },
   label: {
     tab: `review/lots/${a}`,
-    open: /^Edit lot details$/,
+    open: [/^Edit lot details$/],
     field: () => screen.queryByLabelText('Lot label'),
     save: /^Save human changes$/,
     typed: (n) => `Mine ${n}`,
@@ -146,7 +181,7 @@ const EDITORS: Record<string, Editor> = {
   },
   reading: {
     tab: 'processing/examine',
-    open: /^Edit readings$/,
+    open: [/^Edit readings$/],
     field: () => screen.queryByLabelText(/^Marking 1 for/),
     save: /^Save readings for/,
     discard: /^Discard$/,
@@ -161,6 +196,9 @@ const EDITORS: Record<string, Editor> = {
         : revised(batch, { source_kind: n % 2 ? 'handwriting' : 'label' }),
     besideValue: sourceKind,
   },
+  region: { ...REGION, tab: 'processing/examine', open: [/^Adjust regions$/, ADJUST] },
+  // The Map shows newer batches even while a region is being adjusted.
+  'map region': { ...REGION, tab: 'review/map', open: [/^Show links for/, ADJUST] },
 }
 
 async function sequence(seed: number, seen: Record<string, number>) {
@@ -172,7 +210,13 @@ async function sequence(seed: number, seen: Record<string, number>) {
   const kind = kinds[seed % kinds.length]
   const editor = EDITORS[kind]
   const gate = createWriteGate()
-  const page = mountFollowed(editor.tab, observedBatch, undefined, gate)
+  const page = mountFollowed(
+    editor.tab,
+    observedBatch,
+    undefined,
+    gate,
+    mediaClient(batchId, [observedPhoto]),
+  )
   let count = 0
   let typed: string | null = null
   /** The values the operator has seen under this edit. */
@@ -187,8 +231,16 @@ async function sequence(seed: number, seen: Record<string, number>) {
 
   const others: Record<string, () => void> = {
     'another lot': () => void page.addLotUnread(),
-    theirs: () => void page.change((batch) => editor.theirs(batch, (count += 1)), editor.lot),
-    beside: () => void page.change((batch) => editor.beside(batch, (count += 1)), editor.lot),
+    theirs: () =>
+      void page.change(
+        (batch) => editor.theirs(batch, (count += 1)),
+        ...(editor.lot ? [editor.lot] : []),
+      ),
+    beside: () =>
+      void page.change(
+        (batch) => editor.beside(batch, (count += 1)),
+        ...(editor.lot ? [editor.lot] : []),
+      ),
   }
 
   /** Someone else's change landing between two of the save's own calls. */
@@ -254,9 +306,13 @@ async function sequence(seed: number, seen: Record<string, number>) {
     review: () => page.readAgain('operator-review'),
     workspace: () => page.readAgain('manual'),
     async type() {
-      if (!editor.field() && usable(button(editor.open))) {
-        fireEvent.click(button(editor.open)!)
-        await settle()
+      for (const [index, open] of editor.open.entries()) {
+        // Pressed again, a step already taken would close what it opened.
+        const taken = editor.open.slice(index + 1).some((later) => button(later))
+        if (!editor.field() && !taken && usable(button(open))) {
+          fireEvent.click(button(open)!)
+          await settle()
+        }
       }
       const field = editor.field()
       // An unconfirmed save is retried as it was before anything else is typed.
@@ -271,7 +327,7 @@ async function sequence(seed: number, seen: Record<string, number>) {
     },
     'put back'() {
       const field = editor.field()
-      if (typed !== null && !unconfirmed && field && usable(field)) {
+      if (!editor.drafts && typed !== null && !unconfirmed && field && usable(field)) {
         fireEvent.change(field, { target: { value: known[0] } })
         typed = null
       }
@@ -373,8 +429,8 @@ test(
       executed.report()
     }
     if (fullCorpus()) {
-      // Ten events, three editors, access lost mid-save, and an operator told of someone's change.
-      expect(Object.keys(seen)).toHaveLength(15)
+      // Ten events, five editors, access lost mid-save, and an operator told of someone's change.
+      expect(Object.keys(seen)).toHaveLength(17)
     }
   },
 )

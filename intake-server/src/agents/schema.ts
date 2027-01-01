@@ -158,6 +158,9 @@ export const agentSessionInbox = pgTable('agent_session_inbox', {
     .default(sql`clock_timestamp()`),
   /** The session a chat message was sent to; null for an item any session holding the lot reads. */
   expectedAttemptId: uuid('expected_attempt_id'),
+  /** The record a Records Ask was written about, and the Capture revision it was read at. */
+  sourceRecordKey: text('source_record_key'),
+  sourceCaptureRevision: bigint('source_capture_revision', { mode: 'bigint' }),
 })
 
 export const agentSessionCursors = pgTable('agent_session_cursor', {

@@ -47,7 +47,7 @@ import { CaptureWorkspace } from '#/components/capture/CaptureWorkspace'
 import styled from 'styled-components'
 import { typeVar } from '#/theme/generated/tokens'
 import type { ManualClient, ManualStage } from '#/manual/types'
-import { clearPending } from '#/processing/pending-messages'
+import { clearDrafts } from '#/processing/pending-messages'
 import { forgetSent } from '#/records/sent-answers'
 import { ProcessingStage } from '#/components/processing/ProcessingStage'
 import { ManualWorkspace } from '#/components/review/ManualWorkspace'
@@ -73,7 +73,6 @@ import {
 } from '#/context'
 import { RecordsStage } from '#/components/review/records/RecordsStage'
 import { ReviewMapStage } from '#/components/review/ReviewMapStage'
-import { createSharperRequestStore } from '#/components/processing/ExamineView'
 import { useInstructionDelivery } from '#/processing/instruction-delivery'
 import { createDrawerRestore } from '#/processing/drawer-restore'
 import { createAnswerOutcomes } from '#/processing/answer-outcomes'
@@ -168,8 +167,6 @@ export function Batch({
 
   // Remembered across tabs, which unmount the workspace, so bare Ready to add can return to it.
   const shownPreparation = useRef<string | null>(null)
-  // Sharper-photo requests awaiting confirmation, kept across Processing's revision remounts.
-  const sharperRequests = useMemo(createSharperRequestStore, [id])
   // Above Processing's remount key, so a drawer open when an answer reloads comes back.
   const drawerRestore = useMemo(createDrawerRestore, [id])
   // Confirmed answers outlive Processing's remounts until a read shows them answered.
@@ -713,12 +710,13 @@ export function Batch({
   async function discardLocalEdits() {
     if (await reloadSavedValues()) {
       // Unsent Ask messages are record drafts, wherever the batch is shown.
-      clearPending(`${id}:ask:`)
+      clearDrafts(`${id}:ask:`)
       forgetSent(id)
       setDiscarded((count) => count + 1)
     }
   }
 
+  const operatorReviewFailed = operatorQuery.isError || operatorQuery.fetchStatus === 'paused'
   const currentOperatorReview =
     batch &&
     operatorQuery.isFetchedAfterMount &&
@@ -854,7 +852,6 @@ export function Batch({
           focusLotId={parsed.kind === 'route' ? lotFromQuery(parsed.query) : null}
           attention={attentionForRevision}
           attentionUnavailable={attentionUnavailable}
-          sharperRequests={sharperRequests}
           drawerRestore={drawerRestore}
           answerOutcomes={answerOutcomes}
           savedStatus={savedStatus}
@@ -866,7 +863,7 @@ export function Batch({
             text: instructionsReview
               ? (instructionsReview.instructions.find((item) => item.group_id === null)?.text ?? '')
               : undefined,
-            unavailable: operatorQuery.isError || operatorQuery.fetchStatus === 'paused',
+            unavailable: operatorReviewFailed,
             instruct: settingsPorts.instruct
               ? async (text, revision, key) => {
                   await settingsPorts.instruct?.(text, revision, key)
@@ -927,7 +924,7 @@ export function Batch({
         operatorReview={currentOperatorReview}
         operatorReviewPending={operatorReviewPending}
         reloading={reloads > 0}
-        operatorReviewFailed={operatorQuery.isError || operatorQuery.fetchStatus === 'paused'}
+        operatorReviewFailed={operatorReviewFailed}
         onDirtyChange={reportDirty}
       />
     )
@@ -1073,7 +1070,22 @@ export function Batch({
             </Banner>
           </div>
         )}
-        <BatchCommandsProvider value={{ edit, answerField, observe, reload: reloadForStage }}>
+        <BatchCommandsProvider
+          value={{
+            edit,
+            answerField,
+            observe,
+            problem: error,
+            reviewUnread: operatorReviewFailed
+              ? {
+                  reading: operatorQuery.fetchStatus === 'fetching',
+                  retry: () => void queryClient.invalidateQueries({ queryKey: operatorKey }),
+                }
+              : null,
+            read: () => client.read(id),
+            reload: reloadForStage,
+          }}
+        >
           {content}
         </BatchCommandsProvider>
       </PageContent>

@@ -21,6 +21,7 @@ import { changedPart, isMakerFile, isPartChange, neededPart } from '#/changes/ex
 import { heldRecords, waitingText } from '#/changes/catalogue-holds'
 import { lostRecord, stockSought } from '#/changes/lost-records'
 import { placeHref } from '#/changes/fix-place'
+import { inventreePage, recordName } from '#/changes/inventree-records'
 import { readLatest } from '#/changes/orders'
 import { receiptUnknown } from '#/changes/receipts'
 import { PROMISES } from '#/changes/promises'
@@ -305,19 +306,23 @@ function partStatus(
   return `Part ${output.remote_pks[0]} was created, but its latest inspection ${inspection}. ${PROMISES.never_again('created')}`
 }
 
-/** The record a change or a file is on, linked where that and InvenTree's address are known. */
+/**
+ * The record a change or a file is on, linked where that and InvenTree's address are known. Once no
+ * round can send it the server says which record that is, and a deleted one has no page.
+ */
 function recordOf(
   effect: SupportedEffectResultDto,
   effects: readonly SupportedEffectResultDto[],
   batch: CaptureSnapshotDto,
   base: string | null,
 ) {
-  const part = changedPart(effect, batch)
-  if (part) {
-    return { name: part.name, href: base ? `${base}web/part/${part.pk}/` : undefined }
+  const record = changedPart(effect, batch) ?? fileRecord(effect, effects, batch)
+  if (!record) {
+    return undefined
   }
-  const record = fileRecord(effect, effects, batch)
-  return record && { name: record.name, href: base && record.path ? base + record.path : undefined }
+  const { goes_on: on } = effect
+  const path = on ? !on.deleted && inventreePage(on) : record.path
+  return { name: record.name, href: base && path ? base + path : undefined }
 }
 
 /** Whether a change to an existing Part is over unsent, so what was confirmed can be looked at. */
@@ -331,7 +336,7 @@ const roundOver = (run: ManualRunDto) =>
 /**
  * The page that changes what stopped a step, and the link to it. None for a catalogue draft retired
  * since, for a step no page sets, or for one a later round took up. A lot left out is included again
- * on its own page.
+ * on its own page, and what no round can send is done on its record in InvenTree.
  */
 function fixPlace(
   batch: CaptureSnapshotDto,
@@ -340,7 +345,14 @@ function fixPlace(
   way: WayOn | null,
   claimed: ReadonlySet<string>,
   titleOf: (effect: SupportedEffectResultDto) => string,
+  base: string | null,
 ) {
+  if (way?.on) {
+    const { on } = way
+    return base && !on.deleted
+      ? { place: 'InvenTree', href: base + inventreePage(on), title: recordName(on) }
+      : undefined
+  }
   if (way?.round || !(effect.rejected || changeStopped(effect) || way?.place)) {
     return undefined
   }
@@ -411,7 +423,7 @@ export function RoundOutcome({
 
   const steps = effects.map((effect) => {
     const way = wayOnNow(effect, run, batch, claimed, over)
-    return { effect, way, fix: fixPlace(batch, run, effect, way, claimed, titleOf) }
+    return { effect, way, fix: fixPlace(batch, run, effect, way, claimed, titleOf, targetUrl) }
   })
 
   /** What can be done about a line whose create made nothing, which its step's own row leaves out. */
@@ -476,7 +488,8 @@ export function RoundOutcome({
           stockNeverAdded={stockNeverAdded(effect, effects)}
           followsCatalogue={CATALOGUE_PLANS.has(run.capability)}
           sending={run.dispatch_state === 'running'}
-          part={recordOf(effect, named, batch, targetUrl)}
+          // What is to be done by hand has its own link to the record.
+          part={recordOf(effect, named, batch, way?.on ? null : targetUrl)}
           neededPart={neededBy(effect)}
           awaited={awaitedRecord(effect, effects, batch, named)}
           busy={busy}

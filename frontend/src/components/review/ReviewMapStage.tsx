@@ -55,7 +55,7 @@ export function ReviewMapStage({
   onDirtyChange,
   discarded,
 }: Props) {
-  const { edit, reload } = useBatchCommands()
+  const { edit, read, reload, reviewUnread } = useBatchCommands()
   const { media, operator } = useApiClients()
   const drafts = useDirtySources(onDirtyChange)
   const pollInterval = useRetainedPollInterval()
@@ -276,8 +276,12 @@ export function ReviewMapStage({
   const retired = unfinished !== null && retiredLotIds.has(unfinished.lotId)
   const disabled = busy || batch.archived || !media || !query.data || !fresh.commandsReady
 
-  const tellExamine = !batch.archived && (
-    <TellExamine batchId={batch.id} onDirtyChange={drafts.forSource('tell-examine')} />
+  const tellExamine = (
+    <TellExamine
+      batchId={batch.id}
+      archived={batch.archived}
+      onDirtyChange={drafts.forSource('tell-examine')}
+    />
   )
 
   return (
@@ -357,11 +361,10 @@ export function ReviewMapStage({
           kind={restructure.kind}
           batch={batch}
           lotIds={restructure.lotIds}
-          excludedLotIds={batch.lots
-            .filter((lot) => !retiredLotIds.has(lot.id) && !restructure.lotIds.includes(lot.id))
-            .map((lot) => lot.id)}
           client={operator}
-          disabled={batch.archived}
+          disabled={batch.archived || reviewUnread !== null}
+          reviewUnread={reviewUnread}
+          read={read}
           reload={reload}
           onClose={() => setRestructure(null)}
           onDirtyChange={drafts.forSource('restructure')}

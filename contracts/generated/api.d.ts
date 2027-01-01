@@ -3880,7 +3880,11 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    receipt_only?: "true";
+                    record_key?: string;
+                    capture_revision?: string;
+                };
                 header?: never;
                 path: {
                     id: string;
@@ -8270,6 +8274,7 @@ export interface components {
                 round_number: string;
                 state: string;
                 confirmed_stock: number;
+                round_need?: "queue" | "recover" | "check" | "not_made";
             };
             thumbnail: null | {
                 preview_id: string;
@@ -10034,6 +10039,7 @@ export interface components {
                 /** @constant */
                 stage: "inventory";
                 state: "queued" | "running" | "stopping" | "settled_complete" | "settled_incomplete" | "recovery_required";
+                round_need?: "queue" | "recover" | "check" | "not_made";
                 steps: {
                     name: "approval" | "dispatch" | "inventory";
                     state: "confirmed" | "not_requested" | "queued" | "running" | "finished" | "interrupted" | "none" | "unknown" | "mixed";
@@ -10187,6 +10193,7 @@ export interface components {
                 ready: number;
                 failed: number;
                 uncertain: number;
+                to_queue: number;
                 runs: number;
             };
             items: components["schemas"]["AttentionItem"][];
@@ -10317,6 +10324,13 @@ export interface components {
             };
             check: null | components["schemas"]["EffectRecordCheck"];
         };
+        StepRecord: {
+            model: "part" | "stockitem" | "manufacturerpart" | "purchaseorder";
+            /** Format: int64 */
+            pk: string;
+            /** @constant */
+            deleted?: true;
+        };
         SupportedEffectResult: {
             operation_key: string;
             part_subject_id: string;
@@ -10353,9 +10367,14 @@ export interface components {
             /** @constant */
             parent_deleted?: true;
             /** Format: int64 */
+            moved_to_part?: string;
+            /** Format: int64 */
             stock_item?: string;
             /** @constant */
             may_prepare_again?: true;
+            /** @constant */
+            needs_nobody?: true;
+            goes_on?: components["schemas"]["StepRecord"];
             prepared_again?: {
                 /** Format: int64 */
                 round_number: string;
@@ -16571,6 +16590,13 @@ export interface components {
             /** Format: int64 */
             seq: string;
         };
+        SessionInboxQuery: {
+            /** @constant */
+            receipt_only?: "true";
+            record_key?: string;
+            /** Format: int64 */
+            capture_revision?: string;
+        };
         SessionFailure: {
             id: string;
             category: "authentication" | "configuration" | "tool_policy" | "validation" | "evidence" | "provider_network" | "timeout" | "interrupted" | "resources" | "internal";
@@ -19546,7 +19572,7 @@ export interface components {
         ProcessingImagesProposal: {
             proposal_id: string;
             job_id: string;
-            attempt_id?: string;
+            attempt_id: string;
             lot_id: string;
             summary: string;
             created_at: string;
@@ -19707,6 +19733,7 @@ export type PartOutput = components['schemas']['PartOutput']
 export type MatchingStock = components['schemas']['MatchingStock']
 export type EffectRecordCheck = components['schemas']['EffectRecordCheck']
 export type EffectAnswers = components['schemas']['EffectAnswers']
+export type StepRecord = components['schemas']['StepRecord']
 export type SupportedEffectResult = components['schemas']['SupportedEffectResult']
 export type ManualScope = components['schemas']['ManualScope']
 export type ManualPrepareScope = components['schemas']['ManualPrepareScope']
@@ -19882,6 +19909,7 @@ export type SessionPhotoView = components['schemas']['SessionPhotoView']
 export type SessionInboxItem = components['schemas']['SessionInboxItem']
 export type SessionInboxSubmission = components['schemas']['SessionInboxSubmission']
 export type SessionInboxReceipt = components['schemas']['SessionInboxReceipt']
+export type SessionInboxQuery = components['schemas']['SessionInboxQuery']
 export type SessionFailure = components['schemas']['SessionFailure']
 export type SessionFailureSummary = components['schemas']['SessionFailureSummary']
 export type SessionFailureCause = components['schemas']['SessionFailureCause']

@@ -1,3 +1,4 @@
+import type { RecordAsk } from '#/processing/agent-requests'
 import styled from 'styled-components'
 import {
   isPlaceholderSku,
@@ -39,7 +40,7 @@ type Props = {
   questions?: readonly FieldQuestionDto[]
   /** The category Research proposes for the lot's new Part, which prefills its start. */
   proposedCategoryId?: string
-  ask?: (step: string) => ((text: string, key: string) => Promise<void>) | undefined
+  ask?: (step: string) => RecordAsk | undefined
   save: Save
   disabled: boolean
   reportFor: (source: string) => (dirty: boolean) => void
@@ -210,16 +211,16 @@ function Source({
   }
 
   const step = field.origin.kind === 'step' ? field.origin.step : undefined
-  const send = step && ask?.(step)
+  const recordAsk = step && ask?.(step)
   return (
     <Stack>
       <FieldSourceChip batch={batch} label={label} field={field} />
-      {step && send && (
+      {step && recordAsk && (
         <AskControl
           step={STEP_LABELS[step]}
           value={field.value}
           prefill={`Please check the ${label.toLowerCase()} of ${record.label}.`}
-          send={send}
+          ask={recordAsk}
           storeKey={`${batch.id}:ask:${record.key}:${field.name}`}
           report={reportFor(`ask:${field.name}`)}
         />

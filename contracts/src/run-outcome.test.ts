@@ -6,6 +6,7 @@ import {
   notMade,
   onlyKept,
   recoverable,
+  roundNeed,
   unanswered,
 } from './run-outcome.ts'
 
@@ -107,8 +108,43 @@ test('a round needs somebody for anything not taken up, unknown or recoverable',
   expect(needs(taken, outcome({ recovery_action: 'resume_effect' }))).toBe(true)
   // Not over, though nothing says why.
   expect(needs(taken, outcome({}))).toBe(true)
-  expect(needs(made, kept)).toBe(true)
+  expect(needs(made)).toBe(true)
   expect(needs()).toBe(true)
+})
+
+test('a complete round asks about what a check missed until another check has answered', () => {
+  const missing = { certainty: 'confirmed', verification: 'missing_or_changed' } as const
+  const need = (dispatch_state: ManualRunDto['dispatch_state'], ...effects: Effect[]) =>
+    roundNeed({ ...finished(dispatch_state, ...effects), state: 'settled_complete' })
+  const fine = outcome({ certainty: 'confirmed', verification: 'matches' })
+
+  expect(need('finished', outcome({ ...missing, recovery_action: 'verify_effect' }))).toBe(
+    'recover',
+  )
+  for (const checking of ['queued', 'running'] as const) {
+    // The other record is the one being checked, or this one is. Neither has answered.
+    expect(need(checking, outcome(missing), fine)).toBe('check')
+    expect(need(checking, fine)).toBeNull()
+    expect(need(checking, outcome({ ...missing, target_deleted: true }))).toBeNull()
+  }
+})
+
+test('a round needs nobody once all it fell short in was kept or is settled', () => {
+  const settled = outcome({ rejected: true, needs_nobody: true })
+  const unsent = outcome({ not_sent_because: 'kept_as_found', needs_nobody: true })
+  const made = outcome({ certainty: 'confirmed' })
+  const needs = (...effects: Effect[]) => roundNeed(finished('finished', ...effects))
+
+  expect(needs(made, kept)).toBeNull()
+  expect(needs(made, settled)).toBeNull()
+  expect(needs(kept, unsent)).toBeNull()
+  expect(unanswered({ supported_effects: [settled, unsent] })).toEqual([])
+  expect(notMade({ supported_effects: [settled] })).toEqual([settled])
+  // What a kept record ruled out can still be prepared again.
+  expect(needs(kept, outcome({ not_sent_because: 'kept_as_found' }))).toBe('not_made')
+  expect(needs(settled, outcome({}))).toBe('not_made')
+  expect(needs(settled, outcome({ certainty: 'unknown' }))).toBe('check')
+  expect(needs(kept, outcome({ recovery_action: 'resume_effect' }))).toBe('recover')
 })
 
 test('an approved round needs somebody until it is queued', () => {
@@ -117,7 +153,7 @@ test('an approved round needs somebody until it is queued', () => {
     state: 'queued' as const,
   })
   expect(neverStarted(approved('not_requested'))).toBe(true)
-  expect(needsSomebody(approved('not_requested'))).toBe(true)
+  expect(roundNeed(approved('not_requested'))).toBe('queue')
   expect(neverStarted(approved('queued'))).toBe(false)
   expect(needsSomebody(approved('queued'))).toBe(false)
   expect(neverStarted(finished('finished'))).toBe(false)

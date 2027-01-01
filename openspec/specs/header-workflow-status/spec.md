@@ -252,9 +252,27 @@ The masthead chip SHALL be about one subject: one batch's Processing, or one imp
 
 #### Scenario: Two imports in one batch
 
-- **GIVEN** an open batch with no unfinished Processing, one import run settled incomplete and a second running
+- **GIVEN** an open batch with no unfinished Processing, one import run that needs recovery and a second running
 - **WHEN** the masthead chip renders
-- **THEN** it reads "Import failed · 1" over the first run's steps with no spinner, and counts the second as 1 more job.
+- **THEN** it reads "Import working" over the second run's steps, says "Import failed · 1" beside it, and counts the first as 1 more job.
+
+#### Scenario: An import that left changes out
+
+- **GIVEN** an open batch whose one import run is over, can recover nothing, and left out a change the operator can still do something about
+- **WHEN** the masthead chip renders
+- **THEN** it reads "Some import changes weren’t made", and never that the import failed, also while a check of another of its changes is queued.
+
+#### Scenario: A finished import that needs checking again
+
+- **GIVEN** an import run that completed, and a later check that couldn't find a file it added
+- **WHEN** the masthead chip renders on any page about other work
+- **THEN** the run is in its "+N" count and the workflow details list it as waiting for the operator, also while another check of the run is queued or under way.
+
+#### Scenario: A queued recovery that is all an import has left
+
+- **GIVEN** an import run that added its stock but not a note, with the note's recovery queued and nothing else to do
+- **WHEN** the masthead chip renders
+- **THEN** it reads as queued, and none of the run's steps waits for the operator.
 
 #### Scenario: An import beside queued Processing
 
@@ -329,7 +347,7 @@ The workflow details SHALL then say what is missing:
 
 ### Requirement: The Batches page counts every question
 
-The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose last round needs recovery, or whose lots are all approved, SHALL say so rather than that it needs an answer.
+The Batches page's count of questions for a batch, and Continue's, SHALL cover each open question an agent asked, each open match question and each field asked about, as the batch's own page lists them. An archived batch takes no answer to a match or field question, so it SHALL count neither. In the list, a batch whose last round needs recovery or left changes out that the operator can still do something about, or whose lots are all approved, SHALL say so rather than that it needs an answer. A batch whose last round nobody has queued SHALL never say that InvenTree is being worked in. It SHALL say it waits to be queued, unless it has Processing jobs queued or running, or it has an open question and a lot still to approve, which it says first.
 
 #### Scenario: Only a match question
 
@@ -342,6 +360,18 @@ The Batches page's count of questions for a batch, and Continue's, SHALL cover e
 - **GIVEN** a batch whose every lot is approved and whose last round completed, with a field question left open
 - **WHEN** the Batches page is opened
 - **THEN** the batch says "Complete".
+
+#### Scenario: Round never queued
+
+- **GIVEN** a batch with no Processing job queued or running and no question open, whose last round is approved and nobody has queued it
+- **WHEN** the Batches page is opened
+- **THEN** the batch says "Waiting to be queued".
+
+#### Scenario: Nothing left to do about a round
+
+- **GIVEN** a batch whose every lot is approved, and whose last round left out only a record the operator kept as it was found
+- **WHEN** the Batches page is opened
+- **THEN** the batch says "Approved", and not that it needs recovery or is complete.
 
 ### Requirement: The Batches page marks a batch it can't read
 
