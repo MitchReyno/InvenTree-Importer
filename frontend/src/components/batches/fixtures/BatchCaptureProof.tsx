@@ -1,4 +1,4 @@
-import { EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
+import { captureLot, captureNote, EMPTY_CAPTURE, OPERATOR_LOT } from '@invimport/contracts/testing'
 import type {
   BatchAttentionDto,
   CaptureEditDto,
@@ -453,8 +453,13 @@ function applyEdit(change: Change) {
       const { same_item_as: head, ...unmarked } = item
       return head && lotOf.get(head) !== item.lot_id ? unmarked : item
     })
+
     // `moveByOperator`: both lots' membership follows the move, and both count as edited.
-    const changed = { operator_edited: true, observation_set_version: revision }
+    const changed = (lot: CaptureSnapshotDto['lots'][number]) => ({
+      operator_edited: true,
+      observation_set_version: String(Number(lot.observation_set_version ?? 0) + 1),
+    })
+
     batch.lots = batch.lots.map((lot) => {
       if (moved?.lot_id === change.lot_id) {
         return lot
@@ -464,11 +469,11 @@ function applyEdit(change: Change) {
         return {
           ...lot,
           evidence_observation_ids: [...ids, change.observation_id],
-          ...changed,
+          ...changed(lot),
         }
       }
       return lot.id === moved?.lot_id
-        ? { ...lot, evidence_observation_ids: ids, ...changed }
+        ? { ...lot, evidence_observation_ids: ids, ...changed(lot) }
         : lot
     })
   } else if (change.kind === 'observation_same_item') {
@@ -508,14 +513,24 @@ function applyEdit(change: Change) {
     })
   } else if (change.kind === 'add_lot') {
     const index = batch.lots.length + 1
+    const id = lotId(index)
     batch.lots = [
       ...batch.lots,
-      {
-        ...batch.lots[0],
-        id: lotId(index),
+      captureLot({
+        id,
         label: change.label,
         contribution_key: lotId(index + 40),
-      },
+        part_subject_id: change.part_subject_id,
+      }),
+    ]
+    batch.notes = [
+      ...batch.notes,
+      captureNote({
+        id: lotId(index + 60),
+        subject_id: id,
+        text: change.note,
+        actor_id: batch.actor_id,
+      }),
     ]
   }
   batch.revision = revision

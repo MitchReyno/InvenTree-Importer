@@ -77,7 +77,14 @@ Round 6, 2027-01-02T04:30+11:00, Codex `gpt-6.3-astra` on `1cef3532e`: none bloc
 
 - Introduced: the choice's sequence test expected a refused choice to be told for ever, though the page drops it once the region is where it asked. About one sequence in 15,000 failed on correct code.
 - Introduced: a page test's marked regions weren't edited, and its lot had no set version.
-- Pre-existing: the fixture page kept the old revision of what it moved or marked. A move now also changes both lots' set version, and a mark asks for the lot to be looked at again, as on the server.
+- Pre-existing: the fixture page kept the old revision of what it moved or marked. A mark now also asks for the lot to be looked at again, as on the server.
+
+Round 7, 2027-01-02T04:43+11:00, Codex `gpt-6.3-astra` on `33e7c56d4`: none blocking, four Low, all fixed.
+
+- Introduced, in round 6's fix: the fixtures gave a lot's set version the batch's revision. It is the lot's own count of regions joining or leaving.
+- Pre-existing: a new lot on the fixture page copied the first lot's regions, a page test's move for a new lot didn't move the region, and its photos lacked required fields.
+
+Rounds 4 to 7 all found fixtures cast past the contract. That test file's batches and photos are now built by one helper each, which the contract checks.
 
 ## Open items
 

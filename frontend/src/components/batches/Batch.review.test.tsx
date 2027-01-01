@@ -7,9 +7,16 @@ import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { fixtureScope } from '#/test/render'
 import { expect, test, vi } from 'vitest'
-import { type MediaSnapshotDto } from '@invimport/contracts'
+import {
+  validate,
+  type CaptureEvidenceObservationDto,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+} from '@invimport/contracts'
+import { captureLot, captureNote } from '@invimport/contracts/testing'
 import type { ProcessingClient } from '#/processing/types'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { mediaId, photoEvidence, photoVersion } from '#/test/media-evidence'
 import { pickOption } from '#/test/picker'
 import { render } from '#/test/render'
 import { Batch } from '#/components/batches/Batch'
@@ -352,7 +359,10 @@ test('a failed delivery of saved instructions keeps its retry after the save rel
   ).toBeVisible()
 })
 
-const crystal = {
+/** The size of each crystal photo. */
+const crystalSize = { width: 9, height: 9 }
+
+const crystal: CaptureEvidenceObservationDto = {
   id: '90000000-0000-4000-8000-000000000001',
   evidence_version_id: '90000000-0000-4000-8000-000000000002',
   page: 1,
@@ -362,8 +372,8 @@ const crystal = {
     y: 0,
     width: 1,
     height: 1,
-    source_width: 9,
-    source_height: 9,
+    source_width: crystalSize.width,
+    source_height: crystalSize.height,
   },
   readings: { markings: ['16 MHz crystal'] },
   visible_count: null,
@@ -378,35 +388,64 @@ const crystal = {
 }
 
 /** One photo for each of these versions. */
-const crystalPhotos = (versions: string[]) =>
-  ({
+function crystalPhotos(versions: string[], revision = '9'): MediaSnapshotDto {
+  const files: MediaSnapshotDto = {
     batch_id: batchId,
-    revision: '9',
+    revision,
     groups: [],
-    evidence: versions.map((id, n) => ({
-      id: `90000000-0000-4000-8000-00000000010${n}`,
-      label: `Label ${n + 1}`,
-      linked_subject_ids: [a],
-      versions: [
-        {
-          id,
-          evidence_id: `90000000-0000-4000-8000-00000000010${n}`,
-          kind: 'original',
-          state: 'ready',
-          pages: [
-            {
-              page: 1,
-              width: crystal.region.source_width,
-              height: crystal.region.source_height,
-              preview_id: `90000000-0000-4000-8000-00000000020${n}`,
-            },
-          ],
-        },
-      ],
-    })),
+    evidence: versions.map((id, n) =>
+      photoEvidence(n + 1, `Label ${n + 1}`, {
+        linked_subject_ids: [a],
+        versions: [
+          photoVersion(n + 1, n + 1, {
+            id,
+            pages: [{ page: 1, ...crystalSize, preview_id: mediaId(n + 0x200) }],
+          }),
+        ],
+      }),
+    ),
     attachments: [],
     derivations: [],
-  }) as unknown as MediaSnapshotDto
+  }
+  validate('MediaSnapshot', files)
+
+  return files
+}
+
+interface RegionChange {
+  /** How far the batch has moved on: a photo restored is an event and no edit. */
+  edits?: number
+  events?: number
+  /** The lots the operator has changed. */
+  edited?: string[]
+  lots?: CaptureSnapshotDto['lots']
+  notes?: CaptureSnapshotDto['notes']
+}
+
+/** The batch with these regions, each on its lot. `sets` counts the regions that joined or left. */
+function withRegions(
+  regions: CaptureEvidenceObservationDto[],
+  sets: Record<string, number>,
+  change: RegionChange = {},
+): CaptureSnapshotDto {
+  const { edits = 0, events = edits, edited = [], lots = batch.lots, notes = batch.notes } = change
+  const snapshot: CaptureSnapshotDto = {
+    ...batch,
+    revision: String(Number(batch.revision) + edits),
+    cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + events) },
+    notes,
+    lots: lots.map((each) => ({
+      ...each,
+      evidence_observation_ids: regions.filter((r) => r.lot_id === each.id).map((r) => r.id),
+      observation_set_version: each.id in sets ? String(sets[each.id]) : null,
+      operator_edited: edited.includes(each.id),
+    })),
+    evidence_observations: regions,
+  }
+  validate('CaptureSnapshot', snapshot)
+
+  return snapshot
+}
 
 const crystalMedia = (): MediaClient => ({
   removalImpact: vi.fn(),
@@ -418,21 +457,27 @@ const crystalMedia = (): MediaClient => ({
 test('Batch sends the region move for a new lot at the revision that made the lot', async () => {
   const e = '30000000-0000-4000-8000-000000000007'
   const region = crystal
-  const regioned = { ...batch, evidence_observations: [region] } as typeof batch
-  const withLot = {
-    ...regioned,
-    revision: '13',
-    lots: [
-      ...regioned.lots,
-      lot(e, '16 MHz crystal', '70000000-0000-4000-8000-000000000013', null),
-    ],
-  }
+  const label = '16 MHz crystal'
+  const lots = [...batch.lots, captureLot({ id: e, label })]
+  const note = captureNote({
+    subject_id: e,
+    text: `Made from region “${label}”.`,
+    actor_id: batch.actor_id,
+  })
+  const notes = [...batch.notes, note]
+  const made = withRegions([region], { [a]: 1 }, { edits: 1, lots, notes })
+  const placed = { ...region, lot_id: e, operator_edited: true, revision: '14' }
+  const filled = withRegions(
+    [placed],
+    { [a]: 2, [e]: 1 },
+    { edits: 2, edited: [a, e], lots, notes },
+  )
   history.replaceState(null, '', `#${batchId}/review/map`)
   const user = userEvent.setup()
   const client = {
-    read: vi.fn(async () => regioned),
+    read: vi.fn(async () => withRegions([region], { [a]: 1 })),
     edit: vi.fn(async (_id: string, request: { change: { kind: string } }) =>
-      request.change.kind === 'add_lot' ? withLot : { ...withLot, revision: '14' },
+      request.change.kind === 'add_lot' ? made : filled,
     ),
   } as unknown as Client
   const media = crystalMedia()
@@ -451,8 +496,8 @@ test('Batch sends the region move for a new lot at the revision that made the lo
     await screen.findByRole('button', { name: 'New lot from region: 16 MHz crystal' }),
   )
   await waitFor(() => expect(client.edit).toHaveBeenCalledTimes(2))
-  const [made, moved] = vi.mocked(client.edit).mock.calls
-  expect(made[1]).toEqual({
+  const [added, moved] = vi.mocked(client.edit).mock.calls
+  expect(added[1]).toEqual({
     expected_revision: '12',
     change: {
       kind: 'add_lot',
@@ -470,6 +515,11 @@ test('Batch sends the region move for a new lot at the revision that made the lo
       shown: { lot_id: region.lot_id, group: [region.id] },
     },
   })
+  await waitFor(() =>
+    expect(screen.getByRole('list', { name: 'Regions of Label 1' })).toHaveTextContent(
+      '16 MHz crystal → supports 16 MHz crystal',
+    ),
+  )
 })
 
 test('a move refused because another photo was restored shows that region, and can be chosen again', async () => {
@@ -483,43 +533,13 @@ test('a move refused because another photo was restored shows that region, and c
     same_item_as: crystal.id,
   }
 
-  // The server lists a lot's active observations on the lot too.
-  const showing = (
-    observations: (typeof crystal)[],
-    change: object = {},
-    setVersion = crystal.revision,
-  ) =>
-    ({
-      ...batch,
-      ...change,
-      lots: batch.lots.map((lot) => ({
-        ...lot,
-        evidence_observation_ids: observations
-          .filter((item) => item.lot_id === lot.id)
-          .map((item) => item.id),
-        ...(lot.id === a ? { observation_set_version: setVersion, operator_edited: true } : {}),
-      })),
-      evidence_observations: observations,
-    }) as unknown as typeof batch
-
-  const hidden = showing([first])
+  const hidden = withRegions([first], { [a]: 2 }, { edited: [a] })
   // Restoring a photo raises the batch's event sequence, and not its revision.
-  const restored = showing([first, again], {
-    cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + 1) },
-  })
+  const restored = withRegions([first, again], { [a]: 2 }, { events: 1, edited: [a] })
   // The two are then in different lots, so the mark ends.
   const { same_item_as: _mark, ...unmarked } = again
-  const revision = String(Number(batch.revision) + 1)
-  const taken = { ...first, lot_id: null as unknown as string, revision }
-  // `bumpObservationSet`: the lot it leaves takes the move's revision as its set's version.
-  const moved = showing(
-    [taken, unmarked],
-    {
-      revision,
-      cursor: { ...batch.cursor, sequence: String(Number(batch.cursor.sequence) + 2) },
-    },
-    revision,
-  )
+  const taken = { ...first, lot_id: null, revision: '13' }
+  const moved = withRegions([taken, unmarked], { [a]: 3 }, { edits: 1, events: 2, edited: [a] })
   history.replaceState(null, '', `#${batchId}/review/map`)
   const user = userEvent.setup()
   const client = {
@@ -563,7 +583,7 @@ test('a move refused because another photo was restored shows that region, and c
   expect(screen.getByRole('combobox', { name: 'Move 16 MHz crystal to' })).toBeDisabled()
   const both = [crystal.evidence_version_id, again.evidence_version_id]
   // Restoring raises the media revision.
-  vi.mocked(media.snapshot).mockResolvedValue({ ...crystalPhotos(both), revision: '10' })
+  vi.mocked(media.snapshot).mockResolvedValue(crystalPhotos(both, '10'))
   await act(() =>
     cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'media', batchId) }),
   )
