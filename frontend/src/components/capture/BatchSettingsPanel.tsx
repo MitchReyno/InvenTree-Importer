@@ -150,6 +150,7 @@ export function BatchSettingsPanel({
   const values = watch()
   const { order: heldOrder, refresh: refreshOrder } = useBatchOrder(batch, ports?.workspace)
   // An order that is on can be turned off wherever the app now writes.
+  // TODO(#1895): nothing here says that this app can't make the order that is on.
   const ordersShown = writesTo?.purchaseOrders || values.intent.purchase_order?.enabled
   const orderHolds = heldOrder ? holdsSettings(heldOrder) : false
   // Why the last change to the order was put back, until the next change to a setting.
