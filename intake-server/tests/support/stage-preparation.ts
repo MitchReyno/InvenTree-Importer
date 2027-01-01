@@ -234,16 +234,38 @@ export async function selectDatasheet(
   fixture: ManualFixture,
   batchId: string,
   lotId: string,
-  choice: { version: string } | 'declined' | 'unset',
+  choice: AttachmentChoice,
 ) {
-  const [mode, version] = typeof choice === 'string' ? [choice, null] : ['selected', choice.version]
   const partSubjectId = (await snapshotOf(fixture, batchId)).lots.find(
     (lot) => lot.id === lotId,
   )!.part_subject_id!
+  await selectAttachment(fixture, batchId, { kind: 'part', id: partSubjectId }, choice)
+}
+
+type AttachmentChoice = { version: string } | 'declined' | 'unset'
+
+/** Chooses the one file a Part or a lot has as its attachment, or none. */
+export async function selectAttachment(
+  fixture: ManualFixture,
+  batchId: string,
+  subject: { kind: 'part' | 'lot'; id: string },
+  choice: AttachmentChoice,
+) {
+  const [mode, version] = typeof choice === 'string' ? [choice, null] : ['selected', choice.version]
+  const destination = `${subject.kind}_attachment`
   await fixture.db.pool.query(
     `INSERT INTO media_attachment_selection(id,batch_id,subject_id,subject_kind,mode,version_id,destination,revision,actor_id)
-   VALUES($1,$2,$3,'part',$6,$4,'part_attachment',
+   VALUES($1,$2,$3,$7,$6,$4,$8,
      (SELECT coalesce(max(revision),0)+1 FROM media_attachment_selection WHERE subject_id=$3),$5)`,
-    [randomUUID(), batchId, partSubjectId, version, fixture.identity.actor, mode],
+    [
+      randomUUID(),
+      batchId,
+      subject.id,
+      version,
+      fixture.identity.actor,
+      mode,
+      subject.kind,
+      destination,
+    ],
   )
 }

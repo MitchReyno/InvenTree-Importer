@@ -71,6 +71,16 @@ PR-A delivers #1717 and the rest of #1505. PR-Z archives the change.
   - Pre-existing, since #1500: with one Part in InvenTree as two of the batch's, Added linked a change to the Part that had cleared it.
   - **Pass over the fixes:** searched `git grep -nE "part_subject_id" -- frontend/src/changes frontend/src/components/changes`. The other uses name a new Part's record or group steps, where the planned subject is right. **Tried:** a lot with no Part, no lot at all, and a new Part's step whose lot moved.
 
+- **2027-01-02T02:54+11:00, round 8 (`f6dbf7f61`, same reviewer), three blocking, all Introduced and fixed:**
+  - A datasheet for a manufacturer part InvenTree already had named a lot that never chose one.
+  - Moving a lot to another Part with another file, or none, ended the first Part's step.
+  - The design said pages always bring the whole document, which a size limit prevents.
+  - **Shared rule not converging:** the first is round 6's class again. Instead of one more case, a seeded test now compares the answer with real preparation after every change. Putting the first defect back fails it.
+  - **Found by that test, Introduced and fixed:** a whole document beside a manufacturer part's pages stayed wanted once it was chosen itself, although it would then go as the datasheet.
+  - **Pass over the fixes:** searched `git grep -nE "sentAs|by: 'file'|by: 'maker'|filesFor|overInvenTreeLimit"`. Only `standingOf` reads how a file is sent. **Found and fixed:** a lot whose Match answer was reset went by the first Part's cleared file and went quiet, although its own Part had the file. **Tried:** a lot on another Part, a new one and none, each with its own file chosen and declined; a document too large to send; and photos and files chosen both ways.
+  - **Not covered by the seeded test:** new Parts, moves and splits, which the unit tests cover.
+  - The guidelines were read only after these edits had begun, for the fourth time. Editing then stopped until all were read, and the edits were checked against them: the seed count moved to the run profile.
+
 ## Remaining limits
 
 - Introduced in part: #1842, a file chosen after its lot was added.

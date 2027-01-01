@@ -95,6 +95,10 @@ function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDr
           number === want.number && sameRecord(want.company, chosenCompany(company, made)),
       )
     }
+    case 'maker': {
+      const chosen = choices.companies.get(`${lotId}:${want.part}:manufacturer`)
+      return ofPart(want.part, lotId, choices, chosen, () => true)
+    }
     case 'image': {
       const chosen = choices.images.get(lotId)
       return chosenStanding(chosen && chosen.part === want.versionId)
@@ -107,11 +111,13 @@ function standingOf(want: OneWant, lotId: string, choices: Choices, made: MadeDr
       )
     }
     case 'file': {
-      const chosen = chosenFile(want.partSubjectId, lotId, choices)
-      const isSource = want.withSource && chosen?.source === want.digest
-      return chosenStanding(
-        chosen === undefined ? chosen : chosen?.digest === want.digest || isSource,
-      )
+      const answers = filesFor(want, lotId, choices).filter((file) => file !== undefined)
+
+      const sends = (file: ChosenFile | null) =>
+        (want.sentAs !== 'source' && file?.digest === want.digest) ||
+        (want.sentAs !== 'chosen' && file?.source === want.digest)
+
+      return chosenStanding(answers.length ? answers.some(sends) : undefined)
     }
   }
 }
@@ -158,13 +164,26 @@ const chosenCompany = (company: CompanyPartChoiceDto['company'], made: MadeDraft
     ? { pk: made.get(company.draft_id) ?? null, draft: company.draft_id }
     : { pk: company.pk, draft: null }
 
-/** The lot's own file, or its Part's, which is the step's own Part while that one never had any. */
-function chosenFile(partSubjectId: string | null, lotId: string, { files, subjects }: Choices) {
+/**
+ * The files that answer for a lot: its own, or its Part's. On another Part, new or not, it goes by
+ * the one the step was planned from, which keeps its file. With no Part for now it may be either.
+ */
+function filesFor(
+  { partSubjectId, part }: Extract<OneWant, { by: 'file' }>,
+  lotId: string,
+  { files, parts, subjects }: Choices,
+): (ChosenFile | null | undefined)[] {
   if (partSubjectId === null) {
-    return files.get(lotId)
+    return [files.get(lotId)]
   }
-  const own = files.get(subjects.get(lotId) ?? partSubjectId)
-  return own === undefined ? files.get(partSubjectId) : own
+  const planned = files.get(partSubjectId)
+  const now = subjects.get(lotId)
+  const own = now ? files.get(now) : undefined
+  if (!parts.has(lotId)) {
+    return [own, planned]
+  }
+  const isOnPart = part !== null && parts.get(lotId) === part
+  return [isOnPart && own !== undefined ? own : planned]
 }
 
 /** Steps that only make a record others need, so a lot wants one for what it is needed by. */

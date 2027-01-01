@@ -1,4 +1,5 @@
 import { canonical } from '@invimport/contracts/json'
+import { overInvenTreeLimit } from '@invimport/contracts/media'
 import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
 import {
   draftCreateKey,
@@ -43,9 +44,18 @@ export type OneWant =
   | { by: 'photo'; digest: string }
   /**
    * The one file chosen for a Part of the batch, or for the lot itself when that is null.
-   * `withSource` when the document it was cut from is sent beside it.
+   * `source` is for the document the chosen pages were cut from, which is sent beside them.
    */
-  | { by: 'file'; partSubjectId: string | null; digest: string; withSource: boolean }
+  | {
+      by: 'file'
+      partSubjectId: string | null
+      /** The Part's number in InvenTree, once it has one. */
+      part: string | null
+      digest: string
+      sentAs: 'chosen' | 'source' | 'either'
+    }
+  /** Any manufacturer part on a Part. Which one a record already in InvenTree is isn't planned. */
+  | { by: 'maker'; part: string }
 
 /** What a lot has to have chosen to want a step: one thing, every one of some, or any of them. */
 export type Want = OneWant | { by: 'all' | 'any'; wants: OneWant[] }
@@ -239,7 +249,13 @@ export function plannedWrite(
       const part = partRef(planned, fill.part, fill.partSubjectId)
       const { blobDigest: digest } = fill.version
       const { partSubjectId } = fill
-      const want = { by: 'file' as const, partSubjectId, digest, withSource: false }
+      const want = {
+        by: 'file' as const,
+        partSubjectId,
+        part: part.pk,
+        digest,
+        sentAs: 'chosen' as const,
+      }
       return { place: 'datasheet', on: [part], value: digest, want }
     }
     case 'part_image': {
@@ -261,8 +277,9 @@ export function plannedWrite(
       const { blobDigest: digest } = file.version
       const { partSubjectId } = file
       // Only a new Part's PDF has a comment, and only that one takes its whole document along.
-      const withSource = Boolean(file.comment)
-      const want = { by: 'file' as const, partSubjectId, digest, withSource }
+      const canGoBeside = file.comment && !overInvenTreeLimit(file.version.byteSize)
+      const sentAs = canGoBeside ? 'either' : 'chosen'
+      const want = { by: 'file', partSubjectId, part: part.pk, digest, sentAs } as const
       return { place: `attachment:${digest}`, on: [part], value: '', want }
     }
     case 'manufacturer_datasheet': {
@@ -270,10 +287,8 @@ export function plannedWrite(
       if (!sheet) {
         return null
       }
-      const on = [
-        partRef(planned, sheet.part, sheet.partSubjectId),
-        makerRef(planned, sheet.manufacturerPart),
-      ]
+      const part = partRef(planned, sheet.part, sheet.partSubjectId)
+      const on = [part, makerRef(planned, sheet.manufacturerPart)]
       const maker = plan.existingPartChanges?.find(
         (item) =>
           item.kind === 'add_manufacturer_part' &&
@@ -282,11 +297,15 @@ export function plannedWrite(
       )
       const { blobDigest: digest } = sheet.version
       const { partSubjectId } = sheet
-      const withSource = sheet.document === 'full_document'
-      const file = { by: 'file' as const, partSubjectId, digest, withSource }
-      const want: Want = maker
-        ? { by: 'all', wants: [companyWant(planned, maker as CompanyPartAddition), file] }
-        : file
+      const sentAs = sheet.document === 'full_document' ? 'source' : 'chosen'
+      const file = { by: 'file', partSubjectId, part: part.pk, digest, sentAs } as const
+      const wants: OneWant[] = [file]
+      if (maker) {
+        wants.push(companyWant(planned, maker as CompanyPartAddition))
+      } else if (sheet.part !== null) {
+        wants.push({ by: 'maker', part: sheet.part })
+      }
+      const want = { by: 'all' as const, wants }
       return { place: sheet.document, on, value: sheet.version.blobDigest, want }
     }
     case 'stock_attachment': {
@@ -299,7 +318,7 @@ export function plannedWrite(
       const { stockOperationKey: lotId, blobDigest: digest } = file
       // A file chosen both ways is attached once, so either keeps it wanted.
       const wants: OneWant[] = [
-        { by: 'file', partSubjectId: null, digest, withSource: false },
+        { by: 'file', partSubjectId: null, part: null, digest, sentAs: 'chosen' },
         { by: 'photo', digest },
       ]
       return { ...byKey(canonical(['stock', lotId, digest])), want: { by: 'any', wants } }

@@ -10,7 +10,7 @@ import {
   manufacturerPartAddition,
   supplierPartAddition,
 } from '#test/support/existing-part-changes.ts'
-import { BOOK, PAGES, placedKeys } from '#test/support/manufacturer-datasheets.ts'
+import { BOOK, LARGE_BOOK, PAGES } from '#test/support/manufacturer-datasheets.ts'
 import { newRecordsPlan } from '#test/support/new-records-plan.ts'
 import { orderLot, orderOf, orderPlan, PLANNED_SUPPLIER_PART } from '#test/support/order-plan.ts'
 import {
@@ -26,7 +26,7 @@ import {
   SHEET,
   twoLotPlan,
 } from '#test/support/two-lot-plans.ts'
-import { plannedWrite, type Planned, type StepKind } from './same-change.ts'
+import type { Planned, StepKind } from './same-change.ts'
 import { everyLotOf, saidSince, wantedBy, type Choices } from './wanted-by.service.ts'
 
 const AT = new Date('2026-01-02T10:00:00.000Z')
@@ -254,10 +254,10 @@ describe('wanted-by.service', () => {
   const NEW_PART = newRecords.plan.parts[0]!.subjectId
   const photo = newRecords.plan.attachments[0]!
   const held = heldSheets()
-  // Other pages of the same book still bring it along.
-  const wholeKey = placedKeys('held', PAGES)[1]
   const byFile = (of: string) => (digest: string | null) => ({
-    files: new Map([[of, digest && chosenFile(digest, BOOK.blobDigest)]]) as Choices['files'],
+    files: new Map([
+      [of, digest && chosenFile(digest, digest === PAGES.blobDigest ? BOOK.blobDigest : null)],
+    ]) as Choices['files'],
   })
   const FILES: [string, Planned, string, string, (chosen: string | null) => Partial<Choices>][] = [
     ['datasheet_fill', partSteps, LOT_A, SHEET.blobDigest, byFile(PART_SUBJECT)],
@@ -296,10 +296,6 @@ describe('wanted-by.service', () => {
         assert.include(wants(file) ?? [], lot)
         assert.include(wants(file, split) ?? [], half)
         for (const other of [null, 'f'.repeat(64)]) {
-          if (other !== null && operationKey === wholeKey) {
-            assert.include(wants(other) ?? [], lot)
-            continue
-          }
           assert.deepEqual(wants(other), [])
           assert.deepEqual(wants(other, split), [])
         }
@@ -332,6 +328,48 @@ describe('wanted-by.service', () => {
     assert.deepEqual(of([chose(LOT_A, 'manufacturer', maker)], split), [half])
   })
 
+  test('a datasheet for a manufacturer part InvenTree has is for the lots that chose one', () => {
+    const of = (...companies: Company[]) =>
+      wanting(
+        held,
+        'manufacturer_datasheet',
+        choices({
+          companies: new Map(companies),
+          files: new Map([[PART_SUBJECT, chosenFile(PAGES.blobDigest, BOOK.blobDigest)]]),
+        }),
+      )
+    const maker = { company: ACME, number: 'MPN-1' }
+    assert.deepEqual(of(chose(LOT_A, 'manufacturer', maker)), [LOT_A])
+    assert.deepEqual(of(chose(LOT_A, 'manufacturer', null)), [])
+  })
+
+  test('a lot moved to another Part leaves the file with the one it was for', () => {
+    const second = id(406)
+    const sheet = chosenFile(SHEET.blobDigest)
+    const moved = (to: string | null | undefined, own: ChosenFile | null, planned = sheet) =>
+      wanting(
+        partSteps,
+        'datasheet_fill',
+        choices({
+          subjects: new Map([[LOT_A, second]]),
+          parts: new Map<string, string | null>(to === undefined ? [] : [[LOT_A, to]]),
+          files: new Map<string, ChosenFile | null>([
+            [PART_SUBJECT, planned],
+            [second, own],
+          ]),
+        }),
+      )
+    for (const own of [null, chosenFile(OTHER_SHEET.blobDigest)]) {
+      assert.include(moved('999', own) ?? [], LOT_A)
+      assert.include(moved(null, own) ?? [], LOT_A)
+      // The batch's other Part is this one in InvenTree, so its own choice counts.
+      assert.notInclude(moved(EXISTING_PART, own) ?? [], LOT_A)
+      assert.include(moved(undefined, own) ?? [], LOT_A)
+    }
+    // With no Part for now it may come back to either.
+    assert.include(moved(undefined, sheet, chosenFile(OTHER_SHEET.blobDigest)) ?? [], LOT_A)
+  })
+
   test('a file chosen for a lot and as its photo is wanted while either has it', () => {
     const digest = photo.blobDigest
     const of = (file: string | null, stock: (string | null)[]) =>
@@ -357,15 +395,24 @@ describe('wanted-by.service', () => {
       const partAttachments = [{ ...file!, version, comment }]
       const planned = { ...newRecords, plan: { ...newRecords.plan, partAttachments } }
       const operationKey = partTransferKey(partAttachments[0]!)
-      const { want } = plannedWrite(planned, { kind: 'part_attachment', operationKey })!
-      assert(want.by === 'file')
-      return chosen.digest === want.digest || (want.withSource && chosen.source === want.digest)
+      const effects = [
+        {
+          ...newRecords.plan.effects.find(({ kind }) => kind === 'part_attachment')!,
+          operationKey,
+        },
+      ]
+      const files = new Map([[NEW_PART, chosen]])
+      const given = { ...planned, plan: { ...planned.plan, effects } } as Planned
+      return Boolean(wantedBy(given, operationKey, choices({ files }), NONE)?.length)
     }
     const pages = chosenFile(PAGES.blobDigest, BOOK.blobDigest)
     const book = chosenFile(BOOK.blobDigest)
     assert.isTrue(wants(BOOK, FULL_DATASHEET_COMMENT, pages))
     assert.isTrue(wants(BOOK, FULL_DATASHEET_COMMENT, book))
     assert.isTrue(wants(BOOK, DATASHEET_COMMENT, pages))
+    // InvenTree takes no document this large, so its pages go alone.
+    const large = chosenFile(PAGES.blobDigest, LARGE_BOOK.blobDigest)
+    assert.isFalse(wants(LARGE_BOOK, DATASHEET_COMMENT, large))
     assert.isFalse(wants(PAGES, DATASHEET_COMMENT, book))
     // A file of no such kind goes alone, so its source isn't sent.
     assert.isFalse(wants(BOOK, null, pages))

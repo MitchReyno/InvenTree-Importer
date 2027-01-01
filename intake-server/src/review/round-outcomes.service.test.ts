@@ -37,7 +37,6 @@ const REFUSED = caseNamed('stock_create_currency_unsupported').response
 /** What a batch's lots chose for their Parts: nothing, here. */
 const CHOICES = [
   /JOIN LATERAL/,
-  /SELECT DISTINCT ON \(c\.lot_id, c\.part_pk, c\.role\)/,
   /media_image_selection/,
   /SELECT id, part_subject_id FROM public.capture_lot/,
 ]
@@ -48,6 +47,7 @@ function batchRoutes({
   split = [] as [from: string, to: string][],
   excluded = [] as string[],
   confirmed = {} as Record<string, Date>,
+  makers = [] as string[],
   files = [] as [subject: string, digest: string, source: string][],
 } = {}): Route[] {
   return [
@@ -80,6 +80,21 @@ function batchRoutes({
           Buffer.from(digest, 'hex'),
           Buffer.from(source, 'hex'),
         ]),
+    },
+    {
+      match: /SELECT DISTINCT ON \(c\.lot_id, c\.part_pk, c\.role\)/,
+      reply: () =>
+        makers.map((lot_id) => ({
+          lot_id,
+          part_pk: '144',
+          role: 'manufacturer',
+          observation_id: testId('b', 1),
+          target_context_id: testId('b', 2),
+          company_pk: '71',
+          draft_id: null,
+          supplier_draft_id: null,
+          number: 'MPN-1',
+        })),
     },
     ...CHOICES.map((match) => ({ match, reply: () => [] })),
     {
@@ -216,8 +231,12 @@ describe('round-outcomes.service', () => {
   test('a book whose pages were attached can’t go again, since no round adds one alone', async () => {
     const { partSubjectId } = ON.held
     const files: [string, string, string][] = [[partSubjectId, PAGES.blobDigest, BOOK.blobDigest]]
-    const run = await startDatasheets('held', PAGES, { routes: batchRoutes({ files }) })
+    const makers: string[] = []
+    const run = await startDatasheets('held', PAGES, {
+      routes: batchRoutes({ files, makers }),
+    })
     const line = run.plan.operations[0]!.operationKey
+    makers.push(line)
     run.answer(([method, kind]) => {
       if (method === 'sendSupported' && kind === 'create_stock') {
         return REFUSED
