@@ -48,3 +48,4 @@
 
 - Queueing a lot again starts both its stages over, so the card's advice could cost the other stage's work. It now says so.
 - A test's job named a lot outside its batch.
+- A second reading of the same commit: shortening notes can't help a lot over the limit of 64 media versions. Each text now says to remove photos or documents, and that shortening long notes may be enough.

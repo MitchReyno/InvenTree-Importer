@@ -48,7 +48,7 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
   media_not_ready:
     'A photo or document this work uses isn’t ready: it is still being prepared, or it couldn’t be read. This retained input is no longer current.',
   media_input_capacity:
-    'This lot has more photos, documents and notes than one session can take, so no new session can start for it. Remove some, or shorten its notes.',
+    'This lot has more photos, documents and notes than one session can take, so no new session can start for it. Remove some photos or documents. If its notes are long, shortening them may be enough.',
   worker_version_conflict:
     'This retained attempt uses an older fixture version. Start a new attempt to continue.',
   unsupported_processing_input:
@@ -59,7 +59,7 @@ const blockerLabels: Record<NonNullable<Job['blocked_code']>, string> = {
 
 /** Since its wait failed, the lot may have been cut down, or Match may have skipped this step. */
 const TOO_LARGE_TO_START =
-  'This lot had more photos, documents and notes than one session can take, so none started. If it still needs this step, remove some or shorten its notes, unless you already have, then queue it again. That starts both its Research and its Images over, where Match lets them run.'
+  'This lot had more photos, documents and notes than one session can take, so none started. If it still needs this step, remove some photos or documents, unless you already have. If its notes are long, shortening them may be enough. Then queue it again. That starts both its Research and its Images over, where Match lets them run.'
 
 function blockerAdvice(job: Job) {
   if (!job.blocked_code) {

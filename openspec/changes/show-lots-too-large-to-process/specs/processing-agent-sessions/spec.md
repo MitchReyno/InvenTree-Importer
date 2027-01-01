@@ -4,7 +4,7 @@
 
 ### Requirement: A lot over a session's limits says so
 
-In a live batch, a lot whose photos, documents and their notes are more than one session takes SHALL be shown in its own state with that as the reason, and SHALL NOT read as replaced by other work. A lot refused for its size when a session was due to take it SHALL be shown as Failed with the same reason until it is queued again. The reason SHALL say to remove some or shorten the notes.
+In a live batch, a lot whose photos, documents and their notes are more than one session takes SHALL be shown in its own state with that as the reason, and SHALL NOT read as replaced by other work. A lot refused for its size when a session was due to take it SHALL be shown as Failed with the same reason until it is queued again. The reason SHALL say to remove photos or documents, and that shortening long notes may be enough.
 
 #### Scenario: A lot fails its first wait
 

@@ -20,9 +20,9 @@ describe('start-fresh', () => {
     for (const code of START_FRESH_REFUSALS) {
       expect(refusal(code)).toBe(START_FRESH_REFUSAL_TEXT[code])
     }
-    for (const code of ['media_input_capacity', 'processing_input_capacity']) {
-      expect(refusal(code)).toMatch(/Remove some.*shorten the notes/)
-    }
+    // Shortening notes can't help a lot with too many photos, so it is never the only advice.
+    expect(refusal('media_input_capacity')).toMatch(/Remove some photos or documents.*may be/)
+    expect(refusal('processing_input_capacity')).toMatch(/Shorten long notes, or remove some/)
     expect(refusal('stale_attempt')).toMatch(/^The session changed/)
     expect(refusal('revision_conflict')).toMatch(/^The batch changed/)
     expect(refusal('internal_error')).toBeUndefined()

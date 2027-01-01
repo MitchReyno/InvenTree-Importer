@@ -28,7 +28,7 @@ export const START_FRESH_REFUSAL_TEXT: Record<StartFreshRefusal, string> = {
   media_not_ready:
     'A photo or document this lot uses isn’t ready. Wait for it if it is still being prepared; replace or unlink it in Capture if it couldn’t be read.',
   media_input_capacity:
-    'There are more photos, documents or notes here than one session can take. Remove some, or shorten the notes, first.',
+    'There are more photos, documents or notes here than one session can take. Remove some photos or documents first. If the notes are long, shortening them may be enough.',
   session_not_replaceable: 'Only a failed, stopped or interrupted session can start fresh.',
   session_reap_pending:
     'An earlier attempt still holds its slot until its process is confirmed stopped.',
@@ -43,7 +43,7 @@ export const START_FRESH_REFUSAL_TEXT: Record<StartFreshRefusal, string> = {
   unsupported_processing_input:
     'The lot’s inputs include something sessions can’t take, such as a selected Part attachment.',
   processing_input_capacity:
-    'The session’s new input would be larger than one session allows. Remove some photos, documents or notes, or shorten the notes, first.',
+    'The session’s new input would be larger than one session allows. Shorten long notes, or remove some photos or documents, first.',
   processing_channel_unconfigured:
     'Processing setup is required: no private runner channel is configured.',
 }
