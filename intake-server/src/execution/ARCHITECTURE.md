@@ -187,7 +187,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 
 ### `/5` on InvenTree 1.7
 
-**Qualified.** On 2027-01-01, `pnpm dev:qualify` ran on the local development InvenTree 1.7.8 (API 570), designated as `inventree-effects/2` and served through its media proxy, at commit `f6e884a2d`. All 173 checks passed; [the output](https://github.com/MitchReyno/InvenTree-Importer/pull/1721#issuecomment-8276994696) is on the pull request. It covered:
+**Qualified.** On 2027-01-01, `pnpm dev:qualify` ran on the local development InvenTree 1.7.8 (API 570), designated as `inventree-effects/2` and served through its media proxy, at commit `f6e884a2d`. All 173 checks passed ([output](https://github.com/MitchReyno/InvenTree-Importer/pull/1721#issuecomment-8276994696)). It covered:
 
 - a new Part and what it needs, each created and read back: a category and its parameter, a manufacturer, the Part with a tag and an image, a parameter value, a manufacturer part, a supplier part, and a datasheet on the Part and on its manufacturer part;
 - stock for it with a batch code, packaging, a tag, a zero price and a currency, one note, a photo and its barcode;
@@ -210,7 +210,7 @@ A recorded run against a real server is the only evidence for a real-server clai
 - a lost reply to a write that isn't an order's, and `verify_effect`, `resend_link` or `settle_without_link`, which rest on the mock;
 - a permission missing from the writer's role, and any server other than the local stack.
 
-[The qualification's guide](../dev/qualification/README.md) says how to run it again. Do so when a write kind or the local InvenTree's version changes, and replace this result.
+Run it again, as [its guide](../dev/qualification/README.md) says, when a write kind or the local InvenTree's version changes, and replace this result.
 
 ### `/4` on InvenTree 1.5.0
 
