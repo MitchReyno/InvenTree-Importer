@@ -1207,20 +1207,19 @@ describe('Added', () => {
     expect(screen.getByRole('button', { name: 'Needs attention, 1' })).toBeVisible()
   })
 
-  it('a refused lot left out since is still counted as refused, though its round needs nobody', () => {
-    const refused = fourthRound(4, {
+  /** A round whose one lot InvenTree refused, with what the server marks its two steps with. */
+  function refusedRound(n: number, marks: Partial<SupportedEffectResultDto>) {
+    const refused = fourthRound(n, {
       stock: { certainty: 'none', rejected: true },
       link: NONE,
       dispatch: 'finished',
     })
-    const settled = {
-      ...refused,
-      supported_effects: refused.supported_effects!.map((effect) => ({
-        ...effect,
-        may_prepare_again: true as const,
-        needs_nobody: true as const,
-      })),
-    }
+    const steps = refused.supported_effects!.map((effect) => ({ ...effect, ...marks }))
+    return { ...refused, supported_effects: steps }
+  }
+
+  it('a refused lot left out since is still counted as refused, though its round needs nobody', () => {
+    const settled = refusedRound(4, { may_prepare_again: true, needs_nobody: true })
     const excluded = { reason: 'Damaged', at: '2026-12-27T00:00:00Z' }
     const lots = batch.lots.map((lot) => (lot.id === lotD ? { ...lot, excluded } : lot))
     const read = workspace([confirmed, settled])
@@ -1257,17 +1256,13 @@ describe('Added', () => {
   ])('a page open on %s links to every round instead of filtering it', async (_case, opened) => {
     const user = userEvent.setup()
 
-    const short = run(2, {
-      state: 'settled_incomplete',
-      effect_certainty: 'none',
-      operations: [operation(lotC, 'none', null)],
-    })
-    const read = workspace([confirmed, short])
+    const read = workspace([confirmed, refusedRound(2, { may_prepare_again: true })])
+    const free = { lot_id: lotD, reviewed: true, issues: [] }
 
     const page = (focusedRunId?: string) => (
       <Added
-        batch={{ ...batch, lots: batch.lots.filter(({ id: lot }) => [lotA, lotC].includes(lot)) }}
-        workspace={{ ...read, lots: read.lots.filter(({ lot_id: lot }) => lot !== lotB) }}
+        batch={{ ...batch, lots: batch.lots.filter(({ id: lot }) => [lotA, lotD].includes(lot)) }}
+        workspace={{ ...read, lots: [read.lots[0]!, free] }}
         focusedRunId={focusedRunId}
         busy={false}
         command={vi.fn()}
