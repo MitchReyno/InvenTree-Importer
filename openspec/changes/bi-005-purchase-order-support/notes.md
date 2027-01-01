@@ -119,8 +119,7 @@ Recorded on 2026-12-29 from the local InvenTree 1.7.8, on records made for it an
 
 ## Open items
 
-- **Pre-existing, #1603:** an issue about a new category, template or manufacturer can name a lot whose Part is already made. Found in PR-C's review, which fixed the same for suppliers.
-- **Introduced, #1378:** its case, a new supplier InvenTree already has, can now also be reached through a Part. Its own fix waits for PR-C.
+None. #1378 and #1603, listed here earlier, are fixed.
 
 ## Review rounds
 
@@ -403,3 +402,67 @@ My own pass read each page against the server's rules for the same setting, look
 - **A stopped round, or one with an unknown result,** still counts as adding, because it can go on.
 - **A round that was given up** has no live claim, so its lot can be prepared again and still counts.
 - **The sentence "after that one is added"** in Changes is true before approval, while a round runs and after it.
+
+**PR-H, own pass before round 1.** Searched for every reader of `purchaseOrders`, every place that said orders were off, every caller of the settings hook, and every fixture deployment that can order.
+
+- **Batch settings said that the app can't make orders while it was still finding out,** on every server, until the first connection reading arrived. It now says that it is still checking. The older words were true either way, so this only matters now.
+- **A setting kept from a server that could order** is taken by one that can't. Preparation then stops with `order_unavailable`, and the page still lets it be turned off.
+- **The end-to-end server read InvenTree with the earlier fake's token.** It passed because that fake took any. It now uses the fixture's own.
+- **The fake answers for a Part no test seeded with only its ID and name.** The order's reads refuse that, as they should, so the end-to-end server seeds its Part.
+- **A lost reply to the order's note** isn't found by the app itself, unlike every other write of an order. The operator names the note, and the rest is resumed one step at a time. The qualification does the same.
+- **A stack seeded before this change still completes orders by itself.** The two-round check now fails on that by name, and the qualification guide asks for the setting to be off.
+- **The lost-replies check stands in front of InvenTree for everyone,** so an order that someone else makes on the stack then can lose a reply too. The guide says so.
+
+**PR-H, review round 1 (`71c93c7be`, Claude Opus 5.6).** Two blocking findings, four minor ones and seven nits. Nothing blocking was found in turning orders on. All were introduced here except where it says, and all are fixed but the last.
+
+- **Blocking: the qualification's guide named five purchase orders, and a run adds six.** The sixth, from PR-E, tries files on an order. It now has a number of the run's too.
+- **Blocking: an order's zip sent twice, or without the photos, would have passed.** The check now reads each file of the zip and compares it with the photos, after both rounds.
+- **A setting that can't be put back** is now said to be left on, and no longer hides what stopped the check. It is read again instead of trusting the reply to the change.
+- **Orders that only link their stock** are now checked for every write and for not being placed.
+- **The second proxy has a name of its own,** printed before it starts.
+- **Purchase orders are listed as not qualified** until task 8.2 passes.
+- **Nits:** a reply cut short ends at once, the page says that the app doesn't know yet instead of that it is checking, the guide lists supplier parts and tags, a refusal no longer says "yet", and `pnpm dev`'s mock leaves orders open as the seeded InvenTree does. The last two were there before.
+- **Left:** a Capture service made without its checks takes any order settings. The only one in the app looks up catalogue records and saves no settings.
+
+**PR-H, own pass before round 2.** Searched for every use of `unzip`, every check in the qualification that named less than it claimed, and every place that starts, stops or changes something on the stack.
+
+- **The zip's photos are the batch's originals,** which the app's own media list marks, so crops can't stand in for them. Each order's batch has photos on every lot before its first round, so both rounds have one list.
+- **The largest zip is sent after both checks,** so it isn't counted as the app's.
+- **A second proxy that fails to start** leaves nothing to stop, and its name was printed in case it did start.
+- **Every other claim of the guide's new checks** has a check of its own: the order's note, barcode, lines, statuses, provenance files and the warning.
+
+**PR-H, review round 2 (`0d87bc69c`, Claude Opus 5.6).** Nothing blocking. Two minor findings and three nits, all introduced here and fixed.
+
+- **`pnpm dev`'s mock can't start on data made between plan 5 and purchase orders,** because its order tables are missing. The development guide says to start with a fresh `INTAKE_APP_STATE`.
+- **The qualification's guide said that everything but stock carries the run's code.** Files and the placeholder supplier part don't, and it now says so.
+- **Nits:** a second proxy that Docker reports as failed is stopped in case it did start, and two sentences in these notes and the PR were corrected.
+
+**PR-H, review round 3 (`f0a69c9e4`, Claude Opus 5.6).** Nothing blocking or minor. One wording nit in the qualification's guide, fixed.
+
+**PR-H, merge of `main` after round 3.** `main` made plan 5 the fixtures' default, renamed the local InvenTree's commands and changed its proxy.
+
+- **Four files conflicted over two merges:** the development guide and three test helpers. `main`'s versions are kept, with the mock still able to change its port for the lost replies.
+- **The stack's proxy now also sends people back to the app after they sign in.** The qualification's second proxy doesn't, because nothing signs in through it.
+- **The deep contract comparison timed out once in this PR's CI.** `main` already has the fix (#1727).
+
+**PR-H, the qualification (task 8.2).** It took three runs. The first two each failed one check that wasn't InvenTree's doing.
+
+- **The first was refused a Resume with `revision_conflict`.** After each dispatch the runner sends provenance files, even with steps left to resume, and their end is a new revision. The program sent its next Resume while they went out. It now waits for them first. The double finished its files at once, so no test saw it. It now takes two reads, and three tests fail without the wait.
+- **In the second, one preparation met the API's 10-second limit** while the computer was busy with other work. The app's own database poll failed in the same seconds.
+- **The third run passed,** all 173 checks at `f6e884a2d`, with the output on #1721. That commit has the fix and the newest `main`.
+
+**PR-H, review round 4 (`7ea3fa619`, Claude Opus 5.6).** Nothing blocking. Two minor findings and two nits, all introduced here and fixed.
+
+- **Naming the note could be refused like the Resume was.** With a step unknown, the runner changes the run once more and nothing in its state says so. The answer is now sent again at the new revision. The double makes that change too, and tests fail without the fix. The qualification hasn't run again since, as it passed without meeting this.
+- **The list of what isn't qualified left out parts of purchase orders:** a line's price, more than one currency, packs, and the other answers to a lost reply.
+- **Nits:** provenance files are one from each round, and the order's note and zip are named among what was qualified.
+- **Own pass on the fixes.** The note is the only command sent again, and only on `revision_conflict`. Sent twice it still names the same record. Resume isn't sent again, because it follows files that have ended, after which the runner leaves the run alone.
+
+**PR-H, review round 5 (`e9e3e1d71`, Claude Opus 5.6).** Clean. Two wording nits in the execution architecture, introduced by shortening it, are fixed.
+
+**PR-H, merge of `main` after round 5.** Fifty commits and ten conflicts. Among them: one effects plan version, one place that registers the web app, and one table for each kind of record in the mock.
+
+- **`main` held orders back with two switches:** an `orders` part that each web registration gave as false, and a constant in `apply-target.service.ts` "until orders are qualified". Both are removed. With one plan version left, an app that can write can make an order, so nothing asks what its capability admits.
+- **The rest of the code follows `main`.** The sentence for an app that can't make orders keeps this PR's words.
+- **The qualification's result still stands for `/5`,** whose plan bytes #1854 left unchanged and pinned. It names the commit it ran on.
+- **Own pass.** Searched source, tests and docs for both switches, the old table names and plan `/4`. Two tests still expected orders off, one of them functional, and were corrected. A read-only app still gets no offer, and preparation refuses a kept setting there.

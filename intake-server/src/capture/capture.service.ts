@@ -1806,8 +1806,8 @@ export interface CaptureHooks {
     capture: CaptureSnapshotDto,
     change: CaptureEditDto['change'],
   ): Promise<void>
-  /** Left out until a purchase order can be asked for, which refuses a save that asks for one. */
-  orderSettings?: OrderSettingsHook
+  /** Review's check that a save may change the batch's purchase order as it asks. */
+  orderSettings: OrderSettingsHook
 }
 
 /**
@@ -2041,13 +2041,11 @@ export function captureService(pool: Pool, config: Binding, hooks?: CaptureHooks
     async edit(id: string, key: string, input: CaptureEditDto) {
       const { change } = input
       const settings = change.kind === 'batch_settings' ? change : null
-      const left = settings && ((await hooks?.orderSettings?.before(id, settings.intent)) ?? null)
+      const left = settings && ((await hooks?.orderSettings.before(id, settings.intent)) ?? null)
       return command('capture_edit', id, key, input, async (c) => {
         const locked = await lockCaptureForEdit(c, config, id, input.expected_revision)
-        if (settings && hooks?.orderSettings) {
-          await hooks.orderSettings.allow(c, locked.snapshot, settings, left)
-        } else if (settings?.intent.purchase_order) {
-          fail('purchase_order_unavailable', 409)
+        if (settings) {
+          await hooks?.orderSettings.allow(c, locked.snapshot, settings, left)
         }
         // A manufacturer drafted ahead of the answer carries its basis but answers nothing yet.
         const answers = input.field_basis && editedManufacturer(change)

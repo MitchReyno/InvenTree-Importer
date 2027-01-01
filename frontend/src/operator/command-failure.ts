@@ -192,8 +192,6 @@ const REJECTION_MESSAGES: Record<string, string> = {
   page_range_out_of_bounds: 'The document has fewer pages than that. Enter a range inside it.',
   media_capacity:
     'This batch, or this file, holds as many versions as it can, so nothing more was added.',
-  purchase_order_unavailable:
-    'This server can’t make purchase orders yet, so nothing was saved. Turn the order off in Batch settings.',
   order_number_too_long: 'InvenTree keeps 64 characters of an order number. Shorten it.',
   order_ended:
     'The order these settings name has ended, so nothing was saved. Turn Create a purchase order off, then on, to start a new one.',

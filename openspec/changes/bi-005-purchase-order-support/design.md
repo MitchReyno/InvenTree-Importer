@@ -275,21 +275,21 @@ The fake is written from the replies task 1 records, and each behaviour cites th
 
 **Core flows touched**
 
-| Flow                         | What changes                                                    | Evidence                                                                                                                                        |
-| ---------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `capture-create-batch`       | Order settings are saved                                        | `intake-server/src/capture/capture-settings.integration.test.ts`, `frontend/src/App.capture-review.feature.test.tsx`                            |
-| `capture-references`         | A drafted supplier can be used by a Part                        | `intake-server/tests/media/batch-settings-journey.functional.test.ts`                                                                           |
-| `approval-prepare`           | The order is planned, with its blocks and warnings              | A new `intake-server/src/review/prepare-selection.service.purchase-order.integration.test.ts`                                                   |
-| `apply-cancel-recover`       | New answers for lost order writes                               | `intake-server/src/review/manual-runner.functional.test.ts`                                                                                     |
-| `apply-attachments`          | The import archive                                              | `intake-server/src/review/manual-runner.functional.test.ts`                                                                                     |
-| `target-protection`          | New reads and sends                                             | `intake-server/src/review/manual.integration.test.ts`                                                                                           |
-| `apply-purchase-order` (new) | A batch's order is made, received and completed over two rounds | A new functional test for the server, `frontend/src/App.purchase-order.feature.test.tsx` for the page, and a journey once the app offers orders |
+| Flow                         | What changes                                                    | Evidence                                                                                                                                         |
+| ---------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `capture-create-batch`       | Order settings are saved                                        | `intake-server/src/capture/capture-settings.integration.test.ts`, `frontend/src/App.capture-review.feature.test.tsx`                             |
+| `capture-references`         | A drafted supplier can be used by a Part                        | `intake-server/tests/media/batch-settings-journey.functional.test.ts`                                                                            |
+| `approval-prepare`           | The order is planned, with its blocks and warnings              | A new `intake-server/src/review/prepare-selection.service.purchase-order.integration.test.ts`                                                    |
+| `apply-cancel-recover`       | New answers for lost order writes                               | `intake-server/src/review/manual-runner.functional.test.ts`                                                                                      |
+| `apply-attachments`          | The import archive                                              | `intake-server/src/review/manual-runner.functional.test.ts`                                                                                      |
+| `target-protection`          | New reads and sends                                             | `intake-server/src/review/manual.integration.test.ts`                                                                                            |
+| `apply-purchase-order` (new) | A batch's order is made, received and completed over two rounds | A new functional test for the server, `frontend/src/App.purchase-order.feature.test.tsx` for the page, and `e2e/journeys/purchase-order.spec.ts` |
 
 ## Migration, rollout and recovery
 
-Everything is built with the switch in Batch settings still disabled, and the server refuses `purchase_order` in a save until task 8 turns both on. Tests turn it on for themselves. No data is wiped, and no server is designated again.
+Everything is built before the page offers it. Task 8 then turns it on wherever the app's writer can add orders. No data is wiped, and no server is designated again.
 
-**Rollback:** turning the switch off again stops new orders. Rounds already approved with one need the newer build to finish. Orders in InvenTree stay.
+**Rollback:** each batch can turn its order off. Going back to an older build stops new orders everywhere, but rounds already approved with one need the newer build to finish. Orders in InvenTree stay.
 
 **Before first use** on each InvenTree, someone turns off `PURCHASEORDER_AUTO_COMPLETE` in its settings, which needs a staff user. The app only reads it. The local stack's seed sets it.
 
@@ -298,6 +298,6 @@ Everything is built with the switch in Batch settings still disabled, and the se
 - **Recorded on one server.** The local InvenTree has little data and no plugins. A plugin can refuse or change a request in ways the recordings don't show. The app then sees a refusal or a reply that doesn't match, as it does today.
 - **Two creates of the same order.** An order whose reply is lost and that isn't found by tag may still land. The operator's answer covers it, as for other creates.
 - **Someone edits the order in InvenTree while a round runs.** The app reads it before its lines and before completing. A change between a read and a write isn't prevented.
-- **An order the importer or a person already made** can't be added to. Owner: a follow-up brief, `receive-against-existing-orders`, captured in task 8.
+- **An order the importer or a person already made** can't be added to. Owner: [receive-against-existing-orders](../receive-against-existing-orders/README.md).
 - **Extra costs** aren't on the order. No owner; accepted unless Mitch wants them.
 - **Writing as the signed-in user** ([BI-084](../bi-084-write-as-signed-in-user/README.md)) will need these sends too. Whichever lands second adapts.

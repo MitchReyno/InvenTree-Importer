@@ -21,6 +21,8 @@ export interface KnownRecords {
   location: string
   otherMaker: string
   otherSupplier: string
+  /** A supplier no round gives the Part a number from. */
+  unknownSeller: string
 }
 
 export interface RoundTools {
@@ -46,7 +48,7 @@ const DETAILS = {
 const set = (value: unknown) => ({ mode: 'set', value })
 
 /** Starts an approved run and waits for all it does. */
-async function run({ app }: RoundTools, runId: string) {
+export async function run({ app }: RoundTools, runId: string) {
   await command(app, runId, 'start')
   return finished(app, runId)
 }
@@ -269,7 +271,7 @@ export async function existingPartRound(tools: RoundTools, part: string) {
     only(await read('add_supplier_part'), ['part', 'SKU']),
   )
   await checkMedia(report, app, users, made, images)
-  await checkProvenance(report, users, made, part)
+  await checkProvenance(report, users, made, [{ model: 'part', pk: part }])
 }
 
 /** A drafted template stops the round before approval, since the writer isn't staff. */

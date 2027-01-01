@@ -62,8 +62,6 @@ export interface WebParts {
   credentials: { worker: CredentialCommandClient; locks: CommandLocks } | undefined
   /** Starts the process's own polling and searching once the server is ready. */
   background: { databaseUrl: string; clock: Clock } | undefined
-  /** Lets a batch ask for a purchase order, which the app doesn't offer yet. */
-  orders: boolean
 }
 
 /** The pools the routes read through. `main.ts` says why each is its own. */
@@ -112,7 +110,7 @@ export async function registerWeb(app: FastifyInstance, parts: WebParts) {
     ...matchCaptureHooks(processing),
     ...fieldQuestionHooks(processing),
     checkProposed: readRecords.checkProposed,
-    ...(parts.orders ? { orderSettings: orderSettings(pool, config, reads.orders) } : {}),
+    orderSettings: orderSettings(pool, config, reads.orders),
   })
   registerProcessing(app, pool, processing, lockCaptureForEdit, readRecords.subjectsOf)
   registerAgents(app, pool, processing, undefined, parts.credentials)

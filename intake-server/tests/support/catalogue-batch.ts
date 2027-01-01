@@ -37,7 +37,6 @@ export async function catalogueBatch(
   const fixture = await manualFixture({
     media: true,
     designated,
-    orders: true,
     wrapMatchReader,
   })
   testCleanup(t).after(() => fixture.dispose())

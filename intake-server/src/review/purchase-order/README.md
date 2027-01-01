@@ -10,7 +10,7 @@
 
 The settings hold a `draft_id`. Every round with it adds to one order, found through the claim on its create step (`claimsReader.orders`), never by its number. Turning the setting off keeps the ID, and an order that ended needs a new one.
 
-No batch can ask for an order yet: the app doesn't pass Capture the hook that lets a save turn the setting on.
+Batch settings offers one where the app's writer can add orders (`apply-target.service.ts`). A setting kept from elsewhere stops preparation with `order_unavailable`, and can be turned off.
 
 ## Preparation
 

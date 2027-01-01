@@ -63,6 +63,16 @@ describe('evidence-observations.service', () => {
       ).rejects.toMatchObject({ code: 'subject_not_found' })
     })
 
+    test('takes a move to the lot an observation is in, or an end to no mark', async () => {
+      const { edit, find, lotOf, observe } = fakeLead()
+      const id = observe(1, FIRST)
+
+      await edit({ kind: 'observation_same_item', observation_id: id, same_as: null })
+      await edit({ kind: 'observation_move', observation_id: id, lot_id: FIRST })
+      assert.strictEqual(lotOf(id), FIRST)
+      assert.isNull(find(id)!.same_item_as)
+    })
+
     test('accepts or dismisses a suggested move', async () => {
       const { edit, lot, lotOf, move, observe, suggestedFor } = fakeLead()
       const [taken, left] = [observe(1, FIRST), observe(2, FIRST)]
@@ -265,6 +275,18 @@ describe('evidence-observations.service', () => {
       assert.deepEqual(placed(), [
         [FIRST, other],
         [FIRST, other],
+        [FIRST, other],
+      ])
+    })
+
+    test('stays when another region of the item is marked the same as something else', async () => {
+      const { edit, observe, one, placed, three } = await group('shown')
+      const other = observe(4, FIRST, shows)
+
+      await edit(mark(three, other))
+      assert.deepEqual(placed(), [
+        [FIRST, null],
+        [FIRST, one],
         [FIRST, other],
       ])
     })

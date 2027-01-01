@@ -237,7 +237,6 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
         readToken: undefined,
         credentials: undefined,
         background: web.matchSweep && { databaseUrl: api.url, clock: systemClock },
-        orders: false,
       })
       if (web.assets) {
         await registerFrontendAssets(app, web.assets, undefined)
