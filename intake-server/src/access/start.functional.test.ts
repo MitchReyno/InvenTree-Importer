@@ -84,7 +84,6 @@ describe('the web process in sign-in mode', () => {
         INTAKE_ACCESS_MODE: 'inventree-login',
         INTAKE_SIGN_IN_ISSUER: issuer.issuer,
         INTAKE_SIGN_IN_CLIENT_ID: TEST_CLIENT.id,
-        INTAKE_OWNER_USER_ID: '7',
         INTAKE_PUBLIC_ORIGINS: TAILNET,
         INTAKE_READ_ORIGIN: new URL(issuer.issuer).origin,
         INTAKE_SECRETS_DIR: secretsDir,
