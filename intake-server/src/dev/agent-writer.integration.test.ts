@@ -10,7 +10,7 @@ describe('agent-writer', () => {
     'writer provisioning reuses its dedicated identity and checks login before restoring grants',
     { timeout: 30000 },
     async () => {
-      const db = await isolatedDatabase({ retainedDev: true })
+      const db = await isolatedDatabase()
       const root = await mkdtemp(join(tmpdir(), 'writer-provision-'))
       let role: string | undefined
       try {

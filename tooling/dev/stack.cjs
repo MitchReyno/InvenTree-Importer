@@ -157,7 +157,7 @@ function startsApplyRunner(state, readOnly) {
   return (state.version === 1 || Boolean(state.writer)) && !readOnly
 }
 
-/** The runner's private configuration: the mock's from its fixture, any other's from setup. */
+/** The runner's private configuration: the mock's from first setup, any other's from its designation. */
 function applyRunnerConfigPath(state) {
   return state.version === 1 ? state.runnerConfigPath : state.writer.runnerConfigPath
 }

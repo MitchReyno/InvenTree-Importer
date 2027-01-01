@@ -1,7 +1,7 @@
 import { assert, describe, test } from 'vitest'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
 import type { TestHooks } from '@invimport/test-kit'
-import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#test/fixtures/inventree-1.5.0-tokens.ts'
+import { FAKE_READER_TOKEN, FAKE_WRITER_TOKEN } from '#/dev/fake-tokens.ts'
 import { useSystemClock } from '#test/support/clocks.ts'
 import { devMock } from '#test/support/dev-mock.ts'
 import { newestDispatch } from '#test/support/manual-dispatch.ts'

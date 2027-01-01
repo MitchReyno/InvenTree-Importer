@@ -1,12 +1,10 @@
-import { randomUUID } from 'node:crypto'
 import { testCleanup, type TestHooks } from '@invimport/test-kit'
 import { catalogueReader } from '#/capture/catalogue.ts'
-import { database } from '#/db/database.ts'
-import { grantFake } from '#/dev/fake-grants.ts'
+import { DEFAULT_POOL_CONNECTIONS, database } from '#/db/database.ts'
+import { startFakeInventory } from '#/dev/fake-inventory.ts'
+import { createLogin, grantLogin } from '#/dev/logins.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
-import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import { seedMockCatalogue } from '../fixtures/mock-catalogue.ts'
-import { logTestRole } from './database.ts'
 import { manualFixture } from './manual.ts'
 
 /**
@@ -24,37 +22,26 @@ export async function devMock(t: TestHooks) {
     }
   })
   const { pool } = fixture.db
-  const name = `intake_${randomUUID().replaceAll('-', '')}`
-  const url = new URL(fixture.db.url)
-  url.username = name
-  url.password = randomUUID()
-  logTestRole(name)
-  await pool.query(
-    `CREATE ROLE ${name} LOGIN PASSWORD '${url.password}' NOSUPERUSER NOCREATEDB NOCREATEROLE`,
-  )
+  const { name, url } = await createLogin(pool, fixture.db.url, DEFAULT_POOL_CONNECTIONS)
   undo.unshift(async () => {
     await pool.query(`DROP OWNED BY ${name}`)
     await pool.query(`DROP ROLE ${name}`)
   })
-  await grantFake(pool, name)
-  const own = database(url.toString())
+  await grantLogin(pool, name, 'fake')
+  const own = database(url)
   undo.unshift(() => own.close())
-  const startAgain = () => seedMockCatalogue(own.pool)
-  await startAgain()
-  const { port } = fixture.fake
+  const { origin } = fixture.fake
   await fixture.fake.close()
 
-  const serve = (at: number) =>
-    inventoryFake(own.pool, at, true, true, false, 'inventree-1.5.0-fifth')
-
-  let mock = await serve(port)
+  let mock = await startFakeInventory(own.pool, origin)
   undo.unshift(() => mock.close())
   /** Has the mock answer on another port, so a relay can take its own. */
-  const move = async (at: number = port) => {
+  const move = async (port = Number(new URL(origin).port)) => {
     await mock.close()
-    mock = await serve(at)
+    mock = await startFakeInventory(own.pool, `http://127.0.0.1:${port}`)
     return mock.origin
   }
+  const startAgain = () => seedMockCatalogue(own.pool)
   const binding = { targetId: fixture.identity.target, contextId: fixture.identity.context }
   const reads = inventoryTransport({
     ...fixture.runnerConfig.profile,

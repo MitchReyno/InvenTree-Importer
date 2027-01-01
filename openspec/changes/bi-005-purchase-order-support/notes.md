@@ -439,6 +439,6 @@ My own pass read each page against the server's rules for the same setting, look
 
 **PR-H, merge of `main` after round 3.** `main` made plan 5 the fixtures' default, renamed the local InvenTree's commands and changed its proxy.
 
-- **Three files conflicted:** the development guide and two test helpers. `main`'s fixture options are kept, so the end-to-end server no longer asks for plan 5.
+- **Four files conflicted over two merges:** the development guide and three test helpers. `main`'s versions are kept, with the mock still able to change its port for the lost replies.
 - **The stack's proxy now also sends people back to the app after they sign in.** The qualification's second proxy doesn't, because nothing signs in through it.
 - **The deep contract comparison timed out once in this PR's CI.** `main` already has the fix (#1727).

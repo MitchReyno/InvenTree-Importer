@@ -58,6 +58,7 @@ Formatting cannot fix unclear names or mixed responsibilities.
 
 Import a file in the same folder, or below it, with `./`. Import anything else in the package's `src` from its root with `#/`, for example `#/db/database.ts` or `#/components/ui`.
 Intake-server tests import support and fixtures through `#test/support/` and `#test/fixtures/`. Support and fixture modules keep relative imports among themselves.
+Intake-server source imports neither, by alias or by relative path. What both need, such as a development database's authority, logins and deployment, lives in `src/dev/` and the fixtures import it. Only `src/dev/fake-inventory.ts` may, because `pnpm dev`'s mock InvenTree is the tests' fake.
 The VM smoke tests also keep relative imports so they load when mounted over an app image. Other packages keep relative paths to test support and fixtures outside `src`.
 Import other workspace packages by name, such as `@invimport/contracts`, never by a relative path into their folders.
 

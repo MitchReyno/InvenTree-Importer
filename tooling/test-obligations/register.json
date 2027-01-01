@@ -162,6 +162,11 @@
       "test": "intake-server/src/media/edit.service.large-batch.integration.test.ts"
     },
     {
+      "file": "intake-server/src/dev/seed-authority.ts",
+      "kind": "integration-test",
+      "test": "intake-server/src/db/targets.repository.integration.test.ts"
+    },
+    {
       "file": "intake-server/src/execution/effects/identities.repository.ts",
       "kind": "integration-test",
       "test": "intake-server/src/review/prepare-selection.service.released-catalogue.integration.test.ts"

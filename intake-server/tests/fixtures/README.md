@@ -27,7 +27,7 @@ The owned inventory fake (`tests/fixtures/inventory-fake.ts`) has three behaviou
 
 ### The `/5` behaviour
 
-`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture()` runs an `owned-fake-effects/5` deployment on it, and `pnpm dev`'s mock runs it too (`src/dev/fake-main.ts`).
+`inventree-1.5.0-fifth` answers the requests `/5` sends, including those it shares with `/4`. `manualFixture()` runs an `owned-fake-effects/5` deployment on it, and `pnpm dev`'s mock runs it too (`src/dev/fake-inventory.ts`).
 `src/inventory/inventree-1.5.0-fifth-fake.integration.test.ts` replays the recordings against it. `/4`'s behaviour is unchanged and answers 501 on the routes only `/5` has.
 
 It answers as InvenTree 1.7.8, and its replay test reads `inventree-1.7.8/`. Its files keep `1.5.0` in their names because `/4` shares most of them, and most replies are the same on both. The differences are the version, a company's fields, the `notes` and `tracking_items` that stock no longer has, and notes as records of their own.
