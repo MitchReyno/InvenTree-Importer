@@ -12,7 +12,8 @@ import type {
 
 import { fixtureScope } from './render'
 
-export const context = '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
+/** The target the page is connected to. */
+export const context = fixtureScope.targetContextId
 
 export const id = (n: number) => `0b6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
 
@@ -154,11 +155,9 @@ export const batch = {
   notes: [],
 } as unknown as CaptureSnapshotDto
 
-const { notes: _notes, ...whole } = JSON.parse(
-  JSON.stringify(batch).replaceAll(context, fixtureScope.targetContextId),
-) as CaptureSnapshotDto
+const { notes: _notes, ...whole } = batch
 
-/** The same batch as the server reads it out whole, in the target the page is connected to. */
+/** The same batch as the server reads it out whole. */
 export const readBatch = captureSnapshot({ ...whole, defaults: { location: { mode: 'unset' } } })
 
 /** What the server reads out after one more edit, or a record read when `edited` is false. */

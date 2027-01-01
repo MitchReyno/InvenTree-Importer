@@ -55,5 +55,5 @@ Choosing an InvenTree company or template the batch doesn't hold SHALL read it i
 #### Scenario: Supplier changed elsewhere during the read
 
 - **GIVEN** a Part whose supplier someone else changes while the operator's pick is being read
-- **WHEN** the read ends
+- **WHEN** the read ends, and the pick becomes the choice
 - **THEN** the form shows the operator's pick and the newly saved supplier, and doesn't save until the operator keeps theirs or takes the new one

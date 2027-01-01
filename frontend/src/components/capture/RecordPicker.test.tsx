@@ -103,6 +103,12 @@ describe('RecordPicker', () => {
     await waitFor(() => expect(listedOptions()).toEqual(['Mouser Electronics (#12347)']))
   })
 
+  it('finds a company that is both in the other role too', async () => {
+    const { user } = show({ kind: 'supplier' })
+    await pickOption(user, 'Record', 'Nexperia Labs (#12346)')
+    expect(pickerText('Record')).toBe('Nexperia Labs (#12346)')
+  })
+
   it('names a template’s units, and reads it as a template', async () => {
     const { user, observe } = show({ kind: 'parameter_template' })
     await pickOption(user, 'Record', 'Tolerance · % (#401)')

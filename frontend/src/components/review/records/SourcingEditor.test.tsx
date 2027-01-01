@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import type { CaptureObservationDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { deferred } from '#/test/deferred'
-import { listedOptions, picker, pickOption } from '#/test/picker'
+import { listedOptions, picker, pickerText, pickOption } from '#/test/picker'
 import { batch, context, id, partA, partB, ref } from '#/test/records-stage'
 import { maker, observationOf, renderGaining, supplier } from '#/test/inventree-picks'
 import { render } from '#/test/render'
@@ -218,7 +218,8 @@ test('a part isn’t saved while its company is being read, and keeps the number
   })
 })
 
-test('a supplier saved elsewhere while one is read is shown, and never saved over unasked', async () => {
+/** Part A’s supplier editor, with Mouser still being read when someone else saves another SKU. */
+async function savedElsewhereDuringRead() {
   const slow = deferred<CaptureObservationDto | null>()
   const save = vi.fn<Save>(async () => true)
 
@@ -246,6 +247,7 @@ test('a supplier saved elsewhere while one is read is shown, and never saved ove
   const sku = () => screen.getByRole('textbox', { name: 'SKU' })
 
   const before = (sku() as HTMLInputElement).value
+  const shown = pickerText('Supplier')
   await pickOption(user, 'Supplier', 'Mouser (#700)')
   change((now) => ({
     ...now,
@@ -265,10 +267,16 @@ test('a supplier saved elsewhere while one is read is shown, and never saved ove
     ),
   }))
   expect(sku()).toHaveValue(before)
+  return { user, save, slow, sku, before, shown }
+}
+
+const asked = () =>
+  screen.getByRole('group', { name: 'Supplier and SKU changed since you started editing' })
+
+test('a supplier saved elsewhere while one is read is shown, and never saved over unasked', async () => {
+  const { user, save, slow, before } = await savedElsewhereDuringRead()
   await act(async () => slow.resolve(observationOf(mouser, batch)))
-  expect(
-    screen.getByRole('group', { name: 'Supplier and SKU changed since you started editing' }),
-  ).toHaveTextContent('THEIRS-1')
+  expect(asked()).toHaveTextContent('THEIRS-1')
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   await user.click(screen.getByRole('button', { name: /^Keep/ }))
   await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -276,3 +284,18 @@ test('a supplier saved elsewhere while one is read is shown, and never saved ove
     operation: { company: { pk: '700' }, sku: before, base: { sku: 'THEIRS-1' } },
   })
 })
+
+test.each(['can’t be read', 'is given up for the one shown'])(
+  'a supplier saved elsewhere is asked about when the pick %s',
+  async (how) => {
+    const { user, slow, sku, before, shown } = await savedElsewhereDuringRead()
+    if (how === 'can’t be read') {
+      await act(async () => slow.resolve(null))
+    } else {
+      await pickOption(user, 'Supplier', shown!)
+    }
+    expect(asked()).toHaveTextContent('THEIRS-1')
+    expect(pickerText('Supplier')).toBe(shown)
+    expect(sku()).toHaveValue(before)
+  },
+)

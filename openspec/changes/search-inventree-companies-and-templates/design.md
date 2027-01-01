@@ -47,7 +47,7 @@ The one already chosen stays shown. Picking the batch's own stale copy reads not
 
 Rejected: giving every answer a time and letting the newest win, which would compare the server's clock with the browser's.
 
-A pick is made over what its form showed, and the saved value can change while the record is read. `useFieldDraft` therefore keeps showing what it did at the pick until the read ends, and makes the draft over that. Where the saved value has moved on, the form then asks as it does for any other edit: keep mine, or take the new one.
+A pick is made over what its form showed, and the saved value can change while the record is read. `useFieldDraft` therefore keeps showing what it did at the pick until the read ends, and makes the draft over that. Where the saved value has moved on, the form then asks as it does for any other edit: keep mine, or take the new one. It asks however the read ends, also when it fails or the operator goes back to what was shown, because the picker then says or implies that the earlier choice stands.
 
 | State                       | Meaning                                                 | Set by                                                                                                                  | Cleared by        | Read by                                                    | Invariant                                  |
 | --------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------------------- | ------------------------------------------ |

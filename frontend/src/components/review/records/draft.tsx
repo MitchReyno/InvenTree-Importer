@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
-import type { CaptureEditDto, CaptureSnapshotDto, RecordChangeDto } from '@invimport/contracts'
+import {
+  sameValue,
+  type CaptureEditDto,
+  type CaptureSnapshotDto,
+  type RecordChangeDto,
+} from '@invimport/contracts'
 import type { Replan } from '#/capture/types'
 import {
   editFieldDraft,
@@ -52,7 +57,8 @@ export function useDraft<T>(
  * sends the normalised draft with the saved value it replaces, which the server checks again.
  *
  * `reading` is set while a pick is read into the batch. It counts as unsaved, so leaving the record
- * asks first. Until it ends the field keeps what it showed at the pick, which the pick is made over.
+ * asks first. Until it ends the field keeps what it showed at the pick, and a value saved meanwhile
+ * is then asked about.
  */
 export function useFieldDraft<T>(
   saved: T,
@@ -75,8 +81,13 @@ export function useFieldDraft<T>(
   const dirty = draft !== null && !draft.acceptedOver
   const reading = atPick !== null
 
-  const setReading = (now: boolean) =>
+  function setReading(now: boolean) {
     setAtPick((before) => (now ? (before ?? { value: saved }) : null))
+    // However the read ends, a value saved meanwhile is asked about, not put in the field's place.
+    if (!now && atPick && !sameValue(atPick.value, saved)) {
+      setDraft((current) => current ?? { value: atPick.value, base: atPick.value })
+    }
+  }
 
   const unsaved = dirty || reading
   // A saved value that catches up with the draft makes it clean with no event here.

@@ -129,12 +129,23 @@ test('while a pick is read the field keeps what it showed, and is then asked abo
   expect(result.current.changed).toBe(true)
 })
 
-test('a pick that can’t be read leaves the field following the saved value', () => {
+test('a pick that can’t be read, or is given up, leaves what was shown, and a newer value is asked about', () => {
   const { result, rerender, report } = renderField('Resistor')
   act(() => result.current.setReading(true))
   rerender({ value: 'Carbon resistor' })
   act(() => result.current.setReading(false))
+  expect(result.current.value).toBe('Resistor')
+  expect(result.current.changed).toBe(true)
+  expect(report).toHaveBeenLastCalledWith(true)
+  act(() => result.current.reset())
   expect(result.current.value).toBe('Carbon resistor')
+})
+
+test('a pick that can’t be read leaves the field clean when nothing was saved meanwhile', () => {
+  const { result, report } = renderField('Resistor')
+  act(() => result.current.setReading(true))
+  act(() => result.current.setReading(false))
+  expect(result.current.dirty).toBe(false)
   expect(report).toHaveBeenLastCalledWith(false)
 })
 

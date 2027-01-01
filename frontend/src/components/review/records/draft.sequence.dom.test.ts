@@ -7,7 +7,8 @@ import { useFieldDraft } from './draft'
  * Checked over random orders of picks, their reads ending, typing, other operators' saves, and the
  * operator's own, Keep mine and taking the new value:
  *
- * 1. While a pick is read, the field shows what it did when the pick was made, or what was typed.
+ * 1. While a pick is read, and once it fails or is given up, the field shows what it did when the
+ *    pick was made, or what was typed.
  * 2. A save never replaces a value the operator was not shown.
  * 3. A pick being read, and an edit not saved, are always reported as unsaved.
  */
@@ -113,7 +114,7 @@ async function run(seed: number) {
     const before = draft().value
     try {
       await take()
-      if (draft().reading && name !== 'type' && name !== 'match') {
+      if (name === 'unread' || (draft().reading && name !== 'type' && name !== 'match')) {
         expect(draft().value).toEqual(before)
       }
       shown.add(JSON.stringify(draft().changed ? saved : draft().value))

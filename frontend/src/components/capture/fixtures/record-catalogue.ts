@@ -14,6 +14,19 @@ export function recordCatalogue(records: readonly CatalogueRecordDto[], targetCo
   // Every catalogue list asks for `ordering=name` (intake-server/src/inventory/transport.ts).
   const held = [...records].sort((a, b) => a.name.localeCompare(b.name))
 
+  /** A company is listed in each role it has, as the kind asked for. */
+  function as(model: CatalogueModelDto, record: CatalogueRecordDto): CatalogueRecordDto[] {
+    if (record.kind === 'manufacturer' && model === 'supplier') {
+      const { supplier, ...rest } = record
+      return supplier ? [{ ...rest, kind: model, manufacturer: true }] : []
+    }
+    if (record.kind === 'supplier' && model === 'manufacturer') {
+      const { manufacturer, ...rest } = record
+      return manufacturer ? [{ ...rest, kind: model, supplier: true }] : []
+    }
+    return record.kind === model ? [record] : []
+  }
+
   const coverage = (records: readonly CatalogueRecordDto[]) => ({
     loaded: records.length,
     total: records.length,
@@ -25,7 +38,7 @@ export function recordCatalogue(records: readonly CatalogueRecordDto[], targetCo
 
   return {
     candidates: async (_batch: string, model: CatalogueModelDto) => {
-      const candidates = held.filter(({ kind }) => kind === model)
+      const candidates = held.flatMap((record) => as(model, record))
       return {
         model,
         target_context_id: targetContextId,
@@ -35,7 +48,7 @@ export function recordCatalogue(records: readonly CatalogueRecordDto[], targetCo
     },
     search: async (_batch: string, model: CatalogueModelDto, query: string) => {
       const words = query.toLowerCase().split(/\s+/)
-      const ofModel = held.filter(({ kind }) => kind === model)
+      const ofModel = held.flatMap((record) => as(model, record))
       const results = ofModel.filter((record) => words.every((word) => text(record).includes(word)))
       const record = ofModel.find(({ pk }) => pk === query)
       return {

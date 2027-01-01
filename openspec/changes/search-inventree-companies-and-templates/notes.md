@@ -102,3 +102,11 @@ Three blocking, two not. The class of rounds 3, 4 and 6 blocked again, so the ch
 - The fixtures: company lists come from one collection filtered by role, and the picker fixture answers in name order.
 
 `draft.sequence.dom.test.ts` runs the field over random orders of picks, typing, saves, lost answers and other operators' saves, and passed 5,000 seeds. Tried to break the field by switching off each part: the basis, the value shown, and each way a draft ends during a read. Each failed a test. Three faults were found before review: typing exactly what had been saved meanwhile was undone, a value saved over the operator's own during a read was taken as seen, and an existing Part's company picker went, with its pick, when InvenTree's list became unknown during the read.
+
+## Round 8 (Codex, on fc9339590)
+
+One blocking, two not. All fixed.
+
+- Going back to the company shown, while another was being read, let a value saved meanwhile take its place. Nothing was saved wrongly, but the operator's choice was lost. A failed read did the same, after saying the earlier choice was kept. The rule is now in one place: however a read ends, a value saved meanwhile is asked about. Listed every way a read ends (chosen, refused, failed, overtaken by another pick, a choice of the batch's own, cleared, back to the one shown, picker gone); all end through `setReading`.
+- The picker fixture now lists a company in each role it has.
+- The Records fixtures and the page they render in now share one target.
