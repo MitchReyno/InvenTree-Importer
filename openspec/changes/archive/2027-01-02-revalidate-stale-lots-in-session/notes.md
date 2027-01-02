@@ -760,6 +760,7 @@ Checked at `6648a6699`, 186 commits after the plan's own check. Read from the co
   - Pre-existing: a scenario said that Match queues any finished lot again. It now leaves out a lot that a session still holds.
   - Introduced: blank lines added between older notes of `keep-match-lots-answerable` are gone.
 - **2027-01-02, PR-Z review round 2 (Opus 5.6, `73badcf40`): two blocking errors, both in round 1's rewrite of "Stage work is sealed with the binding", fixed together.** It covered a waiting `match` item but not one already applied, and its last sentence still queued again work whose binding can continue. Both were partly wrong before this change. The paragraph now follows what an attempt works under (`effectiveMatch`), as the gate and the settlement do, rather than adding another exception.
+- **2027-01-02, PR-Z review round 3 (Opus 5.6, `f9a242260`): one blocking error, introduced by round 2's rewrite and fixed.** The last sentence said that only unfinished work is queued again. Finished work is too, since a changed binding makes its output stale, and cancelled or failed work is not when the outcome is kept. Three rounds found errors in this one paragraph, so each of its sentences was checked against every branch of `reconcileOutcomeStages` and `matchGate`.
 
 ## Open items
 
