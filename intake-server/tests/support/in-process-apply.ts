@@ -1,4 +1,5 @@
 import pg from 'pg'
+import { requireStillWanted, type ChildWork } from '#/review/runner/still-wanted.service.ts'
 import { executeRun, type ApplyDependencies } from '#/execution/apply.service.ts'
 import { ExternalGate, WriterConnection } from '#/execution/ownership.service.ts'
 import {
@@ -26,11 +27,16 @@ interface InProcessFiles extends InProcessChild {
 
 export interface InProcessApply extends InProcessChild {
   recoveryIds?: string[]
+  /** The dispatch it applies, which a real child checks is still running. */
+  dispatchId?: string
 }
 
 /** Applies a run in this process under the apply role, with explicit claims, as the child does. */
 export function applyInProcess(fixture: Fixture, runId: string, options: InProcessApply = {}) {
-  return asChild(fixture, options, (deps) => executeRun(deps, runId, options.recoveryIds ?? []))
+  const { dispatchId, recoveryIds = [] } = options
+  return asChild(fixture, options, { runId, dispatchId }, (deps) =>
+    executeRun(deps, runId, recoveryIds),
+  )
 }
 
 /** Sends a settled round's provenance files, as the same child does. */
@@ -40,7 +46,8 @@ export function sendFilesInProcess(
   input: RecordFilesInput,
   { openMediaStore = async () => fixture.store!, ...options }: InProcessFiles = {},
 ) {
-  return asChild(fixture, options, ({ mediaStore: _opened, ...deps }) =>
+  const { requestId } = input
+  return asChild(fixture, options, { runId, requestId }, ({ mediaStore: _opened, ...deps }) =>
     sendRecordFiles({ ...deps, openMediaStore }, runId, input),
   )
 }
@@ -48,6 +55,7 @@ export function sendFilesInProcess(
 async function asChild<T>(
   fixture: Fixture,
   { checkpoint, stopped = () => false, profile, config }: InProcessChild,
+  { runId, ...wanted }: ChildWork & { runId: string },
   work: (deps: ApplyDependencies) => Promise<T>,
 ) {
   const runnerConfig = config ?? fixture.runnerConfig
@@ -66,6 +74,7 @@ async function asChild<T>(
   const writer = new WriterConnection(runnerConfig.applyDatabaseUrl)
   try {
     await writer.acquire(runnerConfig.deploymentId)
+    await requireStillWanted(ownPool ?? fixture.apply.pool, runId, wanted)
     return await work({
       pool: ownPool ?? fixture.apply.pool,
       writer,
@@ -91,6 +100,6 @@ export function inProcessDispatchApply(
   fixture: Fixture,
   options: Omit<InProcessApply, 'recoveryIds' | 'config'> = {},
 ): ManualDispatchApply {
-  return (config, runId, recoveryIds) =>
-    applyInProcess(fixture, runId, { ...options, config, recoveryIds })
+  return (config, runId, recoveryIds, dispatchId) =>
+    applyInProcess(fixture, runId, { ...options, config, recoveryIds, dispatchId })
 }

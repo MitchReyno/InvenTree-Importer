@@ -16,6 +16,7 @@ import { ManualWorkspace } from './ManualWorkspace'
 import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
 import { batchCommands } from '#/test/batch-commands'
 import { deferred } from '#/test/deferred'
+import { pushLine } from '#/test/pushed-line'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import {
   a,
@@ -790,4 +791,32 @@ test('a replacement that doesn’t land in 10 s shows Review unavailable until a
   } finally {
     vi.useRealTimers()
   }
+})
+
+test('a pushed status line shows on the lot its session works on', async () => {
+  const user = userEvent.setup()
+  const cache = createServerQueryClient()
+  const snapshot = {
+    batch_id: batchId,
+    capture_revision: batch.revision,
+    jobs: [
+      {
+        id: 'job',
+        attempt_id: 'attempt',
+        stage: 'research',
+        state: 'running',
+        session_state: 'running',
+        subject_id: b,
+        proposals: [],
+        questions: [],
+      },
+    ],
+  } as unknown as ProcessingSnapshotDto
+  const read = vi.fn(async () => snapshot)
+  renderReview({ cache, processing: { read } as unknown as ProcessingClient })
+  await user.click(await screen.findByRole('button', { name: 'Show Packet B' }))
+  await waitFor(() => expect(read).toHaveBeenCalled())
+
+  pushLine(cache, 'attempt', '3', 'Checking the datasheet')
+  expect(await screen.findByText(/Checking the datasheet/)).toBeVisible()
 })

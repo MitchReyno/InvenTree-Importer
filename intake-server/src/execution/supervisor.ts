@@ -20,6 +20,8 @@ export interface WorkerInput {
   profile: TargetProfile
   mediaBlobRoot?: string
   recoveryIds: string[]
+  /** The dispatch this child applies: it ends, sending nothing, unless that is still running. */
+  dispatchId?: string
   /** Set to send the settled round's provenance files instead of its effects. */
   recordFiles?: RecordFilesInput
   /** The supervisor's validated level: `applyChildEnvironment` doesn't pass it on. */
@@ -29,16 +31,20 @@ export type SupervisorInput = Omit<WorkerInput, 'claimToken' | 'recoveryIds' | '
   recoveryIds?: string[]
 }
 
-/** Scheduler handlers call this seam; only the child receives mutation credentials.
+/** A start its supervisor called off before the child was forked. */
+export const APPLY_NOT_STARTED = 'apply_not_started'
+
+/** The runner calls this seam; only the child receives mutation credentials.
  * The claim survives parent death. No second supervisor may steal it.
  */
-export const startApply = (input: Omit<SupervisorInput, 'recordFiles'>) =>
-  startChild<StockSnapshot>(input)
+export const startApply = (input: Omit<SupervisorInput, 'recordFiles'>, halt?: AbortSignal) =>
+  startChild<StockSnapshot>(input, halt)
 
 /** The same child and claim, sending only a settled round's provenance files. */
 export const startRecordFiles = (
-  input: Omit<SupervisorInput, 'recoveryIds'> & { recordFiles: RecordFilesInput },
-) => startChild<RecordFilesResult>(input)
+  input: Omit<SupervisorInput, 'recoveryIds' | 'dispatchId'> & { recordFiles: RecordFilesInput },
+  halt?: AbortSignal,
+) => startChild<RecordFilesResult>(input, halt)
 
 /** What the apply child gets of the runner's environment: nothing secret. */
 export function applyChildEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -47,10 +53,15 @@ export function applyChildEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv
   return { PATH, ...(NODE_EXTRA_CA_CERTS ? { NODE_EXTRA_CA_CERTS } : {}) }
 }
 
-async function startChild<Result>(input: SupervisorInput) {
+/** `halt` tells the child to end at its next step; aborted before the fork, there is no child. */
+async function startChild<Result>(input: SupervisorInput, halt?: AbortSignal) {
   const logLevel = parseLogLevel(process.env.INTAKE_LOG_LEVEL)
   const gate = new ExternalGate(input.gateRoot)
   const claim = await gate.claim()
+  if (halt?.aborted) {
+    await claim.releaseAfterReap()
+    throw new Error(APPLY_NOT_STARTED)
+  }
   const child = fork(fileURLToPath(new URL('./worker-main.ts', import.meta.url)), [], {
     execArgv: ['--import', 'tsx'],
     env: applyChildEnvironment(process.env),
@@ -92,14 +103,25 @@ async function startChild<Result>(input: SupervisorInput) {
     claimToken: claim.token,
     logLevel,
   } satisfies WorkerInput)
+
+  const tell = () => {
+    // One that has just ended has no channel left.
+    if (child.connected) {
+      child.send({ kind: 'stop' }, () => undefined)
+    }
+  }
+
+  // No await since the check above, so a halt is either seen there or heard here.
+  halt?.addEventListener('abort', tell, { once: true })
+
+  const unlisten = () => halt?.removeEventListener('abort', tell)
+
+  completed.then(unlisten, unlisten)
   return {
     child,
     completed,
     async stop() {
-      // One that has just ended has no channel left.
-      if (child.connected) {
-        child.send({ kind: 'stop' }, () => undefined)
-      }
+      tell()
       return completed
     },
   }

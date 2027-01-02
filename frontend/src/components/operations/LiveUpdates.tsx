@@ -1,11 +1,12 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useQueryClient, type Query, type QueryKey } from '@tanstack/react-query'
+import { hashKey, useQueryClient, type Query, type QueryKey } from '@tanstack/react-query'
 import { LIVE_PROTOCOL, type LiveReadyCursorDto } from '@invimport/contracts'
 import { boundCursor, headsRegressed, parseLiveFrame, refuseRepeatedStreams } from '#/live/frames'
 import { RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { cancelVerified, freshReads } from '#/queries/fresh-reads'
-import { refetchable, relevanceOf, type LiveSignal } from '#/queries/live-relevance'
+import { refetchable, relevanceOf, type LiveSignal, type Relevance } from '#/queries/live-relevance'
+import { liveProgress, ProgressBuffer } from '#/processing/live-progress'
 import {
   RetainedPollIntervalContext,
   ServerScopeContext,
@@ -72,6 +73,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
     let attempt = 0
     let lastFrame = Date.now()
     const registry = freshReads(queryClient)
+    const pushed = liveProgress(queryClient)
     // A socket of an earlier history no longer speaks for the page, even to require an update.
     const generation = gate?.generation()
 
@@ -85,6 +87,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       setHealth({ state: 'update_required', observedAt: Date.now() })
       stopped = true
       clearInterval(deadline)
+      pushed.clear()
       registry.noteCoverageLost()
       gate?.latch('update_required')
     }
@@ -112,10 +115,38 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
         })
     }
 
+    /**
+     * What a signal makes stale. Pushed lines can't be shown over a read that failed or paused, so
+     * such a mounted read is due again as if they hadn't been pushed. That is decided once, before
+     * anything is stamped or cancelled, so a stamped read is always one that is read again.
+     */
+    const relevanceFor = (signal: LiveSignal) => {
+      if (signal.kind !== 'changed' || !signal.statusPushed) {
+        return (queryKey: QueryKey) => relevanceOf(queryKey, signal)
+      }
+      const unusable = new Set(
+        scopeReads()
+          .filter(
+            (query) =>
+              query.isActive() &&
+              (query.state.status === 'error' ||
+                query.state.fetchStatus === 'paused' ||
+                registry.unavailableSinceRead(query.queryKey)),
+          )
+          .map((query) => query.queryHash),
+      )
+
+      return (queryKey: QueryKey) =>
+        relevanceOf(
+          queryKey,
+          unusable.has(hashKey(queryKey)) ? { ...signal, statusPushed: false } : signal,
+        )
+    }
+
     /** Adds every read the signal makes stale to the debounced pass. */
-    const collect = (signal: LiveSignal) => {
+    const collect = (relevanceTo: (queryKey: QueryKey) => Relevance) => {
       for (const query of scopeReads()) {
-        const relevance = relevanceOf(query.queryKey, signal)
+        const relevance = relevanceTo(query.queryKey)
         if (!relevance.command && !relevance.display) {
           continue
         }
@@ -133,19 +164,21 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       if (stopped) {
         return
       }
+      const relevance = relevanceFor(signal)
       registry.noteHint(
-        (queryKey) => relevanceOf(queryKey, signal),
+        relevance,
         signal.kind === 'boundary',
         cursor && { streamId: cursor.stream_id, sequence: BigInt(cursor.sequence) },
       )
-      collect(signal)
+      collect(relevance)
       reconcile()
     }
 
     /** Coverage changed under every read: stamp them all as a boundary and reconcile them all. */
     const boundary = () => {
+      pushed.clear()
       registry.noteCoverageLost()
-      collect({ kind: 'boundary' })
+      collect((queryKey) => relevanceOf(queryKey, { kind: 'boundary' }))
     }
 
     /**
@@ -321,6 +354,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       const current = socket
       // Bindings this socket's own `ready` accepted; the resume cursors don't check its frames.
       let bindings: LiveReadyCursorDto[] | undefined
+      const progress = new ProgressBuffer()
       lastFrame = Date.now()
       current.onopen = () => {
         if (stopped) {
@@ -368,6 +402,8 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
             if (bindings) {
               boundary()
             }
+            progress.clear()
+            pushed.clear()
             bindings = frame.cursors
             cursors.current = frame.cursors
             setTruncated(frame.truncated)
@@ -378,20 +414,33 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
           } else if (frame.type === 'changed') {
             const previous = boundCursor(bindings, frame)
             previous.sequence = frame.sequence
+            const { frames, complete } = progress.take(frame)
             // A reset can't list what changed: like `ready`, it reconciles the whole scope by start
             // order, with no cursor coverage.
             if (frame.reset) {
+              pushed.clear()
               hinted({ kind: 'boundary' })
             } else {
-              hinted({ kind: 'changed', batchId: frame.batch_id, topics: frame.topics }, frame)
+              hinted(
+                {
+                  kind: 'changed',
+                  batchId: frame.batch_id,
+                  topics: frame.topics,
+                  statusPushed: complete,
+                },
+                frame,
+              )
+              // After the stamps, so no line shows over a read the same window made stale.
+              pushed.publish(frames)
             }
           } else if (frame.type === 'agent_settings') {
             // No batch owns the settings, so the frame has no cursor to check.
             hinted({ kind: 'agent_settings' })
             refreshSettingsReads()
           } else if (frame.type === 'progress') {
-            // Display-only, and nothing shows it yet: checked like its window's hint, then dropped.
+            // Shown only once the `changed` frame that covers it arrives.
             boundCursor(bindings, frame)
+            progress.hold(frame)
           }
         } catch {
           requireUpdate()
@@ -448,6 +497,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       unwatch()
       socket?.close()
       // A replacement (a rotated token or scope change) covers nothing until its own ready.
+      pushed.clear()
       registry.noteCoverageLost()
       replaced.current = true
     }

@@ -35,6 +35,7 @@ const SEQUENCE = /^[1-9][0-9]{0,18}$/
 const MAX_SEQUENCE = 2n ** 63n - 1n
 
 /** Shared by every socket's passes, since each meets the same events. */
+// TODO(#1958): a replay of an earlier window logs its missing line again.
 const leftOut = keyedFailureRun({
   failed: 'live_status_left_out',
   recovered: 'live_status_complete_again',

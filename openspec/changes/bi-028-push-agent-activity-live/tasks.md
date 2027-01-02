@@ -261,7 +261,7 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - [x] 5.3 Verify that cancel-before-invalidate applies to exactly the relevant reads. Run the scenarios in the shared test list below whose behaviour this task ships.
 
-- [ ] 5.4 Update `frontend/ARCHITECTURE.md` (reconciliation and cutoffs); run checks, the manual two-batch check and request counts.
+- [x] 5.4 Update `frontend/ARCHITECTURE.md` (reconciliation and cutoffs); run checks. The two-batch check is automated (`twoBatches` in `LiveUpdates.test.tsx`) in place of a manual run, and request counts are in the PR descriptions that changed them.
 
 ## 6. Inbox attempt binding and receipt-only retries
 
@@ -395,15 +395,15 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 - [x] 7.0m PR-B5f2: older session history is reread as one range and says how it stands, as does an open brief (tests, code, docs).
 
-- [ ] 7.1 RED: renderer, command and server-check tests from the scope above and the shared test list.
+- [x] 7.1 RED: renderer, command and server-check tests from the scope above and the shared test list.
 
-- [ ] 7.2 GREEN: the qualification, the contract and server changes, and the audits.
+- [x] 7.2 GREEN: the qualification, the contract and server changes, and the audits.
 
-- [ ] 7.3 Run the scenarios in the shared test list below whose behaviour this task ships.
+- [x] 7.3 Run the scenarios in the shared test list below whose behaviour this task ships.
 
-- [ ] 7.4 Update `frontend/ARCHITECTURE.md` and `intake-server/ARCHITECTURE.md`; run checks and request counts.
+- [x] 7.4 Update `frontend/ARCHITECTURE.md` and `intake-server/ARCHITECTURE.md`; run checks and request counts.
 
-- [ ] 7.5 Check every shared-list scenario against the PR descriptions of PR-B1 to PR-B5: each is owned and was run.
+- [x] 7.5 Check every shared-list scenario against the tests. The result, the tests added and what stays only partly asserted (#1979) are in `notes.md`, "Closing checks".
 
 ### Shared test list for tasks 3 to 7
 
@@ -492,6 +492,8 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [ ] 9.1 RED: a matching-but-misattributed progress and `changed` pair (its batch differs from the stream's `ready` binding) rejected before publishing; store, buffering (mismatch, orphan, reset, overflow), completeness (zero frames, partial overflow, against a rolled-back pre-progress `/3` PR-B server, keeping `/3` → `/2` as a separate fail-closed `1002` test), staged-publication ordering, failed-reader recovery (Capture and the global Agents list), ordering, display-rule, status-plus-cancellation (including a failed re-read), tail watermark (failure, burst over one page), renderer and command-gate tests.
 
 - [ ] 9.2 GREEN: overlay store, buffering, hooks, renderer adoption and `status` narrowing.
+  - [x] 9.2.1 Status lines: store, buffering, every display and `status` narrowing (PR-C2).
+  - [ ] 9.2.2 Transcript entries, and older entries by `min_sort` (PR-C3).
 
 - [ ] 9.3 A discarded-progress status window with a row below the newest-page boundary fences a loaded older page and an in-flight Load older. With a covered status-only window, an unclassified key's command proof is still cleared and its effectful fetcher is not refetched; and a status-only window with progress delivered and with progress discarded moves no command cutoff either way.
 
