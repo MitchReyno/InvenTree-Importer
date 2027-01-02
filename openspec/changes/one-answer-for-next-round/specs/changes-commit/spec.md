@@ -4,12 +4,12 @@
 
 ### Requirement: One answer for a lot's next round
 
-Lots, Ready to add and its count, the Batches page and Added SHALL give the same answer, for the same lot at the same moment, on what its next round would send and what would stop it. It SHALL be the answer preparing that lot would give, from what InvenTree had when the app last looked. A page SHALL NOT read InvenTree to give it.
+Capture, Lots, Ready to add and its count, the Batches page and Added SHALL give the same answer, for the same lot at the same moment, on what its next round would send and what would stop it. It SHALL be the answer preparing that lot would give, from what InvenTree had when the app last looked. A page SHALL NOT read InvenTree to give it.
 
 #### Scenario: Stock image missing
 
 - **GIVEN** a reviewed lot that adds stock to a Part InvenTree has, with no stock image chosen
-- **WHEN** the operator opens Lots, Ready to add and Batches
+- **WHEN** the operator opens Capture, Lots, Ready to add and Batches
 - **THEN** Lots says the stock image is missing, and none of them counts the lot as ready.
 
 ### Requirement: Which lots count as ready to add
@@ -50,6 +50,22 @@ What isn't known about InvenTree SHALL NOT stop a lot or end a round's step. A l
 - **WHEN** the operator prepares the lot
 - **THEN** preparing stops and says the Part needs an image, and no page had said the lot was checked any later than it was.
 
+### Requirement: A lot stopped by an older look at InvenTree
+
+A lot that is stopped only by what InvenTree lacked when the app last looked, such as its Part's image, SHALL be left out of the count of lots ready to add, and SHALL stay listed and able to be ticked and prepared. It SHALL say what was missing and when InvenTree was last checked. What a round has made since that look SHALL count as there.
+
+#### Scenario: Image added by an earlier round
+
+- **GIVEN** two lots that add stock to one Part with no image, of which the first chose the Part's image, and a round that added the first lot and the image
+- **WHEN** Ready to add renders before Match searches again
+- **THEN** the second lot counts as ready, and nothing says the Part needs an image.
+
+#### Scenario: Image added by hand
+
+- **GIVEN** a lot left out of the count because its Part had no image, and a person who has since added one in InvenTree
+- **WHEN** the operator ticks the lot and prepares it
+- **THEN** it is prepared.
+
 ### Requirement: A file chosen after its lot was added
 
 A file chosen for a lot that a round has added, or for its Part, SHALL be named on the lot and on the last round that had it, with where to add it in InvenTree, while no round will send it. That is when preparing the lot would have sent it, no round sent it or has a step for it, and no lot still to be added would send it. That round SHALL ask until this no longer holds, or the choice is cleared or put back to a file that was sent. Files SHALL be compared by their bytes.
@@ -65,6 +81,12 @@ A file chosen for a lot that a round has added, or for its Part, SHALL be named 
 - **GIVEN** that Part and its new PDF
 - **WHEN** another lot of the Part is still to be added, and its next round would send the PDF
 - **THEN** the first round doesn't ask for it, and asks again if that lot is excluded before it is added.
+
+#### Scenario: PDF for a lot that only added stock
+
+- **GIVEN** a lot whose round added its stock to a Part InvenTree already had
+- **WHEN** the operator then chooses a PDF for that Part, and no other lot of it is still to be added
+- **THEN** the round asks, and names the PDF.
 
 #### Scenario: The same file again
 
@@ -116,6 +138,40 @@ A lot that the last preparation stopped SHALL stay listed and can be ticked agai
 - **WHEN** Ready to add renders
 - **THEN** the approval action is disabled and the page says approval waits until the connection check says where approvals write; once a read answers, the action becomes available, naming a designated server by its label.
 
+### Requirement: Preparing again what a round never made
+
+Added, Records, the lot page and Ready to add SHALL say, from one claim, what a round did with a lot and its changes, name that round, and give the same way on. A lot whose claim was released SHALL be listed in Ready to add as any other lot is, marked with the round and the reason. It SHALL be counted as ready only when "Which lots count as ready to add" says so. A lot whose claim is live SHALL NOT be listed there.
+
+#### Scenario: Refused lot listed again
+
+- **GIVEN** round 2 settled with a lot's stock refused for its currency
+- **WHEN** the operator opens Ready to add
+- **THEN** the lot is listed with "Not added in round 2" and the refused currency as the reason.
+
+#### Scenario: Prepared again since
+
+- **GIVEN** the lot was then approved in round 3
+- **WHEN** the operator opens round 2 in Added
+- **THEN** the refused line says it was prepared again in round 3, links to it, and gives no other way on.
+
+#### Scenario: Round still running its other lots
+
+- **GIVEN** round 2 never added a lot and still has other lots to settle
+- **WHEN** the operator opens the lot
+- **THEN** it says round 2 didn't add it but isn't finished, and doesn't say it can be prepared again now.
+
+#### Scenario: Excluded lot
+
+- **GIVEN** a refused lot the operator has since excluded
+- **WHEN** Added renders
+- **THEN** its refused line says the lot is excluded, and not to prepare it again.
+
+#### Scenario: InvenTree can't be read
+
+- **GIVEN** a confirmed change in Records
+- **WHEN** the page's read of InvenTree fails
+- **THEN** the change says it wasn't checked, and not that it is confirmed.
+
 ### Requirement: When a round needs the operator
 
 A round SHALL ask for the operator only while they have something left to do about it, and attention, Added and its count, the header and the Batches page SHALL agree on what that is for the same round. The Batches page speaks only of a batch's latest round. A round SHALL ask while it was approved but not queued, while anything can be recovered, while any result is unknown, and while something it didn't make isn't accounted for. When it can't be shown that nothing is left to do, the round SHALL ask. An unfinished round that the runner is working on SHALL NOT ask, since what isn't known yet may still be answered. What a round didn't make SHALL still be said and counted as not made once nobody is needed for it, unless a later round took it up. A record the operator kept as it was found SHALL be said as kept and not counted, while what it ruled out is counted. Added's filter SHALL cover every round, so a page open on one round of several SHALL link to all of them in its place, and say how many need attention when any do.
@@ -136,7 +192,7 @@ A lot SHALL want a step as follows, and as unknown choices can't show that nobod
 - any record made only for other steps, while it wants a step that needs it. The batch's supplier is for every lot;
 - anything else, always: a lot's stock and what goes with it, a new Part and its fields for each lot of the Part, until a lot uses the made Part as an existing one and clears or replaces the field there.
 
-A purchase order's steps SHALL go by the order. A line, or a supplier part with a number the app made up, is wanted by its lot while that lot's next round would put it on this order. The order's note, issue and completion SHALL ask until any round of the batch made them, or a round has read the order as finished or cancelled, or the operator left the order as it was and no lot is still to go on it. While no round has read the order, they SHALL ask. Added SHALL say an order's step can be prepared again only while a lot's next round would go on that order.
+A purchase order's steps SHALL go by the order. A line, or a supplier part with a number the app made up, is wanted by its lot while that lot's next round would put it on this order. The step that makes the order, and every other step of an order that was never made, is wanted while a lot is still to go on the order. The note, issue and completion of an order that InvenTree has or may have SHALL each ask until any round of the batch made it, or a round has read the order as cancelled or deleted, or the operator left the order as it was and no lot is still to go on it. The issue also ends once a round has read the order as issued or complete, and the completion once it has read it as complete. While no round has read such an order, they SHALL ask. Added SHALL say an order's step can be prepared again only while a lot's next round would go on that order.
 
 The lots a lot was split or merged into SHALL want what it wanted, unless they chose otherwise, and hand on the same way what they want when they are split or merged themselves. A later round SHALL count as approved without a value or company part only when the lot hadn't confirmed it again since, and never as approved without a file, which the operator clears or replaces instead. A lot that was split or merged into and has chosen none of what the step was for SHALL count as having gone in without it.
 
@@ -289,6 +345,18 @@ The lots a lot was split or merged into SHALL want what it wanted, unless they c
 - **GIVEN** a round that made an order but couldn't complete it
 - **WHEN** a later round of lots the first never had completes the order
 - **THEN** the first round stops asking for the completion.
+
+#### Scenario: Order refused and its lots excluded
+
+- **GIVEN** a round whose order InvenTree refused, so nothing else of the order was sent
+- **WHEN** the operator excludes every lot that was to go on it
+- **THEN** the round needs nobody.
+
+#### Scenario: Order complete without its note
+
+- **GIVEN** a round that made an order and lost its note, and a later round that read the order as complete
+- **WHEN** Added renders
+- **THEN** the round still asks for the note, and not for the issue or the completion.
 
 #### Scenario: Order nobody has read
 

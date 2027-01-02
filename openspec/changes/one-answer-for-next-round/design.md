@@ -31,8 +31,11 @@ Preparation and approval are the truth the rest are compared with: `prepare-sele
 | 13 | Records page: `frontend/src/records/round-standing.ts`                                     | Whether a confirmed value can still be sent             | Each value's last round, InvenTree when the page reads it    | Agrees. Says to do it in InvenTree once the lot is added                                                                                                                                       |
 | 14 | Bought as: `review/purchase-order/lot-bought-as.service.ts`                                | Which supplier part an order line would use             | Preparation's own functions, and InvenTree for one Part      | Agrees, because it calls the same functions. It is asked for one lot at a time                                                                                                                 |
 | 15 | Match: `decisionModes` in `processing/match/outcome.ts`                                    | Which images and research a lot still needs             | Match's candidates                                           | Agrees today, through a separate statement of the same rule on when a Part needs an image                                                                                                      |
+| 16 | Capture's list of lots: `lotState` in `frontend/src/processing/proposed-lots.ts`           | Whether a lot is ready, blocked or to review            | 1                                                            | A fourth rule for ready, in the browser. As 1                                                                                                                                                  |
 
-Places 1 to 11 move to the function. 12 to 15 stay: they agree, and each answers a different question for its own page. The comparison test covers 12 and 15 so that they can't drift.
+Places 1 to 11 and 16 move to the function. That takes in the helpers each uses: `untickedReason` in `manual.service.ts`, and `readyLotIds`, `claimedLotIds`, `leftOutLots` and `issuesToSettle` in `frontend/src/changes/model.ts`, which go on sorting what the server says but decide nothing. 12 to 15 stay: they agree, and each answers a different question for its own page. The comparison test covers 12 and 15 so that they can't drift.
+
+Two more stay because they answer something else. `nothing-left.service.ts` says whether anybody can still do anything about a step, from who wants it and what its round made. `step-record.service.ts` says which record a step done by hand goes on. Pages that only show whether a lot was reviewed, such as `LotStatusChips.tsx`, aren't in the table.
 
 Related, and also left: `ContinueCard.tsx` and `batchState.tsx` show place 5's count, and `latestInboxRound` speaks only of a batch's last round (#1706).
 
@@ -94,11 +97,13 @@ Only preparation reads InvenTree, as now. Every fact about InvenTree says where 
 | Approval                                   | What the preparation kept                               | There is no preparation to approve                         | As now: approval trusts the preparation, and the executor reads again before each write |
 | Lots, Ready to add, counts, Batches, Added | Match's last finished search for the lot, with its time | The facts are `not_known`. The search before it isn't used | Used, with the time shown. Preparing reads again and has the last word                  |
 
-Three rules follow for the pages:
+Five rules follow for the pages:
 
 1. **Not known never stops a lot.** It counts as ready, and the lot says InvenTree hasn't been checked. Preparing reads InvenTree itself, so a lot isn't held back because a page's facts are missing.
 2. **Not known never ends a round's step.** The round keeps asking.
-3. **InvenTree having something ends a step only when it is the thing that was wanted.** The same value or company number does. "The Part has an image" doesn't, because nothing says which image it is.
+3. **An old read never takes the tick away.** Two stops rest on what InvenTree had: a Part it already has needs an image, or a datasheet. Either may have been added since. So the lot leaves the count, but it stays listed, can be ticked and says when InvenTree was last checked. Preparing it finds out. Stops that rest on the app's own facts do take the tick away, because preparing would only say the same.
+4. **What a round made since the search counts over the search.** When a lot's round gave the Part its image, the next lot of that Part needs none, whatever Match last saw. Preparation learns it from InvenTree, and the pages learn it from the round's journal.
+5. **InvenTree having something ends a step only when it is the thing that was wanted.** The same value or company number does. "The Part has an image" doesn't, because nothing says which image it is.
 
 Match's own state is a different matter, because the app knows it. Preparation stops a lot with an open Match question, a search still to run or no Match answer in force, and so do the pages. Today none of places 1 to 7 does.
 
@@ -114,7 +119,8 @@ Match's search doesn't answer everything that preparing reads. These stay in pre
 - a parameter's units and choices;
 - the purchase order as it is now;
 - a new Part or stock item that Match's last search didn't find;
-- the size of the whole plan.
+- the size of the whole plan;
+- two ticked lots that choose a different image, datasheet or value for the same Part. Each can go alone, so neither is stopped until they are prepared together.
 
 The list is kept in code as the codes only preparation may raise. The comparison test fails when preparation stops a lot with a code that is neither on the list nor in the function's answer. So the gap can't grow unseen. DR-8 covers the lots that fall in it.
 
@@ -134,7 +140,7 @@ A `Stop` also says who clears it. Most wait for the operator. Some clear by them
 | ------------------------------------- | --------------------------------------------------------------------------- |
 | What would the lot's next round send? | `asks` with the answer `sends`                                              |
 | What would stop it?                   | `stops`                                                                     |
-| Does anyone still want a step?        | `asks`, whatever the answer and whatever stops the lot, with rule 3 of DR-2 |
+| Does anyone still want a step?        | `asks`, whatever the answer and whatever stops the lot, with rule 5 of DR-2 |
 | Has a later round taken the step up?  | What later rounds planned and did (DR-6). The function has no part in it    |
 
 The third question keeps some of #1827's code, because preparation has no say in it. A lot made by a split takes over what the first lot wanted. A lot with no Part for now still wants what it chose. Both stay in `wantedBy`. What goes is its separate reading of what each choice means.
@@ -164,16 +170,19 @@ Rejected: letting a later round count the records that earlier rounds made. The 
 ### DR-7. An order's steps belong to the order (#1951)
 
 - **A line, or a made-up supplier part,** is wanted by its lot while that lot's next round would put it on this order.
-- **The order's note, issue and completion** belong to the order, not to a lot. They end when any round of the batch made them, or when a round has read the order as finished or cancelled. They also end when the operator left the order as it is and no lot is still to go on it, which is the recommended answer to the fourth open decision. Until then they ask.
+- **The step that makes the order,** and everything else on an order that was never made, is wanted while a lot is still to go on the order. With no such lot, nobody is needed.
+- **The note, issue and completion of an order that InvenTree has or may have** belong to the order, not to a lot. Each ends when any round of the batch made it, or when a round has read the order as cancelled or deleted. Reading it as issued or complete also ends the issue, and reading it as complete ends the completion. Neither says anything of the note. All three end when the operator left the order as it is and no lot is still to go on it, which is the recommended answer to the fourth open decision. Until then they ask.
 - **They are offered again** only while some lot's next round would go on the order.
 
-What the order looks like comes from what a round last read (`round-order.service.ts`). If no round has read it, it isn't known, and the step keeps asking.
+What the order looks like comes from what a round last read (`round-order.service.ts`). If InvenTree has or may have the order and no round has read it, it isn't known, and the step keeps asking.
 
 Commit `3de1b8e7e` on `feat/same-change-per-step-2` has the earlier attempt and a seeded test of order steps. The test is the starting point, and the rules aren't.
 
 ### DR-8. A lot that preparing stopped (#1437)
 
-What stopped a lot is already kept: `manual_prepare_command` has the exact facts it was prepared from, and `manual_prepare_outcome` has the answer. Ready to add shows the newest stopped one that covers a lot, with its time, while three things hold: no newer preparation has the lot, the lot's facts are still those exact bytes, and Match hasn't searched for the lot since. A reason the function gives by itself is shown once.
+What stopped a lot is already kept: `manual_prepare_command` has the exact facts it was prepared from, and `manual_prepare_outcome` has the answer. Ready to add shows the newest stopped one that covers a lot, with its time, while three things hold: no newer preparation has the lot, the facts of the lot and its Part are still the ones it was prepared with, and Match hasn't searched for the lot since. The command keeps the facts of the whole selection, so they are compared for each lot and Part, and editing one lot doesn't clear another's reason.
+
+A preparation that is stopped before it reads InvenTree keeps nothing. Everything that stops one there is the app's own fact, such as Match's state or a file sent earlier, so the function gives it by itself. A reason found both ways is shown once.
 
 Only a reason that names the lot, or its Part, takes it out of the count. One that stopped the whole round, such as InvenTree not answering, is shown above the list and changes no count. Otherwise one outage would empty it.
 
@@ -183,7 +192,7 @@ Ticking and preparing it again is the only way to find out that something was fi
 
 ### DR-9. A file chosen after its lot was added (#1842)
 
-For a lot that a round has added, `asks` still says what its choices ask for. A file there that no round sent or has a step for, and that no lot still to be added would send, is one that nobody will send. A file that preparing the lot would never have sent, such as a datasheet on a lot that only adds stock, isn't in `asks` and so is never named. It is shown on the lot and on the last round that had the lot, with its name and where to add it in InvenTree. That round asks.
+For a lot that a round has added, `asks` still says what its choices ask for. A file there that no round sent or has a step for, and that no lot still to be added would send, is one that nobody will send. A file that preparing the lot would never have sent, such as one whose size is over the limit for a whole document sent beside its pages, isn't in `asks` and so is never named. A PDF chosen for a lot that only adds stock is sent, as a plain attachment of the Part, so it is named. It is shown on the lot and on the last round that had the lot, with its name and where to add it in InvenTree. That round asks.
 
 It stops when a round has sent those bytes to that Part or lot, when the file is cleared, or when the one already sent is chosen again. Until #1702 is built, nothing can record that it was added by hand.
 
@@ -226,7 +235,7 @@ If the limits can't be met, PR-C stops and the plan is changed first.
 
 ## Verification strategy
 
-**The comparison test** is the main evidence. `next-round.parity.integration.test.ts` builds batches from a seed with lots that share Parts, splits, changed choices, excluded lots and earlier rounds that failed. For each lot, it takes the page's answer and then really prepares that lot against the fake InvenTree. It checks that:
+**The comparison test** is the main evidence. `next-round.parity.integration.test.ts` builds batches from a seed with lots that share Parts, splits, changed choices, excluded lots and earlier rounds that failed. The earlier rounds also include ones that worked, on the same Part. For each lot, and for pairs of lots that share a Part, it takes the page's answer and then really prepares them against the fake InvenTree. It checks that:
 
 - when preparation makes a plan, the page named no stop, and every write in the plan is one the page said `sends` or `not_known`;
 - every write the page said `sends` is in the plan;
@@ -272,7 +281,7 @@ Core flows touched:
 
 - No migration. No stored row changes, and none has to be removed.
 - PR-B keeps plans byte for byte, so a preparation made before it can still be approved.
-- New fields on reads are optional, so a tab left open keeps working until it reloads.
+- New fields on reads are optional, so a tab left open keeps working until it reloads. A lot that a round has keeps its `original_contribution_already_approved` code, with new words, because an open tab tells added lots by it.
 - Each PR can be reverted alone, newest first. Nothing it leaves behind depends on it.
 - Guides to correct as each part lands: `intake-server/ARCHITECTURE.md` (operator review, and exact approval), `intake-server/src/execution/claims.md` (how a later round counts) and `frontend/ARCHITECTURE.md` (Changes). The new folder gets a short README with DR-2's table and DR-5's.
 
@@ -281,7 +290,7 @@ Core flows touched:
 | Risk                                                                  | What limits it                                                                                                                                   |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | PR-B changes a plan by accident, in the code that decides every write | It moves code and changes no rule. Existing expected bytes stay as they are. Approval compares bytes, so a difference refuses rather than writes |
-| A round goes quiet that shouldn't                                     | DR-2's rules 2 and 3, and the sequence test's new rule. PR-A lands before any other rule changes                                                 |
+| A round goes quiet that shouldn't                                     | DR-2's rules 2 and 5, and the sequence test's new rule. PR-A lands before any other rule changes                                                 |
 | PR-A makes rounds ask again that are quiet today                      | That is the fix. It can also bring back a round that nobody needs, which the owner has said is the better mistake                                |
 | Pages get slower                                                      | DR-10's limits are in a test. PR-C stops if it can't meet them                                                                                   |
 | A page says ready and preparing still stops the lot                   | It can, for DR-3's list and for anything changed in InvenTree since. PR-E then says so                                                           |
@@ -291,7 +300,7 @@ Core flows touched:
 Limits this plan accepts:
 
 - The rest of #1988 stays open: a lot moved to another Part, a batch whose supplier changed, and split lots asked for twice. The supplier one needs #1702.
-- A page can be wrong about InvenTree until the next search or preparation.
+- A page can be wrong about InvenTree until Match next searches for the lot, which Check again in Match asks for. Preparing reads InvenTree afresh, but the pages learn from it only what stopped it (DR-8). Neither keeps a lot from being ticked.
 - \#1842's file can only be ended by clearing it or choosing the sent one, until #1702.
 
 Open decisions are in the [proposal](proposal.md#open-decisions-and-assumptions).

@@ -133,13 +133,13 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - PR delivery: PR-D.
 
-- Outcome: Lots, Ready to add, its count and Batches give one answer.
+- Outcome: Capture, Lots, Ready to add, its count and Batches give one answer.
 
-- Scope and approach: `operator-review/projection.service.ts`, `manual.service.ts`, `attention/projection.ts`, `inbox/projection.service.ts`, `frontend/src/changes/model.ts` and `frontend/src/operator/review-model.ts`. Each loses its own rule.
+- Scope and approach: `operator-review/projection.service.ts`, `manual.service.ts`, `attention/projection.ts`, `inbox/projection.service.ts`, `frontend/src/changes/model.ts`, `frontend/src/operator/review-model.ts` and `frontend/src/processing/proposed-lots.ts`. Each loses its own rule. `ReadyToAdd.tsx` and `ReviewQueue.tsx` show the answer.
 
 - Prerequisites: Task 3, for Match's facts.
 
-- Acceptance: The scenarios under "One answer for a lot's next round", "Which lots count as ready to add", "What isn't known about InvenTree", "Lots says what would stop a lot" and "Lots says which round has a lot".
+- Acceptance: The scenarios under "One answer for a lot's next round", "Which lots count as ready to add", "What isn't known about InvenTree", "A lot stopped by an older look at InvenTree", "Lots says what would stop a lot" and "Lots says which round has a lot".
 
 - TDD approach: #1492's example: a reviewed lot with no stock image counts as ready today.
 
@@ -147,15 +147,15 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Risks and decisions: Decision 3, whether a lot may be marked reviewed first. Lots that count as ready today can stop counting.
 
-- [ ] 4.1 RED: one table of lots, each with the answer every page should give, run against all five reads.
+- [ ] 4.1 RED: one table of lots, each with the answer every page should give, run against every place in the design's table that moves. Include a Part that got its image from an earlier round, and one that got it by hand.
 
 - [ ] 4.2 GREEN: give `stops`, `notKnown` and `checkedAt` on the reads, and take ready from them on the server.
 
 - [ ] 4.3 Show them on Lots and Ready to add, with links to where each is settled.
 
-- [ ] 4.4 Say which round has a lot, in place of the text that tells the operator to inspect it.
+- [ ] 4.4 Say which round has a lot, in place of the text that tells the operator to inspect it. Keep the issue's code for tabs left open.
 
-- [ ] 4.5 Delete the five old rules, remove the readiness TODO for #1492, correct the architecture guides and run the owning checks.
+- [ ] 4.5 Delete the old rules, remove the readiness TODO for #1492, correct the architecture guides and run the owning checks.
 
 ## 5. A lot that preparing stopped
 
@@ -225,7 +225,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Risks and decisions: Until #1702, adding the file in InvenTree by hand doesn't end it. The page says what does.
 
-- [ ] 7.1 RED: add the three scenarios, and one for a lot's own photo.
+- [ ] 7.1 RED: add the four scenarios, and one for a lot's own photo.
 
 - [ ] 7.2 GREEN: list the files no round will send, on the lot and on its last round.
 
@@ -241,7 +241,7 @@ Each fixing PR says `Fixes` for its own issue and removes that issue's TODOs.
 
 - Prerequisites: Tasks 1 and 3, and decision 4.
 
-- Acceptance: The scenarios "Order finished by another lot's round" and "Order nobody has read", and each case in #1951.
+- Acceptance: The scenarios "Order finished by another lot's round", "Order refused and its lots excluded", "Order complete without its note" and "Order nobody has read", and each case in #1951.
 
 - TDD approach: The seeded test from `3de1b8e7e` fails on `main`.
 
