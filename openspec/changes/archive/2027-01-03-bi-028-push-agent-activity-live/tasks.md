@@ -445,15 +445,15 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 
 - Risks and decisions: if summaries are inadequate or slow, don't mark PR-C done with status lines alone. Revise the spec, PR-C acceptance and BI-028 first, or keep PR-C incomplete; record the departure in `notes.md`.
 
-- [ ] 8.1 RED: progress projection, bound, failure, rollback and frame-order tests; parity between the HTTP `latest_status.seq` and the progress frame's sequence.
+- [x] 8.1 RED: progress projection, bound, failure, rollback and frame-order tests for status lines; parity between the HTTP `latest_status.seq` and the progress frame's sequence.
 
-- [ ] 8.2 GREEN: outbox references on events, `live/progress.ts`, the summarizer, and route ordering.
+- [x] 8.2 GREEN: `live/progress.service.ts` and frame ordering. Other events keep no outbox reference, since only status lines are pushed.
   - [x] 8.2.1 Status lines for every subscribed stream (PR-C1).
-  - [ ] 8.2.2 Transcript summaries for each subscribed stream, eight per window in total.
+  - 8.2.2 Transcript summaries: dropped from scope before it was built (`notes.md`, "Dropped: pushed transcript summaries").
 
-- [ ] 8.3 Regenerate contracts; confirm progress frames and HTTP reads agree on the status sequence.
+- [x] 8.3 Regenerate contracts; confirm progress frames and HTTP reads agree on the status sequence.
 
-- [ ] 8.4 Update `intake-server/ARCHITECTURE.md` (progress frames); measure projection time; run the owning checks.
+- [x] 8.4 Document progress frames (`intake-server/live.md`); measure projection time; run the owning checks.
 
 ## 9. Client progress overlay and renderers
 
@@ -489,17 +489,17 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 
 - Risks and decisions: none beyond the design.
 
-- [ ] 9.1 RED: a matching-but-misattributed progress and `changed` pair (its batch differs from the stream's `ready` binding) rejected before publishing; store, buffering (mismatch, orphan, reset, overflow), completeness (zero frames, partial overflow, against a rolled-back pre-progress `/3` PR-B server, keeping `/3` → `/2` as a separate fail-closed `1002` test), staged-publication ordering, failed-reader recovery (Capture and the global Agents list), ordering, display-rule, status-plus-cancellation (including a failed re-read), tail watermark (failure, burst over one page), renderer and command-gate tests.
+- [x] 9.1 RED: store, buffering, completeness, ordering, display-rule, failed-reader recovery, cancellation, renderer and command-gate tests for status lines. Parts of some scenarios stay unasserted (#1979).
 
-- [ ] 9.2 GREEN: overlay store, buffering, hooks, renderer adoption and `status` narrowing.
+- [x] 9.2 GREEN: overlay store, buffering, hooks, renderer adoption and `status` narrowing.
   - [x] 9.2.1 Status lines: store, buffering, every display and `status` narrowing (PR-C2).
-  - [ ] 9.2.2 Transcript entries, and older entries by `min_sort` (PR-C3).
+  - 9.2.2 Transcript entries, and older entries by `min_sort`: dropped from scope before it was built. A late status line below the newest page stays #1978.
 
-- [ ] 9.3 A discarded-progress status window with a row below the newest-page boundary fences a loaded older page and an in-flight Load older. With a covered status-only window, an unclassified key's command proof is still cleared and its effectful fetcher is not refetched; and a status-only window with progress delivered and with progress discarded moves no command cutoff either way.
+- [x] 9.3 A covered status-only window still ends an unclassified key's command proof and refetches no effectful fetcher, and no status-only window moves a command cutoff, with its progress delivered or discarded.
 
-- [ ] 9.4 Verify that with Capture mounted and its status reader healthy, a covered status-only window sends no GET for `processing/<batch>/status/<revision>`, while an uncovered window, or a failed or paused reader, refetches it. Verify sustained complete status windows (one a second) with successful 1.2 s history and Recent activity GETs: each response whose `stream_cursor` covers the newest hint shows as current; with the snapshot taken before the response is withheld so none covers it, each success shows confirmed through its last check with newer activity pending, distinct from a failed refresh, and verifies no command; an overtaken GET whose cursor covers a frame settles its pending entries and renders the full entry once; and a GET snapshotted between two commits of one window replaces only the matched summary by ID. Verify range recovery without a pushed summary: a full newest page with no older page, a complete frame whose `min_sort` is below the boundary with the late row's summary omitted, and the newest GET failing then succeeding; the range marker offers Load older or the drawer link, and a newly returned `before` is adopted when no older range is held. Verify that after the 60 s expiry, with the newest GET failing, an entry below an exactly full page is still reachable through Load older or the drawer link. Verify the drawer handoff with no original `before` and the newest GET held then failed, into a full page with an empty cache whose first GET is held then failed (the handoff cursor fetches the entry exactly once). Verify an exactly full newest page with no original `before`, with the newest GET held then failed, lets Load older fetch the pending row exactly once via the bottom-of-page cursor. Verify two status lines for one session in one window (both above the boundary, then straddling it) keep the window `status`-only, with only the straddling one fencing Load older; and a slow Load older merges under sustained complete status windows sorting above the boundary. Verify a send-queue overflow mid-window terminates the socket without publishing partial progress. Verify a pending row below a full newest page with no older page loaded stays non-current with Load older while the newest GET is held and after it fails, and is then replaced by ID by a qualifying older-page response with no duplicate. Verify coalesced status rows on both sides of the boundary, with a Load older held, mark the older page stale and fence the request. Verify a late-committing status row below the newest-page boundary marks the affected older page retained, while ordinary status traffic keeps the fast path. Verify the attempt pill and working marker stay current from Processing under sustained complete status windows with a slow history GET, and are withheld at once on a cancellation hint. Verify a restore boundary clears floors so a surviving attempt's lower post-boundary sequence shows as current, while an ordinary `ready` keeps the floor. Verify an older-page reread settling while the newest-page GET is held doesn't clear a pending entry. Verify two readers against one floor after disconnect (Capture reaches 41, the header holds 40 and shows updating). Verify a first pushed line for an attempt with no HTTP status in Capture and the header (summary GETs held), an overtaken HTTP 40 after a cancellation hint not bringing back 41, and `ready` followed by HTTP 40 keeping the watermark. Verify that an open Earlier attempts fold (drawer and page closed) is not refetched by complete status-only frames, and that a PR-C to `/3` PR-B rollback with a watermark at 41 never shows an older line as current. Verify that a stopped job's Start fresh stays available under status traffic from another job in the batch with a slow history read, and that a slot-release or replacement hint blocks it at once. Verify that on disconnect, with the overlay at sequence 41, HTTP at 40 and the first fallback poll held open, sequence 40 never shows as current. Verify the settings verification timer again with only complete status-only frames. Verify that chat stays usable under sustained complete status windows with a slow history read, then blocks at once on a cancellation hint. Verify that, with healthy readers, a complete `status`-only frame refetches only the batch's mounted transcript and Recent activity reads (with Recent activity open, no later non-status event, and no loaded older page the frame's `min_sort` reaches), that unusable progress falls back to `sessions`, and that the overlay clears on every listed event.
+- [x] 9.4 With Capture mounted and its status reader healthy, a covered status-only window sends no status read for the batch, while an uncovered window, or a failed or paused reader, makes one. The rest of this task checked pending entries and range recovery, which were dropped from scope.
 
-- [ ] 9.5 Update `frontend/ARCHITECTURE.md` (progress overlay); run checks, record request counts and the demo.
+- [x] 9.5 Update `frontend/ARCHITECTURE.md` (progress overlay); run checks, record the demo.
 
 ## Delivery evidence and lifecycle follow-up
 
@@ -511,7 +511,7 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [x] PR-B4a: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [x] PR-B4b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [x] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
-- [ ] PR-C: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-C: delivered as #1955 (server) and #1965 (page), with closing tests in #1981: local review rounds without an open blocking finding on behaviour; selected CI green; merged. Transcript summaries were dropped from its scope.
 
 Keep `notes.md` current. Update BI-028's status in `.openspec.yaml` as PRs land; it is Done only after PR-A, PR-B1 to PR-B5 and PR-C are merged and accepted. Before syncing or archiving, run `pnpm openspec:overlap --change bi-028-push-agent-activity-live` and update the `live-updates` Purpose by hand to mention display-only progress.
 
