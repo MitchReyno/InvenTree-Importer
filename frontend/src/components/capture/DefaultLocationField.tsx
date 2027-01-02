@@ -159,6 +159,7 @@ export function DefaultLocationField({
         coverage={catalogue.coverage}
         status={catalogue.status}
         search={catalogue.search}
+        check={catalogue.check}
         onMenuOpen={catalogue.onMenuOpen}
         onMenuClose={catalogue.onMenuClose}
         onChange={(record) => void choose(record)}
@@ -208,6 +209,7 @@ export function DefaultLocationField({
             coverage={catalogue.coverage}
             status={catalogue.status}
             search={catalogue.search}
+            check={catalogue.check}
             onMenuOpen={catalogue.onMenuOpen}
             onMenuClose={catalogue.onMenuClose}
             onChange={(record) => void chooseParent(record)}
