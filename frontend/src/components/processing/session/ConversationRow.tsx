@@ -52,6 +52,7 @@ export function ConversationRow({
       <AttemptDivider
         attempt={item.attempt}
         jobId={context.jobId}
+        clockOnly={context.daysShown}
         loadFailure={loadFailure}
         rawOutput={rawOutput}
         startFresh={startFresh?.attemptId === item.attempt.id ? startFresh : undefined}
@@ -77,6 +78,7 @@ export function ConversationRow({
         author={mine ? 'You' : (STEP_LABEL[context.step] ?? 'Agent')}
         text={details.text}
         at={entry.at}
+        clockOnly={context.daysShown}
         delivery={entry.who !== 'agent' && <ChatDelivery entry={entry} context={context} />}
       />
     )

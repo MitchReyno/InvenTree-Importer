@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import { chat, H, history, status } from '#/test/session-history'
 import { createServerQueryClient } from '#/queries/client'
@@ -340,4 +340,15 @@ describe('what a lot’s message box answers for', () => {
     expect(draft.startsWith(lot)).toBe(true)
     expect(chatDraftKey(session.storeKey, H.otherJob).startsWith(lot)).toBe(false)
   })
+})
+
+it('keeps when a send started however it ends', () => {
+  vi.useFakeTimers({ now: new Date(2026, 10, 6, 23, 59), toFake: ['Date'] })
+  const sent = new Date().toISOString()
+  startPendingSend(session, send('a', 'Hi'))
+  vi.setSystemTime(new Date(2026, 10, 7, 0, 1))
+  settlePendingSend(session.storeKey, send('a', 'Hi', { status: 'saved', seq: 3 }))
+  vi.useRealTimers()
+
+  expect(heldSends()[0]).toMatchObject({ status: 'saved', sentAt: sent })
 })

@@ -5,6 +5,7 @@ import type {
   SessionHistoryEntryDto,
   SessionHistoryLinkDto,
 } from '@invimport/contracts'
+import { attemptFailed } from '#/agents/failed-session'
 import type { EarlierAttempt } from '#/agents/session-list'
 
 type Entry = SessionHistoryEntryDto
@@ -398,9 +399,14 @@ export function shownUnder(item: ConversationItem, filter: ConversationFilter) {
 export function conversation(held: HeldHistory): ConversationItem[] {
   const briefOf = new Map((held.briefs ?? []).map((item) => [item.attempt_id, item]))
 
+  // A session's only attempt is the whole conversation, and the header says how it stands. A failed
+  // one keeps its divider, which holds the failure, and a later one its number and reason.
+  const [only, ...others] = held.session.attempts
+  const lone = others.length === 0 && only.number === 1 && !attemptFailed(only)
+
   const divider = (attempt: SessionHistoryAttemptDto) => {
     const brief = briefOf.get(attempt.id)
-    return brief ? [dividerItem(attempt), briefItem(brief)] : [dividerItem(attempt)]
+    return [...(lone ? [] : [dividerItem(attempt)]), ...(brief ? [briefItem(brief)] : [])]
   }
 
   const oldestFirst = [...held.entries].reverse()
@@ -431,6 +437,37 @@ export function conversation(held: HeldHistory): ConversationItem[] {
     items.push(...divider(dividers[next]))
   }
   return items
+}
+
+/** When a conversation row happened: a group at its latest entry, as it shows. */
+export function itemTime(item: ConversationItem) {
+  switch (item.kind) {
+    case 'entry':
+      return item.entry.at
+    case 'group':
+      return item.entries[item.entries.length - 1].at
+    case 'attempt':
+      return item.attempt.queued_at
+    case 'brief':
+      return item.ref.at
+    case 'elided':
+      return null
+  }
+}
+
+/** The rows that start a new local day, by index, so each day is shown once. */
+export function dayStarts(items: readonly ConversationItem[]) {
+  const starts = new Map<number, string>()
+  let day = ''
+  items.forEach((item, index) => {
+    const at = itemTime(item)
+    const next = at === null ? day : new Date(at).toDateString()
+    if (at !== null && next !== day) {
+      starts.set(index, at)
+      day = next
+    }
+  })
+  return starts
 }
 
 /** The read lists attempts newest first; the conversation needs them by queue time. */

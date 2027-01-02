@@ -8,13 +8,15 @@ import { serverQueryKey, type ServerScope } from '#/queries/scope'
  * history read. `after` is the newest inbox row the history showed when it was sent; a saved
  * send has its row's `seq` and `savedOrder`, its receipt's place in the history read order. Rows
  * are numbered per lot, so both count the rows of `jobId`, the lot it went through. A retry repeats
- * the send through that lot, whichever lot the session is open through.
+ * the send through that lot, whichever lot the session is open through. The store sets `sentAt` when
+ * a send or its retry starts, and keeps it however the send ends.
  */
 export type PendingSend = {
   text: string
   key: string
   jobId: string
   after: number
+  sentAt?: string
   status: 'sending' | 'unconfirmed' | 'saved'
   seq?: number
   savedOrder?: number
@@ -171,7 +173,7 @@ export function startPendingSend(session: PendingSendSession, send: PendingSend)
     ? known.after
     : Math.max(send.after, floors.get(lotKey(session.storeKey, send.jobId)) ?? 0)
   sessions.set(session.storeKey, { batchId: session.batchId, attemptId: session.attemptId })
-  const started = { ...send, after }
+  const started = { ...send, after, sentAt: new Date().toISOString() }
   publish(
     session.storeKey,
     known
@@ -191,7 +193,7 @@ export function settlePendingSend(storeKey: string, send: PendingSend) {
     return
   }
   // The floor set when the send started stays, so a retry still matches only newer rows.
-  const settled = { ...send, after: held.after }
+  const settled = { ...send, after: held.after, sentAt: held.sentAt }
   publish(
     storeKey,
     sends.map((candidate) => (candidate.key === send.key ? settled : candidate)),
