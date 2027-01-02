@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { BoughtAsDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { sameValue, type BoughtAsDto, type CaptureSnapshotDto } from '@invimport/contracts'
 import { FieldChanged } from '#/components/capture/FieldChanged'
 import { ChoicePicker } from '#/forms'
 import { boughtAsChoices, pickedValue, type BoughtAsRead } from '#/records/bought-as'
@@ -9,6 +9,8 @@ type Props = {
   batch: CaptureSnapshotDto
   lotId: string
   read: BoughtAsRead
+  /** The newest read, which `read` can be behind once the form is kept as it was. */
+  latest: BoughtAsRead | undefined
   /** `read` is of the batch as it is now. */
   ready: boolean
   save: Save
@@ -17,8 +19,20 @@ type Props = {
 }
 
 /** The operator's choice of supplier part for one lot. It is saved with what it was made for. */
-export function BoughtAsEditor({ batch, lotId, read, ready, save, disabled, report }: Props) {
-  const draft = useFieldDraft<BoughtAsDto | null>(read.chosen, report)
+export function BoughtAsEditor({
+  batch,
+  lotId,
+  read,
+  latest,
+  ready,
+  save,
+  disabled,
+  report,
+}: Props) {
+  const draft = useFieldDraft<BoughtAsDto | null>(read.chosen, report, {
+    // The answer to a save can be lost, and the choice then shows up in the next read.
+    landed: (choice) => latest !== undefined && sameValue(choice, latest.chosen),
+  })
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const choices = boughtAsChoices(read)
   const picked = pickedValue(read, draft.value)

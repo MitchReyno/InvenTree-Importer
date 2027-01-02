@@ -110,6 +110,7 @@ export function BoughtAs({
             <BoughtAsEditor
               {...form.shown}
               lotId={lotId}
+              latest={read}
               ready={ready && !failed}
               save={save}
               disabled={disabled || form.closed}

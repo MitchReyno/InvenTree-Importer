@@ -70,3 +70,7 @@
 - 2027-01-02T16:01:48+11:00 Review round 16 (Claude Opus 5.6, `761d0f321`): nothing blocking, two Low.
   - Introduced, fixed: a new Part whose start was saved, but whose answer was lost, was kept as unsaved work that couldn't be saved. It is dropped once the Part is read. Searched `useDraft(` and `useFieldDraft(` in the forms this change keeps: the other forms whose own save closes them are the company and template choices, whose record normally goes whole and already stayed for its unsaved work.
   - Pre-existing, filed as #1943: discarding an answer to an open question drops the focus.
+- 2027-01-02T16:16:42+11:00 Review round 17 (Claude Opus 5.6, `de0e93db9`): nothing blocking, one Low in two forms. Like round 16's, it is a save that landed though its answer was lost.
+  - Introduced, fixed: clearing what a lot was bought as was kept as unsaved work once its Part had one supplier part left.
+  - Pre-existing, filed as #1946: another company picked for a proposed one. The round 16 entry missed that form.
+  - The coordinator decided not to check every form here, because `edit-saved-values-one-way` owns the rule.

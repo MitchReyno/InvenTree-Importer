@@ -6,6 +6,7 @@ import { LOT_1, partBatch } from '#/test/existing-part'
 import { pickOption } from '#/test/picker'
 import { render } from '#/test/render'
 import { BoughtAs } from './BoughtAs'
+import type { Save } from './draft'
 
 const basis = { part: { pk: '144' }, supplier: { pk: '72' }, numbers: ['X-1'] }
 
@@ -45,7 +46,7 @@ function shown(fields: Partial<Read> = {}) {
   return value
 }
 
-function view(read: () => Promise<LotBoughtAsDto>) {
+function view(read: () => Promise<LotBoughtAsDto>, save = vi.fn<Save>()) {
   const report = vi.fn()
   const title = { current: document.createElement('h2') }
   const focused = vi.spyOn(title.current, 'focus')
@@ -56,7 +57,7 @@ function view(read: () => Promise<LotBoughtAsDto>) {
       lotId={LOT_1}
       // The server reads no lot the batch doesn’t have, so the page doesn’t ask for one.
       readBoughtAs={dropped ? undefined : read}
-      save={vi.fn()}
+      save={save}
       disabled={false}
       report={report}
       ordered={ordered}
@@ -154,6 +155,29 @@ describe('BoughtAs', () => {
     expect(screen.queryByText(/M-ND/)).toBeNull()
     expect(report).toHaveBeenLastCalledWith(false)
     expect(focused).toHaveBeenCalled()
+  })
+
+  test('a choice that was cleared, but whose answer was lost, is not unsaved once it is read', async () => {
+    const [one] = shown().options
+    const found = {
+      options: [one!],
+      outcome: 'found' as const,
+      basis: unnumbered,
+      found: one!.choice,
+    }
+    const answers = [shown({ ...found, chosen: one!.choice }), shown(found)]
+    const save = vi.fn<Save>(async () => null)
+    const { revise, report } = view(async () => answers.shift()!, save)
+    const user = userEvent.setup()
+    await screen.findByText(/^It goes on the order as/)
+    await pickOption(user, 'This lot was bought as', 'Not chosen')
+    await user.click(screen.getByRole('button', { name: 'Save what it was bought as' }))
+    expect(save).toHaveBeenCalledOnce()
+    expect(report).toHaveBeenLastCalledWith(true)
+    revise()
+    await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull())
+    expect(screen.queryByText(gone)).toBeNull()
+    expect(report).toHaveBeenLastCalledWith(false)
   })
 
   test('the title takes the focus from a picker that goes while the rest stays', async () => {
